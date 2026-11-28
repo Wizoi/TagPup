@@ -46,7 +46,9 @@ the owner's), and so is one the patch cannot place (images.CLIP_NOT_PATCHED). It
 headers too, in the same patch (fields.CLIP_HEADER_DATES; DECISIONS 2026-11-13), never without its XMP date beside it
 (clip_refused): the library reads a clip's XMP date first, so it never reads a header TagPup wrote. Those three fields are
 read by TagPup's own walk of the clip, every box of each kind (_read_headers): ExifTool answers one box of each, and a
-write's before, its verify and its undo are of every box (#3004).
+write's before, its verify and its undo are of every box (#3004). A clip's identity (fields.CLIP_IDENTITY, its XMP
+DocumentID) is written by one write alone, the index's bake's (Fields.write's `minting`, clip_refused; DECISIONS
+2026-11-28): no page's write names it, and a later save edits the packet around it.
 """
 import contextlib
 import json

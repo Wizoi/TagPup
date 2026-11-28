@@ -18,7 +18,11 @@ three: the fourth `.db` in `data/` is `kr-track.before-people-merge-20261102-122
 | renton_parkrun | 1,309 | 0 | 9 | 1,309 | 3,315 | 1,202 |
 | all three | 65,176 | 2,184 | 2,662 | 4,354 | 199,648 | 6,001 |
 
-The photos without a DocumentID are photo_index's 60,817 and kr-track's 5 (its clips); the journal's files are
+With a DocumentID, recounted 2026-11-28 (read-only; the table's column is 2026-11-13's): kr-track 2,181 of 2,186,
+mu_dance 1,280 of 1,284, photo_index 1,232 of 60,355, renton_parkrun 1,309 of 1,309; the clips holding none are 5, 4
+and 2,851 (70 of photo_index's 2,921 clips hold one another program gave them). Since 2026-11-28 a clip (MP4, MOV, M4V)
+carries one (DECISIONS, A CLIP CARRIES AN IDENTITY): the index's bake gives a clip it recorded this run its id, patched
+into its XMP; the clips already in the libraries are the one-off K1's (docs/plans/clip-identity.md). The journal's files are
 95,231 done and 139 conflict in photo_index, 4,696 done in kr-track and 4,319 in renton_parkrun. One library's root is on
 a network share (renton_parkrun's 1,309 rows, the share counted 2026-10-15). No row is stamped (0.0, 0), none has a NULL
 stamp, and none holds XMP PersonInImage or RegionName (all 0 in the three, 2026-11-08).
@@ -42,7 +46,8 @@ editors) are the evidence those scenario tests cite.
    - One batch reader, `field_values.read`: an operation's reads (`Fields.read`: sync's pairing, Smart Rename's
      captions, Apply All's people, a caption's rule; `Fields.whole`: the indexer's) and the write sessions' read
      through it (#1473); ExifToolSession is constructed in field_values alone, but for the write sessions L0b moves. A timeout ends the read and leaves every photo not read unread (#1490).
-   - One writer of a photo's fields, `field_values.write`; the identity the index's bake mints is written through it, by `write_fields`.
+   - One writer of a photo's fields, `field_values.write`; the identity the index's bake mints is written through it, by `write_fields`
+     (a clip's too, its `minting` the one write that may name a clip's DocumentID, `field_values.clip_refused`).
      It writes a file one of two ways: a journaled write of a JPEG whose fields fit is patched in place
      (`in_place.patch_jpeg`, called from nowhere else; `PATCH_IN_PLACE`, True), every other write is ExifTool's rewrite.
      A patch's new segments are made by `segment_edits`, the own writer (the one caller of the three block editors,
@@ -93,7 +98,7 @@ editors) are the evidence those scenario tests cite.
 
 A photo file is written only through `file_changes.write_fields` and `rename` (the charter's contract, point 1). The
 one exception is unjournaled by decision; a photo's DocumentID, the second until stage M (2026-11-27), is a field of
-the index's bake (`services/bake_after_index.py`), written through `write_fields` as the folder's internal change
+the index's bake (a clip's too, one the index recorded this run, its XMP patched in place: stage K, 2026-11-28) (`services/bake_after_index.py`), written through `write_fields` as the folder's internal change
 under `baking.INDEX_OPERATION` (in no History, never undone), its row followed in the transaction that marks it
 done and a done rename carried over it by `_record`'s `_follow_rename`, as every journaled write is (#1957):
 
@@ -437,7 +442,7 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   DateTimeOriginal, CreateDate, ImageDescription, XPComment, XPKeywords and Orientation to the EXIF block's (not the
   three SubSecTime: no write names them, a Date Taken is set to the second); IPTC:Keywords, Caption-Abstract and ObjectName to the IPTC block's. EXIF:Orientation is also written to a
   tiff:Orientation the packet holds, never one made (ExifTool's ungrouped "Orientation"). Not mapped, so no patch:
-  the DocumentID (a rewrite mints it), a bake's fields.
+  a bake's fields (the DocumentID is mapped, to the packet's xmpMM:DocumentID: an id minted alone is patched where it fits).
 - **The XMP-only rule** (DECISIONS 2026-11-03; `fields.XMP_ONLY`): a keyword save goes to XMP alone while its
   XMP:Subject is not empty, a title save while its XMP:Title is not, a caption save while its XMP:Description is
   not; IPTC:Keywords and EXIF:XPKeywords, IPTC:ObjectName, or IPTC:Caption-Abstract, EXIF:ImageDescription and
