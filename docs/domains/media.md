@@ -33,6 +33,14 @@ answer for a count.
 | A clip's picture in the grid is its poster, the middle frame ffmpeg takes (`files/video_frames.poster`), kept as a photo's thumbnail is; ffmpeg is a prerequisite checked at start (DECISIONS 2026-11-06) | Files' `files/thumbs.py` (`poster`), Views' `services/thumbnails.py` | C9 (`tests/test_a_clip_shows_its_poster.py`) |
 | Convert and Make smaller: one journaled change never undone, the copy on its disk before it is recorded, the original deleted for good last; the original's XMP packet put whole into the copy before it is verified (`field_values.packet_held` and `packet_given`, the pair; no read-back), what it carries written over it (a clip's Date Taken into its XMP dates and its QuickTime headers in one patch, as a save writes it: DECISIONS 2026-11-13), every other property kept (owner 2026-11-13, #2938); a clip holding XMP no patch reads (two XMP boxes) refused before ffmpeg runs, an old format holding none to carry | `tagpup/services/convert.py`, `tagpup/files/clip_convert.py`, `web/tagpup/clip-convert.js` | C7 (`tests/test_a_clip_converted.py`, `tests/frontend/clip-convert.test.mjs`) |
 
+- **A clip's identity** (DECISIONS 2026-11-28, A CLIP CARRIES AN IDENTITY, amending 2026-11-02 item 7): the index's
+  bake gives a clip it recorded this run whose row records no DocumentID an `xmp.did:` one (`identity.to_give`, its guard
+  `field_values.clip_whole`: the boxes a patch understands), patched into its XMP under the index's internal change; an
+  old clip of the folder it did not record is written nothing (DECISIONS 2026-11-28, clips minted by the index: only
+  those it recorded), the existing ones the one-off K1's (docs/plans/clip-identity.md). With a DocumentID, counted
+  2026-11-28 read-only: 70 of photo_index's 2,921 clips, 0 of kr-track's 5 and of mu_dance's 4. A clip moved and
+  renamed outside TagPup is then paired by it as a photo is; Convert and Make smaller carry it into the copy
+  (`tests/test_a_new_clip_is_given_an_identity.py`).
 - **A clip's Date Taken** (DECISIONS 2026-11-08, A5 (D) REVISED) is written into its exif:DateTimeOriginal, and
   into its xmp:CreateDate only where it holds one (`fields.held_dates`, decided when the write is planned: 41
   photo_index clips held one, counted 2026-11-08). The same save sets the creation time of every QuickTime header (the
