@@ -29,7 +29,7 @@ counted read-only 2026-11-05):
      it is to grow udta and moov, which moves mdat when moov comes first, so it is retired in place and the packet
      lives in the top-level box (owner, 2026-11-13: a format TagPup supports is never refused for a layout a patch can
      reach; reverses the 2026-11-05 note that left a nested box to the rewrite).
-  4. A clip with no XMP (2,104 live) gets a uuid box appended at the end of the file: what ExifTool writes into an MP4,
+  4. A clip with no XMP (5 live, counted 2026-11-28: kr-track; 2,104 on 2026-11-05) gets a uuid box appended at the end of the file: what ExifTool writes into an MP4,
      and what ExifTool 13.59 and ffmpeg read back from an MP4 with moov first or last and from a .mov
      (tests/test_a_clip_patched_in_place.py).
 
