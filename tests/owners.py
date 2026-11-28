@@ -546,6 +546,7 @@ _SIZES = {
         "test_a_bulk_delete_stopped_part_way test_a_caption_repeating_the_title_is_cleared "
         "test_a_chunked_tag_write_is_one_line_of_history test_a_clip_converted test_a_clip_dated_by_its_name "
         "test_a_clip_dated_through_the_journal test_a_clip_deleted test_a_clip_is_indexed_as_a_video "
+        "test_a_new_clip_is_given_an_identity "
         "test_a_clip_is_not_turned test_a_clip_patch_cut_short test_a_clip_patched_in_place test_a_clip_renamed "
         "test_a_clip_shows_its_poster test_a_clip_tag_undone test_a_clip_tagged_through_the_journal "
         "test_a_clip_titled_in_quicktime test_a_clips_people_are_the_people_its_frames_show "
