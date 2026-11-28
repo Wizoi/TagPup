@@ -28,6 +28,7 @@ last box; every text fictional):
 - a clip of a folder holding no photo is given its id by the CLI's index of that folder (its folder is the bake's);
 - Convert and Make smaller carry the id into the copy, and the row keeps it.
 """
+import io
 import os
 import struct
 import sys
@@ -160,6 +161,12 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
             (_, box), = containers.read(handle).xmp
         self.assertEqual(before[:min(box.offset, len(before))], after[:min(box.offset, len(before))],
                          "a byte before the XMP box moved")
+        # Every other box the clip held (its mdat after a free run among them) is where it was, byte for byte.
+        kept = [each for each in containers.read(io.BytesIO(before)).boxes
+                if not each.is_xmp and each.type not in containers.FREE_TYPES]
+        self.assertTrue(any(each.type == "mdat" for each in kept), "the clip's mdat was not found")
+        self.assertEqual([before[each.offset:each.end] for each in kept], [after[each.offset:each.end] for each in kept],
+                         "a box other than the XMP and its free run changed or moved")
         return held
 
     def assertNothingListed(self):
