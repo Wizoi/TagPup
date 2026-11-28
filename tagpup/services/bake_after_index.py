@@ -468,7 +468,7 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
     if not snapshot:
         snapshot.append(snapshot_service.before_a_long_write(library))
     written = Baked()
-    result = _write(library, fields, stored, to_give, written, on_chunk, read=core_fields.CLIP_IDENTITY)
+    result = _write(library, fields, stored, to_give, written, on_chunk, read=core_fields.CLIP_IDENTITY, kind="clip(s)")
     why = {paths.key(path): str(sentence) for path, sentence in result.errors}
     refused = [why.get(paths.key(path), "") for path in result.details.get(file_changes.WRITER_REFUSED, [])]
     left = sum(1 for sentence in refused if images.CLIP_NOT_PATCHED in sentence)
@@ -570,12 +570,12 @@ def _adopt(library, given, handed, baked):
     baked.adopted += db.write_with_connection(library.path, adopt, label="the fingerprints of the photos whose files hold their bake")
 
 
-def _write(library, fields, stored, to_bake, baked, on_chunk, id_alone=frozenset(), read=_READ):
+def _write(library, fields, stored, to_bake, baked, on_chunk, id_alone=frozenset(), read=_READ, kind="photo(s)"):
     """Write the photos of one folder to bake as one internal change, each file read again before its write, and count
     in `baked` what the write reported (its Result: the change is erased once it finishes, its conflicts of NOTES kept),
     a photo of `id_alone` (holding its bake, planned with its identity alone) given it counted `alone`, not `written`;
     `on_chunk(done, of)` as each chunk of its files ends (write_fields); `read`, the fields read of each file before its
-    write (the bake's and the identity; a clip's, its identity alone)."""
+    write (the bake's and the identity; a clip's, its identity alone); `kind`, what the log line names them."""
     kept = set()   # the photos that came to hold an identity since their folder was read (_mint_kept)
 
     def plan(path, held):
@@ -602,7 +602,7 @@ def _write(library, fields, stored, to_bake, baked, on_chunk, id_alone=frozenset
     baked.not_answered += len(unanswered)
     baked.pictures_refused += result.details.get("pictures_refused", 0)
     if minted:
-        logger.info("%d photo(s) of %s given an identity", len(minted), stored)
+        logger.info("%d %s of %s given an identity", len(minted), kind, stored)
     baked.minted += len(minted)
     baked.failed += max(0, len({paths.key(path) for path, _why in result.errors} - unanswered) - conflicts)
     if (result.details.get("stopped") or {}).get("share"):
