@@ -330,9 +330,9 @@ def _mints(kind):
 
 
 def _clip_admitted(path, read, minting=False):
-    """May a journaled write reading `read`, `minting` or not, patch the clip at `path` (leave_out_clips)?"""
-    named = core_fields.fields_of(field_values.writes(path)) | (
-        frozenset(core_fields.CLIP_IDENTITY) if minting else frozenset())
+    """May a journaled write reading `read`, `minting` or not, patch the clip at `path` (leave_out_clips)? It reads
+    only what field_values.clip_names says it may write, and the fields a clip's tags are read from."""
+    named = field_values.clip_names(path, minting)
     return bool(named) and read is not None and set(read) <= named | frozenset(core_fields.TAG_SOURCE_FIELDS)
 
 

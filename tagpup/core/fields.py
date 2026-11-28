@@ -390,7 +390,7 @@ CLIP_FIELDS = fields_of(CLIP_WRITES)
 
 #: The field of a clip only the index's bake writes (DECISIONS 2026-11-28, A CLIP CARRIES AN IDENTITY): its DocumentID,
 #: minted once into its XMP (tagpup.services.bake_after_index). Admitted only for that write's operation
-#: (field_values.clip_refused's `minting`, file_changes.leave_out_clips' `minting`); no page's writes() names it, and an
+#: (field_values.clip_names' `minting`, asked by its writer and file_changes' admission); no page's writes() names it, and an
 #: undo never gives a clip back "no id" (the bake is not undone).
 CLIP_IDENTITY = ("XMP-xmpMM:DocumentID",)
 

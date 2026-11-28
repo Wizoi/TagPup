@@ -654,16 +654,21 @@ def writes(path):
     return fields.CLIP_WRITES
 
 
+def clip_names(path, minting=False):
+    """The fields a write of the clip at `path` may name: those writes(path) names (fields.fields_of), and its identity
+    (fields.CLIP_IDENTITY) only when `minting`, the index's bake's write (DECISIONS 2026-11-28). The one statement of it,
+    asked by clip_refused and by file_changes' admission of a clip (_clip_admitted)."""
+    return fields.fields_of(writes(path)) | (frozenset(fields.CLIP_IDENTITY) if minting else frozenset())
+
+
 def clip_refused(path, values, minting=False):
     """images.CLIP_NOT_EDITED when a write of `values` to the clip at `path` is refused before the clip is looked at --
-    a field outside those writes(path) names (fields.fields_of), and its identity (fields.CLIP_IDENTITY) but when
-    `minting`, the index's bake's write (DECISIONS 2026-11-28) -- else None: the
+    a field outside those clip_names(path, minting) names -- else None: the
     one rule, asked by _clip_written and, before anything is written, by an undo's rehearsal
     (tagpup.services.file_changes._undoable), so the change it refuses stays applied -- or one naming a QuickTime header
     date (fields.CLIP_HEADER_DATES) without the XMP date the library reads first (DECISIONS 2026-11-13): a header TagPup
     writes always has it beside it; an undo giving back a clip with no XMP date names it, cleared."""
-    named = fields.fields_of(writes(path)) | (frozenset(fields.CLIP_IDENTITY) if minting else frozenset())
-    if not set(values) <= named:
+    if not set(values) <= clip_names(path, minting):
         return images.CLIP_NOT_EDITED
     if any(field in values for field in fields.CLIP_HEADER_DATES) and dates.CLIP_XMP_DATE_FIELDS[0] not in values:
         return images.CLIP_NOT_EDITED
