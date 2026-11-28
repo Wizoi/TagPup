@@ -388,6 +388,12 @@ def fields_of(writes):
 #: EXIF and IPTC, if any, are not TagPup's to write.
 CLIP_FIELDS = fields_of(CLIP_WRITES)
 
+#: The field of a clip only the index's bake writes (DECISIONS 2026-11-28, A CLIP CARRIES AN IDENTITY): its DocumentID,
+#: minted once into its XMP (tagpup.services.bake_after_index). Admitted only for that write's operation
+#: (field_values.clip_refused's `minting`, file_changes.leave_out_clips' `operation`); no page's writes() names it, and an
+#: undo never gives a clip back "no id" (the bake is not undone).
+CLIP_IDENTITY = ("XMP-xmpMM:DocumentID",)
+
 #: Where TagPup's own JPEG writer (tagpup.files.segment_edits) puts each field a journaled write names: (segment kind,
 #: the property or field its editor names it by), xmp_packet's, exif_block's or iptc_block's. A target after the first
 #: is written only where its segment holds it already, as ExifTool's write of "Orientation" (WRITTEN_AS) updates an XMP

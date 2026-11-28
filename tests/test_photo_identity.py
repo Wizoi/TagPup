@@ -67,21 +67,24 @@ class TestTheExtractorCarriesIt(unittest.TestCase):
         """Indexing records what it read, so its bake may write an identity, in the transaction that records it in
         the photo's row; a scan may not. Reading a folder to show it once wrote an identity into every photo that had
         none, and nothing told the index -- whose rows then looked out of date. The one mint is the index's bake
-        (bake_after_index, DECISIONS 2026-11-26): no other module, program or script calls mint_document_id."""
+        (bake_after_index, DECISIONS 2026-11-26), by the one rule (identity.to_give, a clip's too since DECISIONS
+        2026-11-28): no other module, program or script calls mint_document_id, nor to_give."""
         import ast
 
         def mints(path):
             with open(os.path.join(WORKSPACE_DIR, path), encoding="utf-8") as handle:
                 tree = ast.parse(handle.read())
-            return any(getattr(call.func, "id", getattr(call.func, "attr", None)) == "mint_document_id"
-                       for call in ast.walk(tree) if isinstance(call, ast.Call))
+            return sorted({getattr(call.func, "id", getattr(call.func, "attr", None)) for call in ast.walk(tree)
+                           if isinstance(call, ast.Call)} & {"mint_document_id", "to_give"})
 
         sources = ["tagpup_cli.py"]
         for folder in ("tagpup", "scripts"):
             for top, _dirs, names in os.walk(os.path.join(WORKSPACE_DIR, folder)):
                 sources += [os.path.relpath(os.path.join(top, name), WORKSPACE_DIR).replace(os.sep, "/")
                             for name in sorted(names) if name.endswith(".py")]
-        self.assertEqual(["tagpup/services/bake_after_index.py"], [path for path in sources if mints(path)])
+        self.assertEqual([("tagpup/files/identity.py", ["mint_document_id"]),
+                          ("tagpup/services/bake_after_index.py", ["to_give"])],
+                         [(path, mints(path)) for path in sources if mints(path)])
 
 
 if __name__ == "__main__":

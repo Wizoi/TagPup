@@ -138,7 +138,7 @@ def run(db_path, apply, limit=None, show_folders=False, out=say):
                     out("Stopped before folder %d of %d: run it again to go on." % (number, len(folders)))
                     break
                 baked = bake_after_index.bake_folders(library, fields, detector, [folder], {}, mint_current=True,
-                                                      write=apply)
+                                                      write=apply, clips=False)
                 added(total, baked)
                 out("Folder %d of %d (%d photo(s), %d with no identity recorded): %s%s" % (
                     number, len(folders), photos, no_id, told(baked, apply), (" " + folder) if show_folders else ""))

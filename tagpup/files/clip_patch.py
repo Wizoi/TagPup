@@ -138,7 +138,7 @@ def patch(layout, packet, title=None, freed=(), category=None, xtra_read=(), dat
     ({field of fields.CLIP_HEADER_DATES: its texts}), sets its headers' creation times to them (the module); None when
     the clip needs the rewrite (the module says when). A Patch with no ranges is nothing to write. Raises ValueError for
     a date that is not "YYYY:MM:DD HH:MM:SS" (seconds_of)."""
-    if not _understood(layout):
+    if not understood(layout):
         return None
     titled = () if title is None else _title_ranges(layout, title, freed)
     tagged = () if category is None else _xtra_ranges(category, xtra_read)
@@ -339,9 +339,10 @@ def packet_of(layout, raw):
     return raw[16:]
 
 
-def _understood(layout):
+def understood(layout):
     """Is `layout` a clip this module may patch: walked whole to its end, one moov with its children whole, every
-    track's media box whole (Video.headers_whole), no fragments?"""
+    track's media box whole (Video.headers_whole), no fragments? The guard of a clip's identity too
+    (identity.to_give, asked through in_place.layout_held before the index's bake plans one)."""
     if not isinstance(layout, containers.Video) or layout.fragmented or (layout.tail is not None and not layout.tail.blank):
         return False
     return len(layout.of_type("moov")) == 1 and not layout.moov.broken and not any(

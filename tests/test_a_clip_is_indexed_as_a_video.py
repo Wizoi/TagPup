@@ -10,7 +10,9 @@ same turn of the graphics card: frame 0's is its vector, frames 1 to 4 kept besi
 No face is looked for and nothing is written into its file. A clip in an older format (.wmv, .mpg, .avi, .mod) is
 indexed so too, undated when it carries no date, beside an .mp4 of its name, shown its poster, and never written: a
 tag, title, Date Taken or a rename's kept name is refused (images.CLIP_NOT_PATCHED: no MOV/MP4 boxes to patch;
-DECISIONS 2026-11-09). The next index and the owed scan
+DECISIONS 2026-11-09). Its file is written one thing, its identity, by the bake after the index (DECISIONS 2026-11-28:
+an XMP box appended after every byte it held, the row holding the id; tests/test_a_new_clip_is_given_an_identity.py,
+F3), and an older format nothing. The next index and the owed scan
 (tagpup.store.photo_fingerprints.owed) owe it nothing, so sync never queues a clip's folder again. The photos beside
 it are indexed exactly as before, and a folder with no clip is indexed as it was.
 
@@ -170,6 +172,7 @@ class AClipIsIndexedAsAVideo(unittest.TestCase):
         folder = os.path.join(self.home.root, "Regatta")
         made = {name: clip(folder, name) for name in CLIPS}
         before = {name: digest(path) for name, path in made.items()}
+        sizes = {name: os.path.getsize(path) for name, path in made.items()}
 
         output = " ".join(self.index(folder).split())
 
@@ -180,7 +183,13 @@ class AClipIsIndexedAsAVideo(unittest.TestCase):
             "undated.mp4": ("video", None, True),
         }, rows(self.library))
         self.assertEqual({name: 4 for name in CLIPS}, frames_held(self.library), "a clip's frames 1 to 4 were not kept")
-        self.assertEqual(before, {name: digest(path) for name, path in made.items()}, "a clip's file was written")
+        for name, path in made.items():
+            with open(path, "rb") as handle:
+                held = handle.read()
+            self.assertEqual(before[name], hashlib.sha256(held[:sizes[name]]).hexdigest(),
+                             "a byte the clip held was written")
+        self.assertEqual({name: True for name in CLIPS}, {name: recorded(self.library)[name][0] for name in CLIPS},
+                         "a clip was not given its identity")
         self.assertEqual(3 * 5, len(self.models.shown), "CLIP was not shown each clip's five frames")
         self.assertEqual([], self.models.detected, "a clip was looked at for faces")
 
@@ -207,7 +216,7 @@ class AClipIsIndexedAsAVideo(unittest.TestCase):
         self.assertTrue(held["sail.jpg"][0], "the photo was not given its identity")
         self.assertEqual(1, held["sail.jpg"][3], "the photo was not examined for faces")
         given, _vector, faces, detected = held["harbour.mp4"]
-        self.assertEqual((False, [], None), (given, faces, detected), "the clip was given an identity or a face")
+        self.assertEqual((True, [], None), (given, faces, detected), "the clip was not given an identity, or given a face")
         self.assertEqual({}, self.owed(folder))
 
     def test_an_older_format_beside_an_mp4_of_its_name_is_indexed_as_a_video_shown_its_poster_and_never_written(self):

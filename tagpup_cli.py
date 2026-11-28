@@ -919,7 +919,7 @@ def index(ctx, directories, force_reembed: bool, reset: bool, skip_faces: bool, 
             batch_vectors.clear()
         photos.close()
         clip_counts, clips_unread = _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_out,
-                                                 failed_photos, step)
+                                                 failed_photos, step, touched)
         upto = face_records.newest_face(Library(db_path))
 
         if locked_out:
@@ -1030,7 +1030,7 @@ CLIPS_UNREAD = ("%d video(s) could not be read by ffmpeg: they are in the index 
                 "damaged.")
 
 
-def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_out, failed, step):
+def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_out, failed, step, touched):
     """Each of `clips` [records of field_values.Fields.whole, kind 'video'] recorded with the vectors of its frames
     (PhotoEmbeddings.prepared, vectors): frame 0's is its vector, frames 1 to 4 go beside it, CLIP_CHUNK clips a
     transaction, so a stop leaves each clip with all of them or none, owed still. Run on the thread that has the
@@ -1041,7 +1041,9 @@ def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_o
     the file's as it is (NoFrames.lasting) is listed, and every index of its folder tries it again (its vector owed
     still); the moment's (a share away, too slow) is left for the next run. One that fails otherwise joins `failed`,
     unrecorded. `step()` after each clip, the run's progress. Returns (Counter of "stamp", "made", "later" and
-    "unread": the clips recorded, by what became of their vector; [(path, problem)] of the clips ffmpeg cannot read)."""
+    "unread": the clips recorded, by what became of their vector; [(path, problem)] of the clips ffmpeg cannot read).
+    The folder of each clip recorded joins `touched` (_recorded's): its bake gives a clip with no identity one
+    (bake_after_index._give_clips)."""
     counts, waiting, unread, vectors, metas = Counter(), Counter(), [], [], []
 
     def record():
@@ -1049,6 +1051,7 @@ def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_o
             photo_index.build_or_update(vectors, metas)
             for meta in metas:
                 locker.release(meta["path"])
+                touched.setdefault(paths.key(os.path.dirname(meta["path"])), os.path.dirname(meta["path"]))
             counts.update(waiting)
             waiting.clear()
             del vectors[:], metas[:]

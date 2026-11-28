@@ -348,16 +348,22 @@ def packet_held(path):
     return _bounded(path, read)
 
 
-def headers_held(path):
-    """The QuickTime header dates the clip at `path` holds (clip_patch.header_dates: {field of fields.CLIP_HEADER_DATES:
-    the texts of its boxes}), as a patch reads its boxes, for field_values.read, its one caller; None when it is no
-    MOV/MP4/M4V the walk reads. Read with a plain open, bounded by SECONDS: the boxes' headers, no other byte; nothing
-    written. Raises Away when its share does not answer, the OSError of the open or a read, ValueError for a header whose
-    time it does not read."""
+def layout_held(path):
+    """The layout of the clip at `path` (containers.Video), as a patch reads its boxes; None when it is no MOV/MP4/M4V
+    the walk reads. Read with a plain open, bounded by SECONDS: the boxes' headers, no other byte; nothing written.
+    Raises Away when its share does not answer, the OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
             return _video_of(handle)
-    layout = _bounded(path, read)
+    return _bounded(path, read)
+
+
+def headers_held(path):
+    """The QuickTime header dates the clip at `path` holds (clip_patch.header_dates: {field of fields.CLIP_HEADER_DATES:
+    the texts of its boxes}), its boxes read as layout_held reads them, for field_values.read, its one caller; None when
+    it is no MOV/MP4/M4V the walk reads. Raises as layout_held does, and ValueError for a header whose time it does not
+    read."""
+    layout = layout_held(path)
     return None if layout is None else clip_patch.header_dates(layout)
 
 
