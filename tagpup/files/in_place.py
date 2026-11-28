@@ -342,16 +342,18 @@ def _patch_of(found, new_packet, title=None, category=None, dates=None):
 
 
 def clip_planned(path, new_packet):
-    """How patch_clip would place `new_packet`'s packet into the clip at `path`, clip_patch.IN_PLACE, GROWN or APPENDED,
-    or None when it is not a patch's, read as patch_clip reads it (_packet_of, _patch_of) with a plain open, bounded by
-    SECONDS; nothing written: a dry run's (field_values.clip_planned, its one caller). Raises Away when its share does
-    not answer, the OSError of the open or a read."""
+    """(is the clip at `path` laid out as a patch understands it, clip_patch.understood: its identity's guard, as
+    layout_held's layout tells it, but False for one whose XMP no patch reads, two XMP boxes; how patch_clip would place
+    `new_packet`'s packet into it, clip_patch.IN_PLACE, GROWN or APPENDED, or None when it is not a patch's), its boxes
+    walked once, read as patch_clip reads them (_packet_of, _patch_of) with a plain open, bounded by SECONDS; nothing
+    written: a dry run's (field_values.clip_planned, its one caller). Raises Away when its share does not answer, the
+    OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
             return _packet_of(handle)
     found = _bounded(path, read)
     planned = None if found is None else _patch_of(found, new_packet)
-    return None if planned is None else planned[0].how
+    return found is not None and clip_patch.understood(found[0]), None if planned is None else planned[0].how
 
 
 def packet_held(path):

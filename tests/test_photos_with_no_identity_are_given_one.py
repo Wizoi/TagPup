@@ -19,7 +19,8 @@ What the owner lives through:
 With --clips (docs/plans/clip-identity.md, K1), each clip laid out as stage K's fixtures lay the live ones
 (tests/test_a_new_clip_is_given_an_identity.py's LAYOUTS):
 - a dry run counts the clips to give by how their patch places them, the one whose file holds an id its row lacks, and
-  those left by their layout (a tail not zeros, two XMP boxes, no moov), and writes nothing, a file, a row or a snapshot;
+  those left by their layout (a tail not zeros, two XMP boxes, no moov), each clip's boxes walked once, and writes
+  nothing, a file, a row or a snapshot;
 - --apply gives each clip its id once, its row following, and the one whose file holds an id its row only; the clips
   left by their layout and the one whose row records an id already (70 such in photo_index) are written nothing; a
   second run writes nothing;
@@ -419,7 +420,8 @@ class ClipsWithNoIdentityAreGivenOne(unittest.TestCase):
         every = list(made.values()) + [adobe, held]
         before = {path: bytes_of(path) for path in every}
 
-        with mock.patch.object(snapshots, "before_a_long_write", side_effect=AssertionError("a dry run took a snapshot")):
+        with mock.patch.object(snapshots, "before_a_long_write", side_effect=AssertionError("a dry run took a snapshot")), \
+                mock.patch.object(field_values, "clip_whole", side_effect=AssertionError("a dry run walked a clip twice")):
             code, said = self.run_script(apply=False)
         self.assertEqual(0, code, said)
         self.assertIn("quay: 8 clip(s) in 1 folder(s) whose row records no identity", said)

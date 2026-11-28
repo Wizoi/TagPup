@@ -765,10 +765,10 @@ def clip_whole(path):
 
 
 def clip_planned(path, values):
-    """How a write of `values` would patch the clip at `path`, clip_patch.IN_PLACE, GROWN or APPENDED, None when the
-    patch cannot place it, read as its write reads it (in_place.clip_planned), nothing written: the dry run of the clips'
-    one-off (bake_after_index._give_clips). Raises NotAnswered when its share does not answer, the OSError of the open or
-    a read."""
+    """(is the clip at `path` whole, clip_whole's answer in the same walk of its boxes; how a write of `values` would
+    patch it, clip_patch.IN_PLACE, GROWN or APPENDED, None when the patch cannot place it), read as its write reads it
+    (in_place.clip_planned), nothing written: the dry run of the clips' one-off (bake_after_index._give_clips). Raises
+    NotAnswered when its share does not answer, the OSError of the open or a read."""
     try:
         return in_place.clip_planned(path, lambda old: segment_edits.new_packet(old, values))
     except in_place.Away:

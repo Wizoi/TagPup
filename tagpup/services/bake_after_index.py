@@ -449,7 +449,8 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
     (_write: each file read again just before, one holding an id since kept, _mint_kept, its row following; the first
     write of the run takes the run's snapshot, `snapshot`); counted in `baked` from what the write reported, never what
     was asked. A share that does not answer ends the run (stalled). Not `write`: each is planned as its write would be
-    (field_values.clip_planned; the DocumentID each holds read as the write reads it, core.fields.CLIP_IDENTITY) and
+    (field_values.clip_planned, its guard and its patch in one walk of its boxes; the DocumentID each holds read as the
+    write reads it, core.fields.CLIP_IDENTITY) and
     counted (`clips_to_give` by how, `clips_to_record`, `clips_left`), nothing written."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
@@ -465,8 +466,11 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
                                                                         and paths.key(path) not in recorded):
             continue
         try:
-            minted = identity.to_give("", field_values.clip_whole(path))
-            how = field_values.clip_planned(path, {DOCUMENT_ID: [minted]}) if minted and not write else ""
+            if write:
+                minted = identity.to_give("", field_values.clip_whole(path))
+            else:   # a dry run walks its boxes once: the guard and the patch's plan
+                whole, how = field_values.clip_planned(path, {DOCUMENT_ID: [identity.mint_document_id()]})
+                minted = identity.to_give("", whole)
         except field_values.NotAnswered:
             baked.not_answered += 1
             baked.stalled = True
