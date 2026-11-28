@@ -305,7 +305,8 @@ def folders_owed_an_identity(library):
 
 
 def owe_first(library, folders, handed):
-    """Take away the fingerprint rows the index recorded this run (`handed`'s photos, directly in `folders`) before the
+    """Take away the fingerprint rows the index recorded this run (`handed`'s photos of a baked kind, directly in
+    `folders`: a clip `handed` has none, and is not baked) before the
     bake plans anything: each is then planned as a photo with no row, and has one again only by its file's write
     (baking.follower) or _adopt. Whatever ends the run after this -- a stop, a share away, an exception, a process killed -- the
     photos it did not bake are owed (NO_FINGERPRINT) and the next index bakes them, the index's decode lost (one decode
@@ -314,7 +315,8 @@ def owe_first(library, folders, handed):
         return
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        ids = [photo_id for folder in folders for photo_id, path in inspection.under(conn, folder)
+        ids = [photo_id for folder in folders
+               for photo_id, path in inspection.under(conn, folder, store_photos.BAKED_KINDS)
                if paths.key(path) in handed and paths.key(os.path.dirname(path)) == paths.key(folder)]
     finally:
         conn.close()
