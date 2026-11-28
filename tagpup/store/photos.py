@@ -410,9 +410,6 @@ BAKED_KINDS = ("photo",)
 #: The kinds whose file the bake gives its identity alone, with no bake (services.bake_after_index._give_clips): a clip
 #: (DECISIONS 2026-11-28, A CLIP CARRIES AN IDENTITY).
 IDENTITY_ALONE_KINDS = ("video",)
-#: The kinds whose file the bake gives its identity alone, with no bake (services.bake_after_index._give_clips): a clip
-#: (DECISIONS 2026-11-28, A CLIP CARRIES AN IDENTITY).
-IDENTITY_ALONE_KINDS = ("video",)
 
 
 def refuse_faces_on(kind):

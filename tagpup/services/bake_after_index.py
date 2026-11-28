@@ -56,8 +56,10 @@ begins leaves the index's rows, by design (0 instances). Left, the index's row w
 from being owed until something else in its folder changed.
 
 **A clip's identity** (DECISIONS 2026-11-28, A CLIP CARRIES AN IDENTITY; docs/plans/clip-identity.md, stage K): a clip
-is never baked, but each folder's second pass (_give_clips) gives every clip directly in it whose row records no
-DocumentID one, by the one rule (identity.to_give), its guard its boxes as a patch understands them
+is never baked, but each folder's second pass (_give_clips) gives a clip directly in it whose row records no
+DocumentID one, by the one rule (identity.to_give): under an index (`clips` "recorded") only a clip the index recorded
+this run (`handed`), never an old clip of the folder it did not record (DECISIONS 2026-11-28, clips minted by the
+index: only those it recorded); every such clip of the folder only when the one-off asks it ("all", stage K1); its guard its boxes as a patch understands them
 (field_values.clip_whole): one internal change of the folder's clips, under the same operation, its XMP patched in
 place (field_values._clip_written's `minting`: no page's write names the field). A clip the patch cannot place (by its
 layout, before the plan or at the patch), one another program holds open, one away or in conflict is counted by its
@@ -196,13 +198,18 @@ class Baked:
                                   conflicts=self.conflicts)
 
 
+#: The values of bake_folders' `clips`: no clip pass (None), the clips the index recorded this run, every clip.
+CLIPS_RECORDED, CLIPS_ALL = "recorded", "all"
+
+
 def bake_folders(library, fields, detector, folders, handed, stop=None, each=None, mint_current=False, write=True,
-                 clips=True):
+                 clips=None):
     """Bake the photos of each of `folders` (native folder paths, the photos directly in each) that plan ToBake, a
     folder at a time: Baked. `detector`, the name the library's face detector records its looks under
     (tagpup.services.faces.detector_named); `handed`, {paths.key(path): ((mtime, size), digest of the upright decode, or
     None: decoded here, zero bytes the file ends in)} the index took of the photos it recorded, with the stamp it
-    recorded each under; `stop()`, asked before each folder;
+    recorded each under, and of each clip it recorded (its stamp; no digest, no zeros: tagpup_cli._index_clips);
+    `stop()`, asked before each folder;
     `each(fact)`, the fact of each folder as it begins and as each chunk of its write ends (folder_told), whose sentence
     the run's log holds too: nothing between two is said, so a share that stops answering mid-chunk stops the lines.
     A handed photo keeps its row only when its file is written, holds the current bake or is read-only (owe_first).
@@ -210,8 +217,9 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
     record it this run (the one-off's, scripts/mint_identities.py; never an index's, D1), decoded here to be; and one
     holding its bake and a DocumentID its row does not record has its row given it (_record_held), its file written
     nothing. Not `write`: each folder is planned and counted (`planned`, `to_mint`, `to_mint_alone`, `to_record`,
-    `current`, `incomplete`, `not_answered`, `cannot`), and nothing is written, a file or a row. `clips`: each written
-    folder's clips with no identity are given theirs after its photos (_give_clips; not the photos' one-off's)."""
+    `current`, `incomplete`, `not_answered`, `cannot`), and nothing is written, a file or a row. `clips`, which clips
+    of each written folder whose row records no identity are given theirs after its photos (_give_clips): None, none
+    (the photos' one-off's); CLIPS_RECORDED, those `handed` (an index's); CLIPS_ALL, every one (the clips' one-off's)."""
     baked, snapshot, walk, chunk_lines = Baked(), [], baking.walk(stop), [True]
     if write:
         owe_first(library, folders, handed)
@@ -262,8 +270,8 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
                 if not snapshot:
                     snapshot.append(snapshot_service.before_a_long_write(library))
                 baked.recorded += _record_held(library, to_record)
-            if clips and not (baked.stalled or fields.dead or baked.roots_changed):
-                _give_clips(library, fields, folder, baked, snapshot, say_chunk)
+            if clips is not None and not (baked.stalled or fields.dead or baked.roots_changed):
+                _give_clips(library, fields, folder, None if clips == CLIPS_ALL else handed, baked, snapshot, say_chunk)
             if baked.stalled or fields.dead:
                 baked.stalled = True
                 break
@@ -416,8 +424,9 @@ def _record_held(library, to_record):
     return recorded
 
 
-def _give_clips(library, fields, folder, baked, snapshot, on_chunk):
-    """Give each clip directly in `folder` whose row records no identity one (the module): planned by identity.to_give
+def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
+    """Give each clip directly in `folder` whose row records no identity one (the module), of `recorded` alone ({paths.key:
+    ...}, the clips the index recorded this run) unless it is None: planned by identity.to_give
     of the none its row records and its guard (field_values.clip_whole), written as the folder's second internal change
     (_write: each file read again just before, one holding an id since kept, _mint_kept, its row following; the first
     write of the run takes the run's snapshot, `snapshot`); counted in `baked` from what the write reported, never what
@@ -432,7 +441,8 @@ def _give_clips(library, fields, folder, baked, snapshot, on_chunk):
         conn.close()
     to_give = {}
     for path in group:
-        if paths.key(path) not in rows or rows[paths.key(path)][2]:
+        if paths.key(path) not in rows or rows[paths.key(path)][2] or (recorded is not None
+                                                                        and paths.key(path) not in recorded):
             continue
         try:
             minted = identity.to_give("", field_values.clip_whole(path))

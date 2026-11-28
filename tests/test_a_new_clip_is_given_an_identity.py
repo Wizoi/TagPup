@@ -5,9 +5,12 @@ and runs no command.
 What the owner lives through, each clip laid out as the live ones are (tests/corpus.py's captured headers, the bare
 self-closing Description of 39 live clips, an Adobe packet, a free run after the XMP box, a camera's zeros after the
 last box; every text fictional):
-- each clip of the folder whose row records no DocumentID is given one, `xmp.did:` as a photo's, by an in-place patch
+- each clip the index recorded this run whose row records no DocumentID is given one, `xmp.did:` as a photo's, by an
+  in-place patch
   of its XMP (appended, grown at the end, or over its free run): its old bytes kept, its row holding the id and the
-  stamp of the file written; one holding an id already is written nothing. History lists nothing, and no record is
+  stamp of the file written; one holding an id already is written nothing. An old clip of the folder the index did not
+  record this run is written nothing (DECISIONS 2026-11-28, clips minted by the index: only those it recorded); the
+  one-off's bake of every clip (CLIPS_ALL, stage K1) gives it its id. History lists nothing, and no record is
   left; the line says "clips given an identity N, left N (layout), held N";
 - a clip the patch does not place (a tail that is not zeros, two XMP boxes, no moov) is written nothing and counted
   left, every index; a clip another program holds open is counted held, and the next index gives it its id;
@@ -97,6 +100,7 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
         self.library = Library(self.db_path)
         self.folder = paths.stored(os.path.join(self.home.root, "Quay"))
         os.makedirs(self.folder)
+        self.handed = {}
 
     def laid(self, name, data=None):
         path = os.path.join(self.folder, name)
@@ -104,8 +108,9 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
             handle.write(LAYOUTS[name][0] if data is None else data)
         return path
 
-    def recorded(self, *clip_paths):
-        """Each of `clip_paths` recorded as the indexer reads it (Fields.whole, record_indexed)."""
+    def recorded(self, *clip_paths, this_run=True):
+        """Each of `clip_paths` recorded as the indexer reads it (Fields.whole, record_indexed), and handed to the bake as
+        the CLI's index hands each clip it recorded (tagpup_cli._index_clips); not `this_run`, an earlier index's."""
         records = photo_rows.read_whole(EXIFTOOL, list(clip_paths))
 
         def record(conn):
@@ -113,11 +118,13 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
                 photo_rows.added(conn, each["path"])
                 photos.record_indexed(conn, each["path"], each)
         db.write_with_connection(self.db_path, record)
+        if this_run:
+            self.handed.update({paths.key(each["path"]): ((each["mtime"], each["size"]), None, None) for each in records})
 
-    def bake(self):
+    def bake(self, clips=bake_after_index.CLIPS_RECORDED):
         with field_values.opened(EXIFTOOL) as fields:
-            return bake_after_index.bake_folders(self.library, fields, DETECTOR,
-                                                 [self.folder], {})
+            return bake_after_index.bake_folders(self.library, fields, DETECTOR, [self.folder], dict(self.handed),
+                                                 clips=clips)
 
     def row_of(self, path):
         """(document_id, mtime, size) the clip's row holds."""
@@ -181,6 +188,23 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
         again = self.bake()
         self.assertEqual((0, 3), (again.clips_given, again.clips_left), again)
         self.assertEqual(written, {name: bytes_of(path) for name, path in made.items()}, "a second index wrote a clip")
+
+    def test_an_index_gives_only_the_clips_it_recorded_and_the_bake_of_every_clip_gives_the_others(self):
+        new = self.laid("no xmp.mp4")
+        old = self.laid("bare description.mp4")
+        self.recorded(old, this_run=False)   # an earlier index's, before a clip carried an identity
+        self.recorded(new)
+        before = bytes_of(old)
+
+        baked = self.bake()
+
+        self.assertEqual((1, 0), (baked.clips_given, baked.clips_left), baked)
+        self.assertGiven(new, LAYOUTS["no xmp.mp4"][0])
+        self.assertEqual((before, None), (bytes_of(old), self.row_of(old)[0]), "an index wrote a clip it did not record")
+        self.handed.clear()   # the next run, the one-off's (K1): it records nothing
+        every = self.bake(clips=bake_after_index.CLIPS_ALL)
+        self.assertEqual(1, every.clips_given, every)
+        self.assertGiven(old, before)
 
     @unittest.skipUnless(os.name == "nt", "a file open elsewhere is refused by Windows' sharing")
     def test_a_clip_another_program_holds_open_is_counted_held_and_given_its_id_by_the_next_index(self):
@@ -278,13 +302,20 @@ class AFolderOfClipsIndexedByTheCli(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_a_clip_of_a_folder_with_no_photo_is_given_its_id_by_the_index(self):
+    def test_a_clip_of_a_folder_with_no_photo_is_given_its_id_by_the_index_and_an_old_one_is_written_nothing(self):
+        old = os.path.join(self.folder, "slipway.mp4")
+        with open(old, "wb") as handle:
+            handle.write(BASE)
+        with mock.patch.object(bake_after_index, "_give_clips"):   # an index from before a clip carried an identity
+            result = CliRunner().invoke(tagpup_cli.cli, ["--db", self.db_path, "index", self.folder])
+        self.assertEqual(0, result.exit_code, result.output)
         path = os.path.join(self.folder, "launch.mp4")
         with open(path, "wb") as handle:
             handle.write(BASE)
         result = CliRunner().invoke(tagpup_cli.cli, ["--db", self.db_path, "index", self.folder])
         self.assertEqual(0, result.exit_code, result.output)
         self.assertIn("clips given an identity 1, left 0 (layout), held 0", " ".join(result.output.split()))
+        self.assertEqual(BASE, bytes_of(old), "the index wrote a clip it did not record")
         held = fields.read_document_id(photo_rows.read_whole(EXIFTOOL, [path])[0]["raw_metadata"])
         conn = db.connect(db.readonly_uri(self.db_path), uri=True)
         try:
@@ -304,7 +335,8 @@ class ConvertAndMakeSmallerKeepTheId(AnOldClipInTheLibrary):
                 photo_id = self.index(path)[0]
                 with field_values.opened(EXIFTOOL) as fields_:
                     baked = bake_after_index.bake_folders(self.vl.library, fields_, DETECTOR,
-                                                          [paths.stored(self.folder)], {})
+                                                          [paths.stored(self.folder)], {},
+                                                          clips=bake_after_index.CLIPS_ALL)
                 self.assertEqual(1, baked.clips_given, baked)
                 held = fields.read_document_id(self.held(path, DOCUMENT_ID))
                 result = self.convert(path, reason=reason)
