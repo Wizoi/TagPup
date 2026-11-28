@@ -67,7 +67,10 @@ reason and written nothing, its row unstamped by it, and keeps no id until a bak
 clips it records, and a clip, owed to an index by its stamp alone, has no fingerprint row to make it owed, so the next
 index of its folder does not try it again. The one-off's bake of every clip (CLIPS_ALL, stage K1), or the file changing
 so an index records it again, gives it its id. One that came to hold an id since its row was read keeps it, and its row
-follows (_mint_kept).
+follows (_mint_kept), counted `clips_recorded` from the rows read again after. The one-off's dry run (not `write`) plans
+each such clip as its write would, its boxes and packet read and nothing written (field_values.clip_planned): to give by
+how the patch places it, its file's id to record in its row, or left by its layout; one held open is told by a write
+alone.
 """
 import collections
 import dataclasses
@@ -149,7 +152,9 @@ class Baked:
     those of them whose file held its bake and was written its identity alone (said, and counted among the files that
     held it already, not among those written: no bake was); `incomplete`, the photos written nothing for their file may be an incomplete copy (_incomplete);
     `clips_given`, `clips_left`, `clips_held`, the clips whose write gave them an identity, left by their layout, held
-    open by another program (_give_clips)."""
+    open by another program, `clips_recorded`, those whose row was given the id their file held (_give_clips); counted only
+    by a run that writes nothing, `clips_to_give`, the clips planned one, by how their patch places it, and
+    `clips_to_record`, those whose file holds one their row does not record."""
     planned: int = 0
     written: int = 0
     current: int = 0
@@ -172,6 +177,9 @@ class Baked:
     clips_given: int = 0
     clips_left: int = 0
     clips_held: int = 0
+    clips_recorded: int = 0
+    clips_to_give: collections.Counter = dataclasses.field(default_factory=collections.Counter)
+    clips_to_record: int = 0
 
     def said(self):
         """The run in one line, counts only (the paths name people)."""
@@ -220,7 +228,8 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
     record it this run (the one-off's, scripts/mint_identities.py; never an index's, D1), decoded here to be; and one
     holding its bake and a DocumentID its row does not record has its row given it (_record_held), its file written
     nothing. Not `write`: each folder is planned and counted (`planned`, `to_mint`, `to_mint_alone`, `to_record`,
-    `current`, `incomplete`, `not_answered`, `cannot`), and nothing is written, a file or a row. `clips`, which clips
+    `current`, `incomplete`, `not_answered`, `cannot`, and its clips' `clips_to_give`, `clips_to_record` and
+    `clips_left`), and nothing is written, a file or a row. `clips`, which clips
     of each written folder whose row records no identity are given theirs after its photos (_give_clips): None, none
     (the photos' one-off's); CLIPS_RECORDED, those `handed` (an index's); CLIPS_ALL, every one (the clips' one-off's)."""
     baked, snapshot, walk, chunk_lines = Baked(), [], baking.walk(stop), [True]
@@ -256,25 +265,23 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
             if not write:
                 baked.planned += len(to_bake)
                 baked.to_mint_alone += len(id_alone)
-                baked.stalled = baked.stalled or fields.dead
-                if baked.stalled:
-                    break
-                continue
-            # A photo holding its bake already, and written nothing, has its row now: its file holds the bake.
-            _adopt(library, {key: (photo_id, decode, decode.stamp) for key, (photo_id, decode) in unfingerprinted.items()
-                             if key not in to_bake}, handed, baked)
-            written = None
-            if to_bake and not baked.stalled:
-                if not snapshot:
-                    snapshot.append(snapshot_service.before_a_long_write(library))
-                written = _write(library, fields, stored, to_bake, baked, say_chunk, id_alone)
-            _adopt(library, _given_after(unfingerprinted, id_alone, written), handed, baked)
-            if to_record and not baked.stalled:
-                if not snapshot:
-                    snapshot.append(snapshot_service.before_a_long_write(library))
-                baked.recorded += _record_held(library, to_record)
+            else:
+                # A photo holding its bake already, and written nothing, has its row now: its file holds the bake.
+                _adopt(library, {key: (photo_id, decode, decode.stamp) for key, (photo_id, decode)
+                                 in unfingerprinted.items() if key not in to_bake}, handed, baked)
+                written = None
+                if to_bake and not baked.stalled:
+                    if not snapshot:
+                        snapshot.append(snapshot_service.before_a_long_write(library))
+                    written = _write(library, fields, stored, to_bake, baked, say_chunk, id_alone)
+                _adopt(library, _given_after(unfingerprinted, id_alone, written), handed, baked)
+                if to_record and not baked.stalled:
+                    if not snapshot:
+                        snapshot.append(snapshot_service.before_a_long_write(library))
+                    baked.recorded += _record_held(library, to_record)
             if clips is not None and not (baked.stalled or fields.dead or baked.roots_changed):
-                _give_clips(library, fields, folder, None if clips == CLIPS_ALL else handed, baked, snapshot, say_chunk)
+                _give_clips(library, fields, folder, None if clips == CLIPS_ALL else handed, baked, snapshot, say_chunk,
+                            write)
             if baked.stalled or fields.dead:
                 baked.stalled = True
                 break
@@ -283,21 +290,21 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
     return baked
 
 
-def folders_owed_an_identity(library):
-    """[(folder, photos, with no identity)]: each folder (native) directly holding a photo of a baked kind whose row
-    records no identity, with how many photos of a baked kind it holds directly and how many of them record none, in
-    path order: the folders the one-off plans (scripts/mint_identities.py), the photos its line accounts for. Rows only:
-    the file's own read decides each photo (_minted, _record_held), and a rerun finds the photos given one since recorded
-    (follow_fields)."""
+def folders_owed_an_identity(library, clips=False):
+    """[(folder, photos, with no identity)]: each folder (native) directly holding a photo of a baked kind (with `clips`,
+    a clip: store.photos.IDENTITY_ALONE_KINDS) whose row records no identity, with how many photos of that kind it holds
+    directly and how many of them record none, in path order: the folders the one-off plans (scripts/mint_identities.py),
+    the photos its line accounts for. Rows only: the file's own read decides each photo (_minted, _record_held, _give_clips),
+    and a rerun finds the photos given one since recorded (follow_fields)."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         held = {paths.key(path) for path in store_photos.identities(conn)}
         rows = store_photos.stamps(conn, with_kind=True)
     finally:
         conn.close()
-    folders = {}
+    folders, kinds = {}, store_photos.IDENTITY_ALONE_KINDS if clips else store_photos.BAKED_KINDS
     for _id, path, _mtime, _size, kind in rows:
-        if kind in store_photos.BAKED_KINDS:
+        if kind in kinds:
             key = paths.key(os.path.dirname(path))
             spelled, photos, no_id = folders.get(key, (os.path.dirname(path), 0, 0))
             folders[key] = (spelled, photos + 1, no_id + (paths.key(path) not in held))
@@ -429,13 +436,14 @@ def _record_held(library, to_record):
     return recorded
 
 
-def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
+def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, write=True):
     """Give each clip directly in `folder` whose row records no identity one (the module), of `recorded` alone ({paths.key:
     ...}, the clips the index recorded this run) unless it is None: planned by identity.to_give
     of the none its row records and its guard (field_values.clip_whole), written as the folder's second internal change
     (_write: each file read again just before, one holding an id since kept, _mint_kept, its row following; the first
     write of the run takes the run's snapshot, `snapshot`); counted in `baked` from what the write reported, never what
-    was asked. A share that does not answer ends the run (stalled)."""
+    was asked. A share that does not answer ends the run (stalled). Not `write`: each is planned as its write would be
+    (field_values.clip_planned) and counted (`clips_to_give` by how, `clips_to_record`, `clips_left`), nothing written."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         stored = store_roots.to_row(conn, folder)
@@ -451,6 +459,7 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
             continue
         try:
             minted = identity.to_give("", field_values.clip_whole(path))
+            file_id, how = field_values.clip_planned(path, {DOCUMENT_ID: [minted]}) if minted and not write else ("", "")
         except field_values.NotAnswered:
             baked.not_answered += 1
             baked.stalled = True
@@ -461,6 +470,12 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
             continue
         if minted is None:
             baked.clips_left += 1
+        elif file_id:   # its write keeps the file's id, its row following (_mint_kept): no patch is asked
+            baked.clips_to_record += 1
+        elif how is None:
+            baked.clips_left += 1
+        elif not write:
+            baked.clips_to_give[how] += 1
         else:
             to_give[paths.key(path)] = (path, {DOCUMENT_ID: [minted]})
     if not to_give:
@@ -474,6 +489,7 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
     left = sum(1 for sentence in refused if images.CLIP_NOT_PATCHED in sentence)
     held = sum(1 for sentence in refused if in_place.OPEN_ELSEWHERE in sentence)
     baked.clips_given += written.minted
+    baked.clips_recorded += _ids_recorded(library, [path for path, _values in to_give.values()]) - written.minted
     baked.clips_left += left
     baked.clips_held += held
     baked.conflicts += written.conflicts
@@ -483,6 +499,15 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
     baked.refused.update(written.refused)
     baked.stalled = baked.stalled or written.stalled
     baked.roots_changed = baked.roots_changed or written.roots_changed
+
+
+def _ids_recorded(library, clip_paths):
+    """How many of `clip_paths`, each recording no identity when its folder was read, record one now: rows only."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        return sum(1 for _id, _path, document_id in store_photos.rows_of(conn, clip_paths).values() if document_id)
+    finally:
+        conn.close()
 
 
 def _incomplete(path, decode, baked):

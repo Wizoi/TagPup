@@ -15,6 +15,17 @@ What the owner lives through:
   photos with none recorded) is counted by the dry run, and --apply records it in the row, its file written nothing;
   the run after finds none left;
 - a Ctrl+C in a dry run says nothing was written.
+
+With --clips (docs/plans/clip-identity.md, K1), each clip laid out as stage K's fixtures lay the live ones
+(tests/test_a_new_clip_is_given_an_identity.py's LAYOUTS):
+- a dry run counts the clips to give by how their patch places them, the one whose file holds an id its row lacks, and
+  those left by their layout (a tail not zeros, two XMP boxes, no moov), and writes nothing, a file, a row or a snapshot;
+- --apply gives each clip its id once, its row following, and the one whose file holds an id its row only; the clips
+  left by their layout and the one whose row records an id already (70 such in photo_index) are written nothing; a
+  second run writes nothing;
+- a clip a player holds open is counted held, written nothing, and given its id by the run after;
+- --apply is refused while TagPup runs and while another run holds the library;
+- the run killed after a clip's patch and before its `done`: the next run settles it, the clip ends with one id.
 """
 import json
 import os
@@ -37,14 +48,19 @@ from test_file_journal import field_of  # noqa: E402
 import tagpup_cli  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import byte_lock, paths  # noqa: E402
-from tagpup.files import bake, field_values, identity, images  # noqa: E402
+from tagpup.core import fields as core_fields  # noqa: E402
+from tagpup.files import bake, field_values, identity, images, in_place, segment_edits  # noqa: E402
 from tagpup.ml import clip  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import bake_after_index, baking  # noqa: E402
+from tagpup.services import bake_after_index, baking, file_changes, snapshots  # noqa: E402
 from tagpup.services import faces as face_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
-from tagpup.store import db  # noqa: E402
+from tagpup.store import db, file_journal  # noqa: E402
+from tagpup.store import photos as store_photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
+import photo_rows  # noqa: E402
+from test_a_new_clip_is_given_an_identity import BASE, LAYOUTS, bytes_of, uuid_box  # noqa: E402
+from test_file_journal import Crash, crash_at  # noqa: E402
 
 EXIFTOOL = own_home.installed_exiftool()
 SIZE = (640, 480)
@@ -282,6 +298,154 @@ class PhotosWithNoIdentityAreGivenOne(unittest.TestCase):
         self.assertEqual(0, code, said)
         self.assertIn("0 photo(s) in 0 folder(s) whose row records no identity", said)
         self.assertIn("all: 0 to mint (0 alone, 0 with their bake), 0 owed their bake alone, 0 already hold one", said)
+
+
+@unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
+class ClipsWithNoIdentityAreGivenOne(unittest.TestCase):
+    """The one-off's --clips (K1): the clips of a library indexed before a clip carried an identity."""
+
+    HELD = "xmp.did:5e0b2c71-another-program"
+
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="clips_with_no_identity_")
+        self.db_path = self.home.library("quay.db")
+        self.assertEqual(1, library_actions.create(self.db_path).changed)
+        servers = os.path.join(self.home.root, "servers")
+        os.makedirs(servers)
+        patcher = mock.patch.dict(os.environ, {"TAGPUP_SERVERS": servers})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.folder = paths.stored(os.path.join(self.home.root, "Quay"))
+        os.makedirs(self.folder)
+
+    def indexed(self, name, data):
+        """A clip of `data` recorded as the indexer reads it (Fields.whole, record_indexed), before the bake gave a clip
+        an id."""
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        (record,) = photo_rows.read_whole(EXIFTOOL, [path])
+
+        def add(conn):
+            photo_rows.added(conn, path)
+            store_photos.record_indexed(conn, path, record)
+        db.write_with_connection(self.db_path, add)
+        return path
+
+    def unlearned(self, path):
+        """The row of `path` as an index that never asked for its DocumentID left it: document_id NULL."""
+        def forget(conn):
+            where, params = store_roots.sql_equals(conn, "path", path)
+            conn.execute("UPDATE photos SET document_id = NULL WHERE " + where, params)
+        db.write_with_connection(self.db_path, forget, label="a clip's row that never learned its identity")
+
+    def ids(self, *clip_paths):
+        """{path: (the DocumentID its file holds, the one its row holds)}."""
+        conn = db.connect(db.readonly_uri(self.db_path), uri=True)
+        try:
+            rows = store_photos.rows_of(conn, list(clip_paths))
+        finally:
+            conn.close()
+        return {path: (core_fields.read_document_id(photo_rows.read_whole(EXIFTOOL, [path])[0]["raw_metadata"]),
+                       rows[paths.key(path)][2]) for path in clip_paths}
+
+    def run_script(self, apply):
+        said = []
+        code = mint_identities.run(self.db_path, apply, out=said.append, clips=True)
+        return code, " ".join(" ".join(said).split())
+
+    def test_each_clip_is_given_its_id_once_those_its_layout_refuses_are_left_and_one_holding_an_id_gets_its_row(self):
+        made = {name: self.indexed(name, data) for name, (data, _given) in LAYOUTS.items()}
+        adobe = self.indexed("adobe.mp4", BASE + uuid_box(corpus.PREMIERE))   # its row records its id: 70 live
+        held = os.path.join(self.folder, "held.mp4")
+        with open(held, "wb") as handle:
+            handle.write(BASE)
+        in_place.patch_clip(held, lambda old: segment_edits.new_packet(old, {identity.DOCUMENT_ID_FIELD: [self.HELD]}),
+                            lambda _record, _before: None)
+        self.indexed("held.mp4", bytes_of(held))
+        self.unlearned(held)
+        every = list(made.values()) + [adobe, held]
+        before = {path: bytes_of(path) for path in every}
+
+        with mock.patch.object(snapshots, "before_a_long_write", side_effect=AssertionError("a dry run took a snapshot")):
+            code, said = self.run_script(apply=False)
+        self.assertEqual(0, code, said)
+        self.assertIn("quay: 8 clip(s) in 1 folder(s) whose row records no identity", said)
+        self.assertIn("all: 4 to give (2 appended, 1 grown at the end, 1 in place), 1 already hold one in the file, their "
+                      "row to be recorded, 3 left by their layout.", said)
+        self.assertEqual(before, {path: bytes_of(path) for path in every}, "a dry run wrote a clip")
+        self.assertEqual({held: (self.HELD, None)}, self.ids(held), "a dry run wrote a row")
+        self.assertEqual({None}, {row for _file, row in self.ids(*made.values()).values()}, "a dry run wrote a row")
+
+        code, said = self.run_script(apply=True)
+        self.assertEqual(0, code, said)
+        self.assertIn("all: wrote 4 clip identit(ies), recorded 1 from their files.", said)
+        self.assertIn(bake_after_index._SAID_CLIPS % (4, 3, 0), said)
+        given = self.ids(*made.values())
+        for name, path in made.items():
+            if LAYOUTS[name][1]:
+                self.assertTrue(str(given[path][0]).startswith("xmp.did:"), name)
+                self.assertEqual(given[path][0], given[path][1], "%s: the row does not hold its file's id" % name)
+            else:
+                self.assertEqual((before[path], (None, None)), (bytes_of(path), given[path]), "%s was written" % name)
+        self.assertEqual(4, len({ids for ids in given.values() if ids[0]}), "two clips given one id")
+        self.assertEqual({held: (self.HELD, self.HELD)}, self.ids(held), "the row does not record its file's id")
+        self.assertEqual((before[held], before[adobe]), (bytes_of(held), bytes_of(adobe)), "a clip holding an id was written")
+        self.assertEqual([], file_journal.unfinished(self.db_path), "a mint left its record")
+
+        written = {path: bytes_of(path) for path in every}
+        code, said = self.run_script(apply=True)
+        self.assertEqual(0, code, said)
+        self.assertIn("quay: 3 clip(s) in 1 folder(s) whose row records no identity", said)
+        self.assertIn("all: wrote 0 clip identit(ies), recorded 0 from their files.", said)
+        self.assertEqual(written, {path: bytes_of(path) for path in every}, "a second run wrote a clip")
+        code, said = self.run_script(apply=False)
+        self.assertIn("all: 0 to give (none), 0 already hold one in the file, their row to be recorded, 3 left by their "
+                      "layout.", said)
+
+    @unittest.skipUnless(os.name == "nt", "a file open elsewhere is refused by Windows' sharing")
+    def test_a_clip_a_player_holds_open_is_counted_held_and_given_its_id_by_the_run_after(self):
+        path = self.indexed("no xmp.mp4", BASE)
+        with open(path, "rb"):
+            code, said = self.run_script(apply=True)
+        self.assertIn("all: wrote 0 clip identit(ies), recorded 0 from their files.", said)
+        self.assertIn(bake_after_index._SAID_CLIPS % (0, 0, 1), said)
+        self.assertEqual((BASE, {path: (None, None)}), (bytes_of(path), self.ids(path)))
+        code, said = self.run_script(apply=True)
+        self.assertEqual(0, code, said)
+        self.assertIn("all: wrote 1 clip identit(ies)", said)
+        ((file_id, row_id),) = self.ids(path).values()
+        self.assertEqual(file_id, row_id)
+        self.assertTrue(str(file_id).startswith("xmp.did:"))
+
+    def test_apply_is_refused_while_tagpup_runs_or_another_run_holds_the_library(self):
+        path = self.indexed("no xmp.mp4", BASE)
+        with mock.patch.object(mint_identities.launcher, "running", return_value=[{"pid": 4242}]):
+            self.assertEqual((1, mint_identities.APP_RUNNING % 1), self.run_script(apply=True))
+        lock = byte_lock.Lock(self.db_path + mint_identities.LOCK)
+        self.assertTrue(lock.acquire())
+        try:
+            self.assertEqual((1, mint_identities.TWO_AT_ONCE), self.run_script(apply=True))
+        finally:
+            lock.release()
+        self.assertEqual((BASE, {path: (None, None)}), (bytes_of(path), self.ids(path)))
+
+    def test_a_run_killed_after_a_clips_patch_is_settled_by_the_next_and_the_clip_ends_with_one_id(self):
+        path = self.indexed("no xmp.mp4", BASE)
+        with mock.patch.object(file_changes, "_reached", side_effect=crash_at(file_changes.STEPS[4])):
+            with self.assertRaises(Crash):
+                self.run_script(apply=True)
+        self.assertNotEqual(BASE, bytes_of(path), "the kill came before the patch")
+        code, said = self.run_script(apply=True)
+        self.assertEqual(0, code, said)
+        ((file_id, row_id),) = self.ids(path).values()
+        self.assertTrue(str(file_id).startswith("xmp.did:"))
+        self.assertEqual(file_id, row_id, "the clip's row does not hold its file's one id")
+        self.assertEqual([], file_journal.unfinished(self.db_path))
+        settled = bytes_of(path)
+        code, said = self.run_script(apply=True)
+        self.assertIn("quay: 0 clip(s) in 0 folder(s) whose row records no identity", said)
+        self.assertEqual(settled, bytes_of(path), "a settled clip was written again")
 
 
 if __name__ == "__main__":

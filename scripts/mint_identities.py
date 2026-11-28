@@ -12,7 +12,24 @@ its bake is written its identity alone, its bake never rewritten; one owed its b
 would. A photo holding its bake and an identity its row does not record has its row given it (store.photos.follow_fields,
 as a read records it), its file written nothing. A photo that does not decode, may be an incomplete copy, or that the
 library cannot plan (no vector, never examined) is counted and left as it is. A PNG or a TIFF is written by ExifTool's
-rewrite, as the bake's mint of one is. A clip is never baked, and is not minted here.
+rewrite, as the bake's mint of one is. A clip is never baked, and is not minted but by --clips.
+
+--clips, the one-off K1 of docs/plans/clip-identity.md (DECISIONS 2026-11-28, A CLIP CARRIES AN IDENTITY): the clips
+whose row records no identity instead (live, 2026-11-28: photo_index 2,851 of its 2,921 in 745 folders, every one holding
+an XMP box, 2,802 to be placed in place and 48 grown at the end, one whose file is gone; kr-track 5, appended; mu_dance 4,
+in place; none left by its layout, none holding an id its row lacks). Steady
+state: a clip an index records is given its id by the index's bake (stage K), no command run. This calls that bake with
+every clip of the folder (bake_folders' `clips` CLIPS_ALL), never a copy: each clip laid out as a patch understands it
+(field_values.clip_whole: its boxes' headers) is given an id by an in-place patch of its XMP, one internal change a
+folder; a clip whose file holds an id its row does not record has its row given it, its file written nothing (the
+write's read before it, _mint_kept). The folder's photos owed their bake are baked with it, as the next index would; its
+photos are not given an identity alone (that is the run without --clips). A dry run reads each clip's boxes and packet
+and plans its patch, nothing written: to give by how the patch places it (in place, grown at the end, appended), already
+held in the file, left by its layout (a tail that is not zeros, two XMP boxes, no moov, fragments, a last box of size 0).
+A clip a player holds open is told by --apply alone: counted held, written nothing, never waited for, given its id by a
+run after. A clip under Convert is never reached: Convert runs only in the app, which --apply refuses, and one cut short
+leaves its change in the journal, settled before this run's first write (write_fields settles first); its scratch copy
+has no row.
 
 Dry run by default: each folder holding a photo whose row records no identity is planned, its photos decoded (hours on
 photo_index; --limit N plans the first N folders), and counted, every photo of the folder in one of the line's parts;
@@ -26,13 +43,16 @@ again to go on: a photo given an identity is never given a second, and its row r
 
 Deleted when the header count ("N photo(s) ... whose row records no identity") is 0 after an --apply; a photo it
 refuses (one that does not decode, an incomplete copy, one the library cannot plan) keeps it above 0, and is the owner's
-to look at first. Deleted with it: this script; in tagpup/services/bake_after_index.py folders_owed_an_identity,
-bake_folders' `mint_current` and `write=False` and their branches (in _planned and _minted too), Baked.to_mint,
-to_mint_alone, to_record and recorded, and _record_held; tests/test_photos_with_no_identity_are_given_one.py and its
-rows in tests/owners.py and tests/tiers.py.
+to look at first. With --clips, when its dry run says 0 to give and 0 to record (the clips left by their layout stay
+counted, for the owner). Deleted with it: this script; in tagpup/services/bake_after_index.py folders_owed_an_identity,
+bake_folders' `mint_current` and `write=False` and their branches (in _planned, _minted and _give_clips too), Baked.to_mint,
+to_mint_alone, to_record, recorded, clips_to_give, clips_to_record and clips_recorded, _record_held and _ids_recorded;
+field_values.clip_planned and in_place.clip_planned; tests/test_photos_with_no_identity_are_given_one.py and its rows in
+tests/owners.py and tests/tiers.py.
 
     .venv/Scripts/python.exe scripts/mint_identities.py --library photo_index
     .venv/Scripts/python.exe scripts/mint_identities.py --library photo_index --apply
+    .venv/Scripts/python.exe scripts/mint_identities.py --library photo_index --clips --limit 1 --apply
 """
 import argparse
 import collections
@@ -76,8 +96,20 @@ def added(total, one):
             setattr(total, field.name, getattr(total, field.name) + value)
 
 
-def told(baked, apply):
-    """A run's or a folder's counts in one sentence: with `apply`, what the writes reported; else what was planned."""
+def told(baked, apply, clips=False):
+    """A run's or a folder's counts in one sentence: with `apply`, what the writes reported; else what was planned. With
+    `clips`, of the clips."""
+    if clips and apply:
+        return "wrote %d clip identit(ies), recorded %d from their files. %s" % (
+            baked.clips_given, baked.clips_recorded, baked.said())
+    if clips:
+        placed = ", ".join("%d %s" % (n, how) for how, n in sorted(baked.clips_to_give.items()))
+        more = [("%d photo(s) owed their bake, baked with them" % baked.planned) if baked.planned else "",
+                ("%d not answered (a share away)" % baked.not_answered) if baked.not_answered else "",
+                ("%d whose boxes could not be read" % baked.failed) if baked.failed else ""]
+        return "%d to give (%s), %d already hold one in the file, their row to be recorded, %d left by their layout%s." % (
+            sum(baked.clips_to_give.values()), placed or "none", baked.clips_to_record, baked.clips_left,
+            "".join("; " + each for each in more if each))
     if apply:
         return "wrote %d identit(ies), recorded %d from their files. %s" % (baked.minted, baked.recorded, baked.said())
     left = [("%d possibly incomplete copies" % baked.incomplete) if baked.incomplete else "",
@@ -103,8 +135,9 @@ class Stop:
         say("Stopping after the folder under way (Ctrl+C again stops at once).")
 
 
-def run(db_path, apply, limit=None, show_folders=False, out=say):
-    """Plan, or with `apply` write, the identities of `db_path`'s photos that hold none. Returns the exit code."""
+def run(db_path, apply, limit=None, show_folders=False, out=say, clips=False):
+    """Plan, or with `apply` write, the identities of `db_path`'s photos (with `clips`, its clips) that hold none.
+    Returns the exit code."""
     name = os.path.splitext(os.path.basename(db_path))[0]
     if not os.path.isfile(db_path):
         out("%s: there is no library at the path given." % name)
@@ -124,9 +157,10 @@ def run(db_path, apply, limit=None, show_folders=False, out=say):
     try:
         # A dry run writes nothing: the settings peeked, a half-done change left for the next open to settle.
         settings = runtime.library_settings(library) if apply else runtime.peek_settings(library)
-        folders = bake_after_index.folders_owed_an_identity(library)
-        out("%s: %d photo(s) in %d folder(s) whose row records no identity." % (
-            name, sum(no_id for _folder, _photos, no_id in folders), len(folders)))
+        kind = "clip(s)" if clips else "photo(s)"
+        folders = bake_after_index.folders_owed_an_identity(library, clips)
+        out("%s: %d %s in %d folder(s) whose row records no identity." % (
+            name, sum(no_id for _folder, _photos, no_id in folders), kind, len(folders)))
         folders = folders[:limit] if limit else folders
         if apply and folders:
             taken = snapshots.before_a_long_write(library)
@@ -137,11 +171,13 @@ def run(db_path, apply, limit=None, show_folders=False, out=say):
                 if stop.presses:
                     out("Stopped before folder %d of %d: run it again to go on." % (number, len(folders)))
                     break
-                baked = bake_after_index.bake_folders(library, fields, detector, [folder], {}, mint_current=True,
-                                                      write=apply)
+                baked = bake_after_index.bake_folders(
+                    library, fields, detector, [folder], {}, mint_current=not clips, write=apply,
+                    clips=bake_after_index.CLIPS_ALL if clips else None)
                 added(total, baked)
-                out("Folder %d of %d (%d photo(s), %d with no identity recorded): %s%s" % (
-                    number, len(folders), photos, no_id, told(baked, apply), (" " + folder) if show_folders else ""))
+                out("Folder %d of %d (%d %s, %d with no identity recorded): %s%s" % (
+                    number, len(folders), photos, kind, no_id, told(baked, apply, clips),
+                    (" " + folder) if show_folders else ""))
                 if baked.stalled or baked.roots_changed:
                     out("Ended at that folder: run it again when its share answers.")
                     break
@@ -150,7 +186,7 @@ def run(db_path, apply, limit=None, show_folders=False, out=say):
             out("Stopped: a dry run, nothing was written.")
             return 130
         out("Stopped at once: the file under way is settled at the next open of the library. Before the folder under "
-            "way: %s Run it again to go on." % told(total, apply))
+            "way: %s Run it again to go on." % told(total, apply, clips))
         return 130
     finally:
         if before is not None:
@@ -161,7 +197,7 @@ def run(db_path, apply, limit=None, show_folders=False, out=say):
                 os.remove(db_path + LOCK)
             except OSError:   # another run holds it meanwhile, or it is gone
                 pass
-    out("%s, all: %s" % (name, told(total, apply)))
+    out("%s, all: %s" % (name, told(total, apply, clips)))
     if not apply:
         out("A dry run: nothing was written. --apply writes them, with TagPup closed and no `TagPup CLI` index "
             "running meanwhile, after a snapshot.")
@@ -174,11 +210,12 @@ def main(argv=None):
     parser.add_argument("--apply", action="store_true", help="write; without it, plan and count, writing nothing")
     parser.add_argument("--limit", type=int, default=None, help="plan (or write) only the first N folders")
     parser.add_argument("--show-folders", action="store_true", help="name each folder on its line (names people)")
+    parser.add_argument("--clips", action="store_true", help="the clips whose row records no identity, not the photos")
     args = parser.parse_args(argv)
     named = args.library
     db_path = named if os.path.isabs(named) else tagpup_config.library_path(
         named if named.endswith(".db") else named + ".db")
-    return run(db_path, args.apply, args.limit, args.show_folders)
+    return run(db_path, args.apply, args.limit, args.show_folders, clips=args.clips)
 
 
 if __name__ == "__main__":

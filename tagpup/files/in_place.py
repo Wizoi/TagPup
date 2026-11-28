@@ -317,21 +317,41 @@ def patch_clip(path, new_packet, saving, title=None, category=None, dates=None):
     it); any other OSError the open or a write raised; whatever `new_packet` or `saving` raises."""
     with _opened_to_patch(path) as lent:
         found = lent.bounded(path, lambda: _packet_of(lent.handle, title, category))
-        if found is None:
+        planned = None if found is None else _patch_of(found, new_packet, title, category, dates)
+        if planned is None:
             return None
-        layout, old, freed, xtra_read = found
-        made = new_packet(old)
-        if made is None:
-            return None
-        packet, stale = made
-        if packet == old and title is None and category is None and not dates:
-            return tuple(stale)
-        placed = clip_patch.patch(layout, None if packet == old else packet, title, freed, category, xtra_read, dates)
-        if placed is None:
-            return None
+        placed, stale = planned
         if placed.ranges:
             _written(lent, path, placed.ranges, stale, saving, grow=True, size=placed.size)
-        return tuple(stale)
+        return stale
+
+
+def _patch_of(found, new_packet, title=None, category=None, dates=None):
+    """(the clip_patch.Patch that writes `new_packet`'s packet, `title`, `category` and `dates` into the clip _packet_of
+    `found` read -- no ranges: it holds them already --, the fields left stale, a tuple), or None when it is not a
+    patch's: patch_clip's plan, and clip_planned's. Reads and writes nothing."""
+    layout, old, freed, xtra_read = found
+    made = new_packet(old)
+    if made is None:
+        return None
+    packet, stale = made
+    if packet == old and title is None and category is None and not dates:
+        return clip_patch.Patch((), layout.file_size, clip_patch.IN_PLACE), tuple(stale)
+    placed = clip_patch.patch(layout, None if packet == old else packet, title, freed, category, xtra_read, dates)
+    return None if placed is None else (placed, tuple(stale))
+
+
+def clip_planned(path, new_packet):
+    """(the packet the clip at `path` holds, None for none or one no patch reads; how patch_clip would place
+    `new_packet`'s, clip_patch.IN_PLACE, GROWN or APPENDED, None when it is not a patch's), read as patch_clip reads it
+    (_packet_of, _patch_of) with a plain open, bounded by SECONDS; nothing written: a dry run's (field_values.clip_planned,
+    its one caller). Raises Away when its share does not answer, the OSError of the open or a read."""
+    def read():
+        with open(path, "rb") as handle:
+            return _packet_of(handle)
+    found = _bounded(path, read)
+    planned = None if found is None else _patch_of(found, new_packet)
+    return (None if found is None else found[1]), (None if planned is None else planned[0].how)
 
 
 def packet_held(path):

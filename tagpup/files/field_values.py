@@ -60,7 +60,7 @@ from exiftool.exceptions import ExifToolNotRunning
 from tagpup.core import dates, fields, paths
 from tagpup.core.result import Refused
 from tagpup.files import (bake, clip_patch, containers, exiftool_session, images, in_place, lock_owners,
-                          metadata, segment_edits, shares)
+                          metadata, segment_edits, shares, xmp_packet)
 
 logger = logging.getLogger(__name__)
 
@@ -762,6 +762,20 @@ def clip_whole(path):
     except in_place.Away:
         raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS) from None
     return layout is not None and clip_patch.understood(layout)
+
+
+def clip_planned(path, values):
+    """(the DocumentID the XMP of the clip at `path` holds, "" for none; how a write of `values` would patch it,
+    clip_patch.IN_PLACE, GROWN or APPENDED, None when the patch cannot place it), read as its write reads it
+    (in_place.clip_planned), nothing written: the dry run of the clips' one-off (bake_after_index._give_clips). Raises
+    NotAnswered when its share does not answer, the OSError of the open or a read."""
+    try:
+        old, how = in_place.clip_planned(path, lambda old: segment_edits.new_packet(old, values))
+    except in_place.Away:
+        raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS) from None
+    found = xmp_packet.read(old) if old else {}
+    ((_kind, name),) = fields.EDITED_AS[fields.CLIP_IDENTITY[0]]
+    return (str(found.get(name) or "").strip() if isinstance(found, dict) else ""), how
 
 
 def packet_given(scratch, packet):
