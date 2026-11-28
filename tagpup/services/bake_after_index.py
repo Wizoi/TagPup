@@ -63,8 +63,11 @@ index: only those it recorded); every such clip of the folder only when the one-
 (field_values.clip_whole): one internal change of the folder's clips, under the same operation, its XMP patched in
 place (field_values._clip_written's `minting`: no page's write names the field). A clip the patch cannot place (by its
 layout, before the plan or at the patch), one another program holds open, one away or in conflict is counted by its
-reason and written nothing, its row unstamped by it: the next index of its folder tries it again. One that came to
-hold an id since its row was read keeps it, and its row follows (_mint_kept).
+reason and written nothing, its row unstamped by it, and keeps no id until a bake that hands it: an index hands only the
+clips it records, and a clip, owed to an index by its stamp alone, has no fingerprint row to make it owed, so the next
+index of its folder does not try it again. The one-off's bake of every clip (CLIPS_ALL, stage K1), or the file changing
+so an index records it again, gives it its id. One that came to hold an id since its row was read keeps it, and its row
+follows (_mint_kept).
 """
 import collections
 import dataclasses
@@ -451,7 +454,7 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk):
             baked.stalled = True
             return
         except OSError as error:
-            logger.info("A clip's boxes could not be read for its identity, left for the next index: %s: %s", path, error)
+            logger.info("A clip's boxes could not be read for its identity, written nothing: %s: %s", path, error)
             baked.failed += 1
             continue
         if minted is None:

@@ -13,9 +13,12 @@ last box; every text fictional):
   one-off's bake of every clip (CLIPS_ALL, stage K1) gives it its id. History lists nothing, and no record is
   left; the line says "clips given an identity N, left N (layout), held N";
 - a clip the patch does not place (a tail that is not zeros, two XMP boxes, no moov) is written nothing and counted
-  left, every index; a clip another program holds open is counted held, and the next index gives it its id;
+  left, every index; a clip another program holds open is counted held and written nothing, keeps no id through a bake
+  that does not hand it (the next index of its folder, the clip unchanged, does not try it again), and is given it by a
+  bake that hands it again;
 - a second index gives none, and writes no clip;
-- a share that does not answer the look at a clip's boxes ends the run, nothing written;
+- a share that does not answer the look at a clip's boxes ends the run, nothing written; a bake that hands it again
+  gives it its id;
 - the index killed at each step of a clip's write: the next open settles it by its bytes, and the clip ends holding
   one id, in its file and its row;
 - a clip given an id by another library's bake between this bake's plan and its write keeps that one, its row
@@ -207,7 +210,7 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
         self.assertGiven(old, before)
 
     @unittest.skipUnless(os.name == "nt", "a file open elsewhere is refused by Windows' sharing")
-    def test_a_clip_another_program_holds_open_is_counted_held_and_given_its_id_by_the_next_index(self):
+    def test_a_clip_another_program_holds_open_is_counted_held_written_nothing_and_given_its_id_by_a_bake_that_hands_it(self):
         path = self.laid("no xmp.mp4")
         self.recorded(path)
         with open(path, "rb"):
@@ -215,17 +218,23 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
         self.assertEqual((0, 0, 1), (baked.clips_given, baked.clips_left, baked.clips_held), baked)
         self.assertEqual(LAYOUTS["no xmp.mp4"][0], bytes_of(path))
         self.assertIsNone(self.row_of(path)[0], "a clip not written was given an id in its row")
+        handed, self.handed = self.handed, {}   # the next index of the folder: the clip unchanged, it records nothing
+        later = self.bake()
+        self.assertEqual((0, 0), (later.clips_given, later.clips_held), later)
+        self.assertEqual((LAYOUTS["no xmp.mp4"][0], None), (bytes_of(path), self.row_of(path)[0]),
+                         "a bake that did not hand the clip gave it an id")
+        self.handed = handed   # a bake that hands it: K1's of every clip, or an index after the file changed
         self.assertEqual(1, self.bake().clips_given)
         self.assertGiven(path, LAYOUTS["no xmp.mp4"][0])
 
-    def test_a_share_that_does_not_answer_the_look_at_a_clip_ends_the_run_with_nothing_written(self):
+    def test_a_share_that_does_not_answer_the_look_at_a_clip_ends_the_run_with_nothing_written_and_a_bake_that_hands_it_gives_it(self):
         path = self.laid("no xmp.mp4")
         self.recorded(path)
         with mock.patch.object(in_place, "layout_held", side_effect=in_place.Away("asleep")):
             baked = self.bake()
         self.assertEqual((True, 1, 0), (baked.stalled, baked.not_answered, baked.clips_given), baked)
         self.assertEqual(LAYOUTS["no xmp.mp4"][0], bytes_of(path))
-        self.assertEqual(1, self.bake().clips_given, "the next index gives it")
+        self.assertEqual(1, self.bake().clips_given, "a bake that hands it again gives it")
 
     def test_a_kill_at_each_step_of_a_clips_write_is_settled_by_its_bytes_and_it_ends_with_one_id(self):
         for n, step in enumerate((file_changes.STEPS[1], file_changes.PATCH_SAVED, file_changes.STEPS[4])):
