@@ -468,9 +468,8 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
         try:
             if write:
                 minted = identity.to_give("", field_values.clip_whole(path))
-            else:   # a dry run walks its boxes once: the guard and the patch's plan
-                whole, how = field_values.clip_planned(path, {DOCUMENT_ID: [identity.mint_document_id()]})
-                minted = identity.to_give("", whole)
+            else:   # a dry run walks its boxes once: its guard, to the one rule, and the patch of the id it gives
+                minted, how = field_values.clip_planned(path, lambda whole: identity.to_give("", whole), DOCUMENT_ID)
         except field_values.NotAnswered:
             baked.not_answered += 1
             baked.stalled = True
