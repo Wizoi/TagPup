@@ -300,7 +300,7 @@ AWAY_WHY = "its folder could not be reached just now (a network share that did n
 WRITER_REFUSED = "writer_refused"
 
 
-def leave_out_clips(result, photo_paths, unreadable="fail", read=None, operation=None):
+def leave_out_clips(result, photo_paths, unreadable="fail", read=None, minting=False):
     """The paths of `photo_paths` that are not clips (images.is_clip), in order, and the clips a journaled write of
     `read`, the fields it reads of each file, may patch: one reading only the fields of what a clip's write may change
     (field_values.writes: its tags, title and the name it had before its first rename; DECISIONS 2026-11-05, M7) and those its tags are
@@ -308,7 +308,7 @@ def leave_out_clips(result, photo_paths, unreadable="fail", read=None, operation
     write over every photo of a camera or a folder that leaves out what it cannot write), skipped with it -- read for
     nothing, planned and journaled for nothing, and never the error that stops a write at its first
     (`stop_at_first_error`): the photos named beside it are written. A clip's identity (fields.CLIP_IDENTITY) is read
-    and written only by a write under `operation` file_journal.INDEX_BAKE, the index's bake (DECISIONS 2026-11-28; the
+    and written only by a write `minting`, the index's bake's (file_journal.INDEX_BAKE; DECISIONS 2026-11-28; the
     writer's `minting`, field_values.clip_refused). A time shift reads a clip's EXIF dates, so it
     leaves every clip out. The one place of the refusal, asked by every writer of photo files before it reads one (write_fields,
     which gives `read`; file_only.write_fields, which does not: a clip of a folder the library does not hold has no
@@ -316,17 +316,17 @@ def leave_out_clips(result, photo_paths, unreadable="fail", read=None, operation
     a name, which leaves out a clip of a folder the library does not hold; a save of a clip is refused before its rename."""
     photos = []
     for path in photo_paths:
-        if images.is_clip(path) and not _clip_admitted(path, read, operation):
+        if images.is_clip(path) and not _clip_admitted(path, read, minting):
             (result.skip if unreadable == "skip" else result.fail)(path, images.CLIP_NOT_EDITED)
         else:
             photos.append(path)
     return photos
 
 
-def _clip_admitted(path, read, operation=None):
-    """May a journaled write of `operation` reading `read` patch the clip at `path` (leave_out_clips)?"""
+def _clip_admitted(path, read, minting=False):
+    """May a journaled write reading `read`, `minting` or not, patch the clip at `path` (leave_out_clips)?"""
     named = core_fields.fields_of(field_values.writes(path)) | (
-        frozenset(core_fields.CLIP_IDENTITY) if operation == file_journal.INDEX_BAKE else frozenset())
+        frozenset(core_fields.CLIP_IDENTITY) if minting else frozenset())
     return bool(named) and read is not None and set(read) <= named | frozenset(core_fields.TAG_SOURCE_FIELDS)
 
 
@@ -510,7 +510,8 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
         result.refuse(problem)
         return result
     # A clip is left out before anything is read of it (leave_out_clips), unless this write may patch it.
-    stored = leave_out_clips(result, [paths.stored(p) for p in photo_paths], unreadable, read, operation)
+    stored = leave_out_clips(result, [paths.stored(p) for p in photo_paths], unreadable, read,
+                             operation == file_journal.INDEX_BAKE)
     batch = batches.current()
     if fresh is None:
         # A photo on a share that does not answer is its error, at once in a capped write: read, it would cost ExifTool's
