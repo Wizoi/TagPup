@@ -68,9 +68,9 @@ clips it records, and a clip, owed to an index by its stamp alone, has no finger
 index of its folder does not try it again. The one-off's bake of every clip (CLIPS_ALL, stage K1), or the file changing
 so an index records it again, gives it its id. One that came to hold an id since its row was read keeps it, and its row
 follows (_mint_kept), counted `clips_recorded` from the rows read again after. The one-off's dry run (not `write`) plans
-each such clip as its write would, its boxes and packet read and nothing written (field_values.clip_planned): to give by
-how the patch places it, its file's id to record in its row, or left by its layout; one held open is told by a write
-alone.
+each such clip as its write would, its boxes and packet read and nothing written (field_values.clip_planned), and reads
+the folder's planned clips' DocumentID as the write reads it before it (one read of the folder): to give by how the patch
+places it, its file's id to record in its row, or left by its layout; one held open is told by a write alone.
 """
 import collections
 import dataclasses
@@ -443,7 +443,8 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
     (_write: each file read again just before, one holding an id since kept, _mint_kept, its row following; the first
     write of the run takes the run's snapshot, `snapshot`); counted in `baked` from what the write reported, never what
     was asked. A share that does not answer ends the run (stalled). Not `write`: each is planned as its write would be
-    (field_values.clip_planned) and counted (`clips_to_give` by how, `clips_to_record`, `clips_left`), nothing written."""
+    (field_values.clip_planned; the DocumentID each holds read as the write reads it, core.fields.CLIP_IDENTITY) and
+    counted (`clips_to_give` by how, `clips_to_record`, `clips_left`), nothing written."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         stored = store_roots.to_row(conn, folder)
@@ -452,14 +453,14 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
         rows = store_photos.rows_of(conn, group)
     finally:
         conn.close()
-    to_give = {}
+    to_give, planned = {}, {}
     for path in group:
         if paths.key(path) not in rows or rows[paths.key(path)][2] or (recorded is not None
                                                                         and paths.key(path) not in recorded):
             continue
         try:
             minted = identity.to_give("", field_values.clip_whole(path))
-            file_id, how = field_values.clip_planned(path, {DOCUMENT_ID: [minted]}) if minted and not write else ("", "")
+            how = field_values.clip_planned(path, {DOCUMENT_ID: [minted]}) if minted and not write else ""
         except field_values.NotAnswered:
             baked.not_answered += 1
             baked.stalled = True
@@ -470,14 +471,12 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
             continue
         if minted is None:
             baked.clips_left += 1
-        elif file_id:   # its write keeps the file's id, its row following (_mint_kept): no patch is asked
-            baked.clips_to_record += 1
-        elif how is None:
-            baked.clips_left += 1
         elif not write:
-            baked.clips_to_give[how] += 1
+            planned[paths.key(path)] = (path, how)
         else:
             to_give[paths.key(path)] = (path, {DOCUMENT_ID: [minted]})
+    if planned:
+        _count_planned(fields, planned, baked)
     if not to_give:
         return
     if not snapshot:
@@ -499,6 +498,27 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
     baked.refused.update(written.refused)
     baked.stalled = baked.stalled or written.stalled
     baked.roots_changed = baked.roots_changed or written.roots_changed
+
+
+def _count_planned(fields, planned, baked):
+    """Count in `baked` the clips of `planned` ({paths.key(path): (path, how its patch places an id: None, not at all)}),
+    of a dry run: each whose file holds a DocumentID (read as the write reads it before it, its row to be given it:
+    _mint_kept) `clips_to_record`, else each the patch places `clips_to_give` by how, else `clips_left`. A share that does
+    not answer the read ends the run (stalled); a clip it could not read is counted failed."""
+    read = fields.read([path for path, _how in planned.values()], list(core_fields.CLIP_IDENTITY))
+    for key, (_path, how) in planned.items():
+        held = read.get(key)
+        if isinstance(held, field_values.NotAnswered):
+            baked.not_answered += 1
+            baked.stalled = True
+        elif isinstance(held, Exception) or held is None:
+            baked.failed += 1
+        elif core_fields.read_document_id(held):
+            baked.clips_to_record += 1
+        elif how is None:
+            baked.clips_left += 1
+        else:
+            baked.clips_to_give[how] += 1
 
 
 def _ids_recorded(library, clip_paths):

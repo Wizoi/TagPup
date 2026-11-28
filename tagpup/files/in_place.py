@@ -342,16 +342,16 @@ def _patch_of(found, new_packet, title=None, category=None, dates=None):
 
 
 def clip_planned(path, new_packet):
-    """(the packet the clip at `path` holds, None for none or one no patch reads; how patch_clip would place
-    `new_packet`'s, clip_patch.IN_PLACE, GROWN or APPENDED, None when it is not a patch's), read as patch_clip reads it
-    (_packet_of, _patch_of) with a plain open, bounded by SECONDS; nothing written: a dry run's (field_values.clip_planned,
-    its one caller). Raises Away when its share does not answer, the OSError of the open or a read."""
+    """How patch_clip would place `new_packet`'s packet into the clip at `path`, clip_patch.IN_PLACE, GROWN or APPENDED,
+    or None when it is not a patch's, read as patch_clip reads it (_packet_of, _patch_of) with a plain open, bounded by
+    SECONDS; nothing written: a dry run's (field_values.clip_planned, its one caller). Raises Away when its share does
+    not answer, the OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
             return _packet_of(handle)
     found = _bounded(path, read)
     planned = None if found is None else _patch_of(found, new_packet)
-    return (None if found is None else found[1]), (None if planned is None else planned[0].how)
+    return None if planned is None else planned[0].how
 
 
 def packet_held(path):
