@@ -239,7 +239,7 @@ class ANewClipIsGivenAnIdentity(unittest.TestCase):
                         self.bake()
                 with mock.patch.object(file_changes, "SCRATCH_STALE", 0):
                     file_changes.settle(self.library, exiftool_fields.opened(self, EXIFTOOL))
-                self.bake()
+                # Settled, with no bake after it: the settle's own write (the bake's, `minting`) gave the id.
                 held = self.assertGiven(path, LAYOUTS["no xmp.mp4"][0])
                 self.assertNothingListed()
                 written = bytes_of(path)
