@@ -222,7 +222,8 @@ _SCENARIO_FILES = {
         "test_bulk_writes_start_from_the_file test_a_bake_is_planned_from_the_library "
         "test_an_index_reads_a_bake "
         "test_the_index_writes_the_bake test_a_caption_repeating_the_title_is_cleared "
-        "test_a_long_change_cut_off_is_settled_in_chunks test_photos_with_no_identity_are_given_one"
+        "test_a_long_change_cut_off_is_settled_in_chunks test_photos_with_no_identity_are_given_one "
+        "test_a_new_clip_is_given_an_identity"
     ),
     "F4": "test_folder_watcher test_one_walk_of_a_library_at_a_time test_sync",
     "F5": "test_scenario_two_libraries_share_a_folder",
@@ -545,6 +546,7 @@ _SIZES = {
         "test_a_bulk_delete_stopped_part_way test_a_caption_repeating_the_title_is_cleared "
         "test_a_chunked_tag_write_is_one_line_of_history test_a_clip_converted test_a_clip_dated_by_its_name "
         "test_a_clip_dated_through_the_journal test_a_clip_deleted test_a_clip_is_indexed_as_a_video "
+        "test_a_new_clip_is_given_an_identity "
         "test_a_clip_is_not_turned test_a_clip_patch_cut_short test_a_clip_patched_in_place test_a_clip_renamed "
         "test_a_clip_shows_its_poster test_a_clip_tag_undone test_a_clip_tagged_through_the_journal "
         "test_a_clip_titled_in_quicktime test_a_clips_people_are_the_people_its_frames_show "

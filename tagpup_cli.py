@@ -568,7 +568,7 @@ def index(ctx, directories, force_reembed: bool, reset: bool, skip_faces: bool, 
         console.print(f"[bold yellow]{count} photo(s) were not read: {why}.[/bold yellow] They are left as they were; "
                       f"the next index reads them.")
     # A clip (kind 'video') is shown CLIP its frames after the photos, in the same turn of the graphics card (_index_clips):
-    # no face looked for, no identity and no bake written to its file.
+    # no face looked for and no bake written to its file; the bake gives one recorded with no identity its own.
     clips = [m for m in to_index_meta if m.get("kind") == "video"]
     to_index_meta = [m for m in to_index_meta if m.get("kind") != "video"]
     tagged_count = sum(1 for m in to_index_meta if m["tags"] or m["people"] or m["captions"])
@@ -919,7 +919,7 @@ def index(ctx, directories, force_reembed: bool, reset: bool, skip_faces: bool, 
             batch_vectors.clear()
         photos.close()
         clip_counts, clips_unread = _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_out,
-                                                 failed_photos, step)
+                                                 failed_photos, step, touched, handed)
         upto = face_records.newest_face(Library(db_path))
 
         if locked_out:
@@ -1030,7 +1030,7 @@ CLIPS_UNREAD = ("%d video(s) could not be read by ffmpeg: they are in the index 
                 "damaged.")
 
 
-def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_out, failed, step):
+def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_out, failed, step, touched, handed):
     """Each of `clips` [records of field_values.Fields.whole, kind 'video'] recorded with the vectors of its frames
     (PhotoEmbeddings.prepared, vectors): frame 0's is its vector, frames 1 to 4 go beside it, CLIP_CHUNK clips a
     transaction, so a stop leaves each clip with all of them or none, owed still. Run on the thread that has the
@@ -1041,7 +1041,10 @@ def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_o
     the file's as it is (NoFrames.lasting) is listed, and every index of its folder tries it again (its vector owed
     still); the moment's (a share away, too slow) is left for the next run. One that fails otherwise joins `failed`,
     unrecorded. `step()` after each clip, the run's progress. Returns (Counter of "stamp", "made", "later" and
-    "unread": the clips recorded, by what became of their vector; [(path, problem)] of the clips ffmpeg cannot read)."""
+    "unread": the clips recorded, by what became of their vector; [(path, problem)] of the clips ffmpeg cannot read).
+    Each clip recorded joins `handed` with the stamp it was recorded under, and its folder `touched` (_recorded's):
+    the bake gives it its identity when it holds none, and no old clip of the folder this run did not record
+    (bake_after_index.CLIPS_RECORDED)."""
     counts, waiting, unread, vectors, metas = Counter(), Counter(), [], [], []
 
     def record():
@@ -1049,6 +1052,8 @@ def _index_clips(clips, embeddings, locker, photo_index, force_reembed, locked_o
             photo_index.build_or_update(vectors, metas)
             for meta in metas:
                 locker.release(meta["path"])
+                touched.setdefault(paths.key(os.path.dirname(meta["path"])), os.path.dirname(meta["path"]))
+                handed[paths.key(meta["path"])] = ((meta["mtime"], meta["size"]), None, None)
             counts.update(waiting)
             waiting.clear()
             del vectors[:], metas[:]
@@ -1205,7 +1210,8 @@ def _bake_after_index(library, settings, detector, folders, handed, stop_file):
     try:
         with runtimes.fields(library, settings) as fields:
             baked = bake_after_index.bake_folders(library, fields, detector, folders, handed,
-                                                  stop=lambda: bool(stop_file) and os.path.exists(stop_file), each=_say)
+                                                  stop=lambda: bool(stop_file) and os.path.exists(stop_file), each=_say,
+                                                  clips=bake_after_index.CLIPS_RECORDED)
     except Exception as error:
         logger.exception("The bake after the index stopped")
         line = (bake_after_index.SAID + "stopped (%s); the photos are indexed, and the next index of their folders "

@@ -2,7 +2,7 @@
 
 Owner decision 2026-11-28 (DECISIONS; finding #3496): a clip (MP4, MOV, M4V) holds an XMP `DocumentID` as a photo does, so a
 clip moved or renamed outside TagPup keeps its row, tags and history by the pairing a photo has. This amends DECISIONS
-2026-11-02 item 9 ("a video gets no DocumentID"). Designed 2026-11-28 by a read-only design agent; the owners review each cut.
+2026-11-02 item (7) ("a video gets no DocumentID"). Designed 2026-11-28 by a read-only design agent; the owners review each cut.
 
 Live, counted 2026-11-27 read-only (document_id NULL, kind video): photo_index 2,851 (.mp4 1,675, .mov 1,173, .m4v 3),
 kr-track 5, mu_dance 4; 70 clips of photo_index hold one. Each brief re-takes: clips with no XMP box / with an XMP box and
@@ -16,8 +16,9 @@ C1 changes only the reader. C1's brief gets one line and corpus items: the id in
 Description, TagPup-appended box, `.mov` XMP_ in udta, Pixel `ilst XMP_`, Premiere attribute-form packets, the two-XMP refusal).
 
 ## K. The index's bake gives a new clip its identity (about 350 lines, Files and Media)
-- **Steady state, no command run.** `bake_after_index.bake_folders` gets a second pass per folder: its clip rows whose
-  `document_id` is NULL (a rows-only read). One `file_changes.write_fields` per folder with `{DOCUMENT_ID: [minted]}`, through
+- **Steady state, no command run.** `bake_after_index.bake_folders` gets a second pass per folder: the clips the index
+  recorded this run (`handed`) whose row's `document_id` is NULL (a rows-only read); an old clip of the folder it did not
+  record is written nothing (DECISIONS 2026-11-28: K1's). One `file_changes.write_fields` per folder with `{DOCUMENT_ID: [minted]}`, through
   the existing `_write` and `_mint_kept`, under `baking.INDEX_OPERATION` (one internal change, in no History, never undone: a
   user save's undo would give back "no id"). `write_fields` reads the file again before it writes; a clip that gained an id
   meanwhile is kept and its row follows.
@@ -29,12 +30,14 @@ Description, TagPup-appended box, `.mov` XMP_ in udta, Pixel `ilst XMP_`, Premie
   operation is `INDEX_OPERATION`; no page's `writes()` names it. `EDITED_AS` already maps it, so a later tag write edits
   the packet and keeps the id.
 - **A clip the patcher leaves** (no moov, two moov, fragmented, a broken child, two XMP, a non-blank tail, a last box of
-  size 0), held open, away or in conflict is counted by reason and never stamped; the next index tries it again. No whole-file
+  size 0), held open, away or in conflict is counted by reason and never stamped, and keeps no id until a bake that hands
+  it (K1's bake of every clip, or its file changing so an index records it again): an index hands only the clips it
+  records, and a clip, owed by its stamp alone, has no fingerprint row to make it owed. No whole-file
   rewrite of a clip exists in the library (DECISIONS 2026-11-05), so a refused clip stays without an id, paired by name,
   size and time. The bake's line gains "clips given an identity N, left N (layout), held N".
 - **Readers.** Sync pairing is kind-blind (`relink_photos.claims_of`): no code change; a scenario test with a moved and renamed
   clip. Convert and Make smaller carry the packet (`packet_held`/`packet_given`), so an id travels and the old file is
-  deleted (test that an id survives both; check `convert._short_of`). Doctor: no new check. Amend DECISIONS 2026-11-02 (9),
+  deleted (test that an id survives both; check `convert._short_of`). Doctor: no new check. Amend DECISIONS 2026-11-02 (7),
   docs/domains/media.md and files.md ("With a DocumentID" counts), INVARIANTS and the integration charter rows.
 - **Gate.** A scenario test on a corpus library: a clip with no XMP, a bare Description, a free run and a tail each handled
   as above; a second run mints nothing; the row's `document_id` and stamp follow; a moved and renamed clip is paired by id;
@@ -52,6 +55,10 @@ bytes (`in_place.held`: OLD, TORN, NEW; a torn grown file is put back). A clip a
 again, never waited for; a clip in Convert's flight is skipped. `wrote N` counts clips whose write reported done and whose
 stamp is recorded, and a second line counts rows given an id their file already held. Deleted when its dry run says 0 left
 (clips refused by layout stay counted for the owner).
+K1's brief decides whether, once K1 has run on the existing clips, the index also gives an id to any id-less clip of a
+folder it touches (`mint_current` and `clips` folded into one flag, the None arm and CLIPS_RECORDED/CLIPS_ALL deleted: a
+clip K left, held open or away, then gets its id from the next index of its folder); and the Files owner advises that K1
+extend `scripts/mint_identities.py` (one lock, one snapshot, one go-ahead) rather than a sibling script copying its scaffold.
 
 ## Risks to tell the owner
 - The patch changes each minted clip's size and mtime; the row's stamp and vectors follow (`embeddings.restamp`), but a

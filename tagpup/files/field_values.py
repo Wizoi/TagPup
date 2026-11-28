@@ -46,7 +46,9 @@ the owner's), and so is one the patch cannot place (images.CLIP_NOT_PATCHED). It
 headers too, in the same patch (fields.CLIP_HEADER_DATES; DECISIONS 2026-11-13), never without its XMP date beside it
 (clip_refused): the library reads a clip's XMP date first, so it never reads a header TagPup wrote. Those three fields are
 read by TagPup's own walk of the clip, every box of each kind (_read_headers): ExifTool answers one box of each, and a
-write's before, its verify and its undo are of every box (#3004).
+write's before, its verify and its undo are of every box (#3004). A clip's identity (fields.CLIP_IDENTITY, its XMP
+DocumentID) is written by one write alone, the index's bake's (Fields.write's `minting`, clip_refused; DECISIONS
+2026-11-28): no page's write names it, and a later save edits the packet around it.
 """
 import contextlib
 import json
@@ -354,13 +356,14 @@ class Fields:
         format is moved (docs/plans/own-metadata-library.md, Q10)."""
         return self.read_one(photo_path, wanted, whole=whole)
 
-    def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None):
+    def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None, minting=False):
         """`values` into the file (write: the own patch where it fits, given `saving`, else ExifTool's rewrite beside the
-        photo, its picture checked, then moved). `again()`, given, is called before a second write when the first's new
+        photo, its picture checked, then moved); `minting`, the index's bake's write, which alone may give a clip its
+        identity (clip_refused). `again()`, given, is called before a second write when the first's new
         file's picture differed, and that one is made (written_once_more). Returns the fields left holding what they
         held. A clip is never ExifTool's to write (_write): its write starts no session."""
-        options = {name: value for name, value in (("saving", saving), ("scratch_written", scratch_written))
-                   if value is not None}
+        options = {name: value for name, value in (("saving", saving), ("scratch_written", scratch_written),
+                                                   ("minting", minting or None)) if value is not None}
         et = None if images.is_clip(photo_path) else self._session()
         if again is None:
             return _write(et, photo_path, values, **options)
@@ -557,7 +560,7 @@ def _read_one(et, photo_path, wanted):
     return held
 
 
-def _write(et, photo_path, values, saving=None, scratch_written=None):
+def _write(et, photo_path, values, saving=None, scratch_written=None, minting=False):
     """Write `values` ({field: value}) into a photo, in one ExifTool command, clearing a
     field whose value is empty, telling ExifTool an objection it calls minor does not stop it (WRITE_OPTIONS: a photo
     with two rdf:about attributes in its XMP takes a write; DECISIONS 2026-10-27). Raises
@@ -586,9 +589,10 @@ def _write(et, photo_path, values, saving=None, scratch_written=None):
     save the own writer patches into the XMP alone), even when the patch had no byte to write; file_changes records the
     file as fields.as_patched says. () for every other write, which writes them all.
 
-    A clip (images.is_clip) is never ExifTool's to write: _clip_written patches its XMP or refuses it."""
+    A clip (images.is_clip) is never ExifTool's to write: _clip_written patches its XMP or refuses it (`minting`: the
+    index's bake's write, which may name its identity, clip_refused)."""
     if images.is_clip(photo_path):
-        return _clip_written(photo_path, values, saving)
+        return _clip_written(photo_path, values, saving, minting)
     own = [field for field in values if str(field).startswith(bake.NAMESPACE + ":")]
     if own and getattr(et, "config_file", None) != bake.config_path():
         raise ValueError("%s is written only by a session that knows TagPup's namespace (field_values.opened); this one "
@@ -650,15 +654,21 @@ def writes(path):
     return fields.CLIP_WRITES
 
 
-def clip_refused(path, values):
+def clip_names(path, minting=False):
+    """The fields a write of the clip at `path` may name: those writes(path) names (fields.fields_of), and its identity
+    (fields.CLIP_IDENTITY) only when `minting`, the index's bake's write (DECISIONS 2026-11-28). The one statement of it,
+    asked by clip_refused and by file_changes' admission of a clip (_clip_admitted)."""
+    return fields.fields_of(writes(path)) | (frozenset(fields.CLIP_IDENTITY) if minting else frozenset())
+
+
+def clip_refused(path, values, minting=False):
     """images.CLIP_NOT_EDITED when a write of `values` to the clip at `path` is refused before the clip is looked at --
-    a field outside those writes(path) names (fields.fields_of) -- else None: the
+    a field outside those clip_names(path, minting) names -- else None: the
     one rule, asked by _clip_written and, before anything is written, by an undo's rehearsal
     (tagpup.services.file_changes._undoable), so the change it refuses stays applied -- or one naming a QuickTime header
     date (fields.CLIP_HEADER_DATES) without the XMP date the library reads first (DECISIONS 2026-11-13): a header TagPup
     writes always has it beside it; an undo giving back a clip with no XMP date names it, cleared."""
-    named = fields.fields_of(writes(path))
-    if not set(values) <= named:
+    if not set(values) <= clip_names(path, minting):
         return images.CLIP_NOT_EDITED
     if any(field in values for field in fields.CLIP_HEADER_DATES) and dates.CLIP_XMP_DATE_FIELDS[0] not in values:
         return images.CLIP_NOT_EDITED
@@ -684,7 +694,7 @@ def clip_date_refused(date):
     return None if held else CLIP_DATE_OUTSIDE % date
 
 
-def _clip_written(photo_path, values, saving):
+def _clip_written(photo_path, values, saving, minting=False):
     """write() of a clip: the fields it left as they were (segment_edits.clip_stale_of) once its XMP holds `values`, by a
     patch of its XMP in place (in_place.patch_clip), saved by `saving` before a byte is written. Raises Refused, nothing
     written, for a write that is not the journal's (no `saving`: nothing could settle a
@@ -693,7 +703,7 @@ def _clip_written(photo_path, values, saving):
     than the journal keeps (`saving` raises file_journal.PatchTooLarge, its own sentence). Raises Unreadable
     when it could not be read before a byte was written (NotAnswered: its share did not answer); a write that failed
     after its record was saved raises as it failed, the file settled by its bytes. ExifTool is not asked."""
-    if saving is None or clip_refused(photo_path, values):
+    if saving is None or clip_refused(photo_path, values, minting):
         raise Refused(images.CLIP_NOT_EDITED)
     saved = []
 
@@ -741,6 +751,17 @@ def packet_held(path):
         return in_place.packet_held(path)
     except in_place.Away:
         raise NotAnswered("its folder did not answer the read of its XMP in %d s" % in_place.SECONDS) from None
+
+
+def clip_whole(path):
+    """Is the clip at `path` laid out as a patch understands it (clip_patch.understood, its boxes read as a patch reads
+    them: in_place.layout_held): the guard of its identity (identity.to_give). False for a file the walk reads as no
+    MOV/MP4/M4V. Nothing written. Raises NotAnswered when its share does not answer, the OSError of the open or a read."""
+    try:
+        layout = in_place.layout_held(path)
+    except in_place.Away:
+        raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS) from None
+    return layout is not None and clip_patch.understood(layout)
 
 
 def packet_given(scratch, packet):

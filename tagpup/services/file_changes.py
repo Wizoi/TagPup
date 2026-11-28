@@ -300,30 +300,39 @@ AWAY_WHY = "its folder could not be reached just now (a network share that did n
 WRITER_REFUSED = "writer_refused"
 
 
-def leave_out_clips(result, photo_paths, unreadable="fail", read=None):
+def leave_out_clips(result, photo_paths, unreadable="fail", read=None, minting=False):
     """The paths of `photo_paths` that are not clips (images.is_clip), in order, and the clips a journaled write of
     `read`, the fields it reads of each file, may patch: one reading only the fields of what a clip's write may change
     (field_values.writes: its tags, title and the name it had before its first rename; DECISIONS 2026-11-05, M7) and those its tags are
     read from (fields.TAG_SOURCE_FIELDS). Any other clip is not written (images.CLIP_NOT_EDITED): it is the write's error, with that sentence -- or, `unreadable="skip"` (a
     write over every photo of a camera or a folder that leaves out what it cannot write), skipped with it -- read for
     nothing, planned and journaled for nothing, and never the error that stops a write at its first
-    (`stop_at_first_error`): the photos named beside it are written. A time shift reads a clip's EXIF dates, so it
+    (`stop_at_first_error`): the photos named beside it are written. A clip's identity (fields.CLIP_IDENTITY) is read
+    and written only by a write `minting`, the index's bake's (file_journal.INDEX_BAKE; DECISIONS 2026-11-28; the
+    writer's `minting`, field_values.clip_refused). A time shift reads a clip's EXIF dates, so it
     leaves every clip out. The one place of the refusal, asked by every writer of photo files before it reads one (write_fields,
     which gives `read`; file_only.write_fields, which does not: a clip of a folder the library does not hold has no
     journal to settle a patch a crash cut short) and a Smart Rename (tagpup.services.photos.smart_rename) before it keeps
     a name, which leaves out a clip of a folder the library does not hold; a save of a clip is refused before its rename."""
     photos = []
     for path in photo_paths:
-        if images.is_clip(path) and not _clip_admitted(path, read):
+        if images.is_clip(path) and not _clip_admitted(path, read, minting):
             (result.skip if unreadable == "skip" else result.fail)(path, images.CLIP_NOT_EDITED)
         else:
             photos.append(path)
     return photos
 
 
-def _clip_admitted(path, read):
-    """May a journaled write reading `read` patch the clip at `path` (leave_out_clips)?"""
-    named = core_fields.fields_of(field_values.writes(path))
+def _mints(kind):
+    """Is a write of the change kind `kind` (its operation) one that may give a clip its identity (`minting`): the
+    index's bake's, forward or settled (DECISIONS 2026-11-28)?"""
+    return kind == file_journal.INDEX_BAKE
+
+
+def _clip_admitted(path, read, minting=False):
+    """May a journaled write reading `read`, `minting` or not, patch the clip at `path` (leave_out_clips)? It reads
+    only what field_values.clip_names says it may write, and the fields a clip's tags are read from."""
+    named = field_values.clip_names(path, minting)
     return bool(named) and read is not None and set(read) <= named | frozenset(core_fields.TAG_SOURCE_FIELDS)
 
 
@@ -507,7 +516,7 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
         result.refuse(problem)
         return result
     # A clip is left out before anything is read of it (leave_out_clips), unless this write may patch it.
-    stored = leave_out_clips(result, [paths.stored(p) for p in photo_paths], unreadable, read)
+    stored = leave_out_clips(result, [paths.stored(p) for p in photo_paths], unreadable, read, _mints(operation))
     batch = batches.current()
     if fresh is None:
         # A photo on a share that does not answer is its error, at once in a capped write: read, it would cost ExifTool's
@@ -618,7 +627,7 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
                 try:
                     outcome, why = _carry(fields, library, row, row.before, row.after, "done", on_failure="withdraw",
                                           wrote=wrote, now=now, whole=read_whole if whole or images.is_clip(path) else None,
-                                          stall_stops=True,
+                                          stall_stops=True, minting=_mints(operation),
                                           held_out=not (alongside is not None and alongside.wants(path)))
                 except _Stalled:
                     stalled = row
@@ -967,7 +976,7 @@ def _conflict(library, row, why):
 
 
 def _carry(fields, library, row, origin, target, finished, on_failure, wrote=None, now=None, whole=None, stall_stops=False,
-           held_out=False):
+           held_out=False, minting=False):
     """Bring a file holding `origin` to `target`, and mark it `finished`: forward (before
     to after, done) and in an undo (after to before, undone). A file holding `target`
     already is recorded as it is; one holding neither is a conflict. A write that fails
@@ -977,7 +986,8 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
     `whole`, a dict, asks for the file written to be read back whole and recorded so
     (_read_whole); a clip's always is (its patch appends an XMP box: its row says what a scan reads, stamped with the new
     size). Returns (outcome, why): `finished`, "conflict" or "failed"; OUT, with `held_out`, as _held_or_conflict
-    says. `stall_stops`, a forward write's: a file ExifTool does not answer for raises _Stalled (_read_now)."""
+    says. `stall_stops`, a forward write's: a file ExifTool does not answer for raises _Stalled (_read_now). `minting`,
+    the index's bake's write, forward or settled: the one that may give a clip its identity (Fields.write)."""
     if whole is None and images.is_clip(row.path):
         whole = {}
     settled = _held_or_conflict(fields, library, row, origin, target, finished, now, stall_stops=stall_stops, held_out=held_out)
@@ -993,11 +1003,11 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
     row.patched = False
     _reached("file writing")
     saving = _saving(library, row)
-    failed = _written(fields, row, target, saving)
+    failed = _written(fields, row, target, saving, minting)
     if exiftool_session.scratch_in_the_way(failed):
         left = removed_scratch(row.path, stamp, interrupted)
         if left is None:
-            failed = _written(fields, row, target, saving)      # once: a second failure is the write's own
+            failed = _written(fields, row, target, saving, minting)      # once: a second failure is the write's own
         elif left == SCRATCH_UNDER_WAY:
             failed = exiftool_session.written_lately(failed)
     if isinstance(failed, field_values.PictureChanged):
@@ -1037,7 +1047,7 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
     return finished, None
 
 
-def _written(fields, row, target, saving=None):
+def _written(fields, row, target, saving=None, minting=False):
     """None when Fields.write wrote `target` into the file of `row`, the fields it left as they were in
     `row.stale`; else what it raised. A new file whose picture changed is written once more, logged and counted
     (Fields.write's `again`; `pictures_refused`)."""
@@ -1048,7 +1058,7 @@ def _written(fields, row, target, saving=None):
     row.stale = ()
     try:
         row.stale = tuple(fields.write(row.path, target, saving=saving, scratch_written=lambda: _reached(SCRATCH_WRITTEN),
-                                   again=again))
+                                   again=again, minting=minting))
     except Exception as e:
         return e
     return None
@@ -1726,6 +1736,7 @@ def _settle_files(library, change, fields, changed, stop):
                         else:
                             outcome, _why = _carry(fields, library, row, row.before, row.after, "done", on_failure="conflict",
                                                    wrote=wrote, stall_stops=True,
+                                                   minting=_mints(change.operation),
                                                    held_out=row.state == "planned" and row.photo_id not in kept)
                         # A patched file that cannot be read now stays `writing` with its record (_by_bytes).
                         left = left or outcome == "writing"
