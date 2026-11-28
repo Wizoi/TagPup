@@ -653,7 +653,8 @@ class AClipMadeByFfmpegReadBack(FfmpegClips):
                 self.read_back(path, ("Wren Ashcombe",) + tuple("word %d" % i for i in range(200)))
 
     def test_a_clip_with_no_xmp_is_given_the_blank_packet_edited_and_it_reads_back(self):
-        """The first save of a clip with no XMP (2,104 live): xmp_packet.blank() edited, appended in a uuid box; its
+        """The first save of a clip with no XMP (live, read-only 2026-11-28: kr-track's 5 clips, none of photo_index's or
+        mu_dance's, the clip one-offs of 2026-11-09..14 gave theirs one): xmp_packet.blank() edited, appended in a uuid box; its
         padding takes the first save, so the box is the blank's length."""
         blank = xmp_packet.blank()
         self.assertEqual({}, xmp_packet.read(blank))

@@ -764,6 +764,18 @@ def clip_whole(path):
     return layout is not None and clip_patch.understood(layout)
 
 
+def clip_planned(path, mint, field):
+    """(`mint(whole)`, the value a write would give the clip at `path`'s `field`, None for none -- `whole`, clip_whole's
+    answer, read in the same walk of its boxes --; how that write would patch it, clip_patch.IN_PLACE, GROWN or APPENDED,
+    None when the patch cannot place it or there is no value), read as its write reads it (in_place.clip_planned),
+    nothing written: the dry run of the clips' one-off (bake_after_index._give_clips). Raises NotAnswered when its share
+    does not answer, the OSError of the open or a read."""
+    try:
+        return in_place.clip_planned(path, mint, lambda old, value: segment_edits.new_packet(old, {field: [value]}))
+    except in_place.Away:
+        raise NotAnswered("its folder did not answer the read of its boxes in %d s" % in_place.SECONDS) from None
+
+
 def packet_given(scratch, packet):
     """Put `packet`, the XMP packet a clip held (packet_held, its pair), whole into `scratch`, the copy of it a conversion
     made and has not recorded (tagpup.services.convert), by a patch of its XMP in place (in_place.patch_clip), appended
