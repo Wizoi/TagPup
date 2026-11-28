@@ -264,7 +264,7 @@ its row recorded with it as read_error; no branch for either.
 
 ## 4. Stages (each one merge, about 1,200 added lines or fewer, the trunk whole after each)
 
-Order: L0a (done), L0b, R, L0c, T1, M, B1, G, B2, J1, J2, J3a, J3b, J3c, P1, C1, X. JPEG first, then PNG and TIFF,
+Order: L0a (done), L0b, R, L0c, T1, M, B1, K, K1 (docs/plans/clip-identity.md), G, B2, J1, J2, J3a, J3b, J3c, P1, C1, X. JPEG first, then PNG and TIFF,
 clips last (Q6/Q7). B1 and B2 are one-offs the owner runs; no stage after them waits on their `--apply`. None is urgent
 (DECISIONS 2026-11-26). **Every gate is the corpus**: `tests/corpus.py`'s items, the conformance suite (section 5) and
 the scenario files a stage names, under replay, plus one `--real-exiftool` run for every J stage and any other stage
