@@ -323,6 +323,12 @@ def leave_out_clips(result, photo_paths, unreadable="fail", read=None, minting=F
     return photos
 
 
+def _mints(kind):
+    """Is a write of the change kind `kind` (its operation) one that may give a clip its identity (`minting`): the
+    index's bake's, forward or settled (DECISIONS 2026-11-28)?"""
+    return kind == file_journal.INDEX_BAKE
+
+
 def _clip_admitted(path, read, minting=False):
     """May a journaled write reading `read`, `minting` or not, patch the clip at `path` (leave_out_clips)?"""
     named = core_fields.fields_of(field_values.writes(path)) | (
@@ -510,8 +516,7 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
         result.refuse(problem)
         return result
     # A clip is left out before anything is read of it (leave_out_clips), unless this write may patch it.
-    stored = leave_out_clips(result, [paths.stored(p) for p in photo_paths], unreadable, read,
-                             operation == file_journal.INDEX_BAKE)
+    stored = leave_out_clips(result, [paths.stored(p) for p in photo_paths], unreadable, read, _mints(operation))
     batch = batches.current()
     if fresh is None:
         # A photo on a share that does not answer is its error, at once in a capped write: read, it would cost ExifTool's
@@ -622,7 +627,7 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
                 try:
                     outcome, why = _carry(fields, library, row, row.before, row.after, "done", on_failure="withdraw",
                                           wrote=wrote, now=now, whole=read_whole if whole or images.is_clip(path) else None,
-                                          stall_stops=True, minting=operation == file_journal.INDEX_BAKE,
+                                          stall_stops=True, minting=_mints(operation),
                                           held_out=not (alongside is not None and alongside.wants(path)))
                 except _Stalled:
                     stalled = row
@@ -1731,7 +1736,7 @@ def _settle_files(library, change, fields, changed, stop):
                         else:
                             outcome, _why = _carry(fields, library, row, row.before, row.after, "done", on_failure="conflict",
                                                    wrote=wrote, stall_stops=True,
-                                                   minting=change.operation == file_journal.INDEX_BAKE,
+                                                   minting=_mints(change.operation),
                                                    held_out=row.state == "planned" and row.photo_id not in kept)
                         # A patched file that cannot be read now stays `writing` with its record (_by_bytes).
                         left = left or outcome == "writing"
