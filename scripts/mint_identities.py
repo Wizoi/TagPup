@@ -26,13 +26,16 @@ write's read before it, _mint_kept). No photo is read or written (a folder's pho
 --clips', or the next index's): its dry run reads each clip's boxes, no picture is decoded. A dry run reads each clip's boxes and packet
 and plans its patch, nothing written: to give by how the patch places it (in place, grown at the end, appended), already
 held in the file, left by its layout (a tail that is not zeros, two XMP boxes, no moov, fragments, a last box of size 0).
-A clip a player holds open is told by --apply alone: counted held, written nothing, never waited for, given its id by a
-run after. A clip under Convert is never reached: Convert runs only in the app, which --apply refuses, and one cut short
-leaves its change in the journal, settled before this run's first write (write_fields settles first); its scratch copy
-has no row.
+A clip whose file is gone (deleted outside the app) is counted gone, a sync's to remove, not failed. A clip a player
+holds open, and a patch over the journal's cap (file_journal.PATCH_CAP), are told by --apply alone: counted held or
+refused, written nothing, never waited for; a held one is given its id by a run after. A clip under Convert is never
+reached: Convert runs only in the app, which --apply refuses, and one cut short leaves its change in the journal, settled
+before this run's first write (write_fields settles first; a dry run settles nothing, so it may count one clip more than
+--apply writes: file_journal.unfinished names it); its scratch copy has no row.
 
 Dry run by default: each folder holding a photo whose row records no identity is planned, its photos decoded (hours on
-photo_index; --limit N plans the first N folders), and counted, every photo of the folder in one of the line's parts;
+photo_index; with --clips its clips' boxes and packets, 4 minutes on photo_index, 2026-11-28; --limit N plans the first
+N folders), and counted, every photo of the folder in one of the line's parts;
 nothing is written, a file or a row. With --apply: run with TagPup closed and no `TagPup CLI` index running meanwhile
 (a running app is refused; a CLI index is not seen, and shares no lock with this run), refused while another run holds
 the library; a snapshot of the library first (snapshots.before_a_long_write), then each folder's write, its line counted
@@ -44,11 +47,17 @@ again to go on: a photo given an identity is never given a second, and its row r
 Deleted when the header count ("N photo(s) ... whose row records no identity") is 0 after an --apply; a photo it
 refuses (one that does not decode, an incomplete copy, one the library cannot plan) keeps it above 0, and is the owner's
 to look at first. With --clips, when its dry run says 0 to give and 0 to record (the clips left by their layout stay
-counted, for the owner). Deleted with it: this script; in tagpup/services/bake_after_index.py folders_owed_an_identity,
-bake_folders' `mint_current` and `write=False` and their branches (in _planned, _minted and _give_clips too), Baked.to_mint,
-to_mint_alone, to_record, recorded, clips_to_give, clips_to_record and clips_recorded, _record_held and _ids_recorded;
-field_values.clip_planned and in_place.clip_planned; tests/test_photos_with_no_identity_are_given_one.py and its rows in
+counted, for the owner; a gone one is a sync's). Deleted with it: this script; in tagpup/services/bake_after_index.py
+folders_owed_an_identity (its `clips` too), bake_folders' `mint_current` and `write=False` and their branches (in
+_planned, _minted and _give_clips too), the clips' one-off's pass (CLIPS_ALL, its photo-less arm in bake_folders, and
+_give_clips' `recorded` None), Baked.to_mint, to_mint_alone, to_record, recorded, clips_to_give, clips_to_record and
+clips_recorded, _record_held, _count_planned and _ids_recorded; field_values.clip_planned and in_place.clip_planned
+(in_place._patch_of stays: patch_clip plans by it); the classes PhotosWithNoIdentityAreGivenOne and
+ClipsWithNoIdentityAreGivenOne, that is tests/test_photos_with_no_identity_are_given_one.py and its rows in
 tests/owners.py and tests/tiers.py.
+
+After `--clips --limit 1 --apply`, the owner plays one clip of that folder in the player they use and sees its tags in
+TagPup's page, as before.
 
     .venv/Scripts/python.exe scripts/mint_identities.py --library photo_index
     .venv/Scripts/python.exe scripts/mint_identities.py --library photo_index --apply
