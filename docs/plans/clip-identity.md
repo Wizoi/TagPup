@@ -7,7 +7,9 @@ clip moved or renamed outside TagPup keeps its row, tags and history by the pair
 Live, counted 2026-11-27 read-only (document_id NULL, kind video): photo_index 2,851 (.mp4 1,675, .mov 1,173, .m4v 3),
 kr-track 5, mu_dance 4; 70 clips of photo_index hold one. Each brief re-takes: clips with no XMP box / with an XMP box and
 no id / with an id; by patch class (in place, grown, appended, refused by layout); clips with a tail, size 0, fragmented,
-two XMP; clips of 4 GB or more; clips whose folder answers.
+two XMP; clips of 4 GB or more; clips whose folder answers. With no XMP key in their row, of those with no id (read-only
+2026-11-28): photo_index 0 of 2,851, kr-track 5 of 5, mu_dance 0 of 4 (the clip one-offs of 2026-11-09..14 gave
+photo_index's an XMP); only kr-track's are appended.
 
 ## Order (serial)
 M, B1 (photos), **K**, **K1**, G, B2, J1, ... K does not wait for C1: a clip's XMP is already written by our own patcher

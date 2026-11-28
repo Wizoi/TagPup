@@ -77,9 +77,11 @@ def free_box(size):
     return struct.pack(">I", 8 + size) + b"free" + bytes(size)
 
 
-#: {name: (bytes, given)}: each class of clip, and whether the bake gives it its identity.
+#: {name: (bytes, given)}: each class of clip, and whether the bake gives it its identity. "no xmp", counted read-only
+#: 2026-11-28 among the clips whose row records no id: photo_index 0 of 2,851 (the clip one-offs of 2026-11-09..14 gave
+#: each an XMP), kr-track 5 of 5, mu_dance 0 of 4.
 LAYOUTS = {
-    "no xmp.mp4": (BASE, True),                                                  # 2,104 live: appended
+    "no xmp.mp4": (BASE, True),                                                  # kr-track's 5: appended
     "bare description.mp4": (BASE + uuid_box(shapes.BARE), True),                # 39 live: grown at the end
     "free run.mp4": (BASE[:-72] + uuid_box(WRAPPED) + free_box(512) + MDAT, True),  # 31 live: over its run
     "camera zeros.mp4": (BASE + bytes(9556), True),                              # a Canon's padding: written over it
