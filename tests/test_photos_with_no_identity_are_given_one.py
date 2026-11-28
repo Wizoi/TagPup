@@ -24,6 +24,8 @@ With --clips (docs/plans/clip-identity.md, K1), each clip laid out as stage K's 
   left by their layout and the one whose row records an id already (70 such in photo_index) are written nothing; a
   second run writes nothing;
 - a clip a player holds open is counted held, written nothing, and given its id by the run after;
+- a clip whose file was deleted outside the app (1 such in photo_index) is counted gone, a sync's to remove, by the dry
+  run and --apply, neither failed nor read as boxes it could not read, and the run ends 0;
 - --apply is refused while TagPup runs and while another run holds the library;
 - the run killed after a clip's patch and before its `done`: the next run settles it, the clip ends with one id;
 - a folder holding a photo indexed and never baked beside its clip: the clips' run reads no photo (no decode, its dry
@@ -467,6 +469,22 @@ class ClipsWithNoIdentityAreGivenOne(unittest.TestCase):
         ((file_id, row_id),) = self.ids(path).values()
         self.assertEqual(file_id, row_id)
         self.assertTrue(str(file_id).startswith("xmp.did:"))
+
+    def test_a_clip_whose_file_is_gone_is_counted_gone_and_the_run_ends_well(self):
+        kept = self.indexed("no xmp.mp4", BASE)
+        os.remove(self.indexed("gone.mp4", BASE))
+        gone = bake_after_index._SAID_CLIPS_GONE % 1
+        code, said = self.run_script(apply=False)
+        self.assertEqual(0, code, said)
+        self.assertIn("all: 1 to give (1 appended), 0 already hold one in the file, their row to be recorded, 0 left by "
+                      "their layout; %s." % gone, said)
+        code, said = self.run_script(apply=True)
+        self.assertEqual(0, code, said)
+        self.assertIn("all: wrote 1 clip identit(ies)", said)
+        self.assertIn(gone, said)
+        self.assertNotIn("failed", said)
+        ((file_id, row_id),) = self.ids(kept).values()
+        self.assertEqual(file_id, row_id)
 
     def test_apply_is_refused_while_tagpup_runs_or_another_run_holds_the_library(self):
         path = self.indexed("no xmp.mp4", BASE)

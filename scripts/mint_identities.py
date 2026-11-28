@@ -105,7 +105,8 @@ def told(baked, apply, clips=False):
     if clips:
         placed = ", ".join("%d %s" % (n, how) for how, n in sorted(baked.clips_to_give.items()))
         more = [("%d not answered (a share away)" % baked.not_answered) if baked.not_answered else "",
-                ("%d whose boxes could not be read" % baked.failed) if baked.failed else ""]
+                ("%d whose boxes could not be read" % baked.failed) if baked.failed else "",
+                (bake_after_index._SAID_CLIPS_GONE % baked.clips_gone) if baked.clips_gone else ""]
         return "%d to give (%s), %d already hold one in the file, their row to be recorded, %d left by their layout%s." % (
             sum(baked.clips_to_give.values()), placed or "none", baked.clips_to_record, baked.clips_left,
             "".join("; " + each for each in more if each))

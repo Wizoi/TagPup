@@ -126,6 +126,7 @@ _SAID_REFUSED = "%d write(s) discarded for changing the picture and made again"
 _SAID_INCOMPLETE = "%d photo(s) that may be incomplete copies left as they are"
 _SAID_ALONE = "%d given only an identity"
 _SAID_CLIPS = "clips given an identity %d, left %d (layout), held %d"
+_SAID_CLIPS_GONE = "%d clip(s) gone from their folder (a sync's to remove)"
 
 
 #: A folder whose write the library's roots, changed by another process, stopped (the run ends there).
@@ -152,7 +153,8 @@ class Baked:
     those of them whose file held its bake and was written its identity alone (said, and counted among the files that
     held it already, not among those written: no bake was); `incomplete`, the photos written nothing for their file may be an incomplete copy (_incomplete);
     `clips_given`, `clips_left`, `clips_held`, the clips whose write gave them an identity, left by their layout, held
-    open by another program, `clips_recorded`, those whose row was given the id their file held (_give_clips); counted only
+    open by another program, `clips_recorded`, those whose row was given the id their file held, `clips_gone`, those whose
+    file is no longer there, deleted outside the app, their row a sync's to remove (_give_clips); counted only
     by a run that writes nothing, `clips_to_give`, the clips planned one, by how their patch places it, and
     `clips_to_record`, those whose file holds one their row does not record."""
     planned: int = 0
@@ -178,6 +180,7 @@ class Baked:
     clips_left: int = 0
     clips_held: int = 0
     clips_recorded: int = 0
+    clips_gone: int = 0
     clips_to_give: collections.Counter = dataclasses.field(default_factory=collections.Counter)
     clips_to_record: int = 0
 
@@ -193,6 +196,7 @@ class Baked:
                 (_SAID_INCOMPLETE % self.incomplete) if self.incomplete else "",
                 (_SAID_CLIPS % (self.clips_given, self.clips_left, self.clips_held))
                 if self.clips_given or self.clips_left or self.clips_held else "",
+                (_SAID_CLIPS_GONE % self.clips_gone) if self.clips_gone else "",
                 ", ".join("%d %s" % (n, kind) for kind, n in sorted(self.cannot.items())),
                 ", ".join("%d folder(s) refused: %s" % (n, why.rstrip(".")) for why, n in sorted(self.refused.items()))]
         line += "".join("; " + each for each in more if each)
@@ -468,6 +472,9 @@ def _give_clips(library, fields, folder, recorded, baked, snapshot, on_chunk, wr
             baked.stalled = True
             return
         except OSError as error:
+            if isinstance(error, FileNotFoundError) and shares.stamp_of(path) is None:   # a share asleep is not gone
+                baked.clips_gone += 1   # deleted outside the app: no failure, as the photos' pass counts one (baking)
+                continue
             logger.info("A clip's boxes could not be read for its identity, written nothing: %s: %s", path, error)
             baked.failed += 1
             continue
