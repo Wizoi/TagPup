@@ -231,7 +231,8 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
     `current`, `incomplete`, `not_answered`, `cannot`, and its clips' `clips_to_give`, `clips_to_record` and
     `clips_left`), and nothing is written, a file or a row. `clips`, which clips
     of each written folder whose row records no identity are given theirs after its photos (_give_clips): None, none
-    (the photos' one-off's); CLIPS_RECORDED, those `handed` (an index's); CLIPS_ALL, every one (the clips' one-off's)."""
+    (the photos' one-off's); CLIPS_RECORDED, those `handed` (an index's); CLIPS_ALL, every one, and no photo planned,
+    read or written (the clips' one-off's: a folder's photos are the run without --clips', or the next index's)."""
     baked, snapshot, walk, chunk_lines = Baked(), [], baking.walk(stop), [True]
     if write:
         owe_first(library, folders, handed)
@@ -260,25 +261,26 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
                 except Exception as error:
                     chunk_lines.clear()
                     logger.warning("The bake's progress lines stop here, its writes go on: %s: %s", type(error).__name__, error)
-            to_bake, stored, unfingerprinted, id_alone, to_record = _planned(library, fields, detector, folder, handed,
-                                                                             baked, walk, mint_current)
-            if not write:
-                baked.planned += len(to_bake)
-                baked.to_mint_alone += len(id_alone)
-            else:
-                # A photo holding its bake already, and written nothing, has its row now: its file holds the bake.
-                _adopt(library, {key: (photo_id, decode, decode.stamp) for key, (photo_id, decode)
-                                 in unfingerprinted.items() if key not in to_bake}, handed, baked)
-                written = None
-                if to_bake and not baked.stalled:
-                    if not snapshot:
-                        snapshot.append(snapshot_service.before_a_long_write(library))
-                    written = _write(library, fields, stored, to_bake, baked, say_chunk, id_alone)
-                _adopt(library, _given_after(unfingerprinted, id_alone, written), handed, baked)
-                if to_record and not baked.stalled:
-                    if not snapshot:
-                        snapshot.append(snapshot_service.before_a_long_write(library))
-                    baked.recorded += _record_held(library, to_record)
+            if clips != CLIPS_ALL:   # the clips' one-off reads no photo: its clips' pass looks for itself (stalled)
+                to_bake, stored, unfingerprinted, id_alone, to_record = _planned(
+                    library, fields, detector, folder, handed, baked, walk, mint_current)
+                if not write:
+                    baked.planned += len(to_bake)
+                    baked.to_mint_alone += len(id_alone)
+                else:
+                    # A photo holding its bake already, and written nothing, has its row now: its file holds the bake.
+                    _adopt(library, {key: (photo_id, decode, decode.stamp) for key, (photo_id, decode)
+                                     in unfingerprinted.items() if key not in to_bake}, handed, baked)
+                    written = None
+                    if to_bake and not baked.stalled:
+                        if not snapshot:
+                            snapshot.append(snapshot_service.before_a_long_write(library))
+                        written = _write(library, fields, stored, to_bake, baked, say_chunk, id_alone)
+                    _adopt(library, _given_after(unfingerprinted, id_alone, written), handed, baked)
+                    if to_record and not baked.stalled:
+                        if not snapshot:
+                            snapshot.append(snapshot_service.before_a_long_write(library))
+                        baked.recorded += _record_held(library, to_record)
             if clips is not None and not (baked.stalled or fields.dead or baked.roots_changed):
                 _give_clips(library, fields, folder, None if clips == CLIPS_ALL else handed, baked, snapshot, say_chunk,
                             write)

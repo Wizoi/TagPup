@@ -22,8 +22,8 @@ state: a clip an index records is given its id by the index's bake (stage K), no
 every clip of the folder (bake_folders' `clips` CLIPS_ALL), never a copy: each clip laid out as a patch understands it
 (field_values.clip_whole: its boxes' headers) is given an id by an in-place patch of its XMP, one internal change a
 folder; a clip whose file holds an id its row does not record has its row given it, its file written nothing (the
-write's read before it, _mint_kept). The folder's photos owed their bake are baked with it, as the next index would; its
-photos are not given an identity alone (that is the run without --clips). A dry run reads each clip's boxes and packet
+write's read before it, _mint_kept). No photo is read or written (a folder's photos are the run without
+--clips', or the next index's): its dry run reads each clip's boxes, no picture is decoded. A dry run reads each clip's boxes and packet
 and plans its patch, nothing written: to give by how the patch places it (in place, grown at the end, appended), already
 held in the file, left by its layout (a tail that is not zeros, two XMP boxes, no moov, fragments, a last box of size 0).
 A clip a player holds open is told by --apply alone: counted held, written nothing, never waited for, given its id by a
@@ -104,8 +104,7 @@ def told(baked, apply, clips=False):
             baked.clips_given, baked.clips_recorded, baked.said())
     if clips:
         placed = ", ".join("%d %s" % (n, how) for how, n in sorted(baked.clips_to_give.items()))
-        more = [("%d photo(s) owed their bake, baked with them" % baked.planned) if baked.planned else "",
-                ("%d not answered (a share away)" % baked.not_answered) if baked.not_answered else "",
+        more = [("%d not answered (a share away)" % baked.not_answered) if baked.not_answered else "",
                 ("%d whose boxes could not be read" % baked.failed) if baked.failed else ""]
         return "%d to give (%s), %d already hold one in the file, their row to be recorded, %d left by their layout%s." % (
             sum(baked.clips_to_give.values()), placed or "none", baked.clips_to_record, baked.clips_left,

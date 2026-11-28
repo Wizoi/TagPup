@@ -25,8 +25,11 @@ With --clips (docs/plans/clip-identity.md, K1), each clip laid out as stage K's 
   second run writes nothing;
 - a clip a player holds open is counted held, written nothing, and given its id by the run after;
 - --apply is refused while TagPup runs and while another run holds the library;
-- the run killed after a clip's patch and before its `done`: the next run settles it, the clip ends with one id.
+- the run killed after a clip's patch and before its `done`: the next run settles it, the clip ends with one id;
+- a folder holding a photo indexed and never baked beside its clip: the clips' run reads no photo (no decode, its dry
+  run minutes, not the photos' hours) and --apply writes the photo nothing, a byte or a row.
 """
+import hashlib
 import json
 import os
 import sys
@@ -65,6 +68,21 @@ from test_file_journal import Crash, crash_at  # noqa: E402
 EXIFTOOL = own_home.installed_exiftool()
 SIZE = (640, 480)
 FACE = [300, 200, 400, 330]
+
+
+def indexed_clip(db_path, folder, name, data):
+    """A clip of `data` in `folder`, recorded as the indexer reads it (Fields.whole, record_indexed), before the bake
+    gave a clip an id."""
+    path = os.path.join(folder, name)
+    with open(path, "wb") as handle:
+        handle.write(data)
+    (record,) = photo_rows.read_whole(EXIFTOOL, [path])
+
+    def add(conn):
+        photo_rows.added(conn, path)
+        store_photos.record_indexed(conn, path, record)
+    db.write_with_connection(db_path, add)
+    return path
 
 
 @unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
@@ -299,6 +317,49 @@ class PhotosWithNoIdentityAreGivenOne(unittest.TestCase):
         self.assertIn("0 photo(s) in 0 folder(s) whose row records no identity", said)
         self.assertIn("all: 0 to mint (0 alone, 0 with their bake), 0 owed their bake alone, 0 already hold one", said)
 
+    def test_the_clips_run_reads_and_writes_no_photo_of_a_folder_holding_one_never_baked(self):
+        folder = paths.stored(os.path.join(self.home.root, "Quay"))
+        os.makedirs(folder)
+        photo = corpus.jpeg(os.path.join(folder, "a.jpg"), {"XMP-dc:Title": "Pier at noon"}, EXIFTOOL, size=SIZE,
+                            colour=(40, 160, 200))
+        with mock.patch.object(bake_after_index, "bake_folders"):   # indexed, its bake cut short
+            result = CliRunner().invoke(tagpup_cli.cli, ["--db", self.db_path, "index", folder])
+        self.assertEqual(0, result.exit_code, result.output)
+        self.assertIsInstance(baked_files.plan(self.db_path, photo, face_service.detector_of(self.detector)),
+                              baking.ToBake, "the photo is not owed its bake")
+        clip_path = indexed_clip(self.db_path, folder, "no xmp.mp4", BASE)
+        before = self.photo_rows(photo)
+
+        with mock.patch.object(baking, "FolderRead", side_effect=AssertionError("the clips' run read a photo")):
+            code, said = self.clips_run(apply=False)
+        self.assertEqual(0, code, said)
+        self.assertIn("all: 1 to give (1 appended), 0 already hold one in the file, their row to be recorded, 0 left by "
+                      "their layout.", said)
+        code, said = self.clips_run(apply=True)
+        self.assertEqual(0, code, said)
+        self.assertIn("all: wrote 1 clip identit(ies)", said)
+        self.assertNotEqual(BASE, bytes_of(clip_path), "the clip was not given its id")
+        self.assertEqual(before, self.photo_rows(photo), "the clips' run wrote a photo")
+
+    def clips_run(self, apply):
+        said = []
+        code = mint_identities.run(self.db_path, apply, out=said.append, clips=True)
+        return code, " ".join(" ".join(said).split())
+
+    def photo_rows(self, path):
+        """The digest of the photo at `path`, and what the library holds of it: its row's stamp, id and metadata, and its
+        fingerprint rows."""
+        digest = hashlib.sha256(bytes_of(path)).hexdigest()
+        conn = db.connect(db.readonly_uri(self.db_path), uri=True)
+        try:
+            where, params = store_roots.sql_equals(conn, "path", path)
+            photo_id, *row = conn.execute("SELECT id, mtime, size, document_id, raw_metadata FROM photos WHERE " + where,
+                                          params).fetchone()
+            prints = conn.execute("SELECT key, hash FROM photo_fingerprints WHERE photo_id = ?", (photo_id,)).fetchall()
+            return digest, row, prints
+        finally:
+            conn.close()
+
 
 @unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
 class ClipsWithNoIdentityAreGivenOne(unittest.TestCase):
@@ -319,18 +380,7 @@ class ClipsWithNoIdentityAreGivenOne(unittest.TestCase):
         os.makedirs(self.folder)
 
     def indexed(self, name, data):
-        """A clip of `data` recorded as the indexer reads it (Fields.whole, record_indexed), before the bake gave a clip
-        an id."""
-        path = os.path.join(self.folder, name)
-        with open(path, "wb") as handle:
-            handle.write(data)
-        (record,) = photo_rows.read_whole(EXIFTOOL, [path])
-
-        def add(conn):
-            photo_rows.added(conn, path)
-            store_photos.record_indexed(conn, path, record)
-        db.write_with_connection(self.db_path, add)
-        return path
+        return indexed_clip(self.db_path, self.folder, name, data)
 
     def unlearned(self, path):
         """The row of `path` as an index that never asked for its DocumentID left it: document_id NULL."""
