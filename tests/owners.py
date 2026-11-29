@@ -46,6 +46,7 @@ SCENARIOS = {
     "D9": ("data", "A run nests under the run of its library that queued it and says how far it got, at most every 10 s, skipped while the library is written, never a path; one gone or another process's is left alone."),
     "D10": ("data", "A folder removed from either app takes its rows and faces and leaves its files; it is refused while it, a folder above it or a folder below it waits or is indexed in that library, never in another library holding it."),
     "D8": ("data", "A library kept at the baseline meets an additive and a destructive step: interrupted, two openers, a failing check, a backup, an older app, undoable; one below the baseline is refused untouched; the owner's library at 32 meets the real 33, at 33 the real 34, at 34 the real 35, at 35 the real 36, at 36 the real 37, and at 37 the real 38."),
+    "D11": ("data", "The write audit's files read back whole after a kill cut a record short, a byte gone bad (that record passed over and said, the next ones read) and a newer format refused; two processes keep one library's at once, none interleaved; an audit folder that cannot be written raises nothing; the library's cap, lowered by a journaled change and undone, removes the oldest files at the next new file, never the one being written."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -203,6 +204,7 @@ _SCENARIO_FILES = {
     # the Files owner with the integration owner.
     "D9": "test_runs_nest_and_say_how_far_they_got test_an_index_is_one_run_under_its_sync",
     "D10": "test_removing_a_folder_from_either_app",
+    "D11": "test_a_write_audit_kept_and_read_back",
     "D7": (
         "test_library_roots test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
         "test_roots_store"
@@ -542,6 +544,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_a_write_audit_kept_and_read_back "
         "test_a_photos_fields_read_and_written test_a_bake_is_planned_from_the_library test_coverage_map test_a_bake_is_used_only_whole "
         "test_a_bulk_delete_stopped_part_way test_a_caption_repeating_the_title_is_cleared "
         "test_a_chunked_tag_write_is_one_line_of_history test_a_clip_converted test_a_clip_dated_by_its_name "

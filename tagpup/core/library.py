@@ -68,6 +68,12 @@ class Library:
         return os.path.join(self.backups, self.name)
 
     @property
+    def audit(self):
+        """Where the library's write audit is kept: audit/ beside the library (data/audit for every library the program
+        finds), its files named for the library (tagpup.store.write_audit)."""
+        return os.path.join(self.folder, "audit")
+
+    @property
     def locks(self):
         """Where indexers of the libraries in this folder take their per-photo write locks.
 
