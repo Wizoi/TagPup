@@ -245,7 +245,8 @@ programs only. A moved module takes every importer with it and leaves nothing at
   process, via the CLI's `index`, asked for its progress as typed facts on its stdout, `tagpup.core.progress_line`, and
   its log to its run's own file; each run its `index` row of `job_runs`, which the Activity page reads -- the queue
   keeps no history), Suggest runs, Name faces from tags, Identify caches. **Recurring jobs**
-  (`tagpup.jobs.recurring`: snapshots, sync) are run by the web server only; the
+  (`tagpup.jobs.recurring`: snapshots, sync; picture review: daily, stops at a hand-over (Job.stops)) are run by the
+  web server only; the
   folder **watcher** syncs a folder when it changes -- not when its notifications named only photos the library's rows
   already describe, TagPup's own writes from any process (`sync.followed`) -- and its whole sync is a run of the `sync` job
   (`recurring.run_claimed`, through `job_runs.run`), so one walker per library; how far its walk got is that run's row (`job_runs.tell`, counts
@@ -314,6 +315,14 @@ check (a patch's picture is untouched and not read). Binary, framed and checksum
 library's audit lock; 1 GB a file, the oldest removed past the library's `audit.cap_gb` (50). A file found holding what it
 was to hold (a write a kill cut off, settled at the next start) is recorded with its bytes not seen. Not in the library file,
 not undone, not in a snapshot yet; an audit that cannot be kept is a WARNING, never a failed write. `tools/audit_dump.py` reads it.
+The daily **picture review** (`services/picture_scrub.py`, the recurring job) appends a REVIEW record beside the writes' for
+each file it reads through (ok, damaged, changed since its write, not reached). What is owed a review (`write_audit.owed`)
+is each path whose newest write is newer than its last review that reached the file, by time and path, never by change id
+(a restored snapshot winds the ids back). A JPEG is held to its baseline (`Owed.baseline`): the newest record of its path
+holding a picture CRC it can trust, a rewrite's picture check or a review that found it whole (never a damaged or changed
+one), which a patch, leaving the picture untouched, does not change; with none it is decoded, and its review's CRC is the
+next baseline. The doctor's `photos_reviewed_damaged` (`store/checks.py`, `write_audit.damaged`) counts the paths whose
+last review found them damaged.
 
 **One batch model** (`tagpup/services/batches.py`, `file_changes.write_fields`; owner, 2026-10-11). A batch of photo files -- more
 than 25 -- is the journaled change `write_fields` plans: its files' states in `change_files` are its progress, there is no table and
