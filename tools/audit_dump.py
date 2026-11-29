@@ -4,7 +4,8 @@
     .venv/Scripts/python.exe tools/audit_dump.py --db data/photo_index.db --paths       # with each photo's path
     .venv/Scripts/python.exe tools/audit_dump.py --db data/photo_index.db --path "D:/Photos/a.jpg" --header out/
 
-A line says when, the operation (done or undone), its change, how the file was written, its size before and after, the
+A line says when, the operation (done, undone, or a review: tagpup.services.picture_scrub), its change, how the file
+was written (a review: what it found), its size before and after, the
 header bytes kept (before/after lengths, or why none) and the picture's CRC32. Paths are printed only with --paths: a
 path names the people in a photo. `--path X --header FOLDER` writes the header bytes of X's latest record into FOLDER
 (header-before.bin and header-after.bin; a clip's ranges as span-<at>-before.bin and -after.bin), to be put back by
@@ -33,8 +34,10 @@ def line(record, with_path):
     picture = write_audit.PICTURES.get(record.picture, "?")
     if record.picture_crc is not None:
         picture += " crc %08x" % record.picture_crc
+    how = (write_audit.RESULTS.get(record.result, "?") if record.op == write_audit.REVIEW
+           else write_audit.METHODS.get(record.method, "?"))
     parts = [when, write_audit.OPS.get(record.op, "?"), "change %d" % record.change_id,
-             write_audit.METHODS.get(record.method, "?"), "size %s" % sizes, held, "picture %s" % picture]
+             how, "size %s" % sizes, held, "picture %s" % picture]
     if with_path:
         parts.append(record.path)
     return "  ".join(parts)
@@ -68,7 +71,7 @@ def main(argv=None, out=sys.stdout):
     for record in write_audit.read(library, skipped):
         count += 1
         if args.path:
-            if paths.same(record.path, args.path):
+            if record.op in write_audit.WRITES and paths.same(record.path, args.path):
                 latest = record
             continue
         print(line(record, args.paths), file=out)

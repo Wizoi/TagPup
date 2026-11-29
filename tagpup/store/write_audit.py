@@ -23,6 +23,14 @@ record that fails is skipped, said in `skipped` and the log, and reading goes on
 checks (a record's bytes may hold MARK; one that does not check is passed over), so neither a torn tail nor a flipped
 byte stops what follows. A file of another version is refused by UnknownVersion's sentence.
 
+A record is a write's (op DONE or UNDONE) or a review's (REVIEW: tagpup.services.picture_scrub, the daily review of the
+files written since their last review), in the one body: a review's time is when its file was looked at, its `after`
+the stamp it found, its picture CRC the one it read, and its result (RESULTS) is kept in the method byte, numbered
+apart from METHODS. A kind this reader does not know -- a newer TagPup's -- is read as any record is and left out of
+what is owed and reviewed (_latest), never raised: so a new kind needs no new VERSION, and a file of version 1 holds
+both (an older TagPup's reader yields a review as a record of an op and method it shows as "?"). What is owed a review
+is keyed by time and path, never by change id: a restored snapshot winds the journal's ids back (#3529).
+
 An audit that cannot be kept (a full disk, a folder that cannot be written, a lock not had in LOCK_SECONDS) is said at
 WARNING and never raised: a photo's write is not stopped by its record.
 """
@@ -36,7 +44,7 @@ import threading
 import zlib
 from dataclasses import dataclass
 
-from tagpup.core import byte_lock
+from tagpup.core import byte_lock, paths
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +82,11 @@ LOCK_SECONDS = 10.0
 
 #: What the write did: marked its file done (a change's write, or its settle) or undone (an undo's).
 DONE, UNDONE = 1, 2
-OPS = {DONE: "done", UNDONE: "undone"}
+#: A review of the file (tagpup.services.picture_scrub): its result in the method byte.
+REVIEW = 3
+OPS = {DONE: "done", UNDONE: "undone", REVIEW: "review"}
+#: The ops of a write.
+WRITES = (DONE, UNDONE)
 #: How it wrote: ExifTool's rewrite moved over the photo, the own writer's patch of a JPEG's header, of a clip's XMP.
 UNKNOWN, REWRITE, PATCH, CLIP_PATCH = 0, 1, 2, 3
 METHODS = {UNKNOWN: "unknown", REWRITE: "rewrite", PATCH: "patch", CLIP_PATCH: "clip patch"}
@@ -88,6 +100,15 @@ NO_PICTURE, CHECKED, UNTOUCHED = 0, 1, 2
 PICTURES = {NO_PICTURE: "none", CHECKED: "checked", UNTOUCHED: "untouched"}
 #: The flag of a blob kept zlib-compressed.
 COMPRESSED = 1
+#: What a review found: its picture whole and the file as its write left it; its picture damaged (the CRC its write
+#: read is not the picture's, the bytes its write left are not there, or it does not decode); changed since its write
+#: (by a later write not yet recorded, or another program), and decoding; not reached (a share that did not answer, a
+#: file busy, or gone from its path): not reviewed, still owed. Numbered apart from METHODS, so an older reader's
+#: method of a review is "?".
+OK, DAMAGED, CHANGED, NOT_REACHED = 11, 12, 13, 14
+RESULTS = {OK: "ok", DAMAGED: "damaged", CHANGED: "changed since its write", NOT_REACHED: "not reached"}
+#: The results of a file reviewed: what settles what it is owed.
+REACHED = (OK, DAMAGED, CHANGED)
 
 
 class UnknownVersion(Exception):
@@ -109,6 +130,8 @@ class Record:
     picture: int = NO_PICTURE
     picture_crc: int = None
     spans: tuple = ()
+    #: A review's: one of RESULTS.
+    result: int = None
 
 
 @dataclass(frozen=True)
@@ -140,7 +163,8 @@ def encode(record):
         blob, flags = packed, COMPRESSED
     crc = record.picture_crc if record.picture == CHECKED else None
     body = b"".join([
-        _FIXED.pack(record.time, record.change_id or 0, record.op, record.method, record.bytes,
+        _FIXED.pack(record.time, record.change_id or 0, record.op,
+                    record.result if record.op == REVIEW else record.method, record.bytes,
                     CHECKED if crc is not None else record.picture if record.picture != CHECKED else NO_PICTURE,
                     flags, crc or 0,
                     *_stamp(record.before), *_stamp(record.after)),
@@ -182,9 +206,12 @@ def _decode(body):
     for (where, _old, new), old_bytes in zip(spans, olds):
         made.append((where, old_bytes, blob[cut:cut + new]))
         cut += new
+    result = None
+    if op == REVIEW:
+        result, method = method, UNKNOWN
     return Record(time=when, change_id=change_id, op=op, path=path, before=_unstamp(mtime_before, size_before),
                   after=_unstamp(mtime_after, size_after), method=method, bytes=held, picture=picture,
-                  picture_crc=crc if picture == CHECKED else None, spans=tuple(made))
+                  picture_crc=crc if picture == CHECKED else None, spans=tuple(made), result=result)
 
 
 # ---- Where -------------------------------------------------------------------------------------------------------
@@ -394,4 +421,54 @@ def _record_at(held, at, size):
         return _decode(body), end
     except (struct.error, ValueError, UnicodeDecodeError, zlib.error):
         return None, None
+
+
+# ---- What is owed a review, and what the reviews found ------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Owed:
+    """A path a write changed since its last review: `write`, its newest write's record; `unreached`, whether a review
+    since could not reach the file (NOT_REACHED is recorded once for a write: a run that cannot reach it again adds
+    none)."""
+    write: Record
+    unreached: bool
+
+
+def _latest(library, skipped=None):
+    """{paths.key: [newest write, newest review that reached the file, newest review that did not]} of the library's
+    records, by their time; a record of a kind this reader does not know is left out."""
+    found = {}
+    for record in read(library, skipped):
+        if record.op in WRITES:
+            slot = 0
+        elif record.op == REVIEW:
+            slot = 1 if record.result in REACHED else 2
+        else:
+            continue
+        held = found.setdefault(paths.key(record.path), [None, None, None])
+        if held[slot] is None or record.time >= held[slot].time:
+            held[slot] = record
+    return found
+
+
+def owed(library, skipped=None):
+    """[Owed] of every path whose newest write is newer than its last review that reached the file, the oldest write
+    first: what the daily review reads."""
+    listed = []
+    for write, reached, unreached in _latest(library, skipped).values():
+        if write is not None and (reached is None or write.time > reached.time):
+            listed.append(Owed(write, unreached is not None and unreached.time > write.time))
+    return sorted(listed, key=lambda each: each.write.time)
+
+
+def last_review(library, path):
+    """The newest review of `path` that reached its file (its result one of REACHED), or None."""
+    return _latest(library).get(paths.key(path), [None, None, None])[1]
+
+
+def damaged(library, skipped=None):
+    """The paths whose last review that reached the file found it DAMAGED, sorted: a later write's review, or a
+    repair's, that finds it whole takes it off."""
+    return sorted(reached.path for _write, reached, _unreached in _latest(library, skipped).values()
+                  if reached is not None and reached.result == DAMAGED)
 
