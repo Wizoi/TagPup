@@ -47,6 +47,7 @@ sys.path.insert(0, os.path.join(WORKSPACE_DIR, "scripts"))
 import baked_files  # noqa: E402
 import corpus  # noqa: E402
 import mint_identities  # noqa: E402
+import repair_pictures  # noqa: E402
 import own_home  # noqa: E402
 from stand_in_models import Hold, RefusableFaces  # noqa: E402
 from test_file_journal import field_of  # noqa: E402
@@ -538,6 +539,42 @@ class ClipsWithNoIdentityAreGivenOne(unittest.TestCase):
         code, said = self.run_script(apply=True)
         self.assertIn("quay: 0 clip(s) in 0 folder(s) whose row records no identity", said)
         self.assertEqual(settled, bytes_of(path), "a settled clip was written again")
+
+
+class APhotoWhosePictureAWriteDamaged(unittest.TestCase):
+    """The 8 photos of photo_index (counted 2026-11-29) B1 refuses as not decoding: 25-70 bytes of the picture data
+    changed at a 64-byte stride, an original of equal length kept on the desktop (scripts/repair_pictures.py)."""
+
+    def pictures(self):
+        import io
+        from PIL import Image
+        noise = bytes((n * 37 + n // 7) % 251 for n in range(64 * 64 * 3))
+        picture = io.BytesIO()
+        Image.frombytes("RGB", (64, 64), noise).save(picture, "JPEG", quality=95)
+        original = picture.getvalue()
+        damaged = bytearray(original)
+        start = repair_pictures.first_scan(original) + 200
+        for at in range(start, start + 64 * 10, 64):
+            damaged[at] ^= 0xFF
+        return original, bytes(damaged)
+
+    def test_the_picture_comes_back_from_the_original_and_the_metadata_of_the_photo_stays(self):
+        original, damaged = self.pictures()
+        header = repair_pictures.first_scan(damaged)
+        with_metadata = damaged[:header] + b"\xff\xfe\x00\x08abcdef" + damaged[header:]
+        new, changed = repair_pictures.repaired(with_metadata, original)
+        self.assertEqual(10, changed)
+        self.assertEqual(with_metadata[:repair_pictures.first_scan(with_metadata)],
+                         new[:repair_pictures.first_scan(new)], "the photo's metadata was changed")
+        self.assertEqual(original[header:], new[repair_pictures.first_scan(new):], "the picture is not the original's")
+
+    def test_a_file_that_is_not_that_picture_damaged_is_left_as_it_is(self):
+        original, damaged = self.pictures()
+        self.assertIsNone(repair_pictures.repaired(damaged + b"\x00", original)[0])
+        other = bytearray(original)
+        start = repair_pictures.first_scan(original)
+        other[start + 20:] = bytes(b ^ 0x55 for b in other[start + 20:])
+        self.assertIsNone(repair_pictures.repaired(damaged, bytes(other))[0])
 
 
 if __name__ == "__main__":
