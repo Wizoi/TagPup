@@ -7,8 +7,8 @@ end of each file (tools/doctor.py). kr-track and mu_dance not counted. Memory: 2
 Domains: Data (the audit store), Files (what a write records, the scrub's read); integration reviews the seams
 
 | Mechanism | The ONE place it lives | Its owner | New or existing |
-| What each file write records: path, change id, time, size/mtime before and after, the header region (up to the first scan) before and after, a CRC of the picture region after | `file_changes.write_fields` / `file_journal` (the record is made where `set_state` erases the patch record today) | Files | new record at an existing point |
-| Where it is kept: rolling files `data/audit/<library>-<n>.jsonl`, each 1 GB, oldest removed past a total cap of 50 GB (owner, 2026-11-29), copied by `snapshots` with the library backups | `tagpup/store/write_audit.py` | Data | new |
+| What each file write records: path, change id, time, size/mtime before and after, the header region (up to the first scan) before and after, a CRC of the picture region after | `file_changes.write_fields` / `file_journal` (made in `file_changes._record` just after the row's commit; shipped in cut 1, 2026-11-29, #3527-#3535) | Files | new record at an existing point |
+| Where it is kept: rolling binary files `data/audit/<library>-<n>.audit` (length and CRC per record, header bytes raw, zlib when smaller), each 1 GB, oldest removed past a total cap of 50 GB (owner, 2026-11-29), NOT yet copied by `snapshots` (a restore leaves the audit as it was; cut 3 or later) | `tagpup/store/write_audit.py` | Data | new |
 | An integrity job, separate from the index (the index is not touched, owner 2026-11-29): once a day it reviews each file the audit says was written since its last review, reads it through, checks its picture against the CRC the audit holds (a decode when there is none) and that the file still holds what the write left (a conflict); its review is appended to the audit | `tagpup/services/picture_scrub.py`, one recurring job beside the snapshots (a safety schedule, DECISIONS: event-driven first) | Files | new |
 | Where a damaged photo is shown: Activity and `tools/doctor.py` count, `mcp checks` | `tagpup/store/checks.py` | Data | existing, one new check |
 | Repairing one from its original | one-off script, below | Files | one-off |
@@ -23,3 +23,5 @@ says 0 left.
 Cuts: (1) the audit store and record, tests for a kill part way and the size cap; (2) the scrub and the check; (3) the
 one-off. Each under the branch budget; no migration: the daily job's last review is a record in the audit files.
 
+
+Cut 2 keys what it reviews by time and path, never by change id: a restored snapshot winds the journal's ids back and a later change takes an id a record already carries (#3529).

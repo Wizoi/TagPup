@@ -104,7 +104,7 @@ Scheduled jobs, Snapshots, Server and Logs are folded until opened, each showing
 
 **Library settings** in the gear opens the settings of the library the page is on
 (`web/common/settings-dialog.js`, over `/api/settings`): the photo model its vectors are
-made with, the face model, the ExifTool program, and the library's folders -- its root
+made with, the face model, the ExifTool program, the write audit's cap (GB, a whole number from 1 to 10000, default 50), and the library's folders -- its root
 folders, which sync walks, and the folders it ignores, one full path a line, none a whole
 drive and none holding `"`, `<`, `>`, `|`, `?` or `*` (the validator's `folders`); not locked. A library has no roots until the owner
 sets them, here; until then nothing is
