@@ -19,6 +19,7 @@ its first review, it is only decoded, and a decode does not see 25 flips.
 
 Fictional names only: the library is photographs of real people, many of them minors.
 """
+import contextlib
 import io
 import logging
 import os
@@ -292,6 +293,35 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         (run,) = job_runs.runs_of(self.library, recurring.PICTURE_REVIEW, self.library.name)
         self.assertEqual((job_runs.DONE, 1, 2), (run.outcome, run.changed["reviewed"], run.changed["left"]))
         self.assertEqual(2, len(write_audit.owed(self.library)))
+    def test_a_save_while_it_runs_never_waits_on_an_append_made_in_background_mode(self):
+        """The review reads in Windows' background mode, and appends each review to the audit outside it: the append
+        takes the audit's lock, which a save's records wait for at most write_audit.LOCK_SECONDS before they are
+        dropped, so a starved background append would lose them. Fails when write_audit.keep is moved back inside
+        picture_scrub._low_priority."""
+        a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
+        self.assertTrue(self.add([a, b]).ok)
+        background, seen = [], []
+        real_keep, real_read = write_audit.keep, shares.read_whole
+
+        @contextlib.contextmanager
+        def low_priority():
+            background.append(True)
+            try:
+                yield
+            finally:
+                background.pop()
+
+        def keep(library, records, cap):
+            seen.append(("keep", bool(background)))
+            return real_keep(library, records, cap)
+
+        def read_whole(path, stamp=None):
+            seen.append(("read", bool(background)))
+            return real_read(path, stamp)
+        with mock.patch.object(picture_scrub, "_low_priority", low_priority), \
+                mock.patch.object(write_audit, "keep", keep), mock.patch.object(shares, "read_whole", read_whole):
+            self.assertEqual(2, self.review().details["ok"])
+        self.assertEqual([("read", True), ("keep", False)] * 2, seen)
 
     def test_two_libraries_in_one_data_folder_each_review_their_own(self):
         a = self.make("a.jpg")
