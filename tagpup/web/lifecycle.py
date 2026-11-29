@@ -7,7 +7,8 @@ POST /api/server/drain, with the token in the server's record (`launcher_token`)
 moves it onto the new version only once the drain says it is done:
 
 - A drain is refused at once, taking nothing away, while work runs beside the requests:
-  a Suggest run, an index, a recurring job (the background tasks' busy(), tagpup.runtime);
+  a Suggest run, an index, a recurring job (the background tasks' busy(), tagpup.runtime),
+  but a job that `stops` (Job.stops: the picture review) is busy only once asked to stop;
   and, asked for a quiet moment (`quiet`), while a request came in that many seconds
   ago -- someone is using the app. The launcher asks again later. An update never
   interrupts a write.
