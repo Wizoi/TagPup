@@ -6,8 +6,9 @@ What is owed a review is the write audit's to say (tagpup.store.write_audit.owed
 than its last review that reached the file, by time and path, never by change id. Each is read through under the
 shares' bounds (read_whole, read_span: nothing here opens or stats a photo itself), looked at through one patient
 shares.Walk (a share asleep is slower than a look's wait to give its first answer: it is waited for once, as a sync and
-a bake wait, never taken as away on it), one file at a time on the runner's thread at the background priority, holding
-no lock a save takes:
+a bake wait, never taken as away on it), one file at a time on the runner's thread, at the background priority while
+it reads and holding no lock a save takes (its review's append to the audit, which takes the audit's lock a save's
+records wait for, at the thread's own priority: a starved append would hold it):
 
 - the file as its write left it (its stamp the record's after-stamp, store.photos.describes): the bytes the write left
   (its spans: a JPEG's header, a clip's patched ranges) must be there, and a JPEG with a baseline (write_audit's
@@ -80,14 +81,14 @@ def review(library, stopping=lambda: False, budget=BUDGET_SECONDS, clock=time.mo
     and not looked at this run)."""
     result = Result(details={"owed": 0, "reviewed": 0, "ok": 0, "damaged": 0, "changed_since": 0, "not_reached": 0,
                              "left": 0})
-    with _low_priority():
-        _review_held(library, result, stopping, budget, clock)
+    _review_held(library, result, stopping, budget, clock)
     return result
 
 
 def _review_held(library, result, stopping, budget, clock):
     counts = result.details
-    owed = write_audit.owed(library)
+    with _low_priority():
+        owed = write_audit.owed(library)
     counts["owed"] = len(owed)
     started = clock()
 
@@ -99,7 +100,8 @@ def _review_held(library, result, stopping, budget, clock):
         try:
             if spent():
                 raise _Stopped()
-            found, why = _review_one(each, walk, spent)
+            with _low_priority():
+                found, why = _review_one(each, walk, spent)
         except _Stopped:
             counts["left"] = len(owed) - n
             break
@@ -254,7 +256,8 @@ def _clip_damage(write, stamp, as_written, spent):
 
 @contextlib.contextmanager
 def _low_priority():
-    """This thread at Windows' background priority while it reviews (a user's save on another thread goes first)."""
+    """This thread at Windows' background priority while it reads (a user's save on another thread goes first); never
+    while it appends to the audit (write_audit.keep), whose lock a save's records wait for at most LOCK_SECONDS."""
     kernel = ctypes.windll.kernel32
     kernel.SetThreadPriority(kernel.GetCurrentThread(), _BACKGROUND_BEGIN)
     try:
