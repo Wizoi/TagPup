@@ -11,7 +11,6 @@
     "path": "FOLDER\\IMG_0002.jpg",
     "people": [],
     "raw_metadata": {
-     "DateTimeOriginal": "2020:06:01 10:00:00",
      "EXIF:DateTimeOriginal": "2020:06:01 10:00:00",
      "SourceFile": "FOLDER\\IMG_0002.jpg"
     },
@@ -38,7 +37,6 @@
     "path": "FOLDER\\IMG_0001.jpg",
     "people": [],
     "raw_metadata": {
-     "DateTimeOriginal": "2020:06:01 10:20:00",
      "EXIF:DateTimeOriginal": "2020:06:01 10:20:00",
      "SourceFile": "FOLDER\\IMG_0001.jpg"
     },
