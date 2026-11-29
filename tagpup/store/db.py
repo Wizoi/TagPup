@@ -77,6 +77,16 @@ def key(target):
         return text
 
 
+def file_of(conn):
+    """The file the connection `conn` is open on (its main database, as SQLite names it), None for a database in
+    memory: what a reader that has only the connection knows its library by (the roots' and the cameras' caches, the
+    checks' read of the write audit beside it)."""
+    for _seq, name, file in conn.execute("PRAGMA database_list"):
+        if name == "main":
+            return file or None
+    return None
+
+
 def readonly_uri(db_path):
     """The `file:` URI that opens a database read-only: connect(readonly_uri(p), uri=True).
 

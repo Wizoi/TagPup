@@ -43,7 +43,7 @@ import unicodedata
 
 from tagpup.core import paths, photo_meta
 from tagpup.core.result import Refused
-from tagpup.store import generations
+from tagpup.store import db, generations
 
 WORDS, NAMES = "search_words", "search_names"
 TABLES = (WORDS, NAMES)
@@ -275,10 +275,8 @@ _cameras = generations.Cache(["photos"], _read_cameras)
 
 
 def _file_of(conn):
-    for _seq, name, file in conn.execute("PRAGMA database_list"):
-        if name == "main":
-            return paths.key(file) if file else None
-    return None
+    file = db.file_of(conn)
+    return paths.key(file) if file else None
 
 
 #: The fewest characters a camera term has unless it holds a digit.

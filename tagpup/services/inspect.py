@@ -38,8 +38,8 @@ PLAIN_EXAMPLES = frozenset({"schema_current", "generations_kept"})
 #: Checks whose examples are photo paths, which an answer gives as the photos' ids.
 PATH_EXAMPLES = frozenset({"people_out_of_date"})
 
-#: Checks whose examples are paths.key spellings, which may match several rows.
-KEY_EXAMPLES = frozenset({"one_file_two_rows"})
+#: Checks whose examples are paths.key spellings, which may match several rows, or paths as the write audit keeps them.
+KEY_EXAMPLES = frozenset({"one_file_two_rows", "photos_reviewed_damaged"})
 
 #: Each check by the name a caller asks for it by: tagpup.store.checks' function names.
 CHECKS = {rule.__name__: rule for rule in rules.RULES}

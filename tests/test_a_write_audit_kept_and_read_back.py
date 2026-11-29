@@ -6,7 +6,10 @@ over and said, the ones after it read), after a newer TagPup wrote a file of ano
 two processes (the server and a CLI run) keeping records of one library at once, none interleaved; the folder the audit
 lives in that cannot be written (nothing raised: a photo's write is not stopped by its record); and the cap, the
 library's setting audit.cap_gb, lowered by a journaled change that can be undone: the next new file removes the oldest
-past it, never the one being written.
+past it, never the one being written. The daily review's records (tagpup.services.picture_scrub) are kept in the same
+files beside the writes': what is owed a review is each path's newest write newer than its last review that reached
+the file, by time and path, never by change id (a restored snapshot winds the ids back); a record of a kind this TagPup
+does not know, a newer one's, is read and left out, never raised.
 
 Fictional paths only: a path names the people in a photo, many of them minors.
 """
@@ -39,6 +42,15 @@ def record(n, header=b"", picture_crc=None, change_id=7):
         bytes=write_audit.SEEN if header else write_audit.NOT_A_JPEG,
         picture=write_audit.CHECKED if picture_crc is not None else write_audit.NO_PICTURE, picture_crc=picture_crc,
         spans=((0, header, header + b"%d" % n),) if header else ())
+
+
+def review(n, at, result, crc=None):
+    """The review of photo `n`'s file at time `at` as tagpup.services.picture_scrub keeps it."""
+    return write_audit.Record(time=at, change_id=0, op=write_audit.REVIEW, path="%s/IMG_%04d.jpg" % (FOLDER, n),
+                              after=None if result == write_audit.NOT_REACHED else (1_790_000_000.25, 2_400_100 + n),
+                              bytes=write_audit.NOT_SEEN,
+                              picture=write_audit.CHECKED if crc is not None else write_audit.NO_PICTURE,
+                              picture_crc=crc, result=result)
 
 
 class AuditCase(unittest.TestCase):
@@ -114,6 +126,73 @@ class ReadBack(AuditCase):
         with self.assertRaisesRegex(write_audit.UnknownVersion, "format version 2; this TagPup reads version 1"):
             list(write_audit.read(self.library))
 
+
+class ReviewsBesideWrites(AuditCase):
+    def test_a_review_reads_back_and_settles_what_its_path_owes_by_time_and_path_never_by_change_id(self):
+        first, second = record(1, b"head", picture_crc=0xFEEDF00D), record(2, b"head")
+        whole = review(1, first.time + 10, write_audit.OK, crc=0xFEEDF00D)
+        self.assertEqual(3, self.keep([first, second, whole]))
+        self.assertEqual([first, second, whole], list(write_audit.read(self.library)))
+        self.assertEqual([second.path], [each.write.path for each in write_audit.owed(self.library)])
+        self.assertEqual(whole, write_audit.last_review(self.library, first.path.replace("/", "\\").upper()))
+        # A snapshot restored: the journal's ids wound back, the next write of photo 1 takes change 3, below 7. Owed by
+        # its time all the same.
+        again = write_audit.Record(**dict(vars(record(1, b"head")), time=whole.time + 5, change_id=3))
+        self.keep([again])
+        self.assertEqual([second.path, again.path], [each.write.path for each in write_audit.owed(self.library)])
+        # Not reached does not settle it; damaged does, and is what the doctor counts.
+        self.keep([review(1, again.time + 1, write_audit.NOT_REACHED), review(2, again.time + 1, write_audit.DAMAGED)])
+        self.assertEqual([(again.path, True)], [(each.write.path, each.unreached) for each in write_audit.owed(self.library)])
+        self.assertEqual([second.path], write_audit.damaged(self.library))
+        self.assertEqual(whole, write_audit.last_review(self.library, first.path))
+
+    def test_a_record_of_a_kind_this_tagpup_does_not_know_is_read_and_left_out_never_raised(self):
+        newer = write_audit.Record(time=1_790_000_500.0, change_id=0, op=99, path=record(1).path, method=42)
+        self.keep([record(1), newer, record(2)])
+        skipped = []
+        self.assertEqual([1, 99, 1], [each.op for each in write_audit.read(self.library, skipped)])
+        self.assertEqual([], skipped)
+        self.assertEqual([record(1).path, record(2).path], [each.write.path for each in write_audit.owed(self.library)])
+        self.assertEqual((None, []), (write_audit.last_review(self.library, record(1).path), write_audit.damaged(self.library)))
+
+    def test_years_of_saves_hold_only_the_stamps_since_each_paths_newest_trusted_record(self):
+        """Each review reads the whole audit, up to the 50 GB default cap: what it holds of a path's writes for the
+        chain of stamps (Owed.baseline) is only those since its newest trusted record, not every write the audit
+        holds. A rewrite, a thousand patches, a review found whole, one patch: the review is the baseline, and of the
+        stamps read only the last patch's are held at the end of the read. Fails on the code before: every write's."""
+        live = [0]
+
+        class Stamp(tuple):
+            """A stamp read, counted while anything holds it."""
+            def __new__(cls, mtime, size):
+                live[0] += 1
+                return super().__new__(cls, (mtime, size))
+
+            def __del__(self):
+                live[0] -= 1
+        path, held_at_the_end = record(1).path, []
+
+        def read(library, skipped=None):
+            left = Stamp(1_790_000_000.0, 2_400_000)
+            yield write_audit.Record(time=1_790_000_000.0, change_id=1, op=write_audit.DONE, path=path, before=None,
+                                     after=left, method=write_audit.REWRITE, picture=write_audit.CHECKED,
+                                     picture_crc=0xFEEDF00D)
+            for n in range(1, 1002):
+                if n == 1001:        # the file found as the thousandth patch left it, its picture whole
+                    yield write_audit.Record(time=1_790_000_000.0 + n - 0.5, change_id=0, op=write_audit.REVIEW,
+                                             path=path, after=Stamp(*left), bytes=write_audit.NOT_SEEN,
+                                             picture=write_audit.CHECKED, picture_crc=0xFEEDF00D, result=write_audit.OK)
+                after = Stamp(1_790_000_000.0 + n, 2_400_000)
+                yield write_audit.Record(time=1_790_000_000.0 + n, change_id=1 + n, op=write_audit.DONE, path=path,
+                                         before=Stamp(*left), after=after, method=write_audit.PATCH,
+                                         picture=write_audit.UNTOUCHED)
+                left = after
+            del left, after
+            held_at_the_end.append(live[0])
+        with mock.patch.object(write_audit, "read", read):
+            (owed,) = write_audit.owed(self.library)
+        self.assertEqual((write_audit.REVIEW, write_audit.OK), (owed.baseline.op, owed.baseline.result))
+        self.assertLess(held_at_the_end[0], 10, "the stamps of every write held")
 
 class TwoProcessesAtOnce(AuditCase):
     CHILD = (

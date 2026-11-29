@@ -10,7 +10,9 @@ import os
 import weakref
 
 from tagpup.core import paths, vocabulary
-from tagpup.store import derived, file_journal, generations, people, person_ids, roots_check, schema, search_index, taxonomy
+from tagpup.core.library import Library
+from tagpup.store import db, derived, file_journal, generations, people, person_ids, roots_check, schema, search_index
+from tagpup.store import taxonomy, write_audit
 from tagpup.store import photos as store_photos
 from tagpup.store import roots as store_roots
 
@@ -274,6 +276,17 @@ def files_whose_picture_changed(conn):
                   " this PC's memory)", _noted(conn)[("conflict", file_journal.PICTURE_CHANGED)])
 
 
+def photos_reviewed_damaged(conn):
+    """Photos and clips whose last review found them damaged (tagpup.services.picture_scrub, the daily `picture review`
+    of the files a write changed; their reviews are records of the write audit beside the library, write_audit.damaged):
+    a picture that is not the one its write read, bytes its write left that are gone, a picture that does not decode.
+    It stays counted until a later write's review, or a repair's, finds it whole. Repair each from its original; the
+    run's log names it. The examples are paths."""
+    file = db.file_of(conn)
+    found = write_audit.damaged(Library(file)) if file else []
+    return _check("photos whose last review found damage (repair each from its original)", found)
+
+
 # ---- The library's roots (docs/ARCHITECTURE.md, "Roots and machines") -------------------------
 
 def _roots_or_why(conn):
@@ -350,7 +363,8 @@ RULES = (schema_current, generations_kept, faces_without_a_photo, named_and_excl
          people_without_a_photo, suggestions_without_a_photo, one_file_two_rows,
          rooted_rows_convert, native_rows_under_a_root, photo_tags_out_of_date, photo_folders_out_of_date,
          folders_out_of_date, search_index_out_of_date, face_person_ids_out_of_step,
-         listed_person_ids_out_of_step, patch_records_outside_writing, files_whose_picture_changed)
+         listed_person_ids_out_of_step, patch_records_outside_writing, files_whose_picture_changed,
+         photos_reviewed_damaged)
 
 #: The rule of RULES that finds each derived table (derived.ALL, the one statement of which tables are derived) out of
 #: date: a table each, held to derived.ALL and to RULES by tests/test_doctor.py, so a new derived table is not left
