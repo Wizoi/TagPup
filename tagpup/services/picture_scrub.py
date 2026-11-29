@@ -204,14 +204,12 @@ def _photo_damage(write, baseline, stamp, as_written):
 def _picture_length(write):
     """The length of the picture (first scan to end) a JPEG's write left: its size after less where its picture starts
     in the header its record holds (the span at 0: a patch's runs to its first scan's header's end, a rewrite's to the
-    scan), or None when its record holds no header."""
-    if write.after is None or not write.spans or write.spans[0][0] != 0:
+    scan), or None when its record holds no header (a write not seen). A photo's span is always a JPEG's header."""
+    if write.after is None or not write.spans:
         return None
     header = write.spans[0][2]
-    layout = containers.read(io.BytesIO(header))
-    if not isinstance(layout, containers.Jpeg):
-        return None
-    return write.after[1] - (len(header) if layout.image_offset is None else layout.image_offset)
+    starts = containers.read(io.BytesIO(header)).image_offset
+    return write.after[1] - (len(header) if starts is None else starts)
 
 
 class _Pieces:
