@@ -11,8 +11,8 @@ nothing, refused by the job's claim); an update while it runs (it stops at its n
 refused for it meanwhile); two
 libraries in one data folder (each reviews its own); a share slow to wake (waited for once, every file
 reviewed); a big first day (stopped at the hour's budget, resumed the next
-day); a file renamed since its write (not reached, said once with its path); a file another program changed (changed
-since its write, never damaged on the CRC alone); a clip read through and its boxes walked, one cut short found.
+day); a file renamed since its write (not reached, said once with its path); a file another program changed, its
+picture as long or not (changed since its write, decoded, never damaged on the CRC alone); a clip read through and its boxes walked, one cut short found.
 A photo tagged by a patch in place (most saves: its write reads no picture) is checked against the CRC the audit last
 trusted for its path (a rewrite's, or a whole review's): 25 bytes flipped after the patch are found; damaged before
 its first review, it is only decoded, and a decode does not see 25 flips.
@@ -65,9 +65,13 @@ def counts(result, *names):
 
 @requires_exiftool
 class AReviewOfWhatAWriteChanged(FilesCase):
-    def make(self, name, seed=3):
-        """A JPEG of noise holding a keyword, and its row as the indexer leaves it."""
-        path = corpus.noise_jpeg(os.path.join(self.folder, name), seed, (320, 240), VALUES, EXIFTOOL)
+    def make(self, name, seed=3, grey=None):
+        """A JPEG of noise (or of one `grey`) holding a keyword, and its row as the indexer leaves it."""
+        path = os.path.join(self.folder, name)
+        if grey is None:
+            corpus.noise_jpeg(path, seed, (320, 240), VALUES, EXIFTOOL)
+        else:
+            corpus.jpeg(path, VALUES, EXIFTOOL, size=(320, 240), colour=(grey, grey, grey))
         conn = db.connect(self.library.path)
         try:
             photo_rows.add_read(conn, path, VALUES)
@@ -145,16 +149,18 @@ class AReviewOfWhatAWriteChanged(FilesCase):
             self.assertEqual((1, 0), counts(self.review(), "damaged", "ok"))
         self.assertEqual(1, self.damaged_counted())
 
-    def test_a_photo_damaged_with_a_new_modified_time_after_its_write_is_found_damaged_not_changed(self):
+    def test_a_photo_damaged_with_a_new_modified_time_after_its_write_is_only_decoded_and_a_decode_cannot_see_it(self):
+        """What a review cannot know: a file whose stamp is no longer its write's was changed since, by another program
+        or a write not recorded, its picture perhaps another, so no CRC from before holds it; it is decoded, and a
+        decode does not see 25 bytes flipped. Its review is changed since its write, never damaged."""
         a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
         self.rewrite([a, b])
         self.patched([a], ("Pier",))                   # a's newest write a patch, b's a rewrite
         for each in (a, b):
             flipped_at_a_stride(each, count=25)
             os.utime(each, (1_700_000_000, 1_700_000_000))   # another stamp: changed since its write, its picture as long
-        with self.assertLogs(picture_scrub.logger, logging.WARNING):
-            found = self.review()
-        self.assertEqual((2, 0, 0), counts(found, "damaged", "changed_since", "ok"))
+        self.assertEqual((0, 2, 0), counts(self.review(), "damaged", "changed_since", "ok"), "a decode cannot see 25 flips")
+        self.assertEqual(0, self.damaged_counted())
 
     def test_a_patched_photo_damaged_before_its_first_review_is_only_decoded_and_passes(self):
         """What a review cannot know: a photo no rewrite and no review has read before has no CRC to be checked
@@ -341,6 +347,30 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         other = corpus.noise_jpeg(os.path.join(self.home.root, "other %d.jpg" % seed), seed, (320, 240), VALUES, EXIFTOOL)
         shutil.copyfile(other, path)
         os.utime(path, (1_700_000_000, 1_700_000_000))
+
+    def test_a_photo_another_program_put_a_picture_as_long_in_is_changed_never_damaged_on_its_crc(self):
+        """A lossless rotation or mirror by another program keeps the picture's length, its bytes another: changed since
+        its write, decoded, never held to its rewrite's CRC; the review of TagPup's next write is the baseline of the
+        one after. Fails on the code before: damaged, "its picture is not the one its rewrite read"."""
+        def picture_length(path):
+            with open(path, "rb") as handle:
+                data = handle.read()
+            return len(data) - containers.read(io.BytesIO(data)).image_offset
+        a = self.make("a.jpg", grey=136)
+        self.rewrite([a])
+        other = corpus.jpeg(os.path.join(self.home.root, "other.jpg"), VALUES, EXIFTOOL, size=(320, 240),
+                            colour=(140, 140, 140))
+        self.assertEqual(picture_length(a), picture_length(other), "a picture as long")
+        shutil.copyfile(other, a)
+        os.utime(a, (1_700_000_000, 1_700_000_000))
+        self.assertEqual((1, 0, 0), counts(self.review(), "changed_since", "damaged", "ok"))
+        self.patched([a], ("Pier",))
+        self.assertEqual((1, 0), counts(self.review(), "ok", "damaged"))
+        self.patched([a], ("Lighthouse",))
+        flipped_at_a_stride(a, count=25)
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            self.assertEqual((1, 0), counts(self.review(), "damaged", "ok"), "held to the picture its review read")
+        self.assertEqual(0, len(write_audit.owed(self.library)))
 
     def test_a_photo_another_program_changed_then_tagged_by_a_patch_is_decoded_never_damaged_on_the_old_crc(self):
         """A rewrite's CRC (picture A); another program puts picture B in its place; TagPup tags it by a patch in place

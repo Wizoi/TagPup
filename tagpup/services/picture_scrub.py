@@ -19,8 +19,9 @@ records wait for, at the thread's own priority: a starved append would hold it):
   index's bake asks); a clip must read through to its end and its boxes walk whole (containers.read: no tail but a
   blank one). Else damaged.
 - the file changed since (another stamp: a later write not yet recorded, or another program): it is reviewed as it is
-  and said changed since its write; a JPEG whose picture is the length its newest write left is held to its baseline
-  too (its picture unchanged by the change, or damaged), one whose picture is another length decoded alone.
+  and said changed since its write, by the decode rule alone, never held to a baseline (its picture perhaps another:
+  a lossless rotation or mirror keeps its length). A changed review is never a baseline: the review of the next write,
+  found whole, is.
 - a first review of a JPEG with no baseline (only patched since the audit began) cannot know what its picture was
   before: it is decoded, and a decode does not see a few bytes flipped in a picture (25 at a 64-byte stride decode
   without an error). The CRC its review keeps is the baseline of the next.
@@ -164,9 +165,9 @@ def _left_out(write, read):
 def _photo_damage(write, baseline, stamp, as_written):
     """(its picture's CRC32 when it is a JPEG with a scan, why it is damaged or None). Raises _NotRead.
 
-    With a `baseline` (Owed.baseline), its picture must be the baseline's, as its write left it or, changed since, when
-    its picture is the length its newest write left; else, and with none, it is decoded. A first review of a file with
-    no baseline cannot know what its picture was before: a decode does not see a few bytes flipped."""
+    As its write left it (`as_written`) with a `baseline` (Owed.baseline), its picture must be the baseline's; changed
+    since, or with none, it is decoded. A first review of a file with no baseline, or one changed since, cannot know
+    what its picture was before: a decode does not see a few bytes flipped."""
     why, data = shares.read_whole(write.path, stamp)
     if data is None:
         raise _NotRead(why)
@@ -178,14 +179,12 @@ def _photo_damage(write, baseline, stamp, as_written):
         left_out = _left_out(write, lambda at, length: data[at:at + length])
         if left_out:
             return crc, left_out
-    if baseline is not None:
-        if as_written or (crc is not None and len(data) - layout.image_offset == _picture_length(write)):
-            if crc == baseline.picture_crc:
-                return crc, None
-            return crc, "its picture is not the one %s read (CRC32 %s, its %08x)" % (
-                "its last whole review" if baseline.op == write_audit.REVIEW else "its rewrite",
-                "none" if crc is None else "%08x" % crc, baseline.picture_crc)
-        logger.debug("Changed since its write, its picture not the length its write left: decoded: %s", write.path)
+    if as_written and baseline is not None:
+        if crc == baseline.picture_crc:
+            return crc, None
+        return crc, "its picture is not the one %s read (CRC32 %s, its %08x)" % (
+            "its last whole review" if baseline.op == write_audit.REVIEW else "its rewrite",
+            "none" if crc is None else "%08x" % crc, baseline.picture_crc)
     try:
         picture = images.decoded(data, upright=True)
     except images.Unreadable as e:
@@ -193,17 +192,6 @@ def _photo_damage(write, baseline, stamp, as_written):
     zeros = picture.info[images.ZERO_TAIL_INFO]
     picture.close()
     return crc, images.DAMAGE["zero-filled"] if images.incomplete(zeros) else None
-
-
-def _picture_length(write):
-    """The length of the picture (first scan to end) a JPEG's write left: its size after less where its picture starts
-    in the header its record holds (the span at 0: a patch's runs to its first scan's header's end, a rewrite's to the
-    scan), or None when its record holds no header (a write not seen). A photo's span is always a JPEG's header."""
-    if write.after is None or not write.spans:
-        return None
-    header = write.spans[0][2]
-    starts = containers.read(io.BytesIO(header)).image_offset
-    return write.after[1] - (len(header) if starts is None else starts)
 
 
 class _Pieces:
