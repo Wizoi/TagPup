@@ -11,6 +11,9 @@ nothing); an update while it runs (it stops at its next file, and the drain is n
 libraries in one data folder (each reviews its own); a big first day (stopped at the hour's budget, resumed the next
 day); a file renamed since its write (not reached, said once with its path); a file another program changed (changed
 since its write, never damaged on the CRC alone); a clip read through and its boxes walked, one cut short found.
+A photo tagged by a patch in place (most saves: its write reads no picture) is checked against the CRC the audit last
+trusted for its path (a rewrite's, or a whole review's): 25 bytes flipped after the patch are found; damaged before
+its first review, it is only decoded, and a decode does not see 25 flips.
 
 Fictional names only: the library is photographs of real people, many of them minors.
 """
@@ -41,14 +44,14 @@ from tagpup.store import checks, db, write_audit  # noqa: E402
 VALUES = {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"}
 
 
-def flipped_at_a_stride(path):
-    """Flip a byte every 64 in the JPEG's picture (its first scan to its end), its modified time put back: the damage
-    of 2026-11, which left the size and time a write leaves."""
+def flipped_at_a_stride(path, count=None):
+    """Flip a byte every 64 in the JPEG's picture (its first scan to its end; the first `count` of them, or all), its
+    modified time put back: the damage of 2026-11 (25 to 70 bytes), which left the size and time a write leaves."""
     seen = os.stat(path)
     with open(path, "rb") as handle:
         data = bytearray(handle.read())
     start = containers.read(io.BytesIO(bytes(data))).image_offset
-    for at in range(start + 64, len(data) - 2, 64):
+    for at in list(range(start + 64, len(data) - 2, 64))[:count]:
         data[at] ^= 0x5A
     with open(path, "wb") as handle:
         handle.write(data)
@@ -107,6 +110,63 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         self.rewrite([a], tags=("Pier",))
         self.assertEqual((1, 1, 0), counts(self.review(), "owed", "ok", "damaged"))
         self.assertEqual((write_audit.OK, 0), (write_audit.last_review(self.library, a).result, self.damaged_counted()))
+
+    def patched(self, photo_paths, tags):
+        """A save the own writer patches in place (most saves): its record holds no picture CRC."""
+        self.assertTrue(self.add(photo_paths, tags).ok)
+        self.assertEqual({write_audit.PATCH}, {each.write.method for each in write_audit.owed(self.library)
+                                               if each.write.path in photo_paths})
+
+    def test_a_photo_rewritten_then_tagged_by_a_patch_and_damaged_after_is_found_damaged(self):
+        a = self.make("a.jpg")
+        self.rewrite([a])
+        self.patched([a], ("Pier",))
+        flipped_at_a_stride(a, count=25)               # its size and time the patch's: as its write left it
+        with self.assertLogs(picture_scrub.logger, logging.WARNING) as said:
+            found = self.review()
+        self.assertEqual((1, 1, 0), counts(found, "reviewed", "damaged", "ok"))
+        self.assertIn(a, "\n".join(said.output))
+        self.assertEqual(1, self.damaged_counted())
+
+    def test_a_photo_reviewed_whole_once_then_tagged_by_a_patch_and_damaged_after_is_found_damaged(self):
+        a = self.make("a.jpg")
+        self.patched([a], ("Harbour",))
+        self.assertEqual((1, 0), counts(self.review(), "ok", "damaged"))    # decoded: its CRC kept with its review
+        self.patched([a], ("Pier",))
+        flipped_at_a_stride(a, count=25)
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            found = self.review()
+        self.assertEqual((1, 0), counts(found, "damaged", "ok"))
+        self.assertEqual(write_audit.DAMAGED, write_audit.last_review(self.library, a).result)
+        # Tagged again by a patch: still held to the picture its whole review read, never to the damaged one's CRC.
+        self.patched([a], ("Lighthouse",))
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            self.assertEqual((1, 0), counts(self.review(), "damaged", "ok"))
+        self.assertEqual(1, self.damaged_counted())
+
+    def test_a_photo_damaged_with_a_new_modified_time_after_its_write_is_found_damaged_not_changed(self):
+        a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
+        self.rewrite([a, b])
+        self.patched([a], ("Pier",))                   # a's newest write a patch, b's a rewrite
+        for each in (a, b):
+            flipped_at_a_stride(each, count=25)
+            os.utime(each, (1_700_000_000, 1_700_000_000))   # another stamp: changed since its write, its picture as long
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            found = self.review()
+        self.assertEqual((2, 0, 0), counts(found, "damaged", "changed_since", "ok"))
+
+    def test_a_patched_photo_damaged_before_its_first_review_is_only_decoded_and_passes(self):
+        """What a review cannot know: a photo no rewrite and no review has read before has no CRC to be checked
+        against, so its first review decodes it, and a decode does not see 25 bytes flipped. Its review keeps the CRC
+        of the picture as it is now, which later reviews hold it to."""
+        a = self.make("a.jpg")
+        self.patched([a], ("Harbour",))
+        flipped_at_a_stride(a, count=25)
+        found = self.review()
+        self.assertEqual((1, 1, 0), counts(found, "reviewed", "ok", "damaged"), "a decode cannot see 25 flips")
+        self.assertIsNotNone(write_audit.last_review(self.library, a).picture_crc)
+        self.patched([a], ("Pier",))
+        self.assertEqual((1, 0), counts(self.review(), "ok", "damaged"), "held to the picture its review read")
 
     def test_a_photo_reviewed_whole_is_not_read_again_until_a_newer_write(self):
         a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)

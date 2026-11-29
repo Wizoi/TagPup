@@ -8,14 +8,18 @@ shares' bounds (shares.stamp_of, read_whole, read_span: nothing here opens or st
 on the runner's thread at the background priority, holding no lock a save takes:
 
 - the file as its write left it (its stamp the record's after-stamp, store.photos.describes): the bytes the write left
-  (its spans: a JPEG's header, a clip's patched ranges) must be there, and a JPEG whose record holds the CRC32 of its
-  picture (a rewrite's picture check read it) must have that picture, its first scan to its end; a JPEG with none, a
-  TIFF or a PNG must decode in full and not end in an incomplete copy's zeros (images.decoded, as the index's bake
-  asks); a clip must read through to its end and its boxes walk whole (containers.read: no tail but a blank one).
-  Else damaged.
-- the file changed since (another stamp: a later write not yet recorded, or another program): it is reviewed as it is,
-  by the decode or the walk alone, and said changed since its write -- never damaged on the CRC alone, which is of what
-  the write left.
+  (its spans: a JPEG's header, a clip's patched ranges) must be there, and a JPEG with a baseline (write_audit's
+  Owed.baseline: the CRC32 of its picture, its first scan to its end, as the audit last trusted it -- a rewrite's
+  picture check, or a review that found it whole; a patch since leaves it untouched) must have that picture; a JPEG
+  with none, a TIFF or a PNG must decode in full and not end in an incomplete copy's zeros (images.decoded, as the
+  index's bake asks); a clip must read through to its end and its boxes walk whole (containers.read: no tail but a
+  blank one). Else damaged.
+- the file changed since (another stamp: a later write not yet recorded, or another program): it is reviewed as it is
+  and said changed since its write; a JPEG whose picture is the length its newest write left is held to its baseline
+  too (its picture unchanged by the change, or damaged), one whose picture is another length decoded alone.
+- a first review of a JPEG with no baseline (only patched since the audit began) cannot know what its picture was
+  before: it is decoded, and a decode does not see a few bytes flipped in a picture (25 at a 64-byte stride decode
+  without an error). The CRC its review keeps is the baseline of the next.
 - a share that does not answer, a file busy, or gone from its path (renamed, moved or deleted since): not reached. It
   is not damaged and stays owed; NOT_REACHED is recorded once for its write, and said once in the run's log with its
   path, which is how the owner finds a file renamed since: its new path's next write is owed on its own.
@@ -103,7 +107,7 @@ def _review_held(library, result, stopping, budget, clock):
         try:
             if spent():
                 raise _Stopped()
-            found, why = _review_one(each.write, spent)
+            found, why = _review_one(each, spent)
         except _Stopped:
             counts["left"] = len(owed) - n
             break
@@ -126,8 +130,10 @@ def _review_held(library, result, stopping, budget, clock):
                 counts["ok"], counts["damaged"], counts["changed_since"], counts["not_reached"], counts["left"])
 
 
-def _review_one(write, spent):
-    """(the REVIEW record of the file `write` last wrote, why it is damaged or was not reached: None when neither)."""
+def _review_one(owed, spent):
+    """(the REVIEW record of the file `owed` (write_audit.Owed) names, why it is damaged or was not reached: None when
+    neither)."""
+    write = owed.write
     looked = time.time()
     stamp = shares.stamp_of(write.path)
     crc, why = None, shares.not_stamped(stamp)
@@ -137,7 +143,7 @@ def _review_one(write, spent):
             if images.is_clip(write.path):
                 why = _clip_damage(write, stamp, as_written, spent)
             else:
-                crc, why = _photo_damage(write, stamp, as_written)
+                crc, why = _photo_damage(write, owed.baseline, stamp, as_written)
         except _NotRead as e:
             return _record(write, looked, None, write_audit.NOT_REACHED, None), e.why
         outcome = write_audit.DAMAGED if why else write_audit.OK if as_written else write_audit.CHANGED
@@ -161,8 +167,12 @@ def _left_out(write, read):
     return None
 
 
-def _photo_damage(write, stamp, as_written):
-    """(its picture's CRC32 when it is a JPEG with a scan, why it is damaged or None). Raises _NotRead."""
+def _photo_damage(write, baseline, stamp, as_written):
+    """(its picture's CRC32 when it is a JPEG with a scan, why it is damaged or None). Raises _NotRead.
+
+    With a `baseline` (Owed.baseline), its picture must be the baseline's, as its write left it or, changed since, when
+    its picture is the length its newest write left; else, and with none, it is decoded. A first review of a file with
+    no baseline cannot know what its picture was before: a decode does not see a few bytes flipped."""
     why, data = shares.read_whole(write.path, stamp)
     if data is None:
         raise _NotRead(why)
@@ -174,11 +184,14 @@ def _photo_damage(write, stamp, as_written):
         left_out = _left_out(write, lambda at, length: data[at:at + length])
         if left_out:
             return crc, left_out
-        if write.picture_crc is not None:
-            if crc == write.picture_crc:
+    if baseline is not None:
+        if as_written or (crc is not None and len(data) - layout.image_offset == _picture_length(write)):
+            if crc == baseline.picture_crc:
                 return crc, None
-            return crc, "its picture is not the one its write read (CRC32 %s, its write's %08x)" % (
-                "none" if crc is None else "%08x" % crc, write.picture_crc)
+            return crc, "its picture is not the one %s read (CRC32 %s, its %08x)" % (
+                "its last whole review" if baseline.op == write_audit.REVIEW else "its rewrite",
+                "none" if crc is None else "%08x" % crc, baseline.picture_crc)
+        logger.debug("Changed since its write, its picture not the length its write left: decoded: %s", write.path)
     try:
         picture = images.decoded(data, upright=True)
     except images.Unreadable as e:
@@ -186,6 +199,19 @@ def _photo_damage(write, stamp, as_written):
     zeros = picture.info[images.ZERO_TAIL_INFO]
     picture.close()
     return crc, images.DAMAGE["zero-filled"] if images.incomplete(zeros) else None
+
+
+def _picture_length(write):
+    """The length of the picture (first scan to end) a JPEG's write left: its size after less where its picture starts
+    in the header its record holds (the span at 0: a patch's runs to its first scan's header's end, a rewrite's to the
+    scan), or None when its record holds no header."""
+    if write.after is None or not write.spans or write.spans[0][0] != 0:
+        return None
+    header = write.spans[0][2]
+    layout = containers.read(io.BytesIO(header))
+    if not isinstance(layout, containers.Jpeg):
+        return None
+    return write.after[1] - (len(header) if layout.image_offset is None else layout.image_offset)
 
 
 class _Pieces:
