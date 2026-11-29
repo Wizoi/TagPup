@@ -266,9 +266,8 @@ def _clip_damage(write, stamp, as_written, spent):
 def _low_priority():
     """This thread at Windows' background priority while it reviews (a user's save on another thread goes first)."""
     kernel = ctypes.windll.kernel32
-    began = kernel.SetThreadPriority(kernel.GetCurrentThread(), _BACKGROUND_BEGIN)
+    kernel.SetThreadPriority(kernel.GetCurrentThread(), _BACKGROUND_BEGIN)
     try:
         yield
     finally:
-        if began:
-            kernel.SetThreadPriority(kernel.GetCurrentThread(), _BACKGROUND_END)
+        kernel.SetThreadPriority(kernel.GetCurrentThread(), _BACKGROUND_END)
