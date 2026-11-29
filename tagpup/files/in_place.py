@@ -121,6 +121,13 @@ def record(handle, changes, stale=(), grow=False):
     return {"v": VERSION, "size": size, "size_after": max(size, end), "ranges": ranges, "stale": list(stale)}, before
 
 
+def ranges(record, before):
+    """[(at, the bytes it held, the bytes the patch writes)] of a patch's `record` and the bytes its ranges held `before`
+    (record's answer): what a write saw of the file it patched, for its audit (field_values.Seen)."""
+    spans = _spans(record)
+    return [(at, old, new) for (at, _length, new), old in zip(spans, _old_parts(spans, record["size"], before))]
+
+
 def left_stale(record):
     """The fields the patch of `record` leaves holding what they held (record's `stale`). A record saved by the version
     installed before the key (its patches wrote every field) has none: ()."""
