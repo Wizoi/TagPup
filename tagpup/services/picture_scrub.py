@@ -4,8 +4,10 @@ nor slows (owner, 2026-11-29).
 
 What is owed a review is the write audit's to say (tagpup.store.write_audit.owed): each path whose newest write is newer
 than its last review that reached the file, by time and path, never by change id. Each is read through under the
-shares' bounds (shares.stamp_of, read_whole, read_span: nothing here opens or stats a photo itself), one file at a time
-on the runner's thread at the background priority, holding no lock a save takes:
+shares' bounds (read_whole, read_span: nothing here opens or stats a photo itself), looked at through one patient
+shares.Walk (a share asleep is slower than a look's wait to give its first answer: it is waited for once, as a sync and
+a bake wait, never taken as away on it), one file at a time on the runner's thread at the background priority, holding
+no lock a save takes:
 
 - the file as its write left it (its stamp the record's after-stamp, store.photos.describes): the bytes the write left
   (its spans: a JPEG's header, a clip's patched ranges) must be there, and a JPEG with a baseline (write_audit's
@@ -104,11 +106,12 @@ def _review_held(library, result, stopping, budget, clock):
     def spent():
         return stopping() or clock() - started >= budget
 
+    walk = shares.Walk(patient=True, stop=spent)
     for n, each in enumerate(owed):
         try:
             if spent():
                 raise _Stopped()
-            found, why = _review_one(each, spent)
+            found, why = _review_one(each, walk, spent)
         except _Stopped:
             counts["left"] = len(owed) - n
             break
@@ -131,12 +134,12 @@ def _review_held(library, result, stopping, budget, clock):
                 counts["ok"], counts["damaged"], counts["changed_since"], counts["not_reached"], counts["left"])
 
 
-def _review_one(owed, spent):
-    """(the REVIEW record of the file `owed` (write_audit.Owed) names, why it is damaged or was not reached: None when
-    neither)."""
+def _review_one(owed, walk, spent):
+    """(the REVIEW record of the file `owed` (write_audit.Owed) names, looked at through `walk` (the run's patient
+    shares.Walk), why it is damaged or was not reached: None when neither)."""
     write = owed.write
     looked = time.time()
-    stamp = shares.stamp_of(write.path)
+    stamp = walk.stamp_of(write.path)
     crc, why = None, shares.not_stamped(stamp)
     if why is None:
         as_written = store_photos.describes(*(write.after or (None, None)), stamp)

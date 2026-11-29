@@ -8,7 +8,8 @@ again the day after, and counted by the doctor until a later write's review find
 not read again until a newer write; the server stopped or killed in the middle of a run (what it reviewed kept, the
 rest owed); the share asleep (nothing damaged, everything owed, counted not reached); two runs at once (the second does
 nothing); an update while it runs (it stops at its next file, and the drain is not refused for it meanwhile); two
-libraries in one data folder (each reviews its own); a big first day (stopped at the hour's budget, resumed the next
+libraries in one data folder (each reviews its own); a share slow to wake (waited for once, every file
+reviewed); a big first day (stopped at the hour's budget, resumed the next
 day); a file renamed since its write (not reached, said once with its path); a file another program changed (changed
 since its write, never damaged on the CRC alone); a clip read through and its boxes walked, one cut short found.
 A photo tagged by a patch in place (most saves: its write reads no picture) is checked against the CRC the audit last
@@ -202,17 +203,54 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         self.assertEqual((2, 2, 0), counts(self.review(), "owed", "ok", "left"))
         self.assertEqual(0, len(write_audit.owed(self.library)))
 
+    def on_a_share_asleep(self, asleep_for, slow_looks):
+        """The photos' folder stood in for at its seam as a network share, as test_a_share_asleep does: its first
+        `slow_looks` looks (os.stat) take `asleep_for` seconds, past the 0.05 s a look is waited for. The event it
+        returns, set, wakes it."""
+        awake, looks, under, real_stat = threading.Event(), [], os.path.normcase(self.folder), os.stat
+        shares.forget()
+        self.addCleanup(shares.forget)
+        self.addCleanup(awake.set)
+
+        def stat(path, *args, **kwargs):
+            if os.path.normcase(str(path)).startswith(under):
+                looks.append(path)
+                if len(looks) <= slow_looks and not awake.is_set():
+                    awake.wait(asleep_for)
+            return real_stat(path, *args, **kwargs)
+        for patcher in (mock.patch.object(os, "stat", stat),
+                        mock.patch.object(shares, "on_a_network_drive",
+                                          lambda path: os.path.normcase(str(path)).startswith(under)),
+                        mock.patch.object(shares, "SHARE_WAIT", 0.05), mock.patch.object(shares, "AWAY_SECONDS", 1.0)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return awake
+
+    def test_a_share_slow_to_wake_is_waited_for_and_every_owed_file_is_reviewed(self):
+        """A NAS asleep at the daily hour answers its first look in 1.3 s (#1543): the review waits for it once (a
+        patient shares.Walk, as a sync and a bake do) and reviews every owed file, the damaged one found. Fails on the
+        code before: both not reached in a second, the oldest first again the next day."""
+        a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
+        self.rewrite([a, b])
+        flipped_at_a_stride(a)
+        self.on_a_share_asleep(asleep_for=0.3, slow_looks=1)
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            found = self.review()
+        self.assertEqual((2, 2, 1, 1, 0), counts(found, "owed", "reviewed", "ok", "damaged", "not_reached"))
+
     def test_a_share_asleep_marks_nothing_damaged_and_leaves_everything_owed(self):
         a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
         self.rewrite([a, b])
         flipped_at_a_stride(a)
-        with mock.patch.object(shares, "stamp_of", return_value=shares.UNANSWERED):
-            asleep = self.review()
-            self.assertEqual((2, 2, 0, 0), counts(asleep, "owed", "not_reached", "damaged", "reviewed"))
-            self.assertEqual(2, len(self.reviews()), "a not reached recorded for each write")
-            self.assertEqual((2, 0), counts(self.review(), "not_reached", "reviewed"))
-            self.assertEqual(2, len(self.reviews()), "and recorded once: the next day's adds none")
-        self.assertEqual(0, self.damaged_counted())
+        awake = self.on_a_share_asleep(asleep_for=30, slow_looks=10 ** 6)
+        asleep = self.review()
+        self.assertEqual((2, 2, 0, 0), counts(asleep, "owed", "not_reached", "damaged", "reviewed"))
+        self.assertEqual(2, len(self.reviews()), "a not reached recorded for each write")
+        self.assertEqual((2, 0), counts(self.review(), "not_reached", "reviewed"))
+        self.assertEqual(2, len(self.reviews()), "and recorded once: the next day's adds none")
+        self.assertEqual((0, 2), (self.damaged_counted(), len(write_audit.owed(self.library))))
+        awake.set()
+        shares.forget()
         # A file busy (another program holds it) is not reached either.
         with mock.patch.object(shares, "read_span", side_effect=PermissionError(13, "in use")):
             self.assertEqual((2, 0), counts(self.review(), "not_reached", "damaged"))
