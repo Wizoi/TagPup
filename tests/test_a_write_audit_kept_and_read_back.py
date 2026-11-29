@@ -155,6 +155,44 @@ class ReviewsBesideWrites(AuditCase):
         self.assertEqual([record(1).path, record(2).path], [each.write.path for each in write_audit.owed(self.library)])
         self.assertEqual((None, []), (write_audit.last_review(self.library, record(1).path), write_audit.damaged(self.library)))
 
+    def test_years_of_saves_hold_only_the_stamps_since_each_paths_newest_trusted_record(self):
+        """Each review reads the whole audit, up to the 50 GB default cap: what it holds of a path's writes for the
+        chain of stamps (Owed.baseline) is only those since its newest trusted record, not every write the audit
+        holds. A rewrite, a thousand patches, a review found whole, one patch: the review is the baseline, and of the
+        stamps read only the last patch's are held at the end of the read. Fails on the code before: every write's."""
+        live = [0]
+
+        class Stamp(tuple):
+            """A stamp read, counted while anything holds it."""
+            def __new__(cls, mtime, size):
+                live[0] += 1
+                return super().__new__(cls, (mtime, size))
+
+            def __del__(self):
+                live[0] -= 1
+        path, held_at_the_end = record(1).path, []
+
+        def read(library, skipped=None):
+            left = Stamp(1_790_000_000.0, 2_400_000)
+            yield write_audit.Record(time=1_790_000_000.0, change_id=1, op=write_audit.DONE, path=path, before=None,
+                                     after=left, method=write_audit.REWRITE, picture=write_audit.CHECKED,
+                                     picture_crc=0xFEEDF00D)
+            for n in range(1, 1002):
+                if n == 1001:        # the file found as the thousandth patch left it, its picture whole
+                    yield write_audit.Record(time=1_790_000_000.0 + n - 0.5, change_id=0, op=write_audit.REVIEW,
+                                             path=path, after=Stamp(*left), bytes=write_audit.NOT_SEEN,
+                                             picture=write_audit.CHECKED, picture_crc=0xFEEDF00D, result=write_audit.OK)
+                after = Stamp(1_790_000_000.0 + n, 2_400_000)
+                yield write_audit.Record(time=1_790_000_000.0 + n, change_id=1 + n, op=write_audit.DONE, path=path,
+                                         before=Stamp(*left), after=after, method=write_audit.PATCH,
+                                         picture=write_audit.UNTOUCHED)
+                left = after
+            del left, after
+            held_at_the_end.append(live[0])
+        with mock.patch.object(write_audit, "read", read):
+            (owed,) = write_audit.owed(self.library)
+        self.assertEqual((write_audit.REVIEW, write_audit.OK), (owed.baseline.op, owed.baseline.result))
+        self.assertLess(held_at_the_end[0], 10, "the stamps of every write held")
 
 class TwoProcessesAtOnce(AuditCase):
     CHILD = (

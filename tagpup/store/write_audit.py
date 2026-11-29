@@ -473,8 +473,11 @@ _WRITE, _REACHED, _UNREACHED, _BASELINE, _STAMPS = range(5)
 
 def _latest(library, skipped=None):
     """{paths.key: [newest write, newest review that reached the file, newest review that did not, newest record
-    holding a picture CRC it can trust (_trusted), [(time, before, after) of each write]]} of the library's records, by
-    their time; a record of a kind this reader does not know is left out."""
+    holding a picture CRC it can trust (_trusted), [(time, before, after) of each write after that record, or of each
+    write when there is none]]} of the library's records, by their time; a record of a kind this reader does not know is
+    left out. Only the stamps the chain from the baseline needs (_holds) are held: a review reads the whole audit, up to
+    its cap, and every write's would grow with it. A newer trusted record leaves out those up to its time (the records
+    of two processes are not read in their time's order)."""
     found = {}
     for record in read(library, skipped):
         if record.op in WRITES:
@@ -484,11 +487,13 @@ def _latest(library, skipped=None):
         else:
             continue
         held = found.setdefault(paths.key(record.path), [None] * 4 + [[]])
-        if slot == _WRITE:
+        if slot == _WRITE and (held[_BASELINE] is None or record.time > held[_BASELINE].time):
             held[_STAMPS].append((record.time, record.before, record.after))
         for each in (slot, _BASELINE) if _trusted(record) else (slot,):
             if held[each] is None or record.time >= held[each].time:
                 held[each] = record
+                if each == _BASELINE:
+                    held[_STAMPS] = [stamps for stamps in held[_STAMPS] if stamps[0] > record.time]
     return found
 
 
