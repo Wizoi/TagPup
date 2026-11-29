@@ -12,8 +12,8 @@ bare copies ("Make"), which nothing here reads. What the libraries hold, counted
   so a photo read from now on has them; the photos read before are read again when they change (sync), not by a command. `gear` reads them where a row has them: EXIF:LensModel (the lens's own name, "EF24-70mm f/2.8L II
   USM"), XMP:LensModel and a clip's QuickTime:LensModel, with EXIF's or XMP's LensMake ("Canon", "Sigma") before a name
   that does not say it. Not Composite:LensID (DECISIONS 2026-11-26, Q4): a number for Canon and Tamron, hex pairs for
-  Nikon, text for Google; the lens of 6 photo_index photos came from it alone (counted 2026-11-29), and is lost at their
-  next read.
+  Nikon, text for Google; the lens of 6 photo_index photos came from MakerNotes:LensModel, copied to a bare LensModel (counted
+  2026-11-29), and is lost at their next read.
 * A clip's camera is in QuickTime (QuickTime:Make, QuickTime:Model: 746 clips, 13 of them naming it nowhere else).
 * Make and Model, as a photo is called by them (`gear`'s camera): the model of a Canon says the make ("Canon EOS R6m2"),
   that of a Pixel or a Sony does not ("Pixel 8 Pro" of "Google", "DSC-X8" of "SONY"); 13,542 of the 62,877 photos

@@ -16,8 +16,8 @@ from tagpup.core import dates, photo_meta
 #: dates; photo_meta's camera and lens; DOCUMENT_ID_KEYS) and those held for the owner (the Rating, the GPS position).
 #: Grouped names only (DECISIONS 2026-11-26, Q3): a bare name was answered under every group holding it, and recorded
 #: again bare, whichever group ExifTool answered last; rows read before keep their bare keys, which no reader reads
-#: (tests/test_a_library_read_by_grouped_names.py). Not asked (Q4, Q8): a lens's Composite:LensID, which only 6 photos'
-#: lens came from (a maker's number or hex for most), and the location (3 photo_index rows, no reader).
+#: (tests/test_a_library_read_by_grouped_names.py). Not asked (Q4, Q8): a lens's Composite:LensID (a maker's number or hex for most);
+#: the lens of 6 photos came from MakerNotes:LensModel, copied to a bare LensModel, and the location (3 photo_index rows, no reader).
 METADATA_FIELDS = [
     # Keywords / tags. Not XMP PersonInImage or RegionName: nothing reads a file's person fields (a bare name is nobody,
     # owner 2026-10-15), and no photo of the three libraries holds either (counted 2026-10-15).

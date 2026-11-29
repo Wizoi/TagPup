@@ -105,7 +105,8 @@ class TheCameraAsItIsCalled(unittest.TestCase):
 
 class TheLens(unittest.TestCase):
     """The lens fields are ExifTool's names, the records a read with them asked for holds, made as the index makes a read.
-    Not Composite:LensID (DECISIONS 2026-11-26, Q4): a maker's number, a Nikon's hex bytes (#1020), text only for Google."""
+    Not Composite:LensID (DECISIONS 2026-11-26, Q4): a maker's number, a Nikon's hex bytes (#1020), text only for Google.
+    The 6 photos that lose a lens had it from MakerNotes:LensModel, copied to a bare LensModel."""
 
     def test_the_groups_the_lens_may_come_in_are_all_read_in_order(self):
         self.assertEqual("EF24-70mm f/2.8L II USM", gear_of(**{"EXIF:LensModel": "EF24-70mm f/2.8L II USM  "}).lens)

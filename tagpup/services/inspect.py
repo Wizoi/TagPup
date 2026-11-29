@@ -173,9 +173,9 @@ def _as_stored(value):
 
 
 def _by_field(raw):
-    """Raw metadata keyed by field name alone. A fresh read keeps each field twice,
-    group-prefixed and bare (`XMP:Subject`, `Subject`); most stored rows hold the prefixed
-    spelling only, so comparing the dicts as they are called nearly every row stale."""
+    """Raw metadata keyed by field name alone. A fresh read keeps grouped names only (`XMP:Subject`);
+    a row read before stage G also holds a bare spelling (`Subject`) beside it, which setdefault
+    ignores. Deleted when B2 strips those keys."""
     fields = {}
     for key, value in raw.items():
         fields.setdefault(key.split(":", 1)[-1], value)

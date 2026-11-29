@@ -395,6 +395,7 @@ by default (per library: rows and keys it would strip, and that no grouped key c
 owner's go-ahead. Its deletion merge also deletes `inspect._by_field` (decision 3: it goes with G; until B2 has run, a
 row still holding bare keys would compare stale against a file read under G). Gate: a scenario test on a corpus library
 (a row with bare keys stripped, its grouped keys equal; a second run strips nothing). Rollback: the backup.
+B2 notes (the G review, 2026-11-29; findings #3555, #3553, #3554): the rule is `metadata.raw_metadata`, NOT "keys that hold no group": that would strip `SourceFile` (every row, 65,134 of 65,134; `store/roots.py` `_source` rewrites it at a root's move) and scan_reads keys; `raw_metadata` keeps those and strips Composite:LensID (1,731 / 1,412 / 1,280 / 2 rows), the location (3) and TagPup:ReadGeneration. The dry run's check is "no grouped key changes"; its count drifts (a page save's read-back drops a row's bare keys, a bulk tag keeps them). Run with TagPup closed and the pre-G installed copy gone (its `structured` writes bare keys back). Its rewrite refreshes the gear index of the 6 photos that lose their lens (`search_index.refresh` runs in a writer's transaction). F15's `older_shape` row is its fixture.
 
 **J1. The JPEG reader** (Files; about 650 added lines; no product caller until J2: one feature cut in two for the
 budget, the conformance suite its caller in between). `segment_edits.held(layout, header, wanted)` over the three block
