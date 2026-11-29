@@ -32,7 +32,10 @@ both (an older TagPup's reader yields a review as a record of an op and method i
 is keyed by time and path, never by change id: a restored snapshot winds the journal's ids back (#3529). So is what a
 review holds a JPEG's picture to (Owed.baseline): the newest record of its path that holds a CRC of its picture it can
 trust -- a rewrite's picture check, or a review that found the file whole -- which a patch, leaving the picture
-untouched and not reading it, does not change; a review that found it damaged or changed is never one.
+untouched and not reading it, does not change; a review that found it damaged or changed is never one. It holds only
+while the chain of stamps from it to the newest write is unbroken (_holds): each later write's before-stamp the
+after-stamp of the record before it. Another program's write between (its picture perhaps another) breaks it, and the
+file is decoded, its review, found whole, the next baseline.
 
 An audit that cannot be kept (a full disk, a folder that cannot be written, a lock not had in LOCK_SECONDS) is said at
 WARNING and never raised: a photo's write is not stopped by its record.
@@ -48,6 +51,7 @@ import zlib
 from dataclasses import dataclass
 
 from tagpup.core import byte_lock, paths
+from tagpup.store import photos as store_photos
 
 logger = logging.getLogger(__name__)
 
@@ -433,7 +437,8 @@ class Owed:
     """A path a write changed since its last review: `write`, its newest write's record; `unreached`, whether a review
     since could not reach the file (NOT_REACHED is recorded once for a write: a run that cannot reach it again adds
     none); `baseline`, the newest record of the path holding a CRC32 of its picture to hold it to (_trusted), or None
-    when no rewrite and no whole review has read its picture."""
+    when no rewrite and no whole review has read its picture, or the chain of stamps from it to `write` is broken
+    (_holds)."""
     write: Record
     unreached: bool
     baseline: Record = None
@@ -449,14 +454,27 @@ def _trusted(record):
     return record.op == REVIEW and record.result == OK
 
 
+def _holds(baseline, stamps):
+    """Does `baseline` (a _trusted record) still say what its path's picture is: is the chain of stamps from it to the
+    newest write unbroken, each write after it (`stamps`, (time, before, after) of each of the path's writes) begun on
+    the stamp the record before it left (store.photos.describes, the one rule of a stamp)? A write begun on another
+    stamp -- another program wrote the file between, its picture perhaps another -- breaks it."""
+    left = baseline.after
+    for _time, before, after in sorted((each for each in stamps if each[0] > baseline.time), key=lambda each: each[0]):
+        if left is None or not store_photos.describes(left[0], left[1], before):
+            return False
+        left = after
+    return True
+
+
 #: The slots of a path in _latest.
-_WRITE, _REACHED, _UNREACHED, _BASELINE = range(4)
+_WRITE, _REACHED, _UNREACHED, _BASELINE, _STAMPS = range(5)
 
 
 def _latest(library, skipped=None):
     """{paths.key: [newest write, newest review that reached the file, newest review that did not, newest record
-    holding a picture CRC it can trust (_trusted)]} of the library's records, by their time; a record of a kind this
-    reader does not know is left out."""
+    holding a picture CRC it can trust (_trusted), [(time, before, after) of each write]]} of the library's records, by
+    their time; a record of a kind this reader does not know is left out."""
     found = {}
     for record in read(library, skipped):
         if record.op in WRITES:
@@ -465,7 +483,9 @@ def _latest(library, skipped=None):
             slot = _REACHED if record.result in REACHED else _UNREACHED
         else:
             continue
-        held = found.setdefault(paths.key(record.path), [None] * 4)
+        held = found.setdefault(paths.key(record.path), [None] * 4 + [[]])
+        if slot == _WRITE:
+            held[_STAMPS].append((record.time, record.before, record.after))
         for each in (slot, _BASELINE) if _trusted(record) else (slot,):
             if held[each] is None or record.time >= held[each].time:
                 held[each] = record
@@ -476,15 +496,16 @@ def owed(library, skipped=None):
     """[Owed] of every path whose newest write is newer than its last review that reached the file, the oldest write
     first: what the daily review reads."""
     listed = []
-    for write, reached, unreached, baseline in _latest(library, skipped).values():
+    for write, reached, unreached, baseline, stamps in _latest(library, skipped).values():
         if write is not None and (reached is None or write.time > reached.time):
-            listed.append(Owed(write, unreached is not None and unreached.time > write.time, baseline))
+            holds = baseline is not None and _holds(baseline, stamps)
+            listed.append(Owed(write, unreached is not None and unreached.time > write.time, baseline if holds else None))
     return sorted(listed, key=lambda each: each.write.time)
 
 
 def last_review(library, path):
     """The newest review of `path` that reached its file (its result one of REACHED), or None."""
-    return _latest(library).get(paths.key(path), [None] * 4)[_REACHED]
+    return _latest(library).get(paths.key(path), [None] * 5)[_REACHED]
 
 
 def damaged(library, skipped=None):

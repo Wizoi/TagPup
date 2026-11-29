@@ -10,8 +10,9 @@ on the runner's thread at the background priority, holding no lock a save takes:
 - the file as its write left it (its stamp the record's after-stamp, store.photos.describes): the bytes the write left
   (its spans: a JPEG's header, a clip's patched ranges) must be there, and a JPEG with a baseline (write_audit's
   Owed.baseline: the CRC32 of its picture, its first scan to its end, as the audit last trusted it -- a rewrite's
-  picture check, or a review that found it whole; a patch since leaves it untouched) must have that picture; a JPEG
-  with none, a TIFF or a PNG must decode in full and not end in an incomplete copy's zeros (images.decoded, as the
+  picture check, or a review that found it whole; a patch since leaves it untouched; it holds only while each write
+  since began on the stamp the one before left, so another program's write between leaves none) must have that
+  picture; a JPEG with none, a TIFF or a PNG must decode in full and not end in an incomplete copy's zeros (images.decoded, as the
   index's bake asks); a clip must read through to its end and its boxes walk whole (containers.read: no tail but a
   blank one). Else damaged.
 - the file changed since (another stamp: a later write not yet recorded, or another program): it is reviewed as it is

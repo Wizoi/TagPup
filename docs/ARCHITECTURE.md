@@ -320,8 +320,9 @@ each file it reads through (ok, damaged, changed since its write, not reached). 
 is each path whose newest write is newer than its last review that reached the file, by time and path, never by change id
 (a restored snapshot winds the ids back). A JPEG is held to its baseline (`Owed.baseline`): the newest record of its path
 holding a picture CRC it can trust, a rewrite's picture check or a review that found it whole (never a damaged or changed
-one), which a patch, leaving the picture untouched, does not change; with none it is decoded, and its review's CRC is the
-next baseline. The doctor's `photos_reviewed_damaged` (`store/checks.py`, `write_audit.damaged`) counts the paths whose
+one), which a patch, leaving the picture untouched, does not change, held only while each write since began on the stamp
+the record before it left (`write_audit._holds`: another program's write between leaves none); with none it is decoded,
+and its review's CRC is the next baseline. The doctor's `photos_reviewed_damaged` (`store/checks.py`, `write_audit.damaged`) counts the paths whose
 last review found them damaged.
 
 **One batch model** (`tagpup/services/batches.py`, `file_changes.write_fields`; owner, 2026-10-11). A batch of photo files -- more

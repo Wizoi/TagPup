@@ -309,6 +309,40 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         self.assertEqual((write_audit.CHANGED, 0), (write_audit.last_review(self.library, a).result,
                                                     self.damaged_counted()))
 
+    def another_program_puts_another_picture(self, path, seed=9):
+        """Another program puts another picture in the file's place: another stamp, its keyword kept."""
+        other = corpus.noise_jpeg(os.path.join(self.home.root, "other %d.jpg" % seed), seed, (320, 240), VALUES, EXIFTOOL)
+        shutil.copyfile(other, path)
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+
+    def test_a_photo_another_program_changed_then_tagged_by_a_patch_is_decoded_never_damaged_on_the_old_crc(self):
+        """A rewrite's CRC (picture A); another program puts picture B in its place; TagPup tags it by a patch in place
+        (most saves: its picture untouched, its before-stamp the other program's). The chain of stamps from the
+        rewrite to the patch is broken, so the rewrite's CRC no longer holds: the review decodes it, and its whole
+        review is the baseline of the next, which finds 25 bytes flipped after a later patch. Fails on the code
+        before: damaged, "its picture is not the one its rewrite read"."""
+        a = self.make("a.jpg")
+        self.rewrite([a])
+        self.another_program_puts_another_picture(a)
+        self.patched([a], ("Pier",))
+        self.assertEqual((1, 1, 0), counts(self.review(), "reviewed", "ok", "damaged"))
+        self.assertEqual(0, self.damaged_counted())
+        self.patched([a], ("Lighthouse",))
+        flipped_at_a_stride(a, count=25)
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            self.assertEqual((1, 0), counts(self.review(), "damaged", "ok"), "held to the picture its review read")
+
+    def test_a_photo_reviewed_as_changed_by_another_program_then_tagged_by_a_patch_is_not_damaged(self):
+        """The review saw the other program's change (changed since its write) before TagPup's patch: still broken, the
+        rewrite's CRC not the picture's. Fails on the code before: damaged."""
+        a = self.make("a.jpg")
+        self.rewrite([a])
+        self.another_program_puts_another_picture(a)
+        self.assertEqual((1, 0), counts(self.review(), "changed_since", "damaged"))
+        self.patched([a], ("Pier",))
+        self.assertEqual((1, 0), counts(self.review(), "ok", "damaged"))
+        self.assertEqual(0, self.damaged_counted())
+
 
 @unittest.skipIf(clips.EXIFTOOL is None or clips.TOOLS.problem, "ExifTool or ffmpeg is not installed on this machine")
 class AClipWrittenAndReviewed(clips.ALibraryHoldingAClip):
