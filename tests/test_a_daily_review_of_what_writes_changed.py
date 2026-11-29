@@ -1,0 +1,276 @@
+"""The daily review of the files a write changed (tagpup.services.picture_scrub, the recurring job `picture review`;
+docs/plans/write-audit-and-picture-scrub.md, cut 2). Real ExifTool, real JPEGs and a real ffmpeg clip, written through
+the journal's own writes, whose records the write audit holds (tagpup.services.file_changes._audit).
+
+What the owner lives through: a photo's picture damaged after its write, bytes flipped at a 64-byte stride as on this
+PC in 2026-11 (its stamp the write's): found damaged on the next day's run, said at WARNING with its path, not found
+again the day after, and counted by the doctor until a later write's review finds it whole; a photo reviewed whole
+not read again until a newer write; the server stopped or killed in the middle of a run (what it reviewed kept, the
+rest owed); the share asleep (nothing damaged, everything owed, counted not reached); two runs at once (the second does
+nothing); an update while it runs (it stops at its next file, and the drain is not refused for it meanwhile); two
+libraries in one data folder (each reviews its own); a big first day (stopped at the hour's budget, resumed the next
+day); a file renamed since its write (not reached, said once with its path); a file another program changed (changed
+since its write, never damaged on the CRC alone); a clip read through and its boxes walked, one cut short found.
+
+Fictional names only: the library is photographs of real people, many of them minors.
+"""
+import io
+import logging
+import os
+import shutil
+import sys
+import threading
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
+import exiftool_fields  # noqa: E402
+import photo_rows  # noqa: E402
+import test_a_clip_tagged_through_the_journal as clips  # noqa: E402
+from test_file_journal import EXIFTOOL, Crash, FilesCase, requires_exiftool  # noqa: E402
+
+from tagpup.core import byte_lock  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.files import containers, field_values, shares  # noqa: E402
+from tagpup.jobs import recurring  # noqa: E402
+from tagpup.services import job_runs, picture_scrub, tagging  # noqa: E402
+from tagpup.store import checks, db, write_audit  # noqa: E402
+
+VALUES = {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"}
+
+
+def flipped_at_a_stride(path):
+    """Flip a byte every 64 in the JPEG's picture (its first scan to its end), its modified time put back: the damage
+    of 2026-11, which left the size and time a write leaves."""
+    seen = os.stat(path)
+    with open(path, "rb") as handle:
+        data = bytearray(handle.read())
+    start = containers.read(io.BytesIO(bytes(data))).image_offset
+    for at in range(start + 64, len(data) - 2, 64):
+        data[at] ^= 0x5A
+    with open(path, "wb") as handle:
+        handle.write(data)
+    os.utime(path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+
+
+def counts(result, *names):
+    return tuple(result.details[name] for name in names)
+
+
+@requires_exiftool
+class AReviewOfWhatAWriteChanged(FilesCase):
+    def make(self, name, seed=3):
+        """A JPEG of noise holding a keyword, and its row as the indexer leaves it."""
+        path = corpus.noise_jpeg(os.path.join(self.folder, name), seed, (320, 240), VALUES, EXIFTOOL)
+        conn = db.connect(self.library.path)
+        try:
+            photo_rows.add_read(conn, path, VALUES)
+            conn.commit()
+        finally:
+            conn.close()
+        return path
+
+    def rewrite(self, photo_paths, tags=("Harbour",)):
+        """A save ExifTool rewrites: its record holds the picture's CRC32."""
+        with mock.patch.object(field_values, "PATCH_IN_PLACE", False):
+            self.assertTrue(self.add(photo_paths, tags).ok)
+
+    def review(self, **kwargs):
+        return picture_scrub.review(self.library, **kwargs)
+
+    def damaged_counted(self):
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            return checks.photos_reviewed_damaged(conn).count
+        finally:
+            conn.close()
+
+    def reviews(self):
+        return [record for record in write_audit.read(self.library) if record.op == write_audit.REVIEW]
+
+    def test_a_picture_damaged_after_its_write_is_found_once_and_counted_until_a_later_write_is_reviewed_whole(self):
+        a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
+        self.rewrite([a, b])
+        flipped_at_a_stride(a)
+        with self.assertLogs(picture_scrub.logger, logging.WARNING) as said:
+            found = self.review()
+        self.assertEqual((2, 2, 1, 1), counts(found, "owed", "reviewed", "ok", "damaged"))
+        self.assertIn(a, "\n".join(said.output), "the run's log names the damaged file")
+        self.assertEqual(write_audit.DAMAGED, write_audit.last_review(self.library, a).result)
+        self.assertEqual(1, self.damaged_counted())
+        # The next day: nothing owed, nothing found again as new; the doctor still counts it.
+        self.assertEqual((0, 0, 0), counts(self.review(), "owed", "reviewed", "damaged"))
+        self.assertEqual(1, self.damaged_counted())
+        # A later write (its picture check reads the picture as it is now) and its review: whole, off the count.
+        self.rewrite([a], tags=("Pier",))
+        self.assertEqual((1, 1, 0), counts(self.review(), "owed", "ok", "damaged"))
+        self.assertEqual((write_audit.OK, 0), (write_audit.last_review(self.library, a).result, self.damaged_counted()))
+
+    def test_a_photo_reviewed_whole_is_not_read_again_until_a_newer_write(self):
+        a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
+        self.assertTrue(self.add([a, b]).ok)          # patched in place: no CRC, so decoded in full
+        first = self.review()
+        self.assertEqual((2, 2, 0), counts(first, "reviewed", "ok", "damaged"))
+        self.assertEqual(2, first.changed, "two reviews kept")
+        with mock.patch.object(shares, "read_span", side_effect=AssertionError("read again")):
+            self.assertEqual((0, 0), counts(self.review(), "owed", "reviewed"))
+        self.assertTrue(self.add([a], tags=("Pier",)).ok)
+        again = self.review()
+        self.assertEqual((1, 1), counts(again, "owed", "ok"))
+        self.assertEqual([a, b, a], [record.path for record in self.reviews()])
+
+    def test_a_run_stopped_or_killed_part_way_keeps_what_it_reviewed_and_leaves_the_rest_owed(self):
+        made = [self.make("%s.jpg" % name, seed=n) for n, name in enumerate(("a", "b", "c", "d"))]
+        self.assertTrue(self.add(made).ok)
+        # Stopped (the server's end) after one file: that one kept, three left.
+        stopped = self.review(stopping=lambda: len(self.reviews()) >= 1)
+        self.assertEqual((1, 3), counts(stopped, "reviewed", "left"))
+        # Killed between a file's read and its review's append: that path's review lost, the one before kept.
+        real_keep, kept = write_audit.keep, []
+
+        def keep(library, records, cap):
+            if kept:
+                raise Crash("killed before the review was kept")
+            kept.append(records)
+            return real_keep(library, records, cap)
+        with mock.patch.object(write_audit, "keep", keep), self.assertRaises(Crash):
+            self.review()
+        self.assertEqual(2, len(self.reviews()))
+        # The next run: the lock let go with the process, the two left reviewed.
+        self.assertEqual((2, 2, 0), counts(self.review(), "owed", "ok", "left"))
+        self.assertEqual(0, len(write_audit.owed(self.library)))
+
+    def test_a_share_asleep_marks_nothing_damaged_and_leaves_everything_owed(self):
+        a, b = self.make("a.jpg"), self.make("b.jpg", seed=4)
+        self.rewrite([a, b])
+        flipped_at_a_stride(a)
+        with mock.patch.object(shares, "stamp_of", return_value=shares.UNANSWERED):
+            asleep = self.review()
+            self.assertEqual((2, 2, 0, 0), counts(asleep, "owed", "not_reached", "damaged", "reviewed"))
+            self.assertEqual(2, len(self.reviews()), "a not reached recorded for each write")
+            self.assertEqual((2, 0), counts(self.review(), "not_reached", "reviewed"))
+            self.assertEqual(2, len(self.reviews()), "and recorded once: the next day's adds none")
+        self.assertEqual(0, self.damaged_counted())
+        # A file busy (another program holds it) is not reached either.
+        with mock.patch.object(shares, "read_span", side_effect=PermissionError(13, "in use")):
+            self.assertEqual((2, 0), counts(self.review(), "not_reached", "damaged"))
+        # The share back: both reviewed, the damaged one found.
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            self.assertEqual((2, 1, 1), counts(self.review(), "reviewed", "ok", "damaged"))
+
+    def test_two_runs_at_once_the_second_does_nothing(self):
+        a = self.make("a.jpg")
+        self.assertTrue(self.add([a]).ok)
+        other = byte_lock.Lock(os.path.join(self.library.audit, picture_scrub.LOCK % self.library.name))
+        self.assertTrue(other.acquire())
+        try:
+            second = self.review()
+        finally:
+            other.release()
+        self.assertEqual(([(self.library.name, "another review of this library is under way")], 0),
+                         (second.skipped, second.details["reviewed"]))
+        self.assertEqual((1, []), (len(write_audit.owed(self.library)), self.reviews()))
+        self.assertEqual(1, self.review().details["ok"])
+
+    def test_an_update_while_it_runs_stops_it_at_its_next_file_and_is_not_refused_meanwhile(self):
+        made = [self.make("%s.jpg" % name, seed=n) for n, name in enumerate(("a", "b", "c"))]
+        self.assertTrue(self.add(made).ok)
+        runner = recurring.Runner(lambda: [self.library])
+        reading, go_on, real_read = threading.Event(), threading.Event(), shares.read_whole
+
+        def read_whole(path, stamp=None):
+            if not reading.is_set():
+                reading.set()
+                go_on.wait(10)
+            return real_read(path, stamp)
+        with mock.patch.object(shares, "read_whole", read_whole):
+            outcome = runner.start_job(recurring.PICTURE_REVIEW, self.library)
+            self.assertTrue(outcome.ran)
+            self.assertTrue(reading.wait(10))
+            self.assertFalse(runner.busy(), "a drain is not refused while it reviews")
+            self.assertTrue(runner.stop(timeout=5))
+            self.assertTrue(runner.busy(), "asked to stop, the drain waits for it")
+            go_on.set()
+            for thread in [each for each in threading.enumerate() if each.name == "RunNowThread"]:
+                thread.join(10)
+        self.assertFalse(runner.busy())
+        (run,) = job_runs.runs_of(self.library, recurring.PICTURE_REVIEW, self.library.name)
+        self.assertEqual((job_runs.DONE, 1, 2), (run.outcome, run.changed["reviewed"], run.changed["left"]))
+        self.assertEqual(2, len(write_audit.owed(self.library)))
+
+    def test_two_libraries_in_one_data_folder_each_review_their_own(self):
+        a = self.make("a.jpg")
+        self.assertTrue(self.add([a]).ok)
+        pier = Library(corpus.library(self.home.library("pier.db")))
+        b = corpus.noise_jpeg(os.path.join(self.folder, "b.jpg"), 5, (320, 240), VALUES, EXIFTOOL)
+        conn = db.connect(pier.path)
+        try:
+            photo_rows.add_read(conn, b, VALUES)
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertTrue(tagging.change_tags(pier, [b], ["Pier"], [], exiftool_fields.opened(self, EXIFTOOL)).ok)
+        self.assertEqual(pier.audit, self.library.audit)
+        self.assertEqual((1, 1), counts(self.review(), "owed", "ok"))
+        self.assertEqual([b], [each.write.path for each in write_audit.owed(pier)])
+        self.assertEqual((1, 1), counts(picture_scrub.review(pier), "owed", "ok"))
+
+    def test_a_big_first_day_stops_at_its_budget_and_the_next_day_resumes(self):
+        made = [self.make("%s.jpg" % name, seed=n) for n, name in enumerate(("a", "b", "c", "d"))]
+        self.assertTrue(self.add(made).ok)
+        self.assertEqual(60 * 60, picture_scrub.BUDGET_SECONDS)
+        ticks = iter(range(1000))
+        first = self.review(budget=3, clock=lambda: next(ticks))
+        self.assertEqual((4, 2, 2), counts(first, "owed", "reviewed", "left"))
+        self.assertEqual((2, 2, 0), counts(self.review(), "owed", "reviewed", "left"))
+
+    def test_a_file_renamed_since_its_write_is_not_reached_and_said_once_with_its_path(self):
+        a = self.make("a.jpg")
+        self.assertTrue(self.add([a]).ok)
+        os.rename(a, os.path.join(self.folder, "a renamed.jpg"))
+        with self.assertLogs(picture_scrub.logger, logging.INFO) as said:
+            self.assertEqual((1, 0, 0), counts(self.review(), "not_reached", "reviewed", "damaged"))
+        self.assertIn("gone", "\n".join(said.output))
+        self.assertIn(a, "\n".join(said.output))
+        with self.assertLogs(picture_scrub.logger, logging.INFO) as said:
+            self.review()
+        self.assertNotIn(a, "\n".join(said.output), "said once: the run's summary counts it after")
+        self.assertEqual(([a], 0), ([each.write.path for each in write_audit.owed(self.library)], self.damaged_counted()))
+
+    def test_a_file_another_program_changed_since_its_write_is_changed_never_damaged_on_its_crc(self):
+        a = self.make("a.jpg")
+        self.rewrite([a])
+        corpus.noise_jpeg(os.path.join(self.home.root, "other.jpg"), 9, (320, 240), {}, EXIFTOOL)
+        shutil.copyfile(os.path.join(self.home.root, "other.jpg"), a)     # another picture, another stamp
+        found = self.review()
+        self.assertEqual((1, 0, 0), counts(found, "changed_since", "damaged", "ok"))
+        self.assertEqual((write_audit.CHANGED, 0), (write_audit.last_review(self.library, a).result,
+                                                    self.damaged_counted()))
+
+
+@unittest.skipIf(clips.EXIFTOOL is None or clips.TOOLS.problem, "ExifTool or ffmpeg is not installed on this machine")
+class AClipWrittenAndReviewed(clips.ALibraryHoldingAClip):
+    def tag(self, *tags):
+        return tagging.change_tags(self.vl.library, [self.clip_path], list(tags), [],
+                                   exiftool_fields.opened(self, clips.EXIFTOOL))
+
+    def test_a_clip_is_read_through_and_its_boxes_walked_one_cut_short_found_damaged(self):
+        self.index(self.clip_path)
+        self.assertTrue(self.tag("Trips/Coast").ok)
+        (owed,) = write_audit.owed(self.vl.library)
+        self.assertEqual(write_audit.CLIP_PATCH, owed.write.method)
+        found = picture_scrub.review(self.vl.library)
+        self.assertEqual((1, 1, 0), counts(found, "reviewed", "ok", "damaged"))
+        self.assertTrue(self.tag("Trips/Pier").ok)
+        size = os.path.getsize(self.clip_path)
+        with open(self.clip_path, "r+b") as handle:
+            handle.truncate(size - 200)                 # its last box cut short
+        with self.assertLogs(picture_scrub.logger, logging.WARNING):
+            found = picture_scrub.review(self.vl.library)
+        self.assertEqual((1, 0), counts(found, "damaged", "ok"))
+
+
+if __name__ == "__main__":
+    unittest.main()

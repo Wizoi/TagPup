@@ -46,7 +46,7 @@ from typing import Any, Callable, Dict, Optional
 
 from tagpup.core import runs
 from tagpup.core.result import Result
-from tagpup.services import job_runs
+from tagpup.services import job_runs, picture_scrub
 from tagpup.services import snapshots as snapshot_service
 from tagpup.services import sync as sync_service
 
@@ -107,6 +107,9 @@ class Job:
     #: failed(result) -> why the run did not do its work although its Result is ok (a job_runs.Failure: its sentence the
     #: run's note), or None when it did: such a run ends failed, and is tried again RETRY_AFTER later, not a period later.
     failed: Optional[Callable] = None
+    #: Does a run of it end at Run.stopping (between two pieces of its work, what it did kept, the rest left for its next
+    #: run)? An update need not wait for such a run: it is busy only once asked to stop (Runner.busy).
+    stops: bool = False
 
 
 @dataclass
@@ -116,6 +119,8 @@ class Run:
     #: Asked for now (the Activity page's Run now), not found due.
     forced: bool = False
     given: Dict[str, Any] = field(default_factory=dict)
+    #: stopping() -> has the runner been asked to stop (an update's drain, the server's end)? Asked by a Job that `stops`.
+    stopping: Callable = lambda: False
 
 
 class Registry:
@@ -124,9 +129,9 @@ class Registry:
     def __init__(self):
         self._jobs = {}
 
-    def job(self, name, period, reason=None, per_library=True, about="", failed=None):
+    def job(self, name, period, reason=None, per_library=True, about="", failed=None, stops=False):
         """Register the function it decorates as the job `name`, scheduled for `reason`,
-        one of REASONS: ValueError for none, or another. `failed`: Job.failed."""
+        one of REASONS: ValueError for none, or another. `failed`: Job.failed; `stops`: Job.stops."""
         if reason not in REASONS:
             raise ValueError("the job %r says no reason it is scheduled (%s), and what an event announces is"
                              " done when it happens, not on a schedule" % (name, ", ".join(REASONS)))
@@ -135,7 +140,7 @@ class Registry:
             if name in self._jobs:
                 raise ValueError("a job named %r is registered already" % name)
             self._jobs[name] = Job(name, period, reason, per_library, call, about or (call.__doc__ or "").strip(),
-                                   failed)
+                                   failed, stops)
             return call
         return register
 
@@ -175,6 +180,19 @@ def _sync(library, run):
     if runtime is None:
         raise RuntimeError("the sync job needs the process's Runtime, which this runner was not given")
     return runtime.sync(library, apply=True)
+
+
+#: The daily review of the files a write changed since their last review (tagpup.services.picture_scrub).
+PICTURE_REVIEW = "picture review"
+
+
+@JOBS.job(PICTURE_REVIEW, DAILY, reason=SAFETY, stops=True)
+def _picture_review(library, run):
+    """Each photo or clip file a write changed since it was last reviewed, read through: a JPEG's picture against the
+    CRC its write read, any other decoded or its boxes walked (tagpup.services.picture_scrub). Reads, never writes a
+    photo; at most an hour a day, and an update stops it at its next file: what it did not reach is left for the next
+    day. A damaged file is said in the run's log, and counted by the doctor."""
+    return picture_scrub.review(library, stopping=run.stopping)
 
 
 # ---- When a job is due -----------------------------------------------------------------
@@ -426,8 +444,10 @@ class Runner:
         self._given = dict(given or {})
         self._stop = threading.Event()
         self._thread = None
-        #: How many jobs are running now, on any thread: busy() while one is.
+        #: How many jobs are running now, on any thread, and how many of them stop when asked (Job.stops): busy() while
+        #: one that does not stop runs, or once stop() is asked while any runs.
         self._running = 0
+        self._stopping = 0
         self._running_lock = threading.Lock()
 
     @property
@@ -454,14 +474,17 @@ class Runner:
         def under_way(outcome, now):
             with self._running_lock:
                 self._running += 1
+                self._stopping += job.stops
             told(outcome)
             try:
                 yield
             finally:
                 with self._running_lock:
                     self._running -= 1
+                    self._stopping -= job.stops
         outcome = run_claimed(job, where, run_for,
-                              lambda now: job.call(target, Run(now=now, forced=force, given=self._given)),
+                              lambda now: job.call(target, Run(now=now, forced=force, given=self._given,
+                                                               stopping=lambda: self._stop.is_set())),
                               self._clock, None if force else (lambda last, now: is_due(job, last, now)), under_way)
         if not outcome.ran:
             told(outcome)
@@ -525,9 +548,10 @@ class Runner:
             logger.exception("Looking for the recurring jobs that are due failed")
 
     def busy(self):
-        """Is a job running now? What an update waits for (tagpup.web.lifecycle)."""
+        """Is a job running now that an update waits for (tagpup.web.lifecycle)? One that stops when asked (Job.stops)
+        is not, until stop() asks it: the drain then waits for it to end at its next piece of work."""
         with self._running_lock:
-            return self._running > 0
+            return self._running > self._stopping or (self._running > 0 and self._stop.is_set())
 
     def start(self, every=CHECK_EVERY, first_after=FIRST_CHECK_AFTER):
         """Look for what is due every `every` seconds, the first time `first_after` from

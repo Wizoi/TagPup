@@ -437,15 +437,21 @@ def opened(photo_path, upright):
     (shown_shape). Either way its `info[BOXES_TURN_INFO]` is the Orientation those boxes are
     turned by to the picture upright (orientation.boxes_turn), read before it was turned.
 
-    The file is read once, and decoded from what was read. Its `info[ZERO_TAIL_INFO]`
-    is how many zero bytes the file ends in (zero_tail): ZERO_TAIL or more, and the
-    picture may be an incomplete copy's, grey below a line. Raises Unreadable when the
-    picture does not decode (damage): a truncated file, one of zero bytes, one that is
-    no picture. A file that cannot be opened or read at all raises what the system
-    raised.
+    The file is read once, and decoded from what was read (decoded). A file that cannot be opened or read at all
+    raises what the system raised.
     """
     with open(photo_path, "rb") as handle:
         data = handle.read()
+    return decoded(data, upright)
+
+
+def decoded(data, upright):
+    """The picture of a file whose bytes are `data`, as `opened` gives it: the one decode of a photo, for a reader that
+    read the file itself (tagpup.services.picture_scrub, through tagpup.files.shares). Its `info[ZERO_TAIL_INFO]`
+    is how many zero bytes the file ends in (zero_tail): ZERO_TAIL or more, and the
+    picture may be an incomplete copy's, grey below a line. Raises Unreadable when the
+    picture does not decode (damage): a truncated file, one of zero bytes, one that is
+    no picture."""
     try:
         with Image.open(io.BytesIO(data)) as img:
             turn = _boxes_turn(img)

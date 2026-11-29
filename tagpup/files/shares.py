@@ -462,7 +462,7 @@ GONE, NOT_ANSWERED, UNREADABLE, CHANGED = "gone", "not_answered", "unreadable", 
 READ_PIECE = 1024 * 1024
 
 
-def _not_stamped(stamp):
+def not_stamped(stamp):
     """Why a file whose stamp_of is `stamp` is not read: GONE, NOT_ANSWERED or UNREADABLE; None for a stamp."""
     if stamp is None:
         return GONE
@@ -483,17 +483,18 @@ def why_not_read(path, error):
     if isinstance(error, FileChanged):
         return CHANGED
     if isinstance(error, (FileNotFoundError, NotADirectoryError)):
-        return _not_stamped(stamp_of(path)) or UNREADABLE
+        return not_stamped(stamp_of(path)) or UNREADABLE
     return UNREADABLE
 
 
-def read_whole(path):
+def read_whole(path, stamp=None):
     """("read", the bytes of the file at `path`) | (why it was not read, None: why_not_read's words), never raising:
-    stamp_of, then the file read a READ_PIECE at a time against that stamp (read_span: the file opened and closed for
-    each, a file that changed between two pieces not read). What a run that copies a library's files reads them by
-    (tagpup.services.metadata_check)."""
-    stamp = stamp_of(path)
-    why = _not_stamped(stamp)
+    stamp_of (or `stamp`, what the caller's stamp_of found), then the file read a READ_PIECE at a time against that
+    stamp (read_span: the file opened and closed for each, a file that changed between two pieces not read). What a
+    run that copies a library's files reads them by (tagpup.services.metadata_check), and the daily review of what
+    writes changed (tagpup.services.picture_scrub)."""
+    stamp = stamp_of(path) if stamp is None else stamp
+    why = not_stamped(stamp)
     if why:
         return why, None
     pieces, at = [], 0
