@@ -262,6 +262,11 @@ class LibrarySettings:
         return _folders(self.values[IGNORED])
 
     @property
+    def audit_cap_gb(self):
+        """How many GB the library's write audit may hold (tagpup.store.write_audit)."""
+        return int(_trim(self.values["audit.cap_gb"]))
+
+    @property
     def exiftool(self):
         """The ExifTool program the library names, or "" for the one the machine has
         (tagpup.config.exiftool_path finds it)."""

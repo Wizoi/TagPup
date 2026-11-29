@@ -130,10 +130,11 @@ class TheSettings(unittest.TestCase):
     is made from (docs/ARCHITECTURE.md, phase 7.6)."""
 
     #: The settings config.ini held, which a library in use is stamped from; where the
-    #: libraries are (paths.data_dir) is not one.
+    #: libraries are (paths.data_dir) is not one. And the write audit's size (owner, 2026-11-29), which a library
+    #: stamped before it does not hold: its default is read for it.
     HELD = {"paths.exiftool", "model.name", "model.pretrained", "model.preserve_full_frame",
             "model.max_aspect_ratio", "model.force_image_size", "candidates.tags", "renaming.format", "library.roots",
-            "library.ignored", "faces.model"}
+            "library.ignored", "faces.model", "audit.cap_gb"}
 
     def test_every_setting_is_declared(self):
         self.assertEqual(set(validation.SETTINGS), self.HELD)

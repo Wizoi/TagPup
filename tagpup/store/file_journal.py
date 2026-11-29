@@ -127,6 +127,9 @@ class FileRow:
     #: column of its own: it is carried in the patch record's `stale` key, which in_place.left_stale reads back when a
     #: crash leaves the file to be settled by its bytes (tagpup.services.file_changes._by_bytes).
     stale: tuple = ()
+    #: Not stored: what this process's write saw of the file's bytes (field_values.Seen), for its audit record
+    #: (tagpup.services.file_changes._audit; tagpup.store.write_audit).
+    seen: Optional[Any] = None
 
     @property
     def is_rename(self):

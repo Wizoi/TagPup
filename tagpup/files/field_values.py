@@ -54,6 +54,7 @@ import contextlib
 import json
 import logging
 import os
+import zlib
 
 from exiftool.exceptions import ExifToolNotRunning
 
@@ -122,6 +123,23 @@ NOT_MOVED = ("its new file could not be put in place of it (%s): the photo may b
 #: Why a patch in place failed whose photo's folder did not answer (in_place.Away) in in_place.SECONDS: the file is
 #: settled by its bytes (file_changes._by_bytes).
 PATCH_NOT_ANSWERED = "its folder did not answer the patch of its fields in %d s; it is settled by its bytes the next time"
+
+
+class Seen:
+    """What a journaled write saw of the bytes of the file it wrote, for its audit record (tagpup.store.write_audit),
+    filled by write() when given one, from nothing but what the write reads anyway: `method`, REWRITE (ExifTool's new
+    file moved over the photo), PATCH (the own writer's patch of a JPEG's header) or CLIP_PATCH; `spans`, [(at, old
+    bytes, new bytes)]: a JPEG's header (its start to its first scan) before and after, a clip's patched ranges, none
+    for a TIFF or PNG (written unchecked); `picture_crc`, the CRC32 of a rewritten JPEG's picture (its first scan to its
+    end) as the picture check read it, the photo's and the new file's being the same, or None: a patch leaves the
+    picture untouched and does not read it."""
+
+    def __init__(self):
+        self.method, self.spans, self.picture_crc = None, (), None
+
+
+#: How a write wrote its file (Seen.method).
+REWRITE, PATCH, CLIP_PATCH = "rewrite", "patch", "clip patch"
 
 
 class Unreadable(Exception):
@@ -356,14 +374,15 @@ class Fields:
         format is moved (docs/plans/own-metadata-library.md, Q10)."""
         return self.read_one(photo_path, wanted, whole=whole)
 
-    def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None, minting=False):
+    def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None, minting=False, seen=None):
         """`values` into the file (write: the own patch where it fits, given `saving`, else ExifTool's rewrite beside the
         photo, its picture checked, then moved); `minting`, the index's bake's write, which alone may give a clip its
         identity (clip_refused). `again()`, given, is called before a second write when the first's new
         file's picture differed, and that one is made (written_once_more). Returns the fields left holding what they
-        held. A clip is never ExifTool's to write (_write): its write starts no session."""
+        held. A clip is never ExifTool's to write (_write): its write starts no session. `seen`, a Seen, is filled with
+        what the write saw of the file's bytes."""
         options = {name: value for name, value in (("saving", saving), ("scratch_written", scratch_written),
-                                                   ("minting", minting or None)) if value is not None}
+                                                   ("minting", minting or None), ("seen", seen)) if value is not None}
         et = None if images.is_clip(photo_path) else self._session()
         if again is None:
             return _write(et, photo_path, values, **options)
@@ -560,7 +579,7 @@ def _read_one(et, photo_path, wanted):
     return held
 
 
-def _write(et, photo_path, values, saving=None, scratch_written=None, minting=False):
+def _write(et, photo_path, values, saving=None, scratch_written=None, minting=False, seen=None):
     """Write `values` ({field: value}) into a photo, in one ExifTool command, clearing a
     field whose value is empty, telling ExifTool an objection it calls minor does not stop it (WRITE_OPTIONS: a photo
     with two rdf:about attributes in its XMP takes a write; DECISIONS 2026-10-27). Raises
@@ -592,7 +611,7 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
     A clip (images.is_clip) is never ExifTool's to write: _clip_written patches its XMP or refuses it (`minting`: the
     index's bake's write, which may name its identity, clip_refused)."""
     if images.is_clip(photo_path):
-        return _clip_written(photo_path, values, saving, minting)
+        return _clip_written(photo_path, values, saving, minting, seen)
     own = [field for field in values if str(field).startswith(bake.NAMESPACE + ":")]
     if own and getattr(et, "config_file", None) != bake.config_path():
         raise ValueError("%s is written only by a session that knows TagPup's namespace (field_values.opened); this one "
@@ -618,7 +637,11 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
     if PATCH_IN_PLACE and saving is not None and shares.stamp_of(scratch) is None:
         # The journal's values, by field (fields.EDITED_AS), never ExifTool's params by the name it is written as.
         def new_header(layout, header):
-            return segment_edits.new_header(layout, header, values)
+            made = segment_edits.new_header(layout, header, values)
+            if made is not None and seen is not None:
+                # The header the patch read, and the one it writes, the same length (in_place.patch_jpeg).
+                seen.method, seen.spans, seen.picture_crc = PATCH, ((0, header, made[0]),), None
+            return made
         try:
             stale = in_place.patch_jpeg(photo_path, new_header, saving)
         except in_place.Away:
@@ -638,7 +661,7 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
         except OSError as e:
             logger.warning("The new file of a write ExifTool did not write all of could not be removed; it is left: %s", e)
         raise
-    _landed(photo_path, scratch)
+    _landed(photo_path, scratch, seen)
     return ()
 
 
@@ -694,7 +717,7 @@ def clip_date_refused(date):
     return None if held else CLIP_DATE_OUTSIDE % date
 
 
-def _clip_written(photo_path, values, saving, minting=False):
+def _clip_written(photo_path, values, saving, minting=False, seen=None):
     """write() of a clip: the fields it left as they were (segment_edits.clip_stale_of) once its XMP holds `values`, by a
     patch of its XMP in place (in_place.patch_clip), saved by `saving` before a byte is written. Raises Refused, nothing
     written, for a write that is not the journal's (no `saving`: nothing could settle a
@@ -710,6 +733,8 @@ def _clip_written(photo_path, values, saving, minting=False):
     def saved_first(record, before):
         saving(record, before)
         saved.append(record)
+        if seen is not None:
+            seen.method, seen.spans, seen.picture_crc = CLIP_PATCH, tuple(in_place.ranges(record, before)), None
 
     # A clip's QuickTime title, freed by a clear or given back by its undo (clip_patch; DECISIONS 2026-11-08).
     title = None
@@ -854,11 +879,14 @@ def _picture_at(handle):
     return layout.image_offset if isinstance(layout, containers.Jpeg) else None
 
 
-def _same_picture(photo_path, scratch):
+def _same_picture(photo_path, scratch, seen=None):
     """Do the photo and the new file beside it hold the same picture bytes, from each one's first scan to its end? None
-    for a photo that is no JPEG (unchecked); NO_PICTURE for a JPEG whose picture is not found."""
+    for a photo that is no JPEG (unchecked); NO_PICTURE for a JPEG whose picture is not found. The same, `seen` (a Seen)
+    is given the two headers and the picture's CRC32, made as it is compared: the picture is read once."""
     with open(photo_path, "rb") as photo, open(scratch, "rb") as written:
         if photo.read(len(JPEG_START)) != JPEG_START:
+            if seen is not None:
+                seen.method = REWRITE
             return None
         start, new_start = _picture_at(photo), _picture_at(written)
         if start is None:
@@ -870,24 +898,34 @@ def _same_picture(photo_path, scratch):
             return False
         photo.seek(start)
         written.seek(new_start)
+        crc = 0
         while True:
             block = photo.read(BLOCK)
             if block != written.read(BLOCK):
                 return False
             if not block:
-                return True
+                break
+            crc = zlib.crc32(block, crc)
+        if seen is not None:
+            photo.seek(0)
+            written.seek(0)
+            seen.method, seen.spans, seen.picture_crc = REWRITE, ((0, photo.read(start), written.read(new_start)),), crc
+        return True
 
 
-def _landed(photo_path, scratch):
+def _landed(photo_path, scratch, seen=None):
     """Move the new file ExifTool wrote at `scratch` over the photo, once its picture is the photo's (_same_picture),
     with os.replace: a move of a file beside it on its volume, never a copy. A picture that differs: the new file is
     removed and PictureChanged raised. The look is bounded (CHECK_SECONDS): a share that does not answer raises
     NotAnswered, the photo as it was and the new file left beside it for the scratch rules (file_changes.removed_scratch).
+    `seen`, a Seen, is given what the check read once the photo is the new file (_same_picture).
     A move that fails (a photo marked read-only, one open in another program) leaves the photo untouched -- os.replace is
     one rename -- so the write removes its own new file, which would otherwise make the next write of the photo wait out
     the scratch rules and fail the same way, and raises an OSError of the same winerror (lock_owners.explain still names
     a holder) saying NOT_MOVED, no path in it. A kill between the new file and the move still leaves it to the rules."""
-    answer, same = shares.bounded(photo_path, lambda: _same_picture(photo_path, scratch), CHECK_SECONDS)
+    # The check's own Seen: one a check that did not answer in time fills later is no write's.
+    checked = Seen()
+    answer, same = shares.bounded(photo_path, lambda: _same_picture(photo_path, scratch, checked), CHECK_SECONDS)
     if answer == "away":
         raise NotAnswered("its folder did not answer the picture check in %d s; the photo is as it was" % CHECK_SECONDS)
     if answer == "error":
@@ -913,3 +951,5 @@ def _landed(photo_path, scratch):
                            "left: %s", left)
         # A refused rename on Windows always carries its winerror (5, access denied; 32, a sharing violation).
         raise OSError(e.errno, NOT_MOVED % e.strerror, None, e.winerror) from None
+    if seen is not None:
+        seen.method, seen.spans, seen.picture_crc = checked.method, checked.spans, checked.picture_crc

@@ -190,7 +190,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        family: photos, faces, people, person_ids, taxonomy, embeddings, suggestions, journal,
                        file_journal, face_batches, settings, roots + roots_check + root_rows, derived, search_index, folders,
                        library_view, snapshots, generations, locks, job_runs,
-                       added_folders, faces_detected, photo_fingerprints, checks
+                       added_folders, faces_detected, photo_fingerprints, checks, write_audit (not SQL: the
+                       write audit's files in data/audit, one record a file written)
   files/               the photo files: exiftool_session, metadata, field_values, keywords, identity, images,
                        thumbs, names, shares, lock_owners, recycle_bin, containers (a clip's boxes and a
                        JPEG's segments: where the XMP sits and the room beside it, read from an open file), video_frames,
@@ -305,6 +306,14 @@ that records its row; a crash is settled at the next start by what the file hold
 each change a batch, listed on Activity and stopped by a hand-over, one it cannot finish put off for the next start; in the CLI inline;
 DECISIONS 2026-11-07). Keys the journal can
 restore are AUTOINCREMENT (never reused). `History`/`undo` are in the CLI and the pages' gear; the MCP server has `history`.
+
+**The write audit** (`store/write_audit.py`; docs/plans/write-audit-and-picture-scrub.md). Each file a write marks done or undone
+(`file_changes._record`, just after the transaction) leaves one record in `data/audit/<library>-<n>.audit`: its change, path,
+stamps before and after, its header's bytes before and after (a clip's patched ranges) and its picture's CRC32 from the picture
+check (a patch's picture is untouched and not read). Binary, framed and checksummed, appended a chunk at a time under the
+library's audit lock; 1 GB a file, the oldest removed past the library's `audit.cap_gb` (50). A file found holding what it
+was to hold (a write a kill cut off, settled at the next start) is recorded with its bytes not seen. Not in the library file,
+not undone, not in a snapshot yet; an audit that cannot be kept is a WARNING, never a failed write. `tools/audit_dump.py` reads it.
 
 **One batch model** (`tagpup/services/batches.py`, `file_changes.write_fields`; owner, 2026-10-11). A batch of photo files -- more
 than 25 -- is the journaled change `write_fields` plans: its files' states in `change_files` are its progress, there is no table and

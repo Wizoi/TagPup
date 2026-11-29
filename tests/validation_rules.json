@@ -1,5 +1,5 @@
 {
- "version": "a24e5f4753da",
+ "version": "98433f62c3e1",
  "blank": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
  "kinds": {
   "tag": {
@@ -517,6 +517,31 @@
      "rule": "must_contain",
      "text": "{index}",
      "message": "The rename format must hold {index}, or every photo is given the same name."
+    }
+   ]
+  },
+  "setting audit.cap_gb": {
+   "group": "audit",
+   "label": "Write audit's size",
+   "type": "integer",
+   "default": "50",
+   "info": "How many GB the record of the library's file writes may take, in data/audit: each photo written keeps its header's bytes before and after and a checksum of its picture. Past it, the oldest file of the record (1 GB) is removed when the next is started.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "required",
+     "message": "The write audit's size cannot be empty."
+    },
+    {
+     "rule": "integer",
+     "message": "The write audit's size is a whole number of GB."
+    },
+    {
+     "rule": "range",
+     "min": 1,
+     "max": 10000,
+     "message": "The write audit's size must be between 1 and 10000."
     }
    ]
   }

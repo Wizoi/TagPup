@@ -90,7 +90,8 @@ from tagpup.core.result import Conflict, Refused, Result
 from tagpup.files import exiftool_session, field_values, images, in_place, lock_owners, names, shares
 from tagpup.services import baking, batches, face_batch, rotation
 from tagpup.services import roots as roots_service
-from tagpup.store import db, derived, file_journal, photos, schema
+from tagpup.services import settings as library_settings
+from tagpup.store import db, derived, file_journal, photos, schema, write_audit
 
 logger = logging.getLogger(__name__)
 
@@ -596,13 +597,14 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
             result.fail(row.path, "ExifTool reported it written, but it holds what it held before")
         wrote.clear()
         read_whole.clear()
+        audit.flush()       # a chunk's records kept at its end (_audit_batch's, below): a kill loses no more than one chunk's
 
     if unpooled is not None:
         unpooled.watch(change_id)
     mine = (library.key, change_id)
     # One connection for the chunks' writes and one for their reads, on this thread (db.connections_held): each write
     # is still its own transaction, committed in the write-ahead order.
-    with db.connections_held(library.path):
+    with db.connections_held(library.path), _audit_batch(library) as audit:
         try:
             # Its files are refused to a writer let in between two chunks (unsettled) until their chunk is carried out: written
             # ahead of it, a file would hold neither what the change read nor what it was to leave, its edit lost as a conflict.
@@ -869,11 +871,13 @@ def writable(path):
     return seen is not None and not _read_only(seen)
 
 
-def _record(library, row, values, state, stamp=None, wrote=True, after=None, whole=None, stat=None):
+def _record(library, row, values, state, stamp=None, wrote=True, after=None, whole=None, stat=None, seen=None):
     """Record what a file holds now in its row, and mark it `state`, in one transaction;
     with `after`, the journal's after too (file_journal.set_after); with `whole`, the file
     as read back whole (store.photos.follow_fields), and `stat`, its stat taken before that
-    read (_carry). Returns the file's stat, as recorded."""
+    read (_carry). Returns the file's stat, as recorded. A file it `wrote`, once marked, leaves its audit record
+    (_audit), `seen` what this process's write of it saw (field_values.Seen), None for a file found holding what it
+    was to hold."""
     if wrote and stat is None:
         stat = _stat(row.path)
     follow = _followers(row, state)
@@ -895,7 +899,63 @@ def _record(library, row, values, state, stamp=None, wrote=True, after=None, who
     # Committed: what the attempt that committed counted is handed on (a transaction run again began its count again).
     for each in follow:
         getattr(each, "committed", lambda: None)()
+    if wrote:
+        _audit(library, row, state, stamp, stat, seen)
     return stat
+
+
+#: The write audit's name for how a write wrote its file (field_values.Seen.method).
+_AUDIT_METHODS = {field_values.REWRITE: write_audit.REWRITE, field_values.PATCH: write_audit.PATCH,
+                  field_values.CLIP_PATCH: write_audit.CLIP_PATCH}
+
+
+def _audit(library, row, state, stamp, stat, seen):
+    """The audit record of a file marked `state` (done or undone) in its row's transaction, just committed: kept with
+    the write's others (_audit_batch), or at once outside one. `stamp` is the file's (modified time, size) just before
+    the write, `stat` its stat as its row was recorded (the stamps the write reported, not looked at again: a share's
+    too). `seen` None: found holding what it was to hold, the write's bytes not seen (a write cut off before its row, settled
+    at the next start; or another program's)."""
+    method = _AUDIT_METHODS.get(getattr(seen, "method", None), write_audit.UNKNOWN)
+    spans = tuple(seen.spans) if method != write_audit.UNKNOWN else ()
+    if method == write_audit.UNKNOWN:
+        held = write_audit.NOT_SEEN
+    else:
+        held = write_audit.SEEN if spans else write_audit.NOT_A_JPEG
+    if method == write_audit.UNKNOWN or (method == write_audit.REWRITE and seen.picture_crc is None):
+        picture = write_audit.NO_PICTURE
+    else:
+        picture = write_audit.CHECKED if method == write_audit.REWRITE else write_audit.UNTOUCHED
+    record = write_audit.Record(
+        time=time.time(), change_id=row.change_id, op=write_audit.UNDONE if state == "undone" else write_audit.DONE,
+        path=paths.stored(row.path), before=tuple(stamp) if stamp else None,
+        after=(stat.st_mtime, stat.st_size) if stat is not None else None, method=method, bytes=held, picture=picture,
+        picture_crc=seen.picture_crc if picture == write_audit.CHECKED else None, spans=spans)
+    batch = getattr(_running, "audit", None)
+    if batch is not None and batch.library == library:
+        batch.add(record)
+    else:
+        write_audit.keep(library, [record], _audit_cap(library))
+
+
+def _audit_cap(library):
+    """The library's cap of its write audit, in GB, read when the audit starts a new file (write_audit.Batch)."""
+    return lambda: library_settings.read(library).audit_cap_gb
+
+
+@contextlib.contextmanager
+def _audit_batch(library):
+    """The audit records of a write, a settle or an undo, kept together (write_audit.Batch) as its files are recorded
+    (_audit), and kept at its end however it ends. Inside another's of the library, that one's."""
+    outer = getattr(_running, "audit", None)
+    if outer is not None and outer.library == library:
+        yield outer
+        return
+    batch = _running.audit = write_audit.Batch(library, _audit_cap(library))
+    try:
+        yield batch
+    finally:
+        _running.audit = outer
+        batch.flush()
 
 
 def _read_back(fields, library, wrote, read=None):
@@ -1040,7 +1100,8 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
     after = None
     if row.stale and finished == "done":
         after = row.after = held
-    stat = _record(library, row, held, finished, stamp, stat=looked["stat"], after=after, whole=looked["whole"])
+    stat = _record(library, row, held, finished, stamp, stat=looked["stat"], after=after, whole=looked["whole"],
+                   seen=row.seen)
     if wrote is not None:
         wrote[row.id] = (row, stat)
     _reached("file recorded")
@@ -1056,9 +1117,10 @@ def _written(fields, row, target, saving=None, minting=False):
                        row.named())
         _running.pictures_refused = _counted_so_far()[1] + 1
     row.stale = ()
+    row.seen = field_values.Seen()
     try:
         row.stale = tuple(fields.write(row.path, target, saving=saving, scratch_written=lambda: _reached(SCRATCH_WRITTEN),
-                                   again=again, minting=minting))
+                                   again=again, minting=minting, seen=row.seen))
     except Exception as e:
         return e
     return None
@@ -1703,7 +1765,7 @@ def _settle_files(library, change, fields, changed, stop):
     kept = (face_batch.photos_kept(library, change.id)
             if not undoing and any(row.state == "planned" for row in changed) else set())
     put_off, mine = False, (library.key, change.id)
-    with fields.together(), db.connections_held(library.path):
+    with fields.together(), db.connections_held(library.path), _audit_batch(library) as audit:
         wrote = {}
         try:
             for row in changed:
@@ -1713,6 +1775,7 @@ def _settle_files(library, change, fields, changed, stop):
                     # Each chunk read back before the next: a stop, or a kill, leaves no more than one chunk unread.
                     _read_back(fields, library, wrote)
                     wrote.clear()
+                    audit.flush()
                     logger.info("%s: change %d, left half done: %d of %d file(s) settled", library.path, change.id,
                                 start, len(changed))
                     if stop is not None and stop.is_set():
@@ -1999,7 +2062,7 @@ def _undo(library, change_id, fields, check, apply, result, begun):
                 result.changed += len(renames)
         changed = [row for row in ready if not row.is_rename]
         if changed:
-            with db.connections_held(library.path):
+            with db.connections_held(library.path), _audit_batch(library):
                 for row in changed:
                     outcome, why = _carry(fields, library, row, row.after, row.before, "undone", on_failure="conflict")
                     result.details["faces_left"] = result.details.get("faces_left", 0) + row.faces_left

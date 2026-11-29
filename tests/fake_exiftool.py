@@ -34,11 +34,11 @@ _open_lock = threading.Lock()
 _real_landed = field_values._landed
 
 
-def _landed_or_only_in_the_table(photo_path, scratch):
+def _landed_or_only_in_the_table(photo_path, scratch, seen=None):
     """The picture check of a new file the stand-in wrote (of a real photo); nothing for a photo of which none was written
     (one only in the table, or a stand-in that writes no file)."""
     if os.path.exists(scratch):
-        _real_landed(photo_path, scratch)
+        _real_landed(photo_path, scratch, seen)
 
 
 def writes_no_file(testcase):
