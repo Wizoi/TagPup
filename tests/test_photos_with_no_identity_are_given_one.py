@@ -52,6 +52,7 @@ from stand_in_models import Hold, RefusableFaces  # noqa: E402
 from test_file_journal import field_of  # noqa: E402
 
 import tagpup_cli  # noqa: E402
+from tagpup import logs  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import byte_lock, paths  # noqa: E402
 from tagpup.core import fields as core_fields  # noqa: E402
@@ -237,6 +238,27 @@ class PhotosWithNoIdentityAreGivenOne(unittest.TestCase):
         self.assertIn("all: wrote 0 identit(ies), recorded 0 from their files.", said)
         self.assertEqual(written, self.bytes_of(a, b), "a second run wrote a photo again")
         self.assertEqual(given, self.identities(a, b))
+
+    def test_a_write_that_fails_leaves_its_reason_in_the_log_of_the_run(self):
+        """#3526: the line said "3 failed" and nothing else; the sentence of each failed write is now a WARNING in the
+        run's own file in data/logs (mint_identities-<library>-<started>-<pid>-1.log)."""
+        a, = self.baked_before_the_mint("Harbour", "a.jpg")
+        real = file_changes.write_fields
+
+        def refused(*args, **kwargs):
+            result = real(*args, **kwargs)
+            result.errors.append((a, "ExifTool refused it: stand-in sentence"))
+            return result
+        with mock.patch.object(file_changes, "write_fields", side_effect=refused), \
+                self.assertLogs("tagpup.services.bake_after_index", "WARNING") as logged:
+            code, said = self.run_script(apply=True)
+        self.assertEqual(1, code, said)
+        self.assertIn("1 failed", said)
+        self.assertTrue(any("stand-in sentence" in line and a in line for line in logged.output), logged.output)
+
+    def test_the_script_writes_a_log_of_its_own_that_the_run_logs_retention_keeps_by_kind(self):
+        name = "mint_identities-harbour-20261129T101500-4242-1"
+        self.assertEqual((logs.RUN, "mint_identities", "harbour"), logs.group_of(name))
 
     def test_a_ctrl_c_stops_after_the_folder_under_way_and_the_next_run_mints_only_the_rest(self):
         (a,) = self.baked_before_the_mint("Harbour", "a.jpg")

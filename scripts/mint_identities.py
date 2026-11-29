@@ -66,15 +66,17 @@ TagPup's page, as before.
 import argparse
 import collections
 import dataclasses
+import logging
 import os
 import signal
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _root  # noqa: E402,F401
 from tagpup import config as tagpup_config  # noqa: E402
-from tagpup import launcher, runtime  # noqa: E402
+from tagpup import launcher, logs, runtime  # noqa: E402
 from tagpup.core import byte_lock  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.services import bake_after_index, snapshots  # noqa: E402
@@ -91,6 +93,7 @@ LOCK = ".mint-identities.lock"
 def say(line):
     """A line of the run's output, flushed: a log the output is redirected to is current while it runs."""
     print(line, flush=True)
+    logging.getLogger("mint_identities").info("%s", line)
 
 
 def added(total, one):
@@ -224,6 +227,11 @@ def main(argv=None):
     named = args.library
     db_path = named if os.path.isabs(named) else tagpup_config.library_path(
         named if named.endswith(".db") else named + ".db")
+    # A log of its own in data/logs, kept like an indexer's run (logs.retire_run_logs): the console says how many, this
+    # says which and why (#3526): INFO holds the run's lines, WARNING the sentence of each write that failed.
+    name = os.path.splitext(os.path.basename(db_path))[0]
+    logs.to_file("mint_identities-%s-%s-%d-1" % (name, time.strftime("%Y%m%dT%H%M%S"), os.getpid()),
+                 level=logging.INFO, quiet=True)
     return run(db_path, args.apply, args.limit, args.show_folders, clips=args.clips)
 
 

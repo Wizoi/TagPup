@@ -661,6 +661,9 @@ def _write(library, fields, stored, to_bake, baked, on_chunk, id_alone=frozenset
     if minted:
         logger.info("%d %s of %s given an identity", len(minted), kind, stored)
     baked.minted += len(minted)
+    for path, why in result.errors:
+        # The reason a write failed: the counts say how many, only this says why (#3526).
+        logger.warning("Not written, %s: %s", path, why)
     baked.failed += max(0, len({paths.key(path) for path, _why in result.errors} - unanswered) - conflicts)
     if (result.details.get("stopped") or {}).get("share"):
         baked.stalled = True
