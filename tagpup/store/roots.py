@@ -141,10 +141,8 @@ def _forget(conn):
 
 def _file_of(conn):
     """The file the connection is to, as a key; None for a database in memory."""
-    for _seq, name, file in conn.execute("PRAGMA database_list"):
-        if name == "main":
-            return paths.key(file) if file else None
-    return None
+    file = db.file_of(conn)
+    return paths.key(file) if file else None
 
 
 def roots_for(source):
