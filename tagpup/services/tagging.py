@@ -42,16 +42,11 @@ def _held_title(now):
 #: Every field _differs_from_base reads of the file: the fields its tags come from and every field its title is
 #: shown from -- XMP:Title, else a clip's QuickTime Title, else IPTC:ObjectName, else the Description a photo with no
 #: title shows as its title (fields.CAPTION_FIELDS). The save once read the description fields alone, found no title on a photo titled only,
-#: and refused every save from the page of it as changed on disk (6,123 photos of one library, 2026-11-06). The
-#: prefixed names alone, as _caption_problem asks: a read answers a field under its group's name (field_values), so a
-#: bare name holds nothing, and a bare key in what the file holds broke the recording of a file that held the save
-#: already (store.photos.follow_fields reads each key as group:name).
-BASE_READ = tuple(dict.fromkeys(core_fields.TAG_SOURCE_FIELDS + tuple(name for name in core_fields.CAPTION_FIELDS
-                                                                 if ":" in name)))
-#: Every date field a Date Taken is read from, by the group's name (dates.date_taken): what a save of a date compares,
+#: and refused every save from the page of it as changed on disk (6,123 photos of one library, 2026-11-06).
+BASE_READ = tuple(dict.fromkeys(core_fields.TAG_SOURCE_FIELDS + core_fields.CAPTION_FIELDS))
+#: Every date field a Date Taken is read from (dates.date_taken): what a save of a date compares,
 #: read only for a base holding one, so a tag or title save of a clip does not walk its QuickTime headers.
-DATE_READ = tuple(name for name in dates.DATE_TAKEN_FIELDS + dates.CLIP_XMP_DATE_FIELDS + dates.CLIP_DATE_FIELDS
-                  if ":" in name)
+DATE_READ = tuple(dict.fromkeys(dates.DATE_TAKEN_FIELDS + dates.CLIP_XMP_DATE_FIELDS + dates.CLIP_DATE_FIELDS))
 
 
 def _differs_from_base(now, base, path):
@@ -409,9 +404,8 @@ def _caption_problem(fields, photo_path, caption):
     problem = validation.problem("caption", caption or "")
     if not problem:
         return None
-    records = {}
-    fields.read([photo_path], [], also=[field for field in core_fields.HELD_CAPTION_FIELDS if ":" in field], records=records)
-    held = core_fields.captions_held(records.get(paths.key(photo_path), {}))
+    held = fields.read([photo_path], core_fields.HELD_CAPTION_FIELDS).get(paths.key(photo_path))
+    held = core_fields.captions_held(held if isinstance(held, dict) else {})
     return None if core_fields.trimmed(caption) in held else problem
 
 

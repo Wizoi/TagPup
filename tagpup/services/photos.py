@@ -737,7 +737,7 @@ def date_shift_plan(minutes):
 
     def plan_one(_path, held):
         after = {}
-        for field in dates.SHIFTED_FIELDS:
+        for field in dates.DATE_TAKEN_FIELDS:
             values = held.get(field) or []
             moved = dates.shifted(values[0], minutes) if len(values) == 1 else None
             if moved is not None:
@@ -779,10 +779,10 @@ def shift_date_taken(library, photo_paths, minutes, fields, group=None):
 
     try:
         journaled = file_changes.write_fields(
-            library, "time shift", fields, held, dates.SHIFTED_FIELDS, plan_one,
+            library, "time shift", fields, held, dates.DATE_TAKEN_FIELDS, plan_one,
             summary={"photos": len(held), "minutes": minutes, **({store_journal.GROUP: group} if group else {})},
             unreadable="skip") if held else None
-        files = file_only.write_fields(fields, loose, dates.SHIFTED_FIELDS, plan_one, unreadable="skip") if loose else None
+        files = file_only.write_fields(fields, loose, dates.DATE_TAKEN_FIELDS, plan_one, unreadable="skip") if loose else None
         result = file_only.combined(journaled, files)
     except Exception as e:
         result = Result(attempted=len(photo_paths))

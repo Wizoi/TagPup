@@ -392,12 +392,11 @@ class Fields:
         """The fields of `values` a journaled write of `photo_path` leaves holding what they held (left_as_they_were)."""
         return left_as_they_were(values, photo_path)
 
-    def read(self, photo_paths, wanted, *, also=None, records=None, stop=None):
+    def read(self, photo_paths, wanted, *, stop=None):
         """{paths.key(path): {field: its values}} of each of `photo_paths`, for the fields in `wanted`, through the one
         batch reader (read): an Unreadable in place of a photo ExifTool refused, a NotAnswered of one it did not answer
-        for in its deadline (it and every photo after it in this call). `also`, fields asked as well, answered only in
-        `records` ({paths.key(path): ExifTool's record}) when given: kept until the reads answer by field alone
-        (docs/plans/own-metadata-library.md, L4). `stop`, a threading.Event, read's (a batch asked to stop while it plans).
+        for in its deadline (it and every photo after it in this call). `stop`, a threading.Event, read's (a batch asked
+        to stop while it plans).
 
         A start that fails is RAISED, never answered as every photo Unreadable: a reader that took that answer would
         decide something wrong of each (sync's pairing would pair nothing, a rename would read no caption), as each read
@@ -406,7 +405,7 @@ class Fields:
         photo_paths = list(photo_paths)
         if not photo_paths:
             return {}
-        return _read(self._session(), photo_paths, wanted, also or (), records, stop=stop)
+        return _read(self._session(), photo_paths, wanted, stop=stop)
 
     def whole(self, photo_paths, *, people=None, bakes=False):
         """A record of each of `photo_paths`, in order, as the index records it (tagpup.files.metadata.structure), read

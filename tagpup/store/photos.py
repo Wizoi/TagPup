@@ -216,8 +216,8 @@ def follow_fields(conn, photo_path, written, stat=None, before=None, batch=None,
     undo (tagpup.services.file_changes). The caller commits, in the transaction that marks
     the file done.
 
-    For every field: raw_metadata takes each field the scan reads (fields.scan_reads; under its bare name too, where the scan
-    stored one), a cleared field taken out; the tags are derived again when a keyword
+    For every field: raw_metadata takes each field the scan reads (fields.scan_reads), under the key the scan records it by
+    (fields.read_key), a cleared field taken out; the tags are derived again when a keyword
     field was written, the captions when a caption field was, document_id follows the
     identity written. With `stat`, the file's new mtime and size, its vectors carried over
     `before`, its stamp just before the write (_stamp). Without it -- a file read and not
@@ -255,20 +255,11 @@ def follow_fields(conn, photo_path, written, stat=None, before=None, batch=None,
         key = fields.read_key(field)
         texts = fields.field_values(value)
         if whole is None and fields.scan_reads(key):
-            bare = key.split(":", 1)[1]
-            held = raw.get(key)
-            for name in (key, bare):
-                if name != key and name not in raw:
-                    continue
-                if not texts:
-                    # The bare name is the copy of whichever group a read answered last: a group holding nothing takes it
-                    # out only when it was that group's. A JPEG's empty QuickTime Title (fields.CLIP_TITLE) or Subject,
-                    # read beside its XMP copy, took the bare Title and Subject the scan stores out of its row.
-                    if name == key or raw.get(name) == held:
-                        raw.pop(name, None)
-                else:
-                    # In the scan's shape (metadata.clean_metadata_value): one text is a text, a list field's too.
-                    raw[name] = list(texts) if len(texts) > 1 else texts[0]
+            if not texts:
+                raw.pop(key, None)
+            else:
+                # In the scan's shape (metadata.clean_metadata_value): one text is a text, a list field's too.
+                raw[key] = list(texts) if len(texts) > 1 else texts[0]
         keywords = keywords or key in fields.KEYWORD_FIELDS + fields.HIERARCHY_FIELDS
         captions = captions or key in fields.CAPTION_FIELDS
         if key in fields.DOCUMENT_ID_KEYS:

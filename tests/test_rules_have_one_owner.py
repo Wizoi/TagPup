@@ -345,14 +345,14 @@ class TheOwnersValues(unittest.TestCase):
         model that is only "Pixel 8 Pro"; the server, the panel and the search name a camera by one rule."""
         from tagpup.core import fields, photo_meta
         from tagpup.services.photos import page_record
-        self.assertEqual("Fujifilm X100V", fields.camera_of({"Model": "X100V", "EXIF:Make": "Fujifilm"}))
-        self.assertEqual("Fujifilm", fields.camera_of({"EXIF:Make": "Fujifilm", "Model": ""}))
+        self.assertEqual("Fujifilm X100V", fields.camera_of({"EXIF:Model": "X100V", "EXIF:Make": "Fujifilm"}))
+        self.assertEqual("Fujifilm", fields.camera_of({"EXIF:Make": "Fujifilm", "EXIF:Model": ""}))
         self.assertEqual(fields.UNKNOWN_CAMERA, fields.camera_of(None))
         shapes = {
             "Google Pixel 8 Pro": {"EXIF:Make": "Google", "EXIF:Model": "Pixel 8 Pro"},
             "Canon EOS R6m2": {"EXIF:Make": "Canon", "EXIF:Model": "Canon EOS R6m2"},
             "KODAK CX4310 DIGITAL CAMERA": {"EXIF:Make": "EASTMAN KODAK COMPANY", "EXIF:Model": "KODAK CX4310 DIGITAL CAMERA"},
-            "SONY DSC-X8": {"Make": "SONY", "Model": "DSC-X8"},
+            "SONY DSC-X8": {"EXIF:Make": "SONY", "EXIF:Model": "DSC-X8"},
             "Lanternfly": {"EXIF:Make": "Lanternfly"},
             "Pixel 8 Pro": {"EXIF:Model": "Pixel 8 Pro"},
             fields.UNKNOWN_CAMERA: {"XMP:Subject": ["a"]},

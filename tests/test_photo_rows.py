@@ -39,9 +39,9 @@ class PhotoRows(unittest.TestCase):
             conn, self.photo, {"XMP:Subject": ["Activity/Sailing"], "EXIF:DateTimeOriginal": "2024:07:04 10:00:00"}))
         self.assertEqual((mtime, size), (os.stat(self.photo).st_mtime, 4))
         self.assertEqual(json.loads(tags), ["Activity/Sailing"])
-        self.assertIn("Subject", json.loads(raw), "a read records the bare name too")
         self.assertTrue(taken.startswith("2024:07:04"), taken)
-        self.assertTrue(any(":" not in key for key in json.loads(raw)), "a read records the bare names too")
+        self.assertEqual([], [key for key in json.loads(raw) if ":" not in key and key != "SourceFile"],
+                         "a read records grouped names only")
 
     def test_an_unread_row_holds_the_path_and_nothing_else(self):
         mtime, size, tags, raw, taken = self.row(lambda conn: photo_rows.add_unread(conn, self.photo))

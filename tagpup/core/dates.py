@@ -24,21 +24,14 @@ import re
 import time
 from pathlib import PurePath
 
-#: The fields that say when a photo was taken, the most specific first.
-DATE_TAKEN_FIELDS = (
-    "EXIF:DateTimeOriginal", "DateTimeOriginal", "XMP:DateTimeOriginal",
-    "EXIF:CreateDate", "CreateDate", "XMP:CreateDate",
-)
-
-#: The fields a time shift moves, where a photo holds them: each of DATE_TAKEN_FIELDS
-#: under its group, as a write names it.
-SHIFTED_FIELDS = tuple(field for field in DATE_TAKEN_FIELDS if ":" in field)
+#: The fields that say when a photo was taken, the most specific first: what a time shift moves too, where a photo holds
+#: them.
+DATE_TAKEN_FIELDS = ("EXIF:DateTimeOriginal", "XMP:DateTimeOriginal", "EXIF:CreateDate", "XMP:CreateDate")
 
 #: The fields that say when a clip was taken, read before a photo's, a clip being a record holding either:
 #: CreationDate (Apple's Keys, local time with its zone) as given, else CreateDate, which QuickTime keeps in UTC, as
-#: local time. A clip is read by its XMP dates first (CLIP_XMP_DATE_FIELDS), then these, and no photo field: its bare
-#: CreateDate is the QuickTime copy, in UTC, and none of the 58 zero-date photo_index clips holds an EXIF or XMP date
-#: (counted 2026-11-08). A date of zeros ("0000:00:00 00:00:00", a camera
+#: local time. A clip is read by its XMP dates first (CLIP_XMP_DATE_FIELDS), then these, and no photo field: none of
+#: the 58 zero-date photo_index clips holds an EXIF or XMP date (counted 2026-11-08). A date of zeros ("0000:00:00 00:00:00", a camera
 #: that wrote none) is no date: a clip holding no other is dated by its file name (name_date). A camera's header is
 #: never rewritten by the reader or the indexer, and stays UTC until a Date Taken save sets it (a save sets every mvhd,
 #: tkhd and mdhd whatever it held: DECISIONS 2026-11-13); a header TagPup wrote holds the local date's digits as UTC,

@@ -36,6 +36,7 @@ from tests import page_writes  # noqa: E402
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
 from tagpup.files import containers, field_values, images, in_place, segment_edits  # noqa: E402
+from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import file_only  # noqa: E402
 from tagpup.store import photos  # noqa: E402
 
@@ -133,8 +134,10 @@ def with_a_quicktime_subject_that_is_not_text(path):
     assert kind == b"moov", "ffmpeg's .mp4 ends with its moov"
     with open(path, "wb") as handle:
         handle.write(data[:at] + struct.pack(">I", size + len(udta)) + data[at + 4:] + udta)
-    held = photo_rows.read_whole(EXIFTOOL, [path])[0]["raw_metadata"].get("QuickTime:Subject")
-    assert held, "ExifTool answers the clip's QuickTime Subject"
+    with ExifToolSession(executable=EXIFTOOL) as et:
+        held = et.get_tags([path], tags=["QuickTime:Subject"])[0].get("QuickTime:Subject")
+    assert held, "the clip holds a QuickTime Subject, as the 14 live clips do"
+    assert "QuickTime:Subject" not in photo_rows.read_whole(EXIFTOOL, [path])[0]["raw_metadata"], "the index asks none"
     return held
 
 

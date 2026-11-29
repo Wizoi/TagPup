@@ -11,76 +11,51 @@ import re
 
 from tagpup.core import dates, photo_meta
 
-# Define target fields mapped to keys we want to return
-# ExifTool output keys can be namespaced or bare (without prefix).
-# We check both to be safe.
+#: What the index asks ExifTool for, each field by its group's name, and what a row's raw_metadata records: the names the
+#: readers read (KEYWORD_COPIES, TITLE_COPIES, DESCRIPTION_COPIES, HIERARCHY_FIELDS; dates.DATE_TAKEN_FIELDS and a clip's
+#: dates; photo_meta's camera and lens; DOCUMENT_ID_KEYS) and those held for the owner (the Rating, the GPS position).
+#: Grouped names only (DECISIONS 2026-11-26, Q3): a bare name was answered under every group holding it, and recorded
+#: again bare, whichever group ExifTool answered last; rows read before keep their bare keys, which no reader reads
+#: (tests/test_a_library_read_by_grouped_names.py). Not asked (Q4, Q8): a lens's Composite:LensID, which only 6 photos'
+#: lens came from (a maker's number or hex for most), and the location (3 photo_index rows, no reader).
 METADATA_FIELDS = [
-    # Keywords / tags
-    "IPTC:Keywords", "Keywords",
-    "XMP:Subject", "Subject",
-    "XMP:HierarchicalSubject", "HierarchicalSubject",
-    # Not XMP PersonInImage or RegionName: nothing reads a file's person fields (a bare name is nobody, owner
-    # 2026-10-15), and no photo of the three libraries holds either (counted 2026-10-15).
-    # Caption
-    "IPTC:Caption-Abstract", "Caption-Abstract",
-    "XMP:Description", "Description",
-    # Title
-    "XMP:Title", "Title",
-    "IPTC:ObjectName", "ObjectName",
-    # Date taken
-    "EXIF:DateTimeOriginal", "DateTimeOriginal",
-    "XMP:DateTimeOriginal",
-    "EXIF:CreateDate", "CreateDate",
-    # A clip's, its XMP dates first (tagpup.core.dates.CLIP_XMP_DATE_FIELDS: XMP:DateTimeOriginal above, and
-    # XMP:CreateDate, which CreateDate brings), then its QuickTime ones (CLIP_DATE_FIELDS: CreateDate brings
-    # QuickTime:CreateDate).
-    "QuickTime:CreationDate",
-    # Location
-    "XMP:City", "City",
-    "XMP:State", "State",
-    "XMP:Country", "Country",
-    "IPTC:Province-State", "Province-State",
-    "IPTC:Country-PrimaryLocationName", "Country-PrimaryLocationName",
+    # Keywords / tags. Not XMP PersonInImage or RegionName: nothing reads a file's person fields (a bare name is nobody,
+    # owner 2026-10-15), and no photo of the three libraries holds either (counted 2026-10-15).
+    "IPTC:Keywords", "XMP:Subject", "XMP:HierarchicalSubject",
+    # Caption, title (a clip's QuickTime Title: 2,623 clips, counted 2026-11-29)
+    "IPTC:Caption-Abstract", "XMP:Description",
+    "XMP:Title", "QuickTime:Title", "IPTC:ObjectName",
+    # Date taken: a photo's (dates.DATE_TAKEN_FIELDS), a clip's XMP dates, then its QuickTime ones (dates.CLIP_DATE_FIELDS)
+    "EXIF:DateTimeOriginal", "XMP:DateTimeOriginal", "EXIF:CreateDate", "XMP:CreateDate",
+    "QuickTime:CreationDate", "QuickTime:CreateDate",
     # GPS
-    "Composite:GPSLatitude", "GPSLatitude",
-    "Composite:GPSLongitude", "GPSLongitude",
-    # Camera
-    "EXIF:Make", "Make",
-    "EXIF:Model", "Model",
-    # Lens. A bare name is answered under every group that holds it (checked on 400 files of a
-    # library, 2026-10-09): LensModel brings EXIF:, XMP: and MakerNotes:LensModel, LensMake brings
-    # EXIF:LensMake, LensID brings Composite:LensID and XMP:LensID. Run without print conversion a
-    # LensID is a number for Canon and Tamron (photo_meta.gear ignores a number) and text only for
-    # Google; LensModel is the lens's own name wherever the camera writes one.
-    "EXIF:LensModel", "LensModel",
-    "XMP:LensModel",
-    "EXIF:LensMake", "LensMake",
-    "Composite:LensID", "LensID",
+    "Composite:GPSLatitude", "Composite:GPSLongitude",
+    # Camera and lens (photo_meta): a clip's in QuickTime (746 clips; 13 whose camera only it names, 5 a lens)
+    "EXIF:Make", "XMP:Make", "QuickTime:Make",
+    "EXIF:Model", "XMP:Model", "QuickTime:Model",
+    "EXIF:LensModel", "XMP:LensModel", "QuickTime:LensModel",
+    "EXIF:LensMake", "XMP:LensMake",
     # Rating
-    "XMP:Rating", "Rating",
+    "XMP:Rating", "EXIF:Rating",
     # Identity. A path is a bad name for a photo -- rename the file and the index is
     # left describing something that no longer exists. DocumentID is the XMP
     # standard's per-document identifier, and most photos already carry one.
-    "XMP-xmpMM:DocumentID", "XMP:DocumentID", "DocumentID"
+    "XMP-xmpMM:DocumentID",
 ]
 
 
 def scan_reads(field):
-    """Does the folder scan store `field` in a photo's raw_metadata? It asks ExifTool for
-    METADATA_FIELDS, and a name asked for bare is answered under every group that holds
-    it: CreateDate brings back EXIF:CreateDate and XMP:CreateDate. So a written field is
-    recorded in the row when its group's name or its bare name is asked for -- the rule
-    every recorder of a write goes by. XMP:CreateDate, which Shift Date Taken moves, was
-    left out when the rule was "named in METADATA_FIELDS", and the row kept the old date
-    (docs/findings.md, #270). EXIF:XPKeywords and EXIF:ImageDescription, which keyword
-    and caption writes set, are not read, and a row does not hold them."""
-    key = read_key(field)
-    bare = key.partition(":")[2] or key
-    return key in METADATA_FIELDS or bare in METADATA_FIELDS
+    """Does the folder scan store `field` in a photo's raw_metadata? It asks ExifTool for METADATA_FIELDS, each under its
+    group's name, and records each under the key ExifTool answers it by (read_key): the rule every recorder of a write
+    goes by. XMP:CreateDate, which Shift Date Taken moves, was left out of a row once and the row kept the old date
+    (docs/findings.md, #270). EXIF:XPKeywords and EXIF:ImageDescription, which keyword and caption writes set, are not
+    read, and a row does not hold them."""
+    return read_key(field) in _SCANNED
 
 
-#: The keys a read answers a photo's DocumentID under (the XMP standard's per-document identifier, tagpup.files.identity).
-DOCUMENT_ID_KEYS = ("XMP:DocumentID", "XMP-xmpMM:DocumentID", "DocumentID")
+#: The keys a read answers a photo's DocumentID under (the XMP standard's per-document identifier, tagpup.files.identity):
+#: a whole read's, and a read by field's.
+DOCUMENT_ID_KEYS = ("XMP:DocumentID", "XMP-xmpMM:DocumentID")
 
 
 def read_document_id(metadata):
@@ -118,7 +93,7 @@ def camera_of(raw_metadata):
 
 
 #: The fields a photo's tags are read from: exactly what vocabulary.extract_tags reads, so tags read here are the tags a
-#: folder scan would have found. A clip's too: its QuickTime Subject is never a keyword (KEYWORD_COPIES).
+#: folder scan would have found.
 TAG_SOURCE_FIELDS = ("IPTC:Keywords", "XMP:Subject", "XMP:HierarchicalSubject")
 
 #: Where a clip may hold a title besides XMP: its QuickTime Title (2,017 photo_index clips hold their title there alone,
@@ -229,28 +204,22 @@ XMP_ONLY = {
 # ---- What a photo's metadata says: which copy of a value is read --------------------------
 #
 # The read side of XMP_ONLY above (DECISIONS 2026-11-03): a save may leave IPTC's copy as it was, and the reader takes
-# XMP's while it holds a value. `meta` is the record tagpup.files.metadata reads: every field under its ExifTool name
-# ("XMP:Subject") and again bare ("Subject"). Which of a photo's keywords are tags, and whom they name, is
-# tagpup.core.vocabulary's (extract_tags, over keywords_held).
+# XMP's while it holds a value. `meta` is the record tagpup.files.metadata reads, every field under its ExifTool name
+# ("XMP:Subject"; a row read before 2026-11-29 also holds bare copies, "Subject", which nothing reads), or a read by
+# field. Which of a photo's keywords are tags, and whom they name, is tagpup.core.vocabulary's (extract_tags, over
+# keywords_held).
 
-#: A value a file holds twice, in XMP and in IPTC's older copy: (XMP's fields, IPTC's), each under both names a read
-#: records it by. XMP is the copy read when it holds the value, a text that is not blank; IPTC's only when it holds
+#: A value a file holds twice, in XMP and in IPTC's older copy: (XMP's fields, IPTC's), each by its group's name. XMP
+#: is the copy read when it holds the value, a text that is not blank; IPTC's only when it holds
 #: none (DECISIONS 2026-11-03, XMP IS THE COPY THE INDEX READS): a keyword or caption save may patch XMP alone and
 #: leave IPTC holding what it held before (XMP_ONLY). A title's copies (TITLE_COPIES) are
 #: XMP:Title and IPTC:ObjectName (title_fields), a caption's (DESCRIPTION_COPIES) the Description.
 #: A clip's title may be in its QuickTime Title (CLIP_TITLE), which TagPup writes only to clear it with XMP's: read
 #: as XMP's copy when XMP holds none (a clip's title is its XMP:Title, else its QuickTime Title: DECISIONS 2026-11-07,
-#: item 3; 2026-11-08).
-#: ExifTool answers it beside XMP's, and the bare "Title" is whichever it answered last
-#: (tagpup.files.metadata.structured), so a copy is read by the first of its names that holds a value (_read_copy), the
-#: prefixed names first. A keyword is read by its group's name alone, XMP:Subject's or IPTC:Keywords': the bare
-#: "Subject" of a clip holding no XMP:Subject is its QuickTime Subject, a Microsoft Xtra entry that is not text on all
-#: 14 live clips holding one (a 32-byte value ExifTool answers as hex; no clip of the three libraries holds a text
-#: QuickTime keyword, counted 2026-11-07), and was read as a tag until the owner ruled it out (2026-11-07, #2662). Every
-#: row of the three libraries holding a bare keyword name holds its group's name beside it (counted 2026-11-07).
+#: item 3; 2026-11-08). A copy is read by the first of its names that holds a value (_read_copy).
 KEYWORD_COPIES = (("XMP:Subject",), ("IPTC:Keywords",))
-TITLE_COPIES = (("XMP:Title", CLIP_TITLE, "Title"), ("IPTC:ObjectName", "ObjectName"))
-DESCRIPTION_COPIES = (("XMP:Description", "Description"), ("IPTC:Caption-Abstract", "Caption-Abstract"))
+TITLE_COPIES = (("XMP:Title", CLIP_TITLE), ("IPTC:ObjectName",))
+DESCRIPTION_COPIES = (("XMP:Description",), ("IPTC:Caption-Abstract",))
 #: The title first, then the caption: the first a photo holds is its title as the page shows it (title_of). A photo
 #: with a Description and no Title shows the Description as its title (DECISIONS 2026-11-06, THE TITLE AND THE
 #: CAPTION ARE TWO VALUES: the first save moves it into the title, tagpup.services.tagging).
@@ -258,22 +227,17 @@ CAPTION_COPIES = (TITLE_COPIES, DESCRIPTION_COPIES)
 
 #: Keywords, flat and hierarchical: every field a photo's tags may be read from. The hierarchy is XMP's alone.
 KEYWORD_FIELDS = KEYWORD_COPIES[0] + KEYWORD_COPIES[1]
-HIERARCHY_FIELDS = ("XMP:HierarchicalSubject", "HierarchicalSubject")
+HIERARCHY_FIELDS = ("XMP:HierarchicalSubject",)
 
 #: Titles and captions, the title first: the first a photo holds (by CAPTION_COPIES) is the title shown.
 CAPTION_FIELDS = tuple(name for copies in CAPTION_COPIES for copy in copies for name in copy)
-
-
-def _held_caption_fields():
-    written = [name for field in caption_fields("") for name in (field, field.split(":", 1)[-1])]
-    return CAPTION_FIELDS + tuple(name for name in dict.fromkeys(written) if name not in CAPTION_FIELDS)
 
 
 #: Every field a photo's caption is held in: those read as its captions, and the ones a
 #: caption write sets as well (caption_fields: EXIF's too) -- where a
 #: caption another program wrote may be all the file holds. Asked when a caption is
 #: being set, to tell one the file holds already from a new one.
-HELD_CAPTION_FIELDS = _held_caption_fields()
+HELD_CAPTION_FIELDS = tuple(dict.fromkeys(CAPTION_FIELDS + tuple(caption_fields(""))))
 
 
 def trimmed(value):
@@ -296,9 +260,8 @@ def _values(meta, names):
 
 def _read_copy(meta, copies):
     """The values of one value held twice (KEYWORD_COPIES, a pair of CAPTION_COPIES): XMP's when it holds one, else
-    IPTC's, each read by the first of its names that holds a value (a photo's bare name holds what its prefixed one
-    does; a clip's bare "Title" may be its QuickTime copy, read only when XMP holds none). A field present but blank
-    holds none."""
+    IPTC's, each read by the first of its names that holds a value (a clip's QuickTime Title, read only when XMP holds
+    none). A field present but blank holds none."""
     for names in copies:
         for name in names:
             found = _values(meta, (name,))
@@ -317,9 +280,8 @@ def extract_captions(meta):
     """A photo's title and caption -- each distinct text once, in order: the index's `captions`, which a search reads
     every word of.
 
-    The reader records every field twice, prefixed and bare, and the same text is
-    usually written to several fields, so reading them all listed each caption two or
-    more times: 99.6% of indexed rows carried a duplicate. The first is the photo's
+    The same text is usually written to several fields, so reading them all listed each
+    caption two or more times: 99.6% of indexed rows carried a duplicate. The first is the photo's
     title as everything shows it (title_of): XMP's Title when it holds one, else IPTC's
     ObjectName, else the description, XMP's, else IPTC's Caption-Abstract (CAPTION_COPIES).
     """
@@ -433,21 +395,15 @@ def record_keyword_fields(raw_meta, flat, hierarchical):
     """Make `raw_meta` say what a keyword write just put in the file. Returns it.
 
     Only fields the scan reads are recorded, so a row written here looks the same as
-    one read back from the file. A field under its bare name ("Keywords") is the same
-    value the scan stored twice, and is rewritten too; a stale copy there would be
-    read back just the same. A cleared field is removed, as a scan would find nothing.
+    one read back from the file. A cleared field is removed, as a scan would find nothing.
     """
     for field, value in keyword_fields(flat, hierarchical).items():
         if not scan_reads(field):
             continue
-        bare = field.split(":", 1)[1]
-        for name in (field, bare):
-            if name != field and name not in raw_meta:
-                continue
-            if value:
-                raw_meta[name] = list(value)
-            else:
-                raw_meta.pop(name, None)
+        if value:
+            raw_meta[field] = list(value)
+        else:
+            raw_meta.pop(field, None)
     return raw_meta
 
 
@@ -533,6 +489,10 @@ def read_key(field):
     group, _, name = str(field).partition(":")
     group = group.split("-", 1)[0]
     return "%s:%s" % (_GROUP_0.get(group, group), name) if name else field
+
+
+#: The keys a whole read records (scan_reads), as ExifTool answers each of METADATA_FIELDS.
+_SCANNED = frozenset(read_key(field) for field in METADATA_FIELDS)
 
 
 def field_values(value):

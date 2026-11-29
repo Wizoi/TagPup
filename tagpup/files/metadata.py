@@ -42,19 +42,10 @@ def clean_metadata_value(val: Any) -> Any:
 
 def structured(meta):
     """One ExifTool record as a photo's row keeps it, its raw_metadata: each value cleaned
-    (clean_metadata_value), under the name ExifTool gives it ("XMP:Subject") and again
-    under its bare name ("Subject"). The one shape: the indexer's read and the single
-    save's read back both record it, and differed while each made its own
-    (docs/findings.md, #251); a row without the bare names reads as never read
-    (tagpup.services.refresh_rows)."""
-    cleaned = {}
-    for k, v in meta.items():
-        # ExifTool returns keys like 'SourceFile', 'XMP:Subject', etc.
-        val_cleaned = clean_metadata_value(v)
-        cleaned[k] = val_cleaned
-        if ":" in k:
-            cleaned[k.split(":")[-1]] = val_cleaned
-    return cleaned
+    (clean_metadata_value), under the name ExifTool gives it ("XMP:Subject"), grouped names only (DECISIONS 2026-11-26,
+    Q3). The one shape: the indexer's read and the single save's read back both record it, and differed while each made
+    its own (docs/findings.md, #251)."""
+    return {key: clean_metadata_value(value) for key, value in meta.items()}
 
 
 #: Why a record is left unread (its `unread`): what the indexer says of the photos it did not record.

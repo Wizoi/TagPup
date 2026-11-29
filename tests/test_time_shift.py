@@ -40,7 +40,8 @@ class ShiftingACamerasClock(FilesCase):
     def setUp(self):
         super().setUp()
         self.b = self.make("b.jpg", tags=(), taken=TAKEN)
-        # a holds two dates and c only XMP:CreateDate; a row is as the scan stores it: every group's CreateDate and the bare name.
+        # a holds two dates and c only XMP:CreateDate; a row as a read before 2026-11-29 stored it: every group's
+        # CreateDate and the bare name, which no reader reads.
         self.a = self.make("a.jpg", tags=(), taken=TAKEN, row=False)
         self.xmp = self.make("c.jpg", tags=(), row=False)
         write_outside(self.a, {"EXIF:CreateDate": TAKEN})
@@ -74,7 +75,8 @@ class ShiftingACamerasClock(FilesCase):
         raw, _stamp, taken = self.row(self.xmp)
         self.assertEqual(SHIFTED, field_of(self.xmp, "XMP:CreateDate"))
         self.assertIn("10:30", taken or "", "when it was taken did not follow the file")
-        self.assertEqual((SHIFTED, SHIFTED), (raw.get("XMP:CreateDate"), raw.get("CreateDate")))
+        self.assertEqual((SHIFTED, TAKEN), (raw.get("XMP:CreateDate"), raw.get("CreateDate")),
+                         "the grouped name follows; an old row's bare copy is left as it was, read by nothing")
         self.assertEqual(stamp_before, self.row(self.undated)[1], "nothing written: its row is left as it was")
         # Each photo's new Date Taken as the library spells it, told once by the service for the reply and the
         # folder's records alike (#3292): the shifted date for each photo written, none for the one holding no date.

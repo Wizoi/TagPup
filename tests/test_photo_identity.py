@@ -27,7 +27,7 @@ from tagpup.files.identity import mint_document_id  # noqa: E402
 
 class TestReadingAnIdentity(unittest.TestCase):
     def test_it_finds_the_field_however_exiftool_spelled_it(self):
-        for key in ("XMP:DocumentID", "XMP-xmpMM:DocumentID", "DocumentID"):
+        for key in ("XMP:DocumentID", "XMP-xmpMM:DocumentID"):
             self.assertEqual(read_document_id({key: "xmp.did:abc"}), "xmp.did:abc", key)
 
     def test_a_list_value_is_unwrapped(self):

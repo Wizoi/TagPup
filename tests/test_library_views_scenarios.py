@@ -244,8 +244,7 @@ class TheLargestFilesFirst(Views):
 class AClipAmongThePhotosOfAFolder(Views):
     def test_a_clip_is_listed_carded_counted_found_and_thumbnailed_with_the_photos_beside_it(self):
         # The clip was taken at ten, local time; QuickTime keeps its CreateDate in UTC, which a clip's rule reads as
-        # local time (tagpup.core.dates.CLIP_DATE_FIELDS), and ExifTool gives its bare CreateDate, the same copy, which is
-        # never read as a photo's. Read as given, it would fall outside nine to eleven here wherever the machine is more
+        # local time (tagpup.core.dates.CLIP_DATE_FIELDS), never read as a photo's. Read as given, it would fall outside nine to eleven here wherever the machine is more
         # than an hour from UTC.
         ten = datetime.datetime(2024, 6, 1, 10, 0, 0).astimezone()
         utc = ten.astimezone(datetime.timezone.utc).strftime("%Y:%m:%d %H:%M:%S")
@@ -286,14 +285,13 @@ class AClipAmongThePhotosOfAFolder(Views):
     def test_a_clip_is_ordered_by_its_xmp_date_first_and_one_holding_zeros_by_its_xmp_date_alone(self):
         # A clip's rule (tagpup.core.dates, DECISIONS 2026-11-08, A5 (D) REVISED): its XMP date first -- a Date Taken
         # saved, or the xmp:CreateDate Adobe's tools wrote --, then its QuickTime ones; a camera's date of zeros is no
-        # date, its bare CreateDate (QuickTime's copy) never a photo's. A photo's dates are read as before, a bare
-        # CreateDate among them.
-        zeros = {"QuickTime:CreateDate": "0000:00:00 00:00:00", "CreateDate": "0000:00:00 00:00:00"}
+        # date, and a clip's QuickTime:CreateDate never a photo's date. A photo's dates are read as before.
+        zeros = {"QuickTime:CreateDate": "0000:00:00 00:00:00"}
         before = self.vl.photo("Shore", "before.jpg", "2024:06:01 09:00:00")
         saved = self.vl.photo("Shore", "Saved.mov", fields={"QuickTime:CreateDate": "2019:01:01 12:00:00",
                                                             "XMP:DateTimeOriginal": "2024:06:01 10:00:00"})
         adobes = self.vl.photo("Shore", "Wrapped.mp4", fields=dict(zeros, **{"XMP:CreateDate": "2024:06:01 10:30:00"}))
-        bare = self.vl.photo("Shore", "bare.jpg", fields={"CreateDate": "2024:06:01 10:45:00"})
+        bare = self.vl.photo("Shore", "bare.jpg", fields={"EXIF:CreateDate": "2024:06:01 10:45:00"})
         after = self.vl.photo("Shore", "after.jpg", "2024:06:01 11:00:00")
         undated = self.vl.photo("Shore", "Zeros.mp4", fields=zeros)
         listed, shown = self.scroll(kind="all", order="taken")

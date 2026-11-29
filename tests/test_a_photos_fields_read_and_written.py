@@ -120,8 +120,8 @@ SKIPPED = {
 }
 #: Items read as ExifTool reads them, written by no case of S2 (S3's).
 READ_ONLY = ("cut_short", "no_picture")
-#: The fields S1 and S3 read: every field the index reads by its group.
-GROUPED = [field for field in fields.METADATA_FIELDS if ":" in field]
+#: The fields S1 and S3 read: every field the index reads, each by its group.
+GROUPED = list(fields.METADATA_FIELDS)
 #: What a file that is not a photo is refused with by name (#46), and the clip patch's open that failed.
 NOT_A_PHOTO = "Not a photo or a video ExifTool can read"
 NOT_OPENED = "it could not be read or opened for its write"
@@ -326,7 +326,7 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
             row = rows[paths.key(path)]
             with self.subTest("S1.1", item=name):
                 self.assertIsInstance(held, dict)
-                headers = [field for field in wanted if field in fields.CLIP_HEADER_DATES]
+                headers = [field for field in wanted if field in fields.CLIP_HEADER_DATES and images.is_clip(path)]
                 self.assertEqual({field: oracle_value(row, field) for field in wanted if field not in headers},
                                  {field: held[field] for field in wanted if field not in headers})
                 # ExifTool answers one box of each kind; the own walk, every box (in_place.headers_held).
@@ -339,6 +339,9 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                 self.assertEqual((os.stat(path).st_mtime, os.stat(path).st_size, None),
                                  (record["mtime"], record["size"], record.get("read_error")))
                 self.assertEqual(paths.key(row["SourceFile"]), paths.key(record["raw_metadata"]["SourceFile"]))
+                self.assertEqual(set(), set(record["raw_metadata"]) - {"SourceFile"}
+                                 - {fields.read_key(field) for field in fields.METADATA_FIELDS},
+                                 "a whole read records the grouped names asked, and no other key")
                 self.assertEqual({field: held[field] for field in wanted if field in fields.METADATA_FIELDS},
                                  {field: fields.field_values(record["raw_metadata"].get(fields.read_key(field)))
                                   for field in wanted if field in fields.METADATA_FIELDS})

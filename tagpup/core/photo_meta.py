@@ -1,18 +1,20 @@
 """The camera and the lens a photo was taken with, named as a person calls them: read from the raw metadata one way.
 
 The raw metadata is ExifTool's record of the fields the indexer asks for
-(tagpup.core.fields.METADATA_FIELDS), each under its group's name ("XMP:Make") and, since
-tagpup.files.metadata.structured, again bare ("Make"). What the libraries hold, counted on
-photo_index's 68,466 rows on 2026-10-02:
+(tagpup.core.fields.METADATA_FIELDS), each under its group's name ("XMP:Make"); a row read before 2026-11-29 also holds
+bare copies ("Make"), which nothing here reads. What the libraries hold, counted on photo_index's 68,466 rows on
+2026-10-02:
 
 * Make and Model: text, EXIF:Make in 65,012 rows and EXIF:Model in 63,020; XMP:Make and XMP:Model
   beside them in 228. One Make is the empty text.
 * The lens: NONE in the libraries as they stand. Not one of photo_index's 68,324 rows holds a lens field (counted 2026-10-09):
   the indexer asked ExifTool for no LensModel, LensMake or LensID before then. It asks now (tagpup.core.fields.METADATA_FIELDS),
-  so a photo read from now on has them; the photos read before are read again when they change (sync), not by a command. `gear` reads them where a row has them: ExifTool's names EXIF:LensModel (the lens's own name, "EF24-70mm f/2.8L II
-  USM"), XMP:LensModel and Composite:LensID, with EXIF:LensMake ("Canon", "Sigma") before a name that does not say it. Run
-  without print conversion a LensID is a number (Canon, Tamron: 137, 61182), the lens's eight bytes as hex pairs (Nikon) or
-  readable text (Google: "Pixel 8 Pro back camera 6.9mm f/1.68", on 13 of 1,499 kr-track photos); the first two are no lens.
+  so a photo read from now on has them; the photos read before are read again when they change (sync), not by a command. `gear` reads them where a row has them: EXIF:LensModel (the lens's own name, "EF24-70mm f/2.8L II
+  USM"), XMP:LensModel and a clip's QuickTime:LensModel, with EXIF's or XMP's LensMake ("Canon", "Sigma") before a name
+  that does not say it. Not Composite:LensID (DECISIONS 2026-11-26, Q4): a number for Canon and Tamron, hex pairs for
+  Nikon, text for Google; the lens of 6 photo_index photos came from it alone (counted 2026-11-29), and is lost at their
+  next read.
+* A clip's camera is in QuickTime (QuickTime:Make, QuickTime:Model: 746 clips, 13 of them naming it nowhere else).
 * Make and Model, as a photo is called by them (`gear`'s camera): the model of a Canon says the make ("Canon EOS R6m2"),
   that of a Pixel or a Sony does not ("Pixel 8 Pro" of "Google", "DSC-X8" of "SONY"); 13,542 of the 62,877 photos
   holding both have a model that lacks its make. The camera is the model alone when it starts with the make's first word or holds a whole word of the make
@@ -27,15 +29,12 @@ import collections
 import re
 
 #: The camera: the first of each that holds text.
-MAKE_FIELDS = ("EXIF:Make", "XMP:Make", "Make")
-MODEL_FIELDS = ("EXIF:Model", "XMP:Model", "Model")
+MAKE_FIELDS = ("EXIF:Make", "XMP:Make", "QuickTime:Make")
+MODEL_FIELDS = ("EXIF:Model", "XMP:Model", "QuickTime:Model")
 
 #: The lens: the first of these that holds text, and the make of the lens (put before a name that does not say it).
-LENS_FIELDS = ("EXIF:LensModel", "XMP:LensModel", "LensModel", "Composite:LensID", "LensID")
-#: Of those, the ones that name a lens only sometimes: a LensID is text for Google, a number for Canon and Tamron, and for
-#: Nikon the lens's eight bytes as hex pairs ("A1 40 18 37 2C 34 A4 06"), which is no name.
-LENS_ID_FIELDS = ("Composite:LensID", "LensID")
-LENS_MAKE_FIELDS = ("EXIF:LensMake", "XMP:LensMake", "LensMake")
+LENS_FIELDS = ("EXIF:LensModel", "XMP:LensModel", "QuickTime:LensModel")
+LENS_MAKE_FIELDS = ("EXIF:LensMake", "XMP:LensMake")
 
 #: The camera and the lens a photo was taken with, as they are named and searched (tagpup.store.search_index): None for either
 #: the metadata does not say.
@@ -87,21 +86,9 @@ def camera_name(make, model):
     return model if named & set(_words(model)) else "%s %s" % (make, model)
 
 
-def _only_hex(text):
-    """Is `text` hex pairs or digits and blanks alone -- a lens's id bytes, not its name?"""
-    return all(part.isalnum() and all(c in "0123456789abcdefABCDEF" for c in part) for part in text.split())
-
-
 def _lens(raw):
     """The lens a photo was taken with, or None: its name, with the lens maker's before it when the name lacks it."""
-    name = None
-    for field in LENS_FIELDS:
-        if field in raw:
-            name = _text(raw[field])
-            if name is not None and field in LENS_ID_FIELDS and _only_hex(name):
-                name = None
-            if name is not None:
-                break
+    name = _first(raw, LENS_FIELDS, _text)
     if name is None:
         return None
     maker = _first(raw, LENS_MAKE_FIELDS, _text)

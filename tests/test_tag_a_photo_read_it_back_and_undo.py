@@ -307,25 +307,26 @@ class TaggingAPhoto(ReadFilesCase):
         self.assertEqual(["Beach", "Places/Quay/Pier"], keywords_of(a), "a deep tag whole, no level of it alone")
         raw = json.loads(self.rows("SELECT raw_metadata FROM photos WHERE path = ?", (a,))[0][0])
         self.assertEqual(photo_rows.read_whole(EXIFTOOL, [a])[0]["raw_metadata"], raw)
-        self.assertEqual("Quay at dusk", raw["Title"])
-        self.assertTrue(any(":" not in key for key in raw), "a read records the bare names too")
+        self.assertEqual("Quay at dusk", raw["XMP:Title"])
+        self.assertEqual([], [key for key in raw if ":" not in key and key != "SourceFile"],
+                         "a read records grouped names only")
         written = os.stat(a).st_mtime_ns
         # The row of a file that holds the save already is made to say what the file holds: a row left saying another
         # title is put right by the save that writes nothing (the read of the caption fields under bare names broke
         # it: "Could not record what 1 file(s) hold", and the row stayed).
         db.write_with_connection(self.library.path, lambda conn: conn.execute(
             "UPDATE photos SET raw_metadata = ? WHERE path = ?",
-            (json.dumps(dict(raw, Title="Quay at noon", **{"XMP:Title": "Quay at noon"})), a)))
+            (json.dumps(dict(raw, **{"XMP:Title": "Quay at noon"})), a)))
         with self.assertNoLogs(file_changes.logger.name, level="WARNING"):
             again = tagging.save_photo(self.library, a, "Quay at dusk", ["Beach", "Places/Quay/Pier"],
                                        "2019-06-15T10:30:00", exiftool_fields.opened(self, EXIFTOOL), "", base=result.details["base"])
         self.assertEqual((True, 0, None, written), (again.ok, again.changed, again.details["change"],
                                                     os.stat(a).st_mtime_ns), "a file holding it all was written")
         followed = json.loads(self.rows("SELECT raw_metadata FROM photos WHERE path = ?", (a,))[0][0])
-        self.assertEqual(("Quay at dusk", "Quay at dusk"), (followed["XMP:Title"], followed["Title"]),
+        self.assertEqual("Quay at dusk", followed["XMP:Title"],
                          "the row of a file holding the save already was not made to say what it holds")
-        # The whole row as a fresh scan stores it: the bare Subject kept (the photo's empty QuickTime Subject is not its
-        # copy), and a keyword field holding one keyword a text, as the scan cleans it, not a list of one.
+        # The whole row as a fresh scan stores it: a keyword field holding one keyword a text, as the scan cleans it,
+        # not a list of one.
         self.assertEqual(photo_rows.read_whole(EXIFTOOL, [a])[0]["raw_metadata"], followed,
                          "the row a save that wrote nothing followed is not the row a scan makes of the file")
 

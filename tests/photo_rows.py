@@ -1,8 +1,10 @@
 """Photo rows for tests, made by the code that makes them for real.
 
 A row a test writes by hand agrees with the test, not with the library. #247's
-fixtures held raw_metadata no read ever makes -- grouped names without their bare
-copies -- and the tests passed on the bug. Here a row is what the indexer records of a
+fixtures held raw_metadata no read made then -- grouped names without the bare copies
+reads recorded beside them -- and the tests passed on the bug. A read records grouped names
+only since 2026-11-29 (DECISIONS 2026-11-26, Q3); a row read before holds bare copies too
+(tests/test_a_library_read_by_grouped_names.py lays one). Here a row is what the indexer records of a
 read (metadata.structure, then store.photos.record_indexed), or what Suggest
 makes of a photo it has never read (store.photos.ensure_row, in a folder added to the library);
 what a write of the app's own leaves is what the journaled write records in the transaction that
