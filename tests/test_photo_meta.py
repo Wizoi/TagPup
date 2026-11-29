@@ -1,6 +1,6 @@
 """tagpup.core.photo_meta: the camera and the lens a photo's raw metadata names, read one way, from rows made as the
-indexer makes them (tests/photo_rows.as_read: each field under its group's name and again bare), never from a shape typed
-here.
+indexer makes them (tests/photo_rows.as_read: each field under its group's name), never from a shape typed here. A row
+read before 2026-11-29 holds bare copies too, which no reader reads (tests/test_a_library_read_by_grouped_names.py).
 
 The look at photo_index's 68,466 rows that decided the rules is in the module's docstring.
 """
@@ -32,8 +32,8 @@ class TheCamera(unittest.TestCase):
 
     def test_a_make_that_is_not_text_is_left_out(self):
         self.assertIsNone(gear_of(**{"EXIF:Make": 42}).camera)
-        self.assertIsNone(photo_meta.gear({"Make": ["a", "b"]}).camera, "two values are no make")
-        self.assertEqual("Harbourlight", photo_meta.gear({"Make": ["Harbourlight"]}).camera)
+        self.assertIsNone(photo_meta.gear({"EXIF:Make": ["a", "b"]}).camera, "two values are no make")
+        self.assertEqual("Harbourlight", photo_meta.gear({"EXIF:Make": ["Harbourlight"]}).camera)
 
 
 def gear_of(**fields):
@@ -92,9 +92,9 @@ class TheCameraAsItIsCalled(unittest.TestCase):
 
     def test_the_camera_is_made_of_the_fields_make_and_model_are_read_from(self):
         self.assertEqual("Tidewater Skiff 8", gear_of(**{"EXIF:Make": "Tidewater", "EXIF:Model": "Skiff 8"}).camera)
-        self.assertEqual("Tidewater Skiff 8", photo_meta.gear({"Make": "Tidewater", "Model": "Skiff 8"}).camera,
-                         "a row holding only the bare names")
         self.assertEqual("Tidewater Skiff 8", gear_of(**{"XMP:Make": "Tidewater", "XMP:Model": "Skiff 8"}).camera)
+        self.assertEqual("Tidewater Skiff 8", gear_of(**{"QuickTime:Make": "Tidewater", "QuickTime:Model": "Skiff 8"}).camera,
+                         "a clip's, in QuickTime")
 
     def test_a_scan_or_a_screenshot_has_no_camera_and_no_lens(self):
         self.assertEqual(photo_meta.NO_GEAR, gear_of(**{"XMP:Subject": ["Trips/Coast"]}))
@@ -104,34 +104,21 @@ class TheCameraAsItIsCalled(unittest.TestCase):
 
 
 class TheLens(unittest.TestCase):
-    """The lens fields are ExifTool's names: not one of photo_index's rows holds one (the indexer does not ask), so these
-    are the records a library read with them asked for would hold, made as the index makes a read."""
-
-    def test_the_lens_model_is_read_under_its_group_and_bare(self):
-        self.assertEqual("EF24-70mm f/2.8L II USM", gear_of(**{"EXIF:LensModel": "EF24-70mm f/2.8L II USM  "}).lens)
-        self.assertEqual("EF24-70mm f/2.8L II USM", photo_meta.gear({"LensModel": "EF24-70mm f/2.8L II USM"}).lens,
-                         "a row holding only the bare name")
+    """The lens fields are ExifTool's names, the records a read with them asked for holds, made as the index makes a read.
+    Not Composite:LensID (DECISIONS 2026-11-26, Q4): a maker's number, a Nikon's hex bytes (#1020), text only for Google."""
 
     def test_the_groups_the_lens_may_come_in_are_all_read_in_order(self):
+        self.assertEqual("EF24-70mm f/2.8L II USM", gear_of(**{"EXIF:LensModel": "EF24-70mm f/2.8L II USM  "}).lens)
         self.assertEqual("In EXIF", gear_of(**{"EXIF:LensModel": "In EXIF", "XMP:LensModel": "In XMP"}).lens)
-        self.assertEqual("In XMP", gear_of(**{"XMP:LensModel": "In XMP", "Composite:LensID": "An id"}).lens)
-        self.assertEqual("An id", gear_of(**{"Composite:LensID": "An id"}).lens)
-
-    def test_a_number_is_no_lens(self):
-        # Run without print conversion, a LensID is a number.
-        self.assertIsNone(gear_of(**{"Composite:LensID": 61182}).lens)
-        self.assertEqual("A name", gear_of(**{"Composite:LensID": 61182, "EXIF:LensModel": "A name"}).lens)
+        self.assertEqual("In XMP", gear_of(**{"XMP:LensModel": "In XMP", "QuickTime:LensModel": "In QuickTime"}).lens)
+        self.assertEqual("In QuickTime", gear_of(**{"QuickTime:LensModel": "In QuickTime"}).lens, "a clip's")
         self.assertIsNone(gear_of(**{"EXIF:LensModel": "  "}).lens)
 
-    def test_a_lens_id_that_is_hex_bytes_is_no_name(self):
-        # Without print conversion a Nikon's Composite:LensID is the lens's eight bytes (docs/findings.md, #1020).
-        self.assertIsNone(gear_of(**{"Composite:LensID": "A1 40 18 37 2C 34 A4 06"}).lens)
-        self.assertIsNone(gear_of(**{"LensID": "137"}).lens)
+    def test_a_lens_id_is_no_lens(self):
+        self.assertIsNone(gear_of(**{"Composite:LensID": "Pixel 8 Pro back camera 6.9mm f/1.68"}).lens)
         self.assertEqual("A name", gear_of(**{"Composite:LensID": "A1 40 18 37 2C 34 A4 06", "EXIF:LensModel": "A name"}).lens)
         # A hex-looking name in the lens's own field is still the lens's name.
         self.assertEqual("ADE", gear_of(**{"EXIF:LensModel": "ADE"}).lens)
-        self.assertEqual("Pixel 8 Pro back camera 6.9mm f/1.68",
-                         gear_of(**{"Composite:LensID": "Pixel 8 Pro back camera 6.9mm f/1.68"}).lens)
 
     def test_the_lens_maker_goes_before_a_name_that_lacks_it(self):
         self.assertEqual("Tidewater 24-70mm F2.8",

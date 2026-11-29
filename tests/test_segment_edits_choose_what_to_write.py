@@ -188,7 +188,7 @@ class TheMapCoversEveryWriter(unittest.TestCase):
     def test_every_field_a_writer_names_has_its_place_and_the_rest_go_to_the_rewrite(self):
         written = (list(keyword_fields_of()) + list(caption("x")) + list(title("x"))
                    + list(fields.date_taken_fields("2019-06-15T10:30:00"))
-                   + list(dates.SHIFTED_FIELDS) + [fields.ORIENTATION, fields.PRESERVED_NAME, identity.DOCUMENT_ID_FIELD])
+                   + list(dates.DATE_TAKEN_FIELDS) + [fields.ORIENTATION, fields.PRESERVED_NAME, identity.DOCUMENT_ID_FIELD])
         self.assertEqual([], [field for field in written if field not in fields.EDITED_AS])
         owned = {"xmp": xmp_packet.PROPERTIES, "exif": exif_block.FIELDS, "iptc": iptc_block.DATASETS}
         for field, targets in fields.EDITED_AS.items():

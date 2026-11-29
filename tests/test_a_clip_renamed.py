@@ -31,7 +31,7 @@ import test_a_clip_tagged_through_the_journal as tagged  # noqa: E402
 from view_library import make_jpeg  # noqa: E402
 
 from tests import page_writes  # noqa: E402
-from tagpup.core import paths  # noqa: E402
+from tagpup.core import fields, paths  # noqa: E402
 from tagpup.files import field_values, images, names  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import file_changes, journal, relink_photos  # noqa: E402
@@ -56,7 +56,7 @@ class AClipRenamed(tagged.ALibraryHoldingAClip):
 
     def kept_name(self, path):
         with ExifToolSession(executable=EXIFTOOL) as et:
-            return names.preserved_name(et.get_tags([path], tags=names.RENAME_FIELDS)[0])
+            return names.preserved_name(et.get_tags([path], tags=[fields.PRESERVED_NAME])[0])
 
     def path_of(self, photo_id):
         return self.vl.rows("SELECT path FROM photos WHERE id = ?", photo_id)[0][0]

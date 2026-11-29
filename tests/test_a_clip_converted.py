@@ -204,13 +204,14 @@ class TheConversion(AnOldClipInTheLibrary):
         for name in ("quay.wmv", "slipway.mpg", "breakwater.avi"):
             with self.subTest(name):
                 source, photo_id = self.clip(name)
-                title = fields.own_title(self.row_of(photo_id)[2])
-                self.assertEqual("" if name.endswith(".mpg") else TITLE, title, "an MPEG program stream holds no title")
+                # An old format's own title (a .wmv's ASF title, an .avi's RIFF one) is no field the index asks for: its
+                # row shows none (0 live rows of an old format), and its MP4 holds the title its container held.
+                self.assertEqual("", fields.own_title(self.row_of(photo_id)[2]), "the row of an old format shows no title")
                 result = self.convert(source)
                 self.assertEqual(1, result.changed, result.message())
                 self.assertTrue(result.ok, result.message())
                 self.assertFalse(os.path.exists(source), "the original is gone from its folder")
-                self.assert_converted(source, photo_id, title)
+                self.assert_converted(source, photo_id, "" if name.endswith(".mpg") else TITLE)
         operations = [(operation, status) for _id, operation, status in self.changes()]
         self.assertEqual(3, operations.count((file_journal.CONVERT, "applied")), operations)
 

@@ -30,15 +30,15 @@ def stem_of(path):
 
 
 def _read_files(found, wanted, fields):
-    """ExifTool's record of each photo in `found` it read, for `wanted`, through the one batch reader
-    (field_values.Fields.read). A photo it could not read, or did not answer for, is not among them. An ExifTool that
-    will not start is raised, never read as files holding no claim: pairing nothing would leave a whole sync to remove
-    rows a DocumentID could relink. Only reads."""
+    """{field: its values} of `wanted` of each photo in `found` it read, and its SourceFile (the path given), through the
+    one batch reader (field_values.Fields.read). A photo it could not read, or did not answer for, is not among them. An
+    ExifTool that will not start is raised, never read as files holding no claim: pairing nothing would leave a whole
+    sync to remove rows a DocumentID could relink. Only reads."""
     if not found:
         return []
-    records = {}
-    fields.read(found, [], also=list(wanted), records=records)
-    return list(records.values())
+    held = fields.read(found, list(wanted))
+    return [dict(values, SourceFile=path) for path in found
+            for values in (held.get(paths.key(path)),) if isinstance(values, dict)]
 
 
 def _by_identity(rows):

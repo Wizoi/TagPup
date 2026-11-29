@@ -75,7 +75,7 @@ SET_ASIDE = frozenset({"SourceFile", "File", "Composite", "ExifTool:ExifToolVers
 KNOWN = frozenset({"XMP:XMP-x:XMPToolkit", "EXIF:IFD1:ThumbnailOffset", "IPTC:EnvelopeRecordVersion",
                    "IPTC:ApplicationRecordVersion"})
 #: What every operation's planner reads of a copy.
-READ = tuple(dict.fromkeys(tagging.SAVE_READ + tuple(core_fields.caption_fields("")) + dates.SHIFTED_FIELDS
+READ = tuple(dict.fromkeys(tagging.SAVE_READ + tuple(core_fields.caption_fields("")) + dates.DATE_TAKEN_FIELDS
                            + (core_fields.ORIENTATION, core_fields.PRESERVED_NAME)))
 #: A keyword and a person no photo holds (fictional), a caption and a name kept; each but the person holds letters
 #: outside ASCII (IPTC's character set, XMP's escaping, EXIF's UCS-2 XPComment and ASCII ImageDescription).

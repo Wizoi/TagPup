@@ -345,14 +345,14 @@ class TheOwnersValues(unittest.TestCase):
         model that is only "Pixel 8 Pro"; the server, the panel and the search name a camera by one rule."""
         from tagpup.core import fields, photo_meta
         from tagpup.services.photos import page_record
-        self.assertEqual("Fujifilm X100V", fields.camera_of({"Model": "X100V", "EXIF:Make": "Fujifilm"}))
-        self.assertEqual("Fujifilm", fields.camera_of({"EXIF:Make": "Fujifilm", "Model": ""}))
+        self.assertEqual("Fujifilm X100V", fields.camera_of({"EXIF:Model": "X100V", "EXIF:Make": "Fujifilm"}))
+        self.assertEqual("Fujifilm", fields.camera_of({"EXIF:Make": "Fujifilm", "EXIF:Model": ""}))
         self.assertEqual(fields.UNKNOWN_CAMERA, fields.camera_of(None))
         shapes = {
             "Google Pixel 8 Pro": {"EXIF:Make": "Google", "EXIF:Model": "Pixel 8 Pro"},
             "Canon EOS R6m2": {"EXIF:Make": "Canon", "EXIF:Model": "Canon EOS R6m2"},
             "KODAK CX4310 DIGITAL CAMERA": {"EXIF:Make": "EASTMAN KODAK COMPANY", "EXIF:Model": "KODAK CX4310 DIGITAL CAMERA"},
-            "SONY DSC-X8": {"Make": "SONY", "Model": "DSC-X8"},
+            "SONY DSC-X8": {"EXIF:Make": "SONY", "EXIF:Model": "DSC-X8"},
             "Lanternfly": {"EXIF:Make": "Lanternfly"},
             "Pixel 8 Pro": {"EXIF:Model": "Pixel 8 Pro"},
             fields.UNKNOWN_CAMERA: {"XMP:Subject": ["a"]},
@@ -393,6 +393,53 @@ class TheOwnersValues(unittest.TestCase):
             for decide in (cuts.is_offered, cuts.names_unasked, cuts.names_from_the_tag, cuts.gathers_for_a_new_person):
                 self.assertFalse(decide(None, None))   # nothing is decided about nothing
             self.assertFalse(cuts.looks_wrong(None))
+
+
+class AReaderReadsAFieldByItsGroup(unittest.TestCase):
+    """A read records each field under its group's name alone (DECISIONS 2026-11-26, Q3): a bare name was answered under
+    every group holding it and recorded again bare, whichever group ExifTool answered last, so a bare "CreateDate" could
+    be a maker note's. A reader list that names a field without its group reads only the bare copies of rows read before
+    2026-11-29, and a name no read asks for is never in a row: each reader would read nothing, and say nothing."""
+
+    def reader_lists(self):
+        from tagpup.core import dates, fields, photo_meta
+        from tagpup.store import search_index
+        copies = {"TITLE_COPIES": fields.TITLE_COPIES, "DESCRIPTION_COPIES": fields.DESCRIPTION_COPIES,
+                  "KEYWORD_COPIES": fields.KEYWORD_COPIES}
+        lists = {name: tuple(field for copy in pair for field in copy) for name, pair in copies.items()}
+        lists.update({
+            "fields.METADATA_FIELDS": tuple(fields.METADATA_FIELDS),
+            "fields.HIERARCHY_FIELDS": fields.HIERARCHY_FIELDS, "fields.CAPTION_FIELDS": fields.CAPTION_FIELDS,
+            "fields.HELD_CAPTION_FIELDS": fields.HELD_CAPTION_FIELDS, "fields.DOCUMENT_ID_KEYS": fields.DOCUMENT_ID_KEYS,
+            "fields.TAG_SOURCE_FIELDS": fields.TAG_SOURCE_FIELDS,
+            "dates.DATE_TAKEN_FIELDS": dates.DATE_TAKEN_FIELDS, "dates.CLIP_DATE_FIELDS": dates.CLIP_DATE_FIELDS,
+            "dates.CLIP_XMP_DATE_FIELDS": dates.CLIP_XMP_DATE_FIELDS,
+            "photo_meta.MAKE_FIELDS": photo_meta.MAKE_FIELDS, "photo_meta.MODEL_FIELDS": photo_meta.MODEL_FIELDS,
+            "photo_meta.LENS_FIELDS": photo_meta.LENS_FIELDS, "photo_meta.LENS_MAKE_FIELDS": photo_meta.LENS_MAKE_FIELDS,
+            "search_index.GEAR_FIELDS": search_index.GEAR_FIELDS,
+        })
+        return lists
+
+    def test_no_reader_list_names_a_field_without_its_group(self):
+        for name, names in self.reader_lists().items():
+            with self.subTest(name):
+                self.assertTrue(names, "a reader list holds its names")
+                self.assertEqual([], [field for field in names if ":" not in field or not field.partition(":")[0]],
+                                 "a field read by its bare name")
+
+    def test_every_name_a_reader_reads_is_asked(self):
+        """What a whole read records is what it asks (fields.scan_reads): a reader's name not asked reads nothing. The
+        caption check alone asks by field what no index records (EXIF:ImageDescription, EXIF:XPComment: a caption
+        another program wrote, fields.HELD_CAPTION_FIELDS)."""
+        from tagpup.core import fields
+        asked_by_field = {field for field in fields.HELD_CAPTION_FIELDS if field.startswith("EXIF:")}
+        for name, names in self.reader_lists().items():
+            with self.subTest(name):
+                self.assertEqual([], [field for field in names
+                                      if field not in asked_by_field and fields.read_key(field) not in
+                                      {fields.read_key(asked) for asked in fields.METADATA_FIELDS}],
+                                 "a reader's name that no whole read asks for")
+        self.assertEqual({"EXIF:ImageDescription", "EXIF:XPComment"}, asked_by_field)
 
 
 class ThePagesKeepNoCopyOfTheirOwn(unittest.TestCase):

@@ -9,11 +9,6 @@ from tagpup.files import lock_owners
 
 logger = logging.getLogger(__name__)
 
-#: What Smart Rename reads from each photo: the name it had before it was first renamed,
-#: and every field its title is read from (fields.CAPTION_FIELDS: the title, else the description).
-RENAME_FIELDS = [core_fields.PRESERVED_NAME, "XMP:PreservedFileName", *core_fields.CAPTION_FIELDS]
-
-
 def _field(meta, *names):
     """(field name without its group, value) of each field in `meta` that is one of `names`."""
     for key, value in meta.items():
@@ -40,20 +35,19 @@ def caption_for_name(meta):
 
 
 def read_for_renaming(fields, photo_paths):
-    """{path: caption} for each photo, read through the operation's `fields` (field_values.opened; a start that fails is raised).
-    Reads only: the name a
+    """{path: caption} for each photo, read through the operation's `fields` (field_values.opened; a start that fails is
+    raised): every field its title is read from (fields.CAPTION_FIELDS: the title, else the description). Reads only: the name a
     photo had before its first rename is written into fields.PRESERVED_NAME by the caller, as
     a change of photo files (tagpup.services.photos.preserve_names); it was written here,
     and recorded nowhere (docs/findings.md, #266)."""
     photo_paths = list(photo_paths)
-    records = {}
-    held = fields.read(photo_paths, [], also=RENAME_FIELDS, records=records)
+    held = fields.read(photo_paths, core_fields.CAPTION_FIELDS)
     captions = {}
     for path in photo_paths:
-        answer = held.get(paths.key(path))
+        answer = held.get(paths.key(path), {})
         if isinstance(answer, Exception):
             raise answer
-        captions[path] = caption_for_name(records.get(paths.key(path), {}))
+        captions[path] = caption_for_name(answer)
     return captions
 
 

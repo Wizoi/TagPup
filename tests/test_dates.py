@@ -40,7 +40,7 @@ class WhenItWasTaken(unittest.TestCase):
         self.assertIsNone(dates.year_taken(raw, None, "photo"))
 
     def test_a_list_value_is_its_first_entry(self):
-        self.assertEqual(dates.year_taken({"DateTimeOriginal": ["2009:01:01", "2010:01:01"]}, None, "photo"), 2009)
+        self.assertEqual(dates.year_taken({"EXIF:DateTimeOriginal": ["2009:01:01", "2010:01:01"]}, None, "photo"), 2009)
 
     def test_a_field_without_a_year_is_passed_over_for_the_next(self):
         raw = {"EXIF:DateTimeOriginal": "0000:00:00 00:00:00", "EXIF:CreateDate": "2016:02:02"}
@@ -62,7 +62,7 @@ class TheYearFromItsName(unittest.TestCase):
         self.assertIsNone(dates.year_in_name(None))
 
     def test_the_metadata_wins_over_the_name(self):
-        self.assertEqual(dates.photo_year({"DateTimeOriginal": "2011:01:01"}, r"D:\2008\a.jpg", "photo"), 2011)
+        self.assertEqual(dates.photo_year({"EXIF:DateTimeOriginal": "2011:01:01"}, r"D:\2008\a.jpg", "photo"), 2011)
         self.assertEqual(dates.photo_year({}, r"D:\2008\a.jpg", "photo"), 2008)
 
 
