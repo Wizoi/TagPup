@@ -286,6 +286,8 @@ SETTING_GROUPS = {
     # What TagPup's own features use is shown in TagPup's gear (owner, 2026-09-25).
     "suggest": {"app": "tagpup", "title": "Suggest", "consequences": []},
     "renaming": {"app": "tagpup", "title": "Smart Rename", "consequences": []},
+    # The record each file write leaves (tagpup.store.write_audit; owner, 2026-11-29).
+    "audit": {"app": "tuner", "title": "Write audit", "consequences": []},
 }
 
 
@@ -372,6 +374,15 @@ SETTINGS = {
          # Without the number every photo is given the same name.
          {"rule": "must_contain", "text": "{index}",
           "message": "The rename format must hold {index}, or every photo is given the same name."}]),
+    "audit.cap_gb": _setting(
+        "audit", "Write audit's size", "integer", "50",
+        "How many GB the record of the library's file writes may take, in data/audit: each photo written keeps its "
+        "header's bytes before and after and a checksum of its picture. Past it, the oldest file of the record (1 GB) "
+        "is removed when the next is started.",
+        [_required("The write audit's size"),
+         {"rule": "integer", "message": "The write audit's size is a whole number of GB."},
+         # A GB holds some ten thousand writes; ten thousand GB is a typo.
+         _between("The write audit's size", 1, 10000)]),
 }
 
 SETTING = "setting "

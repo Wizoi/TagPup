@@ -157,7 +157,7 @@ class TheGearDialog(unittest.TestCase):
                 groups = {g["name"]: g for g in answer["groups"]}
                 if kind == "tuner":
                     self.assertEqual("C:/Tools/exiftool.exe", shown["paths.exiftool"]["value"])
-                    self.assertEqual({"clip", "face-model", "exiftool", "library"}, set(groups))
+                    self.assertEqual({"clip", "face-model", "exiftool", "library", "audit"}, set(groups))
                     # The library's folders change nothing already made: not locked.
                     self.assertEqual({"clip", "face-model", "exiftool"},
                                      {name for name, g in groups.items() if g["locked"]})

@@ -23,7 +23,8 @@ afterEach(() => closeAllApps());
 
 const LIBRARY = "kr-track";
 const GROUP_TITLES = { clip: "The photo model", "face-model": "The face model",
-                       exiftool: "ExifTool", library: "Library folders", suggest: "Suggest", renaming: "Smart Rename" };
+                       exiftool: "ExifTool", library: "Library folders", suggest: "Suggest", renaming: "Smart Rename",
+                       audit: "Write audit" };
 
 /** What /api/settings answers for a library holding the defaults, from the declarations. */
 function settingsAnswer(values = {}) {
@@ -86,7 +87,7 @@ describe("the settings dialog", () => {
     assert.deepEqual([...dialog.querySelectorAll("[data-setting]")].map((i) => i.dataset.setting), DECLARED);
     assert.deepEqual([...dialog.querySelectorAll(".settings-group h4")].map((h) => h.textContent),
                      ["The photo model", "The face model", "ExifTool", "Library folders", "Suggest",
-                      "Smart Rename"]);
+                      "Smart Rename", "Write audit"]);
     assert.equal(field("model.name").value, "ViT-SO400M-14-SigLIP2");
     assert.equal(field("model.preserve_full_frame").type, "checkbox");
     assert.equal(field("model.preserve_full_frame").checked, true);
