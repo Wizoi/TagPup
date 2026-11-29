@@ -7,7 +7,8 @@ PC in 2026-11 (its stamp the write's): found damaged on the next day's run, said
 again the day after, and counted by the doctor until a later write's review finds it whole; a photo reviewed whole
 not read again until a newer write; the server stopped or killed in the middle of a run (what it reviewed kept, the
 rest owed); the share asleep (nothing damaged, everything owed, counted not reached); two runs at once (the second does
-nothing); an update while it runs (it stops at its next file, and the drain is not refused for it meanwhile); two
+nothing, refused by the job's claim); an update while it runs (it stops at its next file, and the drain is not
+refused for it meanwhile); two
 libraries in one data folder (each reviews its own); a share slow to wake (waited for once, every file
 reviewed); a big first day (stopped at the hour's budget, resumed the next
 day); a file renamed since its write (not reached, said once with its path); a file another program changed (changed
@@ -35,7 +36,6 @@ import photo_rows  # noqa: E402
 import test_a_clip_tagged_through_the_journal as clips  # noqa: E402
 from test_file_journal import EXIFTOOL, Crash, FilesCase, requires_exiftool  # noqa: E402
 
-from tagpup.core import byte_lock  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.files import containers, field_values, shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
@@ -199,7 +199,7 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         with mock.patch.object(write_audit, "keep", keep), self.assertRaises(Crash):
             self.review()
         self.assertEqual(2, len(self.reviews()))
-        # The next run: the lock let go with the process, the two left reviewed.
+        # The next run: the two left reviewed.
         self.assertEqual((2, 2, 0), counts(self.review(), "owed", "ok", "left"))
         self.assertEqual(0, len(write_audit.owed(self.library)))
 
@@ -258,21 +258,9 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         with self.assertLogs(picture_scrub.logger, logging.WARNING):
             self.assertEqual((2, 1, 1), counts(self.review(), "reviewed", "ok", "damaged"))
 
-    def test_two_runs_at_once_the_second_does_nothing(self):
-        a = self.make("a.jpg")
-        self.assertTrue(self.add([a]).ok)
-        other = byte_lock.Lock(os.path.join(self.library.audit, picture_scrub.LOCK % self.library.name))
-        self.assertTrue(other.acquire())
-        try:
-            second = self.review()
-        finally:
-            other.release()
-        self.assertEqual(([(self.library.name, "another review of this library is under way")], 0),
-                         (second.skipped, second.details["reviewed"]))
-        self.assertEqual((1, []), (len(write_audit.owed(self.library)), self.reviews()))
-        self.assertEqual(1, self.review().details["ok"])
-
     def test_an_update_while_it_runs_stops_it_at_its_next_file_and_is_not_refused_meanwhile(self):
+        """And a second run of it meanwhile (Run now pressed again, or another process's runner) is refused by the
+        job's claim: two reviews of a library never run at once."""
         made = [self.make("%s.jpg" % name, seed=n) for n, name in enumerate(("a", "b", "c"))]
         self.assertTrue(self.add(made).ok)
         runner = recurring.Runner(lambda: [self.library])
@@ -287,6 +275,7 @@ class AReviewOfWhatAWriteChanged(FilesCase):
             outcome = runner.start_job(recurring.PICTURE_REVIEW, self.library)
             self.assertTrue(outcome.ran)
             self.assertTrue(reading.wait(10))
+            self.assertEqual("running", runner.start_job(recurring.PICTURE_REVIEW, self.library).why)
             self.assertFalse(runner.busy(), "a drain is not refused while it reviews")
             self.assertTrue(runner.stop(timeout=5))
             self.assertTrue(runner.busy(), "asked to stop, the drain waits for it")

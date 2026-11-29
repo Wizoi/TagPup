@@ -30,19 +30,18 @@ no lock a save takes:
 Each review is appended to the audit as it is made (write_audit.REVIEW), so a run stopped part way -- an update's
 hand-over (Run.stopping, at the next file or a clip's next piece), the server ended, the machine asleep, the hour's
 budget spent (BUDGET_SECONDS) -- has kept what it reviewed and leaves the rest owed for the next run; a kill between a
-read and its append loses that path's review alone. Two reviews of a library never run at once: the second finds the
-library's review lock (byte_lock: a process, or another thread) held and does nothing. It reports, and never writes a
+read and its append loses that path's review alone. Two reviews of a library never run at once: review's one caller
+is the job, whose claim (job_runs.claim: one run of a job and library, in this process or another) refuses the
+second. It reports, and never writes a
 photo: a damaged file is a WARNING in the run's log with its path, and the doctor's count (store.checks).
 """
 import contextlib
 import ctypes
 import io
 import logging
-import os
 import time
 import zlib
 
-from tagpup.core import byte_lock
 from tagpup.core.result import Result, Unavailable
 from tagpup.files import containers, images, shares
 from tagpup.services import settings as library_settings
@@ -53,9 +52,6 @@ logger = logging.getLogger(__name__)
 
 #: The seconds a run reviews for at most: the rest is left owed for the next day's (a big first day's thousands).
 BUDGET_SECONDS = 60 * 60
-
-#: What the review lock of a library is called in its audit folder (Library.audit).
-LOCK = "%s.review.lock"
 
 #: What a run counts each result as (the Activity line's counts).
 COUNTED = {write_audit.OK: "ok", write_audit.DAMAGED: "damaged", write_audit.CHANGED: "changed_since",
@@ -81,19 +77,11 @@ def review(library, stopping=lambda: False, budget=BUDGET_SECONDS, clock=time.mo
     """Review what `library`'s audit says is owed, the oldest write first, until it is done, `stopping()` says so or
     `budget` seconds of `clock` are spent. A Result: `attempted` the files reviewed, `changed` the reviews kept in the
     audit; details {"owed", "reviewed", "ok", "damaged", "changed_since", "not_reached", "left"} (counts; `left`, owed
-    and not looked at this run); skipped, when another review of the library holds its lock."""
+    and not looked at this run)."""
     result = Result(details={"owed": 0, "reviewed": 0, "ok": 0, "damaged": 0, "changed_since": 0, "not_reached": 0,
                              "left": 0})
-    held = byte_lock.Lock(os.path.join(library.audit, LOCK % library.name))
-    if not held.acquire(wait=0):
-        logger.info("The picture review of %s was not started: another review of it is under way.", library.name)
-        result.skip(library.name, "another review of this library is under way")
-        return result
-    try:
-        with _low_priority():
-            _review_held(library, result, stopping, budget, clock)
-    finally:
-        held.release()
+    with _low_priority():
+        _review_held(library, result, stopping, budget, clock)
     return result
 
 
