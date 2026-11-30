@@ -167,6 +167,9 @@ class KeptAnswers(unittest.TestCase):
         self.assertEqual(was[0], "13.10")
         with open(library, "w", encoding="latin-1") as handle:
             handle.write("package Image::ExifTool;\n$VERSION = '13.11';\n")
+        # The same length, and under load the same tick of the clock: an upgrade's library is written seconds later.
+        stamp = os.stat(library)
+        os.utime(library, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
         upgraded = exiftool_replay.tool_of(launcher)
         self.assertEqual(upgraded[0], "13.11")
         with open(launcher, "wb") as handle:
