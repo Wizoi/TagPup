@@ -843,6 +843,20 @@ def walked_resources(segment):
     return resources, segment.stray
 
 
+def joined_resources(layout, data):
+    """photoshop_resources of the APP13 segments of the JPEG `layout` (`data` its bytes, to its last segment's end at
+    least), their bodies joined after each one's head, as ExifTool's read joins them: Photoshop splits its resources
+    over segments, a resource cut where a segment ends (0 / 2 / 3 / 0 JPEGs hold two APP13, each a thumbnail split
+    across them, counted 2026-11-30). Offsets are in the joined body; None when a segment is not Photoshop 3.0's."""
+    parts = []
+    for segment in layout.of_kind("iptc"):
+        body = data[segment.offset + 4:segment.end]
+        if not body.startswith(IPTC_HEAD):
+            return None
+        parts.append(body[len(IPTC_HEAD):])
+    return photoshop_resources(IPTC_HEAD + b"".join(parts))
+
+
 def resource(resource_id, data, name=b"\0\0"):
     """The bytes of an 8BIM resource: `name` its Pascal string as held (even in length; empty by default), `data` padded
     to an even length."""

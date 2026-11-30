@@ -2,8 +2,8 @@
 
 Pure: an APP13 segment's body in -- what follows its marker and length, "Photoshop 3.0" and its 8BIM resources -- and
 bytes out; no file. A JPEG with two APP13 segments is its caller's: segment_edits edits the one holding 0x0404 and keeps
-the other, in_place refusing two that hold it or one whose walk leaves bytes over (a resource Photoshop split across
-them).
+the other, in_place taking them only as one Photoshop stream split mid-resource (in_place._app13_kept): the bytes after
+the edited segment's last resource, the head of the resource split, are kept at its end, so the join stays whole.
 
 `read(body)` is {field: value} of the owned datasets the block holds (DATASETS; Keywords a list of str, the rest a str),
 each read in the block's character set with a trailing run of NULs off; `held(body)` the same as ExifTool reads a block

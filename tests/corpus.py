@@ -421,12 +421,22 @@ def exif_segment(zeros):
 PRINT_FLAGS = resource(0x2710, bytes(range(1, 23)))
 
 
+#: A thumbnail resource (0x040C) and an IPTCDigest (0x0425), as Photoshop lays them after the IPTC block; the
+#: thumbnail's bytes fictional.
+SPLIT_THUMBNAIL = resource(0x040C, b"\xff\xd8" + bytes(range(256)) * 2 + b"\xff\xd9")
+SPLIT_AT = 200
+DIGEST = resource(0x0425, bytes(range(16)))
+
+
 def second_app13(data):
-    """The JPEG `data` given a second APP13 segment, holding PRINT_FLAGS alone, after its first: Photoshop's resources
-    split over two segments (0 / 2 / 3 / 0 photos in the census, docs/domains/files.md)."""
+    """The JPEG `data` whose APP13 is split over two segments as every live one is (0 / 2 / 3 / 0, counted 2026-11-30):
+    the first its resources then the first SPLIT_AT bytes of a thumbnail resource, the second the rest of the
+    thumbnail and the IPTCDigest, each segment its own "Photoshop 3.0" head."""
     from tagpup.files import containers
     first = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
-    return data[:first.end] + iptc_segment(PRINT_FLAGS) + data[first.end:]
+    body = data[first.offset + 4:first.end]
+    return (data[:first.offset] + segment(0xED, body + SPLIT_THUMBNAIL[:SPLIT_AT])
+            + iptc_segment(SPLIT_THUMBNAIL[SPLIT_AT:], DIGEST) + data[first.end:])
 
 
 #: The header of a photo_index JPEG whose EXIF's IFD0 holds an XMP packet (0x02BC: 39 / 0 / 0 / 0, #3108), captured,
@@ -815,7 +825,7 @@ def app13_without_iptc(path, exiftool, _ffmpeg=None):
 
 @_item(".jpg")
 def two_app13(path, exiftool, _ffmpeg=None):
-    """`tagged` given a second APP13 (second_app13): 0 / 2 / 3 / 0."""
+    """`tagged`'s APP13 split over two segments mid-resource (second_app13): 0 / 2 / 3 / 0."""
     return _laid(path, exiftool, "tagged", second_app13)
 
 

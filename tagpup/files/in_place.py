@@ -265,23 +265,37 @@ def _truncate(handle, size):
 
 def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
-    patch's: no JPEG, no scan found, two XMP segments, or two APP13 segments of which two hold an IPTC block or one
-    holds bytes after its last resource (where Photoshop may have split a resource across them, which a walk of each
-    alone does not read). An extended XMP is the writer's to take or refuse (segment_edits: the main packet edited,
-    the extension kept)."""
+    patch's: no JPEG, no scan found, two XMP segments, or two APP13 segments that are not one Photoshop stream an edit
+    of one keeps whole (_app13_kept). An extended XMP is the writer's to take or refuse (segment_edits: the main packet
+    edited, the extension kept)."""
     layout = containers.read(handle)
     if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
     if any(len(layout.of_kind(kind)) > 1 for kind in _ONE_ONLY):
         return None
-    app13 = layout.of_kind("iptc")
-    if len(app13) > 1 and (any(segment.stray for segment in app13)
-                           or sum(segment.holds_iptc for segment in app13) > 1):
-        return None
     end = layout.segments[-1].end
     handle.seek(0)
     header = handle.read(end)
-    return (layout, header) if len(header) == end else None
+    if len(header) != end or not _app13_kept(layout, header):
+        return None
+    return layout, header
+
+
+def _app13_kept(layout, header):
+    """Whether the photo's APP13 segments are a write's: one, or none; or two or more whose bodies, joined after their
+    heads as ExifTool's read joins them, walk to whole resources with no byte left (Photoshop's split, a resource cut
+    where a segment ends: every live one, 0 / 2 / 3 / 0, a thumbnail split across two), holding at most one IPTC block,
+    whole in one segment's own walk. That segment is the one an edit takes (segment_edits._segments); the edit keeps
+    the bytes after its last resource at its end (iptc_block), so the join stays whole, and the others are kept byte
+    for byte. An IPTC block a segment's walk does not find whole, or bytes the join leaves over, is ExifTool's."""
+    app13 = layout.of_kind("iptc")
+    if len(app13) < 2:
+        return True
+    joined = containers.joined_resources(layout, header)
+    if joined is None or joined[1]:
+        return False
+    blocks = sum(each.iptc for each in joined[0])
+    return blocks <= 1 and blocks == sum(segment.holds_iptc for segment in app13)
 
 
 def _ranges(layout, header, new):

@@ -148,14 +148,16 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         self.assertEqual({True}, set(by["library"]), "the library's rewrite wrote the ExifTool side, or not the own")
         self.assertIn(False, by["ExifTool"])
 
-    def test_a_photo_with_two_app13_segments_is_rewritten_by_both(self):
+    def test_a_photo_with_its_app13_split_over_two_segments_is_patched_by_the_library(self):
+        # Photoshop's split (every live two-APP13 photo, 0 / 2 / 3 / 0): the segment holding the IPTC block is the
+        # library's to edit, the other kept (J3b); both sides read alike.
         a = self.photo("a.jpg")
         laid = corpus.second_app13(read(a))
         with open(a, "wb") as handle:
             handle.write(laid)
         found = self.check()
         self.assert_agreed(found, 1)
-        self.assertEqual({"rewrite, own rewrite": 1}, found["how"]["keyword added"])
+        self.assertEqual({"rewrite, own patch": 1}, found["how"]["keyword added"])
 
     def test_a_packet_the_editor_refuses_falls_to_exiftools_rewrite_on_both_sides(self):
         a = self.photo("a.jpg", tags=("Beach",))

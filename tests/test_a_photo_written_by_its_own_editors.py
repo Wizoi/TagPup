@@ -398,13 +398,28 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual("Beach", field_of(made[-1], "IPTC:Keywords"), "a tag added patches the XMP alone")
 
     def test_a_photo_with_two_app13_segments_is_patched_in_the_one_holding_iptc(self):
-        # Photoshop splits its resources over two APP13 segments (0 / 2 / 3 photos in the census, docs/domains/files.md):
-        # the one holding the IPTC block is the writer's, the other kept byte for byte (J3b); a tag added patches the
-        # XMP alone, IPTC left as it was (fields.XMP_ONLY).
+        # Photoshop splits its resources over two APP13 segments, a thumbnail cut where the first ends (every live one,
+        # 0 / 2 / 3 / 0): the one holding the IPTC block is the writer's, the other kept byte for byte (J3b); a tag
+        # added patches the XMP alone, IPTC left as it was (fields.XMP_ONLY).
         a = self.make("a.jpg", row=False)
-        laid = corpus.second_app13(read(a))
+        original = read(a)
+        laid = corpus.second_app13(original)
         with open(a, "wb") as handle:
             handle.write(laid)
+        app13 = containers.read(io.BytesIO(laid)).of_kind("iptc")
+        self.assertEqual((2, (), True), (len(app13), app13[1].resources, app13[0].stray > 0))
+        self.assertIsNotNone(in_place._header_of(io.BytesIO(laid)))
+        # what the gate leaves to ExifTool: bytes the join leaves over; an IPTC block no segment's own walk holds whole
+        first = containers.read(io.BytesIO(original)).of_kind("iptc")[0]
+        head, thumbnail, at = b"Photoshop 3.0\0", corpus.SPLIT_THUMBNAIL, corpus.SPLIT_AT
+        block = original[first.offset + 4 + len(head):first.end]
+        for name, bodies in (
+                ("bytes over", (head + block + thumbnail[:at], head + thumbnail[at:] + corpus.DIGEST + b"\1\2")),
+                ("the block after the split", (head + thumbnail[:at], head + thumbnail[at:] + block))):
+            variant = (original[:first.offset] + b"".join(corpus.segment(0xED, body) for body in bodies)
+                       + original[first.end:])
+            self.assertEqual(2, len(containers.read(io.BytesIO(variant)).of_kind("iptc")), name)
+            self.assertIsNone(in_place._header_of(io.BytesIO(variant)), name)
         second = containers.read(io.BytesIO(read(a))).of_kind("iptc")[1]
         kept = read(a)[second.offset:second.end]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
