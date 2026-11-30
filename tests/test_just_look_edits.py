@@ -19,6 +19,7 @@ write as always and the others to their files only, and the reply says how many 
 Real ExifTool and real Pillow, on photos made here; the Recycle Bin is stood in for. A save and a tag write are made as
 the page makes them, to POST /api/photos/write (tests/page_writes.py), and succeed as the page reads the envelope.
 """
+import contextlib
 import os
 import stat
 import sys
@@ -39,7 +40,7 @@ from test_a_file_holds_what_exiftool_kept import flip_a_picture_byte  # noqa: E4
 
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import exiftool_session, field_values, images  # noqa: E402
+from tagpup.files import exiftool_session, field_values, images, in_place  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import file_only  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -594,8 +595,10 @@ class AWriteWhosePictureChanged(Base):
     error, its file as it was and nothing reported written (DECISIONS 2026-11-05, #2476: the old code answered 500)."""
 
     def flipping(self, times):
-        """ExifTool's writes, the first `times` of whose new files have a picture byte changed, as the PC did."""
+        """ExifTool's and the library's writes, the first `times` of whose new files have a picture byte changed, as the
+        PC did."""
         real, made = field_values._command, []
+        real_rewrite = in_place.rewrite_jpeg
         self.made = made
 
         def command(et, photo_path, scratch, *args, **kwargs):
@@ -603,7 +606,18 @@ class AWriteWhosePictureChanged(Base):
             made.append(photo_path)
             if len(made) <= times:
                 flip_a_picture_byte(scratch)
-        return mock.patch.object(field_values, "_command", command)
+
+        def rewrite(photo_path, scratch, *args, **kwargs):
+            done = real_rewrite(photo_path, scratch, *args, **kwargs)
+            if done is not None and done[2]:
+                made.append(photo_path)
+                if len(made) <= times:
+                    flip_a_picture_byte(scratch)
+            return done
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(field_values, "_command", command))
+        stack.enter_context(mock.patch.object(in_place, "rewrite_jpeg", rewrite))
+        return stack
 
     def test_a_save_and_a_turn_are_made_once_more_and_say_so(self):
         photo = self.loose[0]
