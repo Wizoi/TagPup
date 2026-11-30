@@ -139,6 +139,29 @@ class AChangeOfPhotoFiles(PinnedRuns):
         self.assertEqual(before, self.side.dump(leave_out=("roots", "generations", "changes", "change_rows",
                                                            "schema_version")))
 
+    def test_a_save_the_roots_changed_meanwhile_stopped_says_so_and_writes_nothing(self):
+        # The page's save of one photo (tagging.save_photo) hands up the write's refusal: it answered ok, nothing changed
+        # and no sentence (the trunk before this test), and the page took the photo for saved.
+        photo = self.side.real[0]
+        with open(photo, "rb") as handle:
+            before = handle.read()
+        base = {"tags": [], "title": ""}   # what the file holds (make_jpeg), whatever its row says
+
+        def write(*args, **kwargs):
+            self.drop_the_root()
+            conn = db.connect(self.side.db_path)
+            try:
+                store_roots.roots_for(conn)
+            finally:
+                conn.close()
+
+        with mock.patch.object(file_changes, "_write_fields", write):
+            result = tagging.save_photo(self.library, photo, "Quay at dusk", ["Harbour"], None,
+                                        exiftool_fields.opened(self, rl.EXIFTOOL), "", base=base)
+        self.assertEqual((False, 0, roots_service.STOPPED), (result.ok, result.changed, result.refused))
+        with open(photo, "rb") as handle:
+            self.assertEqual(before, handle.read(), "the photo was written")
+
     def test_a_change_in_a_library_this_machine_does_not_place_is_refused_in_words_and_writes_nothing(self):
         os.remove(config.machine_roots_path())
         result = file_changes.write_fields(self.library, "test", exiftool_fields.opened(self, rl.EXIFTOOL), [self.side.real[0]], read=[],

@@ -312,6 +312,9 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
             written = file_changes.write_fields(library, "save photo", fields, [photo_path], _save_read(after), plan,
                                                 summary={"photos": 1}, held={paths.key(photo_path): now}, whole=True)
         if not written.ok:
+            # A refusal before the record (no ExifTool to start, the roots changed meanwhile) is the save's, in its words.
+            if written.refused:
+                result.refuse(written.refused, written.refused_kind)
             result.errors.extend(written.errors)
             result.changed = written.changed
             return result

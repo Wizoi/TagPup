@@ -423,7 +423,8 @@ class AShareThatStopsAnsweringMidWrite(T.Bulk):
                                       change_id), "the file ExifTool did not answer for is left for the next settle")
 
     def test_a_save_whose_write_the_share_stops_says_so_after_one_deadline(self):
-        """A save reports a write's errors, not its refusal: the photo under way is its error. The save passes its own
+        """A save reports a write's errors and its refusal, as a tag write does: the photo under way is its error, the
+        write's sentence the save's. The save passes its own
         session, kept dead for the write all the same: the read that settles the file after its write timed out answers at
         once, and the owner waits one deadline (five minutes on a share), not two. Break: the caller's session not
         wrapped in StaysDead (the trunk before #1927: the read after the write waited a second deadline)."""
@@ -443,6 +444,7 @@ class AShareThatStopsAnsweringMidWrite(T.Bulk):
         saved = tagging.save_photo(self.library, path, "", ["Trips/Coast"], None, exiftool_fields.opened(self, "exiftool"), "", base=base)
         self.assertFalse(saved.ok)
         self.assertIn("ExifTool stopped answering as it was written", str(saved.errors[0][1]))
+        self.assertIn("ExifTool stopped answering after 0 of 1 photos", saved.refused or "")
         self.assertEqual(["write"], waited, "the commands that waited out a deadline")
         self.assertEqual([("writing", 1)], self.change_files())
 
