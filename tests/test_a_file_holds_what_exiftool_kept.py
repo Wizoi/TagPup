@@ -47,7 +47,7 @@ import corpus  # noqa: E402
 import photo_rows  # noqa: E402
 import page_writes  # noqa: E402
 from tagpup.core import fields, orientation  # noqa: E402
-from tagpup.files import bake, containers, exiftool_session, field_values, identity, lock_owners  # noqa: E402
+from tagpup.files import bake, containers, exiftool_session, field_values, identity, in_place, lock_owners  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import file_changes, tagging  # noqa: E402
 from tagpup.store import db, file_journal  # noqa: E402
@@ -551,9 +551,13 @@ class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
     does not fit; the own writer's patch never writes a new file beside the photo (test_a_photo_patched_in_place).
     """
 
+    def forced(self):
+        """The writer these scenarios go through: ExifTool's rewrite."""
+        return rewritten()
+
     def setUp(self):
         super().setUp()
-        forced = rewritten()
+        forced = self.forced()
         forced.start()
         self.addCleanup(forced.stop)
         self.a = self.make_read("a.jpg")
@@ -713,6 +717,96 @@ class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
         done = self.add([self.a])
         self.assertEqual((1, []), (done.changed, done.errors))
         self.assertEqual(["Beach", "Harbour"], keywords_of(self.a))
+
+
+
+class APhotoIsRewrittenByTheLibraryBesideItself(APhotoIsWrittenBesideItselfAndMovedOverIt):
+    """The same scenarios through the library's own rewrite (in_place.rewrite_jpeg of segment_edits.new_file, J3a): a
+    save the patch does not fit. Its new file is written beside the photo at the same scratch name, checked and moved
+    as ExifTool's is; ExifTool is never started for it. And what only a rewrite of the library's own meets: its share
+    stopping part way through the new file, a second write of the photo at once (its scratch file there already),
+    another program writing the photo while the new file was made (CHANGED_MEANWHILE).
+
+    On the code before J3a every test here fails (the save was ExifTool's rewrite, _command refused here); the picture
+    check without the rewrite's `held` fails test_a_photo_another_program_wrote (that program's write lost under the
+    new file)."""
+
+    test_an_identity_minted_into_a_new_file_whose_picture_changed_is_minted_once_more = None   # the bake's: ExifTool's
+
+    def forced(self):
+        return mock.patch.object(in_place, "patch_jpeg", return_value=None)
+
+    def setUp(self):
+        super().setUp()
+        refused = mock.patch.object(field_values, "_command", side_effect=AssertionError("ExifTool's rewrite was run"))
+        refused.start()
+        self.addCleanup(refused.stop)
+
+    def hung(self):
+        """A tag added while the photo's share stops answering part way through its new file: the write is NotAnswered
+        (REWRITE_NOT_ANSWERED), its row left `writing`, the photo as it was, the new file left as far as it was written."""
+        long_ago = os.stat(self.a).st_mtime - 3 * 86400
+        os.utime(self.a, (long_ago, long_ago))
+
+        def half(source, out, _size):
+            out.write(source.read(100))
+            raise in_place.Away("the photo's folder did not answer in 30 s")
+
+        with mock.patch.object(in_place.shutil, "copyfileobj", half):
+            result = self.add([self.a])
+        change = result.details["change"]
+        self.assertEqual((0, ["writing"], [self.a]), (result.changed, self.states(change), result.details["not_answered"]))
+        self.assertIn("check that the share or drive is there", str(result.errors))
+        self.assertEqual(self.before, bytes_of(self.a))
+        self.assertTrue(os.path.exists(self.scratch), "the part-written new file is left for the scratch rules")
+        return change, long_ago
+
+    def test_a_share_that_stops_answering_mid_rewrite_is_settled_once_its_scratch_file_is_old(self):
+        change, long_ago = self.hung()
+        stale = long_ago + 60
+        os.utime(self.scratch, (stale, stale))
+        self.assertEqual(1, self.settle())
+        self.assertEqual(("applied", ["done"]), (self.status(change), self.states(change)))
+        self.assertEqual(["Beach", "Harbour"], keywords_of(self.a))
+        self.assertEqual(picture_of(self.before), picture_of(bytes_of(self.a)))
+        self.assertFalse(os.path.exists(self.scratch))
+
+    def test_a_settle_at_once_after_a_hung_rewrite_leaves_its_scratch_file_and_tells_the_owner_to_wait(self):
+        # The next start within SCRATCH_STALE: the scratch file may be a write's under way (another process's), so it
+        # is left, the photo as it was, and the owner told to try again later (the row a conflict, as ExifTool's is).
+        change, _long_ago = self.hung()
+        held = bytes_of(self.scratch)
+        with self.assertLogs(file_changes.logger, "INFO") as logged:
+            self.settle()
+        self.assertTrue(any(file_changes.SCRATCH_UNDER_WAY in line for line in logged.output), logged.output)
+        self.assertEqual((["conflict"], self.before, held), (self.states(change), bytes_of(self.a), bytes_of(self.scratch)))
+        self.assertIn("try again after 5 minutes", self.rows("SELECT note FROM change_files")[0][0])
+
+    def test_a_second_write_of_the_photo_at_once_is_refused_by_the_first_ones_scratch_file(self):
+        with open(self.scratch, "wb") as handle:
+            handle.write(b"another write's new file, under way")
+        result = self.add([self.a])
+        self.assertEqual((0, [self.a]), (result.changed, [what for what, _why in result.errors]))
+        self.assertIn("try again after", str(result.errors[0][1]))
+        self.assertEqual(self.before, bytes_of(self.a))
+        self.assertEqual(b"another write's new file, under way", bytes_of(self.scratch))
+
+    def test_a_photo_another_program_wrote_while_its_new_file_was_made_is_not_written_over(self):
+        def reached(step):
+            if step == file_changes.SCRATCH_WRITTEN:
+                with open(self.a, "r+b") as handle:      # its XMP's padding, one byte: the picture as it was
+                    data = handle.read()
+                    handle.seek(data.index(b"<?xpacket end") - 2)
+                    handle.write(b"\t")
+        theirs = None
+        with mock.patch.object(file_changes, "_reached", side_effect=reached):
+            result = self.add([self.a])
+            theirs = bytes_of(self.a)
+        self.assertEqual((0, [self.a]), (result.changed, [what for what, _why in result.errors]))
+        self.assertIn(field_values.CHANGED_MEANWHILE, str(result.errors[0][1]))
+        self.assertNotEqual(self.before, theirs)
+        self.assertEqual(theirs, bytes_of(self.a), "the other program's write was lost under the new file")
+        self.assertFalse(os.path.exists(self.scratch))
 
 
 if __name__ == "__main__":
