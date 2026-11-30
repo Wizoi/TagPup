@@ -233,6 +233,8 @@ def _packet_held(packet):
 #: taking the name only at a priority no lower than its holder's; so of two packets' copies of one of these the first is
 #: answered, of any other (dc's, xmp:Rating) the later.
 _FIRST_COPY_KEPT = ("exif:", "tiff:", "exifEX:", "xmp:CreateDate", "xmp:ModifyDate")
+#: The order `held` reads the blocks in: the EXIF first, read for the XMP too, which joins the packet it holds.
+_READ_ORDER = ("exif", "iptc", "xmp")
 
 
 def _xmp_held(layout, header, exif):
@@ -299,8 +301,9 @@ def held(layout, header, wanted):
     if len(layout.of_kind("xmp")) > 1:
         return containers.Refusal(TWO_XMP)
     kinds = {place[0] for place in places.values() if place}
+    kinds |= {"exif"} if "xmp" in kinds else set()
     blocks = {}
-    for kind in sorted(kinds | ({"exif"} if "xmp" in kinds else set())):
+    for kind in (each for each in _READ_ORDER if each in kinds):
         blocks[kind] = (_xmp_held(layout, header, blocks["exif"]) if kind == "xmp"
                         else _block_held(kind, layout, header))
         if isinstance(blocks[kind], containers.Refusal):
