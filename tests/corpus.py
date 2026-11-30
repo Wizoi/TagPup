@@ -905,13 +905,15 @@ def nul_xmp(path, exiftool, _ffmpeg=None):
 
 @_item(".jpg")
 def no_wrapper(path, exiftool, _ffmpeg=None):
-    """`tagged`, its packet with no <?xpacket wrapper: 52 / 7 / 0 / 0."""
+    """`tagged`, its packet with no <?xpacket wrapper, starting at its x:xmpmeta as the live ones do (none has a byte
+    before it, counted 2026-11-29): 52 / 7 / 0 / 0."""
     import re
 
     def lay(data):
         held = _one(data, "xmp")
-        body = data[held.offset + 4:held.end]
-        return data[:held.offset] + segment(0xE1, re.sub(rb"<\?xpacket[^>]*\?>", b"", body)) + data[held.end:]
+        head = b"http://ns.adobe.com/xap/1.0/\0"
+        packet = re.sub(rb"<\?xpacket[^>]*\?>", b"", data[held.offset + 4 + len(head):held.end]).lstrip()
+        return data[:held.offset] + segment(0xE1, head + packet) + data[held.end:]
     return _laid(path, exiftool, "tagged", lay)
 
 
