@@ -75,6 +75,9 @@ EXTENSION_NOT_WHOLE = ("Its XMP goes on in extension segments that are not whole
 _STRUCT_NAMESPACES = frozenset({_MWG_RS, "http://ns.adobe.com/xmp/sType/Area#",
                                 "http://ns.adobe.com/xap/1.0/sType/Dimensions#"})
 _PARSE_TYPE = (RDF, "parseType")
+#: How deep a bake's structure is read: MWG's regions as ExifTool writes them nest 5 levels (RegionList, its rdf:li, an
+#: Area, its X); one deeper than this is refused, long before Python's recursion limit.
+_DEEPEST = 32
 _NAMES = {(uri, local): name for name, (uri, local, _) in PROPERTIES.items()}
 _READ_NAMES = {**_NAMES, **{(uri, local): name for name, (uri, local, _) in READ.items()}}
 _FORMS = {name: form for name, (_uri, _local, form) in {**PROPERTIES, **READ}.items()}
@@ -204,13 +207,16 @@ def _text(node):
     return "".join(node.text)
 
 
-def _structured(node):
+def _structured(node, depth=0):
     """What `node` holds as ExifTool's `-struct` read answers it, in the forms ExifTool writes a bake in (every live
     bake is its write): a structure {Field: value} of an rdf:parseType="Resource" element's fields, each named by its
     local name with a capital first letter; a list of an rdf:Bag's or rdf:Seq's items ("" for none); or its text. A
-    structure written another way (an rdf:Description, attributes, an rdf:Alt) is refused: no live bake holds one."""
+    structure written another way (an rdf:Description, attributes, an rdf:Alt), or nested deeper than _DEEPEST, is
+    refused: no live bake holds one."""
+    if depth > _DEEPEST:
+        raise _Refused("A value of the bake nests deeper than %d levels, which TagPup does not read." % _DEEPEST)
     if node.attrs.get(_PARSE_TYPE) == "Resource" and len(node.attrs) == 1:
-        return _fields(node.children)
+        return _fields(node.children, depth + 1)
     if node.attrs:
         raise _Refused("A value of the bake is written with attributes, which TagPup does not read.")
     if not node.children:
@@ -220,10 +226,10 @@ def _structured(node):
     if (len(node.children) != 1 or container.name() not in ((RDF, "Bag"), (RDF, "Seq")) or container.attrs
             or any(item.name() != (RDF, "li") for item in items)):
         raise _Refused("A value of the bake is no rdf:Bag or rdf:Seq of rdf:li TagPup reads.")
-    return [_structured(item) for item in items] if items else ""
+    return [_structured(item, depth + 1) for item in items] if items else ""
 
 
-def _fields(children):
+def _fields(children, depth):
     """{Field: value} of a structure's `children` (_Node), each named by its local name with a capital first letter, as
     ExifTool names a field of MWG's regions (_STRUCT_NAMESPACES alone)."""
     found = {}
@@ -234,7 +240,7 @@ def _fields(children):
         field = local[:1].upper() + local[1:]
         if field in found:
             raise _Refused("A structure names its field %s twice." % field)
-        found[field] = _structured(child)
+        found[field] = _structured(child, depth)
     return found
 
 

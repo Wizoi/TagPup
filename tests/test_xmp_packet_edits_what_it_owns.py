@@ -399,6 +399,18 @@ class APacketDamagedAnywhere(unittest.TestCase):
         edited = sum(self.check(FULL[:end]) for end in range(0, len(FULL), 7))
         self.assertEqual(0, edited)
 
+    def test_a_bake_nested_past_pythons_recursion_limit_is_refused_with_a_sentence(self):
+        # A hostile structure, 700 levels deep: a photo's read refuses it (no RecursionError out of a read); ExifTool's
+        # bake of MWG's regions nests 6 deep (0 live deeper: user action none through the real writers)
+        level = b"<mwg-rs:RegionList rdf:parseType='Resource'>"
+        regions = (b"<mwg-rs:Regions rdf:parseType='Resource'>" + level * 700 + b"</mwg-rs:RegionList>" * 700
+                   + b"</mwg-rs:Regions>")
+        data = packet(b" <rdf:Description rdf:about=''\n  xmlns:mwg-rs='%s'>\n  %s\n </rdf:Description>\n"
+                      % (xp._MWG_RS.encode(), regions))
+        found = xp.read(data, also=True)
+        self.assertIsInstance(found, containers.Refusal)
+        self.assertIn("deeper", found.reason)
+
     def test_one_byte_changed_anywhere(self):
         edited = 0
         for at in range(len(FULL)):
