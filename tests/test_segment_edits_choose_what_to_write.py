@@ -32,7 +32,8 @@ sys.path.insert(0, WORKSPACE_DIR)
 
 import test_xmp_packet_edits_what_it_owns as shapes  # noqa: E402
 from tagpup.core import dates, fields  # noqa: E402
-from tagpup.files import (containers, exif_block, identity, iptc_block, segment_edits, xmp_packet)
+from tagpup.files import (bake, containers, exif_block, identity, iptc_block, segment_edits, xmp_packet)
+from tagpup.services import tagging  # noqa: E402
 
 PERSON = "People/Ida Corwell"
 
@@ -196,6 +197,16 @@ class TheMapCoversEveryWriter(unittest.TestCase):
                 self.assertIn(name, owned[kind], field)
         for field in (fields.REGION_INFO, "EXIF:SubSecTimeOriginal"):
             self.assertNotIn(field, fields.EDITED_AS)
+
+    def test_every_field_a_writer_reads_before_it_writes_is_placed_for_the_own_reader(self):
+        # segment_edits.held raises ValueError for a field it does not place: a programming error, so each list a product
+        # writer hands write_fields as `read` is read here once (a save's, a keyword write's, a caption sweep's, a bake's,
+        # an identity's, Date Taken's, and any field a plan writes).
+        layout, data = header(exif=exif_body(), xmp=packet(), iptc=iptc_body())
+        for read in (tagging.SAVE_READ, tagging.DUPLICATE_READ, list(bake.WRITTEN.values()) + [identity.DOCUMENT_ID_FIELD],
+                     fields.CLIP_IDENTITY, dates.DATE_TAKEN_FIELDS, list(fields.EDITED_AS)):
+            with self.subTest(read=read[:2]):
+                self.assertIsInstance(segment_edits.held(layout, data, list(read)), dict)
 
     def test_a_write_naming_a_field_not_mapped_is_no_patch(self):
         layout, data = header()
