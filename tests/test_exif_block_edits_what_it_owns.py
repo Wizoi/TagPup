@@ -9,9 +9,9 @@ fictional; the layouts are the ones the census counted (docs/domains/files.md, "
 
 How a laid-out block reads in either byte order, and that a write changes its targets only, gives the bytes back when
 undone and changes nothing the second time, is F12's (tests/test_a_photos_fields_read_and_written.py, on the corpus's
-`tagged`, `tagged_ii`, `camera`, `maker_note` and `no_taken`); this file keeps the decisions inside a block: the slack
-and growth, the type-2 XP tags, where a new tag is laid, Orientation's range, the MakerNote, the refusals and the
-damage loops.
+`tagged`, `tagged_ii`, `camera`, `maker_note`, `no_taken` and `no_orientation`); this file keeps the decisions inside a
+block: the slack and growth, the type-2 XP tags, where a new tag is laid (IFD0's table moved whole when data follows
+it), Orientation's range, the MakerNote, the refusals and the damage loops.
 """
 import os
 import struct
@@ -75,6 +75,30 @@ def changed_only_where_owned(test, before, after):
             test.assertTrue(any(s <= at < e for s, e in ours), "byte %d changed outside what TagPup owns" % at)
 
 
+def ifd0_moved_alone(test, before, after):
+    """`after` holds IFD0's table elsewhere than `before`, the TIFF header's offset of it the one pointer changed: every
+    other IFD, every value and the thumbnail byte-equal where they were, IFD0's entries but the owned ones and its next
+    IFD as they were, its old table zeros, and every other byte changed IFD0's new table, an owned value of it, or zero."""
+    old, new = containers.exif_tiff(before[6:]), containers.exif_tiff(after[6:])
+    was, now = old.named["ifd0"], new.named["ifd0"]
+    test.assertNotEqual(was.offset, now.offset)
+    test.assertEqual(before[6:10], after[6:10])
+    test.assertEqual(([e for e in was.entries if e[0] not in OWNED_TAGS], was.next),
+                     ([e for e in now.entries if e[0] not in OWNED_TAGS], now.next))
+    test.assertEqual(bytes(was.end - was.offset), after[6 + was.offset:6 + was.end])
+    for start, end, owner in old.spans:
+        if owner != ("ifd", was.offset) and not (owner[0] == was.offset and owner[1] in OWNED_TAGS):
+            test.assertEqual(before[6 + start:6 + end], after[6 + start:6 + end], owner)
+    test.assertEqual(sorted((s, e, o) for s, e, o in old.spans if o[0] not in ("ifd", was.offset)),
+                     sorted((s, e, o) for s, e, o in new.spans if o[0] not in ("ifd", now.offset)))
+    ours = [(4, 8)] + [(s, e) for s, e, o in new.spans if o == ("ifd", now.offset) or (
+        o[0] == now.offset and o[1] in OWNED_TAGS)]
+    old_tiff = before[6:] + bytes(max(0, len(after) - len(before)))
+    for at in range(len(after) - 6):
+        if old_tiff[at] != after[6 + at] and after[6 + at]:
+            test.assertTrue(any(s <= at < e for s, e in ours), "byte %d changed outside what TagPup owns" % at)
+
+
 class AnExifBlockReadAndWritten(unittest.TestCase):
     def edited(self, body, changes, **kw):
         result = eb.edit(body, changes, **kw)
@@ -130,16 +154,41 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
 
         result = self.edited(with_gap(bytes(16)), {"ImageDescription": "Oak"})
         self.assertEqual("Oak", eb.read(result.body)["ImageDescription"])
-        # 0xAB bytes lie between IFD0's table and the Exif IFD, named by nothing: a new entry is not laid over them
+        # 0xAB bytes lie between IFD0's table and the Exif IFD, named by nothing: a new entry is not laid over them,
+        # IFD0's table moves (a growth: the block has no slack), the 0xAB bytes kept where they are
         marked = with_gap(b"\xab" * 16)
-        self.assertIsInstance(eb.edit(marked, {"ImageDescription": "Oak"}), containers.Refusal)
-        self.assertIsInstance(eb.edit(marked, {"ImageDescription": "Oak"}, grow=True), containers.Refusal)
+        self.assertIsInstance(eb.edit(marked, {"ImageDescription": "Oak"}), eb.DoesNotFit)
+        moved = eb.edit(marked, {"ImageDescription": "Oak"}, grow=True).body
+        ifd0_moved_alone(self, marked, moved)
+        self.assertEqual(marked.index(b"\xab" * 16), moved.index(b"\xab" * 16))
         # the same when the table is the last thing any IFD points at (the bytes lie at or past `used`)
         last = b"Exif\0\0" + layout_tiff("<", [("ifd0", [(0x0112, 3, struct.pack("<H", 1))], b"\xab" * 16)], 0, b"")
-        self.assertIsInstance(eb.edit(last, {"ImageDescription": "Oak"}), containers.Refusal)
-        self.assertIsInstance(eb.edit(last, {"ImageDescription": "Oak"}, grow=True), containers.Refusal)
-        # an IFD whose table is followed by data (the ~3,000 absent tags of the sample) takes no new entry, grown or not
-        self.assertIsInstance(eb.edit(block(ifd0={}), {"ImageDescription": "Lake"}, grow=True), containers.Refusal)
+        self.assertIsInstance(eb.edit(last, {"ImageDescription": "Oak"}), eb.DoesNotFit)
+        ifd0_moved_alone(self, last, eb.edit(last, {"ImageDescription": "Oak"}, grow=True).body)
+
+    def test_a_turn_of_a_photo_whose_ifd0_holds_no_orientation_moves_ifd0s_table_alone(self):
+        # 21,605 of the libraries' JPEGs hold no Orientation, their IFD0's values laid after its table (2026-11-30)
+        for order in "<>":
+            with self.subTest(order=order):
+                body = block(order, ifd0={})
+                found = eb.edit(body, {"Orientation": 6})
+                self.assertIsInstance(found, eb.DoesNotFit)
+                turned = eb.edit(body, {"Orientation": 6}, grow=True)
+                self.assertTrue(turned.length_changed)
+                self.assertEqual(len(body) + found.needed, len(turned.body))
+                ifd0_moved_alone(self, body, turned.body)
+                self.assertEqual({**eb.read(body), "Orientation": 6}, eb.read(turned.body))
+                # a caption's two IFD0 entries made too, their values after the table; written again, nothing changes
+                both = {"Orientation": 6, "ImageDescription": "Kites at the pier", "XPComment": "Kites at the pier"}
+                captioned = eb.edit(body, both, grow=True).body
+                ifd0_moved_alone(self, body, captioned)
+                self.assertEqual({**eb.read(body), **both}, eb.read(captioned))
+                self.assertEqual(captioned, eb.edit(captioned, both, grow=True).body)
+                # with the slack to hold the table, it moves inside the block, its length kept: a patch
+                roomy = block(order, ifd0={}, slack=256)
+                inside = eb.edit(roomy, {"Orientation": 6})
+                self.assertFalse(inside.length_changed)
+                ifd0_moved_alone(self, roomy, inside.body)
 
     def test_orientation_takes_one_to_eight_and_an_odd_one_held_is_left_alone(self):
         self.assertEqual(8, eb.read(self.edited(BIG, {"Orientation": 8}).body)["Orientation"])
@@ -183,8 +232,8 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
         shared = patched(patched(LITTLE, 0x0131, 4, 18), 0x0131, 8, struct.unpack("<I", LITTLE[
             twice_at + 8:twice_at + 12])[0])
         refused = {  # why: (body, change, words of the refusal); counts are of the sample, read and edited
-            "a new tag where data follows the table (415 / 396 / 399 ImageDescriptions)": (
-                block(ifd0={}), {"ImageDescription": "Lake"}, "data follows its table"),
+            "a new tag where data follows the Exif IFD's table (DateTimeOriginal: 0 live, 2026-11-30)": (
+                block(exif={}), {"DateTimeOriginal": "2019:07:14 10:22:31"}, "data follows its table"),
             "a new tag in an IFD out of tag order (8 / 0 / 0)": (
                 block(ifd0={0x0112: (3, b"\1\0")}, sort=False), {"Orientation": None, "ImageDescription": "Lake"},
                 "not in tag order"),
