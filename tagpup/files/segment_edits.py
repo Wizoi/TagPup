@@ -260,7 +260,7 @@ def held(layout, header, wanted):
         if place is None and field.split(":")[0] != _CLIP_GROUP:
             raise ValueError("%s is not a field the JPEG reader reads" % field)
         places[field] = place
-    if layout.image_offset is None:
+    if not layout.has_picture:
         return containers.Refusal(NO_PICTURE)
     if len(layout.of_kind("xmp")) > 1:
         return containers.Refusal(TWO_XMP)

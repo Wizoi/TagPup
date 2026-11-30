@@ -173,7 +173,7 @@ def _photo_damage(write, baseline, stamp, as_written):
         raise _NotRead(why)
     layout = containers.read(io.BytesIO(data))
     crc = None
-    if isinstance(layout, containers.Jpeg) and layout.image_offset is not None:
+    if isinstance(layout, containers.Jpeg) and layout.has_picture:
         crc = zlib.crc32(memoryview(data)[layout.image_offset:])
     if as_written:
         left_out = _left_out(write, lambda at, length: data[at:at + length])

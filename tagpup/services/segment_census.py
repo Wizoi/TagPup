@@ -304,7 +304,7 @@ def census(library, sample=SAMPLE, seed=SEED, timed=TIMED):
             times.append((time.perf_counter() - began) * 1000)
         if state == "read" and not isinstance(found[0], containers.Jpeg):
             state = "unreadable" if found[0].reason.startswith("the file could not be read") else "not a JPEG"
-        elif state == "read" and found[0].image_offset is None:
+        elif state == "read" and not found[0].has_picture:
             state = "no scan (%s)" % (found[0].tail.reason if found[0].tail else "ends before one")
         elif state == "read":
             _shape(*found, counts, makers, toolkits, orders)

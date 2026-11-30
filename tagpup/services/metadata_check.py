@@ -158,7 +158,7 @@ def sandbox():
 def outside(data):
     """(every segment of the JPEG `data` but its metadata ones, its picture), or None when it is no JPEG with a scan."""
     layout = containers.read(io.BytesIO(data))
-    if not isinstance(layout, containers.Jpeg) or layout.image_offset is None:
+    if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
     return [data[each.offset:each.end] for each in layout.segments if each.kind not in METADATA], data[layout.image_offset:]
 

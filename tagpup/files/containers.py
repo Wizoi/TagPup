@@ -308,6 +308,12 @@ class Jpeg:
     def of_kind(self, kind):
         return tuple(segment for segment in self.segments if segment.kind == kind)
 
+    @property
+    def has_picture(self):
+        """Whether its first scan was found: a JPEG with none (a copy cut short) is neither read nor written by the
+        library, each refusal saying so in its caller's words."""
+        return self.image_offset is not None
+
     def _only(self, kind):
         found = self.of_kind(kind)
         return found[0] if len(found) == 1 else None

@@ -238,7 +238,7 @@ def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
     patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or bytes after the last 8BIM."""
     layout = containers.read(handle)
-    if not isinstance(layout, containers.Jpeg) or layout.image_offset is None:
+    if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
     if any(len(layout.of_kind(kind)) > 1 for kind in PATCHED_KINDS) or layout.of_kind("xmp-extension"):
         return None
