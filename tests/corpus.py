@@ -1284,6 +1284,18 @@ def iptc_cut_short(path, exiftool=None, _ffmpeg=None):
 
 
 @_item(".jpg")
+def iptc_marked_twice(path, exiftool=None, _ffmpeg=None):
+    """IPTC holding the UTF-8 marker (1:90) twice, its datasets laid as the 3 / 0 / 0 / 0 JPEGs holding two lay theirs
+    (record, dataset and length): read as ExifTool reads it, a keyword outside ASCII among them."""
+    marker = _dataset(1, 90, b"\x1b%G")
+    iptc = (marker + marker + _dataset(1, 0, b"\0\x04") + _dataset(2, 0, b"\0\x04")
+            + _dataset(2, 5, b"Picnic by the dam") + _dataset(2, 55, b"20140621") + _dataset(2, 60, b"143015+0000")
+            + _dataset(2, 25, "Events/Caf\u00e9 picnics 14".encode()) + _dataset(2, 25, b"People/Family/Ida Corwell Junior"))
+    resources = resource(0x0404, iptc) + resource(0x0425, bytes(16)) + resource(0x03ED, bytes(16))
+    return _before_picture(path, "iptc_marked_twice", iptc_segment(resources))
+
+
+@_item(".jpg")
 def iptc_after_phut(path, exiftool=None, _ffmpeg=None):
     """IPTC (a UTF-8 marker, an ObjectName, a caption of one letter) after two of ImageReady's PHUT resources, laid as
     1 / 0 / 0 / 0 JPEGs lay it (record, dataset and length; resource ids and sizes): ExifTool's read walks past them."""
