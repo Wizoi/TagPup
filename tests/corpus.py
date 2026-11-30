@@ -1038,7 +1038,8 @@ def gps_zero_denominators(path, exiftool=None, _ffmpeg=None):
 
 @_item(".jpg")
 def make_in_ifd1(path, exiftool=None, _ffmpeg=None):
-    """IFD0 with no Make or Model, IFD1 (a thumbnail's) holding both: ExifTool answers IFD1's."""
+    """IFD0 with no Make or Model, IFD1 (a thumbnail's) holding both: ExifTool answers IFD1's. A Make in IFD1: 119 / 0 /
+    0 / 0 (census of the headers)."""
     o = "<"
     tiff = laid_tiff(o, ifd0=[(0x0112, 3, _packed(o, "H", 1))], ifd1=[(0x010F, 2, b"Othercam\0"), (0x0110, 2, b"OC-2\0")])
     return _before_picture(path, "make_in_ifd1", _exif_of(tiff))
@@ -1084,8 +1085,8 @@ def exif_cut_mid_ifd(path, exiftool=None, _ffmpeg=None):
 
 @_item(".jpg")
 def exif_ifd_loop(path, exiftool=None, _ffmpeg=None):
-    """IFD0 whose next IFD is itself: walked once, as ExifTool walks it. User action: a block an editor left looping
-    (the walk counts none it cannot follow for it)."""
+    """IFD0 whose next IFD is itself: walked once, as ExifTool walks it. A failure mode J1's brief names; no live count
+    (the walk takes a loop in its stride, so the census of the headers cannot tell one)."""
     return _before_picture(path, "exif_ifd_loop",
                            _exif_of(raw_tiff(">", [_INLINE_MAKE, (0x0110, 2, 2, b"M\0\0\0")], next_at=8)))
 
