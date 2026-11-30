@@ -256,7 +256,10 @@ class AKeywordOrCaptionSave(unittest.TestCase):
 
     def test_an_edit_that_changes_the_header_length_is_caught(self):
         layout, data = header()
-        longer = mock.Mock(side_effect=lambda body, changes: containers.Edited(body + b" ", False))
+        # The edit made, and one blank more in its padding: a packet that passes xmp_packet.checked, a byte longer.
+        real = xmp_packet.edit
+        longer = mock.Mock(side_effect=lambda body, changes: containers.Edited(
+            real(body, changes).body.replace(b"<?xpacket end", b" <?xpacket end"), False))
         with mock.patch.object(xmp_packet, "edit", longer), self.assertRaises(AssertionError):
             segment_edits.new_header(layout, data, keywords([PERSON, "Shore"]))
 

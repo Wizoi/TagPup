@@ -17,6 +17,10 @@ packet, and ExifTool's read answers its copy, so a patch of the APP1 packet alon
 -- and the caller writes the file whole, as ExifTool does, updating both packets; nothing written here. Every marker and length byte is the header's; a segment
 never grows (no `grow`).
 
+Every XMP packet either gives the patch is first checked (xmp_packet.checked, Q10 of docs/plans/own-metadata-library.md):
+one that fails it raises tagpup.core.result.Refused with its sentence, no write at all -- never a rewrite, which would
+only hide the fault -- so nothing is saved to the journal and no byte written.
+
 `held(layout, header, wanted)` is the other way: the fields of `wanted` the header holds, by the key and in the shape
 ExifTool's whole read answers each (fields.read_key; its JSON's numbers and lists), each read where fields.EDITED_AS
 writes it (its first target) or, for a field no write names, where READ_AS says, by the three blocks' read arms
@@ -47,6 +51,7 @@ import logging
 import re
 
 from tagpup.core import fields
+from tagpup.core.result import Refused
 from tagpup.files import bake, containers, exif_block, iptc_block, xmp_packet
 
 log = logging.getLogger(__name__)
@@ -115,7 +120,8 @@ def new_packet(old, values):
     one XMP box holds (bytes, of any size: the journal's cap bounds a clip's patch, file_journal.PATCH_CAP), None for a
     clip with none, which is given xmp_packet.blank().
     The packet is `old` itself when it already holds the values (None, a clip with none and nothing to write). None when
-    it is not a patch: a value it cannot spell, a packet the editor refuses (the clip waits for the whole-file rewrite)."""
+    it is not a patch: a value it cannot spell, a packet the editor refuses (the clip waits for the whole-file rewrite).
+    Raises Refused for a packet the editor built that fails its check (_checked)."""
     unknown = sorted(set(values) - fields.CLIP_FIELDS - set(fields.CLIP_IDENTITY))
     if unknown:
         raise ValueError("%s is not a field a clip's write names (fields.CLIP_FIELDS)" % unknown[0])
@@ -133,7 +139,19 @@ def new_packet(old, values):
     if not isinstance(result, containers.Edited):
         log.info("Not a clip's patch: %s", result.reason)
         return None
-    return (old if result.body == base else result.body), stale
+    if result.body == base:
+        return old, stale
+    return _checked(result.body, base, changes), stale
+
+
+def _checked(packet, old, changes):
+    """`packet`, what xmp_packet.edit(old, changes) built, once it passes xmp_packet.checked; raises Refused with the
+    check's sentence for one that fails it: no write."""
+    failed = xmp_packet.checked(packet, old, changes)
+    if failed is not None:
+        log.error("A packet the XMP editor built failed its check: %s", failed.reason)
+        raise Refused(failed.reason)
+    return packet
 
 
 def _iso(text):
@@ -195,6 +213,8 @@ def _edited(kind, segment, header, wanted):
         raise _NotAPatch(result.reason)
     if result.length_changed:
         raise _NotAPatch("The change does not fit the %s segment." % kind)
+    if editor is xmp_packet and result.body != body:
+        _checked(result.body, body, changes)
     return start, segment.end, result.body
 
 
@@ -321,7 +341,8 @@ def held(layout, header, wanted):
 def new_header(layout, header, values):
     """(`header` with `values` written into its segments, the fields of `values` left stale), or None for a write that
     is not a patch. `layout` is the containers.Jpeg of `header`, the bytes up to its first scan's header's end, as
-    `in_place._header_of` answers them: it refuses a header holding two segments of a patched kind, so none comes here."""
+    `in_place._header_of` answers them: it refuses a header holding two segments of a patched kind, so none comes here.
+    Raises Refused for an XMP packet the editor built that fails its check (_checked): no write, not even a rewrite."""
     try:
         exif = layout.of_kind("exif")
         packet = exif_block.packet(header[exif[0].offset + 4:exif[0].end]) if exif else None

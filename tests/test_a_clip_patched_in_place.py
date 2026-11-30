@@ -14,7 +14,10 @@ A clip's save as its writer makes it (AClipSavedInPlace; in_place.patch_clip, th
 clip with no XMP is given a box at its end and no byte it held changes (the outside bytes are compared here, in the
 test, never by the patch: DECISIONS 2026-11-03); a clip with a tail or two XMP boxes is not patched, nothing written and
 ExifTool not asked; one open in another program is refused at once, a sentence; one killed after its record is saved,
-part-way or after its last byte is told OLD, TORN (put back to its old bytes and size) or NEW by its bytes. An XMP box
+part-way or after its last byte is told OLD, TORN (put back to its old bytes and size) or NEW by its bytes. A keyword
+holding `&` and one outside cp1252 are saved and read back; a packet that fails its check before a byte
+(xmp_packet.checked, Q10: a fault of the writer, stood in by its edit's bytes damaged) is refused with its sentence,
+nothing saved to the journal and no byte written. An XMP box
 of any size is saved (owner, 2026-11-12): a Premiere packet of about 200 KB, mostly XML, as the 1 live box over 64 KB
 holds, takes a keyword in its padding, and a save of it killed half way is put back.
 
@@ -782,6 +785,23 @@ class AClipSavedInPlace(FfmpegClips):
                 before = self.bytes_of(path)
                 self.assertIsNone(self.save(path, ("Wren Ashcombe",)))
                 self.assertEqual(([], before), (self.saved, self.bytes_of(path)))
+
+    def test_an_ampersand_and_a_keyword_outside_cp1252_saved_and_a_packet_failing_its_check_writes_nothing(self):
+        path, words = self.clip("last.mp4"), (shapes.FAR, "Fish & Chips")
+        self.save(path, words)
+        self.read_back(path, words)
+        before, self.saved = self.bytes_of(path), []
+        real = xmp_packet.edit
+
+        def bare_ampersand(packet, changes, **kw):
+            # A writer that forgot to escape `&`: no longer XML.
+            made = real(packet, changes, **kw)
+            return containers.Edited(made.body.replace(b"&amp;", b"&    "), made.length_changed)
+        with mock.patch.object(xmp_packet, "edit", bare_ampersand), self.assertRaises(Refused) as refused, \
+                self.assertLogs(segment_edits.log, "ERROR"):
+            self.save(path, words + ("Pier",))
+        self.assertIn("failed TagPup's check before a byte was written", str(refused.exception))
+        self.assertEqual(([], before), (self.saved, self.bytes_of(path)))
 
     def test_a_share_that_fails_part_way_through_the_walk_is_could_not_be_read_not_no_patch(self):
         """#2540: a read that fails while the clip's boxes are walked raises, so the caller says the clip could not be

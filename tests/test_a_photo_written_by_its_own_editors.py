@@ -12,6 +12,10 @@ IPTC alone gets every keyword in XMP; the last keyword taken off writes every co
 the photo held; a save repeated, or a tag the photo holds added again, is holding it already as the patch leaves it
 (fields.as_patched of field_values.left_as_they_were): nothing written, nothing journaled, `changed` 0, and the first
 save's undo puts back the bytes; the writer itself, given it, writes no byte and answers the copies it left (hazard a).
+A keyword holding `&` and one outside cp1252 are patched and read back by the library's own reader, no ExifTool started,
+and ExifTool, the oracle, reads them as written; a packet that fails its check before a byte (xmp_packet.checked, Q10:
+a fault of the writer, stood in by its edit's bytes damaged) is refused with its sentence: no byte written, no patch
+saved to the journal, no change kept, and no ExifTool rewrite.
 A turn of a photo whose packet holds tiff:Orientation and whose thumbnail an Orientation of its own (hazard c), and a
 photo holding a second XMP packet inside its EXIF (IFD0 tag 0x02BC: ExifTool's rewrite, read back as asked; the same
 entry under another tag patched in place), are F12's: tests/test_a_photos_fields_read_and_written.py on the corpus's
@@ -29,7 +33,8 @@ is empty fails test_the_last_keyword_taken_off_is_taken_from_every_copy; file_ch
 journal's after (the read back then corrects it, warning) fails test_an_undo_puts_back_the_bytes_the_photo_held; in_place._header_of letting two APP13 segments
 through fails test_a_photo_with_two_app13_segments_is_rewritten; file_changes._holds_already comparing against the plan's after
 (the planner before the fix), or in_place.patch_jpeg answering () when no byte changes, fails
-test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing.
+test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing; segment_edits giving in_place a packet
+without xmp_packet.checked (the code before stage J2b-2) fails test_a_packet_failing_its_check_writes_no_byte_and_journals_nothing.
 """
 import io
 import json
@@ -43,13 +48,14 @@ import exiftool_fields  # noqa: E402
 import photo_rows  # noqa: E402
 from test_a_crash_part_way_is_settled_at_the_next_start import start_again  # noqa: E402
 from test_a_photo_patched_in_place import away_at, open_elsewhere, read, saves_counted  # noqa: E402
+from test_xmp_packet_edits_what_it_owns import FAR  # noqa: E402
 import corpus  # noqa: E402
 from test_file_journal import (EXIFTOOL, Crash, FilesCase, crash_at, cut_patch, field_of, keywords_of,  # noqa: E402
                                requires_exiftool, write_outside)
 
 import page_writes  # noqa: E402
 from tagpup.core import fields  # noqa: E402
-from tagpup.files import containers, field_values, in_place, segment_edits, xmp_packet  # noqa: E402
+from tagpup.files import containers, exiftool_session, field_values, in_place, segment_edits, xmp_packet  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import batches, bulk_edit, file_changes, photos as photo_actions, tagging  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -208,6 +214,41 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual((1, [], 0, [None]), (result.changed, result.errors, saved.call_count, answers), result.message())
         self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
                          (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+
+    def test_a_keyword_with_an_ampersand_and_one_outside_cp1252_are_patched_and_read_back_by_the_own_reader(self):
+        a = self.make("a.jpg")
+        original = read(a)
+        no_exiftool = mock.patch.object(exiftool_session, "ExifToolSession",
+                                        side_effect=AssertionError("ExifTool started for a patch"))
+        with no_exiftool, saves_counted() as saved:
+            result = self.add([a], ("Fish & Chips", FAR))
+        self.assertEqual((1, [], 1), (result.changed, result.errors, saved.call_count), result.message())
+        self.assertEqual(["xmp"], kinds_written(original, read(a)), "a segment other than the XMP was written")
+        self.assertIn(b"<rdf:li>Fish &amp; Chips</rdf:li>", read(a))
+        # The row is what the own reader read back; ExifTool, the oracle, reads the file the same.
+        self.assert_patched_xmp_alone(a, ["Beach", "Fish & Chips", FAR], result.details["change"])
+
+    def test_a_packet_failing_its_check_writes_no_byte_and_journals_nothing(self):
+        a = self.make("a.jpg")
+        original = read(a)
+        real = xmp_packet.edit
+
+        def bare_ampersand(packet, changes, **kw):
+            # A writer that forgot to escape `&`: the same length, no longer XML.
+            made = real(packet, changes, **kw)
+            return containers.Edited(made.body.replace(b"&amp;", b"&    "), made.length_changed)
+        no_exiftool = mock.patch.object(exiftool_session, "ExifToolSession",
+                                        side_effect=AssertionError("ExifTool started: a rewrite"))
+        with mock.patch.object(xmp_packet, "edit", bare_ampersand), no_exiftool, saves_counted() as saved, \
+                self.assertLogs(segment_edits.log, "ERROR"):
+            result = self.add([a], ("Fish & Chips",))
+        self.assertEqual((0, 0, original), (result.changed, saved.call_count, read(a)), result.message())
+        self.assertEqual(1, len(result.errors), result.message())
+        self.assertIn("failed TagPup's check before a byte was written (The packet is not well-formed XML",
+                      result.message())
+        self.assertEqual(([], []), (self.rows("SELECT id FROM changes WHERE operation != 'index'"),
+                                    self.rows("SELECT id FROM change_files")), "a change that wrote nothing was kept")
+        self.assertEqual((["Beach"], ["Beach"]), (keywords_of(a), self.indexed(a)))
 
     def test_a_person_added_to_a_photo_whose_keywords_are_in_iptc_alone(self):
         # 151 photo_index rows hold IPTC keywords and no XMP:Subject (counted read-only, 2026-11-05). The planner

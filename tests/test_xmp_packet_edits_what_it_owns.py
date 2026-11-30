@@ -10,7 +10,9 @@ two shapes of the live clips' packets, their text properties written as attribut
 How a laid-out packet reads, and that a write changes its targets only, gives the bytes back when undone and changes
 nothing the second time, is F12's (tests/test_a_photos_fields_read_and_written.py, on the corpus's `tagged` and
 `premiere_mp4`); this file keeps the decisions inside a packet: its padding and reserve, the namespaces declared, the
-wrapper, escaping, the attributes' bytes and the refusals.
+wrapper, escaping, the attributes' bytes and the refusals; and the check of what an edit built before a byte of it is
+written (APacketAWriteBuiltIsChecked, xmp_packet.checked: Q10 of docs/plans/own-metadata-library.md), whose refusal
+the writer turns into no write (tests/test_a_photo_written_by_its_own_editors.py, tests/test_a_clip_patched_in_place.py).
 """
 import os
 import re
@@ -35,6 +37,8 @@ URI = {name.split(":")[0]: uri for name, (uri, _, _) in xp.PROPERTIES.items()}
 URI["photoshop"] = "http://ns.adobe.com/photoshop/1.0/"
 URI["Iptc4xmpCore"] = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/"
 OWNED = sorted({name.encode() for name in xp.PROPERTIES})
+#: A keyword outside cp1252 (Polish, Cyrillic and Japanese letters), spelled by its code points.
+FAR = "".join(map(chr, (0x141, 0xF3, 0x64, 0x17A, 0x20, 0x414, 0x430, 0x447, 0x430, 0x20, 0x6771, 0x4EAC)))
 
 
 def description(prefix, *lines):
@@ -369,6 +373,8 @@ class AClipsPacketWithItsPropertiesAsAttributes(unittest.TestCase):
             if isinstance(result, containers.Refusal):
                 continue
             with self.subTest(at=at):
+                self.assertIsNone(xp.checked(result.body, data, {"exif:DateTimeOriginal": "2017-08-19T10:00:00+01:00",
+                                                                 "dc:subject": ["Pier"]}))
                 self.assertTrue(well_formed(result.body))
                 held = xp.read(result.body)
                 self.assertEqual(("2017-08-19T10:00:00+01:00", ["Pier"]),
@@ -377,8 +383,56 @@ class AClipsPacketWithItsPropertiesAsAttributes(unittest.TestCase):
         self.assertGreater(edited, 0)
 
 
+class APacketAWriteBuiltIsChecked(unittest.TestCase):
+    """What xmp_packet.edit built passes xmp_packet.checked, strict and its own, before a byte of it is written; a
+    packet a fault of the writer would make -- each stood in here by the edit's bytes damaged -- fails it with one
+    sentence."""
+
+    CHANGES = {"dc:subject": ["Fish & Chips", FAR, "a > b"], "lr:hierarchicalSubject": ["Places/Pier"],
+               "dc:description": "Rain & <wind>"}
+
+    def built(self):
+        old = packet(description("dc", alt(b"dc:description", b"A day at the lake"), alt(b"dc:title", b"Shore")))
+        result = xp.edit(old, self.CHANGES)
+        self.assertIsInstance(result, containers.Edited, result)
+        return old, result.body
+
+    def test_an_ampersand_a_keyword_outside_cp1252_and_escapes_pass(self):
+        old, body = self.built()
+        self.assertIsNone(xp.checked(body, old, self.CHANGES))
+        self.assertIn(b"<rdf:li>Fish &amp; Chips</rdf:li>", body)
+        self.assertIn(b"<rdf:li>%s</rdf:li>" % FAR.encode("utf-8"), body)
+        self.assertIn(b"Rain &amp; &lt;wind&gt;", body)
+        # a packet as it stands passes too: the check refuses what a write built, never what a photo holds
+        self.assertIsNone(xp.checked(FULL, FULL, {}))
+
+    def test_a_packet_a_faulty_write_would_build_fails_with_one_sentence(self):
+        old, body = self.built()
+        lr = re.search(rb"\s+xmlns:lr='[^']*'", body).group(0)
+        faults = {
+            "a bare ampersand": (body.replace(b"Fish &amp; Chips", b"Fish &    Chips"), "not well-formed"),
+            "a bare >": (body.replace(b"a &gt; b", b"a > b"), "> not escaped"),
+            "a C0 character": (body.replace(b"Fish", b"Fi" + bytes([1]) + b"h"), "control character"),
+            "a C0 character as a reference": (body.replace(b"Fish", b"F&#x1;h"), "not well-formed"),
+            "not UTF-8": (body.replace(FAR.encode("utf-8"), FAR.encode("utf-16-le")[:6]), "not UTF-8"),
+            "a namespace not declared": (body.replace(lr, b" " * len(lr)), "not well-formed"),
+            "a keyword not as given": (body.replace(b"Fish &amp; Chips", b"Fish &amp; Chipz"),
+                                       "dc:subject does not read back"),
+            "another owned property changed": (body.replace(b">Shore<", b">Shove<"), "dc:title does not read back"),
+        }
+        for why, (damaged, said) in faults.items():
+            with self.subTest(why):
+                self.assertNotEqual(body, damaged)
+                failed = xp.checked(damaged, old, self.CHANGES)
+                self.assertIsInstance(failed, containers.Refusal)
+                self.assertIn(said, failed.reason)
+                self.assertTrue(failed.reason.startswith("The XMP this change built failed") and
+                                failed.reason.endswith("nothing was written."), failed.reason)
+
+
 class APacketDamagedAnywhere(unittest.TestCase):
-    """A packet cut short or with one byte changed is refused or edited whole; nothing else ever comes back."""
+    """A packet cut short or with one byte changed is refused or edited whole, what the edit built passing its check;
+    nothing else ever comes back."""
 
     CHANGES = {"dc:description": "Rain at the pier", "dc:subject": ["Beach", "Pier"], "tiff:Orientation": None}
 
@@ -387,6 +441,7 @@ class APacketDamagedAnywhere(unittest.TestCase):
         result = xp.edit(data, self.CHANGES)
         if isinstance(result, containers.Refusal):
             return 0
+        self.assertIsNone(xp.checked(result.body, data, self.CHANGES))
         self.assertTrue(well_formed(result.body))
         self.assertEqual(len(data), len(result.body))
         held = xp.read(result.body)

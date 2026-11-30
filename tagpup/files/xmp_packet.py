@@ -21,9 +21,12 @@ edited, as its first packet (tagpup.files.segment_edits.new_packet; tagpup.files
 No size is refused here (owner, 2026-11-12): a JPEG's packet is bounded by its segment (containers.MOST_BODY) and a
 JPEG's edit never grows it; a clip's is bounded by the journal's cap on a patch (tagpup.store.file_journal.PATCH_CAP).
 
-Either answers `containers.Refusal`, a sentence, for a packet it does not wholly understand: it never repairs one and never returns
-bytes on doubt (an edit is parsed again and read back before it is answered). What it refuses, with the counts of the
-three libraries behind each rule: docs/domains/files.md, "The XMP packet editor".
+Either answers `containers.Refusal`, a sentence, for a packet it does not wholly understand: it never repairs one. What it
+refuses, with the counts of the three libraries behind each rule: docs/domains/files.md, "The XMP packet editor".
+
+`checked(packet, old, changes)` is the strict check of what `edit(old, changes)` built, before a byte of it is written
+(Q10 of docs/plans/own-metadata-library.md): segment_edits calls it on every packet it gives in_place, and a packet that
+fails it is no write, refused with its sentence (NOT_CHECKED). The read back after the write is the library's own reader.
 """
 import hashlib
 import re
@@ -89,6 +92,10 @@ _BEGIN = re.compile(rb"<\?xpacket begin=[^>]*\?>\s*\Z")
 _END = re.compile(rb"(\s*)<\?xpacket end=(['\"])w\2\?>\Z")
 #: What XML 1.0 cannot carry, even as a character reference (its Char production).
 _NOT_XML = re.compile("[^\t\n\r -%s%s-%s%s-%s]" % (chr(0xD7FF), chr(0xE000), chr(0xFFFD), chr(0x10000), chr(0x10FFFF)))
+#: The C0 control characters but tab, line feed and carriage return, as bytes: what `checked` refuses anywhere in a packet.
+_C0 = bytes(sorted(set(range(32)) - {9, 10, 13}))
+#: Why a write's packet is no write (checked): what failed inside.
+NOT_CHECKED = "The XMP this change built failed TagPup's check before a byte was written (%s); nothing was written."
 
 
 class _Refused(Exception):
@@ -508,15 +515,22 @@ def _padded(pad, need, grow, reserve):
     raise _Refused("The change needs %d more bytes than the packet's padding holds." % (need - len(pad) + containers.XMP_PADDING_LEAST))
 
 
+def _moved(before, changes):
+    """{name: normalised value} of the properties of `changes` whose value is not what `before` (a _Packet) holds, in
+    PROPERTIES' order; raises _Refused for a property TagPup does not own or a value it cannot hold (_wanted)."""
+    unknown = sorted(set(changes) - set(PROPERTIES))
+    if unknown:
+        raise _Refused("%s is not a property TagPup owns." % unknown[0])
+    wanted = {name: _wanted(name, changes[name]) for name in PROPERTIES if name in changes}
+    return {name: value for name, value in wanted.items() if (before.values.get(name) or None) != value}
+
+
 def edit(packet, changes, grow=False, reserve=RESERVE):
-    """`packet` (bytes) with `changes` ({name: value}) made: Edited, or a Refusal saying why it was not edited."""
+    """`packet` (bytes) with `changes` ({name: value}) made: Edited, or a Refusal saying why it was not edited. What it
+    builds is not trusted here: the write checks it (checked) before a byte of it is written."""
     try:
-        unknown = sorted(set(changes) - set(PROPERTIES))
-        if unknown:
-            raise _Refused("%s is not a property TagPup owns." % unknown[0])
         before = _Packet(packet)
-        wanted = {name: _wanted(name, changes[name]) for name in PROPERTIES if name in changes}
-        moved = {name: value for name, value in wanted.items() if (before.values.get(name) or None) != value}
+        moved = _moved(before, changes)
         if not moved:
             return containers.Edited(packet, False)
         pieces, at = [], 0
@@ -531,9 +545,46 @@ def edit(packet, changes, grow=False, reserve=RESERVE):
             result = b"".join(pieces) + packet[at:]
             if len(result) != len(packet) and not grow:
                 raise _Refused("The packet has no wrapper and so no padding: the change needs it to grow.")
-        expected = {name: value for name, value in {**before.values, **moved}.items() if value is not None}
-        if _Packet(result).values != expected:
-            raise _Refused("The edited packet does not read back as written.")
         return containers.Edited(result, len(result) != len(packet))
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def _value_spans(node):
+    """The byte spans of the text a property's node holds: an attribute's value, a text element's, or each rdf:li's of
+    its Alt or Bag."""
+    if isinstance(node, _Attribute):
+        return [(node.value_start, node.value_end)]
+    leaves = node.children[0].children if node.children else [node]
+    return [(leaf.open_end, leaf.close_start) for leaf in leaves]
+
+
+def checked(packet, old, changes):
+    """None when `packet`, the bytes edit(old, changes) built for a write, passes the check a write's packet passes
+    before a byte of it is written (Q10 of docs/plans/own-metadata-library.md; segment_edits, its one caller, on every
+    packet it gives in_place); else a containers.Refusal, NOT_CHECKED with what failed. Strict, sharing with the edit
+    only the parse and the values' normalising (_moved): UTF-8 throughout; no C0 control character but tab, line feed
+    and carriage return (no XML 1.0 carries one); a strict parse by expat, no tolerance (_Packet as an edit parses: every
+    prefix bound to a namespace, no DTD, comment or text where an edit splices); each owned property `changes` moves
+    reads back as given, every other as `old` held it; and in each value the edit wrote, `&`, `<` and `>` escaped (a
+    bare `&` or `<` expat refuses, a bare `>` it reads as text)."""
+    try:
+        try:
+            packet.decode("utf-8")
+        except UnicodeDecodeError as problem:
+            raise _Refused("it is not UTF-8 at byte %d" % problem.start) from None
+        if len(packet.translate(None, _C0)) != len(packet):
+            raise _Refused("it holds a control character XML cannot carry")
+        before = _Packet(old)
+        moved = _moved(before, changes)
+        after = _Packet(packet)
+        expected = {name: value for name, value in {**before.values, **moved}.items() if value is not None}
+        differs = sorted(name for name in set(expected) | set(after.values) if expected.get(name) != after.values.get(name))
+        if differs:
+            raise _Refused("%s does not read back as given" % differs[0])
+        for name in moved:
+            if name in after.nodes and any(b">" in packet[start:end] for start, end in _value_spans(after.nodes[name][1])):
+                raise _Refused("%s holds a > not escaped" % name)
+    except _Refused as why:
+        return containers.Refusal(NOT_CHECKED % str(why).rstrip("."))
+    return None
