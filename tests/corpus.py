@@ -1443,6 +1443,49 @@ def iptc_after_phut(path, exiftool=None, _ffmpeg=None):
     return _before_picture(path, "iptc_after_phut", iptc_segment(resources))
 
 
+def _app13_laid(base, block=lambda data: data, before=b"", after=b""):
+    """A lay of the item `base`: its APP13's IPTC block made `block(its data)`, `before` laid before its first resource
+    and `after` after its last."""
+    def lay(data):
+        from tagpup.files import containers
+        held = _one(data, "iptc")
+        body = data[held.offset + 4:held.end]
+        resources, _stray = containers.walked_resources(held)
+        laid = b"".join(resource(each.id, block(body[each.data:each.data + each.length])) if each.iptc
+                        else body[each.offset:each.offset + each.size] for each in resources)
+        return data[:held.offset] + iptc_segment(before + laid, after=after) + data[held.end:]
+    return lay
+
+
+@_item(".jpg")
+def iptc_tail(path, exiftool, _ffmpeg=None):
+    """`tagged`, its IPTC block ending in a Keywords dataset that says 64 bytes and holds 5, as the 251 / 0 / 0 / 0 JPEGs
+    hold bytes no whole dataset: read up to it, kept byte for byte by a write (J3b)."""
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", lambda data: data + b"\x1c\x02\x19\x00\x40short"))
+
+
+@_item(".jpg")
+def iptc_utf8_marked_twice(path, exiftool, _ffmpeg=None):
+    """`iptc_utf8`, its UTF-8 marker (1:90) held twice, as the 3 / 0 / 0 / 0 JPEGs hold it: kept by a write (J3b)."""
+    marker = _dataset(1, 90, b"\x1b%G")
+    return _laid(path, exiftool, "iptc_utf8", _app13_laid("iptc_utf8", lambda data: data.replace(marker, marker * 2, 1)))
+
+
+@_item(".jpg")
+def app13_phut(path, exiftool, _ffmpeg=None):
+    """`tagged`, its APP13 holding two of ImageReady's PHUT resources before its IPTC block, as 1 / 0 / 0 / 0 JPEGs hold
+    them: walked past by the read, kept by a write (J3b)."""
+    phut = b"PHUT" + resource(0x0835, bytes(68))[4:] + b"PHUT" + resource(0x0834, bytes(4))[4:]
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", before=phut))
+
+
+@_item(".jpg")
+def app13_stray(path, exiftool, _ffmpeg=None):
+    """`tagged`, its APP13 ending in 6 bytes that begin no resource, as 1 / 0 / 0 / 0 JPEGs end it: kept by a write
+    (J3b)."""
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", after=b"\0\0\x01\x02\0\0"))
+
+
 def _picture_made(path, exiftool, kind, values):
     """The kept PNG or TIFF (`kind`, PIL's) of noise given `values` by ExifTool."""
     def build(target):

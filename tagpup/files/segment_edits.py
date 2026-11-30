@@ -24,7 +24,8 @@ would be answered over the main packet's, and the write is not the library's.
 
 Two EXIF segments (73 / 0 / 0 / 0, J3b): each is given the write, as ExifTool's write gives each EXIF it meets the new
 values (and its read answers the later copy of a tag both hold): a patch where both fit, else the rewrite of both;
-either refused by its editor is no write of the library's.
+either refused by its editor is no write of the library's. Of two APP13 (0 / 2 / 3 / 0) the one holding the IPTC
+block is edited and the other kept byte for byte (_segments).
 
 Every XMP packet new_header or new_packet gives the patch is checked first (xmp_packet.checked, Q10 of
 docs/plans/own-metadata-library.md): one that fails it raises tagpup.core.result.Refused with its sentence, no write
@@ -404,8 +405,11 @@ def _extension_kept(layout, header, wanted):
 
 def _segments(layout, kind):
     """The segments of `kind` a write edits: every EXIF segment (_EDITORS' one per kind but EXIF, which a photo may hold
-    twice: the module), the one XMP or IPTC segment; (None,) for none."""
+    twice: the module); of two APP13 (0 / 2 / 3 / 0) the one holding the IPTC block, else the first, as ExifTool's
+    write adds one to the first, the other kept byte for byte; the one XMP segment; (None,) for none."""
     found = layout.of_kind(kind)
+    if kind == "iptc" and len(found) > 1:
+        return [next((each for each in found if any(resource.iptc for resource in each.resources)), found[0])]
     if len(found) > 1 and kind != "exif":
         raise ValueError("a header holding two %s segments is not a write's (in_place._header_of)" % kind)
     return found or (None,)

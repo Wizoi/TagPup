@@ -1,8 +1,9 @@
 """The datasets TagPup owns in a JPEG's IPTC block, read and edited (docs/PLAN_OWN_METADATA.md, M3).
 
 Pure: an APP13 segment's body in -- what follows its marker and length, "Photoshop 3.0" and its 8BIM resources -- and
-bytes out; no file. A JPEG with two APP13 segments (Photoshop splits a large block across them) is its caller's to refuse:
-`containers.Jpeg.iptc` is None for it.
+bytes out; no file. A JPEG with two APP13 segments is its caller's: segment_edits edits the one holding 0x0404 and keeps
+the other, in_place refusing two that hold it or one whose walk leaves bytes over (a resource Photoshop split across
+them).
 
 `read(body)` is {field: value} of the owned datasets the block holds (DATASETS; Keywords a list of str, the rest a str),
 each read in the block's character set with a trailing run of NULs off; `held(body)` the same as ExifTool reads a block
@@ -13,8 +14,13 @@ one goes at the end of its record), the character set (1:90) and the version dat
 holds a dataset and lacks its version, so 1:00 only beside another dataset of record 1 (a 1:90), where ExifTool adds
 1:00 to every block it writes (no reader reads the versions; metadata_check.KNOWN); every other dataset and every
 other resource, the IPTCDigest (0x0425) among them (DECISIONS 2026-11-03: left stale, as ExifTool leaves it), keep
-their bytes. Zero bytes after the last dataset are
-dropped, as ExifTool drops them, so an edit is ExifTool's byte for byte where it lays the datasets as ExifTool does. The body
+their bytes, a resource of another signature than 8BIM (ImageReady's PHUT, 1 / 0 / 0 / 0) and bytes after the last
+resource (1 / 0 / 0 / 0) among them (J3b). Zero bytes after the last dataset are
+dropped, as ExifTool drops them, so an edit is ExifTool's byte for byte where it lays the datasets as ExifTool does; other
+bytes there that begin no whole dataset (a dataset cut short, stray bytes: 27 / 250 / 9 operations of the J3a census)
+are kept byte for byte after the datasets (J3b): ExifTool's write drops them, its read stops where they begin, so
+either reads alike, and nothing the photo holds is lost. A 1:90 held more than once, every copy the UTF-8 marker
+(3 / 0 / 0 / 0), is kept as it is, as ExifTool's write keeps it. The body
 keeps its length when the change fits, the dummy resource (`containers.PAD_RESOURCE`) at its end taking up or giving
 the room as the in-place patch lays it; `length_changed` says it did not fit, for the caller to choose a patch or a
 rewrite. A value equal to what the block holds changes no byte.
@@ -56,12 +62,13 @@ def _record(key, value):
 class _Block:
     """A body read: its resources, the 0x0404 resource (None), its datasets' (key, bytes) in order, the character set
     and the owned values. `lenient` reads it as ExifTool does (`held`), where an edit refuses: its datasets up to the
-    first byte that begins no whole dataset (a dataset cut short, stray bytes: ExifTool's read stops there too), bytes
-    after the last 8BIM resource left unread, a NUL inside a text kept, a byte of a UTF-8 text that is not UTF-8 read as
-    "?", a dataset other than Keywords held twice answered by its last, a character set (1:90) held more than once
-    taken when every copy is the UTF-8 marker (3 / 0 / 0 / 0 JPEGs hold two, counted 2026-11-29), resources of another
-    signature than 8BIM walked past (containers.Resource.foreign). `walked`, the layout's walk of the body's resources
-    (containers.walked_resources), is not walked again."""
+    first byte that begins no whole dataset (a dataset cut short, stray bytes: ExifTool's read stops there too; `tail`,
+    kept by an edit), bytes after the last resource left unread (`stray`, kept by an edit), a NUL inside a text kept,
+    a byte of a UTF-8 text that is not UTF-8 read as "?", a dataset other than Keywords held twice answered by its
+    last; either takes a character set (1:90) held more than once when every copy is the UTF-8 marker (3 / 0 / 0 / 0
+    JPEGs hold two, counted 2026-11-29), and walks past resources of another signature than 8BIM
+    (containers.Resource.foreign). `walked`, the layout's walk of the body's resources (containers.walked_resources),
+    is not walked again."""
 
     def __init__(self, body, limit, lenient=False, walked=None):
         self.lenient = lenient
@@ -71,24 +78,21 @@ class _Block:
         if found is None:
             raise _Refused("The APP13 segment is not a Photoshop 3.0 one.")
         self.body, (self.resources, stray) = body, found
-        if stray and not lenient:
-            raise _Refused("%d bytes after the last resource are no resource." % stray)
-        if any(each.foreign for each in self.resources) and not lenient:
-            raise _Refused("The APP13 segment holds a resource signed other than 8BIM, which an edit does not lay again.")
+        self.stray = body[len(body) - stray:] if stray else b""
         blocks = [each for each in self.resources if each.iptc]
         if len(blocks) > 1:
             raise _Refused("The segment holds two IPTC (0x0404) resources.")
         self.iptc = blocks[0] if blocks else None
         data = body[self.iptc.data:self.iptc.data + self.iptc.length] if self.iptc else b""
         records, stop = containers.iptc_records(data)
-        if not lenient and (data[stop:].strip(b"\0") or any(each.extended for each in records)):
-            raise _Refused("The IPTC block holds bytes at %d that are no whole dataset (a length that runs past the "
-                           "block, an extended length, or stray bytes)." % stop)
+        if not lenient and any(each.extended for each in records):
+            raise _Refused("The IPTC block holds a dataset of an extended length, which an edit does not lay again.")
+        self.tail = data[stop:] if data[stop:].strip(b"\0") else b""
         self.records = [((each.record, each.dataset), data[each.offset:each.end]) for each in records]
         held = [((each.record, each.dataset), data[each.start:each.end]) for each in records]
         marks = [value for key, value in held if key == CHARSET]
-        if any(mark != UTF8 for mark in marks) or (len(marks) > 1 and not lenient):
-            raise _Refused("The IPTC block's character set (1:90) is not one UTF-8 marker.")
+        if any(mark != UTF8 for mark in marks):
+            raise _Refused("The IPTC block's character set (1:90) is not the UTF-8 marker.")
         self.charset = "utf-8" if marks else "cp1252"
         self.values = {}
         for field, key in DATASETS.items():
@@ -111,13 +115,14 @@ class _Block:
             raise _Refused("A value of %s is not %s text." % (field, self.charset)) from None
 
     def kept(self, skip):
-        """(every resource but 0x0404 and a last pad, every dataset not owned and not of `skip`): what an edit keeps."""
+        """(every resource but 0x0404 and a last pad, every dataset not owned and not of `skip`, the bytes after the last
+        dataset that begin none, the bytes after the last resource): what an edit keeps."""
         last = self.resources[-1] if self.resources else None
         resources = tuple(self.body[each.offset:each.offset + each.size] for each in self.resources
                           if each.id != containers.IPTC_RESOURCE
                           and not (each is last and each.id == containers.PAD_RESOURCE))
         owned = set(DATASETS.values()) | skip
-        return resources, tuple(whole for key, whole in self.records if key not in owned)
+        return resources, tuple(whole for key, whole in self.records if key not in owned), self.tail, self.stray
 
 
 def read(body, limit=LIMIT):
@@ -192,11 +197,12 @@ def _rebuilt(before, moved, charset):
         if any(each[0] == number for each, _ in records) and not any(each == key for each, _ in records):
             records.insert(_place(records, number), (key, _record(key, value)))
             added.add(key)
-    return b"".join(whole for _, whole in records), added
+    return b"".join(whole for _, whole in records) + before.tail, added
 
 
 def _laid(before, data):
-    """The body `before` with 0x0404 holding `data`, and the dummy resource after the last taking up the room left."""
+    """The body `before` with 0x0404 holding `data`, and the dummy resource after the last taking up the room left,
+    the bytes after the last resource after it."""
     body, kept = before.body, []
     last = before.resources[-1] if before.resources else None
     for each in before.resources:
@@ -207,9 +213,9 @@ def _laid(before, data):
             kept.append(body[each.offset:each.offset + each.size])
     if before.iptc is None:
         kept.append(containers.resource(containers.IPTC_RESOURCE, data))
-    core = body[:before.resources[0].offset if before.resources else len(body)] + b"".join(kept)
-    room = len(body) - len(core)
-    return core + containers.pad_resource(room) if room >= containers.LEAST_RESOURCE else core
+    core = body[:before.resources[0].offset if before.resources else len(body) - len(before.stray)] + b"".join(kept)
+    room = len(body) - len(core) - len(before.stray)
+    return (core + containers.pad_resource(room) if room >= containers.LEAST_RESOURCE else core) + before.stray
 
 
 def edit(body, changes, limit=LIMIT):

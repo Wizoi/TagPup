@@ -397,22 +397,24 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual(["Beach", "Trips/Coast"], keywords_of(made[-1]))
         self.assertEqual("Beach", field_of(made[-1], "IPTC:Keywords"), "a tag added patches the XMP alone")
 
-    def test_a_photo_with_two_app13_segments_is_rewritten(self):
+    def test_a_photo_with_two_app13_segments_is_patched_in_the_one_holding_iptc(self):
         # Photoshop splits its resources over two APP13 segments (0 / 2 / 3 photos in the census, docs/domains/files.md):
-        # in_place._header_of refuses the photo before any writer is asked.
+        # the one holding the IPTC block is the writer's, the other kept byte for byte (J3b); a tag added patches the
+        # XMP alone, IPTC left as it was (fields.XMP_ONLY).
         a = self.make("a.jpg", row=False)
         laid = corpus.second_app13(read(a))
         with open(a, "wb") as handle:
             handle.write(laid)
-        self.assertEqual(2, len(containers.read(io.BytesIO(read(a))).of_kind("iptc")))
+        second = containers.read(io.BytesIO(read(a))).of_kind("iptc")[1]
+        kept = read(a)[second.offset:]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
         with mock.patch.object(segment_edits, "new_header", wraps=segment_edits.new_header) as asked, \
                 saves_counted() as saved:
             result = self.add([a])
-        self.assertEqual((1, [], 0, 0), (result.changed, result.errors, saved.call_count, asked.call_count),
+        self.assertEqual((1, [], 1, 1), (result.changed, result.errors, saved.call_count, asked.call_count),
                          result.message())
-        self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
-                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+        self.assertEqual((["Beach", "Harbour"], "Beach", ["Beach", "Harbour"], kept),
+                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a), read(a)[second.offset:]))
 
     def test_a_caption_into_a_photo_of_two_pictures_with_no_iptc_makes_its_iptc_and_moves_the_second(self):
         self.caption_into_two_pictures_with_no_iptc(comment_first=False)
@@ -448,9 +450,9 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual((len(now), second), (found["MPF:MPImageStart"] + found["MPF:MPImageLength"],
                                               now[found["MPF:MPImageStart"]:]))
 
-    def test_a_photo_holding_a_resource_of_another_signature_is_rewritten(self):
+    def test_a_photo_holding_a_resource_of_another_signature_is_patched_and_keeps_it(self):
         # ImageReady's PHUT resource in the APP13, before the IPTC block (1 / 0 / 0 / 0 photos): the read walks past it
-        # as ExifTool's does; the patch lays again only what it reads, so in_place._header_of refuses the photo first.
+        # as ExifTool's does, and an edit keeps its bytes (J3b); a tag added patches the XMP alone.
         a = self.make("a.jpg", row=False)
         data = read(a)
         app13 = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
@@ -460,14 +462,17 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         with open(a, "wb") as handle:
             handle.write(laid)
         self.assertEqual(1, read(a).count(b"PHUT"))
+        app13 = containers.read(io.BytesIO(read(a))).of_kind("iptc")[0]
+        kept = read(a)[app13.offset:app13.end]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
         with mock.patch.object(segment_edits, "new_header", wraps=segment_edits.new_header) as asked, \
                 saves_counted() as saved:
             result = self.add([a])
-        self.assertEqual((1, [], 0, 0), (result.changed, result.errors, saved.call_count, asked.call_count),
+        self.assertEqual((1, [], 1, 1), (result.changed, result.errors, saved.call_count, asked.call_count),
                          result.message())
-        self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
-                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+        self.assertEqual((["Beach", "Harbour"], "Beach", ["Beach", "Harbour"], kept),
+                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a),
+                          read(a)[app13.offset:app13.end]))
 
     def test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing(self):
         # The photo panel's Save of the same keywords again, and Add to all selected of a tag the photo has. The file

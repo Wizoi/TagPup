@@ -26,7 +26,7 @@ the first scan's header, its EXIF, IPTC and XMP bodies changed and every other b
 (`new_header`, field_values.write): TagPup's own writer (tagpup.files.segment_edits.new_header), which keeps each
 segment at its old length (XMP by the whitespace before its packet's end, EXIF by zero bytes after its last data, IPTC
 by a dummy 8BIM resource, containers.PAD_RESOURCE). It is not a patch's, and the caller rewrites the whole file, when
-the file is no JPEG or holds two XMP or two APP13 segments, or bytes after its last 8BIM resource (`_header_of`), or
+the file is no JPEG or holds two XMP segments, or two APP13 it does not tell apart (`_header_of`), or
 the writer answers no header (segment_edits' rules: a change that does not fit, a segment it would have to make, a field
 it does not write, an XMP packet in IFD0, a property its extended XMP holds). An extended XMP's segments are never
 written: the main packet is patched and they keep their bytes (J3b). The photo is opened once, with no sharing on Windows, from the
@@ -85,9 +85,9 @@ SECONDS = 30.0
 
 #: The segments a patch may rewrite, by containers.Segment.kind.
 PATCHED_KINDS = ("exif", "xmp", "iptc")
-#: The patched kinds a photo holding two of is no patch's nor the library's rewrite: two EXIF are each written
-#: (segment_edits._segments).
-_ONE_ONLY = ("xmp", "iptc")
+#: The patched kind a photo holding two of is no patch's nor the library's rewrite: two EXIF are each written, of two
+#: APP13 the one holding the IPTC block (segment_edits._segments).
+_ONE_ONLY = ("xmp",)
 
 
 class Away(OSError):
@@ -265,15 +265,18 @@ def _truncate(handle, size):
 
 def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
-    patch's: no JPEG, no scan found, two XMP or two APP13 segments, or an APP13 holding bytes after its last resource
-    or a resource of another signature than 8BIM (iptc_block's edit refuses both). An extended XMP is the writer's to
-    take or refuse (segment_edits: the main packet edited, the extension kept)."""
+    patch's: no JPEG, no scan found, two XMP segments, or two APP13 segments of which two hold an IPTC block or one
+    holds bytes after its last resource (where Photoshop may have split a resource across them, which a walk of each
+    alone does not read). An extended XMP is the writer's to take or refuse (segment_edits: the main packet edited,
+    the extension kept)."""
     layout = containers.read(handle)
     if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
     if any(len(layout.of_kind(kind)) > 1 for kind in _ONE_ONLY):
         return None
-    if any(segment.stray or any(each.foreign for each in segment.resources) for segment in layout.of_kind("iptc")):
+    app13 = layout.of_kind("iptc")
+    if len(app13) > 1 and (any(segment.stray for segment in app13)
+                           or sum(any(each.iptc for each in segment.resources) for segment in app13) > 1):
         return None
     end = layout.segments[-1].end
     handle.seek(0)
