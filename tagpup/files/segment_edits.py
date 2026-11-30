@@ -341,7 +341,7 @@ def _block_held(kind, layout, header):
     resources (containers.Segment.resources). XMP is _xmp_held's."""
     found = layout.of_kind(kind)
     if kind == "iptc":
-        found = [each for each in found if any(resource.iptc for resource in each.resources)]
+        found = [each for each in found if each.holds_iptc]
         if len(found) > 1:
             return containers.Refusal("It holds two IPTC blocks, in two APP13 segments; nothing was read from it.")
     if not found:
@@ -409,7 +409,7 @@ def _segments(layout, kind):
     write adds one to the first, the other kept byte for byte; the one XMP segment; (None,) for none."""
     found = layout.of_kind(kind)
     if kind == "iptc" and len(found) > 1:
-        return [next((each for each in found if any(resource.iptc for resource in each.resources)), found[0])]
+        return [next((each for each in found if each.holds_iptc), found[0])]
     if len(found) > 1 and kind != "exif":
         raise ValueError("a header holding two %s segments is not a write's (in_place._header_of)" % kind)
     return found or (None,)

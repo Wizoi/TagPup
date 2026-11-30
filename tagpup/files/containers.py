@@ -300,8 +300,8 @@ class Resource:
 
     @property
     def foreign(self):
-        """Of another signature than 8BIM: none of its ids is Photoshop's, and an edit, which lays again only what it
-        reads, refuses the segment holding it (iptc_block, in_place)."""
+        """Of another signature than 8BIM: none of its ids is Photoshop's; an edit keeps its bytes, as it keeps every
+        resource but 0x0404 (iptc_block, J3b)."""
         return self.signature != b"8BIM"
 
     @property
@@ -325,6 +325,12 @@ class Segment:
     @property
     def end(self):
         return self.offset + self.size
+
+    @property
+    def holds_iptc(self):
+        """An APP13 holding Photoshop's IPTC block (0x0404): of two APP13 (0 / 2 / 3 / 0), the one a write edits and a
+        read reads (segment_edits), two holding it no write of the library's (in_place._header_of)."""
+        return any(each.iptc for each in self.resources)
 
 
 @dataclass(frozen=True)

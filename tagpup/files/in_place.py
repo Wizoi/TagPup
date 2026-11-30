@@ -276,7 +276,7 @@ def _header_of(handle):
         return None
     app13 = layout.of_kind("iptc")
     if len(app13) > 1 and (any(segment.stray for segment in app13)
-                           or sum(any(each.iptc for each in segment.resources) for segment in app13) > 1):
+                           or sum(segment.holds_iptc for segment in app13) > 1):
         return None
     end = layout.segments[-1].end
     handle.seek(0)
