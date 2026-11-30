@@ -337,8 +337,10 @@ def _xmp_held(layout, header, exif):
 
 def _block_held(kind, layout, header):
     """{name: value} its block's read arm answers of the header's segment of `kind` ({} for none), or a Refusal: the
-    first of two EXIF segments, as ExifTool reads it; the APP13 holding the IPTC block, by the layout's walk of its
-    resources (containers.Segment.resources). XMP is _xmp_held's."""
+    first of two EXIF segments (ExifTool's read answers the later copy of a tag both hold, but no live photo's later
+    copy differs in a name read here: 0 of 73, 52 byte for byte the first, counted 2026-11-30; a write gives both the
+    same values, _segments); the APP13 holding the IPTC block, by the layout's walk of its resources
+    (containers.Segment.resources). XMP is _xmp_held's."""
     found = layout.of_kind(kind)
     if kind == "iptc":
         found = [each for each in found if each.holds_iptc]
