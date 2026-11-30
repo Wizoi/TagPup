@@ -897,6 +897,29 @@ def extension_guid_unnamed(path, exiftool, _ffmpeg=None):
 
 
 @_item(".jpg")
+def extension_copies_differing(path, exiftool, _ffmpeg=None):
+    """`extended_xmp`, its extension given an exif:DateTimeOriginal another second than the main packet's and an
+    xmp:Rating another than its, its GUID the new digest: ExifTool reads the extension after every segment, so answers
+    the main packet's DateTimeOriginal (read at priority 0: segment_edits._FIRST_COPY_KEPT) and the extension's Rating.
+    0 of 2,500 photo_index JPEGs sampled (113 with an extension; counted 2026-11-30); user action: none through the real
+    writers (ExifTool's split moves a property whole), a program that writes the extension alone."""
+    def lay(data):
+        from tagpup.files import containers
+        main, part = _one(data, "xmp"), _one(data, "xmp-extension")
+        body = data[part.offset + 4 + len(containers.XMP_EXTENSION_HEAD):part.end]
+        extended = body[40:].replace(b"</rdf:RDF>", (
+            b"<rdf:Description rdf:about='' xmlns:exif='http://ns.adobe.com/exif/1.0/'"
+            b" xmlns:xmp='http://ns.adobe.com/xap/1.0/'>"
+            b"<exif:DateTimeOriginal>2019-06-01T10:00:07</exif:DateTimeOriginal>"
+            b"<xmp:Rating>5</xmp:Rating></rdf:Description></rdf:RDF>"), 1)
+        guid = hashlib.md5(extended).hexdigest().upper().encode("ascii")
+        laid = segment(0xE1, containers.XMP_EXTENSION_HEAD + guid + struct.pack(">II", len(extended), 0) + extended)
+        return (data[:main.offset] + data[main.offset:main.end].replace(body[:32], guid) + data[main.end:part.offset]
+                + laid + data[part.end:])
+    return _laid(path, exiftool, "extended_xmp", lay)
+
+
+@_item(".jpg")
 def baked(path, exiftool, _ffmpeg=None):
     """`tagged` given a bake of 3 faces, its regions and face vectors in the main packet: 62,158 of 62,161 JPEGs hold a
     bake."""

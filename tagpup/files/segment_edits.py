@@ -237,21 +237,24 @@ _FIRST_COPY_KEPT = ("exif:", "tiff:", "exifEX:", "xmp:CreateDate", "xmp:ModifyDa
 
 def _xmp_held(layout, header, exif):
     """{name: value} of the photo's XMP as ExifTool reads it, or a Refusal: the packet the EXIF holds (`exif`,
-    exif_block.held's PACKET: 39 / 0 / 0 / 0) and the APP1 packet, in file order, a property both hold answered by the
-    later, or by the earlier where ExifTool reads it at priority 0 (_FIRST_COPY_KEPT: the photo_index JPEGs whose two
-    packets differ in DateTimeOriginal); then the extension the APP1 packet names, joined by its GUID (xmp_packet.joined: 2,488
-    / 85 / 5 / 7), which ExifTool reads after every segment."""
+    exif_block.held's PACKET: 39 / 0 / 0 / 0) and the APP1 packet, in file order, then the extension the APP1 packet
+    names, joined by its GUID (xmp_packet.joined: 2,489 / 85 / 5 / 7), which ExifTool reads after every segment; a
+    property two of them hold answered by the later, or by the earlier where ExifTool reads it at priority 0
+    (_FIRST_COPY_KEPT: the photo_index JPEGs whose two packets differ in DateTimeOriginal)."""
     main = layout.of_kind("xmp")
     packets = [(segment.offset, header[segment.offset + 4 + len(containers.XMP_HEAD):segment.end]) for segment in main]
     if exif.get(exif_block.PACKET) is not None:
         packets.append((layout.of_kind("exif")[0].offset, exif[exif_block.PACKET]))
     values, named = {}, None
+
+    def take(found):
+        values.update({name: value for name, value in found.items()
+                       if name not in values or not name.startswith(_FIRST_COPY_KEPT)})
     for at, packet in sorted(packets):
         found = _packet_held(packet)
         if isinstance(found, containers.Refusal):
             return found
-        values.update({name: value for name, value in found.items()
-                       if name not in values or not name.startswith(_FIRST_COPY_KEPT)})
+        take(found)
         if main and at == main[0].offset:
             named = found.get(xmp_packet.EXTENDED)
     parts = [header[segment.offset + 4 + len(containers.XMP_EXTENSION_HEAD):segment.end]
@@ -261,7 +264,7 @@ def _xmp_held(layout, header, exif):
         found = extended if isinstance(extended, containers.Refusal) else _packet_held(extended)
         if isinstance(found, containers.Refusal):
             return found
-        values.update(found)
+        take(found)
     return values
 
 
