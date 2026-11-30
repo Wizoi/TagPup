@@ -12,6 +12,9 @@ it was. Real ExifTool, on JPEGs whose XMP segment is put in by hand, as the phot
 One command (#271): the values set and the cleared fields (`-FIELD=`) were two commands, and a crash between them left a
 file holding neither what the plan read nor what it was to hold, which settling calls a conflict and never finishes; a
 DocumentID went in a command of its own too (#282). The clears still happen, in the one command that sets the rest.
+A JPEG write of the fields the library's editors write is the library's own rewrite (J3a), no ExifTool command: the
+one-command claims are ExifTool's rewrite's, asked for by `by_exiftool` (a bake's fields and J3b's layouts are still
+ExifTool's).
 """
 import hashlib
 import os
@@ -178,7 +181,7 @@ class AKeywordWrite(unittest.TestCase):
         values["XMP:Description"] = "Regatta"
         with ExifToolSession(executable=EXIFTOOL) as et:
             with mock.patch.object(et, "execute", wraps=et.execute) as execute:
-                field_values._write(et, self.photo, values)
+                field_values._write(et, self.photo, values, by_exiftool=True)
             self.assertEqual(1, execute.call_count, "a write was %d ExifTool commands" % execute.call_count)
             held = field_values._read_one(et, self.photo, list(values))
         self.assertTrue(fields.same_fields(held, values), held)
@@ -189,7 +192,7 @@ class AKeywordWrite(unittest.TestCase):
         values = {"XMP:HierarchicalSubject": [], "EXIF:XPKeywords": ""}
         with ExifToolSession(executable=EXIFTOOL) as et:
             with mock.patch.object(et, "execute", wraps=et.execute) as execute:
-                field_values._write(et, self.photo, values)
+                field_values._write(et, self.photo, values, by_exiftool=True)
             self.assertEqual(1, execute.call_count)
             self.assertIn("-m", execute.call_args.args, "a clear alone is written as every write is")
             held = field_values._read_one(et, self.photo, ["XMP:HierarchicalSubject", "EXIF:XPKeywords", "XMP:Subject"])
@@ -201,7 +204,7 @@ class AKeywordWrite(unittest.TestCase):
                   "XMP:HierarchicalSubject": []}
         with ExifToolSession(executable=EXIFTOOL) as et:
             with mock.patch.object(et, "execute", wraps=et.execute) as execute:
-                field_values._write(et, self.photo, values)
+                field_values._write(et, self.photo, values, by_exiftool=True)
             self.assertEqual(1, execute.call_count, "a write was %d ExifTool commands" % execute.call_count)
             held = field_values._read_one(et, self.photo, list(values))
         self.assertTrue(fields.same_fields(held, values), held)
@@ -211,7 +214,7 @@ class AKeywordWrite(unittest.TestCase):
             field_values._write(et, self.photo, {identity.DOCUMENT_ID_FIELD: "xmp.did:harbour-0002"})
             values = {identity.DOCUMENT_ID_FIELD: "", "XMP:Subject": ["Places/Quay"]}
             with mock.patch.object(et, "execute", wraps=et.execute) as execute:
-                field_values._write(et, self.photo, values)
+                field_values._write(et, self.photo, values, by_exiftool=True)
             self.assertEqual(1, execute.call_count)
             held = field_values._read_one(et, self.photo, list(values))
         self.assertEqual(([], ["Places/Quay"]), (held[identity.DOCUMENT_ID_FIELD], held["XMP:Subject"]))

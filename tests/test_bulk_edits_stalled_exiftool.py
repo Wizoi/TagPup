@@ -19,7 +19,7 @@ import test_bulk_edits as T  # noqa: E402
 
 import page_writes  # noqa: E402
 import photo_rows  # noqa: E402
-from tagpup.files import exiftool_session, field_values, metadata, names, shares  # noqa: E402
+from tagpup.files import exiftool_session, field_values, in_place, metadata, names, shares  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.services import batches, file_changes, journal, relink_photos, tagging  # noqa: E402
 
@@ -580,6 +580,17 @@ class AScratchFileAnInterruptedWriteLeft(T.Bulk):
         self.assertEqual((held.st_mtime, held.st_size), (after.st_mtime, after.st_size))
         with open(self.scratch, "rb") as handle:
             self.assertEqual(b"another write's, under way", handle.read())
+
+    def test_no_writer_of_a_scratch_file_writes_it_for_longer_than_the_age_one_is_left_for(self):
+        """A scratch file older than SCRATCH_STALE is removed as no write's under way: true only while neither writer of it
+        writes it longer. ExifTool's command is killed at its deadline; the library's own rewrite is one call bounded by
+        in_place.SECONDS. Either raised past the rule would have the next write remove a scratch file still being
+        written; the owner is told to wait the rule's age, not either writer's."""
+        self.assertLessEqual(exiftool_session.DEFAULT_TIMEOUT, file_changes.SCRATCH_STALE)
+        self.assertLessEqual(in_place.SECONDS, file_changes.SCRATCH_STALE)
+        told = str(exiftool_session.written_lately(exiftool_session.ScratchInTheWay(), 600))
+        self.assertIn("written in the last 10 minutes", told)
+        self.assertIn("try again after 10 minutes", told)
 
     @unittest.skipUnless(os.name == "nt", "a file open for writing is refused its removal only on Windows")
     def test_a_stale_scratch_file_the_share_will_not_let_go_of_is_left_and_the_owner_told_to_delete_it(self):

@@ -440,6 +440,48 @@ segment byte-equal, idempotent); `tests/test_a_file_holds_what_exiftool_kept.py`
 (`tests/test_a_photo_written_by_its_own_editors.py`); a share that hangs mid-rewrite (the scratch settled);
 `--real-exiftool`. Rollback: a revert.
 
+*J3a as built (2026-11-30), cut at the rewrite of what the photo already has; its census the input of J3a-2.*
+`segment_edits.new_file` grows a segment, makes an IPTC block, gives a NUL XMP segment a blank packet and moves the
+MPF's offsets; it makes no EXIF entry and no segment but IPTC. **J3a-2** (the next branch) makes what the census
+finds: an IFD0 entry (Orientation for a turn, 21,605; ImageDescription / XPComment for a caption set, 2). Stay
+ExifTool's rewrite (the main session, 2026-11-30): the 225 rdf-root packets and the 3 photos with no EXIF segment. An
+XPKeywords or DateTimeOriginal entry to make, and an XMP segment to make, are 0 in the census: J3a-2 builds them only
+with a live count or the user action that makes one. A block an editor
+built that does not read back is `Refused`, never rewritten (Q10, `Refusal(fault=True)`).
+
+Census of every JPEG of the four libraries (read-only, the branch's code, counted 2026-11-30): 62,137 read
+(photo_index 57,392, kr-track 2,181, mu_dance 1,256 of 1,280 (24 unreadable), renton_parkrun 1,308). Each operation
+planned as the app plans it (`tagging._keywords_plan` over the tags held, `fields.caption_fields`,
+`photos.date_shift_plan(90)`, `photos.rotate_plan("right")`) and given to `new_header`, then `new_file`:
+
+| Writer, and why | keyword added | last keyword off | keywords cleared | caption set | caption cleared | Date Taken shifted | turned right |
+|---|---|---|---|---|---|---|---|
+| the patch in place | 59,135 | 55,538 | 55,336 | 59,143 | 13,746 | 59,375 | 37,592 |
+| **the library's rewrite** | 6 | 1,874 | 1,880 | 4 | 41 | 0 | 3 |
+| nothing to write | 0 | 1,764 | 1,764 | 0 | 48,176 | 53 | 0 |
+| refused, a block at fault | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **ExifTool's rewrite**, all reasons | 2,996 | 2,961 | 3,157 | 2,990 | 174 | 2,709 | 24,542 |
+| - an IFD0 entry to make (J3a-2) | 0 | 0 | 0 | 2 | 0 | 0 | 21,605 |
+| - no EXIF segment (stays ExifTool's) | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| - an rdf-root packet, no x:xmpmeta (stays ExifTool's) | 225 | 225 | 225 | 225 | 0 | 0 | 225 |
+| - XMP over its 64 KB segment (J3b's split) | 69 | 37 | 0 | 61 | 0 | 0 | 0 |
+| - EXIF over its 64 KB segment | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| - an XMP packet in IFD0 (J3b) | 39 | 39 | 39 | 39 | 35 | 39 | 39 |
+| - an EXIF block not followed (the editor refuses) | 0 | 0 | 7 | 0 | 7 | 7 | 7 |
+| - an IPTC block with bytes no whole dataset (J3b) | 0 | 27 | 250 | 0 | 9 | 0 | 0 |
+| - an IPTC 1:90 that is not one UTF-8 marker | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
+| - extended XMP (J3b) | 2,583 | 2,558 | 2,558 | 2,583 | 58 | 2,583 | 2,583 |
+| - two EXIF segments (J3b) | 73 | 73 | 73 | 73 | 64 | 73 | 73 |
+| - two APP13 segments (J3b) | 5 | 0 | 0 | 5 | 0 | 5 | 5 |
+| - APP13 bytes after its last resource (J3b) | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| - an APP13 resource not 8BIM (J3b) | 1 | 1 | 1 | 1 | 0 | 1 | 1 |
+
+The turn's entry to make, by library: 16,967 / 2,092 / 1,249 / 1,297 (photo_index / kr-track / mu_dance /
+renton_parkrun); the 3 photos with no EXIF are renton_parkrun's. A keyword write made no XPKeywords entry and a date
+shift no DateTimeOriginal (a shift moves only the dates a photo holds; a Date Taken set on a photo holding none is no
+operation the census ran). An EXIF copy over 64 KB is 0 in every operation, so the stale-copy answer section 3 gives it
+is not built (no instance). The census script is the worker's scratch (`census.py`), not merged.
+
 **J3b. The JPEG layouts** (Files; about 600 added lines). Extended XMP kept on an edit of the main packet, a packet over
 a segment split (`xmp_packet.split`: GUID, MD5, chunk offsets); the IFD0 packet written with APP1's; two APP13 read and
 written as the oracle reads them; two EXIF, the first written and the second kept; bytes after the last 8BIM, and an IPTC block's unreadable tail, kept. Gate: a corpus item for each, laid from a

@@ -15,7 +15,8 @@ save's undo puts back the bytes; the writer itself, given it, writes no byte and
 A keyword holding `&` and one outside cp1252 are patched and read back by the library's own reader, no ExifTool started,
 and ExifTool, the oracle, reads them as written; a packet that fails its check before a byte (xmp_packet.checked, Q10:
 a fault of the writer, stood in by its edit's bytes damaged) is refused with its sentence: no byte written, no patch
-saved to the journal, no change kept, and no ExifTool rewrite.
+saved to the journal, no change kept, and no ExifTool rewrite; so is an EXIF block that does not read back as written
+(containers.Refusal's `fault`; on the code before, ExifTool's rewrite).
 A turn of a photo whose packet holds tiff:Orientation and whose thumbnail an Orientation of its own (hazard c), and a
 photo holding a second XMP packet inside its EXIF (IFD0 tag 0x02BC: ExifTool's rewrite, read back as asked; the same
 entry under another tag patched in place), are F12's: tests/test_a_photos_fields_read_and_written.py on the corpus's
@@ -35,6 +36,11 @@ through fails test_a_photo_with_two_app13_segments_is_rewritten; file_changes._h
 (the planner before the fix), or in_place.patch_jpeg answering () when no byte changes, fails
 test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing; segment_edits giving in_place a packet
 without xmp_packet.checked (the code before stage J2b-2) fails test_a_packet_failing_its_check_writes_no_byte_and_journals_nothing.
+
+A caption written into a just-look photo holding two pictures (MPF) and no IPTC is the library's rewrite
+(segment_edits.new_file, J3a): its IPTC segment made after the MPF, whose offset of the second picture moves by it, so
+ExifTool, the oracle, finds that picture where it was, ending where the file ends. On the code before J3a it is
+ExifTool's rewrite, refused here; new_file not moving the MPF's offsets fails it.
 """
 import io
 import json
@@ -55,7 +61,7 @@ from test_file_journal import (EXIFTOOL, Crash, FilesCase, crash_at, cut_patch, 
 
 import page_writes  # noqa: E402
 from tagpup.core import fields  # noqa: E402
-from tagpup.files import containers, exiftool_session, field_values, in_place, segment_edits, xmp_packet  # noqa: E402
+from tagpup.files import containers, exif_block, exiftool_session, field_values, in_place, segment_edits, xmp_packet  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import batches, bulk_edit, file_changes, photos as photo_actions, tagging  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -250,6 +256,26 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
                                     self.rows("SELECT id FROM change_files")), "a change that wrote nothing was kept")
         self.assertEqual((["Beach"], ["Beach"]), (keywords_of(a), self.indexed(a)))
 
+    def test_an_exif_block_that_does_not_read_back_as_written_is_refused_never_rewritten(self):
+        """The same fault in the EXIF editor (#3611): a Date Taken shift whose EXIF block, as the editor built it, does
+        not read back as written is refused with the editor's sentence, segment_edits the one place deciding: no byte
+        written, no patch saved, no ExifTool. Before, it was "not a patch" and ExifTool's rewrite hid it."""
+        (a,) = self.upright(["a.jpg"])
+        original = read(a)
+        real = exif_block._wanted
+
+        def misspelt(name, value, order):
+            # A writer that lays a date's bytes wrong: the same length, another date.
+            held, laid = real(name, value, order)
+            return held, laid if laid is None or name != "DateTimeOriginal" else laid[:2] + (laid[2].replace(b":", b";", 1),)
+        no_exiftool = mock.patch.object(exiftool_session, "ExifToolSession",
+                                        side_effect=AssertionError("ExifTool started: a rewrite"))
+        with mock.patch.object(exif_block, "_wanted", misspelt), no_exiftool, saves_counted() as saved, \
+                self.assertLogs(segment_edits.log, "ERROR"):
+            result = photo_actions.shift_date_taken(self.library, [a], 90, exiftool_fields.opened(self, EXIFTOOL))
+        self.assertEqual((0, 0, original), (result.changed, saved.call_count, read(a)), result.message())
+        self.assertIn("The edited EXIF block does not read back as written.", result.message())
+
     def test_a_person_added_to_a_photo_whose_keywords_are_in_iptc_alone(self):
         # 151 photo_index rows hold IPTC keywords and no XMP:Subject (counted read-only, 2026-11-05). The planner
         # reads both copies, so XMP is given every keyword, not the person alone; IPTC keeps what it held.
@@ -387,6 +413,40 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
                          result.message())
         self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
                          (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+
+    def test_a_caption_into_a_photo_of_two_pictures_with_no_iptc_makes_its_iptc_and_moves_the_second(self):
+        self.caption_into_two_pictures_with_no_iptc(comment_first=False)
+
+    def test_a_caption_into_a_photo_whose_first_segment_is_a_comment_keeps_the_start_of_file_first(self):
+        # A COM before the APP1: the made IPTC was laid before the SOI, no JPEG, the picture check refused it twice.
+        self.caption_into_two_pictures_with_no_iptc(comment_first=True)
+
+    def caption_into_two_pictures_with_no_iptc(self, comment_first):
+        photo = corpus.of("mpf", self.folder, EXIFTOOL, None)
+        data = read(photo)
+        app13 = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
+        data = data[:app13.offset] + data[app13.end:]       # before the MPF: its offsets as they were
+        if comment_first:
+            data = data[:2] + b"\xff\xfe\x00\x08made\x00\x00" + data[2:]
+        with open(photo, "wb") as handle:
+            handle.write(data)
+        second = data[-3359:]
+        values = {"XMP:Description": "Boats at dusk", "IPTC:Caption-Abstract": "Boats at dusk",
+                  "EXIF:ImageDescription": "Boats at dusk"}
+        with mock.patch.object(field_values, "_command", side_effect=AssertionError("ExifTool's rewrite was run")):
+            self.assertEqual((), tuple(exiftool_fields.opened(self, EXIFTOOL).write(photo, values)))
+        now = read(photo)
+        markers = [each.marker for each in containers.read(io.BytesIO(now)).segments]
+        self.assertEqual(b"\xff\xd8", now[:2], "the start of file is first")
+        if comment_first:
+            self.assertEqual([0xED, 0xFE], markers[:2], "the IPTC made before the first segment that is no APP")
+        else:
+            self.assertEqual([0xE0, 0xE1, 0xE1, 0xE2, 0xED, 0xDB], markers[:6], "the IPTC made after the MPF")
+        with ExifToolSession(executable=EXIFTOOL) as et:
+            (found,) = et.get_tags([photo], ["MPImageStart", "MPImageLength", "IPTC:Caption-Abstract"])
+        self.assertEqual("Boats at dusk", found["IPTC:Caption-Abstract"])
+        self.assertEqual((len(now), second), (found["MPF:MPImageStart"] + found["MPF:MPImageLength"],
+                                              now[found["MPF:MPImageStart"]:]))
 
     def test_a_photo_holding_a_resource_of_another_signature_is_rewritten(self):
         # ImageReady's PHUT resource in the APP13, before the IPTC block (1 / 0 / 0 / 0 photos): the read walks past it

@@ -1069,7 +1069,7 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
         if left is None:
             failed = _written(fields, row, target, saving, minting)      # once: a second failure is the write's own
         elif left == SCRATCH_UNDER_WAY:
-            failed = exiftool_session.written_lately(failed)
+            failed = exiftool_session.written_lately(failed, SCRATCH_STALE)
     if isinstance(failed, field_values.PictureChanged):
         # Made twice (field_values.written_once_more): the journal's note of it, which the doctor counts.
         failed = field_values.PictureChanged(file_journal.PICTURE_CHANGED)
@@ -1187,9 +1187,13 @@ def _by_bytes(library, row):
     return None
 
 
-#: How long ago the scratch file of a photo must have been written for it to be no write's under way: longer than any
-#: ExifTool command of TagPup's runs, since each is killed, its process with it, at that deadline (exiftool_session).
-SCRATCH_STALE = exiftool_session.DEFAULT_TIMEOUT
+#: How long ago the scratch file of a photo must have been written for it to be no write's under way, in seconds. Two
+#: writers write it: ExifTool's rewrite (its command killed, its process with it, at exiftool_session.DEFAULT_TIMEOUT)
+#: and the library's own (in_place.rewrite_jpeg: one call bounded by in_place.SECONDS, the thread then left to finish
+#: or fail, its handle on a share that answers again closed at once). ExifTool's never writes it for longer than this;
+#: a hung call's thread of the library's may finish writing past it once the share answers, harmlessly: its scratch file
+#: is held open, the photo is held alone and never moved. So a scratch file older is no write's under way (tests/test_bulk_edits_stalled_exiftool.py holds both under it).
+SCRATCH_STALE = 300
 #: Why removed_scratch leaves a scratch file written in the last SCRATCH_STALE seconds; the owner is told to try again.
 SCRATCH_UNDER_WAY = "it was written in the last %d s, by a write that may be under way" % SCRATCH_STALE
 
@@ -1885,15 +1889,20 @@ def _settle_in_turn(library, taken, exiftool_path):
     for change in taken:
         mine = (library.key, change.id)
         try:
-            with batches.claim(library, change.operation, sum(map(len, _pending(library, change))), change_id=change.id):
+            with contextlib.ExitStack() as turn:
+                try:
+                    turn.enter_context(batches.claim(library, change.operation, sum(map(len, _pending(library, change))),
+                                                     change_id=change.id))
+                except Refused:
+                    # The claim's own: cancelled while it waited. A Refused once it began is an error, as any (below).
+                    _put_aside(library, change)
+                    logger.info("%s: change %d: its settle was stopped as asked before it began; it is settled the next "
+                                "time the library is opened", library.path, change.id)
+                    continue
                 # Its Fields opened on this thread, the one that uses it: one a change.
                 with exclusively(), field_values.opened(exiftool_path) as fields:
                     if not _finished(library, change, fields):
                         _put_aside(library, change)
-        except Refused:
-            _put_aside(library, change)
-            logger.info("%s: change %d: its settle was stopped as asked before it began; it is settled the next time "
-                        "the library is opened", library.path, change.id)
         except Exception:
             logger.exception("%s: change %d, left half done, could not be settled now; it is settled the next time the "
                              "library is opened", library.path, change.id)

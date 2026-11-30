@@ -31,6 +31,7 @@ from test_file_journal import EXIFTOOL, Crash, FilesCase, crash_at, keywords_of,
 
 from tagpup import runtime  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
+from tagpup.core.result import Refused  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 from tagpup.files import exiftool_session, in_place, names  # noqa: E402
 from tagpup.services import batches, file_changes, tagging  # noqa: E402
@@ -460,6 +461,20 @@ class OnAThreadInTheServer(CutOff):
             self.on_the_thread()
         self.assertTrue(any("could not be settled now" in line for line in said.output), said.output)
         self.assert_put_off_with_its_photos_refused(["done"] * 4 + ["planned"] * 8)
+
+    def test_a_refusal_once_its_turn_began_is_an_error_put_off_not_a_stop_asked_for(self):
+        """A Refused raised once the settle has its turn (stood in here: none of the settles' own lets one out) is an
+        error of the settle, logged as one with its sentence, the change put off: not "stopped as asked before it began",
+        the cancel of a settle still waiting its turn (batches.claim). Fails on the code before, which said that."""
+        refused = Refused("A block the exif editor built does not read back as written")
+        with mock.patch.object(file_changes, "_finished", side_effect=refused), \
+                self.assertLogs(file_changes.logger, "INFO") as said:
+            self.on_the_thread()
+        self.assertFalse(any("stopped as asked" in line for line in said.output), said.output)
+        self.assertTrue(any(line.startswith("ERROR") and "could not be settled now" in line and str(refused) in line
+                            for line in said.output), said.output)
+        self.assertEqual([], self.writers)
+        self.assert_put_off_with_its_photos_refused(["done"] * 2 + ["writing"] + ["planned"] * 9)
 
     def test_a_file_away_on_the_thread_puts_the_change_off_with_its_photo_still_refused(self):
         """The last photo's share does not answer while the thread settles: the eleven others are settled, the change is

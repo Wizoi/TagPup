@@ -32,6 +32,16 @@ have to make, a field it does not write, an XMP packet in IFD0). The photo is op
 read of its header to the last byte written, so no other program writes it, nor reads it half written, meanwhile; one
 that holds it open already makes it the rewrite's. Every read and write of it is bounded (shares.bounded, SECONDS).
 
+**A JPEG's rewrite** (`rewrite_jpeg`; docs/plans/own-metadata-library.md, J3a). A write the patch does not fit, or given
+no `saving`, is the library's rewrite where segment_edits.new_file makes its header: the photo opened alone to read (no
+other program writes it meanwhile; one holding it open refuses the write at once, OPEN_ELSEWHERE), and in ONE bounded
+call (shares.bounded, SECONDS) its header read, the new one made, and the new file written beside it at the scratch
+name (`<photo>_exiftool_tmp`, exiftool_session.scratch_of; made only when none is there, so a second write of the
+photo, another process's included, never writes into this one's) -- the new header, then every byte after the old one
+copied, flushed to the disk. Nothing is written over the photo here: field_values' picture check compares the new file
+with it and moves it over it (os.replace). A share that does not answer leaves the photo as it was and the scratch
+file as far as it was written, which the scratch rules settle (tagpup.services.file_changes.removed_scratch, #2180).
+
 **A clip's patch** (`patch_clip`). A MOV/MP4/M4V's keyword and caption save is its XMP alone (fields.CLIP_FIELDS; every
 copy outside XMP is left stale, segment_edits.clip_stale_of). The clip's boxes are walked (containers.read: their
 headers only) and its one XMP box's packet read whole, of any size (owner, 2026-11-12: the one bound is the journal's,
@@ -56,8 +66,10 @@ carries it whole into its copy (field_values.packet_held and packet_given, the p
 2026-11-13, #2938). Nothing is written.
 """
 import base64
+import contextlib
 import logging
 import os
+import shutil
 import threading
 
 from tagpup.core.result import Refused
@@ -221,11 +233,11 @@ def put_back(path, record, before):
         raise OSError("the bytes put back did not read back")
 
 
-def _alone(path):
-    """The file at `path` open to read and write (binary), on Windows with no sharing: no other program may open it
-    while this is open, and one that has it open already makes this fail (a sharing violation, winerror 32), a piece
-    of a video being read (shares.read_span) too."""
-    return lock_owners.opened(path, lock_owners.NO_SHARING, write=True)
+def _alone(path, write=True):
+    """The file at `path` open to read and write (binary; to read only, not `write`: a rewrite's), on Windows with no
+    sharing: no other program may open it while this is open, and one that has it open already makes this fail (a
+    sharing violation, winerror 32), a piece of a video being read (shares.read_span) too."""
+    return lock_owners.opened(path, lock_owners.NO_SHARING, write=write)
 
 
 def _write(handle, changes):
@@ -313,6 +325,43 @@ def patch_jpeg(path, new_header, saving):
         if changes:
             _written(lent, path, changes, stale, saving)
         return tuple(stale)
+
+
+def rewrite_jpeg(path, scratch, new_file):
+    """Write the new file of the JPEG at `path` beside it, at `scratch` (the module): (its bytes before its picture as
+    the rewrite read them, for the picture check to find them unchanged; the fields left stale; whether a new file was
+    written -- False when the new header is the old, nothing then written), or None when the rewrite is not the
+    library's (no JPEG, a layout _header_of leaves to ExifTool, `new_file` answering None), nothing written.
+
+    `new_file(layout, header)` is the writer's (segment_edits.new_file, its values given): (the new header, the fields
+    left stale), or None. Raises Refused(OPEN_ELSEWHERE) at once when another program holds the photo open; Away when
+    its share does not answer, the photo as it was and the scratch file as far as it was written; FileExistsError when a
+    scratch file is there already (another write's, or an interrupted one's: the caller's scratch rule); any other
+    OSError of the open, a read or the write; whatever `new_file` raises."""
+    with _opened_to_patch(path, write=False) as lent:
+        def written():
+            found = _header_of(lent.handle)
+            made = None if found is None else new_file(*found)
+            if made is None:
+                return None
+            (layout, header), (new, stale) = found, made
+            if new != header:
+                with open(scratch, "xb") as out:        # FileExistsError: another write's file, never removed here
+                    try:
+                        out.write(new)
+                        lent.handle.seek(len(header))
+                        shutil.copyfileobj(lent.handle, out, 1 << 20)
+                        out.flush()
+                        os.fsync(out.fileno())
+                    except Away:
+                        raise           # left as far as it was written, for the scratch rules
+                    except OSError:
+                        out.close()     # this write's own: removed, or the next save is refused as one under way
+                        with contextlib.suppress(OSError):
+                            os.remove(scratch)
+                        raise
+            return header[:layout.image_offset], tuple(stale), new != header
+        return lent.bounded(path, written)
 
 
 # --- a clip's patch ------------------------------------------------------------------------------------------------
@@ -475,18 +524,19 @@ def _packet_of(handle, title=None, category=None):
 # --- the open file, shared by both patches ----------------------------------------------------------------------------
 
 
-def _opened(path):
-    """The file at `path` opened alone (_alone) on a bounded call, lent to the patch's later calls (_Lent, a context
-    manager that closes it). Raises Away, or the OSError the open raised."""
-    return _Lent(_bounded(path, lambda: _alone(path)))
+def _opened(path, write=True):
+    """The file at `path` opened alone (_alone; to read only, not `write`: a rewrite's, which writes beside it) on a
+    bounded call, lent to the patch's later calls (_Lent, a context manager that closes it). Raises Away, or the OSError
+    the open raised."""
+    return _Lent(_bounded(path, lambda: _alone(path, write)))
 
 
-def _opened_to_patch(path):
+def _opened_to_patch(path, write=True):
     """_opened, but a file another program holds open (lock_owners.looks_held: a sharing or lock violation; an open's
     access denied never is, #2970) is Refused(OPEN_ELSEWHERE and who holds it: lock_owners.explain) at once, never
     retried. Raises Away, or any other OSError the open raised."""
     try:
-        return _opened(path)
+        return _opened(path, write)
     except Away:
         raise
     except OSError as error:
