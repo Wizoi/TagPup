@@ -111,18 +111,11 @@ def read(body, limit=LIMIT):
         return containers.Refusal(str(why))
 
 
-def _cp1252(value):
-    """`value` in cp1252, as ExifTool reads IPTC with no 1:90: a byte cp1252 leaves undefined as its Latin-1 character."""
-    try:
-        return value.decode("cp1252")
-    except UnicodeDecodeError:
-        return "".join(bytes([byte]).decode("cp1252", "ignore") or chr(byte) for byte in value)
-
-
 def held(body):
     """{field: value} of DATASETS the APP13 segment's `body` holds, as ExifTool reads them: the datasets of its IPTC
     resource (0x0404) up to the first byte that begins no whole dataset (a dataset cut short or stray bytes: ExifTool's
-    read stops there too), in its character set (1:90 UTF-8, a byte that is not UTF-8 read as "?"; else cp1252), a
+    read stops there too), in its character set (1:90 UTF-8, a byte that is not UTF-8 read as "?"; else cp1252, a block
+    holding a byte cp1252 leaves undefined refused: none of the libraries' does, counted 2026-11-29), a
     trailing run of NULs off, a dataset other than Keywords held twice answered by its last; bytes after the last 8BIM
     resource are not read. {} for a segment holding no 0x0404 resource; a Refusal for one that is not Photoshop's,
     holds two, or names another character set."""
@@ -142,8 +135,12 @@ def held(body):
     values = {}
     for field, key in DATASETS.items():
         texts = [data[each.start:each.end].rstrip(b"\0") for each in records if (each.record, each.dataset) == key]
-        texts = [text.decode("utf-8", "replace").replace(chr(0xFFFD), "?") if marks else _cp1252(text)
-                 for text in texts]
+        try:
+            texts = [text.decode("utf-8", "replace").replace(chr(0xFFFD), "?") if marks else text.decode("cp1252")
+                     for text in texts]
+        except UnicodeDecodeError:
+            return containers.Refusal("Its IPTC block has no character set (1:90) and holds a byte cp1252 leaves "
+                                      "undefined; nothing was read from it.")
         if texts:
             values[field] = texts if field == _LIST else texts[-1]
     return values

@@ -41,9 +41,10 @@ FIELDS = {
     "SubSecTimeDigitized": ("exif", 0x9292, "digits"),
 }
 #: name: (tag, kind) of what `held` reads beside FIELDS, never edited: the camera and the lens (photo_meta's), and the
-#: Rating. "camera": text whose trailing blanks ExifTool's read takes off (its Make and Model); "number": whole numbers.
+#: Rating. "camera": text whose trailing blanks ExifTool's read takes off (its Make and Model); the Rating a "short" as
+#: Orientation is, one SHORT or LONG (every Rating of the libraries' JPEGs is one SHORT, counted 2026-11-29).
 READ = {"Make": (0x010F, "camera"), "Model": (0x0110, "camera"), "LensMake": (0xA433, "text"),
-        "LensModel": (0xA434, "text"), "Rating": (0x4746, "number")}
+        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short")}
 #: name: (the GPS IFD's tag of its reference, of its degrees, the reference's first letter that makes it negative): the
 #: position `held` answers as ExifTool's Composite:GPSLatitude and GPSLongitude are made, signed decimal degrees.
 GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W")}
@@ -51,8 +52,6 @@ GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W
 #: walk reads them (the Exif IFD and its Interoperability IFD from IFD0's entries, then IFD1): an IFD1 thumbnail's Model
 #: answers for a photo whose IFD0 holds none, never over IFD0's (counted against ExifTool 13.59, 2026-11-29).
 _AFTER_IFD0 = ("exif", "interop", "ifd1")
-#: The whole-number TIFF types, as struct reads each: BYTE, SHORT, LONG, SBYTE, SSHORT, SLONG.
-_WHOLE = {1: "B", 3: "H", 4: "I", 6: "b", 8: "h", 9: "i"}
 #: Perl's whitespace, which ExifTool takes off the end of a Make or a Model.
 _BLANKS = " \t\n\r\f\v"
 #: What `held` answers for a block whose IFDs its walk cannot follow.
@@ -162,14 +161,6 @@ def _text_read(raw):
     return raw.split(b"\0")[0].decode("utf-8", "replace").replace(chr(0xFFFD), "?")
 
 
-def _numbers(entry, raw, order):
-    """The whole numbers of `entry` as ExifTool answers them: one number, or several joined by spaces."""
-    if entry[1] not in _WHOLE:
-        raise _Refused("Tag 0x%04X is stored as TIFF type %d: not a form TagPup reads as a number." % (entry[0], entry[1]))
-    found = struct.unpack(order + _WHOLE[entry[1]] * entry[2], raw)
-    return found[0] if len(found) == 1 else " ".join(str(each) for each in found)  # none: ""
-
-
 def _perl_number(value):
     """A number as Perl prints one (ExifTool's text of a value): 15 significant digits."""
     return "%.15g" % value
@@ -185,17 +176,18 @@ def _rational(numerator, denominator):
 
 
 def _degrees(entry, raw, order):
-    """The degrees ExifTool's read makes of a GPS IFD's position `entry` (ToDegrees: its rationals as text (_rational),
-    the first three numbers degrees, minutes and seconds, summed as Perl prints a number), as text; "" when a part has a
-    zero denominator ("inf", "undef")."""
-    if entry[1] in (5, 10):
-        pairs = struct.unpack(order + ("II" if entry[1] == 5 else "ii") * entry[2], raw)
-        parts = [_rational(n, d) for n, d in zip(pairs[::2], pairs[1::2])]
-    else:
-        parts = str(_numbers(entry, raw, order)).split()
-    if any(part in ("inf", "undef") for part in parts) or not parts:
+    """The degrees ExifTool's read makes of a GPS IFD's position `entry`, three RATIONALs or SRATIONALs (ToDegrees: each
+    as text, _rational; degrees, minutes and seconds summed as Perl prints a number), as text; "" when a part has a zero
+    denominator ("inf", "undef"). Every position of the libraries' JPEGs is three of one or the other (3,146 and 2,
+    counted 2026-11-29); one held otherwise is refused."""
+    if entry[1] not in (5, 10) or entry[2] != 3:
+        raise _Refused("GPS tag 0x%04X is stored as TIFF type %d, count %d: not the three rationals TagPup reads."
+                       % (entry[0], entry[1], entry[2]))
+    pairs = struct.unpack(order + ("II" if entry[1] == 5 else "ii") * 3, raw)
+    parts = [_rational(n, d) for n, d in zip(pairs[::2], pairs[1::2])]
+    if "inf" in parts or "undef" in parts:
         return ""
-    d, m, s = ([float(part) for part in parts[:3]] + [0.0, 0.0])[:3]
+    d, m, s = (float(part) for part in parts)
     return _perl_number(d + (m + s / 60) / 60)
 
 
@@ -231,7 +223,7 @@ def _gps(tiff, layout):
 
 def held(body):
     """{name: value} of FIELDS and READ the EXIF segment's `body` holds as ExifTool reads each -- a text up to its first
-    NUL (a Make's or Model's trailing blanks off), an XP tag as UCS-2, a number of any whole TIFF type -- found in the
+    NUL (a Make's or Model's trailing blanks off), an XP tag as UCS-2, a number one SHORT or LONG -- found in the
     IFD ExifTool answers it from (_found), and GPS's positions; or a Refusal for a block whose IFDs its walk cannot
     follow (UNFOLLOWED), or a value in a form it does not read. Unlike `read`, a block an edit would refuse (strips, a
     value two IFDs share, a tag twice) is read: nothing is written from what `held` answers."""
@@ -248,9 +240,7 @@ def held(body):
             if entry is None:
                 continue
             raw = containers.value_bytes(tiff, entry)
-            if kind in ("short", "number"):
-                values[name] = _numbers(entry, raw, layout.order)
-            elif kind == "ucs2":
+            if kind in ("short", "ucs2"):
                 values[name] = _decoded(name, kind, entry, raw, layout.order)
             else:
                 values[name] = _text_read(raw).rstrip(_BLANKS) if kind == "camera" else _text_read(raw)
