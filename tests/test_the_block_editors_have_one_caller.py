@@ -27,7 +27,7 @@ OUTSIDE = {
     os.path.join("tagpup", "services", "picture_scrub.py"):
         "the review of a written file: where a JPEG's picture starts (its CRC) and what lies after a clip's last box",
     os.path.join("tagpup", "services", "segment_census.py"):
-        "the census of the libraries' layouts: segments, their kinds and sizes, counted, never a field's value",
+        "the census of the libraries' layouts: segments, their kinds and sizes, counted and bucketed, no value kept",
 }
 
 
