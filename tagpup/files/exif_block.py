@@ -43,11 +43,11 @@ FIELDS = {
 #: name: (tag, kind) of what `held` reads beside FIELDS, never edited: the camera and the lens (photo_meta's), and the
 #: Rating. "camera": text whose trailing blanks ExifTool's read takes off (its Make and Model); the Rating a "short" as
 #: Orientation is, one SHORT or LONG (every Rating of the libraries' JPEGs is one SHORT, counted 2026-11-29).
+#: The name `held` answers the XMP packet the EXIF holds by (tag 0x02BC, ApplicationNotes: Windows Live Photo Gallery
+#: writes one in IFD0 beside the APP1 packet, 39 / 0 / 0 / 0 JPEGs, #3108), its bytes as they are (`packet`).
+PACKET = "ApplicationNotes"
 READ = {"Make": (0x010F, "camera"), "Model": (0x0110, "camera"), "LensMake": (0xA433, "text"),
-        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short"), "ApplicationNotes": (0x02BC, "bytes")}
-#: The tag of an XMP packet IFD0 holds (ApplicationNotes: Windows Live Photo Gallery writes one beside the APP1 packet,
-#: 39 / 0 / 0 / 0 JPEGs, #3108): `held` answers its bytes, as they are, for the XMP read (segment_edits).
-APPLICATION_NOTES = READ["ApplicationNotes"][0]
+        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short"), PACKET: (0x02BC, "bytes")}
 #: name: (the GPS IFD's tag of its reference, of its degrees, the reference's first letter that makes it negative): the
 #: position `held` answers as ExifTool's Composite:GPSLatitude and GPSLongitude are made, signed decimal degrees.
 GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W")}
@@ -268,6 +268,15 @@ def held(body):
     except _Refused as why:
         return containers.Refusal("%s Nothing was read from it." % why)
     return values
+
+
+def packet(body):
+    """The XMP packet the EXIF segment's `body` holds (PACKET), its bytes as they are, found where `held` finds a tag;
+    None for none; a Refusal for a block `held` refuses. The one finder of it: a photo's read joins it with the APP1
+    packet (segment_edits._xmp_held, from `held`), and a write is no patch where one is held, or where none can be told
+    (segment_edits.new_header): a patch of the APP1 packet alone would leave it stale."""
+    found = held(body)
+    return found if isinstance(found, containers.Refusal) else found.get(PACKET)
 
 
 def _wanted(name, value, order):

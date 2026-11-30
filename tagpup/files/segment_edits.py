@@ -12,7 +12,7 @@ Windows Tags (fields.CLIP_OUTSIDE_XMP) are no XMP: clip_patch frees them or give
 `new_header(layout, header, values)` is (the header with only its edited segments' bodies changed, the fields left
 stale), or None when the write is not a patch -- a field the own writer does not write, a value it cannot spell, a
 segment an editor refuses or that the change does not fit, a change for a segment the photo lacks, a photo whose IFD0
-holds an XMP packet of its own (tag 0x02BC, ApplicationNotes: Windows Live Photo Gallery writes one beside the APP1
+holds an XMP packet of its own (exif_block.packet: Windows Live Photo Gallery writes one beside the APP1
 packet, and ExifTool's read answers its copy, so a patch of the APP1 packet alone would read back as not written; #3108)
 -- and the caller writes the file whole, as ExifTool does, updating both packets; nothing written here. Every marker and length byte is the header's; a segment
 never grows (no `grow`).
@@ -198,19 +198,6 @@ def _edited(kind, segment, header, wanted):
     return start, segment.end, result.body
 
 
-def _xmp_in_ifd0(layout, header):
-    """Whether the IFD0 of the photo's EXIF segment holds an XMP packet (exif_block.APPLICATION_NOTES); read only as far as IFD0's tag
-    list, whatever the write changes. False with no EXIF segment, and for one whose TIFF header or IFD0 table cannot be
-    read: the editors decide those as before. Of two EXIF segments, the first's, which ExifTool reads."""
-    segment = next(iter(layout.of_kind("exif")), None)
-    if segment is None:
-        return False
-    tiff = header[segment.offset + 4 + len(containers.EXIF_HEAD):segment.end]
-    head = containers.tiff_head(tiff)
-    found = head and containers.ifd(tiff, head[1], head[0])
-    return bool(found) and any(entry[0] == exif_block.APPLICATION_NOTES for entry in found[0])
-
-
 def _exif_date(text):
     found = _XMP_DATE.match(text)
     if found:
@@ -301,7 +288,7 @@ def held(layout, header, wanted):
     kinds = {place[0] for place in places.values() if place}
     blocks = {}
     for kind in sorted(kinds | ({"exif"} if "xmp" in kinds else set())):
-        blocks[kind] = (_xmp_held(layout, header, blocks["exif"].get("ApplicationNotes")) if kind == "xmp"
+        blocks[kind] = (_xmp_held(layout, header, blocks["exif"].get(exif_block.PACKET)) if kind == "xmp"
                         else _block_held(kind, layout, header))
         if isinstance(blocks[kind], containers.Refusal):
             return blocks[kind]
@@ -319,7 +306,11 @@ def new_header(layout, header, values):
     is not a patch. `layout` is the containers.Jpeg of `header`, the bytes up to its first scan's header's end, as
     `in_place._header_of` answers them: it refuses a header holding two segments of a patched kind, so none comes here."""
     try:
-        if _xmp_in_ifd0(layout, header):
+        exif = layout.of_kind("exif")
+        packet = exif_block.packet(header[exif[0].offset + 4:exif[0].end]) if exif else None
+        if isinstance(packet, containers.Refusal):
+            raise _NotAPatch("Whether its EXIF holds an XMP packet cannot be told: %s" % packet.reason)
+        if packet is not None:
             raise _NotAPatch("IFD0 holds an XMP packet (0x02BC): a patch of the APP1 packet alone would leave it stale.")
         stale = stale_of(values)
         by_kind = _changes({field: texts for field, texts in values.items() if field not in stale})
