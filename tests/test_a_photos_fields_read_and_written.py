@@ -41,7 +41,8 @@ Breaks that fail these, each tried on a copy of the code (2026-11-27): segment_e
 into a segment the write's fields are not held in fails S2.1 (the segments outside the write); in_place.patch_jpeg
 answering () with no byte written fails S2.1 (the path, and the targets as the oracle reads them); bake._number_text
 rounding a fraction to 3 places fails S2.1's regions as the oracle reads them, which TagPup's own read back agrees with.
-(2026-11-29) exif_block's GPS rational at Perl's 15 digits, not ExifTool's 10, fails S5.1 for gps_south_west.
+(2026-11-29) exif_block's GPS rational at Perl's 15 digits, not ExifTool's 10, fails S5.1 for gps_south_west; its
+sum of negative SRATIONAL parts kept negative, not its absolute value, fails S5.1 for gps_negative_parts.
 """
 import io
 import os

@@ -942,8 +942,8 @@ def _packed(order, kind, *values):
     return struct.pack(order + kind * len(values), *values)
 
 
-def _rationals(order, *pairs):
-    return b"".join(struct.pack(order + "II", n, d) for n, d in pairs)
+def _rationals(order, *pairs, signed=False):
+    return b"".join(struct.pack(order + ("ii" if signed else "II"), n, d) for n, d in pairs)
 
 
 def laid_tiff(order, ifd0=(), exif=(), gps=(), ifd1=()):
@@ -1034,6 +1034,18 @@ def gps_zero_denominators(path, exiftool=None, _ffmpeg=None):
     gps = [(0x0000, 1, b"\2\3\0\0"), (0x0001, 2, b"N\0"), (0x0002, 5, _rationals(o, (51, 1), (30, 0), (0, 0))),
            (0x0003, 2, b"W\0"), (0x0004, 5, _rationals(o, (1, 1), (0, 0), (0, 0)))]
     return _before_picture(path, "gps_zero_denominators", _exif_of(laid_tiff(o, gps=gps)))
+
+
+@_item(".jpg")
+def gps_negative_parts(path, exiftool=None, _ffmpeg=None):
+    """A GPS IFD of SRATIONALs whose parts are negative, the latitude north, the longitude west: ExifTool takes the sum's
+    absolute value and its reference alone signs it, 51.5 and -1.25. SRATIONAL positions 2 / 0 / 0 / 0, a negative
+    part in none (counted 2026-11-29); user action: a program that writes the sign into the parts."""
+    o = "<"
+    gps = [(0x0000, 1, b"\2\3\0\0"), (0x0001, 2, b"N\0"),
+           (0x0002, 10, _rationals(o, (-51, 1), (-30, 1), (0, 1), signed=True)),
+           (0x0003, 2, b"W\0"), (0x0004, 10, _rationals(o, (-1, 1), (-15, 1), (0, 1), signed=True))]
+    return _before_picture(path, "gps_negative_parts", _exif_of(laid_tiff(o, gps=gps)))
 
 
 @_item(".jpg")

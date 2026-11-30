@@ -177,9 +177,10 @@ def _rational(numerator, denominator):
 
 def _degrees(entry, raw, order):
     """The degrees ExifTool's read makes of a GPS IFD's position `entry`, three RATIONALs or SRATIONALs (ToDegrees: each
-    as text, _rational; degrees, minutes and seconds summed as Perl prints a number), as text; "" when a part has a zero
-    denominator ("inf", "undef"). Every position of the libraries' JPEGs is three of one or the other (3,146 and 2,
-    counted 2026-11-29); one held otherwise is refused."""
+    as text, _rational; degrees, minutes and seconds summed, the sum's absolute value, as Perl prints a number: the
+    reference alone signs a position, _gps), as text; "" when a part has a zero denominator ("inf", "undef"). Every
+    position of the libraries' JPEGs is three of one or the other (3,146 and 2, counted 2026-11-29); one held otherwise
+    is refused."""
     if entry[1] not in (5, 10) or entry[2] != 3:
         raise _Refused("GPS tag 0x%04X is stored as TIFF type %d, count %d: not the three rationals TagPup reads."
                        % (entry[0], entry[1], entry[2]))
@@ -188,7 +189,7 @@ def _degrees(entry, raw, order):
     if "inf" in parts or "undef" in parts:
         return ""
     d, m, s = (float(part) for part in parts)
-    return _perl_number(d + (m + s / 60) / 60)
+    return _perl_number(abs(d + (m + s / 60) / 60))
 
 
 def _last(ifd, tag):
