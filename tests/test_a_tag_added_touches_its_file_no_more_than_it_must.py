@@ -2,8 +2,8 @@
 
 One save of a photo a folder view holds, no rename, looks at its file four times: the route's check that it is there,
 the stamp the page named compared under the lock, the stat before the write and the stat after it. It was six: the
-route looked at the file twice after the write for what the write had looked at already. It starts one ExifTool (the
-change's Fields.ready_to_write) and asks it nothing.
+route looked at the file twice after the write for what the write had looked at already. It starts no ExifTool: a
+change of JPEGs the own writer patches starts none (Fields.ready_to_write; one, asked nothing, until J2b).
 A tag added to a selection (Add to all selected) looks at each file five times: the route's look for a file gone
 before the write, the write's four, none after it. It was seven, two after the write (#3069).
 
@@ -153,13 +153,13 @@ class ATagAdded(Fresh):
         path, _photo_id, record = self.held("a.jpg", 51)
         counted, patched = self.counted_save(path, record, ["Trips/Coast"])
         self.assertTrue(patched, "a tag taken off is a patch in place")
-        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 1}, counted)
+        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 0}, counted)
 
     def test_one_tag_added_is_a_patch_that_looks_at_its_file_four_times_and_asks_exiftool_nothing(self):
         path, _photo_id, record = self.held("f.jpg", 56)
         counted, patched = self.counted_save(path, record, TWO + ["Trips/Lakes"])
         self.assertTrue(patched, "a tag added is the own writer's patch in place")
-        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 1}, counted)
+        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 0}, counted)
 
     def test_fields_that_do_not_read_back_as_written_put_the_file_back(self):
         path, photo_id, record = self.held("b.jpg", 52)
@@ -190,7 +190,7 @@ class ATagAdded(Fresh):
             counted, patched = self.counted_save(path, record, ["Trips/Coast"])
         self.assertTrue(patched)
         self.assertEqual(1, whole.call_count)
-        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 1}, counted,
+        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 0}, counted,
                          "the read before the write, the check's own read, and the write's read back of the fields "
                          "it kept (_read_back), as when the read back whole failed before (it is mocked here), each "
                          "the own reader's")

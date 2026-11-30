@@ -343,6 +343,17 @@ def opened(exiftool_path):
     return Fields(exiftool_path)
 
 
+class _OnFirstUse:
+    """A session started (`start()`, Fields._session) when it is first asked anything: a write's, whose patch in place
+    sends ExifTool nothing."""
+
+    def __init__(self, start):
+        self._start = start
+
+    def __getattr__(self, name):
+        return getattr(self._start(), name)
+
+
 class Fields:
     """The reads and writes of one operation, over one ExifTool started at its first call (opened). Dead for good after a
     timeout for ONE call: a call whose command is not answered in its deadline leaves that file and every later file of
@@ -413,11 +424,18 @@ class Fields:
             self._away = next((held for held in found.values() if isinstance(held, NotAnswered)), None)
         return found
 
-    def ready_to_write(self):
+    def ready_to_write(self, photo_paths=None, wanted=None):
         """Raise Refused(NOT_STARTED_TO_WRITE) when no ExifTool can be started for a change: called before anything of
         the change is recorded (file_changes.write_fields), so a change whose files ExifTool cannot read or write is
         refused whole, never planned and failed file by file, nor a patch written that nothing reads back. The ExifTool
-        it starts is the change's."""
+        it starts is the change's. A change of JPEGs (`photo_paths`, by their names) in fields the own writer writes
+        (`wanted`: fields.EDITED_AS) starts none: each file is patched in place and read back by the own reader, and one
+        whose patch is refused starts ExifTool at its rewrite (write), a start that fails then that file's failure after
+        the change's record, settled by its bytes (docs/plans/own-metadata-library.md, J2)."""
+        if (photo_paths is not None and wanted is not None and OWN_READ and PATCH_IN_PLACE
+                and set(wanted) <= set(fields.EDITED_AS)
+                and all(images.PHOTO_TYPES.get(os.path.splitext(path)[1].lower()) == "image/jpeg" for path in photo_paths)):
+            return
         try:
             self._session()
         except Exception as error:
@@ -465,10 +483,10 @@ class Fields:
         identity (clip_refused). `again()`, given, is called before a second write when the first's new
         file's picture differed, and that one is made (written_once_more). Returns the fields left holding what they
         held. A clip is never ExifTool's to write (_write): its write starts no session. `seen`, a Seen, is filled with
-        what the write saw of the file's bytes."""
+        what the write saw of the file's bytes. ExifTool is started at the write's first command (a patch sends none)."""
         options = {name: value for name, value in (("saving", saving), ("scratch_written", scratch_written),
                                                    ("minting", minting or None), ("seen", seen)) if value is not None}
-        et = None if images.is_clip(photo_path) else self._session()
+        et = None if images.is_clip(photo_path) else _OnFirstUse(self._session)
         if again is None:
             return _write(et, photo_path, values, **options)
         return _written_once_more(et, photo_path, values, again, **options)

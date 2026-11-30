@@ -267,6 +267,30 @@ class TaggingAPhoto(ReadFilesCase):
         # b's file is not what the plan read now (it is gone): a conflict, which nothing settles by writing it.
         self.assertEqual(["done", "conflict"], self.states(result.details["change"]))
 
+    def test_a_save_the_own_writer_refuses_with_no_exiftool_to_start_fails_its_photo_and_leaves_its_file(self):
+        # A change of a JPEG in fields the own writer writes starts no ExifTool before its record (Fields.ready_to_write,
+        # J2); this one's patch is refused (no Exif IFD to hold DateTimeOriginal), and the rewrite's ExifTool will not
+        # start (its program gone, refused by the machine): the photo's failure after the change's record, its file
+        # settled by its bytes, untouched, and the change, which wrote nothing, not kept.
+        a = self.make_read("a.jpg")
+        with open(a, "rb") as handle:
+            before = handle.read()
+        starts = []
+
+        def will_not_start(*args, **kwargs):
+            starts.append(args)
+            raise FileNotFoundError("[WinError 2] The system cannot find the file specified")
+        base = page_writes.base(self.library, a)
+        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=will_not_start):
+            result = tagging.save_photo(self.library, a, "Quay at dusk", ["Beach"], "2019-06-15T10:30:00",
+                                        exiftool_fields.opened(self, EXIFTOOL), "", base=base)
+        self.assertEqual((False, 0, 1), (result.ok, result.changed, len(starts)), result.message())
+        self.assertIn("cannot find the file", str(result.errors))
+        with open(a, "rb") as handle:
+            self.assertEqual(before, handle.read(), "the photo was written")
+        self.assertEqual(([], []), (self.rows("SELECT id FROM changes WHERE operation = 'save photo'"),
+                                    self.rows("SELECT id FROM change_files")), "a change that wrote nothing was kept")
+
     def test_one_save_is_one_change_one_session_a_row_as_the_indexer_makes_it_and_undone(self):
         a = self.make_read("a.jpg")
         db.write_with_connection(self.library.path, lambda conn: face_rows.add_face(conn, a, name="Rowan Thackeray",

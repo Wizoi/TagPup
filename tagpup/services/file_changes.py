@@ -506,8 +506,8 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
     result.details.update(change=None, conflicts=[])
     try:
         # Before anything is recorded: the first ExifTool command may otherwise come after the plan (a save hands in its
-        # read), a change planned that no ExifTool can carry.
-        fields.ready_to_write()
+        # read), a change planned that no ExifTool can carry; none for JPEGs the own writer patches.
+        fields.ready_to_write(photo_paths, read)
     except Refused as why:
         result.refuse(str(why))
         return result
