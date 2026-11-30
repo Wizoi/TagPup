@@ -570,6 +570,10 @@ def _read_headers(found, photo_paths, wanted):
     return found
 
 
+#: What the own JPEG reader refuses a file with that does not start as a JPEG (_jpeg_row).
+NOT_A_JPEG = "It is not a JPEG: it starts with no JPEG marker; nothing was read from it."
+
+
 def _jpeg_row(photo_path, wanted):
     """The row ExifTool's read of the JPEG at `photo_path` answers for the fields of `wanted` (as `_read` keeps it in
     `records`: {"SourceFile": its spelling, fields.read_key(field): value}), read by the library's own reader
@@ -582,7 +586,7 @@ def _jpeg_row(photo_path, wanted):
     except in_place.Away:
         raise NotAnswered("its folder did not answer the read of its header in %d s" % in_place.SECONDS) from None
     if found is None:
-        raise Unreadable("It is not a JPEG: it starts with no JPEG marker; nothing was read from it.")
+        raise Unreadable(NOT_A_JPEG)
     row = segment_edits.held(*found, wanted)
     if isinstance(row, containers.Refusal):
         raise Unreadable(row.reason)

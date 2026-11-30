@@ -934,6 +934,169 @@ def thumb_turn(path, exiftool, _ffmpeg=None):
     return _over(path, exiftool, {**_tagged_values(), "IFD1:Orientation#": 1, "XMP-tiff:Orientation#": 1}, "thumb_turn")
 
 
+# The JPEG reader's layouts (docs/plans/own-metadata-library.md, J1): headers laid by hand before the noise picture, no
+# writer's, each a shape of what the reader reads (the camera, the lens, the Rating, the GPS IFD) or of a block it cannot
+# follow. Laid per run. The library counts are photo_index / kr-track / renton_parkrun / mu_dance JPEG rows (2026-11-29).
+
+def _packed(order, kind, *values):
+    return struct.pack(order + kind * len(values), *values)
+
+
+def _rationals(order, *pairs):
+    return b"".join(struct.pack(order + "II", n, d) for n, d in pairs)
+
+
+def laid_tiff(order, ifd0=(), exif=(), gps=(), ifd1=()):
+    """The TIFF bytes (layout_tiff) of IFD0's `ifd0` entries (tag, type, data), and an Exif IFD of `exif`, a GPS IFD of
+    `gps` and an IFD1 of `ifd1` where given, each pointed at from IFD0 as a camera does."""
+    zero = list(ifd0)
+    for name, tag, entries in (("exif", 0x8769, exif), ("gps", 0x8825, gps)):
+        if entries:
+            zero.append((tag, 4, lambda p, _at, name=name: _packed(order, "I", p.get(name, 0))))
+    groups = [("ifd0", sorted(zero, key=lambda e: e[0]), b"")]
+    groups += [(name, sorted(entries, key=lambda e: e[0]), b"")
+               for name, entries in (("exif", exif), ("gps", gps), ("ifd1", ifd1)) if entries]
+    return layout_tiff(order, groups, 16, b"")
+
+
+def raw_tiff(order, entries, next_at=0):
+    """The TIFF bytes of IFD0 alone, at 8, holding `entries` as given -- (tag, type, count, its four bytes: the value or
+    where it lies) -- and its next IFD at `next_at`: a table that may point anywhere, as a damaged block's does."""
+    table = b"".join(_packed(order, "H", tag, kind) + _packed(order, "I", count) + four
+                     for tag, kind, count, four in entries)
+    return ((b"II*\0" if order == "<" else b"MM\0*") + _packed(order, "I", 8) + _packed(order, "H", len(entries)) + table
+            + _packed(order, "I", next_at))
+
+
+def packet(attributes="", body=""):
+    """An XMP packet of one rdf:Description holding `attributes` and `body`, the namespaces J1 reads declared."""
+    return ('<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">'
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""'
+            ' xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:xmp="http://ns.adobe.com/xap/1.0/"'
+            ' xmlns:aux="http://ns.adobe.com/exif/1.0/aux/" xmlns:exifEX="http://cipa.jp/exif/1.0/" %s>%s'
+            '</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>' % (attributes, body)).encode("utf-8")
+
+
+def _exif_of(tiff):
+    return segment(0xE1, b"Exif\0\0" + tiff)
+
+
+def _xmp_of(data):
+    return segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0" + data)
+
+
+def _before_picture(path, name, *segments):
+    """A laid item: `segments` after the SOI of the noise picture PIL makes (damaged_photos.whole_jpeg)."""
+    def build(target):
+        import damaged_photos
+        data = damaged_photos.whole_jpeg(target, seed=SEED, size=NOISE)
+        with open(target, "wb") as handle:
+            handle.write(data[:2] + b"".join(segments) + data[2:])
+    return made(path, ["laid", name], build)
+
+
+@_item(".jpg")
+def exif_lens_rating(path, exiftool=None, _ffmpeg=None):
+    """EXIF in Intel order: IFD0's Make and Model ending in blanks (ExifTool's read takes them off) and a Rating, the
+    Exif IFD's LensMake and LensModel ending in blanks (kept). EXIF:LensModel 740 / 1,412 / 2 / 1,280, EXIF:Rating
+    55,490 / 51 / 3 / 582."""
+    o = "<"
+    tiff = laid_tiff(o, ifd0=[(0x010F, 2, b"Fieldcam   \0\0"), (0x0110, 2, b"FC-1 \0"), (0x4746, 3, _packed(o, "H", 4))],
+                     exif=[(0xA433, 2, b"Lensco  \0"), (0xA434, 2, b"LC 50mm F1.8  \0")])
+    return _before_picture(path, "exif_lens_rating", _exif_of(tiff))
+
+
+@_item(".jpg")
+def xmp_camera_lens(path, exiftool=None, _ffmpeg=None):
+    """XMP alone: tiff:Make and Model, exifEX:LensMake and LensModel, xmp:Rating, as attributes and as elements, and an
+    aux:Lens (no field's). XMP:Make 228 / 0 / 0 / 0, XMP:LensModel 319 / 1,296 / 1 / 1,188, XMP:Rating 55,468 / 172 /
+    4 / 817."""
+    held = packet('tiff:Make="Fieldcam" xmp:Rating="3" exifEX:LensMake="Lensco" aux:Lens="LC 50mm"',
+                  "<tiff:Model>FC-1 </tiff:Model><exifEX:LensModel>LC 50mm F1.8</exifEX:LensModel>")
+    return _before_picture(path, "xmp_camera_lens", _xmp_of(held))
+
+
+@_item(".jpg")
+def gps_south_west(path, exiftool=None, _ffmpeg=None):
+    """EXIF in Motorola order, its GPS IFD south and west, in thirds (ExifTool rounds each rational to 10 digits before
+    it sums them), the longitude SRATIONALs. West: 1,160 / 1 / 0 / 0; SRATIONAL positions 2 / 0 / 0 / 0."""
+    o = ">"
+    gps = [(0x0000, 1, b"\2\3\0\0"), (0x0001, 2, b"S\0"), (0x0002, 5, _rationals(o, (1, 3), (1, 3), (1, 3))),
+           (0x0003, 2, b"W\0"), (0x0004, 10, _rationals(o, (2, 3), (2, 7), (1, 9)))]
+    return _before_picture(path, "gps_south_west", _exif_of(laid_tiff(o, ifd0=[(0x010F, 2, b"Fieldcam\0")], gps=gps)))
+
+
+@_item(".jpg")
+def gps_zero_denominators(path, exiftool=None, _ffmpeg=None):
+    """A GPS IFD whose minutes and seconds have zero denominators: ExifTool answers "" north, 0 west. A position
+    answered "": 20 / 0 / 0 / 0."""
+    o = "<"
+    gps = [(0x0000, 1, b"\2\3\0\0"), (0x0001, 2, b"N\0"), (0x0002, 5, _rationals(o, (51, 1), (30, 0), (0, 0))),
+           (0x0003, 2, b"W\0"), (0x0004, 5, _rationals(o, (1, 1), (0, 0), (0, 0)))]
+    return _before_picture(path, "gps_zero_denominators", _exif_of(laid_tiff(o, gps=gps)))
+
+
+@_item(".jpg")
+def make_in_ifd1(path, exiftool=None, _ffmpeg=None):
+    """IFD0 with no Make or Model, IFD1 (a thumbnail's) holding both: ExifTool answers IFD1's."""
+    o = "<"
+    tiff = laid_tiff(o, ifd0=[(0x0112, 3, _packed(o, "H", 1))], ifd1=[(0x010F, 2, b"Othercam\0"), (0x0110, 2, b"OC-2\0")])
+    return _before_picture(path, "make_in_ifd1", _exif_of(tiff))
+
+
+@_item(".jpg")
+def exif_and_xmp_disagree(path, exiftool=None, _ffmpeg=None):
+    """EXIF's Make and Rating one value, XMP's another: each answered under its own group. 0 / 0 / 0 / 0; user action: a
+    Rating or a camera set by a program that writes XMP alone."""
+    o = "<"
+    tiff = laid_tiff(o, ifd0=[(0x010F, 2, b"Fieldcam\0"), (0x4746, 3, _packed(o, "H", 2))])
+    return _before_picture(path, "exif_and_xmp_disagree", _exif_of(tiff),
+                           _xmp_of(packet('tiff:Make="Othercam" xmp:Rating="4"')))
+
+
+#: An entry the damaged blocks share: IFD0's Make, held in its entry.
+_INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
+
+
+@_item(".jpg")
+def exif_value_outside(path, exiftool=None, _ffmpeg=None):
+    """IFD0's Model pointing past the end of its block: a block the walk cannot follow, 7 / 0 / 0 / 0."""
+    return _before_picture(path, "exif_value_outside",
+                           _exif_of(raw_tiff("<", [_INLINE_MAKE, (0x0110, 2, 9, _packed("<", "I", 0x1000))])))
+
+
+@_item(".jpg")
+def exif_count_overflow(path, exiftool=None, _ffmpeg=None):
+    """IFD0's Artist of 0x40000001 LONGs, whose length is 4 in 32 bits and far past the block: a block the walk cannot
+    follow, 7 / 0 / 0 / 0."""
+    return _before_picture(path, "exif_count_overflow",
+                           _exif_of(raw_tiff("<", [_INLINE_MAKE, (0x013B, 4, 0x40000001, _packed("<", "I", 8))])))
+
+
+@_item(".jpg")
+def exif_cut_mid_ifd(path, exiftool=None, _ffmpeg=None):
+    """An EXIF segment that stops inside IFD0's table, its third entry cut: a block the walk cannot follow, 7 / 0 / 0 /
+    0."""
+    entries = [_INLINE_MAKE, (0x0110, 2, 2, b"M\0\0\0"), (0x0112, 3, 1, _packed("<", "H", 1, 0)),
+               (0x4746, 3, 1, _packed("<", "H", 3, 0))]
+    return _before_picture(path, "exif_cut_mid_ifd", _exif_of(raw_tiff("<", entries)[:8 + 2 + 12 * 2 + 6]))
+
+
+@_item(".jpg")
+def exif_ifd_loop(path, exiftool=None, _ffmpeg=None):
+    """IFD0 whose next IFD is itself: walked once, as ExifTool walks it. User action: a block an editor left looping
+    (the walk counts none it cannot follow for it)."""
+    return _before_picture(path, "exif_ifd_loop",
+                           _exif_of(raw_tiff(">", [_INLINE_MAKE, (0x0110, 2, 2, b"M\0\0\0")], next_at=8)))
+
+
+@_item(".jpg")
+def iptc_cut_short(path, exiftool=None, _ffmpeg=None):
+    """IPTC with no 1:90, its third Keywords dataset saying 64 bytes and holding 5: read up to it, 251 / 0 / 0 / 0."""
+    data = b"\x1c\x02\x19\x00\x05Kites\x1c\x02\x19\x00\x05Dunes\x1c\x02\x19\x00\x40short"
+    return _before_picture(path, "iptc_cut_short", iptc_segment(resource(0x0404, data)))
+
+
 def _picture_made(path, exiftool, kind, values):
     """The kept PNG or TIFF (`kind`, PIL's) of noise given `values` by ExifTool."""
     def build(target):

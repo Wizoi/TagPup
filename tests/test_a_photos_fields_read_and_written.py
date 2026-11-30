@@ -31,10 +31,17 @@ How it fails: two runs at once each copy into a home of their own (FilesCase), s
 answers, whose makers take turns; a file held open is let go, and one made read-only made writable again, at the
 test's end however it ends; the share-away stand-in is a patch of this test (setUp's), gone with it.
 
+The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1, no product caller until J2): every JPEG item read by
+field_values._jpeg_row, in metadata.structured's shape, is Fields.whole's raw_metadata of it (ExifTool's whole read) and
+names the file as the oracle does, or is refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a
+refusal included; a share that does not answer is NotAnswered, a file held open or gone its OSError, and the next read
+answers. Under replay a new item's whole read is a miss once, recorded with the real ExifTool.
+
 Breaks that fail these, each tried on a copy of the code (2026-11-27): segment_edits.new_header writing one byte more
 into a segment the write's fields are not held in fails S2.1 (the segments outside the write); in_place.patch_jpeg
 answering () with no byte written fails S2.1 (the path, and the targets as the oracle reads them); bake._number_text
 rounding a fraction to 3 places fails S2.1's regions as the oracle reads them, which TagPup's own read back agrees with.
+(2026-11-29) exif_block's GPS rational at Perl's 15 digits, not ExifTool's 10, fails S5.1 for gps_south_west.
 """
 import io
 import os
@@ -53,7 +60,7 @@ import test_file_journal  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.files import bake, containers, exiftool_session, field_values, images, in_place, lock_owners, metadata  # noqa: E402
-from tagpup.files import shares  # noqa: E402
+from tagpup.files import exif_block, segment_edits, shares  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 
@@ -120,6 +127,13 @@ SKIPPED = {
 }
 #: Items read as ExifTool reads them, written by no case of S2 (S3's).
 READ_ONLY = ("cut_short", "no_picture")
+#: {item: the sentence the own JPEG reader refuses it with}: what J2 joins (an extension, the IFD0 packet), what no
+#: read is given (two packets), a block the walk cannot follow, a file with no picture or no JPEG. S5 reads every other
+#: JPEG item as ExifTool's whole read.
+OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "extended_xmp": segment_edits.EXTENDED_XMP,
+               "ifd0_xmp": segment_edits.XMP_IN_IFD0, "no_picture": segment_edits.NO_PICTURE,
+               **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_JPEG),
+               **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd"), exif_block.UNFOLLOWED)}
 #: The fields S1 and S3 read: every field the index reads, each by its group.
 GROUPED = list(fields.METADATA_FIELDS)
 #: What a file that is not a photo is refused with by name (#46), and the clip patch's open that failed.
@@ -294,6 +308,13 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
 
     def whole(self, copies):
         return self.oracle.whole(copies)
+
+    def own_read(self, path):
+        """The own JPEG reader's row of `path` as the index keeps one (metadata.structured), or the Unreadable it raised."""
+        try:
+            return metadata.structured(field_values._jpeg_row(path, GROUPED))
+        except field_values.Unreadable as why:
+            return why
 
     def planned(self, name, op, path, held):
         """The values `op` writes into the item `name` at `path`, holding `held`; None when it holds them already."""
@@ -581,6 +602,38 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                     (how, _stale, error), commands = self.counted(
                         lambda: metadata_check.written(self.fields, clip, values, own))
                     self.assertEqual(("failed", images.CLIP_NOT_EDITED, 0), (how, error, commands))
+
+    # ---- S5: the own JPEG reader (J1) ----
+
+    def test_every_jpeg_item_read_by_the_own_reader_is_exiftools_whole_read_or_its_refusal(self):
+        names = [name for name, (ext, _maker) in corpus.ITEMS.items() if ext == ".jpg"]
+        copies = [self.copy(name) for name in names]
+        # The oracle's batch fails whole on a file that is no photo; the refused are not compared with it.
+        rows = self.whole([path for name, path in zip(names, copies) if name not in OWN_REFUSED])
+        records = self.fields.whole(copies)
+        for name, path, record in zip(names, copies, records):
+            with self.subTest("S5.1", item=name):
+                own, commands = self.counted(lambda: self.own_read(path))
+                self.assertEqual(0, commands, "the own reader sends ExifTool nothing, a refusal included")
+                if name in OWN_REFUSED:
+                    self.assertEqual((field_values.Unreadable, OWN_REFUSED[name]), (type(own), str(own)))
+                else:
+                    self.assertEqual(record["raw_metadata"], own)
+                    self.assertEqual(rows[paths.key(path)]["SourceFile"], own["SourceFile"])
+
+    def test_the_own_reader_of_a_share_not_answering_a_file_held_open_or_gone_reads_nothing(self):
+        tagged = self.copy("tagged")
+        self.away = {paths.key(tagged)}
+        with self.subTest("S5.2 its share does not answer"):
+            self.assertIsInstance(self.own_read(tagged), field_values.NotAnswered)
+        self.away = set()
+        with self.subTest("S5.2 the next read answers"):
+            self.assertEqual(self.fields.whole([tagged])[0]["raw_metadata"], self.own_read(tagged))
+        with self.subTest("S5.2 held open"), lock_owners.opened(tagged, lock_owners.NO_SHARING):
+            self.assertRaises(PermissionError, self.own_read, tagged)
+        os.remove(tagged)
+        with self.subTest("S5.2 gone"):
+            self.assertRaises(FileNotFoundError, self.own_read, tagged)
 
 
 if __name__ == "__main__":
