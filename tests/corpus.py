@@ -974,6 +974,19 @@ def ifd0_xmp_differing(path, exiftool, _ffmpeg=None):
 
 
 @_item(".jpg")
+def ifd0_xmp_padded_after(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its IFD0 packet's padding but one blank moved after the wrapper's end, its length as it was, as 27 /
+    0 / 0 / 0 JPEGs hold theirs (counted 2026-11-30): ExifTool reads it."""
+    def lay(data):
+        import re
+        held = _one(data, "exif")
+        end = re.compile(rb"(\s+)(<\?xpacket end=['\"]w['\"]\?>)").search(data, held.offset, held.end)
+        blanks, closing = end.group(1), end.group(2)
+        return data[:end.start()] + blanks[:1] + closing + blanks[1:] + data[end.end():]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
+
+
+@_item(".jpg")
 def ifd0_xmp_date_differing(path, exiftool, _ffmpeg=None):
     """`ifd0_xmp`, its APP1 packet's DateTimeOriginal another second than the IFD0 packet's: ExifTool answers the IFD0
     packet's, the first XMP copy, since the EXIF holds a DateTimeOriginal too (segment_edits._outranked). 7 photo_index

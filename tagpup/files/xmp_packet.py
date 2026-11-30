@@ -269,15 +269,16 @@ def _value(name, node):
 class _Packet:
     """A packet read: its descriptions, the owned properties' (description, node) and values, and its padding's span
     (None for a packet with no wrapper). `reading`: a read alone (read's `also`), which takes an rdf:RDF root with no
-    x:xmpmeta inside a whole wrapper, as ExifTool reads one (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29);
-    an edit refuses it, since what it would write round the root is no rule TagPup has."""
+    x:xmpmeta inside a whole wrapper, as ExifTool reads one (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29),
+    and whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to 2,054 blanks, counted 2026-11-30);
+    an edit refuses both, since what it would write round the root or after the end is no rule TagPup has."""
 
     def __init__(self, data, names=_NAMES, reading=False):
         if data[:3] == b"\xef\xbb\xbf" or data[:2] in (b"\xfe\xff", b"\xff\xfe") or b"\0" in data[:4]:
             raise _Refused("The packet starts with a byte order mark or is UTF-16: only plain UTF-8 is read.")
         self.data = data
         root = _tree(data)
-        closing = _END.match(data, root.end)
+        closing = _END.match(data, root.end, len(data.rstrip(b" \t\r\n")) if reading else len(data))
         if _BEGIN.match(data[:root.start]) and closing:
             self.padding = (root.end, root.end + len(closing.group(1)))
         elif root.start == 0 and not data[root.end:].strip():
