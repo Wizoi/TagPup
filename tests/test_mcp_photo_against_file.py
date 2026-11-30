@@ -85,6 +85,21 @@ class APhotoAgainstItsFile(ALibrary):
                 self.assertEqual(([], len(older) - len(prefixed) if shape == "read before" else 0),
                                  (answer["raw_metadata"]["fields_differing"], answer["raw_metadata"]["only_in_row"]))
 
+    def test_a_keyword_field_held_as_a_one_item_list_equals_the_files_text(self):
+        # A bulk tag records a keyword field as a list; a fresh read of the same file records its text.
+        path = self.photo()
+        photo_id = self.execute(
+            "INSERT INTO photos (path, mtime, size, tags, raw_metadata) VALUES (?,?,?,?,?)",
+            (path, 1.0, 1, "[]", json.dumps({"XMP:Subject": ["Hikes/Lakeside"], "EXIF:Make": "Acme"})))
+
+        class FileRead:
+            def whole(self, paths, people=None):
+                return [{"document_id": "", "mtime": 1.0, "size": 1, "tags": [], "captions": [], "people": [],
+                         "raw_metadata": {"XMP:Subject": "Hikes/Lakeside", "EXIF:Make": "Acme"}}]
+
+        answer = inspect.photo_against_file(self.library, photo_id, FileRead())
+        self.assertEqual([], answer["raw_metadata"]["fields_differing"])
+
     def test_a_file_exiftool_cannot_read_is_said_so(self):
         path = self.photo()
         photo_id = self.execute("INSERT INTO photos (path, mtime, size, tags, raw_metadata) VALUES (?,?,?,?,?)",
