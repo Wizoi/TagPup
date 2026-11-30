@@ -57,6 +57,14 @@ _META_CHILDREN = frozenset({"hdlr", "keys", "ilst", "mhdr"})
 #: What a MOV/MP4/M4V starts with: an ftyp box, or a skip box before it (2 of the 2,184 live .mov/.mp4/.m4v files,
 #: counted 2026-11-02; no other first box among them).
 FIRST_TYPES = frozenset({"ftyp", "skip"})
+#: {format: the bytes a file of it starts with} of the formats told by a signature (format_of); a TIFF is told by its
+#: header (tiff_head), a clip by its first box (FIRST_TYPES).
+SIGNATURES = {"jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
+#: {format: the MIME type ExifTool names a file of it by (File:MIMEType)}; a clip's is its ftyp brand's, which no own
+#: reader reads before C1: None.
+MIME_TYPES = {"jpeg": "image/jpeg", "png": "image/png", "tiff": "image/tiff", "clip": None}
+#: How many of a file's first bytes format_of is given.
+START = 16
 #: The id of the 8BIM resource the in-place writer pads an IPTC segment with, and the only id read as that padding:
 #: 0x0DAC (3500), in the gap Adobe's Photoshop File Formats Specification leaves undefined between Origin Path Info
 #: (0x0BB8) and the Plug-In resources (0x0FA0), so no program writes it with a meaning. It was 0x2710 before it was
@@ -335,15 +343,28 @@ class Jpeg:
         return self._only("iptc")
 
 
+def format_of(start):
+    """The format of a file whose first bytes are `start` (START of them, fewer for a smaller file), whatever its name
+    says: "jpeg" or "png" by SIGNATURES, "tiff" by its header, "clip" by its first box (FIRST_TYPES); None for any other.
+    The one telling of a file's format by its bytes: `read`'s, the own reader's (field_values._format_of) and the picture
+    check's."""
+    found = next((kind for kind, signature in SIGNATURES.items() if start.startswith(signature)), None)
+    if found is None and tiff_head(start) is not None:
+        found = "tiff"
+    if found is None and len(start) >= 8 and start[4:8].decode("latin-1") in FIRST_TYPES:
+        found = "clip"
+    return found
+
+
 def read(handle):
     """The layout of the file open in `handle` (binary, seekable): `Video`, `Jpeg` or `Unreadable`. Never raises for
     what the bytes hold or for a read that fails."""
     try:
         file_size = handle.seek(0, 2)
-        start = _read_at(handle, 0, 16)
-        if start[:3] == b"\xff\xd8\xff":
+        kind = format_of(_read_at(handle, 0, START))
+        if kind == "jpeg":
             return _read_jpeg(handle, file_size)
-        if len(start) >= 8 and start[4:8].decode("latin-1") in FIRST_TYPES:
+        if kind == "clip":
             return _read_video(handle, file_size)
         return Unreadable("neither a JPEG nor a MOV/MP4/M4V: it starts with no JPEG marker and no ftyp or skip box")
     except OSError as problem:

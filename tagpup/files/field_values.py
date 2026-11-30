@@ -107,9 +107,6 @@ CHECK_SECONDS = 30.0
 #: The bytes the picture check reads at a time.
 BLOCK = 1 << 20
 
-#: The first bytes of a JPEG; a photo starting otherwise (a TIFF, a PNG) is written unchecked.
-JPEG_START = b"\xff\xd8\xff"
-
 #: Why a write is refused: the photo is a JPEG whose picture cannot be found (no scan before its end), so a new file
 #: could not be checked against it.
 NO_PICTURE = ("it starts as a JPEG but holds no picture data that could be found (no scan before its end), so a write "
@@ -570,6 +567,19 @@ def _read_headers(found, photo_paths, wanted):
     return found
 
 
+def _format_of(photo_path):
+    """(the format of the file at `photo_path`, the MIME type ExifTool names it by) by its first bytes, whatever its name
+    says (containers.format_of, containers.MIME_TYPES: a clip's MIME None), or None for a file of no format they tell.
+    Only a JPEG is the own reader's (_jpeg_row) in J2; no product caller until J2b (docs/plans/own-metadata-library.md).
+    Raises NotAnswered for a file whose share does not answer, the OSError of the open or the read."""
+    try:
+        start = in_place.start_held(photo_path)
+    except in_place.Away:
+        raise NotAnswered("its folder did not answer the read of its first bytes in %d s" % in_place.SECONDS) from None
+    kind = containers.format_of(start)
+    return None if kind is None else (kind, containers.MIME_TYPES[kind])
+
+
 #: What the own JPEG reader refuses a file with that does not start as a JPEG (_jpeg_row).
 NOT_A_JPEG = "It is not a JPEG: it starts with no JPEG marker; nothing was read from it."
 
@@ -906,7 +916,8 @@ def _same_picture(photo_path, scratch, seen=None):
     for a photo that is no JPEG (unchecked); NO_PICTURE for a JPEG whose picture is not found. The same, `seen` (a Seen)
     is given the two headers and the picture's CRC32, made as it is compared: the picture is read once."""
     with open(photo_path, "rb") as photo, open(scratch, "rb") as written:
-        if photo.read(len(JPEG_START)) != JPEG_START:
+        # A photo that is no JPEG by its first bytes (a TIFF, a PNG) is written unchecked.
+        if containers.format_of(photo.read(containers.START)) != "jpeg":
             if seen is not None:
                 seen.method = REWRITE
             return None

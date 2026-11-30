@@ -36,7 +36,9 @@ read by field_values._jpeg_row, in metadata.structured's shape, is Fields.whole'
 read), its bake's fields Fields.whole's `baked` (read under -struct), and names the file as the oracle does, or is
 refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a
 refusal included; a share that does not answer is NotAnswered, a file held open or gone its OSError, and the next read
-answers. Under replay a new item's whole read is a miss once, recorded with the real ExifTool.
+answers. Every item's format is told by its first bytes (field_values._format_of), whatever its name, and its MIME type
+is the oracle's File:MIMEType (a clip's: its brand's, the oracle's alone until C1). Under replay a new item's whole read
+is a miss once, recorded with the real ExifTool.
 
 Breaks that fail these, each tried on a copy of the code (2026-11-27): segment_edits.new_header writing one byte more
 into a segment the write's fields are not held in fails S2.1 (the segments outside the write); in_place.patch_jpeg
@@ -141,6 +143,8 @@ OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "no_picture": segment_edits.NO_
                **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_JPEG),
                "make_in_ifd0_and_exif": "Tag 0x010F is held in ifd0, exif: ExifTool's choice among its copies is no rule "
                                         "TagPup reads. Nothing was read from it."}
+#: The oracle's name of a file's MIME type, in its whole read.
+MIME_TYPE = "File:MIMEType"
 #: The fields S1 and S3 read: every field the index reads, each by its group.
 GROUPED = list(fields.METADATA_FIELDS)
 #: What a file that is not a photo is refused with by name (#46), and the clip patch's open that failed.
@@ -635,6 +639,25 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                     self.assertEqual(record["raw_metadata"], own)
                     self.assertEqual(record["baked"], baked)
                     self.assertEqual(rows[paths.key(path)]["SourceFile"], own["SourceFile"])
+            with self.subTest("S5.3 its format by its first bytes", item=name):
+                if OWN_REFUSED.get(name) == field_values.NOT_A_JPEG:
+                    self.assertIsNone(field_values._format_of(path))
+                elif paths.key(path) in rows:
+                    self.assertEqual(("jpeg", rows[paths.key(path)][MIME_TYPE]), field_values._format_of(path))
+                else:
+                    self.assertEqual(("jpeg", "image/jpeg"), field_values._format_of(path))
+
+    def test_every_other_items_format_is_told_by_its_first_bytes_as_the_oracle_names_it(self):
+        names = [name for name, (ext, _maker) in corpus.ITEMS.items() if ext != ".jpg"]
+        copies = [self.copy(name) for name in names]
+        rows = self.whole(copies)
+        for name, path in zip(names, copies):
+            with self.subTest("S5.3 its format by its first bytes", item=name):
+                kind, mime = field_values._format_of(path)
+                self.assertEqual(format_of(path), kind)
+                oracle = rows[paths.key(path)][MIME_TYPE]
+                self.assertEqual(oracle if kind != "clip" else None, mime, oracle)
+                self.assertTrue(oracle.startswith("video/") if kind == "clip" else oracle.startswith("image/"), oracle)
 
     def test_the_own_reader_of_a_share_not_answering_a_file_held_open_or_gone_reads_nothing(self):
         tagged = self.copy("tagged")

@@ -398,6 +398,16 @@ def headers_held(path):
     return None if layout is None else clip_patch.header_dates(layout)
 
 
+def start_held(path):
+    """The first containers.START bytes of the file at `path` (fewer for a smaller one), for field_values' telling of
+    its format (containers.format_of). Read with a plain open, bounded by SECONDS; nothing written. Raises Away when its
+    share does not answer, the OSError of the open or the read."""
+    def read():
+        with open(path, "rb") as handle:
+            return handle.read(containers.START)
+    return _bounded(path, read)
+
+
 def jpeg_header_held(path):
     """(the layout of the JPEG at `path`, containers.Jpeg; its bytes up to its first scan's header's end, or to its last
     whole segment's when it stops before one), for field_values' own read of its fields; None when it is no JPEG. Read
