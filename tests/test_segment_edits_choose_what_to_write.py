@@ -150,7 +150,7 @@ def header(exif=None, xmp=None, iptc=None):
     data += _segment(0xC0, b"\x08\x00\x10\x00\x10\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01")
     data += _segment(0xDA, b"\x03\x01\x00\x02\x11\x03\x11\x00\x3f\x00")
     layout = containers.read(io.BytesIO(data))
-    assert layout.image_offset is not None
+    assert layout.has_picture
     return layout, data
 
 

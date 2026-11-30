@@ -308,6 +308,12 @@ class Jpeg:
     def of_kind(self, kind):
         return tuple(segment for segment in self.segments if segment.kind == kind)
 
+    @property
+    def has_picture(self):
+        """Whether its first scan was found: a JPEG with none (a copy cut short) is neither read nor written by the
+        library, each refusal saying so in its caller's words."""
+        return self.image_offset is not None
+
     def _only(self, kind):
         found = self.of_kind(kind)
         return found[0] if len(found) == 1 else None
@@ -608,11 +614,16 @@ def tiff_head(tiff):
 
 def exif_tiff(tiff):
     """The `Tiff` of an EXIF block's TIFF bytes, or None when its structure cannot be followed: no TIFF header, an IFD
-    or a value that does not fit in the block, an entry of no TIFF type. The one walk of an EXIF block's IFDs."""
+    or a value that does not fit in the block, an entry of no TIFF type (walk)."""
     head = tiff_head(tiff)
-    if head is None:
-        return None
-    order, first = head
+    return None if head is None else walk(tiff, head[1], head[0])
+
+
+def walk(tiff, first, order):
+    """The `Tiff` of the IFDs of `tiff` from the IFD at offset `first`, in struct's byte `order` ("<" or ">"), every
+    offset counted from the start of `tiff`; None when its structure cannot be followed: an IFD or a value that does not
+    fit in `tiff`, an entry of no TIFF type. An IFD reached twice (a loop) is walked once. The one walk of IFDs: an EXIF
+    block's from its TIFF header (exif_tiff), and a bare IFD's, which has none, from where its container says."""
     ifds, named, spans, unfollowed = [], {}, [], False
     queue, seen = [(first, "ifd0")], set()
     while queue:

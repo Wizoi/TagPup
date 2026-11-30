@@ -5,7 +5,8 @@ bytes out; no file. A JPEG with two APP13 segments (Photoshop splits a large blo
 `containers.Jpeg.iptc` is None for it.
 
 `read(body)` is {field: value} of the owned datasets the block holds (DATASETS; Keywords a list of str, the rest a str),
-each read in the block's character set with a trailing run of NULs off. `edit(body, changes)` sets each named field
+each read in the block's character set with a trailing run of NULs off; `held(body)` the same as ExifTool reads a block
+an edit refuses. `edit(body, changes)` sets each named field
 (None, '' or [] clears it), each value cut as a write cuts it (`fields.as_written`), and answers `containers.Edited`: only the 0x0404
 resource's data changes, and in it only the owned datasets (a dataset held is rewritten where its first one was, a new
 one goes at the end of its record), the character set (1:90) and the version dataset (1:00, 2:00) of a record that
@@ -50,16 +51,20 @@ def _record(key, value):
 
 class _Block:
     """A body read: its resources, the 0x0404 resource (None), its datasets' (key, bytes) in order, the character set
-    and the owned values."""
+    and the owned values. `lenient` reads it as ExifTool does (`held`), where an edit refuses: its datasets up to the
+    first byte that begins no whole dataset (a dataset cut short, stray bytes: ExifTool's read stops there too), bytes
+    after the last 8BIM resource left unread, a NUL inside a text kept, a byte of a UTF-8 text that is not UTF-8 read as
+    "?", a dataset other than Keywords held twice answered by its last."""
 
-    def __init__(self, body, limit):
+    def __init__(self, body, limit, lenient=False):
+        self.lenient = lenient
         if len(body) > limit:
             raise _Refused("The APP13 segment is %d bytes, over the %d it can hold." % (len(body), limit))
         found = containers.photoshop_resources(body)
         if found is None:
             raise _Refused("The APP13 segment is not a Photoshop 3.0 one.")
         self.body, (self.resources, stray) = body, found
-        if stray:
+        if stray and not lenient:
             raise _Refused("%d bytes after the last 8BIM resource are no resource." % stray)
         blocks = [each for each in self.resources if each.id == containers.IPTC_RESOURCE]
         if len(blocks) > 1:
@@ -67,27 +72,31 @@ class _Block:
         self.iptc = blocks[0] if blocks else None
         data = body[self.iptc.data:self.iptc.data + self.iptc.length] if self.iptc else b""
         records, stop = containers.iptc_records(data)
-        if data[stop:].strip(b"\0") or any(each.extended for each in records):
+        if not lenient and (data[stop:].strip(b"\0") or any(each.extended for each in records)):
             raise _Refused("The IPTC block holds bytes at %d that are no whole dataset (a length that runs past the "
                            "block, an extended length, or stray bytes)." % stop)
         self.records = [((each.record, each.dataset), data[each.offset:each.end]) for each in records]
-        marks = [whole[5:] for key, whole in self.records if key == CHARSET]
+        held = [((each.record, each.dataset), data[each.start:each.end]) for each in records]
+        marks = [value for key, value in held if key == CHARSET]
         if len(marks) > 1 or (marks and marks[0] != UTF8):
             raise _Refused("The IPTC block's character set (1:90) is not one UTF-8 marker.")
         self.charset = "utf-8" if marks else "cp1252"
         self.values = {}
         for field, key in DATASETS.items():
-            texts = [self._text(field, whole[5:]) for held, whole in self.records if held == key]
-            if len(texts) > 1 and field != _LIST:
+            texts = [self._text(field, value) for each, value in held if each == key]
+            if len(texts) > 1 and field != _LIST and not lenient:
                 raise _Refused("%s is written twice." % field)
             if texts:
-                self.values[field] = texts if field == _LIST else texts[0]
+                self.values[field] = texts if field == _LIST else texts[-1]
 
     def _text(self, field, value):
+        """`value` of `field` in the block's character set, a trailing run of NULs off."""
         value = value.rstrip(b"\0")
         try:
-            if b"\0" in value:
+            if b"\0" in value and not self.lenient:
                 raise ValueError
+            if self.lenient and self.charset == "utf-8":
+                return value.decode("utf-8", "replace").replace(chr(0xFFFD), "?")
             return value.decode(self.charset)
         except ValueError:
             raise _Refused("A value of %s is not %s text." % (field, self.charset)) from None
@@ -108,6 +117,17 @@ def read(body, limit=LIMIT):
         return dict(_Block(body, limit).values)
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def held(body):
+    """{field: value} of DATASETS the APP13 segment's `body` holds, as ExifTool reads them (_Block's `lenient`); {} for
+    a segment holding no 0x0404 resource; a Refusal for one that is not Photoshop's, holds two IPTC blocks, names a
+    character set other than UTF-8 in 1:90, or holds a byte cp1252 leaves undefined with none (none of the libraries'
+    does, counted 2026-11-29)."""
+    try:
+        return dict(_Block(body, LIMIT, lenient=True).values)
+    except _Refused as why:
+        return containers.Refusal("%s Nothing was read from it." % why)
 
 
 def _written(field, value):

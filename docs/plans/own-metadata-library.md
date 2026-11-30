@@ -202,7 +202,9 @@ for its shape (CLAUDE.md). Counts: photo_index / kr-track / renton_parkrun / mu_
 | Two APP13 segments | 0 / 2 / 3 / 0 | reads both, writes one | read as the oracle reads them, the segment holding 0x0404 edited, the other kept byte for byte (J3b) |
 | Two EXIF segments | 73 / 0 / 0 / 0 | reads the first, writes the first | the first read and written, the second kept byte for byte (J3b) |
 | Two XMP main segments (the patch refuses two of any patched kind: in_place.py :236) | 0 in all four (the census's "XMP segments 1" is every JPEG read: 57,392 / 2,181 / 1,308 / 1,280) | not checked (no file holds one) | refused with a sentence: one arm, no branch (J2 read, J3a write) |
-| An EXIF block the walk cannot follow (`containers.exif_tiff` answers no IFD0) | 7 / 0 / 0 / 0 | reads what it can | J1's brief captures one layout as the item: read as the oracle reads it; a date or a turn of one refused with a sentence, its keywords and captions (XMP's) written (J1 read, J3a write) |
+| An EXIF block the walk cannot follow (`containers.exif_tiff` answers no IFD0) | 7 / 0 / 0 / 0 | reads what it can | J2 reads them, as the oracle reads them (J1 refuses them with a sentence, the corpus items exif_value_outside, exif_count_overflow and exif_cut_mid_ifd laid from the layouts); `containers.walk` marks the entry it cannot follow in its `Tiff`, and the reader goes on from that mark: no second walk; a date or a turn of one refused with a sentence, its keywords and captions (XMP's) written (J2 read, J3a write) |
+| An XMP packet whose root is rdf:RDF with no x:xmpmeta, inside a whole xpacket wrapper | 225 / 0 / 0 / 0 (counted 2026-11-29) | reads it | J1 reads it (`_Packet(reading=)`, which only a photo's read passes); an EDIT of one is still refused with a sentence: what a write lays round the root (an x:xmpmeta, or the root as it stands) is J3a's brief; J2 must READ these, never refuse them: a refusal would make 225 photos the owner tags today unsaveable (J1 read, J3a write) |
+| An IPTC block holding two 1:90 datasets, both the UTF-8 marker (ESC % G) | 3 / 0 / 0 / 0 (counted 2026-11-29: all three are the same two markers, not Latin text; the block's other datasets are 1:0, 2:0 and 2:5, 2:25, 2:55, 2:60) | reads it | J1 refuses it with a sentence ("not one UTF-8 marker"); J2's brief decides once for this block, the 7 EXIF blocks and any other: refuse the file, or leave the block's fields out with a `read_error` (ExifTool's way) (J2) |
 | Extended XMP (an extension segment) | 2,488 / 85 / 5 / 7 | joins it on read; on write keeps it, or splits a packet over a segment into one | read joined by its GUID (J2); main packet edited and the extension kept, a packet over a segment split, GUID and MD5 laid (J3b) |
 | Extended XMP whose GUID or MD5 does not match (the main packet's `xmpNote:HasExtendedXMP` against the segments' GUID; the joined bytes' MD5 against it) | 0 of the 2,585 files with an extension (2,488 / 85 / 5 / 7): every GUID the main packet names, every MD5 its bytes' | reads it, with a warning | refused with a sentence: one arm, no branch (J2) |
 | XMP packet of 60 KB or more (a bake near the segment's limit) | 202 / 40 / 5 / 9 | splits on growth | J3b's split |
@@ -223,7 +225,7 @@ for its shape (CLAUDE.md). Counts: photo_index / kr-track / renton_parkrun / mu_
 | Case | Live count | Library (stage) |
 |---|---|---|
 | The owned fields (keywords, captions, title, dates, Orientation, DocumentID, PreservedFileName) | every JPEG | read by the three editors' read arms (`segment_edits.held`, J1) |
-| Camera and lens (EXIF Make/Model, LensModel/LensMake; XMP's) | rows with a lens 746 / 1,412 / 2 / 1,280 | J1 (IFD0 0x010F/0x0110, Exif IFD 0xA434/0xA433, XMP tiff:Make/Model, aux:Lens) |
+| Camera and lens (EXIF Make/Model, LensModel/LensMake; XMP's) | rows with a lens 746 / 1,412 / 2 / 1,280 | J1 (IFD0 0x010F/0x0110, Exif IFD 0xA434/0xA433, XMP tiff:Make/Model, exifEX:LensModel/LensMake) |
 | Rating (Q8 keeps it) | 55,695 / 172 / 4 / 817 | J1 (EXIF 0x4746, xmp:Rating) |
 | GPS (Q8 keeps it) | 1,552 / 1 / 0 / 0 | J1 (GPS IFD, refs and rationals answered as signed decimals) |
 | The bake (XMP-tagpup fields, mwg-rs:RegionInfo) | 62,158 of 62,161 JPEGs | J2 read (to `bake.region_text`'s canonical text), J3c write |
@@ -399,11 +401,13 @@ B2 notes (the G review, 2026-11-29; findings #3555, #3553, #3554): the rule is `
 **J1. The JPEG reader** (Files; about 650 added lines; no product caller until J2: one feature cut in two for the
 budget, the conformance suite its caller in between). `segment_edits.held(layout, header, wanted)` over the three block
 modules' read arms, which gain EXIF Make/Model (IFD0 0x010F/0x0110), LensModel/LensMake (0xA434/0xA433), Rating
-(0x4746), the GPS IFD (0x8825), XMP xmp:Rating, aux:Lens, tiff:Make/Model; a record in `Fields.whole`'s shape (grouped
-names, SourceFile). The IFD walker takes a start and a byte order (C1 reuses it for a clip's MVTG). Not the bake
+(0x4746), the GPS IFD (0x8825), XMP xmp:Rating, exifEX:LensModel/LensMake, tiff:Make/Model; a record in `Fields.whole`'s
+shape (grouped names, SourceFile). The lens in XMP is CIPA's exifEX namespace, not aux:Lens: ExifTool 13.59 answers
+XMP:LensModel and XMP:LensMake from exifEX alone, and aux:Lens under XMP-aux:Lens, a name no field reads (counted on the
+J1 probe, 2026-11-29). The IFD walker takes a start and a byte order (C1 reuses it for a clip's MVTG). Not the bake
 fields, not extended XMP (J2). The `containers.read` guard. Gate: conformance step 1 for every JPEG item; a census item
 per shape it reads (section 3); `--real-exiftool`. Measures (told the owner only as counted, baseline first): ms a photo
-against ExifTool batched (2026-11-03: 23 against 28). Rollback: a revert.
+against ExifTool batched (2026-11-03: 23 against 28; counted 2026-11-29, 500 seeded-random photo_index JPEGs in place: ExifTool batched 74.8 then 119.7 ms a photo, the own reader 39.0 then 47.5, 483 of the 484 it answered equal to ExifTool's whole read, 16 refused, 0 failed). Rollback: a revert.
 
 **J2. JPEG reads are the library's** (Files; about 600 added lines; deletes ExifTool's JPEG read arm). The bake's fields
 (XMP-tagpup values and Bags, mwg-rs:RegionInfo to the structure `bake.region_text` canonicalises), extended XMP joined
@@ -417,7 +421,7 @@ read-back of a JPEG is the library's (A+C). Deletes the JPEG arm of `read` over 
 MIME filter. What the owner sees: a save of a JPEG that is patched starts no ExifTool; one that needs a rewrite still
 does (J3a). Gate: conformance steps 1-4 for every JPEG item; `tests/test_an_index_reads_a_bake.py`,
 `tests/test_a_bake_is_planned_from_the_library.py`, `tests/test_a_file_holds_what_exiftool_kept.py` with the oracle on;
-a packet failing the check writes no byte; `--real-exiftool`. Rollback: a revert (reads only).
+a packet failing the check writes no byte; `--real-exiftool`. Rollback: a revert (reads only). J2 reads the 225 rdf-root packets and the 7 unfollowed EXIF blocks, never refuses them (section 3); one decision in its brief, made once for the 3 IPTC blocks too: a block the reader cannot take refuses the file, or its fields are left out with a `read_error`, ExifTool's way.
 
 **J3a. The JPEG rewrite** (Files; about 700 added lines). `segment_edits.new_file`: a whole-file rewrite beside the photo,
 compared by the picture check and moved, never over the photo: a segment grown (XMP padded as ExifTool pads it, EXIF

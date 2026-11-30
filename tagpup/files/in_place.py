@@ -238,7 +238,7 @@ def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
     patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or bytes after the last 8BIM."""
     layout = containers.read(handle)
-    if not isinstance(layout, containers.Jpeg) or layout.image_offset is None:
+    if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
     if any(len(layout.of_kind(kind)) > 1 for kind in PATCHED_KINDS) or layout.of_kind("xmp-extension"):
         return None
@@ -396,6 +396,22 @@ def headers_held(path):
     read."""
     layout = layout_held(path)
     return None if layout is None else clip_patch.header_dates(layout)
+
+
+def jpeg_header_held(path):
+    """(the layout of the JPEG at `path`, containers.Jpeg; its bytes up to its first scan's header's end, or to its last
+    whole segment's when it stops before one), for field_values' own read of its fields; None when it is no JPEG. Read
+    with a plain open, bounded by SECONDS: the segments, no picture byte; nothing written. Raises Away when its share
+    does not answer, the OSError of the open or a read."""
+    def read():
+        with open(path, "rb") as handle:
+            layout = containers.read(handle)
+            if isinstance(layout, containers.Unreadable) and layout.error is not None:
+                raise layout.error
+            if not isinstance(layout, containers.Jpeg):
+                return None
+            return layout, _read_at(handle, 0, layout.segments[-1].end if layout.segments else 2)
+    return _bounded(path, read)
 
 
 def _video_of(handle):
