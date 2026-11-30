@@ -37,7 +37,6 @@ from tagpup.services import (
     face_batch,
     face_people,
     file_changes,
-    refresh_rows,
     retire_photo_vectors,
     sync,
     tagging,
@@ -114,9 +113,6 @@ UNDO_CHECKS = {
     "time shift": None,
     "rotate": None,
     "faces_from_tags": None,
-    # The one-off strip of the keys a read no longer records (scripts/strip_bare_keys.py): rows alone, the journal's account
-    # the whole; moved to RETIRED when the script is deleted while a live journal holds one.
-    refresh_rows.STRIP_OPERATION: None,
     # A clip's conversion: its original is deleted for good (tagpup.services.convert); the carry into its copy is a
     # write of fields as Save's.
     convert.OPERATION: "change %(change)d (%(operation)s): not undone, the original is deleted",
@@ -185,6 +181,11 @@ RETIRED = {
     # photo_index changes 8891 and 8892, 778 clips written). As a save of clip files is undone from History: the journal
     # puts back what each held.
     "date clip headers": None,
+    # The one-off that stripped the stored rows of the keys a read no longer records, a program since deleted (it ran
+    # 2026-11-29: photo_index changes 15084-15114, kr-track 1963-1964, renton_parkrun 1250, the fourth library 92;
+    # 8,807 / 2,169 / 1,305 / 1,284 rows written). A change of photo rows' raw_metadata alone, no file: the journal's
+    # account is the whole, undone from History as a change of rows is.
+    "strip bare keys": None,
 }
 UNDO_CHECKS.update(RETIRED)
 

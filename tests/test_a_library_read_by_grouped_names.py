@@ -4,12 +4,11 @@ docs/plans/own-metadata-library.md).
 What the owner lives through: nothing, but 6 photos' lens (Q4). Until 2026-11-29 a read asked ExifTool for each field
 under its group's name and again bare, and recorded each grouped key twice, the second time bare, the last group
 ExifTool answered winning (metadata.structured's old loop). Since, a read asks grouped names only and records them
-alone, and every reader reads them alone. The rows read before keep their bare keys until a one-off strips them (B2, scripts/strip_bare_keys.py):
-10,423 rows of the four libraries hold one (counted read-only 2026-11-29: 5,665, 2,169, 1,305 and 1,284), and none
-holds a bare key without its grouped name beside it. So a library is old rows, new rows, or both (an index stopped
-part way), and the page, the gear search, Smart Rename and the caption check must read each the same: its date, title,
-captions, tags, DocumentID, camera and lens. An old row stripped holds what a read since records, and reads as one; a
-strip stopped part way, or beside a save and a bulk tag, is finished by the next run, and undone from History. A clip names its camera in QuickTime alone (QuickTime:Make, 746 clips of
+alone, and every reader reads them alone. Stripped of their bare keys by a one-off (B2, run 2026-11-29: 13,565 rows of the four
+libraries, the script deleted), the rows read before held one until then, and none held a bare key without its grouped name
+beside it. So a library was old rows, new rows, or both (an index stopped part way), and the page, the gear search,
+Smart Rename and the caption check must read each the same: its date, title, captions, tags, DocumentID, camera and
+lens. A clip names its camera in QuickTime alone (QuickTime:Make, 746 clips of
 photo_index) and 2,601 clips their title in QuickTime alone, which a bare ask brought and a grouped one now asks by name.
 
 A real JPEG and a real ffmpeg clip, their fields written by ExifTool as another program writes them. A new row is the
@@ -26,10 +25,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import corpus  # noqa: E402
 import photo_rows  # noqa: E402
-import strip_bare_keys  # noqa: E402
 from test_a_clip_tagged_through_the_journal import EXIFTOOL, TOOLS, ALibraryHoldingAClip  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
@@ -37,8 +34,8 @@ from tests import page_writes  # noqa: E402
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.files import field_values, names  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
-from tagpup.services import refresh_rows, tagging  # noqa: E402
-from tagpup.store import journal, photos, search_index  # noqa: E402
+from tagpup.services import tagging  # noqa: E402
+from tagpup.store import photos, search_index  # noqa: E402
 
 #: What a read asked ExifTool for until 2026-11-29 (tagpup.core.fields.METADATA_FIELDS as it stood): the old rows' shape.
 OLD_ASKED = [
@@ -220,102 +217,6 @@ class ALibraryReadByGroupedNames(ALibraryHoldingAClip):
         reply = self.post("history/%d/undo" % change, {"apply": True})
         self.assertEqual((200, 1, []), (reply.status_code, reply.get_json()["changed"], reply.get_json()["errors"]))
         self.assert_reads_as_a_fresh_read("fresh_after_the_undo", ["Trips/Harbour", "Trips/Pier"], TITLE)
-
-    # ---- the old rows stripped of their bare keys (B2) -------------------------------------------------------------
-
-    def strip(self, library, apply):
-        """(whether it went as asked, the lines it said) of scripts/strip_bare_keys.py run on `library`."""
-        said = []
-        return strip_bare_keys.run(library.path, apply, out=said.append), said
-
-    def raw_of(self, library):
-        return {paths.key(path): json.loads(raw) for path, raw in library.rows("SELECT path, raw_metadata FROM photos")}
-
-    def test_an_old_row_stripped_holds_what_a_read_since_records_and_a_second_run_strips_nothing(self):
-        new, old = self.new_reads(*self.files), self.old_reads(*self.files)
-        self.lay(self.library("fresh"), new.values())
-        self.lay(self.vl, old.values())
-        other = self.library("other")
-        self.lay(other, old.values())
-        before = self.raw_of(self.vl)
-        ok, said = self.strip(self.vl, apply=False)
-        self.assertTrue(ok, said)
-        self.assertRegex(said[0], r"^library: 3 row\(s\) left to strip \(.*bare keys \d+", said)
-        self.assertNotIn("read otherwise", said[0], "no reader reads a stripped key")
-        self.assertEqual("Rehearsed 1 page(s) of 1: each undo restored its rows exactly.", said[1], said)
-        self.assertEqual(before, self.raw_of(self.vl), "a dry run writes nothing")
-        ok, said = self.strip(self.vl, apply=True)
-        self.assertTrue(ok, said)
-        self.assertRegex(said[-2], r"^wrote 3 row\(s\), change \d+ \(one line of History\)\.$", said)
-        self.assertEqual("Read again: 0 row(s) left to strip.", said[-1], said)
-        def but_source(raw):
-            return {key: value for key, value in raw.items() if key != "SourceFile"}
-
-        stripped = self.raw_of(self.vl)
-        self.assertEqual({key: but_source(record["raw_metadata"]) for key, record in new.items()},
-                         {key: but_source(raw) for key, raw in stripped.items()},
-                         "each row holds what a read since records, its grouped keys as they were")
-        self.assertEqual({key: raw["SourceFile"] for key, raw in before.items()},
-                         {key: raw["SourceFile"] for key, raw in stripped.items()}, "and its SourceFile as it held it")
-        self.assertEqual(self.read_by_every_reader("fresh"), self.read_by_every_reader("library"),
-                         "and reads as one: page, row, word index and gear search")
-        self.assertEqual(before, self.raw_of(other), "a second library holding the folder is its own: left as it was")
-        self.assertEqual((True, ["library: 0 row(s) left to strip.", "Rehearsed 0 page(s) of 0: each undo restored "
-                                 "its rows exactly."]), self.strip(self.vl, apply=False), "a second run strips nothing")
-        (change,) = self.vl.rows("SELECT id FROM changes WHERE operation = ?", refresh_rows.STRIP_OPERATION)[0]
-        reply = self.post("history/%d/undo" % change, {"apply": True})
-        self.assertEqual((200, []), (reply.status_code, reply.get_json()["errors"]), reply.data)
-        self.assertEqual(before, self.raw_of(self.vl), "undone from History, each row holds its old keys again")
-
-    def test_a_strip_stopped_part_way_or_beside_a_save_and_a_bulk_tag_is_finished_by_the_next_run(self):
-        old = self.old_reads(*self.files)
-        clip, photo, xmp_camera = (paths.key(path) for path in (self.clip_path, self.photo_path, self.xmp_camera_path))
-        self.lay(self.vl, [old[clip], old[photo], old[xmp_camera]])
-        written = []
-
-        def ctrl_c_at_the_second_page(step):
-            if step == "forward written":
-                written.append(step)
-                if len(written) == 2:
-                    raise KeyboardInterrupt
-
-        with mock.patch.object(journal, "_reached", side_effect=ctrl_c_at_the_second_page), \
-                self.assertRaises(KeyboardInterrupt):
-            refresh_rows.strip_bare_keys(self.vl.library, apply=True, page=1)
-        self.assertEqual(2, refresh_rows.strip_planned(self.vl.library)["rows"], "the first page kept, the second not")
-        ok, said = self.strip(self.vl, apply=False)
-        self.assertTrue(said[0].startswith("library: 2 row(s) left to strip"), said)
-
-        record = self.opened("library", self.xmp_camera_path)
-        reply = self.post("photos/write", page_writes.save(self.vl.library, **{
-            "path": record["path"], "title": "Dory at the pier", "tags": record["tags"],
-            "stamp": {"mtime": record["mtime"], "size": record["size"]},
-            "base": {"tags": record["tags"], "title": record["title"]}}))
-        self.assertEqual((200, True), (reply.status_code, reply.get_json()["success"]), reply.get_json())
-        real_page, tagged = refresh_rows._strip_page, []
-
-        def bulk_tagged_meanwhile(library, after, page):
-            found = real_page(library, after, page)
-            if found[1] and not tagged:
-                tagged.append(self.post("photos/write", {"op": "tags", "changes": {self.photo_path: {"add": ["Trips/Pier"]}}}))
-            return found
-
-        with mock.patch.object(refresh_rows, "_strip_page", side_effect=bulk_tagged_meanwhile):
-            ok, said = self.strip(self.vl, apply=True)
-        self.assertEqual((200, True), (tagged[0].status_code, tagged[0].get_json()["success"]), tagged[0].get_json())
-        photo_id = self.vl.rows("SELECT id FROM photos WHERE path = ?", paths.stored(self.photo_path))[0][0]
-        self.assertFalse(ok, said)
-        self.assertEqual(["library: 1 row(s) left to strip", "Skipped photos %d: not what the plan read: raw_metadata "
-                          "changed" % photo_id, "wrote 0 row(s).", "Read again: 1 row(s) left to strip"],
-                         [line.split(" (")[0].rstrip(".") if index in (0, 3) else line for index, line in enumerate(said)],
-                         "the save read its photo back by grouped names; the bulk tag kept the bare keys and is skipped")
-        ok, said = self.strip(self.vl, apply=True)
-        self.assertTrue(ok, said)
-        self.assertEqual("Read again: 0 row(s) left to strip.", said[-1], said)
-        self.assertEqual(["Trips/Harbour", "Trips/Pier"], sorted(self.opened("library", self.photo_path)["tags"]),
-                         "the bulk tag kept")
-        self.assertEqual([], [key for raw in self.raw_of(self.vl).values() for key in raw
-                              if ":" not in key and key != "SourceFile"])
 
     def assert_reads_as_a_fresh_read(self, name, tags, title):
         fresh = self.new_reads(self.photo_path)
