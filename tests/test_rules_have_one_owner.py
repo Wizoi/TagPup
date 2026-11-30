@@ -140,6 +140,8 @@ LINE_RULES = (
     # sharing a rename and a delete too) is lock_owners.opened, the one CreateFileW of the code.
     ("a JPEG patched outside field_values.write", FIELD_VALUES, r"(?<!def )\bpatch_jpeg\(",
      "done = in_place.patch_jpeg(path, serialise, saving)", "in_place.patch_jpeg(", ""),
+    ("a JPEG rewritten outside field_values.write", FIELD_VALUES, r"(?<!def )\brewrite_jpeg\(",
+     "made = in_place.rewrite_jpeg(path, scratch, new_file)", "in_place.rewrite_jpeg(", ""),
     ("a clip patched outside field_values.write", FIELD_VALUES, r"(?<!def )\bpatch_clip\(",
      "stale = in_place.patch_clip(path, packet, saving)", "in_place.patch_clip(", ""),
     ("a file opened by CreateFileW outside lock_owners.opened", LOCK_OWNERS, r"\bCreateFileW\b",
