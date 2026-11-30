@@ -144,6 +144,24 @@ class TheRunsTagTheirLines(LinesTest):
         self.assertTrue(self.lines.lines)
         self.assertIn("[run job:harbour:%d] - Running the job quiet for harbour" % outcome.run_id, self.lines.lines[0])
 
+    def test_a_run_of_the_sync_job_starts_its_log_with_one_line(self):
+        """#3629: a stuck sync's log held "Running the job sync for photo_index" and "Sync of the whole library
+        began.", one fact twice and nothing else. The sync says its own start; the runner's line is DEBUG, which the
+        log file does not keep."""
+        tagpup_log = logging.getLogger("tagpup")
+        tagpup_log.addHandler(self.lines)
+        self.addCleanup(tagpup_log.removeHandler, self.lines)
+        # Every level reaches the handler, whatever a test before this one left the root at: the file's level is INFO.
+        self.addCleanup(tagpup_log.setLevel, tagpup_log.level)
+        tagpup_log.setLevel(logging.DEBUG)
+        with mock.patch.object(sync_service, "_sync", return_value=Result()):
+            outcome = recurring.sync_whole(self.library, lambda: sync_service.sync(self.library, apply=True), noted=0)
+        self.assertTrue(outcome.ran)
+        filed = [line for line in self.lines.lines if " [DEBUG] " not in line]
+        self.assertIn("[run job:harbour:%d,sync:harbour:" % outcome.run_id, filed[0])
+        self.assertTrue(filed[0].endswith(" - Sync of the whole library began."), filed[0])
+        self.assertEqual([], [line for line in filed if "Running the job" in line])
+
     def test_a_sync_tags_what_it_logs_with_when_it_started_as_its_record_keeps_it(self):
         held = {}
 

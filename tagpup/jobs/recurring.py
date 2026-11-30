@@ -110,6 +110,10 @@ class Job:
     #: Does a run of it end at Run.stopping (between two pieces of its work, what it did kept, the rest left for its next
     #: run)? An update need not wait for such a run: it is busy only once asked to stop (Runner.busy).
     stops: bool = False
+    #: Does its call log its own first line under the run's tag (the sync job's: tagpup.services.sync.sync, "Sync of the
+    #: whole library began.")? The runner's "Running the job ..." is then DEBUG, kept out of the log file: two lines
+    #: saying one fact were all a stuck sync's log held (#3629).
+    says_its_start: bool = False
 
 
 @dataclass
@@ -129,9 +133,10 @@ class Registry:
     def __init__(self):
         self._jobs = {}
 
-    def job(self, name, period, reason=None, per_library=True, about="", failed=None, stops=False):
+    def job(self, name, period, reason=None, per_library=True, about="", failed=None, stops=False, says_its_start=False):
         """Register the function it decorates as the job `name`, scheduled for `reason`,
-        one of REASONS: ValueError for none, or another. `failed`: Job.failed; `stops`: Job.stops."""
+        one of REASONS: ValueError for none, or another. `failed`: Job.failed; `stops`: Job.stops; `says_its_start`:
+        Job.says_its_start."""
         if reason not in REASONS:
             raise ValueError("the job %r says no reason it is scheduled (%s), and what an event announces is"
                              " done when it happens, not on a schedule" % (name, ", ".join(REASONS)))
@@ -140,7 +145,7 @@ class Registry:
             if name in self._jobs:
                 raise ValueError("a job named %r is registered already" % name)
             self._jobs[name] = Job(name, period, reason, per_library, call, about or (call.__doc__ or "").strip(),
-                                   failed, stops)
+                                   failed, stops, says_its_start)
             return call
         return register
 
@@ -168,7 +173,7 @@ def _snapshots(library, run):
 SYNC = job_runs.SYNC
 
 
-@JOBS.job(SYNC, DAILY, reason=CATCH_UP, failed=sync_service.could_not_look)
+@JOBS.job(SYNC, DAILY, reason=CATCH_UP, failed=sync_service.could_not_look, says_its_start=True)
 def _sync(library, run):
     """The whole library brought in step with its folders, applied (tagpup.services.sync,
     through the process's Runtime: the library's ExifTool and its index queue). A catch-up
@@ -401,7 +406,8 @@ def _run_claimed(job, where, run_for, call, clock, due, started):
         with (started or _nothing)(outcome, run.now):
             # Every line the run logs carries its tag, its first and its failure too: the Activity page's "Logs for this run".
             with runs.running(runs.job_tag(run_for, run.run_id)):
-                logger.info("Running the job %s for %s", job.name, run_for or "every library")
+                logger.log(logging.DEBUG if job.says_its_start else logging.INFO, "Running the job %s for %s", job.name,
+                           run_for or "every library")
                 try:
                     outcome.result = call(run.now)
                 except Exception as e:
