@@ -135,8 +135,21 @@ def left_stale(record):
 
 
 def _bounded(path, call):
-    """What `call()` returned, on a thread bounded by SECONDS (shares.bounded); raises the OSError it raised, or Away."""
-    answer, value = shares.bounded(path, call, SECONDS)
+    """What `call()` returned, on a thread bounded by SECONDS (shares.bounded); raises the OSError it raised, or Away. A
+    look of a patch: the share's look under way, that the next look waits behind."""
+    return _answer(shares.bounded(path, call, SECONDS))
+
+
+def _read_bounded(path, call):
+    """_bounded, for a read of a file's bytes that writes nothing (an index's, a bake's or a save's read of its fields):
+    not waited behind (shares.bounded's `waited_behind`, as shares.read_span), so a page's look at the share (stamp_of,
+    SHARE_WAIT) never waits behind it, nor takes the share as away for its slowness."""
+    return _answer(shares.bounded(path, call, SECONDS, waited_behind=False))
+
+
+def _answer(answered):
+    """What shares.bounded's `answered` (answer, value) holds for _bounded: the value, or its OSError or Away raised."""
+    answer, value = answered
     if answer == "away":
         raise Away("the photo's folder did not answer in %d s" % SECONDS)
     if answer == "error":
@@ -360,7 +373,7 @@ def clip_planned(path, mint, new_packet):
     def read():
         with open(path, "rb") as handle:
             return _packet_of(handle)
-    found = _bounded(path, read)
+    found = _read_bounded(path, read)
     minted = mint(found is not None and clip_patch.understood(found[0]))
     planned = None if minted is None else _patch_of(found, lambda old: new_packet(old, minted))
     return minted, None if planned is None else planned[0].how
@@ -377,7 +390,7 @@ def packet_held(path):
         with open(path, "rb") as handle:
             layout = _video_of(handle)
             return None if layout is None else _packet_in(handle, layout)
-    return _bounded(path, read)
+    return _read_bounded(path, read)
 
 
 def layout_held(path):
@@ -387,7 +400,7 @@ def layout_held(path):
     def read():
         with open(path, "rb") as handle:
             return _video_of(handle)
-    return _bounded(path, read)
+    return _read_bounded(path, read)
 
 
 def headers_held(path):
@@ -414,7 +427,7 @@ def header_held(path):
             if isinstance(layout, containers.Unreadable):
                 raise layout.error
             return kind, layout, _read_at(handle, 0, layout.segments[-1].end if layout.segments else 2)
-    return _bounded(path, read)
+    return _read_bounded(path, read)
 
 
 def _video_of(handle):

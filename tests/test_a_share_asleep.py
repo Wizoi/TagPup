@@ -276,6 +276,50 @@ class AShareThatFallsAsleepMidLook(unittest.TestCase):
             self.assertEqual([], waits, "the third photo waited on the share")
 
 
+class AJpegReadOnAShareSlowToAnswer(unittest.TestCase):
+    """An index, a bake or a save reads a JPEG's header (in_place.header_held) on a share slower to answer than the
+    share's moment, while a page of cards asks of another photo on it (stamp_of): the card is answered and the share is not
+    taken as away. A read of a file's bytes is no look the next look waits behind (shares.bounded's `waited_behind`, as
+    read_span's). Fails on the code before: the card waited behind the read, was UNANSWERED, and the share was taken as
+    away for AWAY_SECONDS (every card unanswered, a save refused, the index's next read NotAnswered)."""
+
+    def setUp(self):
+        shares.forget()
+        self.addCleanup(shares.forget)
+        self.vl = ViewLibrary(self)
+        under = os.path.normcase(self.vl.pictures)
+        on_the_share = mock.patch.object(shares, "on_a_network_drive",
+                                         lambda path: os.path.normcase(str(path)).startswith(under))
+        on_the_share.start()
+        self.addCleanup(on_the_share.stop)
+
+    def test_a_page_asking_of_the_share_meanwhile_is_answered_and_the_share_not_taken_as_away(self):
+        from tagpup.files import in_place
+        folder = os.path.join(self.vl.pictures, "Coast")
+        os.makedirs(folder)
+        photo, card = [os.path.join(folder, name) for name in ("p0.jpg", "p1.jpg")]
+        for path in (photo, card):
+            Image.new("RGB", (16, 12), (90, 110, 130)).save(path, "JPEG")
+        reading, answered = threading.Event(), threading.Event()
+        self.addCleanup(answered.set)
+        real, read = in_place.containers.read, {}
+
+        def slow(handle):
+            reading.set()
+            answered.wait(5)
+            return real(handle)
+        with mock.patch.object(in_place.containers, "read", slow), mock.patch.object(shares, "SHARE_WAIT", 0.05):
+            reader = threading.Thread(target=lambda: read.update(held=in_place.header_held(photo)))
+            reader.start()
+            self.assertTrue(reading.wait(5), "the header read never began")
+            stamp = shares.stamp_of(card)
+            answered.set()
+            reader.join(5)
+        self.assertEqual(os.path.getsize(card), stamp[1] if isinstance(stamp, tuple) else stamp)
+        self.assertIsNone(shares.away_since(shares.share_of(card)), "the share was taken as away")
+        self.assertEqual("jpeg", read["held"][0])
+
+
 class ASyncThatCannotLookAtAFolder(unittest.TestCase):
     """Sync on a share asleep, or a folder that will not list: nothing is called missing, nothing follows a copy, and the
     library is not in step (#1356). Two libraries holding the folder on the share: the second is answered at once."""
