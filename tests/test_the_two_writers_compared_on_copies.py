@@ -60,7 +60,7 @@ from click.testing import CliRunner  # noqa: E402
 
 from tagpup.core import byte_lock  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
-from tagpup.files import containers, field_values, segment_edits, shares, xmp_packet  # noqa: E402
+from tagpup.files import containers, field_values, in_place, segment_edits, shares, xmp_packet  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 from tagpup_cli import cli  # noqa: E402
@@ -109,6 +109,44 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         self.assertEqual(3, sum(found["how"]["preserved name set"].values()), "a name with letters outside ASCII kept")
         self.assertIn("keyword added: 3 written, 1 agreed on patch or rewrite", "\n".join(metadata_check.lines(found)))
         self.assertEqual((held, library), ({path: read(path) for path in made}, read(self.library.path)))
+
+    def test_exiftools_side_is_exiftools_rewrite_even_where_the_library_rewrites(self):
+        """The ExifTool side is the oracle the library's writer is compared with until J3c: it is ExifTool's rewrite
+        always (Fields.write's `by_exiftool`), even for a photo the library rewrites itself (an XMP packet with no
+        padding: grown, J3a), which is then compared with ExifTool's rewrite of it. On J3a's first cut, which gave every
+        write without `saving` to the library's rewrite, the ExifTool side was the library's too, and compared itself."""
+        a = self.photo("a.jpg")
+        held = read(a)
+        xmp = containers.read(io.BytesIO(held)).of_kind("xmp")[0]
+        body = held[xmp.offset + 4:xmp.end]
+        end = body.index(b"<?xpacket end")
+        body = body[:end].rstrip() + b"\n" + body[end:]
+        with open(a, "wb") as handle:
+            handle.write(held[:xmp.offset] + corpus.segment(0xE1, body) + held[xmp.end:])
+        side, by = [], {"library": [], "ExifTool": []}
+        real_written, real_rewrite, real_command = metadata_check.written, in_place.rewrite_jpeg, field_values._command
+
+        def written(fields, path, values, own):
+            side[:] = [own]
+            return real_written(fields, path, values, own)
+
+        def rewrite(*args):
+            made = real_rewrite(*args)
+            if made is not None:
+                by["library"].append(side[0])
+            return made
+
+        def command(*args):
+            by["ExifTool"].append(side[0])
+            return real_command(*args)
+
+        with mock.patch.object(metadata_check, "written", written), mock.patch.object(in_place, "rewrite_jpeg", rewrite), \
+                mock.patch.object(field_values, "_command", command):
+            found = self.check()
+        self.assert_agreed(found, 1)
+        self.assertEqual({"rewrite, own rewrite": 1}, found["how"]["keyword added"])
+        self.assertEqual({True}, set(by["library"]), "the library's rewrite wrote the ExifTool side, or not the own")
+        self.assertIn(False, by["ExifTool"])
 
     def test_a_photo_with_two_app13_segments_is_rewritten_by_both(self):
         a = self.photo("a.jpg")

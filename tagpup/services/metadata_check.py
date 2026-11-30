@@ -165,11 +165,13 @@ def outside(data):
 
 def written(fields, path, values, own):
     """(how the write went: patch, rewrite, unchanged or failed; the fields it left stale; why it failed). `own`: the
-    write is a journaled one's, the own writer's patch tried first; else ExifTool's rewrite."""
+    write is a journaled one's, the own writer's patch tried first, else the library's rewrite where it takes the
+    photo; else ExifTool's rewrite always (`by_exiftool`), the oracle the library's writer is compared with."""
     how = []
     saving = (lambda _record, _before: how.append("patch")) if own else None
     try:
-        stale = fields.write(path, values, saving=saving, scratch_written=lambda: how.append("rewrite"))
+        stale = fields.write(path, values, saving=saving, scratch_written=lambda: how.append("rewrite"),
+                             by_exiftool=not own)
     except Exception as error:
         return "failed", (), str(error)
     return (how[0] if how else "unchanged"), tuple(stale), None

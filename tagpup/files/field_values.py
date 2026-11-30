@@ -482,15 +482,19 @@ class Fields:
         (docs/plans/own-metadata-library.md, Q10: the oracle confirms it in the suite)."""
         return self.read_one(photo_path, wanted, whole=whole)
 
-    def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None, minting=False, seen=None):
+    def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None, minting=False, seen=None,
+              by_exiftool=False):
         """`values` into the file (write: the own patch where it fits, given `saving`, else ExifTool's rewrite beside the
         photo, its picture checked, then moved); `minting`, the index's bake's write, which alone may give a clip its
         identity (clip_refused). `again()`, given, is called before a second write when the first's new
         file's picture differed, and that one is made (written_once_more). Returns the fields left holding what they
         held. A clip is never ExifTool's to write (_write): its write starts no session. `seen`, a Seen, is filled with
-        what the write saw of the file's bytes. ExifTool is started at the write's first command (a patch sends none)."""
+        what the write saw of the file's bytes. ExifTool is started at the write's first command (a patch sends none).
+        `by_exiftool`: ExifTool's rewrite, never the library's (_write), for the shadow comparison's ExifTool side
+        (tagpup.services.metadata_check), the oracle the library's writer is compared with until J3c."""
         options = {name: value for name, value in (("saving", saving), ("scratch_written", scratch_written),
-                                                   ("minting", minting or None), ("seen", seen)) if value is not None}
+                                                   ("minting", minting or None), ("seen", seen),
+                                                   ("by_exiftool", by_exiftool or None)) if value is not None}
         et = None if images.is_clip(photo_path) else _OnFirstUse(self._session)
         if again is None:
             return _write(et, photo_path, values, **options)
@@ -727,7 +731,7 @@ def _read_one(session, photo_path, wanted):
     return held
 
 
-def _write(et, photo_path, values, saving=None, scratch_written=None, minting=False, seen=None):
+def _write(et, photo_path, values, saving=None, scratch_written=None, minting=False, seen=None, by_exiftool=False):
     """Write `values` ({field: value}) into a photo, in one ExifTool command, clearing a
     field whose value is empty, telling ExifTool an objection it calls minor does not stop it (WRITE_OPTIONS: a photo
     with two rdf:about attributes in its XMP takes a write; DECISIONS 2026-10-27). Raises
@@ -757,7 +761,8 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
     file as fields.as_patched says. () for every other write, which writes them all.
 
     A clip (images.is_clip) is never ExifTool's to write: _clip_written patches its XMP or refuses it (`minting`: the
-    index's bake's write, which may name its identity, clip_refused)."""
+    index's bake's write, which may name its identity, clip_refused). `by_exiftool`, given no `saving`: ExifTool's
+    rewrite whatever the library's would take (the shadow comparison's oracle side, Fields.write)."""
     if images.is_clip(photo_path):
         return _clip_written(photo_path, values, saving, minting, seen)
     own = [field for field in values if str(field).startswith(bake.NAMESPACE + ":")]
@@ -796,7 +801,8 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
             raise NotAnswered(PATCH_NOT_ANSWERED % in_place.SECONDS) from None
         if stale is not None:
             return stale
-    if PATCH_IN_PLACE and set(values) <= set(fields.EDITED_AS) and images.content_type(photo_path) == "image/jpeg":
+    if PATCH_IN_PLACE and not by_exiftool and set(values) <= set(fields.EDITED_AS) \
+            and images.content_type(photo_path) == "image/jpeg":
         stale = _rewritten(photo_path, values, scratch, scratch_written, seen)
         if stale is not None:
             return stale
