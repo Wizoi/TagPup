@@ -434,7 +434,7 @@ class Fields:
         the change's record, settled by its bytes (docs/plans/own-metadata-library.md, J2)."""
         if (photo_paths is not None and wanted is not None and OWN_READ and PATCH_IN_PLACE
                 and set(wanted) <= set(fields.EDITED_AS)
-                and all(images.PHOTO_TYPES.get(os.path.splitext(path)[1].lower()) == "image/jpeg" for path in photo_paths)):
+                and all(images.content_type(path) == "image/jpeg" for path in photo_paths)):
             return
         try:
             self._session()
