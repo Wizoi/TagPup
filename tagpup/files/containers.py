@@ -75,7 +75,8 @@ MOST_BODY = 0xFFFF - 2
 XMP_PADDING_LEAST = 1
 
 XMP_HEAD = b"http://ns.adobe.com/xap/1.0/\0"
-_XMP_EXTENSION_HEAD = b"http://ns.adobe.com/xmp/extension/\0"
+#: What an extended XMP segment's body starts with, before its GUID, lengths and part (xmp_packet.joined).
+XMP_EXTENSION_HEAD = b"http://ns.adobe.com/xmp/extension/\0"
 #: What an EXIF segment's body starts with, before its TIFF block.
 EXIF_HEAD = b"Exif\0\0"
 _IPTC_HEAD = b"Photoshop 3.0\0"
@@ -539,7 +540,7 @@ def _read_jpeg(handle, file_size):
 def _segment(marker, offset, size, body):
     if marker == 0xE1 and body.startswith(XMP_HEAD):
         return Segment(marker, offset, size, "xmp", slack=_xmp_slack(body[len(XMP_HEAD):]))
-    if marker == 0xE1 and body.startswith(_XMP_EXTENSION_HEAD):
+    if marker == 0xE1 and body.startswith(XMP_EXTENSION_HEAD):
         return Segment(marker, offset, size, "xmp-extension")
     if marker == 0xE1 and body.startswith(EXIF_HEAD):
         return Segment(marker, offset, size, "exif", slack=_exif_slack(body[len(EXIF_HEAD):]))

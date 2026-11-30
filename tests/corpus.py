@@ -826,30 +826,76 @@ def two_xmp(path, exiftool, _ffmpeg=None):
     return _laid(path, exiftool, "tagged", _twice("xmp"))
 
 
-@_item(".jpg")
-def extended_xmp(path, exiftool, _ffmpeg=None):
-    """`tagged` given a bake of 40 faces (baked_files.values_of) by the one writer, ExifTool splitting its packet into an
-    extended one: 2,488 / 85 / 5 / 7. Laid: the bake's values are the product's."""
+def _baked(path, exiftool, name, faces):
+    """A laid item: `tagged` given a bake of `faces` faces (baked_files.values_of) by the one writer."""
     def build(target):
         import baked_files
         from tagpup.files import field_values
         tagged(target, exiftool)
         with field_values.opened(exiftool) as fields_of:
-            fields_of.write(target, baked_files.values_of(baked_files.record(faces=40)))
-    return made(path, ["laid", "extended_xmp"], build, exiftool)
+            fields_of.write(target, baked_files.values_of(baked_files.record(faces=faces)))
+    return made(path, ["laid", name], build, exiftool)
+
+
+@_item(".jpg")
+def extended_xmp(path, exiftool, _ffmpeg=None):
+    """`tagged` given a bake of 40 faces, ExifTool splitting its packet into an extended one of one part: 2,488 / 85 /
+    5 / 7."""
+    return _baked(path, exiftool, "extended_xmp", 40)
+
+
+@_item(".jpg")
+def extended_xmp_parts(path, exiftool, _ffmpeg=None):
+    """`tagged` given a bake of 100 faces, its extension in three segments. More than one part: 0 / 0 / 0 / 0 (census of
+    every header, 2026-11-29); user action: a bake of more than about 45 faces (a crowd photo baked)."""
+    return _baked(path, exiftool, "extended_xmp_parts", 100)
+
+
+def _parts_laid(path, exiftool, lay):
+    """A laid item: `extended_xmp_parts` with its extension segments (contiguous, as ExifTool lays them) laid anew by
+    `lay(their bytes in order)`."""
+    def laid(data):
+        parts = _jpeg_of(data).of_kind("xmp-extension")
+        return data[:parts[0].offset] + lay([data[each.offset:each.end] for each in parts]) + data[parts[-1].end:]
+    return _laid(path, exiftool, "extended_xmp_parts", laid)
+
+
+@_item(".jpg")
+def extension_reordered(path, exiftool, _ffmpeg=None):
+    """`extended_xmp_parts`, its extension's parts last first: joined by their offsets, as ExifTool joins them. 0 / 0 /
+    0 / 0; user action: a program that lays the parts so."""
+    return _parts_laid(path, exiftool, lambda parts: b"".join(reversed(parts)))
+
+
+@_item(".jpg")
+def extension_part_missing(path, exiftool, _ffmpeg=None):
+    """`extended_xmp_parts` without its middle part: the refusal arm (xmp_packet.EXTENSION_NOT_WHOLE), 0 / 0 / 0 / 0;
+    user action: a program that drops a segment it does not know."""
+    return _parts_laid(path, exiftool, lambda parts: parts[0] + b"".join(parts[2:]))
+
+
+@_item(".jpg")
+def extension_part_twice(path, exiftool, _ffmpeg=None):
+    """`extended_xmp_parts`, its first part once more after its last: the refusal arm, 0 / 0 / 0 / 0."""
+    return _parts_laid(path, exiftool, lambda parts: b"".join(parts) + parts[0])
+
+
+@_item(".jpg")
+def extension_guid_unnamed(path, exiftool, _ffmpeg=None):
+    """`extended_xmp`, its main packet's xmpNote:HasExtendedXMP naming another GUID than its extension's: the refusal
+    arm, 0 of the 2,585 JPEGs with an extension."""
+    def lay(data):
+        held = _one(data, "xmp")
+        guid = data[_one(data, "xmp-extension").offset + 4 + 35:][:32]
+        return data[:held.offset] + data[held.offset:held.end].replace(guid, b"0" * 32) + data[held.end:]
+    return _laid(path, exiftool, "extended_xmp", lay)
 
 
 @_item(".jpg")
 def baked(path, exiftool, _ffmpeg=None):
-    """`tagged` given a bake of 3 faces (baked_files.values_of) by the one writer, its regions and face vectors in the
-    main packet: 62,158 of 62,161 JPEGs hold a bake. Laid: the bake's values are the product's."""
-    def build(target):
-        import baked_files
-        from tagpup.files import field_values
-        tagged(target, exiftool)
-        with field_values.opened(exiftool) as fields_of:
-            fields_of.write(target, baked_files.values_of(baked_files.record(faces=3)))
-    return made(path, ["laid", "baked"], build, exiftool)
+    """`tagged` given a bake of 3 faces, its regions and face vectors in the main packet: 62,158 of 62,161 JPEGs hold a
+    bake."""
+    return _baked(path, exiftool, "baked", 3)
 
 
 @_item(".jpg")
@@ -908,6 +954,18 @@ def no_taken(path, exiftool, _ffmpeg=None):
 def ifd0_xmp(path, exiftool, _ffmpeg=None):
     """The captured header whose IFD0 holds an XMP packet (photo_with_xmp_in_ifd0): 39 / 0 / 0 / 0 (#3108)."""
     return made(path, ["laid", "ifd0_xmp"], photo_with_xmp_in_ifd0)
+
+
+@_item(".jpg")
+def ifd0_xmp_differing(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its APP1 packet's first keyword another of the same length than the IFD0 packet's: ExifTool answers
+    the packet it reads later, the APP1 one after the EXIF segment. Of the 39 photo_index JPEGs holding both packets,
+    those whose two packets name an owned field otherwise: counted in the J2 census (docs/plans/own-metadata-library.md).
+    User action: a program that writes the APP1 packet alone."""
+    def lay(data):
+        held = _one(data, "xmp")
+        return data[:held.offset] + data[held.offset:held.end].replace(b"Robin Lark", b"Robin Lake", 1) + data[held.end:]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
 
 
 @_item(".jpg")

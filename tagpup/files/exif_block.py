@@ -44,7 +44,10 @@ FIELDS = {
 #: Rating. "camera": text whose trailing blanks ExifTool's read takes off (its Make and Model); the Rating a "short" as
 #: Orientation is, one SHORT or LONG (every Rating of the libraries' JPEGs is one SHORT, counted 2026-11-29).
 READ = {"Make": (0x010F, "camera"), "Model": (0x0110, "camera"), "LensMake": (0xA433, "text"),
-        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short")}
+        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short"), "ApplicationNotes": (0x02BC, "bytes")}
+#: The tag of an XMP packet IFD0 holds (ApplicationNotes: Windows Live Photo Gallery writes one beside the APP1 packet,
+#: 39 / 0 / 0 / 0 JPEGs, #3108): `held` answers its bytes, as they are, for the XMP read (segment_edits).
+APPLICATION_NOTES = READ["ApplicationNotes"][0]
 #: name: (the GPS IFD's tag of its reference, of its degrees, the reference's first letter that makes it negative): the
 #: position `held` answers as ExifTool's Composite:GPSLatitude and GPSLongitude are made, signed decimal degrees.
 GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W")}
@@ -254,7 +257,9 @@ def held(body):
             if entry is None:
                 continue
             raw = containers.value_bytes(tiff, entry)
-            if kind in ("short", "ucs2"):
+            if kind == "bytes":
+                values[name] = raw
+            elif kind in ("short", "ucs2"):
                 values[name] = _decoded(name, kind, entry, raw, layout.order)
             else:
                 text = _text_read(raw)[0]

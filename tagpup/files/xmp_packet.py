@@ -25,7 +25,9 @@ Either answers `containers.Refusal`, a sentence, for a packet it does not wholly
 bytes on doubt (an edit is parsed again and read back before it is answered). What it refuses, with the counts of the
 three libraries behind each rule: docs/domains/files.md, "The XMP packet editor".
 """
+import hashlib
 import re
+import struct
 from xml.parsers import expat
 
 from tagpup.files import bake, containers
@@ -62,7 +64,12 @@ _MWG_RS = "http://www.metadataworkinggroup.com/schemas/regions/"
 BAKE = {**{"tagpup:" + key.split(":")[1]: (bake.URI, key.split(":")[1], "Structured" if key == bake.FACE_VECTORS
                                            else "Text") for key in bake.OWN},
         "mwg-rs:Regions": (_MWG_RS, "Regions", "Structured")}
-READ.update(BAKE)
+#: The main packet's property naming the GUID of the extension it goes on in (joined).
+EXTENDED = "xmpNote:HasExtendedXMP"
+READ.update(BAKE, **{EXTENDED: ("http://ns.adobe.com/xmp/note/", "HasExtendedXMP", "Text")})
+#: Why a photo's extended XMP is not read (joined): 0 of the 2,585 JPEGs with an extension (2,488 / 85 / 5 / 7).
+EXTENSION_NOT_WHOLE = ("Its XMP goes on in extension segments that are not whole (a part missing, repeated or cut, or "
+                       "a GUID or digest its main packet does not name); nothing was read from it.")
 #: The namespaces of the fields of a structure a read takes: MWG's regions' own, and its Area's and Dimensions' types.
 #: A field in another (a program's extension of a region) is refused: ExifTool names one by its group, not as here.
 _STRUCT_NAMESPACES = frozenset({_MWG_RS, "http://ns.adobe.com/xmp/sType/Area#",
@@ -322,6 +329,28 @@ def read(packet, also=False):
         return dict(_Packet(packet, _READ_NAMES if also else _NAMES, reading=also).values)
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def joined(named, parts):
+    """The extended packet the extension segments' `parts` join into -- each part the body after its head
+    (containers.XMP_EXTENSION_HEAD): its GUID, 32 hex digits; the whole packet's length and this part's offset, 4 bytes
+    each, big-endian; its bytes -- laid by offset, whatever their order in the file, as ExifTool joins them; `named` (the
+    main packet's EXTENDED) every part's GUID and the joined bytes' MD5. A Refusal (EXTENSION_NOT_WHOLE) otherwise: a part
+    missing, twice or cut, another GUID, a digest that differs, a GUID naming no part, a part no GUID names."""
+    pieces, total = {}, None
+    for part in parts:
+        length, offset = struct.unpack(">II", part[32:40]) if len(part) >= 40 else (None, None)
+        if part[:32].decode("latin-1") != named or length is None or total not in (None, length) or offset in pieces:
+            return containers.Refusal(EXTENSION_NOT_WHOLE)
+        total, pieces[offset] = length, part[40:]
+    data = b""
+    for offset in sorted(pieces):
+        if offset != len(data):
+            return containers.Refusal(EXTENSION_NOT_WHOLE)
+        data += pieces[offset]
+    if len(data) != total or hashlib.md5(data).hexdigest().upper() != named:
+        return containers.Refusal(EXTENSION_NOT_WHOLE)
+    return data
 
 
 def _escaped(text):

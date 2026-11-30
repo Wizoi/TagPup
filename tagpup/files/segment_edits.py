@@ -57,8 +57,6 @@ _BAGS = frozenset(name for name, (_uri, _local, form) in xmp_packet.PROPERTIES.i
 _ORIENTATIONS = frozenset({"Orientation", "tiff:Orientation"})
 _XMP_DATES = frozenset({"exif:DateTimeOriginal", "xmp:CreateDate"})
 #: A date as ExifTool reads one, XMP's included: its fraction and zone, when it has them, kept.
-#: The IFD0 tag of an XMP packet inside the EXIF (ApplicationNotes).
-_XMP_IN_IFD0 = 0x02BC
 _READ_DATE = re.compile(r"(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)(\.\d+)?([+-]\d\d:\d\d|Z)?\Z", re.ASCII)
 
 #: {field: (segment kind, the name its block's read arm answers it by)} of the fields `held` reads that no write names;
@@ -80,8 +78,8 @@ _CLIP_GROUP = "QuickTime"
 #: What `held` refuses a header with, beside its blocks' own sentences.
 NO_PICTURE = "It starts as a JPEG but holds no picture data that could be found; nothing was read from it."
 TWO_XMP = "It holds two XMP segments; nothing was read from it."
-EXTENDED_XMP = "Its XMP goes on in an extension segment, which TagPup does not read yet; nothing was read from it."
-XMP_IN_IFD0 = "Its EXIF holds an XMP packet of its own (IFD0 0x02BC) beside its XMP segment; nothing was read from it."
+#: What a packet the XMP read refuses is refused with: its reason inside.
+NOT_READ_XMP = "Its XMP is not one TagPup reads: %s Nothing was read from it."
 #: A text ExifTool's JSON answers as a number (its EscapeJSON), and its booleans.
 _JSON_NUMBER = re.compile(r"-?(\d|[1-9]\d{1,14})(\.\d{1,16})?([eE][-+]?\d{1,3})?\Z", re.ASCII)
 _JSON_TRUTH = ("true", "false")
@@ -201,7 +199,7 @@ def _edited(kind, segment, header, wanted):
 
 
 def _xmp_in_ifd0(layout, header):
-    """Whether the IFD0 of the photo's EXIF segment holds an XMP packet (_XMP_IN_IFD0); read only as far as IFD0's tag
+    """Whether the IFD0 of the photo's EXIF segment holds an XMP packet (exif_block.APPLICATION_NOTES); read only as far as IFD0's tag
     list, whatever the write changes. False with no EXIF segment, and for one whose TIFF header or IFD0 table cannot be
     read: the editors decide those as before. Of two EXIF segments, the first's, which ExifTool reads."""
     segment = next(iter(layout.of_kind("exif")), None)
@@ -210,7 +208,7 @@ def _xmp_in_ifd0(layout, header):
     tiff = header[segment.offset + 4 + len(containers.EXIF_HEAD):segment.end]
     head = containers.tiff_head(tiff)
     found = head and containers.ifd(tiff, head[1], head[0])
-    return bool(found) and any(entry[0] == _XMP_IN_IFD0 for entry in found[0])
+    return bool(found) and any(entry[0] == exif_block.APPLICATION_NOTES for entry in found[0])
 
 
 def _exif_date(text):
@@ -236,10 +234,44 @@ def _answered(value, structured=False):
     return json.loads(value) if _JSON_NUMBER.match(value) else value
 
 
+def _packet_held(packet):
+    """{name: value} xmp_packet.read answers of `packet` with its `also` ({} for one of NUL bytes, 3 / 0 / 0 / 0, which
+    holds none, as ExifTool reads it), or a Refusal (NOT_READ_XMP)."""
+    found = {} if not packet.strip(b"\0") else xmp_packet.read(packet, also=True)
+    return containers.Refusal(NOT_READ_XMP % found.reason) if isinstance(found, containers.Refusal) else found
+
+
+def _xmp_held(layout, header, ifd0_packet):
+    """{name: value} of the photo's XMP as ExifTool reads it, or a Refusal: the packet IFD0 holds (`ifd0_packet`, from
+    exif_block.held: 39 / 0 / 0 / 0) and the APP1 packet, in file order, a property both hold answered by the later;
+    then the extension the APP1 packet names, joined by its GUID (xmp_packet.joined: 2,488 / 85 / 5 / 7), which ExifTool
+    reads after every segment."""
+    main = layout.of_kind("xmp")
+    packets = [(segment.offset, header[segment.offset + 4 + len(containers.XMP_HEAD):segment.end]) for segment in main]
+    if ifd0_packet is not None:
+        packets.append((layout.of_kind("exif")[0].offset, ifd0_packet))
+    values, named = {}, None
+    for at, packet in sorted(packets):
+        found = _packet_held(packet)
+        if isinstance(found, containers.Refusal):
+            return found
+        values.update(found)
+        if main and at == main[0].offset:
+            named = found.get(xmp_packet.EXTENDED)
+    parts = [header[segment.offset + 4 + len(containers.XMP_EXTENSION_HEAD):segment.end]
+             for segment in layout.of_kind("xmp-extension")]
+    if parts or named is not None:
+        extended = xmp_packet.joined(named, parts)
+        found = extended if isinstance(extended, containers.Refusal) else _packet_held(extended)
+        if isinstance(found, containers.Refusal):
+            return found
+        values.update(found)
+    return values
+
+
 def _block_held(kind, layout, header):
     """{name: value} its block's read arm answers of the header's segment of `kind` ({} for none), or a Refusal: the
-    first of two EXIF segments, as ExifTool reads it; the APP13 holding the IPTC block; the one XMP packet (one of NUL
-    bytes, 3 / 0 / 0 / 0, holds none, as ExifTool reads it)."""
+    first of two EXIF segments, as ExifTool reads it; the APP13 holding the IPTC block. XMP is _xmp_held's."""
     found = layout.of_kind(kind)
     if kind == "iptc":
         found = [each for each in found if any(r.id == containers.IPTC_RESOURCE for r in each.resources)]
@@ -247,19 +279,14 @@ def _block_held(kind, layout, header):
             return containers.Refusal("It holds two IPTC blocks, in two APP13 segments; nothing was read from it.")
     if not found:
         return {}
-    body = header[found[0].offset + 4:found[0].end]
-    if kind == "xmp":
-        packet = body[len(containers.XMP_HEAD):]
-        return {} if not packet.strip(b"\0") else xmp_packet.read(packet, also=True)
-    return (exif_block if kind == "exif" else iptc_block).held(body)
+    return (exif_block if kind == "exif" else iptc_block).held(header[found[0].offset + 4:found[0].end])
 
 
 def held(layout, header, wanted):
     """{fields.read_key(field): its value as ExifTool's JSON answers it} of each field of `wanted` the JPEG `header` holds
     (`layout`, its containers.Jpeg; `header`, its bytes up to its first scan's header's end, or to its last segment's
-    for a file cut short), or a containers.Refusal: a file with no scan (NO_PICTURE), two XMP segments (TWO_XMP), an
-    extension of its XMP (EXTENDED_XMP: J2 joins it), an IFD0 packet (XMP_IN_IFD0: J2), or a block its read arm
-    refuses. A field read where neither fields.EDITED_AS nor READ_AS places it raises ValueError."""
+    for a file cut short), or a containers.Refusal: a file with no scan (NO_PICTURE), two XMP segments (TWO_XMP), or a
+    block its read arm refuses (an XMP packet: NOT_READ_XMP; an extension: xmp_packet.joined's). A field read where neither fields.EDITED_AS nor READ_AS places it raises ValueError."""
     places = {}
     for field in wanted:
         place = (READ_AS.get(field) or READ_AS.get(fields.read_key(field))
@@ -271,13 +298,11 @@ def held(layout, header, wanted):
         return containers.Refusal(NO_PICTURE)
     if len(layout.of_kind("xmp")) > 1:
         return containers.Refusal(TWO_XMP)
-    if layout.of_kind("xmp-extension"):
-        return containers.Refusal(EXTENDED_XMP)
-    if _xmp_in_ifd0(layout, header):
-        return containers.Refusal(XMP_IN_IFD0)
+    kinds = {place[0] for place in places.values() if place}
     blocks = {}
-    for kind in sorted({place[0] for place in places.values() if place}):
-        blocks[kind] = _block_held(kind, layout, header)
+    for kind in sorted(kinds | ({"exif"} if "xmp" in kinds else set())):
+        blocks[kind] = (_xmp_held(layout, header, blocks["exif"].get("ApplicationNotes")) if kind == "xmp"
+                        else _block_held(kind, layout, header))
         if isinstance(blocks[kind], containers.Refusal):
             return blocks[kind]
     row = {}
