@@ -386,7 +386,7 @@ Gate: conformance step 1 (the whole record's keys are the grouped list); `tests/
 a scenario test that a clip's camera, title and date read the same from a row read under G. Rollback: a revert (rows
 read under G read the same by every reader, before and after).
 
-**B2. One-off: strip the bare keys from the stored rows** (Data; a `scripts/` program, about 100 lines, deleted at 0
+**B2. One-off: strip the bare keys from the stored rows** (DONE 2026-11-29: the owner ran `--apply` on the four libraries, 8,807 / 2,169 / 1,305 / 1,284 rows, changes 15084-15114, 1963-1964, 1250, 92; a second dry run said 0 left; the script and its service deleted, `strip_bare_keys: dry run 0 left`; the journal kind is in `journal.RETIRED`) (Data; a `scripts/` program, about 100 lines, deleted at 0
 left; owner's decision 3). Live: 10,423 rows (5,665 / 2,169 / 1,305 / 1,284). Steady state: G's recorders record
 grouped names only, so no row gains a bare key again, no command run. Rows only, no photo file touched: each row's
 raw_metadata rewritten without its keys that hold no group, through the store's writer of the column (the Data owner's
