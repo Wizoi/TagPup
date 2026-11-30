@@ -690,6 +690,14 @@ def raw_rows(conn):
         yield paths.from_row(path, roots), json.loads(raw_json)
 
 
+def raw_page(conn, after, limit):
+    """[(id, kind, raw_metadata as stored)] of the photos with an id above `after`, in id order, at most `limit`: a pass
+    over every row's metadata a page at a time, by the primary key (the one-off strip of the keys a read no longer
+    records, tagpup.services.refresh_rows.strip_bare_keys). The raw_metadata's SourceFile left as stored."""
+    return conn.execute("SELECT id, kind, raw_metadata FROM photos WHERE id > ? ORDER BY id LIMIT ?",
+                        (after, limit)).fetchall()
+
+
 def row_paths(conn):
     """{photo id: path as the row holds it} of every photo: what sweeping the cache compares its entries
     with. 68,000 short strings; one scan of the table, once per sweep."""

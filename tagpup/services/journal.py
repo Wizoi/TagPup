@@ -37,6 +37,7 @@ from tagpup.services import (
     face_batch,
     face_people,
     file_changes,
+    refresh_rows,
     retire_photo_vectors,
     sync,
     tagging,
@@ -113,6 +114,9 @@ UNDO_CHECKS = {
     "time shift": None,
     "rotate": None,
     "faces_from_tags": None,
+    # The one-off strip of the keys a read no longer records (scripts/strip_bare_keys.py): rows alone, the journal's account
+    # the whole; moved to RETIRED when the script is deleted while a live journal holds one.
+    refresh_rows.STRIP_OPERATION: None,
     # A clip's conversion: its original is deleted for good (tagpup.services.convert); the carry into its copy is a
     # write of fields as Save's.
     convert.OPERATION: "change %(change)d (%(operation)s): not undone, the original is deleted",
