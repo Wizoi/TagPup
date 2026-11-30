@@ -281,7 +281,8 @@ def _block_held(kind, layout, header):
             return containers.Refusal("It holds two IPTC blocks, in two APP13 segments; nothing was read from it.")
     if not found:
         return {}
-    return (exif_block if kind == "exif" else iptc_block).held(header[found[0].offset + 4:found[0].end])
+    body = header[found[0].offset + 4:found[0].end]
+    return exif_block.held(body) if kind == "exif" else iptc_block.held(body, containers.walked_resources(found[0]))
 
 
 def held(layout, header, wanted):
