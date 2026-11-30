@@ -54,7 +54,8 @@ class _Block:
     and the owned values. `lenient` reads it as ExifTool does (`held`), where an edit refuses: its datasets up to the
     first byte that begins no whole dataset (a dataset cut short, stray bytes: ExifTool's read stops there too), bytes
     after the last 8BIM resource left unread, a NUL inside a text kept, a byte of a UTF-8 text that is not UTF-8 read as
-    "?", a dataset other than Keywords held twice answered by its last."""
+    "?", a dataset other than Keywords held twice answered by its last, a character set (1:90) held more than once
+    taken when every copy is the UTF-8 marker (3 / 0 / 0 / 0 JPEGs hold two, counted 2026-11-29)."""
 
     def __init__(self, body, limit, lenient=False):
         self.lenient = lenient
@@ -78,7 +79,7 @@ class _Block:
         self.records = [((each.record, each.dataset), data[each.offset:each.end]) for each in records]
         held = [((each.record, each.dataset), data[each.start:each.end]) for each in records]
         marks = [value for key, value in held if key == CHARSET]
-        if len(marks) > 1 or (marks and marks[0] != UTF8):
+        if any(mark != UTF8 for mark in marks) or (len(marks) > 1 and not lenient):
             raise _Refused("The IPTC block's character set (1:90) is not one UTF-8 marker.")
         self.charset = "utf-8" if marks else "cp1252"
         self.values = {}
@@ -122,7 +123,7 @@ def read(body, limit=LIMIT):
 def held(body):
     """{field: value} of DATASETS the APP13 segment's `body` holds, as ExifTool reads them (_Block's `lenient`); {} for
     a segment holding no 0x0404 resource; a Refusal for one that is not Photoshop's, holds two IPTC blocks, names a
-    character set other than UTF-8 in 1:90, or holds a byte cp1252 leaves undefined with none (none of the libraries'
+    character set other than UTF-8 in a 1:90, or holds a byte cp1252 leaves undefined with none (none of the libraries'
     does, counted 2026-11-29)."""
     try:
         return dict(_Block(body, LIMIT, lenient=True).values)

@@ -217,6 +217,15 @@ class AnIptcBlockReadAndWritten(unittest.TestCase):
         self.assertEqual([(2, 25, b"Kites"), (2, 0, b"\0\x04")], records(result.body))
         self.assertEqual(data[:len(HEAD) + 28], result.body[:len(HEAD) + 28])
 
+    def test_a_read_takes_what_exiftool_reads_where_an_edit_refuses(self):
+        # the UTF-8 marker held twice (3 photo_index blocks): read, never edited; another marker beside it refused both
+        twice = body(dataset(1, 90, UTF8) + dataset(1, 90, UTF8) + dataset(2, 25, "Caf\u00e9".encode()))
+        self.assertEqual({KEYWORDS: ["Caf\u00e9"]}, ib.held(twice))
+        self.refused(twice)
+        self.refused(twice, {KEYWORDS: ["Kites"]})
+        other = body(dataset(1, 90, UTF8) + dataset(1, 90, b"\x1b-A") + dataset(2, 25, b"Kites"))
+        self.assertIsInstance(ib.held(other), containers.Refusal)
+
     def test_what_it_does_not_wholly_understand_is_refused(self):
         cases = {
             "Photoshop": b"Adobe_CM\0" + bytes(8),
