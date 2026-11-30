@@ -3,7 +3,8 @@
 Pure: the EXIF segment's body (the bytes after its length field: "Exif\\0\\0" and the TIFF block) in, the same out; no
 file. The layout of the TIFF block is `containers.exif_tiff`'s, its MakerNote's classes `containers.maker_note`'s.
 
-`read(body)` is {name: value} of the owned fields the block holds (FIELDS: text, Orientation an int). `edit(body,
+`read(body)` is {name: value} of the owned fields the block holds (FIELDS: text, Orientation an int), as the editor
+reads them; `held(body)` is what a read of the photo answers of FIELDS and of READ, as ExifTool reads each. `edit(body,
 changes)` sets each named field (None or '' clears it) and answers `containers.Edited`; every other byte stays where it was, and
 the values of the other tags, the other IFDs, the MakerNote, IFD1 and its thumbnail, GPS and Interoperability, the
 byte order, all keep their bytes and offsets. A value of the same length or shorter is written where it was (the rest
@@ -39,6 +40,24 @@ FIELDS = {
     "SubSecTimeOriginal": ("exif", 0x9291, "digits"),
     "SubSecTimeDigitized": ("exif", 0x9292, "digits"),
 }
+#: name: (tag, kind) of what `held` reads beside FIELDS, never edited: the camera and the lens (photo_meta's), and the
+#: Rating. "camera": text whose trailing blanks ExifTool's read takes off (its Make and Model); "number": whole numbers.
+READ = {"Make": (0x010F, "camera"), "Model": (0x0110, "camera"), "LensMake": (0xA433, "text"),
+        "LensModel": (0xA434, "text"), "Rating": (0x4746, "number")}
+#: name: (the GPS IFD's tag of its reference, of its degrees, the reference's first letter that makes it negative): the
+#: position `held` answers as ExifTool's Composite:GPSLatitude and GPSLongitude are made, signed decimal degrees.
+GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W")}
+#: Where ExifTool answers a tag held in more than one IFD from: IFD0's, else the last read of these, in the order its
+#: walk reads them (the Exif IFD and its Interoperability IFD from IFD0's entries, then IFD1): an IFD1 thumbnail's Model
+#: answers for a photo whose IFD0 holds none, never over IFD0's (counted against ExifTool 13.59, 2026-11-29).
+_AFTER_IFD0 = ("exif", "interop", "ifd1")
+#: The whole-number TIFF types, as struct reads each: BYTE, SHORT, LONG, SBYTE, SSHORT, SLONG.
+_WHOLE = {1: "B", 3: "H", 4: "I", 6: "b", 8: "h", 9: "i"}
+#: Perl's whitespace, which ExifTool takes off the end of a Make or a Model.
+_BLANKS = " \t\n\r\f\v"
+#: What `held` answers for a block whose IFDs its walk cannot follow.
+UNFOLLOWED = ("Its EXIF block cannot be followed (an IFD or a value lies outside it, or an entry is of no TIFF type); "
+              "nothing was read from it.")
 #: The types an owned tag is read in (each seen in the libraries' files), and the type it is written in.
 _READ_TYPES = {"text": (2,), "date": (2,), "digits": (2,), "ucs2": (1, 2), "short": (3, 4)}
 _WRITE_TYPE = {"text": 2, "date": 2, "digits": 2, "ucs2": 1, "short": 3}
@@ -136,6 +155,99 @@ def read(body, limit=LIMIT):
         return dict(_Block(body, limit).values)
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def _text_read(raw):
+    """A TIFF text as ExifTool reads one: up to its first NUL, UTF-8, a byte that is not UTF-8 read as "?"."""
+    return raw.split(b"\0")[0].decode("utf-8", "replace").replace(chr(0xFFFD), "?")
+
+
+def _numbers(entry, raw, order):
+    """The whole numbers of `entry` as ExifTool answers them: one number, or several joined by spaces."""
+    if entry[1] not in _WHOLE:
+        raise _Refused("Tag 0x%04X is stored as TIFF type %d: not a form TagPup reads as a number." % (entry[0], entry[1]))
+    found = struct.unpack(order + _WHOLE[entry[1]] * entry[2], raw)
+    return found[0] if len(found) == 1 else " ".join(str(each) for each in found)  # none: ""
+
+
+def _perl_number(value):
+    """A number as Perl prints one (ExifTool's text of a value): 15 significant digits."""
+    return "%.15g" % value
+
+
+def _degrees(entry, raw, order):
+    """The degrees ExifTool's read makes of a GPS IFD's position `entry` (ToDegrees: its rationals as text, the first
+    three numbers degrees, minutes and seconds), as text; "" when a part has a zero denominator ("inf", "undef")."""
+    if entry[1] in (5, 10):
+        pairs = struct.unpack(order + ("II" if entry[1] == 5 else "ii") * entry[2], raw)
+        parts = [_perl_number(n / d) if d else ("inf" if n else "undef") for n, d in zip(pairs[::2], pairs[1::2])]
+    else:
+        parts = str(_numbers(entry, raw, order)).split()
+    if any(part in ("inf", "undef") for part in parts) or not parts:
+        return ""
+    d, m, s = ([float(part) for part in parts[:3]] + [0.0, 0.0])[:3]
+    return _perl_number(d + (m + s / 60) / 60)
+
+
+def _last(ifd, tag):
+    found = [entry for entry in ifd.entries if entry[0] == tag] if ifd else []
+    return found[-1] if found else None
+
+
+def _found(layout, tag, where=None):
+    """The entry of `tag` ExifTool answers: in the IFD `where`; else in IFD0, else the last of _AFTER_IFD0 that holds it
+    (in an IFD, the last of two)."""
+    if where is not None:
+        return _last(layout.named.get(where), tag)
+    held = [_last(layout.named.get(name), tag) for name in ("ifd0",) + _AFTER_IFD0]
+    return held[0] or next((entry for entry in reversed(held[1:]) if entry), None)
+
+
+def _gps(tiff, layout):
+    """{name of GPS: its signed degrees as text} of the GPS IFD's positions held with their reference (ExifTool makes
+    neither composite without both); one whose degrees are "" is "" north or east, and 0 south or west, as Perl's
+    negation of no number is."""
+    found = {}
+    for name, (ref_tag, tag, negative) in GPS.items():
+        ref, entry = _found(layout, ref_tag, "gps"), _found(layout, tag, "gps")
+        if ref is None or entry is None:
+            continue
+        degrees = _degrees(entry, containers.value_bytes(tiff, entry), layout.order)
+        if _text_read(containers.value_bytes(tiff, ref))[:1].upper() == negative:
+            degrees = _perl_number(-float(degrees or 0))
+        found[name] = degrees
+    return found
+
+
+def held(body):
+    """{name: value} of FIELDS and READ the EXIF segment's `body` holds as ExifTool reads each -- a text up to its first
+    NUL (a Make's or Model's trailing blanks off), an XP tag as UCS-2, a number of any whole TIFF type -- found in the
+    IFD ExifTool answers it from (_found), and GPS's positions; or a Refusal for a block whose IFDs its walk cannot
+    follow (UNFOLLOWED), or a value in a form it does not read. Unlike `read`, a block an edit would refuse (strips, a
+    value two IFDs share, a tag twice) is read: nothing is written from what `held` answers."""
+    if not body.startswith(containers.EXIF_HEAD):
+        return containers.Refusal("The segment is not an EXIF segment.")
+    tiff = body[len(containers.EXIF_HEAD):]
+    layout = containers.exif_tiff(tiff)
+    if layout is None or "ifd0" not in layout.named:
+        return containers.Refusal(UNFOLLOWED)
+    values = {}
+    try:
+        for name, (tag, kind) in {**{name: (tag, kind) for name, (_where, tag, kind) in FIELDS.items()}, **READ}.items():
+            entry = _found(layout, tag)
+            if entry is None:
+                continue
+            raw = containers.value_bytes(tiff, entry)
+            if kind in ("short", "number"):
+                values[name] = _numbers(entry, raw, layout.order)
+            elif kind == "ucs2":
+                values[name] = _decoded(name, kind, entry, raw, layout.order)
+            else:
+                values[name] = _text_read(raw).rstrip(_BLANKS) if kind == "camera" else _text_read(raw)
+        values.update(_gps(tiff, layout))
+    except _Refused as why:
+        return containers.Refusal("%s Nothing was read from it." % why)
+    return values
 
 
 def _wanted(name, value, order):

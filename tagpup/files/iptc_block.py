@@ -5,7 +5,8 @@ bytes out; no file. A JPEG with two APP13 segments (Photoshop splits a large blo
 `containers.Jpeg.iptc` is None for it.
 
 `read(body)` is {field: value} of the owned datasets the block holds (DATASETS; Keywords a list of str, the rest a str),
-each read in the block's character set with a trailing run of NULs off. `edit(body, changes)` sets each named field
+each read in the block's character set with a trailing run of NULs off; `held(body)` the same as ExifTool reads a block
+an edit refuses. `edit(body, changes)` sets each named field
 (None, '' or [] clears it), each value cut as a write cuts it (`fields.as_written`), and answers `containers.Edited`: only the 0x0404
 resource's data changes, and in it only the owned datasets (a dataset held is rewritten where its first one was, a new
 one goes at the end of its record), the character set (1:90) and the version dataset (1:00, 2:00) of a record that
@@ -108,6 +109,44 @@ def read(body, limit=LIMIT):
         return dict(_Block(body, limit).values)
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def _cp1252(value):
+    """`value` in cp1252, as ExifTool reads IPTC with no 1:90: a byte cp1252 leaves undefined as its Latin-1 character."""
+    try:
+        return value.decode("cp1252")
+    except UnicodeDecodeError:
+        return "".join(bytes([byte]).decode("cp1252", "ignore") or chr(byte) for byte in value)
+
+
+def held(body):
+    """{field: value} of DATASETS the APP13 segment's `body` holds, as ExifTool reads them: the datasets of its IPTC
+    resource (0x0404) up to the first byte that begins no whole dataset (a dataset cut short or stray bytes: ExifTool's
+    read stops there too), in its character set (1:90 UTF-8, a byte that is not UTF-8 read as "?"; else cp1252), a
+    trailing run of NULs off, a dataset other than Keywords held twice answered by its last; bytes after the last 8BIM
+    resource are not read. {} for a segment holding no 0x0404 resource; a Refusal for one that is not Photoshop's,
+    holds two, or names another character set."""
+    found = containers.photoshop_resources(body)
+    blocks = [each for each in found[0] if each.id == containers.IPTC_RESOURCE] if found else []
+    if found is None or len(blocks) > 1 or len(body) > LIMIT:
+        return containers.Refusal("Its APP13 segment is not one Photoshop resource block holding at most one IPTC "
+                                  "block; nothing was read from it.")
+    if not blocks:
+        return {}
+    data = body[blocks[0].data:blocks[0].data + blocks[0].length]
+    records = containers.iptc_records(data)[0]
+    marks = [data[each.start:each.end] for each in records if (each.record, each.dataset) == CHARSET]
+    if len(marks) > 1 or (marks and marks[0] != UTF8):
+        return containers.Refusal("Its IPTC block's character set (1:90) is not one UTF-8 marker; nothing was read "
+                                  "from it.")
+    values = {}
+    for field, key in DATASETS.items():
+        texts = [data[each.start:each.end].rstrip(b"\0") for each in records if (each.record, each.dataset) == key]
+        texts = [text.decode("utf-8", "replace").replace(chr(0xFFFD), "?") if marks else _cp1252(text)
+                 for text in texts]
+        if texts:
+            values[field] = texts if field == _LIST else texts[-1]
+    return values
 
 
 def _written(field, value):

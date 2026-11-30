@@ -398,6 +398,22 @@ def headers_held(path):
     return None if layout is None else clip_patch.header_dates(layout)
 
 
+def jpeg_header_held(path):
+    """(the layout of the JPEG at `path`, containers.Jpeg; its bytes up to its first scan's header's end, or to its last
+    whole segment's when it stops before one), for field_values' own read of its fields; None when it is no JPEG. Read
+    with a plain open, bounded by SECONDS: the segments, no picture byte; nothing written. Raises Away when its share
+    does not answer, the OSError of the open or a read."""
+    def read():
+        with open(path, "rb") as handle:
+            layout = containers.read(handle)
+            if isinstance(layout, containers.Unreadable) and layout.error is not None:
+                raise layout.error
+            if not isinstance(layout, containers.Jpeg):
+                return None
+            return layout, _read_at(handle, 0, layout.segments[-1].end if layout.segments else 2)
+    return _bounded(path, read)
+
+
 def _video_of(handle):
     """The layout of the clip open in `handle` (containers.Video), or None when it is no MOV/MP4/M4V. Raises the OSError
     of a read that failed on the way (a share gone part-way through the walk), which is "could not be read", never "not

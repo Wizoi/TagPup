@@ -570,6 +570,25 @@ def _read_headers(found, photo_paths, wanted):
     return found
 
 
+def _jpeg_row(photo_path, wanted):
+    """The row ExifTool's read of the JPEG at `photo_path` answers for the fields of `wanted` (as `_read` keeps it in
+    `records`: {"SourceFile": its spelling, fields.read_key(field): value}), read by the library's own reader
+    (segment_edits.held of its header, in_place.jpeg_header_held). Raises Unreadable with the sentence of a file it does
+    not read (no JPEG, or a header it refuses), NotAnswered for one whose share does not answer, the OSError of the open
+    or a read. No caller in the product until J2 makes it every JPEG read's (docs/plans/own-metadata-library.md); the
+    conformance suite's (F12)."""
+    try:
+        found = in_place.jpeg_header_held(photo_path)
+    except in_place.Away:
+        raise NotAnswered("its folder did not answer the read of its header in %d s" % in_place.SECONDS) from None
+    if found is None:
+        raise Unreadable("It is not a JPEG: it starts with no JPEG marker; nothing was read from it.")
+    row = segment_edits.held(*found, wanted)
+    if isinstance(row, containers.Refusal):
+        raise Unreadable(row.reason)
+    return {"SourceFile": paths.exiftool_spelling(photo_path), **row}
+
+
 def _read_one(et, photo_path, wanted):
     """The fields of one photo, as read() gives them; raises Unreadable."""
     held = _read(et, [photo_path], wanted).get(paths.key(photo_path))

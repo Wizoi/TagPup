@@ -2,7 +2,8 @@
 
 Pure: bytes in, bytes out, no file and no container; a JPEG's segment and a clip's box both hand it the packet alone.
 
-`read(packet)` is {name: value} of the owned properties the packet holds (a Bag a list of str, the rest a str). A text
+`read(packet)` is {name: value} of the owned properties the packet holds (a Bag a list of str, the rest a str);
+`read(packet, also=True)` the properties READ as well, which nothing edits (a photo's read: segment_edits.held). A text
 property is read alike written as an element or as an attribute of rdf:Description (`xmp:CreateDate="..."`, as Adobe's
 tools write a clip's packet); an edit changes such an attribute's value where it stands, or removes the attribute, and
 a property added to a self-closing `<rdf:Description .../>` opens it.
@@ -43,7 +44,18 @@ PROPERTIES = {
     "xmpMM:DocumentID": ("http://ns.adobe.com/xap/1.0/mm/", "DocumentID", "Text"),
     "xmpMM:PreservedFileName": ("http://ns.adobe.com/xap/1.0/mm/", "PreservedFileName", "Text"),
 }
+#: Properties read, never edited (read's `also`): the camera, the lens (photo_meta's XMP:LensModel and XMP:LensMake are
+#: CIPA's exifEX namespace; aux:Lens is no name ExifTool answers either by) and the Rating.
+READ = {
+    "tiff:Make": ("http://ns.adobe.com/tiff/1.0/", "Make", "Text"),
+    "tiff:Model": ("http://ns.adobe.com/tiff/1.0/", "Model", "Text"),
+    "exifEX:LensMake": ("http://cipa.jp/exif/1.0/", "LensMake", "Text"),
+    "exifEX:LensModel": ("http://cipa.jp/exif/1.0/", "LensModel", "Text"),
+    "xmp:Rating": ("http://ns.adobe.com/xap/1.0/", "Rating", "Text"),
+}
 _NAMES = {(uri, local): name for name, (uri, local, _) in PROPERTIES.items()}
+_READ_NAMES = {**_NAMES, **{(uri, local): name for name, (uri, local, _) in READ.items()}}
+_FORMS = {name: form for name, (_uri, _local, form) in {**PROPERTIES, **READ}.items()}
 #: The whitespace a grown packet is given after its XML: ExifTool's, a line break and 24 lines of 100 spaces (3,549 of
 #: the 3,558 wrapped packets read).
 RESERVE = 1 + 24 * 101
@@ -172,7 +184,7 @@ def _text(node):
 
 def _value(name, node):
     """The value of property `name` held in `node`, refusing a form TagPup does not write."""
-    form = PROPERTIES[name][2]
+    form = _FORMS[name]
     try:
         if node.attrs:
             raise _Refused("attributes")
@@ -200,7 +212,7 @@ class _Packet:
     """A packet read: its descriptions, the owned properties' (description, node) and values, and its padding's span
     (None for a packet with no wrapper)."""
 
-    def __init__(self, data):
+    def __init__(self, data, names=_NAMES):
         if data[:3] == b"\xef\xbb\xbf" or data[:2] in (b"\xfe\xff", b"\xff\xfe") or b"\0" in data[:4]:
             raise _Refused("The packet starts with a byte order mark or is UTF-16: only plain UTF-8 is read.")
         self.data = data
@@ -223,8 +235,8 @@ class _Packet:
         self.nodes, self.values = {}, {}
         for description in self.descriptions:
             for key, value in description.attrs.items():
-                name = _NAMES.get(key)
-                if name and PROPERTIES[name][2] != "Text":
+                name = names.get(key)
+                if name and _FORMS[name] != "Text":
                     raise _Refused("%s is written as an attribute of rdf:Description, which holds only text." % name)
                 if name in self.nodes:
                     raise _Refused("%s is written twice." % name)
@@ -232,7 +244,7 @@ class _Packet:
                     self.nodes[name] = (description, _attribute(data, description, key))
                     self.values[name] = value
             for node in description.children:
-                name = _NAMES.get(node.name())
+                name = names.get(node.name())
                 if name in self.nodes:
                     raise _Refused("%s is written twice." % name)
                 if name:
@@ -240,10 +252,10 @@ class _Packet:
                     self.values[name] = _value(name, node)
 
 
-def read(packet):
-    """{name: value} of the owned properties `packet` (bytes) holds, or a Refusal."""
+def read(packet, also=False):
+    """{name: value} of the owned properties `packet` (bytes) holds, and of READ's `also`, or a Refusal."""
     try:
-        return dict(_Packet(packet).values)
+        return dict(_Packet(packet, _READ_NAMES if also else _NAMES).values)
     except _Refused as why:
         return containers.Refusal(str(why))
 
