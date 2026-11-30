@@ -1190,8 +1190,9 @@ def _by_bytes(library, row):
 #: How long ago the scratch file of a photo must have been written for it to be no write's under way, in seconds. Two
 #: writers write it: ExifTool's rewrite (its command killed, its process with it, at exiftool_session.DEFAULT_TIMEOUT)
 #: and the library's own (in_place.rewrite_jpeg: one call bounded by in_place.SECONDS, the thread then left to finish
-#: or fail, its handle on a share that answers again closed at once). Neither writes it for longer than this, so a
-#: scratch file older is no write's under way (tests/test_bulk_edits_stalled_exiftool.py holds both under it).
+#: or fail, its handle on a share that answers again closed at once). ExifTool's never writes it for longer than this;
+#: a hung call's thread of the library's may finish writing past it once the share answers, harmlessly: its scratch file
+#: is held open, the photo is held alone and never moved. So a scratch file older is no write's under way (tests/test_bulk_edits_stalled_exiftool.py holds both under it).
 SCRATCH_STALE = 300
 #: Why removed_scratch leaves a scratch file written in the last SCRATCH_STALE seconds; the owner is told to try again.
 SCRATCH_UNDER_WAY = "it was written in the last %d s, by a write that may be under way" % SCRATCH_STALE
