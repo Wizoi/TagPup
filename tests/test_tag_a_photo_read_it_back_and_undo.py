@@ -57,7 +57,7 @@ import test_stale_record_precondition as S  # noqa: E402
 from test_a_file_holds_what_exiftool_kept import ReadFilesCase, flip_a_picture_byte, rewritten  # noqa: E402
 from test_file_journal import EXIFTOOL, ExifToolSession, field_of, keywords_of, write_outside  # noqa: E402
 
-from tagpup.files import exiftool_session, field_values, names  # noqa: E402
+from tagpup.files import exiftool_session, field_values, in_place, names  # noqa: E402
 from tagpup.services import file_changes, photos as photo_actions, sync, tagging  # noqa: E402
 from tagpup.store import db, photos as store_photos  # noqa: E402
 
@@ -290,6 +290,36 @@ class TaggingAPhoto(ReadFilesCase):
             self.assertEqual(before, handle.read(), "the photo was written")
         self.assertEqual(([], []), (self.rows("SELECT id FROM changes WHERE operation = 'save photo'"),
                                     self.rows("SELECT id FROM change_files")), "a change that wrote nothing was kept")
+
+    def test_an_undo_with_no_exiftool_to_start_is_refused_whole_and_undone_once_it_starts(self):
+        # A file whose patch is refused (stood in here) is rewritten through ExifTool (until J3a), and its ExifTool will
+        # not start: the undo is refused in words before anything is marked, the file and the change as they were, and
+        # undone once ExifTool starts. Fails on the code before, where the undo read the JPEG with no ExifTool and the
+        # rewrite's failed start marked the file a conflict and the change undone, holding what the change left.
+        a = self.make_read("a.jpg")
+        base = page_writes.base(self.library, a)
+        saved = tagging.save_photo(self.library, a, "Quay at dusk", ["Beach"], "2019-06-15T10:30:00",
+                                   exiftool_fields.opened(self, EXIFTOOL), "", base=base)
+        self.assertTrue(saved.ok, saved.message())
+        change = saved.details["change"]
+        with open(a, "rb") as handle:
+            before = handle.read()
+
+        def will_not_start(*args, **kwargs):
+            raise FileNotFoundError("[WinError 2] The system cannot find the file specified")
+        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=will_not_start), \
+                mock.patch.object(in_place, "patch_jpeg", return_value=None):
+            refused = self.undo(change)
+        self.assertEqual((False, 0), (refused.ok, refused.changed))
+        self.assertIn(field_values.NOT_STARTED_TO_WRITE, refused.message())
+        with open(a, "rb") as handle:
+            self.assertEqual(before, handle.read(), "the photo was written")
+        self.assertEqual((["done"], [("applied",)]), (self.states(change), self.rows(
+            "SELECT status FROM changes WHERE id = ?", (change,))))
+
+        undone = self.undo(change)
+        self.assertEqual((True, 1), (undone.ok, undone.changed), undone.message())
+        self.assertEqual(["undone"], self.states(change))
 
     def test_one_save_is_one_change_one_session_a_row_as_the_indexer_makes_it_and_undone(self):
         a = self.make_read("a.jpg")
