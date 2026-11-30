@@ -15,7 +15,8 @@ save's undo puts back the bytes; the writer itself, given it, writes no byte and
 A keyword holding `&` and one outside cp1252 are patched and read back by the library's own reader, no ExifTool started,
 and ExifTool, the oracle, reads them as written; a packet that fails its check before a byte (xmp_packet.checked, Q10:
 a fault of the writer, stood in by its edit's bytes damaged) is refused with its sentence: no byte written, no patch
-saved to the journal, no change kept, and no ExifTool rewrite.
+saved to the journal, no change kept, and no ExifTool rewrite; so is an EXIF block that does not read back as written
+(containers.Refusal's `fault`; on the code before, ExifTool's rewrite).
 A turn of a photo whose packet holds tiff:Orientation and whose thumbnail an Orientation of its own (hazard c), and a
 photo holding a second XMP packet inside its EXIF (IFD0 tag 0x02BC: ExifTool's rewrite, read back as asked; the same
 entry under another tag patched in place), are F12's: tests/test_a_photos_fields_read_and_written.py on the corpus's
@@ -60,7 +61,7 @@ from test_file_journal import (EXIFTOOL, Crash, FilesCase, crash_at, cut_patch, 
 
 import page_writes  # noqa: E402
 from tagpup.core import fields  # noqa: E402
-from tagpup.files import containers, exiftool_session, field_values, in_place, segment_edits, xmp_packet  # noqa: E402
+from tagpup.files import containers, exif_block, exiftool_session, field_values, in_place, segment_edits, xmp_packet  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import batches, bulk_edit, file_changes, photos as photo_actions, tagging  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -254,6 +255,26 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual(([], []), (self.rows("SELECT id FROM changes WHERE operation != 'index'"),
                                     self.rows("SELECT id FROM change_files")), "a change that wrote nothing was kept")
         self.assertEqual((["Beach"], ["Beach"]), (keywords_of(a), self.indexed(a)))
+
+    def test_an_exif_block_that_does_not_read_back_as_written_is_refused_never_rewritten(self):
+        """The same fault in the EXIF editor (#3611): a Date Taken shift whose EXIF block, as the editor built it, does
+        not read back as written is refused with the editor's sentence, segment_edits the one place deciding: no byte
+        written, no patch saved, no ExifTool. Before, it was "not a patch" and ExifTool's rewrite hid it."""
+        (a,) = self.upright(["a.jpg"])
+        original = read(a)
+        real = exif_block._wanted
+
+        def misspelt(name, value, order):
+            # A writer that lays a date's bytes wrong: the same length, another date.
+            held, laid = real(name, value, order)
+            return held, laid if laid is None or name != "DateTimeOriginal" else laid[:2] + (laid[2].replace(b":", b";", 1),)
+        no_exiftool = mock.patch.object(exiftool_session, "ExifToolSession",
+                                        side_effect=AssertionError("ExifTool started: a rewrite"))
+        with mock.patch.object(exif_block, "_wanted", misspelt), no_exiftool, saves_counted() as saved, \
+                self.assertLogs(segment_edits.log, "ERROR"):
+            result = photo_actions.shift_date_taken(self.library, [a], 90, exiftool_fields.opened(self, EXIFTOOL))
+        self.assertEqual((0, 0, original), (result.changed, saved.call_count, read(a)), result.message())
+        self.assertIn("The edited EXIF block does not read back as written.", result.message())
 
     def test_a_person_added_to_a_photo_whose_keywords_are_in_iptc_alone(self):
         # 151 photo_index rows hold IPTC keywords and no XMP:Subject (counted read-only, 2026-11-05). The planner

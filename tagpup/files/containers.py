@@ -110,8 +110,11 @@ NOTE_HEADERS = (0, 6, 8, 10, 12, 14, 18)
 @dataclass(frozen=True)
 class Refusal:
     """What the three block editors (`xmp_packet`, `exif_block`, `iptc_block`) answer for input they do not wholly
-    understand or a change they will not make: a sentence, nothing changed."""
+    understand or a change they will not make: a sentence, nothing changed. `fault`: the block the editor built does not
+    read back as written, a fault of the writer and not of the photo, which segment_edits refuses as no write at all
+    (tagpup.core.result.Refused) rather than hand it to a rewrite that would only hide it (as xmp_packet.checked's)."""
     reason: str
+    fault: bool = False
 
 
 @dataclass(frozen=True)

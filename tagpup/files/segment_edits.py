@@ -20,6 +20,8 @@ never grows (no `grow`).
 Every XMP packet new_header or new_packet gives the patch is checked first (xmp_packet.checked, Q10 of
 docs/plans/own-metadata-library.md): one that fails it raises tagpup.core.result.Refused with its sentence, no write
 at all -- never a rewrite, which would only hide the fault -- so nothing is saved to the journal and no byte written.
+So is an EXIF or IPTC block its editor built that does not read back as written (containers.Refusal's `fault`): this
+module is the one place a fault of an editor is told from a layout it leaves to a rewrite (_edited).
 
 `new_file(layout, header, values)` is the library's rewrite (docs/plans/own-metadata-library.md, J3a): (the header of a
 whole new file holding `values`, the fields left stale), every copy `values` names written (DECISIONS 2026-11-03, A
@@ -235,6 +237,10 @@ def _edited(kind, segment, header, wanted, grow=False):
         return None
     result = editor.edit(body, changes, grow=True) if grow and editor is not iptc_block else editor.edit(body, changes)
     if not isinstance(result, containers.Edited):
+        if result.fault:
+            # A fault of the writer, as a packet failing its check is (_checked): no write, never a rewrite.
+            log.error("A block the %s editor built does not read back as written: %s", kind, result.reason)
+            raise Refused(result.reason)
         raise _NotAPatch(result.reason)
     if result.length_changed and not grow:
         raise _NotAPatch("The change does not fit the %s segment." % kind)

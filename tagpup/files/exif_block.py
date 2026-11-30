@@ -93,6 +93,10 @@ class _Refused(Exception):
     pass
 
 
+class _Fault(_Refused):
+    """The block edit built does not read back as written: answered Refusal(fault=True)."""
+
+
 def _overlaps(a, b, spans):
     return any(start < b and a < end for start, end, _owner in spans)
 
@@ -462,8 +466,8 @@ def edit(body, changes, grow=False, limit=LIMIT):
         expected = {name: before.held(name) for name in FIELDS}
         expected.update({name: value for name, (value, _new) in wanted.items()})
         if {name: after.held(name) for name in FIELDS} != expected:
-            raise _Refused("The edited EXIF block does not read back as written.")
+            raise _Fault("The edited EXIF block does not read back as written.")
         _kept(before, after, list(moved))
         return containers.Edited(result, len(result) != len(body))
     except _Refused as why:
-        return containers.Refusal(str(why))
+        return containers.Refusal(str(why), fault=isinstance(why, _Fault))

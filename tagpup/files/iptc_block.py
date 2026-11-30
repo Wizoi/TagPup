@@ -45,6 +45,10 @@ class _Refused(Exception):
     pass
 
 
+class _Fault(_Refused):
+    """The block edit built does not read back as written: answered Refusal(fault=True)."""
+
+
 def _record(key, value):
     return b"\x1c" + bytes(key) + len(value).to_bytes(2, "big") + value
 
@@ -233,10 +237,10 @@ def edit(body, changes, limit=LIMIT):
             raise _Refused("The edited APP13 segment would be %d bytes, over %d." % (len(result), limit))
         after = _Block(result, limit)
         if after.values != expected or after.charset != charset or after.kept(added) != before.kept(added):
-            raise _Refused("The edited IPTC block does not read back as written.")
+            raise _Fault("The edited IPTC block does not read back as written.")
         return containers.Edited(result, len(result) != len(body))
     except _Refused as why:
-        return containers.Refusal(str(why))
+        return containers.Refusal(str(why), fault=isinstance(why, _Fault))
 
 
 def _encodes(values, charset):
