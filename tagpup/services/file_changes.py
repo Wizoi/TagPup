@@ -1888,15 +1888,20 @@ def _settle_in_turn(library, taken, exiftool_path):
     for change in taken:
         mine = (library.key, change.id)
         try:
-            with batches.claim(library, change.operation, sum(map(len, _pending(library, change))), change_id=change.id):
+            with contextlib.ExitStack() as turn:
+                try:
+                    turn.enter_context(batches.claim(library, change.operation, sum(map(len, _pending(library, change))),
+                                                     change_id=change.id))
+                except Refused:
+                    # The claim's own: cancelled while it waited. A Refused once it began is an error, as any (below).
+                    _put_aside(library, change)
+                    logger.info("%s: change %d: its settle was stopped as asked before it began; it is settled the next "
+                                "time the library is opened", library.path, change.id)
+                    continue
                 # Its Fields opened on this thread, the one that uses it: one a change.
                 with exclusively(), field_values.opened(exiftool_path) as fields:
                     if not _finished(library, change, fields):
                         _put_aside(library, change)
-        except Refused:
-            _put_aside(library, change)
-            logger.info("%s: change %d: its settle was stopped as asked before it began; it is settled the next time "
-                        "the library is opened", library.path, change.id)
         except Exception:
             logger.exception("%s: change %d, left half done, could not be settled now; it is settled the next time the "
                              "library is opened", library.path, change.id)
