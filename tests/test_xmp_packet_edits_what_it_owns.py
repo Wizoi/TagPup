@@ -252,6 +252,18 @@ class AClipsPacketWithItsPropertiesAsAttributes(unittest.TestCase):
         self.assertEqual((result.body, False), (again.body, again.length_changed), "edited twice is edited once")
         return result
 
+    def test_a_wrapped_rdf_root_with_no_xmpmeta_is_read_for_a_photo_and_never_edited(self):
+        # 225 / 0 / 0 / 0 live packets (a phone's, then TagPup's writes): ExifTool reads them; what an edit would lay
+        # round the root is no rule TagPup has, so the editor refuses one as before.
+        lake = caption_only()
+        bare = re.sub(rb"<x:xmpmeta[^>]*>\n|\n</x:xmpmeta>", b"", lake)
+        self.assertNotIn(b"xmpmeta", bare)
+        self.assertEqual({"dc:description": "A day at the lake"}, xp.read(bare, also=True))
+        self.assertIsInstance(xp.read(bare), containers.Refusal)
+        self.assertIsInstance(xp.edit(bare, {"dc:description": "Rain"}), containers.Refusal)
+        with self.subTest("unwrapped, it is refused as before"):
+            self.assertIsInstance(xp.read(re.sub(rb"<\?xpacket[^>]*\?>\n?", b"", bare), also=True), containers.Refusal)
+
     def test_a_value_xml_reads_otherwise_in_an_attribute_is_written_as_a_reference(self):
         text = "Fish & chips <by> the 'pier' \"at\"\tnoon" + CR + "\ncaf\u00e9"
         for data, quote in ((PREMIERE, b'"'), (PREMIERE.replace(b'"xmp.did:7c2d0e4a"', b"'xmp.did:7c2d0e4a'"), b"'")):

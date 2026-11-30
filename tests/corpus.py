@@ -1102,6 +1102,43 @@ def xmp_dates_spaced(path, exiftool=None, _ffmpeg=None):
     return _before_picture(path, "xmp_dates_spaced", _xmp_of(held))
 
 
+#: The descriptions of rdf_root's packet, as a phone and then TagPup's writes left them: one namespace each.
+_RDF_ROOT_DESCRIPTIONS = (
+    ("xmlns:GCamera='http://ns.google.com/photos/1.0/camera/'", "<GCamera:GFileMetadata/>"),
+    ("xmlns:GContainer='http://ns.google.com/photos/1.0/container/'\n"
+     "  xmlns:Item='http://ns.google.com/photos/1.0/container/item/'",
+     "<GContainer:Directory>\n   <rdf:Bag>\n" + "".join(
+         "    <rdf:li rdf:parseType='Resource'>\n     <Item:Length>%d</Item:Length>\n     <Item:Mime>image/jpeg</Item:Mime>"
+         "\n     <Item:Padding>0</Item:Padding>\n     <Item:Semantic>%s</Item:Semantic>\n    </rdf:li>\n" % each
+         for each in ((0, "Primary"), (1024, "GainMap"))) + "   </rdf:Bag>\n  </GContainer:Directory>"),
+    ("xmlns:dc='http://purl.org/dc/elements/1.1/'",
+     "<dc:subject>\n   <rdf:Bag>\n    <rdf:li>Dune Départ</rdf:li>\n    <rdf:li>Ellis Marlowe</rdf:li>\n   </rdf:Bag>\n"
+     "  </dc:subject>"),
+    ("xmlns:hdrgm='http://ns.adobe.com/hdr-gain-map/1.0/'", "<hdrgm:Version>1.0</hdrgm:Version>"),
+    ("xmlns:lr='http://ns.adobe.com/lightroom/1.0/'",
+     "<lr:hierarchicalSubject>\n   <rdf:Bag>\n" + "".join("    <rdf:li>%s</rdf:li>\n" % tag for tag in TAGS)
+     + "   </rdf:Bag>\n  </lr:hierarchicalSubject>"),
+    ("xmlns:tagpup='http://ns.tagpup.app/bake/1.0/'",
+     "<tagpup:FaceModel>corpus</tagpup:FaceModel>\n  <tagpup:FacesFound>0</tagpup:FacesFound>"),
+    ("xmlns:xmpMM='http://ns.adobe.com/xap/1.0/mm/'", "<xmpMM:DocumentID>xmp.did:corpus-rdf-root</xmpMM:DocumentID>"),
+)
+
+
+@_item(".jpg")
+def rdf_root(path, exiftool=None, _ffmpeg=None):
+    """An XMP packet whose root is rdf:RDF, no x:xmpmeta, inside a whole <?xpacket?> wrapper, laid as one live packet is
+    (its names and whitespace, every value fictional): a phone's container descriptions, then the keywords, the bake
+    and the DocumentID TagPup's writes added, each property in an rdf:Description of its own, ExifTool's padding.
+    ExifTool reads it. 225 / 0 / 0 / 0 (census of every header, 2026-11-29: each wrapped, none holding x:xmpmeta)."""
+    from tagpup.files import xmp_packet
+    descriptions = "".join("\n <rdf:Description rdf:about=''\n  %s>\n  %s\n </rdf:Description>\n" % each
+                           for each in _RDF_ROOT_DESCRIPTIONS)
+    held = (("<?xpacket begin='" + chr(0xFEFF) + "' id='W5M0MpCehiHzreSzNTczkc9d'?>\n<rdf:RDF xmlns:rdf="
+             "'http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n" + descriptions + "</rdf:RDF>").encode("utf-8")
+            + xmp_packet.padding(xmp_packet.RESERVE) + b"<?xpacket end='w'?>")
+    return _before_picture(path, "rdf_root", _xmp_of(held))
+
+
 #: An entry the damaged blocks share: IFD0's Make, held in its entry.
 _INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
 
