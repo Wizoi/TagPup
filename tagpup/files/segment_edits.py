@@ -47,7 +47,7 @@ import logging
 import re
 
 from tagpup.core import fields
-from tagpup.files import containers, exif_block, iptc_block, xmp_packet
+from tagpup.files import bake, containers, exif_block, iptc_block, xmp_packet
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +70,11 @@ READ_AS = {
     "Composite:GPSLatitude": ("exif", "GPSLatitude"), "Composite:GPSLongitude": ("exif", "GPSLongitude"),
     "XMP:Make": ("xmp", "tiff:Make"), "XMP:Model": ("xmp", "tiff:Model"), "XMP:LensMake": ("xmp", "exifEX:LensMake"),
     "XMP:LensModel": ("xmp", "exifEX:LensModel"), "XMP:Rating": ("xmp", "xmp:Rating"),
+    **{key: ("xmp", "tagpup:" + key.split(":")[1]) for key in bake.OWN}, bake.REGIONS: ("xmp", "mwg-rs:Regions"),
 }
+#: The fields an index's read asks under `-struct` (the bake's: field_values.BAKE_PARAMS), whose lists and structures
+#: ExifTool answers whole: a list of one is a list.
+_STRUCTURED = frozenset(bake.FIELDS)
 #: The group of the fields no JPEG holds: asked of one, answered as not held.
 _CLIP_GROUP = "QuickTime"
 #: What `held` refuses a header with, beside its blocks' own sentences.
@@ -217,12 +221,14 @@ def _exif_date(text):
     return text.replace("-", ":") if _XMP_YEAR.match(text) else text
 
 
-def _answered(value):
+def _answered(value, structured=False):
     """`value` as ExifTool's JSON answers it: a text that reads as a number a number, "true" and "false" booleans, a
-    list of one its one value."""
+    list of one its one value; but `structured` (a field read with -struct), and in a structure, a list kept whole."""
+    if isinstance(value, dict):
+        return {field: _answered(item, True) for field, item in value.items()}
     if isinstance(value, list):
-        items = [_answered(item) for item in value]
-        return items[0] if len(items) == 1 else items
+        items = [_answered(item, structured) for item in value]
+        return items if structured or len(items) != 1 else items[0]
     if not isinstance(value, str):
         return value
     if value.lower() in _JSON_TRUTH:
@@ -253,10 +259,11 @@ def held(layout, header, wanted):
     (`layout`, its containers.Jpeg; `header`, its bytes up to its first scan's header's end, or to its last segment's
     for a file cut short), or a containers.Refusal: a file with no scan (NO_PICTURE), two XMP segments (TWO_XMP), an
     extension of its XMP (EXTENDED_XMP: J2 joins it), an IFD0 packet (XMP_IN_IFD0: J2), or a block its read arm
-    refuses. A field read where neither fields.EDITED_AS nor READ_AS places it raises ValueError (a bake's: J2)."""
+    refuses. A field read where neither fields.EDITED_AS nor READ_AS places it raises ValueError."""
     places = {}
     for field in wanted:
-        place = READ_AS.get(field) or (fields.EDITED_AS[field][0] if field in fields.EDITED_AS else None)
+        place = (READ_AS.get(field) or READ_AS.get(fields.read_key(field))
+                 or (fields.EDITED_AS[field][0] if field in fields.EDITED_AS else None))
         if place is None and field.split(":")[0] != _CLIP_GROUP:
             raise ValueError("%s is not a field the JPEG reader reads" % field)
         places[field] = place
@@ -277,7 +284,8 @@ def held(layout, header, wanted):
     for field, place in places.items():
         value = blocks[place[0]].get(place[1]) if place else None
         if value is not None:
-            row[fields.read_key(field)] = _answered(_exif_date(value) if place[1] in _XMP_DATES else value)
+            key = fields.read_key(field)
+            row[key] = _answered(_exif_date(value) if place[1] in _XMP_DATES else value, key in _STRUCTURED)
     return row
 
 

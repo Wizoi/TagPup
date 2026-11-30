@@ -3,8 +3,9 @@
 Pure: bytes in, bytes out, no file and no container; a JPEG's segment and a clip's box both hand it the packet alone.
 
 `read(packet)` is {name: value} of the owned properties the packet holds (a Bag a list of str, the rest a str);
-`read(packet, also=True)` the properties READ as well, which nothing edits, and a packet whose root is rdf:RDF with
-no x:xmpmeta in a whole wrapper (a photo's read: segment_edits.held; an edit refuses that packet). A text
+`read(packet, also=True)` the properties READ as well, which nothing edits -- the bake's among them, a structure or a
+list as ExifTool's `-struct` read answers it (_structured), in the forms ExifTool writes it -- and a packet whose root is rdf:RDF with no x:xmpmeta in a
+whole wrapper (a photo's read: segment_edits.held; an edit refuses that packet). A text
 property is read alike written as an element or as an attribute of rdf:Description (`xmp:CreateDate="..."`, as Adobe's
 tools write a clip's packet); an edit changes such an attribute's value where it stands, or removes the attribute, and
 a property added to a self-closing `<rdf:Description .../>` opens it.
@@ -27,7 +28,7 @@ three libraries behind each rule: docs/domains/files.md, "The XMP packet editor"
 import re
 from xml.parsers import expat
 
-from tagpup.files import containers
+from tagpup.files import bake, containers
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 _DC = "http://purl.org/dc/elements/1.1/"
@@ -54,6 +55,19 @@ READ = {
     "exifEX:LensModel": ("http://cipa.jp/exif/1.0/", "LensModel", "Text"),
     "xmp:Rating": ("http://ns.adobe.com/xap/1.0/", "Rating", "Text"),
 }
+_MWG_RS = "http://www.metadataworkinggroup.com/schemas/regions/"
+#: The bake's properties (tagpup.files.bake): TagPup's own, by the names of bake.OWN, and MWG's regions, whose
+#: property ExifTool names RegionInfo. Read, never edited here. "Structured": read as ExifTool's `-struct` read answers
+#: it, whatever its shape (_structured): FaceVectors a list, the regions a structure. 62,158 of 62,161 JPEGs hold a bake.
+BAKE = {**{"tagpup:" + key.split(":")[1]: (bake.URI, key.split(":")[1], "Structured" if key == bake.FACE_VECTORS
+                                           else "Text") for key in bake.OWN},
+        "mwg-rs:Regions": (_MWG_RS, "Regions", "Structured")}
+READ.update(BAKE)
+#: The namespaces of the fields of a structure a read takes: MWG's regions' own, and its Area's and Dimensions' types.
+#: A field in another (a program's extension of a region) is refused: ExifTool names one by its group, not as here.
+_STRUCT_NAMESPACES = frozenset({_MWG_RS, "http://ns.adobe.com/xmp/sType/Area#",
+                                "http://ns.adobe.com/xap/1.0/sType/Dimensions#"})
+_PARSE_TYPE = (RDF, "parseType")
 _NAMES = {(uri, local): name for name, (uri, local, _) in PROPERTIES.items()}
 _READ_NAMES = {**_NAMES, **{(uri, local): name for name, (uri, local, _) in READ.items()}}
 _FORMS = {name: form for name, (_uri, _local, form) in {**PROPERTIES, **READ}.items()}
@@ -183,9 +197,45 @@ def _text(node):
     return "".join(node.text)
 
 
+def _structured(node):
+    """What `node` holds as ExifTool's `-struct` read answers it, in the forms ExifTool writes a bake in (every live
+    bake is its write): a structure {Field: value} of an rdf:parseType="Resource" element's fields, each named by its
+    local name with a capital first letter; a list of an rdf:Bag's or rdf:Seq's items ("" for none); or its text. A
+    structure written another way (an rdf:Description, attributes, an rdf:Alt) is refused: no live bake holds one."""
+    if node.attrs.get(_PARSE_TYPE) == "Resource" and len(node.attrs) == 1:
+        return _fields(node.children)
+    if node.attrs:
+        raise _Refused("A value of the bake is written with attributes, which TagPup does not read.")
+    if not node.children:
+        return "".join(node.text)
+    container = node.children[0]
+    items = container.children
+    if (len(node.children) != 1 or container.name() not in ((RDF, "Bag"), (RDF, "Seq")) or container.attrs
+            or any(item.name() != (RDF, "li") for item in items)):
+        raise _Refused("A value of the bake is no rdf:Bag or rdf:Seq of rdf:li TagPup reads.")
+    return [_structured(item) for item in items] if items else ""
+
+
+def _fields(children):
+    """{Field: value} of a structure's `children` (_Node), each named by its local name with a capital first letter, as
+    ExifTool names a field of MWG's regions (_STRUCT_NAMESPACES alone)."""
+    found = {}
+    for child in children:
+        uri, local = child.name()
+        if uri not in _STRUCT_NAMESPACES:
+            raise _Refused("The regions hold a field outside MWG's namespaces (%s), which TagPup does not read." % local)
+        field = local[:1].upper() + local[1:]
+        if field in found:
+            raise _Refused("A structure names its field %s twice." % field)
+        found[field] = _structured(child)
+    return found
+
+
 def _value(name, node):
     """The value of property `name` held in `node`, refusing a form TagPup does not write."""
     form = _FORMS[name]
+    if form == "Structured":
+        return _structured(node)
     try:
         if node.attrs:
             raise _Refused("attributes")

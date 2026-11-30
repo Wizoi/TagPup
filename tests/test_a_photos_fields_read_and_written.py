@@ -31,9 +31,10 @@ How it fails: two runs at once each copy into a home of their own (FilesCase), s
 answers, whose makers take turns; a file held open is let go, and one made read-only made writable again, at the
 test's end however it ends; the share-away stand-in is a patch of this test (setUp's), gone with it.
 
-The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1, no product caller until J2): every JPEG item read by
-field_values._jpeg_row, in metadata.structured's shape, is Fields.whole's raw_metadata of it (ExifTool's whole read) and
-names the file as the oracle does, or is refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a
+The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1 and J2, no product caller until J2b): every JPEG item
+read by field_values._jpeg_row, in metadata.structured's shape, is Fields.whole's raw_metadata of it (ExifTool's whole
+read), its bake's fields Fields.whole's `baked` (read under -struct), and names the file as the oracle does, or is
+refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a
 refusal included; a share that does not answer is NotAnswered, a file held open or gone its OSError, and the next read
 answers. Under replay a new item's whole read is a miss once, recorded with the real ExifTool.
 
@@ -315,10 +316,17 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
 
     def own_read(self, path):
         """The own JPEG reader's row of `path` as the index keeps one (metadata.structured), or the Unreadable it raised."""
+        return self.own_whole(path)[0]
+
+    def own_whole(self, path):
+        """(the own JPEG reader's row of `path` as the index keeps one, metadata.structured; the bake's fields it holds,
+        as Fields.whole's `baked`), or (the Unreadable it raised, None)."""
         try:
-            return metadata.structured(field_values._jpeg_row(path, GROUPED))
+            row = field_values._jpeg_row(path, GROUPED + list(field_values.BAKE_FIELDS))
         except field_values.Unreadable as why:
-            return why
+            return why, None
+        baked = {key: row.pop(key) for key in field_values.BAKE_FIELDS if key in row}
+        return metadata.structured(row), baked
 
     def planned(self, name, op, path, held):
         """The values `op` writes into the item `name` at `path`, holding `held`; None when it holds them already."""
@@ -614,15 +622,16 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         copies = [self.copy(name) for name in names]
         # The oracle's batch fails whole on a file that is no photo; the refused are not compared with it.
         rows = self.whole([path for name, path in zip(names, copies) if name not in OWN_REFUSED])
-        records = self.fields.whole(copies)
+        records = self.fields.whole(copies, bakes=True)
         for name, path, record in zip(names, copies, records):
             with self.subTest("S5.1", item=name):
-                own, commands = self.counted(lambda: self.own_read(path))
+                (own, baked), commands = self.counted(lambda: self.own_whole(path))
                 self.assertEqual(0, commands, "the own reader sends ExifTool nothing, a refusal included")
                 if name in OWN_REFUSED:
                     self.assertEqual((field_values.Unreadable, OWN_REFUSED[name]), (type(own), str(own)))
                 else:
                     self.assertEqual(record["raw_metadata"], own)
+                    self.assertEqual(record["baked"], baked)
                     self.assertEqual(rows[paths.key(path)]["SourceFile"], own["SourceFile"])
 
     def test_the_own_reader_of_a_share_not_answering_a_file_held_open_or_gone_reads_nothing(self):

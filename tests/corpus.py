@@ -840,6 +840,19 @@ def extended_xmp(path, exiftool, _ffmpeg=None):
 
 
 @_item(".jpg")
+def baked(path, exiftool, _ffmpeg=None):
+    """`tagged` given a bake of 3 faces (baked_files.values_of) by the one writer, its regions and face vectors in the
+    main packet: 62,158 of 62,161 JPEGs hold a bake. Laid: the bake's values are the product's."""
+    def build(target):
+        import baked_files
+        from tagpup.files import field_values
+        tagged(target, exiftool)
+        with field_values.opened(exiftool) as fields_of:
+            fields_of.write(target, baked_files.values_of(baked_files.record(faces=3)))
+    return made(path, ["laid", "baked"], build, exiftool)
+
+
+@_item(".jpg")
 def big_xmp(path, exiftool, _ffmpeg=None):
     """`tagged` given a hierarchy of fictional keywords, its packet near 60 KB, no extension: 202 / 40 / 5 / 9."""
     from tagpup.core import fields
