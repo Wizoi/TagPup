@@ -3,7 +3,8 @@
 The tables alone, so the guard reads them in the fast tier (tests/test_every_change_kind_has_an_undo_check.py: a kind the
 code makes that neither names fails it, #2748) and the matrix asserts each row's change is of its kind.
 """
-from tagpup.services import baking, bulk_edit, convert, face_batch, face_people, retire_photo_vectors, sync, tagging
+from tagpup.services import baking, bulk_edit, convert, face_batch, face_people, refresh_rows, retire_photo_vectors, sync
+from tagpup.services import tagging
 from tagpup.services import journal as journal_service
 from tagpup.services import settings as library_settings
 from tagpup.services import tags_from_faces
@@ -41,11 +42,14 @@ AS_RENAME = "a rename of a photo file through file_changes.rename: Smart Rename'
 #: A change of faces or people rows alone, no file: refused by a newer change of the same rows (journal.refusal), as the
 #: sync removal's of the named face it deleted is.
 AS_ROWS = "a change of faces or people rows alone, no file, whose way back is the journal's: the sync removal's row holds it"
+#: A change of photo rows' raw_metadata alone, from the rows themselves, no file: undone as the refresh's change of rows is.
+AS_PHOTO_ROWS = ("a change of photo rows' raw_metadata alone, no file, whose way back is the journal's: the refresh's row "
+                 "holds it, and tests/test_a_library_read_by_grouped_names.py undoes a strip from History")
 
 #: The reasons that say the kind writes photo files, and the one that says it writes none: the guard holds each kind to
 #: what its writer does.
 WRITES_FILES = {AS_SAVE, AS_FACE_BATCH, AS_RENAME}
-ROWS_ALONE = {AS_ROWS}
+ROWS_ALONE = {AS_ROWS, AS_PHOTO_ROWS}
 
 #: Every other kind UNDO_CHECKS names that the code makes, and why it is not a row of the matrix.
 LEFT = {
@@ -64,6 +68,7 @@ LEFT = {
     journal.PERSON_DELETED: AS_ROWS,
     journal.PERSON_MERGED: AS_ROWS,
     "faces_from_tags": AS_ROWS,
+    refresh_rows.STRIP_OPERATION: AS_PHOTO_ROWS,
     library_settings.FROM_REPLACED: "a stamp of the settings, never undone with the same sentence as the stamp's row",
     baking.INDEX_OPERATION: ("never listed nor undone (its sentence); the save it writes after while unfinished is "
                              "test_a_save_is_undone_once_the_index_bake_writing_its_photo_is_finished"),

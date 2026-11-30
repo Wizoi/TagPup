@@ -10,12 +10,20 @@ The refresh that planned this over a whole library (`refresh_rows`, the MCP serv
 write tools (DECISIONS 2026-10-28, THE MCP SERVER ONLY READS); kr-track's journal holds the one it applied (change 2,
 schema 10), listed in History and never undone: the library is at schema 35 and `journal.why_not` refuses on the
 version (tagpup.services.journal.RETIRED).
+
+`strip_bare_keys` is a one-off (scripts/strip_bare_keys.py, stage B2 of docs/plans/own-metadata-library.md): the rows read
+before stage G are stripped of the keys a read no longer records, from their own raw_metadata, no file read, a page of
+rows a change. Deleted with the script once its dry run says 0 left.
 """
 import json
+import time
 from collections import Counter
 
-from tagpup.core.vocabulary import people_in_photo
-from tagpup.store import journal
+from tagpup.core import dates, fields, photo_meta
+from tagpup.core.vocabulary import extract_tags, people_in_photo
+from tagpup.files import metadata
+from tagpup.services import maintenance
+from tagpup.store import db, journal
 from tagpup.store import faces as store_faces
 from tagpup.store import photos as store_photos
 from tagpup.store import taxonomy as store_taxonomy
@@ -115,3 +123,86 @@ def edits_for(records, to_write, found, identities, ids):
             expect["document_id"] = None
         edits.append(journal.update("photos", (ids[path],), expect, values, kind="from_files", skippable=True))
     return edits
+
+
+#: The change each page of rows strip_bare_keys writes is recorded as.
+STRIP_OPERATION = "strip bare keys"
+
+#: How many rows strip_bare_keys reads at a time and writes as one change, in one transaction.
+STRIP_PAGE = 2000
+
+
+def stripped(raw):
+    """`raw`, a row's raw_metadata, holding only the keys a read records now (metadata.raw_metadata: its SourceFile and
+    the keys the scan reads), each value as the row holds it: the bare keys of a read before stage G, and the grouped
+    keys no read asks now (Composite:LensID, a MakerNotes copy, the location), taken out."""
+    kept = metadata.raw_metadata(raw)
+    return {key: value for key, value in raw.items() if key in kept}
+
+
+def _read_by_the_readers(raw, kind):
+    """What the readers read of a row's raw_metadata: its tags, captions, DocumentID, camera and lens, and Date Taken."""
+    return (extract_tags(raw), fields.extract_captions(raw), fields.read_document_id(raw), photo_meta.gear(raw),
+            dates.date_taken(raw, None, kind))
+
+
+def _strip_page(library, after, page):
+    """(the last id read, None past the last row; [(id, raw_metadata as stored, stripped as JSON)] of the rows above id
+    `after` a strip changes; a Counter of what it strips: the rows, the bare keys and each grouped key by name, and the
+    rows a reader would read otherwise once stripped), of a page of `page` rows read on a read-only connection."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        rows = store_photos.raw_page(conn, after, page)
+    finally:
+        conn.close()
+    work, counts = [], Counter()
+    for photo_id, kind, raw_json in rows:
+        raw = json.loads(raw_json)
+        kept = stripped(raw)
+        if kept == raw:
+            continue
+        counts["rows"] += 1
+        counts.update("bare keys" if ":" not in key else key for key in raw.keys() - kept.keys())
+        if _read_by_the_readers(raw, kind) != _read_by_the_readers(kept, kind):
+            counts["read otherwise"] += 1
+        work.append((photo_id, raw_json, json.dumps(kept)))
+    return (rows[-1][0] if rows else None), work, counts
+
+
+def strip_planned(library, page=STRIP_PAGE):
+    """A Counter of what strip_bare_keys would strip of `library` now (_strip_page's), reading only."""
+    counts, after = Counter(), 0
+    while after is not None:
+        after, _work, found = _strip_page(library, after, page)
+        counts.update(found)
+    return counts
+
+
+def _strip_edits(planned):
+    return [journal.update("photos", (photo_id,), {"raw_metadata": held}, {"raw_metadata": kept}, kind="stripped",
+                           skippable=True) for photo_id, held, kept in planned.work]
+
+
+def strip_bare_keys(library, apply=False, page=STRIP_PAGE):
+    """Strip every row of `library` of the keys a read no longer records (`stripped`), a page of `page` rows at a time,
+    each page read again as it is written and written as one change of the journal, STRIP_OPERATION, in one transaction
+    (maintenance.run: rehearsed without `apply`); the derived rows and the word index follow in the change
+    (journal._derive), and the camera search reads the rows again once they change (search_index.cameras_with). The
+    pages of one run share a group token: History lists them as one line, undone together. No file is read or written.
+    A row is written only while it holds what its page read: one saved or tagged since is skipped and listed, and the
+    next run reads it again; a page holding a row a reader would read otherwise once stripped is refused whole. A run
+    stopped part way leaves the pages it wrote, and the next strips the rest. Returns (the Counter of what the pages
+    planned, [the Result of each page holding a row to strip])."""
+    group = {journal.GROUP: "strip-bare-keys-" + time.strftime("%Y%m%dT%H%M%S")}
+    planned, results, after = Counter(), [], 0
+    while after is not None:
+        after, work, counts = _strip_page(library, after, page)
+        if not work:
+            continue
+        planned.update(counts)
+        refused = ("%d row(s) a reader would read otherwise once stripped: nothing of this page is written"
+                   % counts["read otherwise"] if counts["read otherwise"] else None)
+        plan = maintenance.Plan(size=len(work), counts=dict(counts), refused=refused, work=work, summary=group)
+        results.append(maintenance.run(library, STRIP_OPERATION, lambda _library, plan=plan: plan, _strip_edits,
+                                       apply=apply))
+    return planned, results
