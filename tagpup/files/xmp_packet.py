@@ -156,7 +156,8 @@ def _attribute(data, node, key):
 def _tree(data):
     """The root _Node of `data`; raises _Refused for what is not well-formed XML with namespaces, or holds a DTD, a
     comment, a CDATA section, a processing instruction inside it, or text beside an element: an edit that removes a
-    property splices from the element before it, so nothing but whitespace may lie between two."""
+    property splices from the element before it, so nothing but whitespace may lie between two. An element's text keeps
+    each carriage return its bytes hold, as ExifTool reads it (_returns_kept)."""
     parser = expat.ParserCreate("UTF-8", " ")
     parser.namespace_prefixes = True
     stack, pending, roots = [], {}, []
@@ -180,6 +181,8 @@ def _tree(data):
         if data[node.open_end - 2:node.open_end] != b"/>":
             node.close_start = parser.CurrentByteIndex
             node.end = data.index(b">", node.close_start) + 1
+            if not node.children and b"\r" in data[node.open_end:node.close_start]:
+                node.text = [_returns_kept(data[node.open_end:node.close_start])]
 
     def text(chunk):
         if stack:
@@ -198,6 +201,13 @@ def _tree(data):
     except expat.ExpatError as problem:
         raise _Refused("The packet is not well-formed XML (%s)." % expat.ErrorString(problem.code)) from None
     return roots[0]
+
+
+def _returns_kept(raw):
+    """The text of an element whose bytes `raw` hold a carriage return, each one kept: XML's end-of-line rule, which
+    expat applies, reads CR LF and a lone CR as LF, where ExifTool keeps them (its rewrite of a caption holding CR LF
+    writes the bytes); a CR written &#13; is kept by both."""
+    return "".join(_tree(b"<t>" + raw.replace(b"\r", b"&#13;") + b"</t>").text)
 
 
 def _text(node):
