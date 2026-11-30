@@ -64,7 +64,7 @@ _TWO_PLACES = {("ifd0", "ifd1"): "ifd0", ("exif", "interop"): "interop"}
 HELD_TWICE = "Tag 0x%04X is held in %s: ExifTool's choice among its copies is no rule TagPup reads."
 #: Perl's whitespace, which ExifTool takes off the end of a Make or a Model.
 _BLANKS = " \t\n\r\f\v"
-#: Why a block is not edited: its IFDs cannot be followed (_layout); a read refuses only the one of no TIFF type.
+#: Why a block is neither edited nor read: its IFDs cannot be followed (_layout, containers.walk).
 UNFOLLOWED = "Its EXIF block cannot be followed: an IFD or a value lies outside it, or an entry is of no TIFF type."
 #: The types an owned tag is read in (each seen in the libraries' files), and the type it is written in.
 _READ_TYPES = {"text": (2,), "date": (2,), "digits": (2,), "ucs2": (1, 2), "short": (3, 4)}
@@ -119,8 +119,8 @@ def _text_read(raw):
 def _layout(body, reading=False):
     """(the TIFF bytes of the EXIF segment's `body`, their containers.Tiff), for an edit and a read alike; raises
     _Refused for a body that is no EXIF segment's, or whose IFDs the walk cannot follow (UNFOLLOWED). `reading` (held)
-    takes a block whose walk marked an entry or an IFD it could not follow (containers.Tiff.marks), as ExifTool reads
-    one: the 7 / 0 / 0 / 0 JPEGs holding one."""
+    takes a block whose walk marked a thumbnail outside it (containers.Tiff.marks), as ExifTool reads one: the 7 / 0 / 0
+    / 0 JPEGs holding one."""
     if not body.startswith(containers.EXIF_HEAD):
         raise _Refused("The segment is not an EXIF segment.")
     tiff = body[len(containers.EXIF_HEAD):]
@@ -218,8 +218,7 @@ def _found(layout, tag, where=None):
     the copy its walk reads last (a sub-IFD walked where IFD0 points at it, in tag order), but the first of an
     Orientation or a Rating, and no JPEG of the libraries holds a tag so."""
     found = [(name, entry) for name in ((where,) if where else _WALKED) if name in layout.named
-             for entry in layout.named[name].entries
-             if entry[0] == tag and (layout.named[name].offset, tag) not in layout.marks]
+             for entry in layout.named[name].entries if entry[0] == tag]
     places = tuple(name for name, _entry in found)
     if len(found) > 1 and places not in _TWO_PLACES:
         raise _Refused(HELD_TWICE % (tag, ", ".join(places)))
@@ -245,8 +244,8 @@ def _gps(tiff, layout):
 def held(body):
     """{name: value} of FIELDS and READ the EXIF segment's `body` holds as ExifTool reads each -- a text up to its first
     NUL (a Make's or Model's trailing blanks off), an XP tag as UCS-2, a number one SHORT or LONG -- found where
-    _found says (an entry the walk marked skipped, an IFD it marked unread), and GPS's positions; or a Refusal for a
-    block holding an entry of no TIFF type (UNFOLLOWED), a tag
+    _found says (a thumbnail outside the block passed by), and GPS's positions; or a Refusal for a block its walk
+    cannot follow (UNFOLLOWED), a tag
     held in two places it does not choose between (HELD_TWICE), or a value in a form it does not read. Unlike `read`, a block an edit would refuse (strips, a
     value two IFDs share, a tag twice) is read: nothing is written from what `held` answers."""
     values = {}

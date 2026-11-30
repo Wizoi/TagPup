@@ -65,7 +65,7 @@ import test_file_journal  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.files import bake, containers, exiftool_session, field_values, images, in_place, lock_owners, metadata  # noqa: E402
-from tagpup.files import segment_edits, shares, xmp_packet  # noqa: E402
+from tagpup.files import exif_block, segment_edits, shares, xmp_packet  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 
@@ -133,14 +133,16 @@ SKIPPED = {
 #: Items read as ExifTool reads them, written by no case of S2 (S3's).
 READ_ONLY = ("cut_short", "no_picture", "xmp_lowercase_names")
 #: {item: the sentence the own JPEG reader refuses it with}: what no read is given (two packets, an extension that is
-#: not whole), a tag held in two IFDs it does not choose between, a file with no picture or no JPEG. S5 reads every
-#: other JPEG item as ExifTool's whole read (J2): a block the walk could not follow wholly (exif_value_outside,
-#: exif_count_overflow, exif_cut_mid_ifd), an extension joined (extended_xmp, extended_xmp_parts, extension_reordered),
-#: the IFD0 packet beside APP1's (ifd0_xmp, ifd0_xmp_differing) among them.
+#: not whole), a tag held in two IFDs it does not choose between, an EXIF block its walk cannot follow (no live file
+#: holds one: DECISIONS 2026-11-29), a file with no picture or no JPEG. S5 reads every other JPEG item as ExifTool's whole
+#: read (J2): a thumbnail outside its block (exif_thumbnail_outside), an extension joined (extended_xmp,
+#: extended_xmp_parts, extension_reordered), the IFD0 packet beside APP1's (ifd0_xmp, ifd0_xmp_differing) among them.
 OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "no_picture": segment_edits.NO_PICTURE,
                **dict.fromkeys(("extension_part_missing", "extension_part_twice", "extension_guid_unnamed"),
                                 xmp_packet.EXTENSION_NOT_WHOLE),
                **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_JPEG),
+               **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd", "exif_next_cut"),
+                               exif_block.UNFOLLOWED + " Nothing was read from it."),
                "make_in_ifd0_and_exif": "Tag 0x010F is held in ifd0, exif: ExifTool's choice among its copies is no rule "
                                         "TagPup reads. Nothing was read from it."}
 #: The oracle's name of a file's MIME type, in its whole read.

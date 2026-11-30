@@ -1301,7 +1301,8 @@ _INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
 
 @_item(".jpg")
 def exif_value_outside(path, exiftool=None, _ffmpeg=None):
-    """IFD0's Model pointing past the end of its block: a block the walk cannot follow, 7 / 0 / 0 / 0."""
+    """IFD0's Model pointing past the end of its block: a block the walk cannot follow, refused (exif_block.UNFOLLOWED),
+    0 / 0 / 0 / 0 (the J2 census, 2026-11-30)."""
     return _before_picture(path, "exif_value_outside",
                            _exif_of(raw_tiff("<", [_INLINE_MAKE, (0x0110, 2, 9, _packed("<", "I", 0x1000))])))
 
@@ -1309,18 +1310,35 @@ def exif_value_outside(path, exiftool=None, _ffmpeg=None):
 @_item(".jpg")
 def exif_count_overflow(path, exiftool=None, _ffmpeg=None):
     """IFD0's Artist of 0x40000001 LONGs, whose length is 4 in 32 bits and far past the block: a block the walk cannot
-    follow, 7 / 0 / 0 / 0."""
+    follow, refused, 0 / 0 / 0 / 0."""
     return _before_picture(path, "exif_count_overflow",
                            _exif_of(raw_tiff("<", [_INLINE_MAKE, (0x013B, 4, 0x40000001, _packed("<", "I", 8))])))
 
 
 @_item(".jpg")
 def exif_cut_mid_ifd(path, exiftool=None, _ffmpeg=None):
-    """An EXIF segment that stops inside IFD0's table, its third entry cut: a block the walk cannot follow, 7 / 0 / 0 /
-    0."""
+    """An EXIF segment that stops inside IFD0's table, its third entry cut: a block the walk cannot follow, refused, 0 /
+    0 / 0 / 0."""
     entries = [_INLINE_MAKE, (0x0110, 2, 2, b"M\0\0\0"), (0x0112, 3, 1, _packed("<", "H", 1, 0)),
                (0x4746, 3, 1, _packed("<", "H", 3, 0))]
     return _before_picture(path, "exif_cut_mid_ifd", _exif_of(raw_tiff("<", entries)[:8 + 2 + 12 * 2 + 6]))
+
+
+@_item(".jpg")
+def exif_next_cut(path, exiftool=None, _ffmpeg=None):
+    """An EXIF segment whose IFD0 (Make, Orientation 6) stops before its next-IFD offset: refused, 0 / 0 / 0 / 0 (the J2
+    census, 2026-11-30). ExifTool 13.59 reads its Make, which the walk read nothing of before; a refusal, not less."""
+    return _before_picture(path, "exif_next_cut", _exif_of(
+        raw_tiff("<", [_INLINE_MAKE, (0x0112, 3, 1, _packed("<", "H", 6, 0))])[:-4]))
+
+
+@_item(".jpg")
+def exif_thumbnail_outside(path, exiftool=None, _ffmpeg=None):
+    """IFD0 (Make, Orientation 6) and an IFD1 whose thumbnail runs past the end of its block: the walk marks it and reads
+    the rest, as ExifTool does, 7 / 0 / 0 / 0 (the J2 census, 2026-11-30)."""
+    ifd0 = raw_tiff("<", [_INLINE_MAKE, (0x0112, 3, 1, _packed("<", "H", 6, 0))], next_at=8 + 2 + 2 * 12 + 4)
+    ifd1 = struct.pack("<HHHIHHHHIIHHII", 3, 0x0103, 3, 1, 6, 0, 0x0201, 4, 1, 80, 0x0202, 4, 1, 0x1000) + bytes(4)
+    return _before_picture(path, "exif_thumbnail_outside", _exif_of(ifd0 + ifd1 + bytes(16)))
 
 
 @_item(".jpg")
