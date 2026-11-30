@@ -74,15 +74,26 @@ def records(data):
 
 
 def others(data):
-    """Every resource but 0x0404 and the dummy, as bytes, walked here by hand."""
+    """Every resource but 0x0404 and the dummy, as bytes, then the bytes after the last whole resource (none, a resource
+    cut short, stray bytes), walked here by hand: a resource is 8BIM (or ImageReady's PHUT), its number, its name (a Pascal string padded to
+    an even length), its length and its data padded to an even length."""
     out, at = [], len(HEAD)
-    while at < len(data):
-        number, length = int.from_bytes(data[at + 4:at + 6], "big"), int.from_bytes(data[at + 8:at + 12], "big")
-        whole = 12 + length + length % 2
-        if number not in (0x0404, PAD):
+    while at + 7 <= len(data) and data[at:at + 4] in (b"8BIM", b"PHUT"):
+        name = data[at + 6] + 1 + (data[at + 6] + 1) % 2
+        length = int.from_bytes(data[at + 6 + name:at + 10 + name], "big")
+        whole = 10 + name + length + length % 2
+        if at + 10 + name > len(data) or at + whole > len(data):
+            break
+        if int.from_bytes(data[at + 4:at + 6], "big") not in (0x0404, PAD):
             out.append(data[at:at + whole])
         at += whole
-    return out
+    return out + [data[at:]]
+
+
+def block_of(data):
+    """The data of the 0x0404 resource of `data`, found here by hand."""
+    at = data.index(b"8BIM\x04\x04")
+    return data[at + 12:at + 12 + int.from_bytes(data[at + 8:at + 12], "big")]
 
 
 class AnIptcBlockReadAndWritten(unittest.TestCase):
@@ -217,36 +228,55 @@ class AnIptcBlockReadAndWritten(unittest.TestCase):
         self.assertEqual([(2, 25, b"Kites"), (2, 0, b"\0\x04")], records(result.body))
         self.assertEqual(data[:len(HEAD) + 28], result.body[:len(HEAD) + 28])
 
-    def test_a_read_takes_what_exiftool_reads_where_an_edit_refuses(self):
-        # the UTF-8 marker held twice (3 photo_index blocks): read, never edited; another marker beside it refused both
-        twice = body(dataset(1, 90, UTF8) + dataset(1, 90, UTF8) + dataset(2, 25, "Caf\u00e9".encode()))
-        self.assertEqual({KEYWORDS: ["Caf\u00e9"]}, ib.held(twice))
-        self.refused(twice)
-        self.refused(twice, {KEYWORDS: ["Kites"]})
+    def test_bytes_it_does_not_lay_are_kept_byte_for_byte_and_read_as_exiftool_reads_them(self):
+        # The shapes of J3b (docs/plans/own-metadata-library.md), each read as ExifTool's read takes it and edited with
+        # its bytes kept where they were: ExifTool's write drops what follows the last whole dataset, its read stops
+        # there, so either reads alike and nothing the photo holds is lost.
+        phut = b"PHUT" + resource(0x0835, bytes(68))[4:]
+        cut = dataset(2, 25, b"Places/Lakeside")[:17]
+        cases = {
+            # bytes after the last resource (1 photo_index JPEG): kept after the dummy
+            "after the last resource": (body(EXIFTOOL) + b"\0\0", {KEYWORDS: ["People/Ida Corwell", "Places/Lakeside"]},
+                                        b""),
+            # a dataset cut short, stray bytes after the last dataset (27 / 250 / 9 operations of the J3a census)
+            "a dataset cut short": (body(EXIFTOOL[:-3]), {KEYWORDS: ["People/Ida Corwell"]}, cut),
+            "stray bytes": (body(EXIFTOOL + b"\x01\x02"), {KEYWORDS: ["People/Ida Corwell", "Places/Lakeside"]},
+                            b"\x01\x02"),
+            # the UTF-8 marker held twice (3 photo_index blocks): both kept, as ExifTool's write keeps them
+            "the marker twice": (body(dataset(1, 90, UTF8) + dataset(1, 90, UTF8) + dataset(2, 25, "Caf\u00e9".encode())),
+                                 {KEYWORDS: ["Caf\u00e9"]}, b""),
+            # ImageReady's PHUT resource before the IPTC block (1 photo_index JPEG): walked past, kept
+            "a PHUT resource": (HEAD + resource(0x03ED, bytes(16)) + phut + resource(0x0404, dataset(2, 120, b"Kites")),
+                                {CAPTION: "Kites"}, b""),
+        }
+        for name, (data, held, tail) in cases.items():
+            with self.subTest(name):
+                self.assertEqual((held, held), (ib.held(data), ib.read(data)))
+                result = self.edited(data, {KEYWORDS: ["Kites"]}).body
+                self.assertEqual({**held, KEYWORDS: ["Kites"]}, ib.read(result))
+                self.assertEqual(others(data), others(result))
+                self.assertTrue(block_of(result).endswith(tail))
+                self.assertEqual([r for r in records(data) if r[:2] == (1, 90)],
+                                 [r for r in records(result) if r[:2] == (1, 90)])
+        self.assertTrue(any(each.startswith(b"PHUT") for each in others(cases["a PHUT resource"][0])))
+        self.assertEqual(b"\0\0", others(cases["after the last resource"][0])[-1])
+
+    def test_a_read_refuses_a_character_set_other_than_utf8_beside_its_marker(self):
         other = body(dataset(1, 90, UTF8) + dataset(1, 90, b"\x1b-A") + dataset(2, 25, b"Kites"))
         self.assertIsInstance(ib.held(other), containers.Refusal)
-        # ImageReady's PHUT resources before the IPTC block (1 photo_index JPEG): walked past by a read, refused by an
-        # edit, which lays again only the resources it reads
-        phut = b"PHUT" + resource(0x0835, bytes(68))[4:]
-        laid = HEAD + resource(0x03ED, bytes(16)) + phut + resource(0x0404, dataset(2, 120, b"Kites"))
-        self.assertEqual({CAPTION: "Kites"}, ib.held(laid))
-        self.refused(laid)
-        self.refused(laid, {KEYWORDS: ["Kites"]})
+        self.refused(other)
+        self.refused(other, {KEYWORDS: ["Kites"]})
 
     def test_what_it_does_not_wholly_understand_is_refused(self):
         cases = {
             "Photoshop": b"Adobe_CM\0" + bytes(8),
-            "no resource": body(EXIFTOOL) + b"\0\0",
             "two IPTC": body(EXIFTOOL) + resource(0x0404, dataset(2, 25, b"Kites")),
-            "whole dataset": body(EXIFTOOL[:-3]),
-            "stray": body(EXIFTOOL + b"\x01\x02"),
             "extended": body(bytes([0x1C, 2, 120, 0x80, 0x04]) + (5).to_bytes(4, "big") + b"Kites"),
             "twice": body(dataset(2, 120, b"Kites") + dataset(2, 120, b"Dunes")),
             "utf-8 text": body(dataset(1, 90, UTF8) + dataset(2, 25, b"Caf\xe9")),
             "cp1252 text": body(dataset(2, 25, b"Caf\x81")),
             "NUL inside": body(dataset(2, 25, b"Ki\0tes")),
             "one UTF-8 marker": body(dataset(1, 90, b"\x1b-A") + dataset(2, 25, b"Kites")),
-            "two markers": body(dataset(1, 90, UTF8) + dataset(1, 90, UTF8)),
             "over": HEAD + resource(0x0404, dataset(2, 120, bytes(32000)) + dataset(2, 120, bytes(32000)))
             + resource(0x040C, bytes(2000)),
         }

@@ -406,7 +406,7 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         with open(a, "wb") as handle:
             handle.write(laid)
         second = containers.read(io.BytesIO(read(a))).of_kind("iptc")[1]
-        kept = read(a)[second.offset:]
+        kept = read(a)[second.offset:second.end]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
         with mock.patch.object(segment_edits, "new_header", wraps=segment_edits.new_header) as asked, \
                 saves_counted() as saved:
@@ -414,7 +414,8 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual((1, [], 1, 1), (result.changed, result.errors, saved.call_count, asked.call_count),
                          result.message())
         self.assertEqual((["Beach", "Harbour"], "Beach", ["Beach", "Harbour"], kept),
-                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a), read(a)[second.offset:]))
+                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a),
+                          read(a)[second.offset:second.end]))
 
     def test_a_caption_into_a_photo_of_two_pictures_with_no_iptc_makes_its_iptc_and_moves_the_second(self):
         self.caption_into_two_pictures_with_no_iptc(comment_first=False)
