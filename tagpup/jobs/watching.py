@@ -431,7 +431,8 @@ class Watcher:
             for path in (event.src_path, dest):
                 if path and self._concerns(path):
                     folders.append((os.path.dirname(path), path))
-            # Renamed onto a photo's name, it was a file: ExifTool's own beside the photo it wrote, never a folder.
+            # Renamed onto a photo's name, it was a file: a rewrite's new file beside the photo it wrote (ExifTool's,
+            # or the library's own, in_place.rewrite_jpeg; both at exiftool_session.scratch_of), never a folder.
             onto_a_photo = event.event_type == "moved" and dest and self._concerns(dest)
             if event.event_type in ("deleted", "moved") and not self._concerns(event.src_path) and not onto_a_photo:
                 # Windows cannot say what a name that is gone was: a folder deleted or
