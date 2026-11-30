@@ -373,12 +373,13 @@ def format_of(start):
     return found
 
 
-def read(handle):
+def read(handle, start=None):
     """The layout of the file open in `handle` (binary, seekable): `Video`, `Jpeg` or `Unreadable`. Never raises for
-    what the bytes hold or for a read that fails."""
+    what the bytes hold or for a read that fails. `start`: its first START bytes, read already by a caller that told its
+    format by them (in_place.header_held), so that the format is told once, from one read of them."""
     try:
         file_size = handle.seek(0, 2)
-        kind = format_of(_read_at(handle, 0, START))
+        kind = format_of(_read_at(handle, 0, START) if start is None else start)
         if kind == "jpeg":
             return _read_jpeg(handle, file_size)
         if kind == "clip":

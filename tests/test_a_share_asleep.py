@@ -304,10 +304,10 @@ class AJpegReadOnAShareSlowToAnswer(unittest.TestCase):
         self.addCleanup(answered.set)
         real, read = in_place.containers.read, {}
 
-        def slow(handle):
+        def slow(handle, *args):
             reading.set()
             answered.wait(5)
-            return real(handle)
+            return real(handle, *args)
         with mock.patch.object(in_place.containers, "read", slow), mock.patch.object(shares, "SHARE_WAIT", 0.05):
             reader = threading.Thread(target=lambda: read.update(held=in_place.header_held(photo)))
             reader.start()

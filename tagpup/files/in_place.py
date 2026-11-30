@@ -420,12 +420,14 @@ def header_held(path):
     byte; nothing written. Raises Away when its share does not answer, the OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
-            kind = containers.format_of(handle.read(containers.START))
+            start = handle.read(containers.START)
+            kind = containers.format_of(start)
             if kind != "jpeg":
                 return kind, None, None
-            layout = containers.read(handle)
+            # Its layout by the same first bytes: read again, another program's write meanwhile could make them no JPEG's.
+            layout = containers.read(handle, start)
             if isinstance(layout, containers.Unreadable):
-                raise layout.error
+                raise layout.error      # told a JPEG, it is Unreadable only for a read that failed
             return kind, layout, _read_at(handle, 0, layout.segments[-1].end if layout.segments else 2)
     return _read_bounded(path, read)
 

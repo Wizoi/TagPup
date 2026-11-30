@@ -694,6 +694,18 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
             self.assertRaises(field_values.Unreadable, self.fields.read_one, tagged, GROUPED)
             (record,) = self.fields.whole([tagged])
             self.assertEqual((metadata.HELD, None), (record.get("unread"), record["mtime"]), "held: unread, no stamp")
+        with self.subTest("S5.2 another program rewrites its first bytes as it is read"):
+            # Its format is told once, by one read of its first bytes. Was: read twice, a JPEG by the first and no JPEG by
+            # the second, the layout's Unreadable raised with no error (None).
+            real_read = containers.read
+
+            def rewritten(handle, *args):
+                with open(camera, "r+b") as other:
+                    other.write(bytes([0x89]) + b"PNG")
+                return real_read(handle, *args)
+            with mock.patch.object(containers, "read", rewritten):
+                kind, layout, _header = in_place.header_held(camera)
+            self.assertEqual(("jpeg", True), (kind, isinstance(layout, containers.Jpeg)))
         os.remove(tagged)
         with self.subTest("S5.2 gone"):
             self.assertTrue(str(self.own_read(tagged)).startswith(field_values.NOT_OPENED.split("%")[0]))
