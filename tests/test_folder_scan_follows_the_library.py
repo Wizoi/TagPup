@@ -84,10 +84,7 @@ class AFolderOfPhotosAndAClip(unittest.TestCase):
         self.app, self.home = web_client.app_for(self, "tagpup")
         self.client = self.app.test_client()
         self.db_path = self.home.library("library.db")
-        files = fake_exiftool.Files()       # the reader of the files the index does not describe
-        patcher = mock.patch("tagpup.files.exiftool_session.ExifToolSession", files.session)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        fake_exiftool.standing_in(self)       # the reader of the files the index does not describe
         self.folder = os.path.join(self.home.root, "Photos", "Lighthouse")
         os.makedirs(self.folder)
         self.photos = [os.path.join(self.folder, name) for name in ("dawn.jpg", "dusk.jpg")]
@@ -211,10 +208,7 @@ class ALooseFolderWhenTheTreeChanges(unittest.TestCase):
     def test_the_next_open_shows_the_people_the_tree_now_names(self):
         app, home = web_client.app_for(self, "tagpup")
         client = app.test_client()
-        files = fake_exiftool.Files()       # field_values.opened looks ExifToolSession up when it starts
-        patcher = mock.patch("tagpup.files.exiftool_session.ExifToolSession", files.session)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        files = fake_exiftool.standing_in(self)       # field_values.opened looks ExifToolSession up when it starts
         folder = os.path.join(home.root, "Loose")
         os.makedirs(folder)
         photo = os.path.join(folder, "one.jpg")

@@ -20,7 +20,7 @@ import exiftool_fields  # noqa: E402
 import photo_rows  # noqa: E402
 import roots_library as rl  # noqa: E402
 import web_client  # noqa: E402
-from fake_exiftool import Files  # noqa: E402
+import fake_exiftool  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
@@ -61,10 +61,7 @@ class Bulk(unittest.TestCase):
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.library = self.vl.library
-        self.files = Files()
-        patcher = mock.patch("tagpup.files.exiftool_session.ExifToolSession", self.files.session)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.files = fake_exiftool.standing_in(self)
         self.vl.tree("Trips/Coast", "Trips/Lakes", "Old/Stuff", "People/Wren Halloway", "People/Rowan Thackeray", face_root="People")
         self.ids, self.taken = [], {}
         for n in range(self.PHOTOS):

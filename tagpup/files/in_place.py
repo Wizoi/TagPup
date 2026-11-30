@@ -399,29 +399,21 @@ def headers_held(path):
     return None if layout is None else clip_patch.header_dates(layout)
 
 
-def start_held(path):
-    """The first containers.START bytes of the file at `path` (fewer for a smaller one), for field_values' telling of
-    its format (containers.format_of). Read with a plain open, bounded by SECONDS; nothing written. Raises Away when its
-    share does not answer, the OSError of the open or the read."""
+def header_held(path):
+    """(the format of the file at `path` by its first bytes, containers.format_of: None for one of no format it tells;
+    for a JPEG, its layout, containers.Jpeg, and its bytes up to its first scan's header's end, or to its last whole
+    segment's when it stops before one; None and None for any other), in one open, for field_values' read of a file's
+    fields, its one caller. Read with a plain open, bounded by SECONDS: the first bytes and a JPEG's segments, no picture
+    byte; nothing written. Raises Away when its share does not answer, the OSError of the open or a read."""
     def read():
         with open(path, "rb") as handle:
-            return handle.read(containers.START)
-    return _bounded(path, read)
-
-
-def jpeg_header_held(path):
-    """(the layout of the JPEG at `path`, containers.Jpeg; its bytes up to its first scan's header's end, or to its last
-    whole segment's when it stops before one), for field_values' own read of its fields; None when it is no JPEG. Read
-    with a plain open, bounded by SECONDS: the segments, no picture byte; nothing written. Raises Away when its share
-    does not answer, the OSError of the open or a read."""
-    def read():
-        with open(path, "rb") as handle:
+            kind = containers.format_of(handle.read(containers.START))
+            if kind != "jpeg":
+                return kind, None, None
             layout = containers.read(handle)
-            if isinstance(layout, containers.Unreadable) and layout.error is not None:
+            if isinstance(layout, containers.Unreadable):
                 raise layout.error
-            if not isinstance(layout, containers.Jpeg):
-                return None
-            return layout, _read_at(handle, 0, layout.segments[-1].end if layout.segments else 2)
+            return kind, layout, _read_at(handle, 0, layout.segments[-1].end if layout.segments else 2)
     return _bounded(path, read)
 
 
