@@ -32,7 +32,7 @@ from test_file_journal import EXIFTOOL, Crash, FilesCase, crash_at, keywords_of,
 from tagpup import runtime  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core import processes  # noqa: E402
-from tagpup.files import names  # noqa: E402
+from tagpup.files import exiftool_session, in_place, names  # noqa: E402
 from tagpup.services import batches, file_changes, tagging  # noqa: E402
 from tagpup.store import file_journal, schema  # noqa: E402
 from tagpup.web import lifecycle  # noqa: E402
@@ -474,6 +474,18 @@ class OnAThreadInTheServer(CutOff):
         with mock.patch.object(file_changes, "file_states", side_effect=states):
             self.on_the_thread()
         self.assert_put_off_with_its_photos_refused(["done"] * 11 + ["planned"])
+
+    def test_exiftool_that_will_not_start_on_the_thread_puts_the_change_off_with_no_file_marked(self):
+        """A file whose patch is refused (stood in here) is rewritten through ExifTool (until J3a), and ExifTool will not
+        start: the settle is left before its first write, put off with its photos refused, no file marked. Fails on the
+        code before, where it read the JPEGs with no ExifTool and each rewrite's failed start marked its file a conflict."""
+        def will_not_start(*args, **kwargs):
+            raise FileNotFoundError("[WinError 2] The system cannot find the file specified")
+        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=will_not_start), \
+                mock.patch.object(in_place, "patch_jpeg", return_value=None):
+            self.on_the_thread()
+        self.assertEqual([], self.writers)
+        self.assert_put_off_with_its_photos_refused(["done"] * 2 + ["writing"] + ["planned"] * 9)
 
     def test_a_line_that_is_full_puts_the_change_off_with_its_photos_still_refused(self):
         with mock.patch.object(batches, "MOST_WAITING", -1), self.assertLogs(file_changes.logger, "ERROR") as said:

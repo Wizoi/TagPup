@@ -54,11 +54,11 @@ class ALibrary(unittest.TestCase):
 
 
 class APhotoAgainstItsFile(ALibrary):
-    def photo(self):
+    def photo(self, name="a.jpg", kind="JPEG"):
         from PIL import Image
-        path = os.path.join(self.home.root, "Photos", "a.jpg")
+        path = os.path.join(self.home.root, "Photos", name)
         os.makedirs(os.path.dirname(path))
-        Image.new("RGB", (8, 8)).save(path, "JPEG")
+        Image.new("RGB", (8, 8)).save(path, kind)
         return path
 
     def test_a_row_that_matches_its_file_is_not_stale(self):
@@ -131,8 +131,10 @@ class APhotoAgainstItsFile(ALibrary):
         answer = inspect.photo_against_file(self.library, photo_id, FileRead())
         self.assertEqual([], answer["raw_metadata"]["fields_differing"])
 
-    def test_a_file_exiftool_cannot_read_is_said_so(self):
-        path = self.photo()
+    def test_a_file_no_reader_could_be_started_for_is_said_so(self):
+        # A PNG is ExifTool's to read (a JPEG is the own reader's: docs/plans/own-metadata-library.md, J2), and no
+        # ExifTool can be started.
+        path = self.photo("a.png", "PNG")
         photo_id = self.execute("INSERT INTO photos (path, mtime, size, tags, raw_metadata) VALUES (?,?,?,?,?)",
                                 (path, 1.0, 1, "[]", "{}"))
         with field_values.opened(os.path.join(self.home.root, "no-exiftool.exe")) as fields:

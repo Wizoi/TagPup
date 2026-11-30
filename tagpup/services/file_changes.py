@@ -506,8 +506,8 @@ def _write_fields(fields, library, operation, photo_paths, read, plan_one, summa
     result.details.update(change=None, conflicts=[])
     try:
         # Before anything is recorded: the first ExifTool command may otherwise come after the plan (a save hands in its
-        # read), a change planned that no ExifTool can carry.
-        fields.ready_to_write()
+        # read), a change planned that no ExifTool can carry; none for JPEGs the own writer patches.
+        fields.ready_to_write(photo_paths, read)
     except Refused as why:
         result.refuse(str(why))
         return result
@@ -1728,10 +1728,15 @@ def _finish(library, change, fields):
             with _settle_turn(library, change, len(changed)) as stop:
                 if renames:
                     _settle_renames(library, renames, forward=not undoing, redo=True)
+                if changed:
+                    # Before its first write: a file whose patch is refused is rewritten through ExifTool (until J3a), and
+                    # a rewrite whose ExifTool will not start would mark its file a conflict. Refused, nothing is marked.
+                    fields.ready_to_write()
                 left = _settle_files(library, change, fields, changed, stop) if changed else False
-    except (_NoTurn, roots_service.RootsChanged, roots_service.Unplaced) as why:
+    except (_NoTurn, Refused, roots_service.RootsChanged, roots_service.Unplaced) as why:
         logger.info("%s: change %d is left half done for the next settle: %s", library.path, change.id,
-                    why if isinstance(why, _NoTurn) else roots_service.stopped(why))
+                    roots_service.stopped(why) if isinstance(why, (roots_service.RootsChanged, roots_service.Unplaced))
+                    else why)
         return False
     if left:
         if (library.key, change.id) not in _put_off:      # a stop said so itself (_settle_files)
@@ -1956,6 +1961,13 @@ def _undoable(library, change_id, fields, check):
     if changed:
         if fields is None:
             return None, "undoing change %d rewrites photo files, and needs ExifTool" % change_id, None
+        try:
+            # A file whose patch is refused is rewritten through ExifTool (until J3a): an ExifTool that will not start
+            # refuses the undo whole before anything is marked, as a forward write's change is (write_fields), never a
+            # file marked a conflict and the change undone.
+            fields.ready_to_write()
+        except Refused as why:
+            return None, str(why), None
         wanted = {f for row in changed for f in row.after}
         held = fields.read([row.path for row in changed], sorted(wanted))
         for row in changed:

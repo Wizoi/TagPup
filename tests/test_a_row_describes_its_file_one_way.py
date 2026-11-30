@@ -25,7 +25,7 @@ from test_a_file_holds_what_exiftool_kept import ReadFilesCase  # noqa: E402
 from test_file_journal import EXIFTOOL, Crash, crash_at  # noqa: E402
 from test_one_photo_whatever_its_spelling import CliDatabaseCase, expected_dim, make_jpeg  # noqa: E402
 
-from tagpup.files import exiftool_session, field_values  # noqa: E402
+from tagpup.files import field_values, in_place  # noqa: E402
 import page_writes  # noqa: E402
 from tagpup.services import file_changes, refresh_rows, settings, tagging, thumbnails  # noqa: E402
 from tagpup.services.search import PhotoEmbeddings, PhotoIndex  # noqa: E402
@@ -87,22 +87,13 @@ def describes_its_file(stamp, path):
 class AFileChangedWhileItIsRead(ReadFilesCase):
     def test_the_indexers_read_stamps_the_file_as_it_was_before_the_read(self):
         a = self.make("a.jpg", ("Beach",), row=False)
+        real = in_place.header_held
 
-        class Session:
-            def __init__(self, executable=None, config_file=None):
-                pass
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-            def get_tags(self, files, tags=None):
-                for path in files:
-                    touched_by_another_program(path)
-                return [{"SourceFile": path, "XMP:Subject": ["Beach"]} for path in files]
-        with mock.patch.object(exiftool_session, "ExifToolSession", Session), field_values.opened(None) as reader:
+        def header_held(path):
+            held = real(path)
+            touched_by_another_program(path)        # after the own reader's one open read it
+            return held
+        with mock.patch.object(in_place, "header_held", header_held), field_values.opened(None) as reader:
             (record,) = reader.whole([a])
         self.assertFalse(describes_its_file((record["mtime"], record["size"]), a),
                          "a change made during the read was stamped as read")

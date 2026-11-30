@@ -2,15 +2,16 @@
 
 One save of a photo a folder view holds, no rename, looks at its file four times: the route's check that it is there,
 the stamp the page named compared under the lock, the stat before the write and the stat after it. It was six: the
-route looked at the file twice after the write for what the write had looked at already. It starts one ExifTool.
+route looked at the file twice after the write for what the write had looked at already. It starts no ExifTool: a
+change of JPEGs the own writer patches starts none (Fields.ready_to_write; one, asked nothing, until J2b).
 A tag added to a selection (Add to all selected) looks at each file five times: the route's look for a file gone
 before the write, the write's four, none after it. It was seven, two after the write (#3069).
 
 A tag taken off or added is the own writer's patch in place (field_values.PATCH_IN_PLACE, 4d; it was ExifTool's
-rewrite of a tag added, three commands, before, #3070): ExifTool reads the file twice, before the write and once after
-it, whole, for its row and as the patch's check of its fields at once, and writes it never. It was three: the check
-read the fields once more before the read back whole read them again. Counts only, never times
-(docs/DEVELOPMENT.md, "Performance work").
+rewrite of a tag added, three commands, before, #3070): the own JPEG reader reads the file twice, before the write and
+once after it, whole, for its row and as the patch's check of its fields at once (ExifTool's two commands until J2b,
+docs/plans/own-metadata-library.md), and nothing writes it but the patch. It was three: the check read the fields once
+more before the read back whole read them again. Counts only, never times (docs/DEVELOPMENT.md, "Performance work").
 
 The folded read is the patch's check all the same: a patch whose fields do not read back as written is put back and
 answered as the photo's error (the envelope's `errors`, `success` false); a patch that did not land is too; and the
@@ -148,17 +149,17 @@ class ATagAdded(Fresh):
         self.assertEqual(sorted(tags), sorted(tags_in(path)))
         return touches.counted(), bool(patched.call_count)
 
-    def test_one_tag_taken_off_looks_at_its_file_four_times_and_asks_exiftool_twice(self):
+    def test_one_tag_taken_off_looks_at_its_file_four_times_and_asks_exiftool_nothing(self):
         path, _photo_id, record = self.held("a.jpg", 51)
         counted, patched = self.counted_save(path, record, ["Trips/Coast"])
         self.assertTrue(patched, "a tag taken off is a patch in place")
-        self.assertEqual({"stats": 4, "exiftool commands": 2, "exiftool writes": 0, "exiftool starts": 1}, counted)
+        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 0}, counted)
 
-    def test_one_tag_added_is_a_patch_that_looks_at_its_file_four_times_and_asks_exiftool_twice(self):
+    def test_one_tag_added_is_a_patch_that_looks_at_its_file_four_times_and_asks_exiftool_nothing(self):
         path, _photo_id, record = self.held("f.jpg", 56)
         counted, patched = self.counted_save(path, record, TWO + ["Trips/Lakes"])
         self.assertTrue(patched, "a tag added is the own writer's patch in place")
-        self.assertEqual({"stats": 4, "exiftool commands": 2, "exiftool writes": 0, "exiftool starts": 1}, counted)
+        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 0}, counted)
 
     def test_fields_that_do_not_read_back_as_written_put_the_file_back(self):
         path, photo_id, record = self.held("b.jpg", 52)
@@ -189,9 +190,10 @@ class ATagAdded(Fresh):
             counted, patched = self.counted_save(path, record, ["Trips/Coast"])
         self.assertTrue(patched)
         self.assertEqual(1, whole.call_count)
-        self.assertEqual({"stats": 4, "exiftool commands": 3, "exiftool writes": 0, "exiftool starts": 1}, counted,
+        self.assertEqual({"stats": 4, "exiftool commands": 0, "exiftool writes": 0, "exiftool starts": 0}, counted,
                          "the read before the write, the check's own read, and the write's read back of the fields "
-                         "it kept (_read_back), as when the read back whole failed before (it is mocked here)")
+                         "it kept (_read_back), as when the read back whole failed before (it is mocked here), each "
+                         "the own reader's")
         self.assertEqual(["Trips/Coast"], self.cached(path)["tags"])
 
     def test_a_patch_that_did_not_land_is_an_error_and_changes_nothing(self):

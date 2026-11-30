@@ -528,7 +528,8 @@ class APatchInPlace(FilesCase):
 def share_away(at_the_write=True):
     """The photos' share stops answering a patch in place and stays away: from half way through the first patch's first
     range (`at_the_write`), or from the patch's first look at the photo, before its record is saved. Every later bounded
-    call of in_place (a put back, a look at the bytes, the next photo's patch) is Away, as a share gone is. Yields the
+    call of in_place (a put back, a look at the bytes, the next photo's patch) is Away, as a share gone is; a read of
+    the fields (in_place.header_held, the own reader's) is no call of the patch's and answers. Yields the
     paths field_values.read_one was asked to read through ExifTool after the share went: on a share gone, each waits
     ExifTool's whole deadline (five minutes)."""
     real_write, real_bounded, away, asked = in_place._write, in_place._bounded, [], []
@@ -541,7 +542,7 @@ def share_away(at_the_write=True):
         raise in_place.Away("the photo's folder did not answer in 30 s")
 
     def bounded(path, call):
-        if away or not at_the_write:
+        if (away or not at_the_write) and not call.__qualname__.startswith("header_held"):
             away.append(True)
             raise in_place.Away("the photo's folder did not answer in 30 s")
         return real_bounded(path, call)

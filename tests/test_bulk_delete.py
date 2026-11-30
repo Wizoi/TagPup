@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
-from fake_exiftool import Files  # noqa: E402
+import fake_exiftool  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
@@ -33,10 +33,7 @@ class Delete(unittest.TestCase):
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.library = self.vl.library
-        self.files = Files()
-        patcher = mock.patch("tagpup.files.exiftool_session.ExifToolSession", self.files.session)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.files = fake_exiftool.standing_in(self)
         self.sent = []
         self.binless = set()          # folders (paths.key) with no Recycle Bin: a share, as far as the test says
         self.gate = None

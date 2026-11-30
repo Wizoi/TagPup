@@ -124,12 +124,11 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         held = read(a)
         xmp = containers.read(io.BytesIO(held)).of_kind("xmp")[0]
         segment = held[xmp.offset:xmp.end]
-        element = (b"<dc:subject>\n   <rdf:Bag>\n    <rdf:li>Beach</rdf:li>\n   </rdf:Bag>\n  </dc:subject>\n")
-        self.assertIn(element, segment, "ExifTool lays the packet out otherwise now")
-        about = segment.index(b"rdf:about=''") + len(b"rdf:about=''")
-        segment = segment[:about] + b" dc:subject='Beach'" + segment[about:].replace(element, b"")
-        end = segment.rindex(b"<?xpacket end=")
-        segment = segment[:end] + b" " * (len(element) - len(b" dc:subject='Beach'")) + segment[end:]
+        # Its packet's root made rdf:RDF, no x:xmpmeta round it, as 225 live photo_index packets are: the own reader reads
+        # it (J2), the editor refuses it (J3a's to lay).
+        start = segment.index(b"<x:xmpmeta")
+        opening = segment[start:segment.index(b">", start) + 1]
+        segment = segment.replace(opening, b" " * len(opening)).replace(b"</x:xmpmeta>", b" " * len(b"</x:xmpmeta>"))
         with open(a, "wb") as handle:
             handle.write(held[:xmp.offset] + segment + held[xmp.end:])
         self.assertIsInstance(xmp_packet.read(segment[4 + len(containers.XMP_HEAD):]), containers.Refusal)

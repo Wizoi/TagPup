@@ -89,16 +89,17 @@ def with_print_flags(path, last):
 def away_at(nth):
     """shares.bounded answering "away" from the `nth` look in_place takes of the photo on, as a share that stops
     answering does: in a patch, 1 is the open, 2 the read of its header, 3 its record's read, 4 its write; then the
-    settle's look at its bytes (in_place.held). A look that does not answer never runs."""
+    settle's look at its bytes (in_place.held). A look that does not answer never runs. The reads of its fields
+    (in_place.header_held, the own reader's, not waited behind) are no look of the patch's: they answer."""
     real, looks, lock = shares.bounded, [0], threading.Lock()
 
-    def bounded(location, call, seconds, away_seconds=None):
-        if getattr(call, "__module__", None) == in_place.__name__:
+    def bounded(location, call, seconds, away_seconds=None, waited_behind=True):
+        if getattr(call, "__module__", None) == in_place.__name__ and waited_behind:
             with lock:
                 looks[0] += 1
                 if looks[0] >= nth:
                     return "away", None
-        return real(location, call, seconds, away_seconds)
+        return real(location, call, seconds, away_seconds, waited_behind)
     return mock.patch.object(in_place.shares, "bounded", bounded)
 
 

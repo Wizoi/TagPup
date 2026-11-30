@@ -102,8 +102,9 @@ class ALibraryReadByGroupedNames(ALibraryHoldingAClip):
         return {paths.key(record["path"]): record for record in photo_rows.read_whole(EXIFTOOL, photo_paths)}
 
     def old_reads(self, *photo_paths):
-        """{path key: record} of each, as the indexer read it until 2026-11-29: OLD_ASKED, shaped by the old loop."""
-        with mock.patch.object(fields, "METADATA_FIELDS", OLD_ASKED):
+        """{path key: record} of each, as the indexer read it until 2026-11-29: OLD_ASKED, shaped by the old loop, read by
+        ExifTool, as every read was then (the own reader answers no bare name)."""
+        with mock.patch.object(fields, "METADATA_FIELDS", OLD_ASKED), mock.patch.object(field_values, "_own_row", return_value=None):
             records = photo_rows.read_whole(EXIFTOOL, photo_paths)
         return {paths.key(record["path"]): photo_rows.as_read(record["path"], older_shape(
             {key: value for key, value in record["raw_metadata"].items() if key != "SourceFile"}))

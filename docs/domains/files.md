@@ -45,7 +45,8 @@ editors) are the evidence those scenario tests cite.
 2. **No rule written twice.** Met.
    - One batch reader, `field_values.read`: an operation's reads (`Fields.read`: sync's pairing, Smart Rename's
      captions, Apply All's people, a caption's rule; `Fields.whole`: the indexer's) and the write sessions' read
-     through it (#1473); ExifToolSession is constructed in field_values alone, but for the write sessions L0b moves. A timeout ends the read and leaves every photo not read unread (#1490).
+     through it (#1473); a JPEG's fields read by the own reader (`in_place.header_held`, `segment_edits.held`),
+     ExifTool's batch for the rest; ExifToolSession is constructed in field_values alone, but for the write sessions L0b moves. A timeout ends the read and leaves every photo not read unread (#1490).
    - One writer of a photo's fields, `field_values.write`; the identity the index's bake mints is written through it, by `write_fields`
      (a clip's too, its `minting` the one write that may name a clip's DocumentID, `field_values.clip_refused`).
      It writes a file one of two ways: a journaled write of a JPEG whose fields fit is patched in place
@@ -281,7 +282,7 @@ photo_index / kr-track / renton_parkrun / mu_dance.
 No other stored value differs. The extensions and the EXIF walk's marks are read again by
 `scripts/census_segments.py --sample 100000 --db data/<library>.db` (every JPEG: "extended XMP", "EXIF structure not
 followed"); the parts of an extension, IFD0's packet, and the answered and stored-differs rows were a one-off read
-against the rows, not kept: J2b makes the own reader the index's, and each row's next read answers them.
+against the rows, not kept: since J2b the own reader is the index's, and each row's next read answers them.
 
 ## The XMP packet editor
 

@@ -56,13 +56,14 @@ class _Block:
     after the last 8BIM resource left unread, a NUL inside a text kept, a byte of a UTF-8 text that is not UTF-8 read as
     "?", a dataset other than Keywords held twice answered by its last, a character set (1:90) held more than once
     taken when every copy is the UTF-8 marker (3 / 0 / 0 / 0 JPEGs hold two, counted 2026-11-29), resources of another
-    signature than 8BIM walked past (containers.Resource.foreign)."""
+    signature than 8BIM walked past (containers.Resource.foreign). `walked`, the layout's walk of the body's resources
+    (containers.walked_resources), is not walked again."""
 
-    def __init__(self, body, limit, lenient=False):
+    def __init__(self, body, limit, lenient=False, walked=None):
         self.lenient = lenient
         if len(body) > limit:
             raise _Refused("The APP13 segment is %d bytes, over the %d it can hold." % (len(body), limit))
-        found = containers.photoshop_resources(body)
+        found = walked if walked is not None else containers.photoshop_resources(body)
         if found is None:
             raise _Refused("The APP13 segment is not a Photoshop 3.0 one.")
         self.body, (self.resources, stray) = body, found
@@ -123,13 +124,14 @@ def read(body, limit=LIMIT):
         return containers.Refusal(str(why))
 
 
-def held(body):
-    """{field: value} of DATASETS the APP13 segment's `body` holds, as ExifTool reads them (_Block's `lenient`); {} for
+def held(body, walked=None):
+    """{field: value} of DATASETS the APP13 segment's `body` holds, as ExifTool reads them (_Block's `lenient`; `walked`,
+    _Block's: the layout's walk of its resources); {} for
     a segment holding no 0x0404 resource; a Refusal for one that is not Photoshop's, holds two IPTC blocks, names a
     character set other than UTF-8 in a 1:90, or holds a byte cp1252 leaves undefined with none (none of the libraries'
     does, counted 2026-11-29)."""
     try:
-        return dict(_Block(body, LIMIT, lenient=True).values)
+        return dict(_Block(body, LIMIT, lenient=True, walked=walked).values)
     except _Refused as why:
         return containers.Refusal("%s Nothing was read from it." % why)
 

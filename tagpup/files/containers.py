@@ -24,7 +24,7 @@ cut short, a box that claims more than the file holds, or bytes that are no box 
             that are no resource (`stray`), which break ExifTool's next write and Windows' reader.
 """
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 #: The usertype of the `uuid` box that holds a video's XMP.
 XMP_UUID = bytes.fromhex("BE7ACFCB97A942E89C71999491E3AFAC")
@@ -373,12 +373,13 @@ def format_of(start):
     return found
 
 
-def read(handle):
+def read(handle, start=None):
     """The layout of the file open in `handle` (binary, seekable): `Video`, `Jpeg` or `Unreadable`. Never raises for
-    what the bytes hold or for a read that fails."""
+    what the bytes hold or for a read that fails. `start`: its first START bytes, read already by a caller that told its
+    format by them (in_place.header_held), so that the format is told once, from one read of them."""
     try:
         file_size = handle.seek(0, 2)
-        kind = format_of(_read_at(handle, 0, START))
+        kind = format_of(_read_at(handle, 0, START) if start is None else start)
         if kind == "jpeg":
             return _read_jpeg(handle, file_size)
         if kind == "clip":
@@ -818,10 +819,18 @@ def ifd(tiff, at, order):
 def photoshop_resources(body):
     """(the resources of an APP13 segment's `body` -- what follows its marker and length -- each at its offset in
     `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's:
-    the layout's walk (_resources), of a body alone."""
+    the layout's walk (_resources), of a body alone (an edit's, before and after)."""
     if not body.startswith(_IPTC_HEAD):
         return None
     return _resources(body[len(_IPTC_HEAD):], len(_IPTC_HEAD))
+
+
+def walked_resources(segment):
+    """photoshop_resources' answer of the APP13 `segment` of a layout (kind "iptc"), from the layout's walk of it, not
+    walked again: its resources at their offsets in its body."""
+    base = segment.offset + 4
+    resources = tuple(replace(each, offset=each.offset - base, data=each.data - base) for each in segment.resources)
+    return resources, segment.stray
 
 
 def resource(resource_id, data, name=b"\0\0"):

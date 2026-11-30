@@ -1258,6 +1258,20 @@ def xmp_dates_spaced(path, exiftool=None, _ffmpeg=None):
     return _before_picture(path, "xmp_dates_spaced", _xmp_of(held))
 
 
+@_item(".jpg")
+def xmp_text_returns(path, exiftool=None, _ffmpeg=None):
+    """XMP texts holding carriage returns as bytes: a caption ending its lines in CR LF, as ExifTool's rewrite of a
+    caption holding one writes it, and keywords holding a lone CR and a CR written &#13;. ExifTool keeps each CR; XML's
+    end-of-line rule reads the bytes as LF. 0 / 0 / 0 / 0 XMP values (3 / 0 / 0 / 0 IPTC captions hold CR LF; stored
+    rows, counted 2026-11-30); user action: a caption holding CR LF saved through ExifTool's rewrite
+    (tests/test_exiftool_encoding.py), or written by another program."""
+    held = packet('xmlns:dc="http://purl.org/dc/elements/1.1/"',
+                  "<dc:description><rdf:Alt><rdf:li xml:lang='x-default'>Kites\r\nover the dunes \r\n#2 of 3</rdf:li>"
+                  "</rdf:Alt></dc:description><dc:subject><rdf:Bag><rdf:li>Dune\rD\u00e9part</rdf:li>"
+                  "<rdf:li>Pier&#13;\nEnd</rdf:li></rdf:Bag></dc:subject>")
+    return _before_picture(path, "xmp_text_returns", _xmp_of(held))
+
+
 #: The descriptions of rdf_root's packet, as a phone and then TagPup's writes left them: one namespace each.
 _RDF_ROOT_DESCRIPTIONS = (
     ("xmlns:GCamera='http://ns.google.com/photos/1.0/camera/'", "<GCamera:GFileMetadata/>"),

@@ -26,7 +26,7 @@ The tool is built as a modular Python application with script wrappers. It relie
 ```
 
 - **`tagpup_cli.py` (CLI entry point)**: Unified Command Line Interface using `click` and `rich`.
-- **`tagpup/files/field_values.py` (`Fields.whole`) and `tagpup/files/metadata.py` (the record)**: one ExifTool, opened through `runtime.fields`, reads standard metadata fields in batches of 500, and metadata.py builds each record. Asks and records each field by its group's name alone (`fields.METADATA_FIELDS`). What the fields mean -- tags, people, captions -- is `tagpup/core/vocabulary.py`; the library's people are read by `tagpup/store/taxonomy.py` and handed to each batch.
+- **`tagpup/files/field_values.py` (`Fields.whole`) and `tagpup/files/metadata.py` (the record)**: a JPEG is read by TagPup's own reader, one open at a time (`in_place.header_held`, `segment_edits.held`); one ExifTool, opened through `runtime.fields`, reads a PNG's, a TIFF's and a clip's standard metadata fields in batches of 200 (`field_values.READ_BATCH`), and metadata.py builds each record. Asks and records each field by its group's name alone (`fields.METADATA_FIELDS`). What the fields mean -- tags, people, captions -- is `tagpup/core/vocabulary.py`; the library's people are read by `tagpup/store/taxonomy.py` and handed to each batch.
 - **`tagpup/runtime.py` (The models)**: Builds the CLIP model and the face models once for each set of settings, from the settings of the library the command is given (`--db`; `tagpup.services.settings`), and hands them to what needs them. Nothing else builds a model.
 - **`tagpup/ml/clip.py` (Visual Embeddings)**: The photo model (SigLIP 2 SO400M, `ViT-SO400M-14-SigLIP2` / `webli`, at its native 224 pixels, every library's) using PyTorch (supporting GPU/CUDA acceleration if available with FP16 half-precision, or falling back to CPU). Generates normalized embeddings. `tagpup/services/search.py` (`PhotoEmbeddings`) keeps each photo's in the library, so an unchanged file is not embedded again.
 - **`tagpup/services/search.py` (SQLite & FAISS Vector Index)**: `PhotoIndex` loads a library's photo records and their vectors from the store (`tagpup/store/`) and builds an in-memory `faiss.IndexFlatIP` flat index (`tagpup/ml/vector_index.py`) for rapid cosine similarity queries.
@@ -151,7 +151,7 @@ Tags and captions are written back using ExifTool:
   and libraries may live on a network share), and no lock is stolen because a liveness check
   failed to answer. A photo skipped because a live process holds its lock is reported at the
   end of the run with its path -- never dropped silently.
-- **Metadata Batch Resilience**: Metadata is read in batches of 500. ExifTool exits non-zero if
+- **Metadata Batch Resilience**: ExifTool reads a PNG's, a TIFF's and a clip's metadata in batches of 200 (a JPEG is TagPup's own reader's, one file at a time, its refusal that file's alone). ExifTool exits non-zero if
   *any* file in a batch is unreadable and pyexiftool raises on that status, so a failed batch is
   re-read one file at a time. Only the file that actually fails is recorded with empty tags,
   people and captions; it keeps its `mtime` and `size` so that change detection does not treat

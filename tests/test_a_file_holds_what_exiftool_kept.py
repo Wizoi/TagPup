@@ -260,7 +260,8 @@ REGIONS_XMP = """<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?>
  xmlns:stArea='http://ns.adobe.com/xmp/sType/Area#' xmlns:nw='http://example.org/nowhere/'>
 <mwg-rs:Regions rdf:parseType='Resource'><mwg-rs:RegionList><rdf:Bag><rdf:li rdf:parseType='Resource'>
 <mwg-rs:Type>Face</mwg-rs:Type>%s
-<mwg-rs:Area stArea:x='0.5' stArea:y='0.5' stArea:w='0.25' stArea:h='0.25' stArea:unit='normalized'/>
+<mwg-rs:Area rdf:parseType='Resource'><stArea:x>0.5</stArea:x><stArea:y>0.5</stArea:y><stArea:w>0.25</stArea:w>
+<stArea:h>0.25</stArea:h><stArea:unit>normalized</stArea:unit></mwg-rs:Area>
 </rdf:li></rdf:Bag></mwg-rs:RegionList></mwg-rs:Regions></rdf:Description></rdf:RDF></x:xmpmeta>
 <?xpacket end='w'?>"""
 
@@ -476,15 +477,13 @@ class ABakeIsWritten(BakeCase):
         with open(a, "rb") as handle:
             self.assertEqual(before, handle.read())
 
-    def test_an_undo_putting_back_regions_in_a_namespace_exiftool_cannot_write_is_a_conflict_not_undone(self):
+    def test_a_jpeg_holding_regions_in_a_foreign_namespace_is_refused_by_the_own_reader(self):
+        # No live file holds them (the J2 census): refused, never baked over nor put back (DECISIONS 2026-11-29).
         a = self.make_read("a.jpg")
         before = self.seed_regions(a, "<mwg-rs:Extensions rdf:parseType='Resource'><nw:Thing>1</nw:Thing></mwg-rs:Extensions>")
         self.assertEqual({"XMP-nw:Thing": 1}, before["XMP:RegionInfo"]["RegionList"][0]["Extensions"])
-        change = self.bake([a], self.values(2)).details["change"]
-        undone = self.undo(change)
-        self.assertEqual(0, undone.changed)
-        self.assertIn("is not a writable XMP tag", str(undone.errors))
-        self.assertEqual(["conflict"], self.states(change))
+        with self.assertRaisesRegex(field_values.Unreadable, "outside MWG's namespaces"):
+            field_values._jpeg_row(a, [fields.REGION_INFO])
 
     def test_a_session_whose_configuration_was_gone_when_it_started_again_fails_the_write(self):
         # The temp folder's copy removed (a cleaner) while a session was open, whose process then started again -- as
@@ -501,20 +500,16 @@ class ABakeIsWritten(BakeCase):
                 with self.assertRaisesRegex(RuntimeError, "is not defined"):
                     field_values._write(et, a, self.values(1))
 
-    def test_apple_photos_regions_are_replaced_by_a_bake_and_put_back_equal(self):
+    def test_a_jpeg_holding_apple_photos_regions_is_refused_by_the_own_reader(self):
+        # No live file holds them (the J2 census): refused, never baked over nor put back (DECISIONS 2026-11-29).
         a = self.make_read("a.jpg")
         self.outside(a, APPLE)
         before = self.regions_of(a)
         listed = before["XMP:RegionInfo"]["RegionList"]
         self.assertEqual(("0.38281250000000006", 2147483647),
                          (listed[0]["Area"]["X"], listed[0]["Extensions"]["XMP-apple-fi:Timestamp"]), "not Apple's shape")
-        values = self.values(2)
-        change = self.bake([a], values).details["change"]
-        self.assert_baked(a, values, 2)
-        undone = self.undo(change)
-        self.assertEqual((1, []), (undone.changed, undone.errors))
-        self.assertEqual(["undone"], self.states(change))
-        self.assertEqual(before, self.regions_of(a))
+        with self.assertRaisesRegex(field_values.Unreadable, "outside MWG's namespaces"):
+            field_values._jpeg_row(a, [fields.REGION_INFO])
 
 
 def picture_of(data):

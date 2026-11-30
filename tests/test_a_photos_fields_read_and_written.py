@@ -31,14 +31,15 @@ How it fails: two runs at once each copy into a home of their own (FilesCase), s
 answers, whose makers take turns; a file held open is let go, and one made read-only made writable again, at the
 test's end however it ends; the share-away stand-in is a patch of this test (setUp's), gone with it.
 
-The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1 and J2, no product caller until J2b): every JPEG item
-read by field_values._jpeg_row, in metadata.structured's shape, is Fields.whole's raw_metadata of it (ExifTool's whole
-read), its bake's fields Fields.whole's `baked` (read under -struct), and names the file as the oracle does, or is
-refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a
-refusal included; a share that does not answer is NotAnswered, a file held open or gone its OSError, and the next read
-answers. Every item's format is told by its first bytes (field_values._format_of), whatever its name, and its MIME type
-is the oracle's File:MIMEType (a clip's: its brand's, the oracle's alone until C1). Under replay a new item's whole read
-is a miss once, recorded with the real ExifTool.
+The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1 and J2; every JPEG read's since J2b): every JPEG item
+read by field_values._jpeg_row, in metadata.structured's shape, is ExifTool's Fields.whole raw_metadata of it (the read
+before J2b, field_values._own_row answering None), its bake's fields that read's `baked` (read under -struct), and names the file
+as the oracle does, or is refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a refusal included; a
+share that does not answer is NotAnswered, a file held open or gone Unreadable with the OS's words (NOT_OPENED), the
+index's whole read leaving it unread (held) or unstamped (gone), and the next read answers. Every item's format is told
+by its first bytes (in_place.header_held), whatever its name, and its MIME type is the oracle's File:MIMEType (a clip's:
+its brand's, the oracle's alone until C1). Under replay a new item's whole read is a miss once, recorded with the real
+ExifTool.
 
 Breaks that fail these, each tried on a copy of the code (2026-11-27): segment_edits.new_header writing one byte more
 into a segment the write's fields are not held in fails S2.1 (the segments outside the write); in_place.patch_jpeg
@@ -70,12 +71,13 @@ from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 
 EXIFTOOL_PATH = test_file_journal.EXIFTOOL
+real_header_held = in_place.header_held
 FFMPEG = config.locate_ffmpeg()
 
 #: Who answers a call of each format today: TagPup's own code, or ExifTool. A stage that moves a format flips its line.
 OWN, EXIFTOOL = "own", "ExifTool"
 ANSWERS = {
-    ("jpeg", "read"): EXIFTOOL, ("jpeg", "patch"): OWN, ("jpeg", "rewrite"): EXIFTOOL,
+    ("jpeg", "read"): OWN, ("jpeg", "patch"): OWN, ("jpeg", "rewrite"): EXIFTOOL,
     ("png", "read"): EXIFTOOL, ("png", "write"): EXIFTOOL,
     ("tiff", "read"): EXIFTOOL, ("tiff", "write"): EXIFTOOL,
     ("clip", "read"): EXIFTOOL, ("clip", "write"): OWN,
@@ -101,7 +103,6 @@ WRITES = {
     "app13_without_iptc": (("caption set", "keyword added"), P, {}),
     "two_app13": (("last keyword taken off", "caption cleared"), R, {}),
     "two_exif": (("Date Taken shifted", "turned right"), R, {}),
-    "two_xmp": (("keyword added",), R, {}),
     "extended_xmp": (("keyword added", "a bake of 40"), R, {}),
     "big_xmp": (("keyword added",), P, {}),
     "mpf": (("keyword added", "Date Taken shifted"), P, {}),
@@ -130,8 +131,9 @@ SKIPPED = {
     ("camera", "caption cleared"): "the item holds no caption",
     **{(name, "preserved name set"): HOLDS_IT for name in ("tagged", "png", "tiff")},
 }
-#: Items read as ExifTool reads them, written by no case of S2 (S3's).
-READ_ONLY = ("cut_short", "no_picture", "xmp_lowercase_names")
+#: Items read as the oracle reads them, written by no case of S2 (S3's). A JPEG the own reader refuses (OWN_REFUSED:
+#: two_xmp, no_picture since J2b) is S5's.
+READ_ONLY = ("cut_short", "xmp_lowercase_names")
 #: {item: the sentence the own JPEG reader refuses it with}: what no read is given (two packets, an extension that is
 #: not whole), a tag held in two IFDs it does not choose between, an EXIF block its walk cannot follow (no live file
 #: holds one: DECISIONS 2026-11-29), a file with no picture or no JPEG. S5 reads every other JPEG item as ExifTool's whole
@@ -630,7 +632,8 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         copies = [self.copy(name) for name in names]
         # The oracle's batch fails whole on a file that is no photo; the refused are not compared with it.
         rows = self.whole([path for name, path in zip(names, copies) if name not in OWN_REFUSED])
-        records = self.fields.whole(copies, bakes=True)
+        with mock.patch.object(field_values, "_own_row", return_value=None):
+            records = self.fields.whole(copies, bakes=True)         # ExifTool's, as every JPEG's was before J2b
         for name, path, record in zip(names, copies, records):
             with self.subTest("S5.1", item=name):
                 (own, baked), commands = self.counted(lambda: self.own_whole(path))
@@ -641,13 +644,22 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                     self.assertEqual(record["raw_metadata"], own)
                     self.assertEqual(record["baked"], baked)
                     self.assertEqual(rows[paths.key(path)]["SourceFile"], own["SourceFile"])
+            if OWN_REFUSED.get(name, field_values.NOT_A_JPEG) != field_values.NOT_A_JPEG:
+                with self.subTest("S5.1 a JPEG it refuses, read by every caller", item=name):
+                    # Refused with the sentence, never ExifTool's: the index's read stamped with it. A file that is no
+                    # JPEG by its first bytes is ExifTool's to read (S3.2).
+                    (product,), commands = self.counted(lambda: self.fields.whole([path], bakes=True))
+                    found, more = self.counted(lambda: self.fields.read([path], GROUPED)[paths.key(path)])
+                    self.assertEqual((os.stat(path).st_mtime, OWN_REFUSED[name], None, OWN_REFUSED[name], 0),
+                                     (product["mtime"], product.get("read_error"), product.get("unread"), str(found),
+                                      commands + more))
             with self.subTest("S5.3 its format by its first bytes", item=name):
+                kind = in_place.header_held(path)[0]
                 if OWN_REFUSED.get(name) == field_values.NOT_A_JPEG:
-                    self.assertIsNone(field_values._format_of(path))
-                elif paths.key(path) in rows:
-                    self.assertEqual(("jpeg", rows[paths.key(path)][MIME_TYPE]), field_values._format_of(path))
+                    self.assertIsNone(kind)
                 else:
-                    self.assertEqual(("jpeg", "image/jpeg"), field_values._format_of(path))
+                    self.assertEqual(("jpeg", rows[paths.key(path)][MIME_TYPE] if paths.key(path) in rows
+                                      else "image/jpeg"), (kind, containers.MIME_TYPES[kind]))
 
     def test_every_other_items_format_is_told_by_its_first_bytes_as_the_oracle_names_it(self):
         names = [name for name, (ext, _maker) in corpus.ITEMS.items() if ext != ".jpg"]
@@ -655,25 +667,51 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         rows = self.whole(copies)
         for name, path in zip(names, copies):
             with self.subTest("S5.3 its format by its first bytes", item=name):
-                kind, mime = field_values._format_of(path)
+                kind = in_place.header_held(path)[0]
+                mime = containers.MIME_TYPES[kind]
                 self.assertEqual(format_of(path), kind)
                 oracle = rows[paths.key(path)][MIME_TYPE]
                 self.assertEqual(oracle if kind != "clip" else None, mime, oracle)
                 self.assertTrue(oracle.startswith("video/") if kind == "clip" else oracle.startswith("image/"), oracle)
 
     def test_the_own_reader_of_a_share_not_answering_a_file_held_open_or_gone_reads_nothing(self):
-        tagged = self.copy("tagged")
+        tagged, camera = self.copy("tagged"), self.copy("camera")
         self.away = {paths.key(tagged)}
         with self.subTest("S5.2 its share does not answer"):
             self.assertIsInstance(self.own_read(tagged), field_values.NotAnswered)
+            looked = []
+            with mock.patch.object(in_place, "header_held", side_effect=lambda path: looked.append(path)
+                                   or real_header_held(path)):
+                found = self.fields.read([tagged, camera], GROUPED)
+            self.assertEqual(([tagged], [True, True]), (looked, [isinstance(found[paths.key(path)], field_values.NotAnswered)
+                                                                 for path in (tagged, camera)]),
+                             "one read waits one deadline: the file after it is not opened")
         self.away = set()
         with self.subTest("S5.2 the next read answers"):
             self.assertEqual(self.fields.whole([tagged])[0]["raw_metadata"], self.own_read(tagged))
         with self.subTest("S5.2 held open"), lock_owners.opened(tagged, lock_owners.NO_SHARING):
-            self.assertRaises(PermissionError, self.own_read, tagged)
+            self.assertTrue(str(self.own_read(tagged)).startswith(field_values.NOT_OPENED.split("%")[0]))
+            self.assertRaises(field_values.Unreadable, self.fields.read_one, tagged, GROUPED)
+            (record,) = self.fields.whole([tagged])
+            self.assertEqual((metadata.HELD, None), (record.get("unread"), record["mtime"]), "held: unread, no stamp")
+        with self.subTest("S5.2 another program rewrites its first bytes as it is read"):
+            # Its format is told once, by one read of its first bytes. Was: read twice, a JPEG by the first and no JPEG by
+            # the second, the layout's Unreadable raised with no error (None).
+            real_read = containers.read
+
+            def rewritten(handle, *args):
+                with open(camera, "r+b") as other:
+                    other.write(bytes([0x89]) + b"PNG")
+                return real_read(handle, *args)
+            with mock.patch.object(containers, "read", rewritten):
+                kind, layout, _header = in_place.header_held(camera)
+            self.assertEqual(("jpeg", True), (kind, isinstance(layout, containers.Jpeg)))
         os.remove(tagged)
         with self.subTest("S5.2 gone"):
-            self.assertRaises(FileNotFoundError, self.own_read, tagged)
+            self.assertTrue(str(self.own_read(tagged)).startswith(field_values.NOT_OPENED.split("%")[0]))
+            self.assertRaises(field_values.Unreadable, self.fields.read_one, tagged, GROUPED)
+            (record,) = self.fields.whole([tagged])
+            self.assertEqual((metadata.NO_STAT, None), (record.get("unread"), record["mtime"]), "gone: unread, no stamp")
 
 
 if __name__ == "__main__":

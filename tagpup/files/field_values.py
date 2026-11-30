@@ -39,6 +39,13 @@ photo's, the shadow comparison's ExifTool side). The picture is never read or wr
 the bytes it changed, and the fields read back, before the file is done (tagpup.services.file_changes._verified), and
 reads no other byte of the file.
 
+**A read** (docs/plans/own-metadata-library.md, J2). A file is read by its first bytes, whatever its name says: a JPEG
+by the library's own reader (segment_edits.held of its header, read in one open: in_place.header_held), never ExifTool,
+which reads every other file (a PNG, a TIFF, a clip) until its format moves (P1, C1). A JPEG the own reader refuses is
+Unreadable with its sentence; one it could not open (gone, held open by another program) is Unreadable with the OS's
+words; one whose share does not answer is NotAnswered, and so is every file after it in the call, unopened (one read
+waits one deadline).
+
 **A clip** (DECISIONS 2026-11-05, M7). A clip's file is never ExifTool's to write: a journaled save of its tags, title,
 name or Date Taken (fields.CLIP_FIELDS) patches its XMP alone (tagpup.files.in_place.patch_clip, its packet segment_edits.new_packet's),
 on since the owner's trial on 20 copies (DECISIONS 2026-11-07, item 4); every other write of a clip is refused before a byte (a Refused, its sentence
@@ -75,13 +82,18 @@ NOT_WRITTEN = ("is not defined", "is not a field of", "is not a writable XMP tag
 #: What ExifTool says a file is. A photo's starts with "image/", a clip's with "video/".
 MIME_TYPE = "File:MIMEType"
 
+#: Why a file the own reader could not open is Unreadable: the OS's words follow (a file gone since it was listed, one
+#: held open by another program). It names no path.
+NOT_OPENED = "its file could not be opened: %s"
+
 #: Photos read in one ExifTool command.
 READ_BATCH = 200
 
 #: What a whole read for the index asks beside METADATA_FIELDS (Fields.whole's `bakes`): a bake's fields, kept out of the
 #: record's raw_metadata (the turn of its regions is the decode's: tagpup.services.bake_reading), and the options they are
 #: read under -- `-struct`, without which the regions are answered as flattened lists (tagpup.files.bake); no field of
-#: METADATA_FIELDS is a structure, and each is answered alike under it (tests/test_an_index_reads_a_bake.py).
+#: METADATA_FIELDS is a structure, and each is answered alike under it (tests/test_an_index_reads_a_bake.py). A JPEG's are
+#: the own reader's, which answers a structure as -struct does (segment_edits.held).
 BAKE_FIELDS = tuple(bake.FIELDS)
 BAKE_PARAMS = ("-struct",)
 
@@ -188,18 +200,65 @@ def _held(row, wanted):
     return {field: _value(row, field) for field in wanted}
 
 
-def _read(et, photo_paths, wanted, also=(), records=None, stop=None, params=()):
-    """{paths.key(path): {field: its values}} of each photo in `photo_paths`, for the
-    fields in `wanted`; an Unreadable in place of the fields of a photo that could not be
-    read (NotAnswered, of a photo ExifTool did not answer for). Read in batches; a batch ExifTool refuses is read again a
-    photo at a time, so one bad file does not cost the others. A command ExifTool does not answer in its deadline (a share
-    gone away) ends the read: that photo, and every photo not read yet, is NotAnswered, so one read waits one deadline. The one batch reader: an
-    operation's reads (Fields.read, Fields.whole) and the write sessions' (tagpup.services.file_changes) go through it. `also` are fields asked as well, answered only
-    in `records`, when given: {paths.key(path): ExifTool's record} of each photo read.
+def _read(session, photo_paths, wanted, also=(), records=None, stop=None, params=()):
+    """{paths.key(path): {field: its values}} of each photo in `photo_paths`, for the fields in `wanted`; an Unreadable in
+    place of the fields of a photo that could not be read (NotAnswered, of one whose share did not answer, and of every
+    photo after it). The one batch reader: an operation's reads (Fields.read, Fields.whole, Fields.read_one) go through
+    it. A JPEG is the own reader's (_own_read), every other file ExifTool's (_exiftool_read), whose session `session()`
+    answers, called only when a file is left to it (None: none could be started, and those files are left out of the
+    answer: Fields.whole's NOT_STARTED). `also` are fields asked as well, answered only in `records`, when
+    given: {paths.key(path): the record read} of each photo read (the own reader's in ExifTool's shape). `stop`, a
+    threading.Event: once it is set nothing more is read, and the photos not reached are left out of the answer (a batch
+    asked to stop while it plans, tagpup.services.file_changes). `params`, options of ExifTool's read commands."""
+    wanted = list(dict.fromkeys(wanted))
+    if records is None:
+        records = {}
+    found, theirs = _own_read(photo_paths, wanted, also, records, stop)
+    et = session() if theirs else None
+    if et is not None:
+        found.update(_exiftool_read(et, theirs, wanted, also, records, stop, params))
+    return found
 
-    `stop`, a threading.Event: once it is set no more batches are read, and the photos not reached are left out of the
-    answer (a batch asked to stop while it plans, tagpup.services.file_changes). `params`, options of each read command
-    (-struct, for the bake's region fields: Fields.whole).
+
+def _own_read(photo_paths, wanted, also, records, stop=None):
+    """({paths.key(path): its fields of `wanted`, or the Unreadable of its read} of each JPEG of `photo_paths` the own
+    reader read (_own_row; its row put in `records`), [the paths of the files left to ExifTool, in order]), each file
+    opened once. A file whose share does not answer is NotAnswered, and so is every file after it, unopened, and every
+    file left to ExifTool: nothing more is read in the call (one read waits one deadline). `stop`, _read's."""
+    found, theirs, away = {}, [], None
+    asked = list(dict.fromkeys(list(wanted) + list(also)))
+    for path in photo_paths:
+        if stop is not None and stop.is_set():
+            break
+        key = paths.key(path)
+        if away is not None:
+            found[key] = away
+            continue
+        try:
+            row = _own_row(path, asked)
+            if row is not None:
+                found[key], records[key] = _held(row, wanted), row
+        except NotAnswered as error:
+            away = found[key] = error
+            logger.warning("%s; the files after it were not read", error)
+        except Unreadable as error:
+            found[key] = error
+        else:
+            if row is None:
+                theirs.append(path)
+    if away is not None:
+        found.update((paths.key(path), away) for path in theirs)
+        theirs = []
+    return found, theirs
+
+
+def _exiftool_read(et, photo_paths, wanted, also=(), records=None, stop=None, params=()):
+    """_read's answer of the files it leaves to ExifTool, none a JPEG (_own_row's), read by `et`, the operation's
+    session. Read in batches; a batch ExifTool refuses is read again a photo at a time, so
+    one bad file does not cost the others. A command ExifTool does not answer in its deadline (a share gone away) ends
+    the read: that photo, and every photo not read yet, is NotAnswered, so one read waits one deadline. `also`'s answers
+    go in `records`: {paths.key(path): ExifTool's record}. `stop`: no more batches are read once it is set. `params`,
+    options of each read command (-struct, for the bake's region fields: Fields.whole).
     A struct field in `wanted` is read with -struct, which answers a list of one as a list: `also` beside one is refused,
     since its records would not be in the indexer's shape.
 
@@ -276,6 +335,17 @@ def opened(exiftool_path):
     return Fields(exiftool_path)
 
 
+class _OnFirstUse:
+    """A session started (`start()`, Fields._session) when it is first asked anything: a write's, whose patch in place
+    sends ExifTool nothing."""
+
+    def __init__(self, start):
+        self._start = start
+
+    def __getattr__(self, name):
+        return getattr(self._start(), name)
+
+
 class Fields:
     """The reads and writes of one operation, over one ExifTool started at its first call (opened). Dead for good after a
     timeout for ONE call: a call whose command is not answered in its deadline leaves that file and every later file of
@@ -287,8 +357,9 @@ class Fields:
         self.exiftool_path = exiftool_path
         self._stack = contextlib.ExitStack()
         self._et = None
-        # Inside together(): the session that stays dead after a timeout (StaysDead), made at the block's first command.
-        self._together, self._stays = False, None
+        # Inside together(): the session that stays dead after a timeout (StaysDead), made at the block's first command;
+        # the NotAnswered of the block's first read whose share did not answer (_unless_away).
+        self._together, self._stays, self._away = False, None, None
 
     def __enter__(self):
         return self
@@ -315,7 +386,8 @@ class Fields:
     @contextlib.contextmanager
     def together(self):
         """One deadline across the commands of one operation: from the first command not answered in its deadline (a
-        share gone away) to the block's end, every command fails at once (NotAnswered of every file after it), so the
+        share gone away), or the own reader's first read whose share did not answer, to the block's end, every command
+        and every read fails at once (NotAnswered of every file after it, unopened), so the
         operation waits one deadline, never one a file, nor a second for the read that settles the file whose write timed
         out (#1927). One journaled write (file_changes.write_fields), one settle, one bake run; never a span that holds
         ffmpeg (Convert opens a Fields an operation). Inside another together(), the outer block's; after the block, the
@@ -327,18 +399,35 @@ class Fields:
         try:
             yield self
         finally:
-            self._together, self._stays = False, None
+            self._together, self._stays, self._away = False, None, None
 
     @property
     def dead(self):
-        """Has a command of the together() block this is in gone unanswered in its deadline?"""
-        return self._stays is not None and self._stays.dead
+        """Has a command or a read of the together() block this is in gone unanswered in its deadline?"""
+        return self._away is not None or (self._stays is not None and self._stays.dead)
 
-    def ready_to_write(self):
+    def _unless_away(self, photo_paths, read):
+        """`read()`'s answer ({paths.key(path): fields or Unreadable}) of `photo_paths`; inside together(), once a read
+        of the block met a share that did not answer, NotAnswered of each, none opened (one read waits one deadline)."""
+        if self._away is not None:
+            return {paths.key(path): self._away for path in photo_paths}
+        found = read()
+        if self._together:
+            self._away = next((held for held in found.values() if isinstance(held, NotAnswered)), None)
+        return found
+
+    def ready_to_write(self, photo_paths=None, wanted=None):
         """Raise Refused(NOT_STARTED_TO_WRITE) when no ExifTool can be started for a change: called before anything of
         the change is recorded (file_changes.write_fields), so a change whose files ExifTool cannot read or write is
         refused whole, never planned and failed file by file, nor a patch written that nothing reads back. The ExifTool
-        it starts is the change's."""
+        it starts is the change's. A change of JPEGs (`photo_paths`, by their names) in fields the own writer writes
+        (`wanted`: fields.EDITED_AS) starts none: each file is patched in place and read back by the own reader, and one
+        whose patch is refused starts ExifTool at its rewrite (write), a start that fails then that file's failure after
+        the change's record, settled by its bytes (docs/plans/own-metadata-library.md, J2)."""
+        if (photo_paths is not None and wanted is not None and PATCH_IN_PLACE
+                and set(wanted) <= set(fields.EDITED_AS)
+                and all(images.content_type(path) == "image/jpeg" for path in photo_paths)):
+            return
         try:
             self._session()
         except Exception as error:
@@ -349,26 +438,35 @@ class Fields:
         """The fields `wanted` of one file, as read gives them; raises Unreadable (NotAnswered, of one not answered in its
         deadline). `whole`, (them, its raw_metadata in the shape the index records it, metadata.raw_metadata): the file
         read whole beside them, Unreadable too when ExifTool reported an error reading it (metadata.READ_ERROR_KEYS)."""
-        et = self._session()
+        key, records = paths.key(photo_path), {}
+
+        def one():
+            try:
+                return {key: _read_one(self._session, photo_path, wanted)}
+            except Unreadable as error:
+                return {key: error}
         if not whole:
-            return _read_one(et, photo_path, wanted)
-        records = {}
-        held = _read(et, [photo_path], wanted, fields.METADATA_FIELDS, records).get(paths.key(photo_path))
-        record = records.get(paths.key(photo_path))
+            held = self._unless_away([photo_path], one)[key]
+            if isinstance(held, Exception):
+                raise held
+            return held
+        held = self._unless_away([photo_path], lambda: _read(self._session, [photo_path], wanted,
+                                                              fields.METADATA_FIELDS, records)).get(key)
+        record = records.get(key)
         if isinstance(held, Exception):
             raise held
         if held is None or record is None:
             raise Unreadable("ExifTool answered nothing for it")
-        said = "; ".join(str(record[key]) for key in metadata.READ_ERROR_KEYS if record.get(key))
+        said = "; ".join(str(record[name]) for name in metadata.READ_ERROR_KEYS if record.get(name))
         if said:
             raise Unreadable("ExifTool reported an error reading it: %s" % said)
         return held, metadata.raw_metadata(record)
 
     def read_back(self, photo_path, wanted, *, whole=False):
-        """What a write just made of the file (before it is done), or what a settle finds of one: read_one's answer, read
-        by a reader that did not write it, after the write path's own check of the bytes it wrote (in_place.held). Today
-        ExifTool's, whichever wrote (the own patch or ExifTool's rewrite); a format's own reader answers here once the
-        format is moved (docs/plans/own-metadata-library.md, Q10)."""
+        """What a write just made of the file (before it is done), or what a settle finds of one: read_one's answer,
+        after the write path's own check of the bytes it wrote (in_place.held). A JPEG's is the own reader's, whichever
+        wrote it (the own patch or ExifTool's rewrite); ExifTool's of every other format until it moves
+        (docs/plans/own-metadata-library.md, Q10: the oracle confirms it in the suite)."""
         return self.read_one(photo_path, wanted, whole=whole)
 
     def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None, minting=False, seen=None):
@@ -377,10 +475,10 @@ class Fields:
         identity (clip_refused). `again()`, given, is called before a second write when the first's new
         file's picture differed, and that one is made (written_once_more). Returns the fields left holding what they
         held. A clip is never ExifTool's to write (_write): its write starts no session. `seen`, a Seen, is filled with
-        what the write saw of the file's bytes."""
+        what the write saw of the file's bytes. ExifTool is started at the write's first command (a patch sends none)."""
         options = {name: value for name, value in (("saving", saving), ("scratch_written", scratch_written),
                                                    ("minting", minting or None), ("seen", seen)) if value is not None}
-        et = None if images.is_clip(photo_path) else self._session()
+        et = None if images.is_clip(photo_path) else _OnFirstUse(self._session)
         if again is None:
             return _write(et, photo_path, values, **options)
         return _written_once_more(et, photo_path, values, again, **options)
@@ -391,18 +489,18 @@ class Fields:
 
     def read(self, photo_paths, wanted, *, stop=None):
         """{paths.key(path): {field: its values}} of each of `photo_paths`, for the fields in `wanted`, through the one
-        batch reader (read): an Unreadable in place of a photo ExifTool refused, a NotAnswered of one it did not answer
-        for in its deadline (it and every photo after it in this call). `stop`, a threading.Event, read's (a batch asked
-        to stop while it plans).
+        batch reader (read): an Unreadable in place of a photo that could not be read, a NotAnswered of one whose share
+        did not answer (it and every photo after it in this call). `stop`, a threading.Event, read's (a batch asked to
+        stop while it plans).
 
-        A start that fails is RAISED, never answered as every photo Unreadable: a reader that took that answer would
-        decide something wrong of each (sync's pairing would pair nothing, a rename would read no caption), as each read
-        site's own `with ExifToolSession(...)` raised before. `whole` answers it, NOT_STARTED, since the index records
-        what it reads. No photos: no ExifTool started."""
+        A start of ExifTool that fails (for a file that is not a JPEG) is RAISED, never answered as every photo
+        Unreadable: a reader that took that answer would decide something wrong of each (sync's pairing would pair
+        nothing, a rename would read no caption), as each read site's own `with ExifToolSession(...)` raised before.
+        `whole` answers it, NOT_STARTED, since the index records what it reads. No file left to ExifTool: none started."""
         photo_paths = list(photo_paths)
         if not photo_paths:
             return {}
-        return _read(self._session(), photo_paths, wanted, stop=stop)
+        return self._unless_away(photo_paths, lambda: _read(self._session, photo_paths, wanted, stop=stop))
 
     def whole(self, photo_paths, *, people=None, bakes=False):
         """A record of each of `photo_paths`, in order, as the index records it (tagpup.files.metadata.structure), read
@@ -410,8 +508,9 @@ class Fields:
         answer is not retried).
 
         A photo whose read failed is opened once (_why_unread): held open by another program (an editor; ExifTool says
-        "File not found" of it) or on a share that does not answer, it is left UNREAD, as is a photo ExifTool did not
-        answer for (a share gone away), or whose stat failed, or that no ExifTool could be started to read: its record has
+        "File not found" of it, the own reader the OS's sharing violation) or on a share that does not answer, it is left
+        UNREAD, as is a photo whose share did not answer its read, or whose stat failed, or that is not a JPEG and no
+        ExifTool could be started to read: its record has
         no stamp (mtime and size None) and says why in `unread` (metadata.HELD, NOT_ANSWERED, NO_STAT, NOT_STARTED), so
         nothing records it as read and the next index reads it; a start that fails is never an exception out of here.
         Any other photo ExifTool refuses (or that is not a photo) is a lasting failure: recorded holding nothing, with
@@ -426,18 +525,24 @@ class Fields:
             return []
         # Each file's stamp before the read.
         stamps = [metadata.stamp_before_read(path) for path in photo_paths]
-        try:
-            et = self._session()
-        except Exception as e:
-            logger.error("Could not start ExifTool to read %d file(s): %s", len(photo_paths), e)
-            why = str(e) or type(e).__name__
-            return [dict(metadata.empty(path, why, (None, None)), unread=metadata.NOT_STARTED) for path in photo_paths]
-        records = {}
-        found = _read(et, photo_paths, [], list(fields.METADATA_FIELDS) + list(BAKE_FIELDS if bakes else ()), records,
-                     params=BAKE_PARAMS if bakes else ())
+        records, not_started = {}, []
+
+        def session():
+            try:
+                return self._session()
+            except Exception as e:
+                logger.error("Could not start ExifTool to read %d file(s): %s", len(photo_paths), e)
+                not_started.append(str(e) or type(e).__name__)
+                return None
+        found = self._unless_away(photo_paths, lambda: _read(
+            session, photo_paths, [], list(fields.METADATA_FIELDS) + list(BAKE_FIELDS if bakes else ()), records,
+            params=BAKE_PARAMS if bakes else ()))
         results = []
         for path, stamp in zip(photo_paths, stamps):
             held, record = found.get(paths.key(path)), records.get(paths.key(path))
+            if held is None and not_started:
+                results.append(dict(metadata.empty(path, not_started[0], (None, None)), unread=metadata.NOT_STARTED))
+                continue
             if isinstance(held, NotAnswered):
                 results.append(dict(metadata.empty(path, held, (None, None)), unread=metadata.NOT_ANSWERED))
             elif stamp == (None, None):
@@ -567,45 +672,43 @@ def _read_headers(found, photo_paths, wanted):
     return found
 
 
-def _format_of(photo_path):
-    """(the format of the file at `photo_path`, the MIME type ExifTool names it by) by its first bytes, whatever its name
-    says (containers.format_of, containers.MIME_TYPES: a clip's MIME None), or None for a file of no format they tell.
-    Only a JPEG is the own reader's (_jpeg_row) in J2; no product caller until J2b (docs/plans/own-metadata-library.md).
-    Raises NotAnswered for a file whose share does not answer, the OSError of the open or the read."""
-    try:
-        start = in_place.start_held(photo_path)
-    except in_place.Away:
-        raise NotAnswered("its folder did not answer the read of its first bytes in %d s" % in_place.SECONDS) from None
-    kind = containers.format_of(start)
-    return None if kind is None else (kind, containers.MIME_TYPES[kind])
-
-
 #: What the own JPEG reader refuses a file with that does not start as a JPEG (_jpeg_row).
 NOT_A_JPEG = "It is not a JPEG: it starts with no JPEG marker; nothing was read from it."
 
 
-def _jpeg_row(photo_path, wanted):
-    """The row ExifTool's read of the JPEG at `photo_path` answers for the fields of `wanted` (as `_read` keeps it in
-    `records`: {"SourceFile": its spelling, fields.read_key(field): value}), read by the library's own reader
-    (segment_edits.held of its header, in_place.jpeg_header_held). Raises Unreadable with the sentence of a file it does
-    not read (no JPEG, or a header it refuses), NotAnswered for one whose share does not answer, the OSError of the open
-    or a read. No caller in the product until J2 makes it every JPEG read's (docs/plans/own-metadata-library.md); the
-    conformance suite's (F12)."""
+def _own_row(photo_path, wanted):
+    """The row ExifTool's read of the JPEG at `photo_path` answers for the fields of `wanted` (as _exiftool_read keeps it
+    in `records`: {"SourceFile": its spelling, fields.read_key(field): value}), read by the library's own reader
+    (segment_edits.held of its header, in one open: in_place.header_held); None for a file that is not a JPEG by its
+    first bytes, whatever its name says (containers.format_of): ExifTool's to read. Raises Unreadable with the sentence
+    of a header it refuses, or NOT_OPENED and the OS's words for a file it could not open or read (gone, held open by
+    another program); NotAnswered for one whose share does not answer."""
     try:
-        found = in_place.jpeg_header_held(photo_path)
+        kind, layout, header = in_place.header_held(photo_path)
     except in_place.Away:
-        raise NotAnswered("its folder did not answer the read of its header in %d s" % in_place.SECONDS) from None
-    if found is None:
-        raise Unreadable(NOT_A_JPEG)
-    row = segment_edits.held(*found, wanted)
+        raise NotAnswered("its folder did not answer the read of its fields in %d s" % in_place.SECONDS) from None
+    except OSError as error:
+        raise Unreadable(NOT_OPENED % (error.strerror or error)) from error
+    if kind != "jpeg":
+        return None
+    row = segment_edits.held(layout, header, wanted)
     if isinstance(row, containers.Refusal):
         raise Unreadable(row.reason)
     return {"SourceFile": paths.exiftool_spelling(photo_path), **row}
 
 
-def _read_one(et, photo_path, wanted):
-    """The fields of one photo, as read() gives them; raises Unreadable."""
-    held = _read(et, [photo_path], wanted).get(paths.key(photo_path))
+def _jpeg_row(photo_path, wanted):
+    """_own_row's row of the file at `photo_path`, which the conformance suite reads every JPEG item by (F12, S5);
+    Unreadable(NOT_A_JPEG) for a file that is not one."""
+    row = _own_row(photo_path, wanted)
+    if row is None:
+        raise Unreadable(NOT_A_JPEG)
+    return row
+
+
+def _read_one(session, photo_path, wanted):
+    """The fields of one photo, as read() gives them (`session`, _read's); raises Unreadable."""
+    held = _read(session, [photo_path], wanted).get(paths.key(photo_path))
     if isinstance(held, Exception) or held is None:
         raise held or Unreadable("ExifTool answered nothing for it")
     return held
