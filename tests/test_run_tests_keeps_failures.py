@@ -145,8 +145,8 @@ class AFailedRunIsKept(RunsMain):
     def test_a_failed_run_is_a_test_run_in_the_activity_page_and_pruned_by_the_runner(self):
         # #375: the Activity page labels the runner's logs; the runner prunes its own.
         from tagpup import logs
-        self.assertEqual("Test run", logs.source_of("run_tests-20261008-101500"))
-        self.assertEqual("Test run", logs.source_of("run_tests-20261008-101500-2"))
+        self.assertEqual("Test run, 10-08 10:15", logs.source_of("run_tests-20261008-101500"))
+        self.assertEqual("Test run, 10-08 10:15", logs.source_of("run_tests-20261008-101500-2"))
         for name in ("run_tests-20261008-101500.log", "run_tests-20261008-101500-2.log"):
             self.assertTrue(run_tests.FAILED_RUN.match(name), name)
 

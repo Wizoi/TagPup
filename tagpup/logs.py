@@ -19,9 +19,11 @@ its parent turns into a progress bar, where logging's "--- Logging error ---" sh
 
 Two groups of file (group_of): a program's own log (SYSTEM: the web server, its console, the
 MCP server, TagTuner), which rotates and never grows past its copies; and a run's (RUN: each
-run of the indexer, each failed test run), which keep coming. The runs' logs are kept the
+run of the indexer, each run of a one-off script, each failed test run), which keep coming. The runs' logs are kept the
 last KEEP_RUN_LOGS of each library and kind, removed as the server starts (retire_run_logs;
-owner, DECISIONS 2026-10-28); a failed test run's are tools/run_tests.py's, which keeps ten.
+owner, DECISIONS 2026-10-28); a failed test run's are tools/run_tests.py's, which keeps ten. The Activity page lists
+them in sections (SECTIONS, section_of: the programs' own, the indexer's runs, one-off scripts, test runs), each said in
+a few words (source_of: "Indexer, photo_index, 11-25 15:23").
 """
 import logging
 import logging.handlers
@@ -256,26 +258,42 @@ RAW_AT_MOST = 1024 * 1024
 #: How much a read looks at first, from the end: doubled until it has the lines asked for.
 FIRST_LOOK = 64 * 1024
 
-#: What each program's log is, by its name: the page's tabs.
+#: What each program's log is, by its name, in a few words: a run's what ran, its library and when it started, to the
+#: minute ("Indexer, photo_index, 11-25 15:23"; a one-off script's by its kind as spelled), the page adding its size.
 SOURCES = (
     (re.compile(r"^tagpup_web\.console$"), "Server console"),
     (re.compile(r"^tagpup_web$"), "Web server"),
     (re.compile("^%s$" % re.escape(STARTED_PROGRAM)), "Server start-up output (installed copy)"),
-    (re.compile(r"^indexer-(.+)-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)\d\d-\d+-\d+$"), "Indexer ({0}, {2}-{3} {4}:{5})"),
+    (re.compile(r"^indexer-(.+)-\d{4}(\d\d)(\d\d)T(\d\d)(\d\d)\d\d-\d+-\d+$"), "Indexer, {0}, {1}-{2} {3}:{4}"),
+    (re.compile(r"^([A-Za-z_]+)-([\w.-]+)-\d{4}(\d\d)(\d\d)T(\d\d)(\d\d)\d\d-\d+-\d+$"), "{0}, {1}, {2}-{3} {4}:{5}"),
     (re.compile(r"^tagpup_mcp$"), "MCP server"),
     (re.compile(r"^runner$"), "Desktop runner"),
-    (re.compile(r"^run_tests-.*$"), "Test run"),
+    (re.compile(r"^run_tests-\d{4}(\d\d)(\d\d)-(\d\d)(\d\d)\d\d(?:-\d+)?$"), "Test run, {0}-{1} {2}:{3}"),
 )
 
 
-#: Each kind of run (group_of) in words, for the Activity page's Kind filter: the listing sends them (kind_words), the
-#: page holds no copy. The indexer's kind is its log's (tagpup.services.indexing.INDEXER_LOG).
-KIND_WORDS = {"indexer": "Indexer runs", TESTS: "Test runs"}
+#: The indexer's kind of run, its log's (tagpup.services.indexing.INDEXER_LOG, which this module cannot import).
+INDEXER = "indexer"
+
+#: Every kind of run that is neither the indexer's nor a test run's: a one-off script's (scripts/mint_identities.py
+#: names its log as run_log does), its section's name.
+SCRIPTS = "scripts"
+
+#: The sections the Activity page lists the logs in, in its order: (section, its words, set aside -- folded until
+#: opened -- at first). A log's section is section_of's, from its group and kind (group_of); the page holds no copy.
+SECTIONS = (
+    (SYSTEM, "The programs' own logs", False),
+    (INDEXER, "Indexer runs", False),
+    (SCRIPTS, "One-off scripts", True),
+    (TESTS, "Test runs", True),
+)
 
 
-def kind_words(kind):
-    """The kind of run `kind` in words ("Indexer runs"); a kind with none is said as it is spelled."""
-    return KIND_WORDS.get(kind, kind)
+def section_of(group, kind):
+    """The section of SECTIONS a log of `group` and `kind` (group_of) is listed in."""
+    if group == SYSTEM:
+        return SYSTEM
+    return kind if kind in (INDEXER, TESTS) else SCRIPTS
 
 
 def source_of(program):
@@ -289,7 +307,7 @@ def source_of(program):
 
 def log_files():
     """The logs in data/logs, newest written first: {"name", "program", "source", "group" (SYSTEM or RUN), "kind" and
-    "library" (a run's, group_of; None for a program's own log and a test run's library), "bytes", "modified"
+    "library" (a run's, group_of; None for a program's own log and a test run's library), "section" (section_of), "bytes", "modified"
     (seconds), "rotated": [{"name", "bytes"}]} -- each program's current file, with its rotated copies (<name>.1 ...
     <name>.KEEP) beside it."""
     folder = log_dir()
@@ -312,8 +330,8 @@ def log_files():
             program = name[:-len(".log")]
             group, kind, library = group_of(program)
             current[name] = {"name": name, "program": program, "source": source_of(program), "group": group,
-                             "kind": kind, "library": library, "bytes": stat.st_size, "modified": stat.st_mtime,
-                             "rotated": []}
+                             "kind": kind, "library": library, "section": section_of(group, kind),
+                             "bytes": stat.st_size, "modified": stat.st_mtime, "rotated": []}
     for base, copies in rotated.items():
         if base in current:
             current[base]["rotated"] = [entry for _n, entry in sorted(copies, key=lambda each: each[0])]

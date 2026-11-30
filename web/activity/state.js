@@ -35,12 +35,17 @@ export const state = {
         server: null,
         //: How many runs' logs of each library and kind the server keeps.
         keepRuns: null,
-        //: Each kind of run the listing holds, in the server's words (tagpup.logs.kind_words): the Kind filter's.
-        kinds: {},
+        //: The sections the list is in, as the server sends them: [{ section, words, aside }] (tagpup.logs.SECTIONS).
+        sections: [],
+        //: Each section the owner opened or folded (section -> open), and each whose older logs are shown: kept as the
+        //: list is drawn again.
+        opened: {},
+        older: {},
         name: null,
-        //: The runs' logs shown: of this library and of this kind ('' for all); the listing is filtered here, not asked again.
-        library: '',
-        kind: '',
+        //: The log chosen is shown in place of the list (Back to the list hides it).
+        viewing: false,
+        //: The run's title and how it ended, as the button that asked for its lines said them: { title, outcome } or null.
+        about: null,
         //: Why the chosen log could not be read (the server's sentence: removed, or not written yet), or ''.
         why: '',
         //: INFO and worse, as the files are written: a long run's progress lines are INFO.

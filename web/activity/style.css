@@ -137,8 +137,19 @@ a.btn[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .btn-danger { color: var(--bad); border-color: var(--bad); }
 .confirm { display: inline-flex; gap: 6px; align-items: center; }
 
-.log-group { margin: 10px 0 6px; font-size: 14px; }
-.log-files { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+/* The list of logs: a fold a section, its count beside its heading; the log chosen in its place, under its head. */
+.log-shelf { margin: 0 0 8px; }
+.log-shelf > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; list-style: none; }
+.log-shelf > summary::before { content: '\25B8'; color: var(--muted); }
+.log-shelf[open] > summary::before { content: '\25BE'; }
+.log-shelf > summary::-webkit-details-marker { display: none; }
+.log-shelf > summary h3 { display: inline; margin: 0; font-size: 14px; }
+.log-files { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.log-head { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.log-head .log-title { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.log-head .about { margin: 0; overflow-wrap: anywhere; }
+/* The lines scroll in their own box, so the head, Back and the filters stay in sight above a long log. */
+#log-view .table-wrap { max-height: 70vh; overflow-y: auto; }
 .log-file {
     background: var(--bg-card);
     color: var(--text);
@@ -176,7 +187,9 @@ a.btn[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .record.level-warning td.level { color: var(--busy); }
 .record.level-error td.level, .record.level-critical td.level { color: var(--bad); }
 
-/* A narrow window (a phone, a half screen): less padding, and Needs you's facts one under another. */
+/* A narrow window (a phone, a half screen): less padding, Needs you's facts one under another, and a log's line its
+   time, level and logger on one row with its message the whole width under them (in four columns the message had
+   three characters a row at 360 px). */
 @media (max-width: 600px) {
     .top { padding: 8px 10px; gap: 6px 14px; }
     main { padding: 8px 10px 30px; }
@@ -185,4 +198,7 @@ a.btn[aria-disabled="true"] { color: var(--muted); cursor: default; }
     .need-facts { grid-template-columns: 1fr; }
     .need-facts dd { margin-bottom: 6px; }
     .activity progress { width: 100px; }
+    .log-table tr.record { display: block; padding: 4px 0; border-bottom: 1px solid var(--border); }
+    .log-table tr.record td { display: inline; border: none; padding: 0 6px 0 0; }
+    .log-table tr.record td.message { display: block; padding: 2px 0 0; }
 }

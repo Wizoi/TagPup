@@ -7,7 +7,8 @@ import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { ago, counts, duration } from './format.js';
-import { badge, fill, none, outcomeKind, runLinks } from './view.js';
+import { badge, fill, none, outcomeKind } from './view.js';
+import { runLinks } from './logs.js';
 import { renderNeeds } from './needs.js';
 import { foldLine } from './fold.js';
 import { asked, touched } from './poll.js';
@@ -107,14 +108,14 @@ function controlsFor(name, library) {
             ran ? buildElement('span', { className: ran.ok ? 'said' : 'said bad', text: ran.text }) : null];
 }
 
-function runRow(run, library) {
+function runRow(run, library, job) {
     return buildElement('tr', { className: `run outcome-${run.outcome}` }, [
         buildElement('td', { text: run.started, title: ago(run.started) }),
         buildElement('td', { text: duration(run.seconds) }),
         buildElement('td', {}, [badge(run.outcome, outcomeKind(run.outcome))]),
         buildElement('td', { text: counts(run.changed) }),
         buildElement('td', { className: 'error', text: run.error || '' }),
-        buildElement('td', {}, runLinks(run.run, run.logs)),
+        buildElement('td', {}, runLinks(run.run, run.logs, { title: `${job}, ${library}`, outcome: run.outcome })),
     ]);
 }
 
@@ -146,13 +147,13 @@ function jobRow(job, library) {
             runNowControls(job, library),
             ran ? buildElement('span', { className: ran.ok ? 'said' : 'said bad', text: ran.text }) : null,
             fold,
-            ...(last ? runLinks(last.run, last.logs) : []),
+            ...(last ? runLinks(last.run, last.logs, { title: `${job.name}, ${library}`, outcome: last.outcome }) : []),
         ]),
     ])];
     if (unfolded) {
         rows.push(buildElement('tr', { className: 'runs' }, [buildElement('td', { attrs: { colspan: 8 } }, [
             buildElement('table', { className: 'runs-table' }, [buildElement('tbody', {},
-                (job.runs || []).map(run => runRow(run, library)))]),
+                (job.runs || []).map(run => runRow(run, library, job.name)))]),
         ])]));
     }
     return rows;

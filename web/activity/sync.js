@@ -7,7 +7,8 @@ import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { asked } from './poll.js';
 import { ago, counts } from './format.js';
-import { badge, fill, none, runLinks } from './view.js';
+import { badge, fill, none } from './view.js';
+import { runLinks } from './logs.js';
 
 /** Read each library's syncs, and show them. */
 export function loadSync() {
@@ -27,7 +28,7 @@ function notLookedAt(found) {
         text: `${folders} folder${folders === 1 ? '' : 's'} not looked at (share not answering or not listable)` });
 }
 
-function syncLine(label, record) {
+function syncLine(label, record, library) {
     if (!record) return buildElement('div', { className: 'fact' }, [
         buildElement('span', { className: 'label', text: label }), buildElement('span', { text: 'never' })]);
     return buildElement('div', { className: 'fact' }, [
@@ -36,7 +37,8 @@ function syncLine(label, record) {
         badge(record.in_step ? 'in step' : 'not in step', record.in_step ? 'ok' : 'busy'),
         buildElement('span', { className: 'detail', text: counts(record.changed) || 'nothing changed' }),
         notLookedAt(record.found),
-        ...runLinks(record.run, record.logs),
+        ...runLinks(record.run, record.logs,
+                    { title: `${label}, ${library}`, outcome: record.in_step ? 'in step' : 'not in step' }),
     ]);
 }
 
@@ -72,8 +74,8 @@ function librarySync(library) {
                                    title: (watcher && watcher.last_event) || '' }),
             watcher && watcher.not_watched ? badge('too many folders to watch', 'bad') : null,
         ]),
-        syncLine('Last folder sync', library.last_folder),
-        syncLine('Last whole sync', library.last_whole),
+        syncLine('Last folder sync', library.last_folder, library.name),
+        syncLine('Last whole sync', library.last_whole, library.name),
         buildElement('div', { className: 'fact' }, [
             buildElement('span', { className: 'label', text: 'Last in step' }),
             buildElement('span', { text: ago(library.last_in_step), title: library.last_in_step || '' }),
