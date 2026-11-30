@@ -175,12 +175,22 @@ def _perl_number(value):
     return "%.15g" % value
 
 
+def _rational(numerator, denominator):
+    """A rational's value as ExifTool reads one (its GetRational64u and 64s): the quotient rounded to 10 significant
+    digits (RoundFloat), "inf" or "undef" for a zero denominator. A third is 0.3333333333, so a position of thirds
+    differs from Perl's 15 digits past the tenth (checked against ExifTool 13.59, 2026-11-29)."""
+    if not denominator:
+        return "inf" if numerator else "undef"
+    return "%.10g" % (numerator / denominator)
+
+
 def _degrees(entry, raw, order):
-    """The degrees ExifTool's read makes of a GPS IFD's position `entry` (ToDegrees: its rationals as text, the first
-    three numbers degrees, minutes and seconds), as text; "" when a part has a zero denominator ("inf", "undef")."""
+    """The degrees ExifTool's read makes of a GPS IFD's position `entry` (ToDegrees: its rationals as text (_rational),
+    the first three numbers degrees, minutes and seconds, summed as Perl prints a number), as text; "" when a part has a
+    zero denominator ("inf", "undef")."""
     if entry[1] in (5, 10):
         pairs = struct.unpack(order + ("II" if entry[1] == 5 else "ii") * entry[2], raw)
-        parts = [_perl_number(n / d) if d else ("inf" if n else "undef") for n, d in zip(pairs[::2], pairs[1::2])]
+        parts = [_rational(n, d) for n, d in zip(pairs[::2], pairs[1::2])]
     else:
         parts = str(_numbers(entry, raw, order)).split()
     if any(part in ("inf", "undef") for part in parts) or not parts:
