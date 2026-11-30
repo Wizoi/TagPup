@@ -477,19 +477,13 @@ class ABakeIsWritten(BakeCase):
         with open(a, "rb") as handle:
             self.assertEqual(before, handle.read())
 
-    def test_an_undo_putting_back_regions_in_a_namespace_exiftool_cannot_write_is_a_conflict_not_undone(self):
+    def test_a_jpeg_holding_regions_in_a_foreign_namespace_is_refused_by_the_own_reader(self):
+        # No live file holds them (the J2 census): refused, never baked over nor put back (DECISIONS 2026-11-29).
         a = self.make_read("a.jpg")
         before = self.seed_regions(a, "<mwg-rs:Extensions rdf:parseType='Resource'><nw:Thing>1</nw:Thing></mwg-rs:Extensions>")
         self.assertEqual({"XMP-nw:Thing": 1}, before["XMP:RegionInfo"]["RegionList"][0]["Extensions"])
         with self.assertRaisesRegex(field_values.Unreadable, "outside MWG's namespaces"):
             field_values._jpeg_row(a, [fields.REGION_INFO])
-        # The own reader refuses a JPEG holding them (no live file does: the J2 census); ExifTool reads a PNG's still.
-        with mock.patch.object(field_values, "OWN_READ", False):
-            change = self.bake([a], self.values(2)).details["change"]
-            undone = self.undo(change)
-        self.assertEqual(0, undone.changed)
-        self.assertIn("is not a writable XMP tag", str(undone.errors))
-        self.assertEqual(["conflict"], self.states(change))
 
     def test_a_session_whose_configuration_was_gone_when_it_started_again_fails_the_write(self):
         # The temp folder's copy removed (a cleaner) while a session was open, whose process then started again -- as
@@ -506,7 +500,8 @@ class ABakeIsWritten(BakeCase):
                 with self.assertRaisesRegex(RuntimeError, "is not defined"):
                     field_values._write(et, a, self.values(1))
 
-    def test_apple_photos_regions_are_replaced_by_a_bake_and_put_back_equal(self):
+    def test_a_jpeg_holding_apple_photos_regions_is_refused_by_the_own_reader(self):
+        # No live file holds them (the J2 census): refused, never baked over nor put back (DECISIONS 2026-11-29).
         a = self.make_read("a.jpg")
         self.outside(a, APPLE)
         before = self.regions_of(a)
@@ -515,15 +510,6 @@ class ABakeIsWritten(BakeCase):
                          (listed[0]["Area"]["X"], listed[0]["Extensions"]["XMP-apple-fi:Timestamp"]), "not Apple's shape")
         with self.assertRaisesRegex(field_values.Unreadable, "outside MWG's namespaces"):
             field_values._jpeg_row(a, [fields.REGION_INFO])
-        # The own reader refuses a JPEG holding Apple's regions (no live file does: the J2 census); ExifTool reads a PNG's.
-        values = self.values(2)
-        with mock.patch.object(field_values, "OWN_READ", False):
-            change = self.bake([a], values).details["change"]
-            self.assert_baked(a, values, 2)
-            undone = self.undo(change)
-        self.assertEqual((1, []), (undone.changed, undone.errors))
-        self.assertEqual(["undone"], self.states(change))
-        self.assertEqual(before, self.regions_of(a))
 
 
 def picture_of(data):

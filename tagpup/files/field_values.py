@@ -82,11 +82,6 @@ NOT_WRITTEN = ("is not defined", "is not a field of", "is not a writable XMP tag
 #: What ExifTool says a file is. A photo's starts with "image/", a clip's with "video/".
 MIME_TYPE = "File:MIMEType"
 
-#: Whether a JPEG, told by its first bytes, is read by the library's own reader (the module; docs/plans/own-metadata-
-#: library.md, J2): True, never by ExifTool. Turned off only by the tests' stand-in for ExifTool (tests/fake_exiftool.py),
-#: a table of fields that holds no bytes to read.
-OWN_READ = True
-
 #: Why a file the own reader could not open is Unreadable: the OS's words follow (a file gone since it was listed, one
 #: held open by another program). It names no path.
 NOT_OPENED = "its file could not be opened: %s"
@@ -239,9 +234,6 @@ def _own_read(photo_paths, wanted, also, records, stop=None):
         if away is not None:
             found[key] = away
             continue
-        if not OWN_READ:
-            theirs.append(path)
-            continue
         try:
             row = _own_row(path, asked)
             if row is not None:
@@ -261,8 +253,8 @@ def _own_read(photo_paths, wanted, also, records, stop=None):
 
 
 def _exiftool_read(et, photo_paths, wanted, also=(), records=None, stop=None, params=()):
-    """_read's answer of the files it leaves to ExifTool: none a JPEG, but while the tests' stand-in stands in (OWN_READ),
-    read by `et`, the operation's session. Read in batches; a batch ExifTool refuses is read again a photo at a time, so
+    """_read's answer of the files it leaves to ExifTool (none a JPEG: _own_row's), read by `et`, the operation's
+    session. Read in batches; a batch ExifTool refuses is read again a photo at a time, so
     one bad file does not cost the others. A command ExifTool does not answer in its deadline (a share gone away) ends
     the read: that photo, and every photo not read yet, is NotAnswered, so one read waits one deadline. `also`'s answers
     go in `records`: {paths.key(path): ExifTool's record}. `stop`: no more batches are read once it is set. `params`,
@@ -432,7 +424,7 @@ class Fields:
         (`wanted`: fields.EDITED_AS) starts none: each file is patched in place and read back by the own reader, and one
         whose patch is refused starts ExifTool at its rewrite (write), a start that fails then that file's failure after
         the change's record, settled by its bytes (docs/plans/own-metadata-library.md, J2)."""
-        if (photo_paths is not None and wanted is not None and OWN_READ and PATCH_IN_PLACE
+        if (photo_paths is not None and wanted is not None and PATCH_IN_PLACE
                 and set(wanted) <= set(fields.EDITED_AS)
                 and all(images.content_type(path) == "image/jpeg" for path in photo_paths)):
             return

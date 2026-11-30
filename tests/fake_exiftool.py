@@ -18,7 +18,8 @@ that is only in the table has no new file and nothing to move, so while a sessio
 whose own stand-in writes no file at all says so with `writes_no_file(testcase)`. A table holds fields, not bytes, so it
 writes no segment a patch in place could take: while a session is open every write is the rewrite (field_values.
 PATCH_IN_PLACE off), whose steps (the scratch file, the picture check) these tests follow. Nor bytes the own reader
-could read: while the table stands in (standing_in) every file is read by it (field_values.OWN_READ off), a JPEG too.
+could read: while the table stands in (standing_in) every file is read by it (field_values._own_row answering None for
+each, as for a file of a format the own reader leaves to ExifTool), a JPEG too.
 """
 import os
 import shutil
@@ -77,7 +78,7 @@ def standing_in(testcase):
     always files."""
     files = Files()
     for patcher in (mock.patch("tagpup.files.exiftool_session.ExifToolSession", files.session),
-                    mock.patch("tagpup.files.field_values.OWN_READ", False)):
+                    mock.patch("tagpup.files.field_values._own_row", return_value=None)):
         patcher.start()
         testcase.addCleanup(patcher.stop)
     return files

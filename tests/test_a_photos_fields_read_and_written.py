@@ -33,7 +33,7 @@ test's end however it ends; the share-away stand-in is a patch of this test (set
 
 The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1 and J2; every JPEG read's since J2b): every JPEG item
 read by field_values._jpeg_row, in metadata.structured's shape, is ExifTool's Fields.whole raw_metadata of it (the read
-before J2b, field_values.OWN_READ off), its bake's fields that read's `baked` (read under -struct), and names the file
+before J2b, field_values._own_row answering None), its bake's fields that read's `baked` (read under -struct), and names the file
 as the oracle does, or is refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a refusal included; a
 share that does not answer is NotAnswered, a file held open or gone Unreadable with the OS's words (NOT_OPENED), the
 index's whole read leaving it unread (held) or unstamped (gone), and the next read answers. Every item's format is told
@@ -632,7 +632,7 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         copies = [self.copy(name) for name in names]
         # The oracle's batch fails whole on a file that is no photo; the refused are not compared with it.
         rows = self.whole([path for name, path in zip(names, copies) if name not in OWN_REFUSED])
-        with mock.patch.object(field_values, "OWN_READ", False):
+        with mock.patch.object(field_values, "_own_row", return_value=None):
             records = self.fields.whole(copies, bakes=True)         # ExifTool's, as every JPEG's was before J2b
         for name, path, record in zip(names, copies, records):
             with self.subTest("S5.1", item=name):

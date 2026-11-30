@@ -968,7 +968,7 @@ class AnIndexReadsABake(unittest.TestCase):
                       "EXIF:GPSLongitude": 1.25, "EXIF:GPSLongitudeRef": "W"})
         # The write reads the fields before it writes them; EXIF's GPS fields no product reader asks of the own reader
         # (the index asks Composite's), so ExifTool reads them here.
-        with mock.patch.object(field_values, "OWN_READ", False):
+        with mock.patch.object(field_values, "_own_row", return_value=None):
             written = file_only.write_fields(exiftool_fields.opened(self, EXIFTOOL), [path], list(after),
                                              lambda _path, _held: file_changes.Plan(after=after))
         self.assertEqual(1, written.changed, written.errors)
