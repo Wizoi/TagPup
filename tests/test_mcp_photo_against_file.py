@@ -88,9 +88,15 @@ class APhotoAgainstItsFile(ALibrary):
     def test_a_keyword_field_held_as_a_one_item_list_equals_the_files_text(self):
         # A bulk tag records a keyword field as a list; a fresh read of the same file records its text.
         path = self.photo()
-        photo_id = self.execute(
-            "INSERT INTO photos (path, mtime, size, tags, raw_metadata) VALUES (?,?,?,?,?)",
-            (path, 1.0, 1, "[]", json.dumps({"XMP:Subject": ["Hikes/Lakeside"], "EXIF:Make": "Acme"})))
+        conn = db.connect(self.db_path)
+        try:
+            photo_id = photo_rows.add_read(conn, path, {"EXIF:Make": "Acme"})
+            conn.commit()
+        finally:
+            conn.close()
+        # What a bulk tag records (fields.record_keyword_fields): the keyword field as a list.
+        self.execute("UPDATE photos SET raw_metadata=? WHERE id=?",
+                     (json.dumps({"XMP:Subject": ["Hikes/Lakeside"], "EXIF:Make": "Acme"}), photo_id))
 
         class FileRead:
             def whole(self, paths, people=None):
