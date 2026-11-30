@@ -17,9 +17,9 @@ packet, and ExifTool's read answers its copy, so a patch of the APP1 packet alon
 -- and the caller writes the file whole, as ExifTool does, updating both packets; nothing written here. Every marker and length byte is the header's; a segment
 never grows (no `grow`).
 
-Every XMP packet either gives the patch is first checked (xmp_packet.checked, Q10 of docs/plans/own-metadata-library.md):
-one that fails it raises tagpup.core.result.Refused with its sentence, no write at all -- never a rewrite, which would
-only hide the fault -- so nothing is saved to the journal and no byte written.
+Every XMP packet new_header or new_packet gives the patch is checked first (xmp_packet.checked, Q10 of
+docs/plans/own-metadata-library.md): one that fails it raises tagpup.core.result.Refused with its sentence, no write
+at all -- never a rewrite, which would only hide the fault -- so nothing is saved to the journal and no byte written.
 
 `held(layout, header, wanted)` is the other way: the fields of `wanted` the header holds, by the key and in the shape
 ExifTool's whole read answers each (fields.read_key; its JSON's numbers and lists), each read where fields.EDITED_AS
