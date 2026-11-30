@@ -415,10 +415,19 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
                          (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
 
     def test_a_caption_into_a_photo_of_two_pictures_with_no_iptc_makes_its_iptc_and_moves_the_second(self):
+        self.caption_into_two_pictures_with_no_iptc(comment_first=False)
+
+    def test_a_caption_into_a_photo_whose_first_segment_is_a_comment_keeps_the_start_of_file_first(self):
+        # A COM before the APP1: the made IPTC was laid before the SOI, no JPEG, the picture check refused it twice.
+        self.caption_into_two_pictures_with_no_iptc(comment_first=True)
+
+    def caption_into_two_pictures_with_no_iptc(self, comment_first):
         photo = corpus.of("mpf", self.folder, EXIFTOOL, None)
         data = read(photo)
         app13 = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
         data = data[:app13.offset] + data[app13.end:]       # before the MPF: its offsets as they were
+        if comment_first:
+            data = data[:2] + b"\xff\xfe\x00\x08made\x00\x00" + data[2:]
         with open(photo, "wb") as handle:
             handle.write(data)
         second = data[-3359:]
@@ -428,7 +437,11 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
             self.assertEqual((), tuple(exiftool_fields.opened(self, EXIFTOOL).write(photo, values)))
         now = read(photo)
         markers = [each.marker for each in containers.read(io.BytesIO(now)).segments]
-        self.assertEqual([0xE0, 0xE1, 0xE1, 0xE2, 0xED, 0xDB], markers[:6], "the IPTC made after the MPF")
+        self.assertEqual(b"\xff\xd8", now[:2], "the start of file is first")
+        if comment_first:
+            self.assertEqual([0xED, 0xFE], markers[:2], "the IPTC made before the first segment that is no APP")
+        else:
+            self.assertEqual([0xE0, 0xE1, 0xE1, 0xE2, 0xED, 0xDB], markers[:6], "the IPTC made after the MPF")
         with ExifToolSession(executable=EXIFTOOL) as et:
             (found,) = et.get_tags([photo], ["MPImageStart", "MPImageLength", "IPTC:Caption-Abstract"])
         self.assertEqual("Boats at dusk", found["IPTC:Caption-Abstract"])

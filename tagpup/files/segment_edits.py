@@ -434,16 +434,16 @@ def _segment_of(kind, body):
 
 def _laid_out(layout, header, bodies):
     """`header` laid again: each segment of `layout` as it is, or as `bodies` ({kind: (its segment, None for one made;
-    its new bytes)}) makes it, the bytes before and between them kept, a segment made laid before the first that is no
+    its new bytes)}) makes it, the bytes before and between them kept (the SOI first), a segment made laid before the first that is no
     APP0-APP12; the MPF's offsets moved by the change in length after it (_mpf_moved)."""
     made = {segment.offset: whole for segment, whole in bodies.values() if segment is not None}
     new = b"".join(whole for segment, whole in bodies.values() if segment is None)
     pieces, at = [], 0      # (its segment, None for one made; its bytes now; their length before)
     for segment in layout.segments:
-        if new and segment.marker not in _BEFORE_NEW:
-            pieces.append((None, new, 0))
-            new = b""
         kept = header[at:segment.offset]
+        if new and segment.marker not in _BEFORE_NEW:
+            pieces.append((None, kept + new, len(kept)))      # what was kept first (the SOI), then the segment made
+            new, kept, at = b"", b"", segment.offset
         pieces.append((segment, kept + made.get(segment.offset, header[segment.offset:segment.end]), segment.end - at))
         at = segment.end
     for index, (segment, whole, length) in enumerate(pieces):
