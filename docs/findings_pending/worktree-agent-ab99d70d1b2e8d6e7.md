@@ -1,0 +1,9 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-11-30 | low: a packet a write built that fails `xmp_packet.checked` is refused (`Refused`, its sentence), never handed to ExifTool's rewrite: before J2b-2, `xmp_packet.edit`'s own read-back refusal was "not a patch", so a JPEG went to the rewrite and a clip to CLIP_NOT_PATCHED. A decision of this branch, from the brief and Q10 ("a packet that fails is no write"): a failure is a fault of the writer, which a rewrite would only hide. The same Refused stops a clip's dry run (`field_values.clip_planned`, the identity one-off's), which does not catch it: loud, nothing written. live: 0 (counted 2026-11-30, read-only, photo_index's 57,392 JPEGs: of the 57,164 packets an edit takes, `checked` refused 0 as they stand and 0 after each of three edits; the 225 rdf-root packets are read and refused by the edit as before). | decided: J2b-2, a fault of the writer is refused, never rewritten (tests/test_a_photo_written_by_its_own_editors.py, tests/test_a_clip_patched_in_place.py) |
+| B-2 | 2026-11-30 | low: `xmp_packet.checked`'s `>` check covers every value of a property the change moves -- a Bag's kept items included -- and no property it leaves; and `checked` takes the old packet and the changes beside the built one (`checked(packet, old, changes)`, not the plan's `checked(packet)`), since "read back as given" needs what was given and what the packet held. A bare `>` is legal XML another program may have written into a kept keyword: such a photo's keyword save would be refused. live: 0 (photo_index's 855 tags in use: 0 hold `<` or `>`, 1 holds `&`, 0 a C0 character, 0 lie outside cp1252; counted 2026-11-30). | decided: J2b-2, no live keyword holds a bare `>` |
