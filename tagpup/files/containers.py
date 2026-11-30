@@ -88,6 +88,9 @@ XMP_EXTENSION_HEAD = b"http://ns.adobe.com/xmp/extension/\0"
 #: What an EXIF segment's body starts with, before its TIFF block.
 EXIF_HEAD = b"Exif\0\0"
 _IPTC_HEAD = b"Photoshop 3.0\0"
+#: The signatures of the resources ExifTool's Photoshop read walks past beside 8BIM's, reading none of their ids as
+#: Photoshop's (Photoshop.pm, ProcessPhotoshop: ImageReady's PHUT, PhotoDeluxe's MeSa).
+_OTHER_SIGNATURES = (b"PHUT", b"DCSR", b"AgHg", b"MeSa")
 _PACKET_END = b"<?xpacket end="
 _XMPMETA_END = b"</x:xmpmeta>"
 #: Bytes of each TIFF field type (EXIF): a type not here makes the EXIF slack unknown, taken as none.
@@ -800,12 +803,15 @@ def ifd(tiff, at, order):
     return entries, next_ifd
 
 
-def photoshop_resources(body):
+def photoshop_resources(body, every=False):
     """(the 8BIM resources of an APP13 segment's `body` -- what follows its marker and length -- each at its offset in
-    `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's."""
+    `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's.
+    `every` walks past the resources of another signature too, as ExifTool's read does (_OTHER_SIGNATURES; 1 / 0 / 0 /
+    0 JPEGs hold PHUT resources before the IPTC block, counted 2026-11-30): a read's walk, never an edit's, which
+    refuses bytes it does not lay again."""
     if not body.startswith(_IPTC_HEAD):
         return None
-    return _resources(body[len(_IPTC_HEAD):], len(_IPTC_HEAD))
+    return _resources(body[len(_IPTC_HEAD):], len(_IPTC_HEAD), _OTHER_SIGNATURES if every else ())
 
 
 def resource(resource_id, data, name=b"\0\0"):
@@ -849,11 +855,11 @@ def iptc_records(block):
     return found, at
 
 
-def _resources(data, start):
+def _resources(data, start, others=()):
     """(the 8BIM resources of a Photoshop segment's `data`, which starts at file offset `start`; how many bytes after
-    the last whole one are not a resource)."""
+    the last whole one are not a resource), walking past a resource of a signature in `others` as one of none."""
     found, at = [], 0
-    while len(data) - at >= 12 and data[at:at + 4] == b"8BIM":
+    while len(data) - at >= 12 and (data[at:at + 4] == b"8BIM" or data[at:at + 4] in others):
         resource_id = int.from_bytes(data[at + 4:at + 6], "big")
         name = 1 + data[at + 6]
         name += name & 1
@@ -864,6 +870,7 @@ def _resources(data, start):
         whole = 6 + name + 4 + length + (length & 1)
         if at + whole > len(data):
             break
-        found.append(Resource(resource_id, start + at, whole, start + size_at + 4, length))
+        if data[at:at + 4] == b"8BIM":
+            found.append(Resource(resource_id, start + at, whole, start + size_at + 4, length))
         at += whole
     return tuple(found), len(data) - at

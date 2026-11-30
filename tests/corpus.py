@@ -400,6 +400,11 @@ def resource(resource_id, data):
     return b"8BIM" + struct.pack(">H", resource_id) + b"\0\0" + struct.pack(">I", len(data)) + data + b"\0" * (len(data) & 1)
 
 
+def _dataset(record, number, value):
+    """An IPTC-IIM dataset: its tag marker, record, number, length and `value`."""
+    return bytes([0x1C, record, number]) + struct.pack(">H", len(value)) + value
+
+
 def iptc_segment(*resources, after=b""):
     return segment(0xED, b"Photoshop 3.0\0" + b"".join(resources) + after)
 
@@ -1276,6 +1281,18 @@ def iptc_cut_short(path, exiftool=None, _ffmpeg=None):
     """IPTC with no 1:90, its third Keywords dataset saying 64 bytes and holding 5: read up to it, 251 / 0 / 0 / 0."""
     data = b"\x1c\x02\x19\x00\x05Kites\x1c\x02\x19\x00\x05Dunes\x1c\x02\x19\x00\x40short"
     return _before_picture(path, "iptc_cut_short", iptc_segment(resource(0x0404, data)))
+
+
+@_item(".jpg")
+def iptc_after_phut(path, exiftool=None, _ffmpeg=None):
+    """IPTC (a UTF-8 marker, an ObjectName, a caption of one letter) after two of ImageReady's PHUT resources, laid as
+    1 / 0 / 0 / 0 JPEGs lay it (record, dataset and length; resource ids and sizes): ExifTool's read walks past them."""
+    iptc = _dataset(1, 90, b"\x1b%G") + _dataset(2, 5, b"Harbour at dusk 2") + _dataset(2, 120, b"K")
+    resources = (resource(0x03ED, bytes(16)) + resource(0x03F3, bytes(8)) + resource(0x2710, bytes(10))
+                 + resource(0x03F5, bytes(72)) + resource(0x0400, bytes(2)) + resource(0x0402, bytes(2))
+                 + b"PHUT" + resource(0x0835, bytes(68))[4:] + b"PHUT" + resource(0x0834, bytes(4))[4:]
+                 + resource(0x0406, bytes(7)) + resource(0x0404, iptc))
+    return _before_picture(path, "iptc_after_phut", iptc_segment(resources))
 
 
 def _picture_made(path, exiftool, kind, values):

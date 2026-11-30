@@ -55,13 +55,14 @@ class _Block:
     first byte that begins no whole dataset (a dataset cut short, stray bytes: ExifTool's read stops there too), bytes
     after the last 8BIM resource left unread, a NUL inside a text kept, a byte of a UTF-8 text that is not UTF-8 read as
     "?", a dataset other than Keywords held twice answered by its last, a character set (1:90) held more than once
-    taken when every copy is the UTF-8 marker (3 / 0 / 0 / 0 JPEGs hold two, counted 2026-11-29)."""
+    taken when every copy is the UTF-8 marker (3 / 0 / 0 / 0 JPEGs hold two, counted 2026-11-29), resources of another
+    signature than 8BIM walked past (containers.photoshop_resources' `every`)."""
 
     def __init__(self, body, limit, lenient=False):
         self.lenient = lenient
         if len(body) > limit:
             raise _Refused("The APP13 segment is %d bytes, over the %d it can hold." % (len(body), limit))
-        found = containers.photoshop_resources(body)
+        found = containers.photoshop_resources(body, every=lenient)
         if found is None:
             raise _Refused("The APP13 segment is not a Photoshop 3.0 one.")
         self.body, (self.resources, stray) = body, found
