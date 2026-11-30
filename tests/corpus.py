@@ -1020,6 +1020,15 @@ def xmp_camera_lens(path, exiftool=None, _ffmpeg=None):
 
 
 @_item(".jpg")
+def xmp_lowercase_names(path, exiftool=None, _ffmpeg=None):
+    """XMP whose element names are spelled in lower case (`tiff:make`, `tiff:model`, `xmp:rating`), as one camera's
+    firmware writes them: ExifTool finds the tag by its name in any case. 1 of 500 photo_index JPEGs drawn with seed
+    20261129 (J1's measure), counted 2026-11-29."""
+    held = packet("", "<tiff:make>Fieldcam</tiff:make><tiff:model>FC-1</tiff:model><xmp:rating>3</xmp:rating>")
+    return _before_picture(path, "xmp_lowercase_names", _xmp_of(held))
+
+
+@_item(".jpg")
 def gps_south_west(path, exiftool=None, _ffmpeg=None):
     """EXIF in Motorola order, its GPS IFD south and west, in thirds (ExifTool rounds each rational to 10 digits before
     it sums them), the longitude SRATIONALs. West: 1,160 / 1 / 0 / 0; SRATIONAL positions 2 / 0 / 0 / 0."""

@@ -237,10 +237,18 @@ class _Packet:
             raise _Refused("The packet's rdf:RDF holds something other than rdf:Description, or nothing.")
         if len({node.attrs[(RDF, "about")] for node in self.descriptions if (RDF, "about") in node.attrs}) > 1:
             raise _Refused("The packet names two rdf:about values.")
+        if reading:
+            # ExifTool finds a tag by its name in any case (`tiff:make`): a read alone folds the local name.
+            folded = {(uri, local.lower()): name for (uri, local), name in names.items()}
+
+            def lookup(key):
+                return folded.get((key[0], key[1].lower()))
+        else:
+            lookup = names.get
         self.nodes, self.values = {}, {}
         for description in self.descriptions:
             for key, value in description.attrs.items():
-                name = names.get(key)
+                name = lookup(key)
                 if name and _FORMS[name] != "Text":
                     raise _Refused("%s is written as an attribute of rdf:Description, which holds only text." % name)
                 if name in self.nodes:
@@ -249,7 +257,7 @@ class _Packet:
                     self.nodes[name] = (description, _attribute(data, description, key))
                     self.values[name] = value
             for node in description.children:
-                name = names.get(node.name())
+                name = lookup(node.name())
                 if name in self.nodes:
                     raise _Refused("%s is written twice." % name)
                 if name:

@@ -128,7 +128,7 @@ SKIPPED = {
     **{(name, "preserved name set"): HOLDS_IT for name in ("tagged", "png", "tiff")},
 }
 #: Items read as ExifTool reads them, written by no case of S2 (S3's).
-READ_ONLY = ("cut_short", "no_picture")
+READ_ONLY = ("cut_short", "no_picture", "xmp_lowercase_names")
 #: {item: the sentence the own JPEG reader refuses it with}: what J2 joins (an extension, the IFD0 packet), what no
 #: read is given (two packets), a block the walk cannot follow, a file with no picture or no JPEG. S5 reads every other
 #: JPEG item as ExifTool's whole read.
