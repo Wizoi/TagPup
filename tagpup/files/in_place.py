@@ -26,9 +26,10 @@ the first scan's header, its EXIF, IPTC and XMP bodies changed and every other b
 (`new_header`, field_values.write): TagPup's own writer (tagpup.files.segment_edits.new_header), which keeps each
 segment at its old length (XMP by the whitespace before its packet's end, EXIF by zero bytes after its last data, IPTC
 by a dummy 8BIM resource, containers.PAD_RESOURCE). It is not a patch's, and the caller rewrites the whole file, when
-the file is no JPEG or holds two segments of one kind, an extended XMP, or bytes after its last 8BIM resource
-(`_header_of`), or the writer answers no header (segment_edits' rules: a change that does not fit, a segment it would
-have to make, a field it does not write, an XMP packet in IFD0). The photo is opened once, with no sharing on Windows, from the
+the file is no JPEG or holds two segments of one kind, or bytes after its last 8BIM resource (`_header_of`), or
+the writer answers no header (segment_edits' rules: a change that does not fit, a segment it would have to make, a field
+it does not write, an XMP packet in IFD0, a property its extended XMP holds). An extended XMP's segments are never
+written: the main packet is patched and they keep their bytes (J3b). The photo is opened once, with no sharing on Windows, from the
 read of its header to the last byte written, so no other program writes it, nor reads it half written, meanwhile; one
 that holds it open already makes it the rewrite's. Every read and write of it is bounded (shares.bounded, SECONDS).
 
@@ -261,12 +262,13 @@ def _truncate(handle, size):
 
 def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
-    patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or an APP13 holding bytes after
-    its last resource or a resource of another signature than 8BIM (iptc_block's edit refuses both)."""
+    patch's: no JPEG, no scan found, two segments of one patched kind, or an APP13 holding bytes after its last resource
+    or a resource of another signature than 8BIM (iptc_block's edit refuses both). An extended XMP is the writer's to
+    take or refuse (segment_edits: the main packet edited, the extension kept)."""
     layout = containers.read(handle)
     if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
-    if any(len(layout.of_kind(kind)) > 1 for kind in PATCHED_KINDS) or layout.of_kind("xmp-extension"):
+    if any(len(layout.of_kind(kind)) > 1 for kind in PATCHED_KINDS):
         return None
     if any(segment.stray or any(each.foreign for each in segment.resources) for segment in layout.of_kind("iptc")):
         return None

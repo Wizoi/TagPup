@@ -92,7 +92,8 @@ NEW_ENTRY = ("an Exif IFD entry its EXIF lacks (DateTimeOriginal), data after th
              "table alone")
 REWRITTEN_BY_EXIFTOOL = {
     "two_app13": ("two APP13 segments (J3b)", None), "two_exif": ("two EXIF segments (J3b)", None),
-    "extended_xmp": ("an extended XMP (J3b)", None), "ifd0_xmp": ("an XMP packet in IFD0 (J3b)", None),
+    "ifd0_xmp": ("an XMP packet in IFD0 (J3b)", None),
+    "extension_holds_subject": ("its extended XMP holds dc:subject, the copy ExifTool's read answers", ("keyword added",)),
     "rdf_root": ("a packet whose root is rdf:RDF, no x:xmpmeta: the XMP editor refuses its edit", None),
     "camera": (NO_XMP, ("keyword added", "person added", "caption set", "preserved name set", "title set",
                         "Date Taken set", "a mint")),
@@ -118,7 +119,10 @@ WRITES = {
     "app13_without_iptc": (("caption set", "keyword added"), P, {}),
     "two_app13": (("last keyword taken off", "caption cleared"), R, {}),
     "two_exif": (("Date Taken shifted", "turned right"), R, {}),
-    "extended_xmp": (("keyword added", "a bake of 40"), R, {}),
+    "extended_xmp": (("keyword added", "last keyword taken off", "turned right", "a bake of 40"), P,
+                     {"a bake of 40": R}),
+    "extension_reordered": (("caption set",), P, {}),
+    "extension_holds_subject": (("keyword added", "caption set"), R, {"caption set": P}),
     "big_xmp": (("keyword added",), P, {}),
     "mpf": (("keyword added", "Date Taken shifted"), P, {}),
     "trailer": (("keyword added", "Date Taken shifted"), P, {}),
@@ -179,7 +183,7 @@ REFUSED = {"no_picture": "ExifTool: Error: Corrupted JPEG image",
            "text_named_jpg": "ExifTool: Error: Not a valid JPG (looks more like a TXT)"}
 #: {item: tags (by name) ExifTool's rewrite lays out again, by its own rule}: where the picture lies (a TIFF's strips,
 #: an MPO's second frame: as KNOWN's ThumbnailOffset). An EXIF IFD a rewrite makes is its own too (landed).
-ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",)}
+ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",), "extension_holds_subject": ("XMP-xmpNote",)}
 #: What a bake's write makes beside its fields, set aside from "a tag outside it": past 64 KB, the extended packet's GUID
 #: (ExifTool's digest of the part it split off).
 BAKE_ALSO = ("XMP-xmpNote",)

@@ -378,9 +378,10 @@ class ABakeIsWritten(BakeCase):
                     self.assertTrue(et.get_tags([a], tags=["XMP:HasExtendedXMP"])[0].get("XMP:HasExtendedXMP"))
                 self.assertGreater(os.path.getsize(a), 80 * 1024)
 
-    def test_a_tag_added_to_a_photo_whose_bake_spans_extended_xmp_is_rewritten_and_keeps_its_bake(self):
-        # A photo holding an extended XMP segment is never the own writer's to patch (in_place._header_of refuses it):
-        # a tag added, and its undo, are ExifTool's rewrite, which carries the extended XMP whole.
+    def test_a_tag_added_to_a_photo_whose_bake_spans_extended_xmp_is_patched_and_keeps_its_bake(self):
+        # A photo holding an extended XMP segment is the own writer's (J3b): its main packet patched, the extension
+        # kept byte for byte with the GUID and digest its main packet names, so the bake still reads whole; a tag added
+        # and its undo are each one patch.
         a = self.make_read("a.jpg")
         values = self.values(60)
         baked = self.bake([a], values)
@@ -389,14 +390,15 @@ class ABakeIsWritten(BakeCase):
         def extended():
             return containers.read(io.BytesIO(bytes_of(a))).of_kind("xmp-extension")
         self.assertTrue(extended(), "60 faces no longer span an extended XMP")
+        parts = [bytes_of(a)[each.offset:each.end] for each in extended()]
         with mock.patch.object(file_journal, "save_patch", wraps=file_journal.save_patch) as saved:
             added = self.add([a])
-            self.assertEqual((1, [], 0), (added.changed, added.errors, saved.call_count), "patched, or not written")
+            self.assertEqual((1, [], 1), (added.changed, added.errors, saved.call_count), "not patched, or not written")
             self.assertEqual(["Beach", "Harbour"], keywords_of(a))
-            self.assertTrue(extended())
+            self.assertEqual(parts, [bytes_of(a)[each.offset:each.end] for each in extended()], "the extension kept")
             self.assert_baked(a, values, 60)
             undone = self.undo(added.details["change"])
-            self.assertEqual((1, [], 0), (undone.changed, undone.errors, saved.call_count))
+            self.assertEqual((1, [], 2), (undone.changed, undone.errors, saved.call_count))
         self.assertEqual(["Beach"], keywords_of(a))
         self.assertTrue(extended())
         self.assert_baked(a, values, 60)

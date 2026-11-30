@@ -920,6 +920,29 @@ def extension_copies_differing(path, exiftool, _ffmpeg=None):
 
 
 @_item(".jpg")
+def extension_holds_subject(path, exiftool, _ffmpeg=None):
+    """`extended_xmp`, its main packet's dc:subject moved into its extension (its GUID the new digest): ExifTool's split
+    moves a property of more than 10 KB into the extension whole, so a keyword write of it must write the extension, the
+    copy ExifTool's read answers; the library's edit of the main packet alone leaves it to ExifTool's rewrite. User
+    action: a photo of many keywords given ExifTool's bake."""
+    def lay(data):
+        import re
+        from tagpup.files import containers
+        main, part = _one(data, "xmp"), _one(data, "xmp-extension")
+        packet = data[main.offset:main.end]
+        subject = re.search(rb"\s*<dc:subject>.*?</dc:subject>", packet, re.S).group(0)
+        body = data[part.offset + 4 + len(containers.XMP_EXTENSION_HEAD):part.end]
+        extended = body[40:].replace(b"</rdf:RDF>", (
+            b"<rdf:Description rdf:about='' xmlns:dc='http://purl.org/dc/elements/1.1/'>" + subject
+            + b"</rdf:Description></rdf:RDF>"), 1)
+        guid = hashlib.md5(extended).hexdigest().upper().encode("ascii")
+        packet = packet[4:].replace(subject, b"").replace(body[:32], guid)
+        laid = segment(0xE1, containers.XMP_EXTENSION_HEAD + guid + struct.pack(">II", len(extended), 0) + extended)
+        return data[:main.offset] + segment(0xE1, packet) + data[main.end:part.offset] + laid + data[part.end:]
+    return _laid(path, exiftool, "extended_xmp", lay)
+
+
+@_item(".jpg")
 def baked(path, exiftool, _ffmpeg=None):
     """`tagged` given a bake of 3 faces, its regions and face vectors in the main packet: 62,158 of 62,161 JPEGs hold a
     bake."""
