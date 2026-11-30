@@ -56,19 +56,21 @@ class _Block:
     after the last 8BIM resource left unread, a NUL inside a text kept, a byte of a UTF-8 text that is not UTF-8 read as
     "?", a dataset other than Keywords held twice answered by its last, a character set (1:90) held more than once
     taken when every copy is the UTF-8 marker (3 / 0 / 0 / 0 JPEGs hold two, counted 2026-11-29), resources of another
-    signature than 8BIM walked past (containers.photoshop_resources' `every`)."""
+    signature than 8BIM walked past (containers.Resource.foreign)."""
 
     def __init__(self, body, limit, lenient=False):
         self.lenient = lenient
         if len(body) > limit:
             raise _Refused("The APP13 segment is %d bytes, over the %d it can hold." % (len(body), limit))
-        found = containers.photoshop_resources(body, every=lenient)
+        found = containers.photoshop_resources(body)
         if found is None:
             raise _Refused("The APP13 segment is not a Photoshop 3.0 one.")
         self.body, (self.resources, stray) = body, found
         if stray and not lenient:
-            raise _Refused("%d bytes after the last 8BIM resource are no resource." % stray)
-        blocks = [each for each in self.resources if each.id == containers.IPTC_RESOURCE]
+            raise _Refused("%d bytes after the last resource are no resource." % stray)
+        if any(each.foreign for each in self.resources) and not lenient:
+            raise _Refused("The APP13 segment holds a resource signed other than 8BIM, which an edit does not lay again.")
+        blocks = [each for each in self.resources if each.iptc]
         if len(blocks) > 1:
             raise _Refused("The segment holds two IPTC (0x0404) resources.")
         self.iptc = blocks[0] if blocks else None

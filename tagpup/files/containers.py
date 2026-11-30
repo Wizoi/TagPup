@@ -19,8 +19,9 @@ cut short, a box that claims more than the file holds, or bytes that are no box 
             slack: the bytes a rewrite of the segment at its old length may use, as the in-place study defined them
             (DECISIONS 2026-11-02, "THE JPEG PATCH IS BUILT WITH THE VIDEOS"): XMP's whitespace between </x:xmpmeta>
             and the packet's end (one newline kept), EXIF's zero bytes after the last data its IFDs point at, IPTC's
-            dummy 8BIM resource (PAD_RESOURCE) at the end; and bytes after the last 8BIM resource that are no resource
-            (`stray`), which break ExifTool's next write and Windows' reader.
+            dummy 8BIM resource (PAD_RESOURCE) at the end; its resources, of another signature than 8BIM too, as
+            ExifTool's read walks them (`Resource.foreign`, which an edit refuses); and bytes after the last resource
+            that are no resource (`stray`), which break ExifTool's next write and Windows' reader.
 """
 import struct
 from dataclasses import dataclass, field
@@ -283,13 +284,26 @@ class Video:
 
 @dataclass(frozen=True)
 class Resource:
-    """One 8BIM resource of a Photoshop (APP13) segment: `size` is the whole resource, header and padding included;
-    its data is `length` bytes at file offset `data`."""
+    """One resource of a Photoshop (APP13) segment: `size` is the whole resource, header and padding included; its data
+    is `length` bytes at file offset `data`; `signature` 8BIM, or another ExifTool's read walks past (_OTHER_SIGNATURES:
+    1 / 0 / 0 / 0 JPEGs hold PHUT resources before the IPTC block, counted 2026-11-30)."""
     id: int
     offset: int
     size: int
     data: int
     length: int
+    signature: bytes = b"8BIM"
+
+    @property
+    def foreign(self):
+        """Of another signature than 8BIM: none of its ids is Photoshop's, and an edit, which lays again only what it
+        reads, refuses the segment holding it (iptc_block, in_place)."""
+        return self.signature != b"8BIM"
+
+    @property
+    def iptc(self):
+        """The IPTC block (0x0404) of Photoshop's."""
+        return self.id == IPTC_RESOURCE and not self.foreign
 
 
 @dataclass(frozen=True)
@@ -801,15 +815,13 @@ def ifd(tiff, at, order):
     return entries, next_ifd
 
 
-def photoshop_resources(body, every=False):
-    """(the 8BIM resources of an APP13 segment's `body` -- what follows its marker and length -- each at its offset in
-    `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's.
-    `every` walks past the resources of another signature too, as ExifTool's read does (_OTHER_SIGNATURES; 1 / 0 / 0 /
-    0 JPEGs hold PHUT resources before the IPTC block, counted 2026-11-30): a read's walk, never an edit's, which
-    refuses bytes it does not lay again."""
+def photoshop_resources(body):
+    """(the resources of an APP13 segment's `body` -- what follows its marker and length -- each at its offset in
+    `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's:
+    the layout's walk (_resources), of a body alone."""
     if not body.startswith(_IPTC_HEAD):
         return None
-    return _resources(body[len(_IPTC_HEAD):], len(_IPTC_HEAD), _OTHER_SIGNATURES if every else ())
+    return _resources(body[len(_IPTC_HEAD):], len(_IPTC_HEAD))
 
 
 def resource(resource_id, data, name=b"\0\0"):
@@ -853,11 +865,12 @@ def iptc_records(block):
     return found, at
 
 
-def _resources(data, start, others=()):
-    """(the 8BIM resources of a Photoshop segment's `data`, which starts at file offset `start`; how many bytes after
-    the last whole one are not a resource), walking past a resource of a signature in `others` as one of none."""
+def _resources(data, start):
+    """(the resources of a Photoshop segment's `data`, which starts at file offset `start`, 8BIM's and those of the other
+    signatures ExifTool's read walks past (_OTHER_SIGNATURES); how many bytes after the last whole one are not a
+    resource). The one walk of an APP13 segment."""
     found, at = [], 0
-    while len(data) - at >= 12 and (data[at:at + 4] == b"8BIM" or data[at:at + 4] in others):
+    while len(data) - at >= 12 and (data[at:at + 4] == b"8BIM" or data[at:at + 4] in _OTHER_SIGNATURES):
         resource_id = int.from_bytes(data[at + 4:at + 6], "big")
         name = 1 + data[at + 6]
         name += name & 1
@@ -868,7 +881,6 @@ def _resources(data, start, others=()):
         whole = 6 + name + 4 + length + (length & 1)
         if at + whole > len(data):
             break
-        if data[at:at + 4] == b"8BIM":
-            found.append(Resource(resource_id, start + at, whole, start + size_at + 4, length))
+        found.append(Resource(resource_id, start + at, whole, start + size_at + 4, length, data[at:at + 4]))
         at += whole
     return tuple(found), len(data) - at

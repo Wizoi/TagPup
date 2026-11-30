@@ -348,6 +348,27 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
                          (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
 
+    def test_a_photo_holding_a_resource_of_another_signature_is_rewritten(self):
+        # ImageReady's PHUT resource in the APP13, before the IPTC block (1 / 0 / 0 / 0 photos): the read walks past it
+        # as ExifTool's does; the patch lays again only what it reads, so in_place._header_of refuses the photo first.
+        a = self.make("a.jpg", row=False)
+        data = read(a)
+        app13 = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
+        head = app13.offset + 4 + len(b"Photoshop 3.0\0")
+        body = data[head:app13.end] + b"PHUT" + containers.resource(0x0835, bytes(68))[4:]
+        laid = data[:app13.offset] + corpus.iptc_segment(body) + data[app13.end:]
+        with open(a, "wb") as handle:
+            handle.write(laid)
+        self.assertEqual(1, read(a).count(b"PHUT"))
+        self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
+        with mock.patch.object(segment_edits, "new_header", wraps=segment_edits.new_header) as asked, \
+                saves_counted() as saved:
+            result = self.add([a])
+        self.assertEqual((1, [], 0, 0), (result.changed, result.errors, saved.call_count, asked.call_count),
+                         result.message())
+        self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
+                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+
     def test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing(self):
         # The photo panel's Save of the same keywords again, and Add to all selected of a tag the photo has. The file
         # holds them in XMP, IPTC the old set, as the first save's patch left it: holding it already, as a write would

@@ -236,13 +236,14 @@ def _truncate(handle, size):
 
 def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
-    patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or bytes after the last 8BIM."""
+    patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or an APP13 holding bytes after
+    its last resource or a resource of another signature than 8BIM (iptc_block's edit refuses both)."""
     layout = containers.read(handle)
     if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
     if any(len(layout.of_kind(kind)) > 1 for kind in PATCHED_KINDS) or layout.of_kind("xmp-extension"):
         return None
-    if any(segment.stray for segment in layout.of_kind("iptc")):
+    if any(segment.stray or any(each.foreign for each in segment.resources) for segment in layout.of_kind("iptc")):
         return None
     end = layout.segments[-1].end
     handle.seek(0)

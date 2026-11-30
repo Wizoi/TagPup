@@ -270,13 +270,11 @@ def _xmp_held(layout, header, exif):
 
 def _block_held(kind, layout, header):
     """{name: value} its block's read arm answers of the header's segment of `kind` ({} for none), or a Refusal: the
-    first of two EXIF segments, as ExifTool reads it; the APP13 holding the IPTC block, found by the read's walk
-    (containers.photoshop_resources' `every`). XMP is _xmp_held's."""
+    first of two EXIF segments, as ExifTool reads it; the APP13 holding the IPTC block, by the layout's walk of its
+    resources (containers.Segment.resources). XMP is _xmp_held's."""
     found = layout.of_kind(kind)
     if kind == "iptc":
-        found = [each for each in found if any(
-            r.id == containers.IPTC_RESOURCE
-            for r in containers.photoshop_resources(header[each.offset + 4:each.end], every=True)[0])]
+        found = [each for each in found if any(resource.iptc for resource in each.resources)]
         if len(found) > 1:
             return containers.Refusal("It holds two IPTC blocks, in two APP13 segments; nothing was read from it.")
     if not found:
