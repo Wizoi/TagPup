@@ -974,6 +974,25 @@ def ifd0_xmp_differing(path, exiftool, _ffmpeg=None):
 
 
 @_item(".jpg")
+def ifd0_xmp_rating_differing(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its APP1 packet given an xmp:Rating another than the IFD0 packet's and the EXIF's, its length as it
+    was: ExifTool answers the later packet's, xmp:Rating being read at priority 1 and the EXIF's Rating at 0 (1 / 0 / 0
+    / 0 JPEGs, counted 2026-11-30)."""
+    def lay(data):
+        import re
+        held = _one(data, "xmp")
+        segment = data[held.offset:held.end]
+        about = re.search(rb"rdf:about=('[^']*')", segment).group(1)
+        rating = (b"<rdf:Description rdf:about=" + about + b" xmlns:xmp='http://ns.adobe.com/xap/1.0/'>"
+                  b"<xmp:Rating>4</xmp:Rating></rdf:Description>\n")
+        laid = segment.replace(b"</rdf:RDF>", rating + b"</rdf:RDF>", 1).replace(b" " * len(rating) + b"<?xpacket end",
+                                                                               b"<?xpacket end", 1)
+        assert len(laid) == len(segment), "the packet's padding takes the description"
+        return data[:held.offset] + laid + data[held.end:]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
+
+
+@_item(".jpg")
 def ifd0_xmp_padded_after(path, exiftool, _ffmpeg=None):
     """`ifd0_xmp`, its IFD0 packet's padding but one blank moved after the wrapper's end, its length as it was, as 27 /
     0 / 0 / 0 JPEGs hold theirs (counted 2026-11-30): ExifTool reads it."""

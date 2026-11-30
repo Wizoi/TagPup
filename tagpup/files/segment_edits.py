@@ -228,20 +228,18 @@ def _packet_held(packet):
     return containers.Refusal(NOT_READ_XMP % found.reason) if isinstance(found, containers.Refusal) else found
 
 
-def _outranked(name, exif):
-    """Whether the EXIF (`exif`, exif_block.held's) holds a tag of the name ExifTool gives the XMP property `name` (its
-    local name with a capital first letter: DateTimeOriginal, CreateDate, Orientation, Rating, Make, Model, LensMake,
-    LensModel). ExifTool keeps one tag of a name and numbers the others as copies; its EXIF outranks its XMP, so of two
-    XMP copies the first found is the first copy, and the one an XMP read answers."""
-    local = name.split(":", 1)[1]
-    return local[:1].upper() + local[1:] in exif
+#: The XMP properties ExifTool reads at priority 0 (XMP.pm: the exif, tiff and exifEX tables' PRIORITY, xmp:CreateDate's
+#: and xmp:ModifyDate's Priority). ExifTool keeps one tag of a name and numbers the others as copies, a tag found later
+#: taking the name only at a priority no lower than its holder's; so of two packets' copies of one of these the first is
+#: answered, of any other (dc's, xmp:Rating) the later.
+_FIRST_COPY_KEPT = ("exif:", "tiff:", "exifEX:", "xmp:CreateDate", "xmp:ModifyDate")
 
 
 def _xmp_held(layout, header, exif):
     """{name: value} of the photo's XMP as ExifTool reads it, or a Refusal: the packet the EXIF holds (`exif`,
     exif_block.held's PACKET: 39 / 0 / 0 / 0) and the APP1 packet, in file order, a property both hold answered by the
-    later, or by the earlier where the EXIF holds a tag of its name (_outranked: the photo_index JPEGs whose two packets
-    differ in DateTimeOriginal); then the extension the APP1 packet names, joined by its GUID (xmp_packet.joined: 2,488
+    later, or by the earlier where ExifTool reads it at priority 0 (_FIRST_COPY_KEPT: the photo_index JPEGs whose two
+    packets differ in DateTimeOriginal); then the extension the APP1 packet names, joined by its GUID (xmp_packet.joined: 2,488
     / 85 / 5 / 7), which ExifTool reads after every segment."""
     main = layout.of_kind("xmp")
     packets = [(segment.offset, header[segment.offset + 4 + len(containers.XMP_HEAD):segment.end]) for segment in main]
@@ -253,7 +251,7 @@ def _xmp_held(layout, header, exif):
         if isinstance(found, containers.Refusal):
             return found
         values.update({name: value for name, value in found.items()
-                       if name not in values or not _outranked(name, exif)})
+                       if name not in values or not name.startswith(_FIRST_COPY_KEPT)})
         if main and at == main[0].offset:
             named = found.get(xmp_packet.EXTENDED)
     parts = [header[segment.offset + 4 + len(containers.XMP_EXTENSION_HEAD):segment.end]
