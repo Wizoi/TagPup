@@ -4,7 +4,7 @@ records grouped names only (metadata.raw_metadata) and every reader reads them a
 nothing. A row read or saved afterwards is recorded by G's recorders that way: no command keeps it so.
 
 Counted read-only 2026-11-29: rows holding a bare key, photo_index 5,665, kr-track 2,169, renton_parkrun 1,305, mu_dance
-1,284; rows the strip changes, 8,807, 2,171, 1,305 and 1,284 (the rest hold only grouped keys no read asks now). No row's
+1,284; rows the strip changes, 8,807, 2,169, 1,305 and 1,284 (the rest hold only grouped keys no read asks now). No row's
 tags, captions, DocumentID, camera, lens or Date Taken reads otherwise once stripped (0 in each).
 
 Rows only: no photo file is read or written. A row keeps its SourceFile and every key the scan reads, each value as it
@@ -15,7 +15,9 @@ each page. With --apply each page of rows is one change of the library's journal
 the run as one line and undoes it (tests/test_bulk_scripts_back_up.py: no copy of the library is taken). It says what
 it wrote, then counts again: "0 row(s) left" is done, and the merge that deletes this program says so.
 
-Run it with TagPup closed and the copy installed before stage G gone (its reads write bare keys back). A row saved or
+Run it with the installed copy at or after 244b99db, which records grouped names: a pre-G copy's `structured` writes
+bare keys back and "0 left" climbs again. The run is consistent with the app open (a changed row is skipped and named);
+closing it is not required. A row saved or
 tagged between the read of its page and its write is skipped and named by id, and the next run strips it if it still
 holds a key to strip. Stopped part way, the pages written stay; run it again. Counts only: no path, no name, no value.
 
