@@ -589,8 +589,11 @@ class Tiff:
     reached by their usual pointer, by "ifd0", "ifd1", "exif", "gps", "interop"; `spans` ((start, end, owner), ...) every
     byte range an IFD points at, its owner ("ifd", offset) for an IFD's own table, (IFD offset, tag) for a value of more
     than four bytes, ("thumbnail", IFD offset) for IFD1's JPEG; `used` the end of the last. `slack` the zero bytes after
-    it (0 when anything else lies there). `unfollowed`: an entry points at bytes the walk does not follow (strips,
-    tiles, SubIFDs, an entry of type IFD)."""
+    it (0 when anything else lies there, or the walk marked an entry). `unfollowed`: an entry points at bytes the walk
+    does not follow (strips, tiles, SubIFDs, an entry of type IFD). `marks`: ((IFD offset, tag), ...) of each entry whose
+    value or thumbnail lies outside the block, and (offset, None) of each IFD whose table does not fit in it: the walk
+    went on past them, as ExifTool's read does (it skips such an entry, and reads nothing of such an IFD), so only a
+    read takes a marked block (exif_block.held); an edit refuses it, and its slack is 0."""
     order: str
     size: int
     ifds: tuple
@@ -599,6 +602,7 @@ class Tiff:
     used: int
     slack: int
     unfollowed: bool
+    marks: tuple = ()
 
 
 def tiff_head(tiff):
@@ -613,18 +617,20 @@ def tiff_head(tiff):
 
 
 def exif_tiff(tiff):
-    """The `Tiff` of an EXIF block's TIFF bytes, or None when its structure cannot be followed: no TIFF header, an IFD
-    or a value that does not fit in the block, an entry of no TIFF type (walk)."""
+    """The `Tiff` of an EXIF block's TIFF bytes, or None when it has no TIFF header or an entry of no TIFF type (walk).
+    An IFD or a value that does not fit in the block is marked in it (`Tiff.marks`)."""
     head = tiff_head(tiff)
     return None if head is None else walk(tiff, head[1], head[0])
 
 
 def walk(tiff, first, order):
     """The `Tiff` of the IFDs of `tiff` from the IFD at offset `first`, in struct's byte `order` ("<" or ">"), every
-    offset counted from the start of `tiff`; None when its structure cannot be followed: an IFD or a value that does not
-    fit in `tiff`, an entry of no TIFF type. An IFD reached twice (a loop) is walked once. The one walk of IFDs: an EXIF
-    block's from its TIFF header (exif_tiff), and a bare IFD's, which has none, from where its container says."""
-    ifds, named, spans, unfollowed = [], {}, [], False
+    offset counted from the start of `tiff`; None for an entry of no TIFF type (0 of the libraries' JPEGs: DECISIONS
+    2026-11-29). An IFD whose table, or a value or a thumbnail that, does not fit in `tiff` is marked (`Tiff.marks`) and
+    the walk goes on past it: 7 / 0 / 0 / 0 JPEGs hold one. An IFD reached twice (a loop) is walked once. The one walk of
+    IFDs: an EXIF block's from its TIFF header (exif_tiff), and a bare IFD's, which has none, from where its container
+    says."""
+    ifds, named, spans, unfollowed, marks = [], {}, [], False, []
     queue, seen = [(first, "ifd0")], set()
     while queue:
         at, name = queue.pop()
@@ -633,7 +639,8 @@ def walk(tiff, first, order):
         seen.add(at)
         found = ifd(tiff, at, order)
         if found is None or found[1] is None:
-            return None
+            marks.append((at, None))
+            continue
         here = Ifd(at, tuple(found[0]), found[1])
         ifds.append(here)
         if name:
@@ -647,7 +654,8 @@ def walk(tiff, first, order):
             length = TIFF_TYPE_SIZES[kind] * n
             if length > 4:
                 if value + length > len(tiff):
-                    return None
+                    marks.append((at, tag))
+                    continue
                 spans.append((value, value + length, (at, tag)))
             if tag in _SUB_IFDS:
                 queue.append((value, _SUB_IFDS[tag] if name == ("exif" if tag == 0xA005 else "ifd0") else None))
@@ -656,13 +664,14 @@ def walk(tiff, first, order):
         if len(thumbnail) == 2:
             end = thumbnail[0x0201] + thumbnail[0x0202]
             if end > len(tiff):
-                return None
-            spans.append((thumbnail[0x0201], end, ("thumbnail", at)))
+                marks.append((at, 0x0201))
+            else:
+                spans.append((thumbnail[0x0201], end, ("thumbnail", at)))
         queue.append((here.next, "ifd1" if name == "ifd0" else None))
     used = max([8] + [end for _start, end, _owner in spans])
     rest = tiff[used:]
-    return Tiff(order, len(tiff), tuple(ifds), named, tuple(spans), used, 0 if rest.strip(b"\0") else len(rest),
-                unfollowed)
+    return Tiff(order, len(tiff), tuple(ifds), named, tuple(spans), used,
+                0 if marks or rest.strip(b"\0") else len(rest), unfollowed, tuple(marks))
 
 
 def value_bytes(tiff, entry):

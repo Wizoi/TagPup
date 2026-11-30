@@ -158,7 +158,7 @@ def _vendor(tiff, ifd0):
 
 def _exif(tiff, counts, makers):
     layout = containers.exif_tiff(tiff)
-    if layout is None or "ifd0" not in layout.named:
+    if layout is None or layout.marks or "ifd0" not in layout.named:
         counts["EXIF structure not followed"] += 1
         return
     order, named = layout.order, layout.named

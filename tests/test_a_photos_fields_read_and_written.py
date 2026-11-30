@@ -62,7 +62,7 @@ import test_file_journal  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.files import bake, containers, exiftool_session, field_values, images, in_place, lock_owners, metadata  # noqa: E402
-from tagpup.files import exif_block, segment_edits, shares  # noqa: E402
+from tagpup.files import segment_edits, shares  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 
@@ -130,13 +130,12 @@ SKIPPED = {
 #: Items read as ExifTool reads them, written by no case of S2 (S3's).
 READ_ONLY = ("cut_short", "no_picture", "xmp_lowercase_names")
 #: {item: the sentence the own JPEG reader refuses it with}: what J2 joins (an extension, the IFD0 packet), what no
-#: read is given (two packets), a block the walk cannot follow, a file with no picture or no JPEG. S5 reads every other
-#: JPEG item as ExifTool's whole read.
+#: read is given (two packets), a tag held in two IFDs it does not choose between, a file with no picture or no JPEG.
+#: S5 reads every other JPEG item as ExifTool's whole read: a block the walk could not follow wholly among them, read as
+#: ExifTool reads it (exif_value_outside, exif_count_overflow, exif_cut_mid_ifd; J2).
 OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "extended_xmp": segment_edits.EXTENDED_XMP,
                "ifd0_xmp": segment_edits.XMP_IN_IFD0, "no_picture": segment_edits.NO_PICTURE,
                **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_JPEG),
-               **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd"),
-                                exif_block.UNFOLLOWED + " Nothing was read from it."),
                "make_in_ifd0_and_exif": "Tag 0x010F is held in ifd0, exif: ExifTool's choice among its copies is no rule "
                                         "TagPup reads. Nothing was read from it."}
 #: The fields S1 and S3 read: every field the index reads, each by its group.
