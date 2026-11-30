@@ -35,6 +35,11 @@ through fails test_a_photo_with_two_app13_segments_is_rewritten; file_changes._h
 (the planner before the fix), or in_place.patch_jpeg answering () when no byte changes, fails
 test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing; segment_edits giving in_place a packet
 without xmp_packet.checked (the code before stage J2b-2) fails test_a_packet_failing_its_check_writes_no_byte_and_journals_nothing.
+
+A caption written into a just-look photo holding two pictures (MPF) and no IPTC is the library's rewrite
+(segment_edits.new_file, J3a): its IPTC segment made after the MPF, whose offset of the second picture moves by it, so
+ExifTool, the oracle, finds that picture where it was, ending where the file ends. On the code before J3a it is
+ExifTool's rewrite, refused here; new_file not moving the MPF's offsets fails it.
 """
 import io
 import json
@@ -387,6 +392,27 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
                          result.message())
         self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
                          (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+
+    def test_a_caption_into_a_photo_of_two_pictures_with_no_iptc_makes_its_iptc_and_moves_the_second(self):
+        photo = corpus.of("mpf", self.folder, EXIFTOOL, None)
+        data = read(photo)
+        app13 = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
+        data = data[:app13.offset] + data[app13.end:]       # before the MPF: its offsets as they were
+        with open(photo, "wb") as handle:
+            handle.write(data)
+        second = data[-3359:]
+        values = {"XMP:Description": "Boats at dusk", "IPTC:Caption-Abstract": "Boats at dusk",
+                  "EXIF:ImageDescription": "Boats at dusk"}
+        with mock.patch.object(field_values, "_command", side_effect=AssertionError("ExifTool's rewrite was run")):
+            self.assertEqual((), tuple(exiftool_fields.opened(self, EXIFTOOL).write(photo, values)))
+        now = read(photo)
+        markers = [each.marker for each in containers.read(io.BytesIO(now)).segments]
+        self.assertEqual([0xE0, 0xE1, 0xE1, 0xE2, 0xED, 0xDB], markers[:6], "the IPTC made after the MPF")
+        with ExifToolSession(executable=EXIFTOOL) as et:
+            (found,) = et.get_tags([photo], ["MPImageStart", "MPImageLength", "IPTC:Caption-Abstract"])
+        self.assertEqual("Boats at dusk", found["IPTC:Caption-Abstract"])
+        self.assertEqual((len(now), second), (found["MPF:MPImageStart"] + found["MPF:MPImageLength"],
+                                              now[found["MPF:MPImageStart"]:]))
 
     def test_a_photo_holding_a_resource_of_another_signature_is_rewritten(self):
         # ImageReady's PHUT resource in the APP13, before the IPTC block (1 / 0 / 0 / 0 photos): the read walks past it
