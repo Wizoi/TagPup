@@ -438,8 +438,16 @@ its bytes, the IPTCDigest (0x0425) among them, left stale (DECISIONS 2026-11-03)
 or gives the room, so the body keeps its length when the change fits; `length_changed` says it did not, for the caller to
 choose a patch or a rewrite. No 1:90 reads as cp1252, as ExifTool reads it; a block stays so while every owned value fits
 cp1252, and is else given 1:90 UTF-8 and its owned values written in UTF-8. An edit is walked again and read back, its
-values, character set and every kept dataset and resource compared, before it is answered. A file with two APP13
-segments is its caller's to refuse (`containers.Jpeg.iptc` is None). Scenario test:
+values, character set and every kept dataset and resource compared, before it is answered. Bytes it does not
+lay are kept where they were (J3b): a resource of another signature (ImageReady's PHUT), bytes after the last resource,
+and bytes after the last whole dataset (a dataset cut short, stray bytes), which ExifTool's write drops and its read
+stops at, so either reads alike and nothing the photo holds is lost; a 1:90 held twice, each the UTF-8 marker, is kept
+as ExifTool's write keeps it. Of two APP13 segments the caller edits the one holding 0x0404 and keeps the other byte
+for byte (`segment_edits._segments`). Every live two-APP13 photo (0 / 2 / 3 / 0) is Photoshop's split, a thumbnail
+cut where the first segment ends: the bytes after the first's last resource are the head of the resource split, kept
+at its end by an edit, so the bodies joined after their heads (`containers.joined_resources`, as ExifTool's read joins
+them) still walk whole. Two whose join leaves bytes over, holds two IPTC blocks, or holds one no segment's own walk
+holds whole are no write of the library's (`in_place._app13_kept`). Scenario test:
 `tests/test_iptc_block_edits_what_it_owns.py` (F1), which failed on each of 7 deliberately broken copies of the module
 (2026-11-03: the read-back skipped, the `kept` check skipped, each with and without a fault of the layout behind it; no
 version dataset added; zero bytes after the last dataset kept). T1c (2026-11-27) moved only its save-that-moves-nothing
@@ -512,15 +520,19 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   packet laid again with `xmp_packet.RESERVE` of padding, an EXIF grown at its end, an IPTC block grown or made where
   the photo has none, a NUL XMP segment given a blank packet, #2349), the header laid again with every other segment and
   byte as it was, the MPF's offsets moved; None, ExifTool's rewrite, for what it does not make yet (an EXIF entry or a
-  segment the photo lacks but IPTC; an Exif IFD entry the photo lacks; an rdf-root packet; an XMP over its 64 KB segment, J3b's split; the layouts of J3b). A
+  segment the photo lacks but IPTC; an Exif IFD entry the photo lacks; an rdf-root packet; an XMP over its 64 KB segment, J3b-2's split; an XMP packet in IFD0, J3b-2; an extended
+  XMP holding a property the write names, the copy ExifTool's read answers). An extended XMP's segments are
+  kept byte for byte, the main packet edited (J3b). A
   block an editor built that does not read back as written (an XMP packet failing `checked`, an EXIF or IPTC block's
   `Refusal(fault=True)`) is `Refused`, never either rewrite. The census of which writer takes each operation on the four
   libraries: docs/plans/own-metadata-library.md, J3a.
 - **No patch**: an unmapped field; a value it cannot spell; any editor's Refusal or DoesNotFit or `length_changed`
   (never `grow`); a change for a segment the photo lacks (a rewrite: the library's makes an IPTC block, ExifTool's
   any other), a clear of one it lacks
-  changing nothing; a photo holding two segments of a patched kind (two EXIF 4 / 0 / 0, two APP13 0 / 2 / 3 in the census
-  above), refused before this module by `in_place._header_of`, whatever the write changes; a photo whose EXIF IFD0 holds
+  changing nothing; a photo holding two XMP segments (0 in the census), or two APP13 of which both hold an IPTC
+  block or one holds bytes after its last resource, refused before this module by `in_place._header_of`, whatever the
+  write changes (two EXIF segments, 73 / 0 / 0 / 0, are each given the write as ExifTool's write gives each, a patch
+  where both fit; of two APP13, 0 / 2 / 3 / 0, the one holding the IPTC block is edited, J3b); a photo whose EXIF IFD0 holds
   an XMP packet of its own (tag 0x02BC, Windows Live Photo Gallery's; ExifTool's read answers that copy, so a patch of
   the APP1 packet alone reads back unwritten; #3108), whatever the write changes, IFD0 read only to its tag list; a rotation of a photo with no EXIF Orientation whose slack does not hold IFD0's table moved (the editor's
   DoesNotFit, docs above, "The EXIF block editor"): the library's rewrite moves it, grown (J3a-2).

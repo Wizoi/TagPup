@@ -497,6 +497,42 @@ a segment split (`xmp_packet.split`: GUID, MD5, chunk offsets); the IFD0 packet 
 written as the oracle reads them; two EXIF, the first written and the second kept; bytes after the last 8BIM, and an IPTC block's unreadable tail, kept. Gate: a corpus item for each, laid from a
 census class, conformance step 2; `--real-exiftool`. Rollback: a revert.
 
+*J3b as built (2026-11-30), cut at the layouts the editors keep; a packet's split and the IFD0 packet are J3b-2.*
+An extended XMP is kept byte for byte and the main packet patched or rewritten (`segment_edits._extension_kept`); a
+write naming a property the extension holds stays ExifTool's. Two EXIF segments are each given the write, as
+ExifTool's write gives each (not "the first written and the second kept": ExifTool's read answers the later copy, so
+both must hold the value); the read stays on the first, no live later copy differing in a name read. Of two APP13 the
+one holding the IPTC block is edited and the other kept byte for byte, taken when their bodies, joined after their
+heads as ExifTool's read joins them, walk whole (`in_place._app13_kept`, `containers.joined_resources`): every live
+one is Photoshop's split, a thumbnail cut where the first segment ends, whose head the edit keeps at that segment's
+end. The IPTC editor keeps where they were a resource not 8BIM (PHUT), bytes after the last resource, bytes after
+the last whole dataset (ExifTool's write drops these; its read stops at them, so both read alike), and a 1:90 held
+twice. Corpus items: extension_reordered (now written), extension_holds_subject, two_exif, two_app13 (laid as the
+split), iptc_tail, iptc_utf8_marked_twice, app13_phut, app13_stray.
+
+Census of every JPEG of the four libraries (read-only, the branch's code, counted 2026-11-30; read 57,392 / 2,181 /
+1,256 of 1,280 / 1,308, photo_index / kr-track / mu_dance / renton_parkrun):
+
+| Layout | photo_index / kr-track / mu_dance / renton_parkrun | Writer now |
+|---|---|---|
+| extended XMP | 2,489 / 85 / 7 / 5 | the library's (main packet); its extension holding a property a write names 0 / 0 / 0 / 0 |
+| two EXIF segments | 73 / 0 / 0 / 0, every pair adjacent | the library's (each written); a later copy differing in a name read: 0 (52 byte for byte alike) |
+| two APP13 segments | 0 / 2 / 0 / 3, every pair adjacent, each a thumbnail split across them | the library's |
+| APP13 bytes after its last resource | 1 / 2 / 0 / 3 (5 of them the split's) | the library's (the one alone, a 0x0421 cut short, ExifTool's write refuses) |
+| an APP13 resource not 8BIM (PHUT) | 1 / 0 / 0 / 0 | the library's |
+| IPTC bytes after the last whole dataset | 251 / 0 / 0 / 0, every one stray bytes, none a dataset cut short | the library's |
+| IPTC 1:90 held twice, each the UTF-8 marker | 3 / 0 / 0 / 0 | the library's |
+| **J3b-2**: an XMP packet over its 64 KB segment (the split) | 69 / 37 / 61 operations (keyword added / last keyword off / caption set) of the J3a census | ExifTool's |
+| **J3b-2**: an XMP packet in IFD0 (0x02BC) | 39 / 0 / 0 / 0 | ExifTool's |
+| an EXIF block the walk cannot follow | 7 / 0 / 0 / 0 | ExifTool's until J3c |
+
+A sample of copies of live photos of each built class (25 of two EXIF, of extended XMP and of IPTC tails; every
+two-APP13, APP13-stray, PHUT and 1:90-twice photo), each of metadata_check's operations written by ExifTool's rewrite
+and by the library, compared by `metadata_check._Run` (segments outside metadata and the picture, the fields read
+back, ExifTool's whole read tag for tag, its validation): the library's patch or rewrite on every operation, no
+difference but the MPF second image's offset of extended-XMP photos, which ExifTool's rewrite moves with the header's
+length and the patch keeps (80 operations); the one photo ExifTool's write refuses written by the library alone.
+
 **J3c. The bake's write; ExifTool leaves the JPEG path** (Files; about 500 added lines, more deleted). `xmp_packet` writes
 mwg-rs:RegionInfo and TagPup's namespace, so `EDITED_AS` names every field a writer writes; `metadata_check` becomes one
 writer (the library) with the oracle's read of each copy before and after. Deletes ExifTool's JPEG write (`_command`,
