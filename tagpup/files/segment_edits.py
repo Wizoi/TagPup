@@ -81,9 +81,10 @@ XMP_IN_IFD0 = "Its EXIF holds an XMP packet of its own (IFD0 0x02BC) beside its 
 #: A text ExifTool's JSON answers as a number (its EscapeJSON), and its booleans.
 _JSON_NUMBER = re.compile(r"-?(\d|[1-9]\d{1,14})(\.\d{1,16})?([eE][-+]?\d{1,3})?\Z", re.ASCII)
 _JSON_TRUTH = ("true", "false")
-#: An XMP date as ExifTool's read gives it back in EXIF's form (its ConvertXMPDate); any other text starting with a year
-#: has its dashes made colons.
-_XMP_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(:\d{2})?(\S*)\Z", re.ASCII)
+#: An XMP date as ExifTool's read gives it back in EXIF's form (its ConvertXMPDate, 13.59): the whole text a date, a
+#: T or a blank, the time, its seconds if any, blanks, then a zone or a fraction with none in it, a line break after it
+#: allowed (Perl's `$`); any other text starting with a year has its dashes made colons, the rest kept as it is.
+_XMP_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(:\d{2})?\s*(\S*)\n?\Z", re.ASCII)
 _XMP_YEAR = re.compile(r"\d{4}(-\d{2}){0,2}", re.ASCII)
 
 

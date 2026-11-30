@@ -1067,6 +1067,16 @@ def exif_and_xmp_disagree(path, exiftool=None, _ffmpeg=None):
                            _xmp_of(packet('tiff:Make="Othercam" xmp:Rating="4"')))
 
 
+@_item(".jpg")
+def xmp_dates_spaced(path, exiftool=None, _ffmpeg=None):
+    """XMP's two dates in shapes ExifTool's ConvertXMPDate makes EXIF's of and no TagPup write has: a blank before the
+    zone, and a line break after the seconds (Perl's `$` matches before it). 0 / 0 / 0 / 0 (counted 2026-11-29); user
+    action: a packet written by another program."""
+    held = packet("", '<xmp:CreateDate>2019-06-15T10:30:00 +01:00</xmp:CreateDate><exif:DateTimeOriginal'
+                  ' xmlns:exif="http://ns.adobe.com/exif/1.0/">2019-06-15T10:30:00Z\n</exif:DateTimeOriginal>')
+    return _before_picture(path, "xmp_dates_spaced", _xmp_of(held))
+
+
 #: An entry the damaged blocks share: IFD0's Make, held in its entry.
 _INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
 

@@ -42,7 +42,8 @@ into a segment the write's fields are not held in fails S2.1 (the segments outsi
 answering () with no byte written fails S2.1 (the path, and the targets as the oracle reads them); bake._number_text
 rounding a fraction to 3 places fails S2.1's regions as the oracle reads them, which TagPup's own read back agrees with.
 (2026-11-29) exif_block's GPS rational at Perl's 15 digits, not ExifTool's 10, fails S5.1 for gps_south_west; its
-sum of negative SRATIONAL parts kept negative, not its absolute value, fails S5.1 for gps_negative_parts.
+sum of negative SRATIONAL parts kept negative, not its absolute value, fails S5.1 for gps_negative_parts;
+segment_edits' XMP date wanting a T and no blank before the zone fails S5.1 for xmp_dates_spaced.
 """
 import io
 import os
