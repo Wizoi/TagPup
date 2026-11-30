@@ -232,11 +232,11 @@ def put_back(path, record, before):
         raise OSError("the bytes put back did not read back")
 
 
-def _alone(path):
-    """The file at `path` open to read and write (binary), on Windows with no sharing: no other program may open it
-    while this is open, and one that has it open already makes this fail (a sharing violation, winerror 32), a piece
-    of a video being read (shares.read_span) too."""
-    return lock_owners.opened(path, lock_owners.NO_SHARING, write=True)
+def _alone(path, write=True):
+    """The file at `path` open to read and write (binary; to read only, not `write`: a rewrite's), on Windows with no
+    sharing: no other program may open it while this is open, and one that has it open already makes this fail (a
+    sharing violation, winerror 32), a piece of a video being read (shares.read_span) too."""
+    return lock_owners.opened(path, lock_owners.NO_SHARING, write=write)
 
 
 def _write(handle, changes):
@@ -519,7 +519,7 @@ def _opened(path, write=True):
     """The file at `path` opened alone (_alone; to read only, not `write`: a rewrite's, which writes beside it) on a
     bounded call, lent to the patch's later calls (_Lent, a context manager that closes it). Raises Away, or the OSError
     the open raised."""
-    return _Lent(_bounded(path, lambda: lock_owners.opened(path, lock_owners.NO_SHARING, write=write)))
+    return _Lent(_bounded(path, lambda: _alone(path, write)))
 
 
 def _opened_to_patch(path, write=True):
