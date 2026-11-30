@@ -128,7 +128,8 @@ _RUN_PHASES = {WALKING: "walking", WALKING_AGAIN: "walking_again", AFTER_THE_WAL
 PHASE_SAID = {recorded: said for said, recorded in _RUN_PHASES.items()}
 
 #: A walk logs how far it has got every LOG_FOLDERS folders and LOG_SECONDS seconds, whichever is the rarer: on the
-#: share, 2,564 folders in about 12 minutes (photo_index, #1915), never a line a file.
+#: share, 2,564 folders in about 12 minutes (photo_index, #1915), never a line a file. The read after it (_Read) every
+#: LOG_SECONDS seconds.
 LOG_FOLDERS, LOG_SECONDS = 50, 30
 
 _walking_at = contextvars.ContextVar("tagpup_sync_walking_at", default=None)
@@ -148,23 +149,29 @@ def walking_at_into(at):
         _walking_at.reset(token)
 
 
+#: The counts a sync's run says, as two numbers: its walk's (_Walked) folders walked and photo files found, or the
+#: read after it's (_Read) files read of those to read.
+_COUNTED = (("folders", "files"), ("done", "of"))
+
+
 def walked(progress):
     """How far a sync's walk got as its run's row says it -- `progress`, a run's as tagpup.services.activity.under_way
     gives it ({"phase", "counts", "progressed"}), None before the run said or in a library before migration 36 --
-    as the Activity page's Now reads it: {"phase" (WALKING, WALKING_AGAIN, AFTER_THE_WALK), "folders" walked, "files"
-    (photo files found), "progressed" (when it last said)}, or None -- also for a progress this version does not know
-    (a phase it has no name for, counts that are not the two numbers: a row a newer version wrote). Counts only: the
-    folder the walk is at is the process's that walks (walking_at_into)."""
+    as the Activity page's Now reads it: {"phase" (WALKING, WALKING_AGAIN, AFTER_THE_WALK), "folders" walked and "files"
+    (photo files found), or, reading what changed, "done" files read of "of" (_Read), "progressed" (when it last
+    said)}, or None -- also for a progress this version does not know (a phase it has no name for, counts that are not
+    one of those two pairs of numbers: a row a newer version wrote). Counts only: the folder the walk is at is the
+    process's that walks (walking_at_into)."""
     if not isinstance(progress, dict):
         return None
     counts = progress.get("counts")
     phase = PHASE_SAID.get(progress.get("phase"))
     if phase is None or not isinstance(counts, dict):
         return None
-    folders, files = counts.get("folders"), counts.get("files")
-    if not all(isinstance(each, numbers.Number) and not isinstance(each, bool) for each in (folders, files)):
-        return None
-    return {"phase": phase, "folders": folders, "files": files, "progressed": progress.get("progressed")}
+    for pair in _COUNTED:
+        if all(isinstance(counts.get(name), numbers.Number) and not isinstance(counts.get(name), bool) for name in pair):
+            return dict({name: counts[name] for name in pair}, phase=phase, progressed=progress.get("progressed"))
+    return None
 
 
 class _Walked:
@@ -203,6 +210,30 @@ class _Walked:
                         self._clock() - self._began)
         self.phase = AFTER_THE_WALK
         self._tell(None)
+
+
+class _Read:
+    """How far the read after a walk has got (relink_photos.claims_of's `told`): a moved or renamed folder's new files
+    are read one at a time on the share -- 13,448 of photo_index's for one missing row, about 0.07 s each (2026-11-30)
+    -- minutes in which a run that said nothing more than its walk was called stuck (activity.STUCK_AFTER, #3628). Told
+    after each few files (relink_photos.TOLD_EVERY), it tells the run recorded on this thread the files read of those to
+    read, as the walk tells its counts (_Walked: job_runs.tell, at most every 10 s), and logs a line at most every
+    LOG_SECONDS seconds, never a line a file, and once more at the end when it said one. A file that does not answer
+    tells nothing until its read's bound (in_place.SECONDS) ends it, so a read that hangs still goes stuck."""
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._began = self._logged = clock()
+        self._said = False
+
+    def __call__(self, done, of):
+        recorded_runs.tell(_RUN_PHASES[AFTER_THE_WALK], {"done": done, "of": of})
+        now = self._clock()
+        if done < of and now - self._logged >= LOG_SECONDS:
+            self._logged, self._said = now, True
+            logger.info("Sync, %s: %d of %d file(s) read so far.", AFTER_THE_WALK, done, of)
+        elif done >= of and self._said:
+            logger.info("Sync, %s: %d file(s) read in %d s.", AFTER_THE_WALK, of, now - self._began)
 
 
 def walk_roots(folders):
@@ -435,7 +466,7 @@ def _pair_moves(conn, by_key, missing, new, fields, read=True):
     left_rows = [path for _id, path, _m, _s in missing if paths.key(path) not in settled]
     left_files = sorted(path for key, (path, _m, _s) in new.items() if key not in settled)
     if read and left_rows and left_files:
-        lookup, by_identity = relink_photos.claims_of(left_files, fields)
+        lookup, by_identity = relink_photos.claims_of(left_files, fields, _Read())
         live = set(by_key) - {paths.key(path) for _id, path, _m, _s in missing}
         by_id, _unmatched = relink_photos.pair(left_rows, lookup, by_identity, store_photos.identities(conn), live)
         pairs += by_id
