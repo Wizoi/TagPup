@@ -48,10 +48,17 @@ READ = {"Make": (0x010F, "camera"), "Model": (0x0110, "camera"), "LensMake": (0x
 #: name: (the GPS IFD's tag of its reference, of its degrees, the reference's first letter that makes it negative): the
 #: position `held` answers as ExifTool's Composite:GPSLatitude and GPSLongitude are made, signed decimal degrees.
 GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W")}
-#: Where ExifTool answers a tag held in more than one IFD from: IFD0's, else the last read of these, in the order its
-#: walk reads them (the Exif IFD and its Interoperability IFD from IFD0's entries, then IFD1): an IFD1 thumbnail's Model
-#: answers for a photo whose IFD0 holds none, never over IFD0's (counted against ExifTool 13.59, 2026-11-29).
-_AFTER_IFD0 = ("exif", "interop", "ifd1")
+#: The IFDs `held` reads a tag of FIELDS or READ from, wherever it lies in them (an IFD1 thumbnail's Make answers for a
+#: photo whose IFD0 holds none, as ExifTool answers). The GPS IFD's tags are read from it alone (_gps).
+_WALKED = ("ifd0", "exif", "interop", "ifd1")
+#: {the IFDs, in _WALKED's order, a tag is held in: the one whose copy `held` answers}: the two pairs the libraries'
+#: JPEGs hold (census of every header, 2026-11-29), each answered as ExifTool 13.59 answers it. IFD0's over a
+#: thumbnail's in IFD1 (ExifTool's lowest priority): Orientation 3,351 / 13 / 0 / 0 JPEGs, Make and Model 119 / 0 / 0 /
+#: 0. The Interoperability IFD's over the Exif IFD's (its walk reads it later, at equal priority): the dates, 1 / 0 /
+#: 0 / 0.
+_TWO_PLACES = {("ifd0", "ifd1"): "ifd0", ("exif", "interop"): "interop"}
+#: Why `held` reads no block holding a tag in places _TWO_PLACES does not name.
+HELD_TWICE = "Tag 0x%04X is held in %s: ExifTool's choice among its copies is no rule TagPup reads."
 #: Perl's whitespace, which ExifTool takes off the end of a Make or a Model.
 _BLANKS = " \t\n\r\f\v"
 #: What `held` answers for a block whose IFDs its walk cannot follow.
@@ -192,18 +199,17 @@ def _degrees(entry, raw, order):
     return _perl_number(abs(d + (m + s / 60) / 60))
 
 
-def _last(ifd, tag):
-    found = [entry for entry in ifd.entries if entry[0] == tag] if ifd else []
-    return found[-1] if found else None
-
-
 def _found(layout, tag, where=None):
-    """The entry of `tag` ExifTool answers: in the IFD `where`; else in IFD0, else the last of _AFTER_IFD0 that holds it
-    (in an IFD, the last of two)."""
-    if where is not None:
-        return _last(layout.named.get(where), tag)
-    held = [_last(layout.named.get(name), tag) for name in ("ifd0",) + _AFTER_IFD0]
-    return held[0] or next((entry for entry in reversed(held[1:]) if entry), None)
+    """The entry of `tag` a read answers: its one entry in the IFD `where`, else in the IFDs of _WALKED, else the copy
+    _TWO_PLACES names. Held in any other two places, or twice in one IFD, it is refused (HELD_TWICE): ExifTool answers
+    the copy its walk reads last (a sub-IFD walked where IFD0 points at it, in tag order), but the first of an
+    Orientation or a Rating, and no JPEG of the libraries holds a tag so."""
+    found = [(name, entry) for name in ((where,) if where else _WALKED) if name in layout.named
+             for entry in layout.named[name].entries if entry[0] == tag]
+    places = tuple(name for name, _entry in found)
+    if len(found) > 1 and places not in _TWO_PLACES:
+        raise _Refused(HELD_TWICE % (tag, ", ".join(places)))
+    return dict(found)[_TWO_PLACES[places]] if len(found) > 1 else found[0][1] if found else None
 
 
 def _gps(tiff, layout):
@@ -224,9 +230,9 @@ def _gps(tiff, layout):
 
 def held(body):
     """{name: value} of FIELDS and READ the EXIF segment's `body` holds as ExifTool reads each -- a text up to its first
-    NUL (a Make's or Model's trailing blanks off), an XP tag as UCS-2, a number one SHORT or LONG -- found in the
-    IFD ExifTool answers it from (_found), and GPS's positions; or a Refusal for a block whose IFDs its walk cannot
-    follow (UNFOLLOWED), or a value in a form it does not read. Unlike `read`, a block an edit would refuse (strips, a
+    NUL (a Make's or Model's trailing blanks off), an XP tag as UCS-2, a number one SHORT or LONG -- found where
+    _found says, and GPS's positions; or a Refusal for a block whose IFDs its walk cannot follow (UNFOLLOWED), a tag
+    held in two places it does not choose between (HELD_TWICE), or a value in a form it does not read. Unlike `read`, a block an edit would refuse (strips, a
     value two IFDs share, a tag twice) is read: nothing is written from what `held` answers."""
     if not body.startswith(containers.EXIF_HEAD):
         return containers.Refusal("The segment is not an EXIF segment.")

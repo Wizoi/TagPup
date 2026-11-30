@@ -946,16 +946,19 @@ def _rationals(order, *pairs, signed=False):
     return b"".join(struct.pack(order + ("ii" if signed else "II"), n, d) for n, d in pairs)
 
 
-def laid_tiff(order, ifd0=(), exif=(), gps=(), ifd1=()):
+def laid_tiff(order, ifd0=(), exif=(), gps=(), ifd1=(), interop=()):
     """The TIFF bytes (layout_tiff) of IFD0's `ifd0` entries (tag, type, data), and an Exif IFD of `exif`, a GPS IFD of
-    `gps` and an IFD1 of `ifd1` where given, each pointed at from IFD0 as a camera does."""
+    `gps` and an IFD1 of `ifd1` where given, each pointed at from IFD0 as a camera does, and an Interoperability IFD
+    of `interop`, pointed at from the Exif IFD."""
     zero = list(ifd0)
+    if interop:
+        exif = list(exif) + [(0xA005, 4, lambda p, _at: _packed(order, "I", p.get("interop", 0)))]
     for name, tag, entries in (("exif", 0x8769, exif), ("gps", 0x8825, gps)):
         if entries:
             zero.append((tag, 4, lambda p, _at, name=name: _packed(order, "I", p.get(name, 0))))
     groups = [("ifd0", sorted(zero, key=lambda e: e[0]), b"")]
     groups += [(name, sorted(entries, key=lambda e: e[0]), b"")
-               for name, entries in (("exif", exif), ("gps", gps), ("ifd1", ifd1)) if entries]
+               for name, entries in (("exif", exif), ("interop", interop), ("gps", gps), ("ifd1", ifd1)) if entries]
     return layout_tiff(order, groups, 16, b"")
 
 
@@ -1055,6 +1058,28 @@ def make_in_ifd1(path, exiftool=None, _ffmpeg=None):
     o = "<"
     tiff = laid_tiff(o, ifd0=[(0x0112, 3, _packed(o, "H", 1))], ifd1=[(0x010F, 2, b"Othercam\0"), (0x0110, 2, b"OC-2\0")])
     return _before_picture(path, "make_in_ifd1", _exif_of(tiff))
+
+
+@_item(".jpg")
+def make_in_ifd0_and_exif(path, exiftool=None, _ffmpeg=None):
+    """A Make in IFD0 and another in the Exif IFD: ExifTool answers the Exif IFD's (its walk reads it later), a choice
+    the own reader makes for no pair of IFDs the libraries do not hold: refused. 0 / 0 / 0 / 0 (census of every header,
+    2026-11-29); user action: none of TagPup's writers, a program that copies IFD0's tags into the Exif IFD."""
+    o = "<"
+    tiff = laid_tiff(o, ifd0=[(0x010F, 2, b"Fieldcam\0")], exif=[(0x010F, 2, b"Othercam\0")])
+    return _before_picture(path, "make_in_ifd0_and_exif", _exif_of(tiff))
+
+
+@_item(".jpg")
+def dates_in_exif_and_interop(path, exiftool=None, _ffmpeg=None):
+    """DateTimeOriginal and CreateDate in the Exif IFD and again in its Interoperability IFD, the copies differing:
+    ExifTool answers the Interoperability IFD's (its walk reads it later, at equal priority). 1 / 0 / 0 / 0 (census of
+    every header, 2026-11-29; that photo's two copies are equal)."""
+    o = "<"
+    tiff = laid_tiff(o, ifd0=[(0x010F, 2, b"Fieldcam\0")],
+                     exif=[(0x9003, 2, TAKEN.encode() + b"\0"), (0x9004, 2, TAKEN.encode() + b"\0")],
+                     interop=[(0x9003, 2, b"2020:07:02 11:00:00\0"), (0x9004, 2, b"2020:07:02 11:00:01\0")])
+    return _before_picture(path, "dates_in_exif_and_interop", _exif_of(tiff))
 
 
 @_item(".jpg")
