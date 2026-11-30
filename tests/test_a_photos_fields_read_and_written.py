@@ -88,14 +88,14 @@ FORMATS = {".jpg": "jpeg", ".png": "png", ".tif": "tiff"}
 #: (field_values._write; docs/plans/own-metadata-library.md): J3b's layouts, and what segment_edits.new_file does not
 #: make. A field no editor writes (a bake's, J3c) is ExifTool's for every item.
 NO_XMP = "no XMP segment, which new_file makes none of"
+NEW_ENTRY = "an entry its EXIF lacks (XPKeywords, DateTimeOriginal), data after the IFD's table: exif_block moves no pointer"
 REWRITTEN_BY_EXIFTOOL = {
     "two_app13": ("two APP13 segments (J3b)", None), "two_exif": ("two EXIF segments (J3b)", None),
     "extended_xmp": ("an extended XMP (J3b)", None), "ifd0_xmp": ("an XMP packet in IFD0 (J3b)", None),
     "rdf_root": ("a packet whose root is rdf:RDF, no x:xmpmeta: the XMP editor refuses its edit", None),
     "camera": (NO_XMP, ("keyword added", "person added", "caption set", "preserved name set", "title set",
                         "Date Taken set", "a mint")),
-    "iptc_alone": (NO_XMP, ("keyword added", "last keyword taken off")),
-    "no_taken": ("an entry its EXIF lacks, data after the IFD's table: exif_block moves no pointer", None),
+    "iptc_alone": (NEW_ENTRY, ("keyword added", "last keyword taken off")), "no_taken": (NEW_ENTRY, None),
 }
 
 #: The suite's own operations beside metadata_check.OPERATIONS (decision 3 of the plan).
