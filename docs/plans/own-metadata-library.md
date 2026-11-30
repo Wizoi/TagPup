@@ -449,6 +449,16 @@ XPKeywords or DateTimeOriginal entry to make, and an XMP segment to make, are 0 
 with a live count or the user action that makes one. A block an editor
 built that does not read back is `Refused`, never rewritten (Q10, `Refusal(fault=True)`).
 
+*J3a-2 as built (2026-11-30).* `exif_block` makes an IFD0 entry where data follows IFD0's table by moving the table
+whole to where a new value goes (the slack, else the block's end grown), its old bytes zeroed: the TIFF header's offset
+of IFD0 is the one pointer changed, every other IFD, value, MakerNote, thumbnail and MPF offset left where it was, so no
+offset is repointed; the read-back and the walk of `_kept` check it. A turn of a photo holding no Orientation, and a
+caption rewritten into one holding no ImageDescription or XPComment, are the library's rewrite (a patch where the
+slack holds the moved table). An Exif IFD entry to make (DateTimeOriginal, 0 in the census) stays refused, ExifTool's
+rewrite; an XPKeywords entry is IFD0's, made by the same move, no branch of its own. Corpus items `no_orientation`
+(a turn, a mirror, a caption) and `maker_note_no_orientation` (a turn beside a moved Canon note); the conformance suite
+now also holds the library's rewrite to no new ExifTool warning, as it held the patch.
+
 Census of every JPEG of the four libraries (read-only, the branch's code, counted 2026-11-30): 62,137 read
 (photo_index 57,392, kr-track 2,181, mu_dance 1,256 of 1,280 (24 unreadable), renton_parkrun 1,308). Each operation
 planned as the app plans it (`tagging._keywords_plan` over the tags held, `fields.caption_fields`,

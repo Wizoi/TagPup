@@ -250,6 +250,18 @@ class AKeywordOrCaptionSave(unittest.TestCase):
         self.assertTrue(iptc_block.edit(data[layout.iptc.offset + 4:layout.iptc.end], {"IPTC:Keywords": []}).length_changed)
         self.assertIsNone(segment_edits.new_header(layout, data, keywords([])))
 
+    def test_a_caption_rewritten_into_a_photo_holding_none_makes_its_two_ifd0_entries(self):
+        # A patch leaves the copies outside XMP stale; the rewrite writes every copy (DECISIONS 2026-11-03), so a photo
+        # whose EXIF holds no caption is given ImageDescription and XPComment, IFD0's table moved (2 live, 2026-11-30)
+        layout, data = header(exif=exif_body(caption=None, slack=0), xmp=packet(caption=None))
+        values = caption("Kites over the long pier at dusk")
+        _new, stale = segment_edits.new_header(layout, data, values)
+        self.assertIn("EXIF:ImageDescription", stale)
+        new, stale = segment_edits.new_file(layout, data, values)
+        held = bodies(new)[0]["exif"]
+        self.assertEqual(("Kites over the long pier at dusk",) * 2 + ((),),
+                         (held["ImageDescription"], held["XPComment"], stale))
+
     def test_a_text_field_given_two_values_is_no_patch(self):
         layout, data = header()
         self.assertIsNone(segment_edits.new_header(layout, data, {**caption("One"), "XMP:Description": ["One", "Two"]}))
@@ -329,9 +341,18 @@ class ADateOrARotation(unittest.TestCase):
         layout, data = header(xmp=packet(orientation=1, extra=b"<!-- a note -->\n"))
         self.assertIsNone(segment_edits.new_header(layout, data, {fields.ORIENTATION: ["6"]}))
 
-    def test_a_rotation_of_a_photo_with_no_orientation_tag_is_no_patch(self):
+    def test_a_rotation_of_a_photo_with_no_orientation_tag_moves_ifd0s_table(self):
+        # 21,605 JPEGs hold no Orientation, their IFD0's values after its table (2026-11-30): its table moves whole, into
+        # the slack when it holds it (a patch), else to the end of the block grown (the library's rewrite)
         layout, data = header(exif=exif_body(orientation=None))
-        self.assertIsNone(segment_edits.new_header(layout, data, {fields.ORIENTATION: ["6"]}))
+        turn = {fields.ORIENTATION: ["6"]}
+        self.assertIsNone(segment_edits.new_header(layout, data, turn))
+        new, stale = segment_edits.new_file(layout, data, turn)
+        self.assertEqual((6, ()), (bodies(new)[0]["exif"]["Orientation"], stale))
+        self.assertEqual(bodies(data)[0]["raw"]["xmp"], bodies(new)[0]["raw"]["xmp"])
+        layout, data = header(exif=exif_body(orientation=None, slack=128))
+        new, _stale = segment_edits.new_header(layout, data, turn)
+        self.assertEqual((6, len(data)), (bodies(new)[0]["exif"]["Orientation"], len(new)))
 
 
 if __name__ == "__main__":

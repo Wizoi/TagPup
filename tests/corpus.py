@@ -972,10 +972,36 @@ def maker_note(path, exiftool, _ffmpeg=None):
 
 
 @_item(".jpg")
+def maker_note_no_orientation(path, exiftool, _ffmpeg=None):
+    """`maker_note` whose IFD0 holds no Orientation (nor caption or keywords): a turn moves IFD0's table, the note's
+    bytes and pointers left where they were. Of photo_index's 16,988 JPEGs holding no Orientation, 406 hold a
+    MakerNote (moved, shift unknown 353; moved by the Canon footer's shift 22; note-relative 18; TIFF-relative 11; 2
+    pointing outside it, still refused), counted 2026-11-30."""
+    def lay(data):
+        held = _one(data, "exif")
+        body = block(">", ifd0={}, make=b"Canon", note=note_ifd(">", 64, footer=True))
+        return data[:held.offset] + segment(0xE1, body) + data[held.end:]
+    return _laid(path, exiftool, "tagged", lay)
+
+
+@_item(".jpg")
 def no_taken(path, exiftool, _ffmpeg=None):
     """`camera` without DateTimeOriginal (nor CreateDate): 60 / 0 / 3 / 0."""
     held = {tag: value for tag, value in CAMERA.items() if tag not in ("EXIF:DateTimeOriginal", "EXIF:CreateDate")}
     return _camera_made(path, exiftool, held)
+
+
+@_item(".jpg")
+def no_orientation(path, exiftool, _ffmpeg=None):
+    """`camera` without Orientation, given a title in XMP (no caption): its IFD0's values laid after its table, as in
+    21,605 JPEGs of the four libraries that hold no Orientation (16,967 / 2,092 / 1,249 / 1,297, counted 2026-11-30), so
+    a turn makes an IFD0 entry, and a caption set on a photo holding none makes two (ImageDescription, XPComment: 2)."""
+    held = {tag: value for tag, value in CAMERA.items() if tag != "EXIF:Orientation#"}
+
+    def build(target):
+        _camera_made(target, exiftool, held)
+        _written(target, {"XMP:Title": TITLE}, exiftool)
+    return made(path, ["no_orientation", held, TITLE], build, exiftool, keep=True)
 
 
 @_item(".jpg")

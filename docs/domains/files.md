@@ -370,7 +370,12 @@ the fields' values; `edit(body, changes, grow=False, limit=65533)` answers `cont
 `DoesNotFit(needed)` (this module's) or `containers.Refusal(reason)`. A value of the same length or shorter is written where it was, the rest
 zeroed; a longer one goes after `used` at an even offset, its old bytes zeroed; a cleared field loses its entry (the
 table shrinks, its last 12 bytes zeroed). The block keeps its length; `grow` only adds bytes at its end, after
-everything. Bytes no IFD points at are taken only with no MakerNote, or one whose pointers land inside it (TIFF- or
+everything. A new IFD0 entry where data follows IFD0's table (J3a-2) moves the table whole to where a new value goes
+(into the slack, else the block's end under `grow`), its old bytes zeroed and the TIFF header's offset of IFD0 the one
+pointer changed: nothing else points at a table, its entries point at their values from wherever it lies, and its
+next-IFD offset (IFD1 and the thumbnail) moves with it; every other IFD, value, MakerNote and thumbnail keeps its bytes
+and offset. Of the 21,605 JPEGs of the four libraries whose IFD0 holds no Orientation (16,967 / 2,092 / 1,249 / 1,297,
+the J3a census, 2026-11-30), every one sampled has IFD0's own values laid after its table, at offset 8. Bytes no IFD points at are taken only with no MakerNote, or one whose pointers land inside it (TIFF- or
 note-relative, its own header, none, moved by the Canon footer's shift, moved by a shift unknown). An edit is walked
 again and read back, and every byte it changed is checked to be an owned table's, an owned value's or zero, before it
 is answered. The editor takes one segment: a file with two (photo_index 2 of the 1,500 below) is its caller's to
@@ -389,9 +394,9 @@ values each held changed no byte in all 2,297. Big-endian 1,433 / 6 / 3, little-
 kr-track / renton_parkrun). MakerNotes: none 617 / 400 / 400; moved by the Canon footer's shift 669, shift unknown 138,
 own header 12, note-relative 9, not an IFD 46, the Canon footer wrong 1 (photo_index).
 
-- **Refused, with instances** (each grown or not): a new tag, since data follows its IFD's table in every absent case
-  of the sample (ImageDescription 415 / 396 / 399, Orientation 433 / 397 / 400, XPComment 87 / 396 / 399,
-  DateTimeOriginal 28 / 0 / 0; moving the table into room made under `grow` would allow it, M5's choice); a new tag in
+- **Refused, with instances** (each grown or not): a new tag of the Exif IFD where data follows its table (DateTimeOriginal
+  28 / 0 / 0 in the 2026-11-03 sample; a write that makes one, 0 in the J3a census of every JPEG, 2026-11-30: IFD0 points
+  at the Exif IFD, so its table is not moved); a new tag in
   an IFD out of tag order (IFD0 8, Exif 2, photo_index); a longer value beside a MakerNote that is no IFD (46) or whose
   Canon footer's shift lands a pointer outside it (1). The one new tag that fits is one a clear has just made room for. A new entry is laid only over bytes of zero
   or in the slack: 12 non-zero bytes no IFD points at (13 of 400 photo_index blocks hold some before `used`) refuse it.
@@ -507,7 +512,7 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   packet laid again with `xmp_packet.RESERVE` of padding, an EXIF grown at its end, an IPTC block grown or made where
   the photo has none, a NUL XMP segment given a blank packet, #2349), the header laid again with every other segment and
   byte as it was, the MPF's offsets moved; None, ExifTool's rewrite, for what it does not make yet (an EXIF entry or a
-  segment the photo lacks: J3a-2; an rdf-root packet; an XMP over its 64 KB segment, J3b's split; the layouts of J3b). A
+  segment the photo lacks but IPTC; an Exif IFD entry the photo lacks; an rdf-root packet; an XMP over its 64 KB segment, J3b's split; the layouts of J3b). A
   block an editor built that does not read back as written (an XMP packet failing `checked`, an EXIF or IPTC block's
   `Refusal(fault=True)`) is `Refused`, never either rewrite. The census of which writer takes each operation on the four
   libraries: docs/plans/own-metadata-library.md, J3a.
@@ -517,8 +522,8 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   changing nothing; a photo holding two segments of a patched kind (two EXIF 4 / 0 / 0, two APP13 0 / 2 / 3 in the census
   above), refused before this module by `in_place._header_of`, whatever the write changes; a photo whose EXIF IFD0 holds
   an XMP packet of its own (tag 0x02BC, Windows Live Photo Gallery's; ExifTool's read answers that copy, so a patch of
-  the APP1 packet alone reads back unwritten; #3108), whatever the write changes, IFD0 read only to its tag list; a rotation of a photo with no EXIF Orientation, since the IFD0 table is followed by data in every
-  absent case counted (docs above, "The EXIF block editor"), refused by the editor, not by a rule here.
+  the APP1 packet alone reads back unwritten; #3108), whatever the write changes, IFD0 read only to its tag list; a rotation of a photo with no EXIF Orientation whose slack does not hold IFD0's table moved (the editor's
+  DoesNotFit, docs above, "The EXIF block editor"): the library's rewrite moves it, grown (J3a-2).
 - **Not verified here**: a patch in a real file against ExifTool's (the shadow comparison is
   `services/metadata_check.py`; its result is not recorded on this page).
 

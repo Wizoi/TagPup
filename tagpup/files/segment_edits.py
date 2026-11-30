@@ -26,12 +26,13 @@ module is the one place a fault of an editor is told from a layout it leaves to 
 `new_file(layout, header, values)` is the library's rewrite (docs/plans/own-metadata-library.md, J3a): (the header of a
 whole new file holding `values`, the fields left stale), every copy `values` names written (DECISIONS 2026-11-03, A
 REWRITE REFRESHES EVERY COPY), each edited segment grown as its editor grows it -- XMP's padding laid afresh as ExifTool
-lays it (xmp_packet.RESERVE), EXIF's new values appended at its end (no pointer moves), IPTC's 0x0404 laid again by its
-charset rule --, an IPTC segment the photo lacks made before its first segment that is no APP0-APP12 (where ExifTool
+lays it (xmp_packet.RESERVE), EXIF's new values appended at its end and an IFD0 entry the photo lacks made, IFD0's
+table moved whole when data follows it (exif_block: the TIFF header's offset the one pointer moved), IPTC's 0x0404 laid
+again by its charset rule --, an IPTC segment the photo lacks made before its first segment that is no APP0-APP12 (where ExifTool
 puts one), an XMP segment of NUL bytes given a packet, and an MPF's offsets moved by the change in length of the
 segments after it; every other segment and every byte between them kept. None when the rewrite is not the library's
 but ExifTool's (until J3b and J3c): a field no editor writes (the bake's), an XMP packet in IFD0, a block an editor
-refuses, an EXIF the photo lacks, a segment grown past what one holds (an extended XMP's split), an MPF it does not read.
+refuses (a new entry of the Exif IFD among them), an EXIF the photo lacks, a segment grown past what one holds (an extended XMP's split), an MPF it does not read.
 The caller (in_place.rewrite_jpeg) writes the new file beside the photo with every byte after the header copied.
 
 `held(layout, header, wanted)` is the other way: the fields of `wanted` the header holds, by the key and in the shape
@@ -237,7 +238,7 @@ def _edited(kind, segment, header, wanted, grow=False):
         return None
     result = editor.edit(body, changes, grow=True) if grow and editor is not iptc_block else editor.edit(body, changes)
     if not isinstance(result, containers.Edited):
-        if result.fault:
+        if isinstance(result, containers.Refusal) and result.fault:
             # A fault of the writer, as a packet failing its check is (_checked): no write, never a rewrite.
             log.error("A block the %s editor built does not read back as written: %s", kind, result.reason)
             raise Refused(result.reason)
