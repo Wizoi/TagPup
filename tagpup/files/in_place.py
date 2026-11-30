@@ -66,6 +66,7 @@ carries it whole into its copy (field_values.packet_held and packet_given, the p
 2026-11-13, #2938). Nothing is written.
 """
 import base64
+import contextlib
 import logging
 import os
 import shutil
@@ -345,12 +346,20 @@ def rewrite_jpeg(path, scratch, new_file):
                 return None
             (layout, header), (new, stale) = found, made
             if new != header:
-                with open(scratch, "xb") as out:
-                    out.write(new)
-                    lent.handle.seek(len(header))
-                    shutil.copyfileobj(lent.handle, out, 1 << 20)
-                    out.flush()
-                    os.fsync(out.fileno())
+                with open(scratch, "xb") as out:        # FileExistsError: another write's file, never removed here
+                    try:
+                        out.write(new)
+                        lent.handle.seek(len(header))
+                        shutil.copyfileobj(lent.handle, out, 1 << 20)
+                        out.flush()
+                        os.fsync(out.fileno())
+                    except Away:
+                        raise           # left as far as it was written, for the scratch rules
+                    except OSError:
+                        out.close()     # this write's own: removed, or the next save is refused as one under way
+                        with contextlib.suppress(OSError):
+                            os.remove(scratch)
+                        raise
             return header[:layout.image_offset], tuple(stale), new != header
         return lent.bounded(path, written)
 

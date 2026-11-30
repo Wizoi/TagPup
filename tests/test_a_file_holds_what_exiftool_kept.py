@@ -29,6 +29,7 @@ canonical serialised form ExifTool writes as given, so the text a read gives is 
 float of 17 digits exactly); a dict in a plan is refused (it was planned as "clear the regions"), and so is a session that
 does not know TagPup's namespace (ABakeIsWritten).
 """
+import errno
 import io
 import json
 import os
@@ -781,6 +782,20 @@ class APhotoIsRewrittenByTheLibraryBesideItself(APhotoIsWrittenBesideItselfAndMo
         self.assertTrue(any(file_changes.SCRATCH_UNDER_WAY in line for line in logged.output), logged.output)
         self.assertEqual((["conflict"], self.before, held), (self.states(change), bytes_of(self.a), bytes_of(self.scratch)))
         self.assertIn("try again after 5 minutes", self.rows("SELECT note FROM change_files")[0][0])
+
+    def test_a_copy_that_fails_for_want_of_room_leaves_no_scratch_file_and_the_next_save_is_not_refused(self):
+        def full(source, out, _size):
+            out.write(source.read(100))
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with mock.patch.object(in_place.shutil, "copyfileobj", full):
+            result = self.add([self.a])
+        self.assertEqual((0, [self.a]), (result.changed, [what for what, _why in result.errors]))
+        self.assertEqual(self.before, bytes_of(self.a))
+        self.assertFalse(os.path.exists(self.scratch), "a failed copy is the write's own: its new file is removed")
+        done = self.add([self.a])
+        self.assertEqual((1, []), (done.changed, done.errors))
+        self.assertEqual(["Beach", "Harbour"], keywords_of(self.a))
 
     def test_a_second_write_of_the_photo_at_once_is_refused_by_the_first_ones_scratch_file(self):
         with open(self.scratch, "wb") as handle:
