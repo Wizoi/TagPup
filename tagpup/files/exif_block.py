@@ -102,10 +102,15 @@ def _decoded(name, kind, entry, raw, order):
     if kind == "ucs2":
         # ExifTool's reading: UCS-2 little-endian, an odd last byte dropped, up to the first NUL character.
         return raw[:len(raw) // 2 * 2].decode("utf-16-le", "surrogatepass").split("\0")[0]
-    try:
-        return raw.split(b"\0")[0].decode("utf-8")
-    except UnicodeDecodeError:
-        raise _Refused("%s holds bytes that are not UTF-8." % name) from None
+    return _text_read(raw)[0]
+
+
+def _text_read(raw):
+    """(a TIFF text as ExifTool reads one: up to its first NUL, UTF-8, a byte that is not UTF-8 read as "?"; whether a
+    byte was so read). The one decoder of a TIFF text: an edit refuses a text read with a byte replaced (_Block)."""
+    head = raw.split(b"\0")[0]
+    text = head.decode("utf-8", "replace")
+    return (text, False) if text.encode("utf-8") == head else (text.replace(chr(0xFFFD), "?"), True)
 
 
 def _layout(body):
@@ -138,8 +143,11 @@ class _Block:
             if len(found) > 1:
                 raise _Refused("%s is written twice." % name)
             if found:
+                raw = containers.value_bytes(tiff, found[0])
                 self.entries[name] = found[0]
-                self.values[name] = _decoded(name, kind, found[0], containers.value_bytes(tiff, found[0]), order)
+                self.values[name] = _decoded(name, kind, found[0], raw, order)
+                if kind not in ("short", "ucs2") and _text_read(raw)[1]:
+                    raise _Refused("%s holds bytes that are not UTF-8." % name)
         owned = {("ifd", layout.named[where].offset) for where in _IFD_NAMES if where in layout.named}
         owned |= {(layout.named[FIELDS[name][0]].offset, FIELDS[name][1]) for name in self.entries}
         for start, end, owner in layout.spans:
@@ -166,11 +174,6 @@ def read(body, limit=LIMIT):
         return dict(_Block(body, limit).values)
     except _Refused as why:
         return containers.Refusal(str(why))
-
-
-def _text_read(raw):
-    """A TIFF text as ExifTool reads one: up to its first NUL, UTF-8, a byte that is not UTF-8 read as "?"."""
-    return raw.split(b"\0")[0].decode("utf-8", "replace").replace(chr(0xFFFD), "?")
 
 
 def _perl_number(value):
@@ -227,7 +230,7 @@ def _gps(tiff, layout):
         if ref is None or entry is None:
             continue
         degrees = _degrees(entry, containers.value_bytes(tiff, entry), layout.order)
-        if _text_read(containers.value_bytes(tiff, ref))[:1].upper() == negative:
+        if _text_read(containers.value_bytes(tiff, ref))[0][:1].upper() == negative:
             degrees = _perl_number(-float(degrees or 0))
         found[name] = degrees
     return found
@@ -250,7 +253,8 @@ def held(body):
             if kind in ("short", "ucs2"):
                 values[name] = _decoded(name, kind, entry, raw, layout.order)
             else:
-                values[name] = _text_read(raw).rstrip(_BLANKS) if kind == "camera" else _text_read(raw)
+                text = _text_read(raw)[0]
+                values[name] = text.rstrip(_BLANKS) if kind == "camera" else text
         values.update(_gps(tiff, layout))
     except _Refused as why:
         return containers.Refusal("%s Nothing was read from it." % why)
