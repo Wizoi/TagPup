@@ -223,7 +223,7 @@ for its shape (CLAUDE.md). Counts: photo_index / kr-track / renton_parkrun / mu_
 | Case | Live count | Library (stage) |
 |---|---|---|
 | The owned fields (keywords, captions, title, dates, Orientation, DocumentID, PreservedFileName) | every JPEG | read by the three editors' read arms (`segment_edits.held`, J1) |
-| Camera and lens (EXIF Make/Model, LensModel/LensMake; XMP's) | rows with a lens 746 / 1,412 / 2 / 1,280 | J1 (IFD0 0x010F/0x0110, Exif IFD 0xA434/0xA433, XMP tiff:Make/Model, aux:Lens) |
+| Camera and lens (EXIF Make/Model, LensModel/LensMake; XMP's) | rows with a lens 746 / 1,412 / 2 / 1,280 | J1 (IFD0 0x010F/0x0110, Exif IFD 0xA434/0xA433, XMP tiff:Make/Model, exifEX:LensModel/LensMake) |
 | Rating (Q8 keeps it) | 55,695 / 172 / 4 / 817 | J1 (EXIF 0x4746, xmp:Rating) |
 | GPS (Q8 keeps it) | 1,552 / 1 / 0 / 0 | J1 (GPS IFD, refs and rationals answered as signed decimals) |
 | The bake (XMP-tagpup fields, mwg-rs:RegionInfo) | 62,158 of 62,161 JPEGs | J2 read (to `bake.region_text`'s canonical text), J3c write |
@@ -399,8 +399,10 @@ B2 notes (the G review, 2026-11-29; findings #3555, #3553, #3554): the rule is `
 **J1. The JPEG reader** (Files; about 650 added lines; no product caller until J2: one feature cut in two for the
 budget, the conformance suite its caller in between). `segment_edits.held(layout, header, wanted)` over the three block
 modules' read arms, which gain EXIF Make/Model (IFD0 0x010F/0x0110), LensModel/LensMake (0xA434/0xA433), Rating
-(0x4746), the GPS IFD (0x8825), XMP xmp:Rating, aux:Lens, tiff:Make/Model; a record in `Fields.whole`'s shape (grouped
-names, SourceFile). The IFD walker takes a start and a byte order (C1 reuses it for a clip's MVTG). Not the bake
+(0x4746), the GPS IFD (0x8825), XMP xmp:Rating, exifEX:LensModel/LensMake, tiff:Make/Model; a record in `Fields.whole`'s
+shape (grouped names, SourceFile). The lens in XMP is CIPA's exifEX namespace, not aux:Lens: ExifTool 13.59 answers
+XMP:LensModel and XMP:LensMake from exifEX alone, and aux:Lens under XMP-aux:Lens, a name no field reads (counted on the
+J1 probe, 2026-11-29). The IFD walker takes a start and a byte order (C1 reuses it for a clip's MVTG). Not the bake
 fields, not extended XMP (J2). The `containers.read` guard. Gate: conformance step 1 for every JPEG item; a census item
 per shape it reads (section 3); `--real-exiftool`. Measures (told the owner only as counted, baseline first): ms a photo
 against ExifTool batched (2026-11-03: 23 against 28). Rollback: a revert.
