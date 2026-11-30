@@ -171,6 +171,10 @@ class AnExifToolThatWillNotStart(T.Bulk):
         patcher = mock.patch.object(exiftool_session, "ExifToolSession", WillNotStart)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # A change only ExifTool can carry: a JPEG the own writer patches starts none (Fields.ready_to_write).
+        rewrite = mock.patch.object(field_values, "PATCH_IN_PLACE", False)
+        rewrite.start()
+        self.addCleanup(rewrite.stop)
 
     def test_syncs_pairing_read_raises_rather_than_pairing_nothing(self):
         # Pairing nothing would leave a whole sync to remove the rows a DocumentID could have relinked.
