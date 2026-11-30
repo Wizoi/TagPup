@@ -88,14 +88,15 @@ FORMATS = {".jpg": "jpeg", ".png": "png", ".tif": "tiff"}
 #: (field_values._write; docs/plans/own-metadata-library.md): J3b's layouts, and what segment_edits.new_file does not
 #: make. A field no editor writes (a bake's, J3c) is ExifTool's for every item.
 NO_XMP = "no XMP segment, which new_file makes none of"
-NEW_ENTRY = "an entry its EXIF lacks (XPKeywords, DateTimeOriginal), data after the IFD's table: exif_block moves no pointer"
+NEW_ENTRY = ("an Exif IFD entry its EXIF lacks (DateTimeOriginal), data after the IFD's table: exif_block moves IFD0's "
+             "table alone")
 REWRITTEN_BY_EXIFTOOL = {
     "two_app13": ("two APP13 segments (J3b)", None), "two_exif": ("two EXIF segments (J3b)", None),
     "extended_xmp": ("an extended XMP (J3b)", None), "ifd0_xmp": ("an XMP packet in IFD0 (J3b)", None),
     "rdf_root": ("a packet whose root is rdf:RDF, no x:xmpmeta: the XMP editor refuses its edit", None),
     "camera": (NO_XMP, ("keyword added", "person added", "caption set", "preserved name set", "title set",
                         "Date Taken set", "a mint")),
-    "iptc_alone": (NEW_ENTRY, ("keyword added", "last keyword taken off")), "no_taken": (NEW_ENTRY, None),
+    "no_taken": (NEW_ENTRY, None),
 }
 
 #: The suite's own operations beside metadata_check.OPERATIONS (decision 3 of the plan).
@@ -122,7 +123,9 @@ WRITES = {
     "mpf": (("keyword added", "Date Taken shifted"), P, {}),
     "trailer": (("keyword added", "Date Taken shifted"), P, {}),
     "maker_note": (("Date Taken shifted", "turned right"), P, {}),
+    "maker_note_no_orientation": (("turned right",), R, {}),
     "no_taken": (("Date Taken set",), R, {}),
+    "no_orientation": (("turned right", "mirrored", "caption set"), R, {"caption set": P}),
     "ifd0_xmp": (("keyword added", "Date Taken shifted", "turned right", "last keyword taken off"), R, {}),
     "nul_xmp": (("keyword added",), R, {}),
     "no_wrapper": (("keyword added",), R, {}),
@@ -462,12 +465,12 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                 self.fields, clip, fields.title_fields(TITLE), False)[::2])
             self.assertEqual(data, bytes_of(clip))
 
-    def landed(self, copy, was, before, after, stale, also, how, start=None, rewritten=False, regions=None):
+    def landed(self, copy, was, before, after, stale, also, how, start=None, rewritten=False, regions=None, own=False):
         """The oracle's read of `copy` once a write of `after` left `stale` as `before` held them: each target as
         fields.as_patched says (a bake's regions, given: `regions`, flattened as the oracle reads them), every other tag
-        as `was` (the original's), and, written by the own patch (`how`),
+        as `was` (the original's), and, written by the own patch (`how`) or the library's rewrite (`own`),
         nothing said of it that was not said of the file it patched (`start`, the oracle's read of it: `was` when
-        None). ExifTool's rewrite is the oracle's own writer: what its validation says of an IFD it made is its own,
+        None): its -validate's warnings among them. ExifTool's rewrite is the oracle's own writer: what its validation says of an IFD it made is its own,
         and so are the tags it gives an IFD it made, in this write or the one before (`rewritten`)."""
         row = self.whole([copy])[paths.key(copy)]
         wanted = fields.as_patched(before, after, stale)
@@ -481,9 +484,9 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         if regions is not None:
             self.assertEqual(regions, regions_of(row), "the regions as the oracle reads them")
         self.assertEqual({}, changed(other_tags(was, after, also), other_tags(row, after, also)), "a tag outside it")
-        if how == P:
-            self.assertEqual(set(), said(row) - said(start or was), "ExifTool says of the patched copy what it did "
-                                                                     "not say of the file it patched")
+        if how == P or own:
+            self.assertEqual(set(), said(row) - said(start or was), "ExifTool says of the written copy what it did "
+                                                                     "not say of the file it wrote")
         return row, wanted
 
     def written(self, original, was, before, after, path_today, own, also, regions=None, op=None):
@@ -495,11 +498,16 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         self.assertEqual((path_today, None), (how, error), "the path the write took")
         call = how if format_of(copy) == "jpeg" else "write"
         _why, ops = REWRITTEN_BY_EXIFTOOL.get(name, (None, ()))
-        by_exiftool = call == R and (ops is None or op in ops or not set(after) <= set(fields.EDITED_AS))
+
+        def own_of(how, values):
+            """Whether a JPEG's write of `values` taking `how` is the library's own, a patch or its rewrite."""
+            return format_of(copy) == "jpeg" and not (how == R and (
+                ops is None or op in ops or not set(values) <= set(fields.EDITED_AS)))
+        by_exiftool = call == R and not own_of(how, after)
         self.assert_answered(copy, call, commands, EXIFTOOL if by_exiftool else None)
         # S2.1: the targets as the oracle reads them, every other tag as before, and nothing else of the file changed.
         row, wanted = self.landed(copy, was, before, after, stale, also, how,
-                                  regions=None if regions is None else flattened(regions))
+                                  regions=None if regions is None else flattened(regions), own=own_of(how, after))
         plain = [field for field in after if not fields.is_struct(field)]
         now = bytes_of(copy)
         if format_of(copy) == "jpeg":
@@ -527,7 +535,7 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         how_back, stale_back, error = metadata_check.written(self.app, copy, undo, own)
         self.assertIsNone(error)
         self.landed(copy, was, wanted, undo, stale_back, also, how_back, row, rewritten=how == R,
-                    regions=None if regions is None else regions_of(was))
+                    regions=None if regions is None else regions_of(was), own=own_of(how_back, undo))
         xmp = [field for field in after if str(field).startswith("XMP")]
         if how == P == how_back and set(after) - set(stale) <= set(xmp) and all(before.get(field) for field in xmp):
             self.assertEqual(data, bytes_of(copy), "an XMP-only patch undone gives the original bytes back")
