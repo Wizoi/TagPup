@@ -182,7 +182,7 @@ RETIRED = {
     # puts back what each held.
     "date clip headers": None,
     # The one-off that stripped the stored rows of the keys a read no longer records, a program since deleted (it ran
-    # 2026-11-29: photo_index changes 15084-15114, kr-track 1963-1964, renton_parkrun 1250, the fourth library 92;
+    # 2026-11-29: photo_index changes 15084-15114, kr-track 1963-1964, renton_parkrun 1250, mu_dance 92;
     # 8,807 / 2,169 / 1,305 / 1,284 rows written). A change of photo rows' raw_metadata alone, no file: the journal's
     # account is the whole, undone from History as a change of rows is.
     "strip bare keys": None,
