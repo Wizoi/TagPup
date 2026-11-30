@@ -219,6 +219,18 @@ class AKeywordOrCaptionSave(unittest.TestCase):
         self.assertIsNone(segment_edits.new_header(layout, data, keywords([])))
         self.assertIsNotNone(segment_edits.new_header(layout, data, keywords([PERSON, "Shore"])))
 
+    def test_a_save_beside_a_packet_inside_the_exif_or_an_exif_block_the_read_refuses_is_no_patch(self):
+        # exif_block.packet is the one finder of the XMP packet an EXIF holds (39 / 0 / 0 / 0, #3108), the read's and
+        # this: a patch of the APP1 packet alone would leave it stale, and one whose EXIF the read refuses cannot tell.
+        for name, entry, said in (("a packet", (0x02BC, 1, len(packet()), packet()), "IFD0 holds an XMP packet"),
+                                  ("no TIFF type", (0x0131, 99, 1, bytes(4)), "cannot be told")):
+            body = (containers.EXIF_HEAD + b"MM\0*" + struct.pack(">I", 8)
+                    + _ifd(">", [_ascii(0x010F, "Canon"), entry], 8) + bytes(64))
+            layout, data = header(exif=body)
+            with self.subTest(name), self.assertLogs("tagpup.files.segment_edits", "INFO") as logged:
+                self.assertIsNone(segment_edits.new_header(layout, data, keywords([PERSON, "Shore"])))
+            self.assertIn(said, logged.output[0])
+
     def test_the_last_keyword_taken_off_a_copy_it_does_not_fit_is_no_patch(self):
         # A block with no dummy resource (none was laid by a patch yet) holding one short keyword: taking it off frees
         # fewer bytes than a dummy needs, so the block cannot keep its length and the write goes to the rewrite.

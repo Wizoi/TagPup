@@ -400,6 +400,11 @@ def resource(resource_id, data):
     return b"8BIM" + struct.pack(">H", resource_id) + b"\0\0" + struct.pack(">I", len(data)) + data + b"\0" * (len(data) & 1)
 
 
+def _dataset(record, number, value):
+    """An IPTC-IIM dataset: its tag marker, record, number, length and `value`."""
+    return bytes([0x1C, record, number]) + struct.pack(">H", len(value)) + value
+
+
 def iptc_segment(*resources, after=b""):
     return segment(0xED, b"Photoshop 3.0\0" + b"".join(resources) + after)
 
@@ -826,17 +831,99 @@ def two_xmp(path, exiftool, _ffmpeg=None):
     return _laid(path, exiftool, "tagged", _twice("xmp"))
 
 
-@_item(".jpg")
-def extended_xmp(path, exiftool, _ffmpeg=None):
-    """`tagged` given a bake of 40 faces (baked_files.values_of) by the one writer, ExifTool splitting its packet into an
-    extended one: 2,488 / 85 / 5 / 7. Laid: the bake's values are the product's."""
+def _baked(path, exiftool, name, faces):
+    """A laid item: `tagged` given a bake of `faces` faces (baked_files.values_of) by the one writer."""
     def build(target):
         import baked_files
         from tagpup.files import field_values
         tagged(target, exiftool)
         with field_values.opened(exiftool) as fields_of:
-            fields_of.write(target, baked_files.values_of(baked_files.record(faces=40)))
-    return made(path, ["laid", "extended_xmp"], build, exiftool)
+            fields_of.write(target, baked_files.values_of(baked_files.record(faces=faces)))
+    return made(path, ["laid", name], build, exiftool)
+
+
+@_item(".jpg")
+def extended_xmp(path, exiftool, _ffmpeg=None):
+    """`tagged` given a bake of 40 faces, ExifTool splitting its packet into an extended one of one part: 398 / 61 / 5 /
+    6 (an extension of any parts: 2,489 / 85 / 5 / 7; the J2 census, 2026-11-30)."""
+    return _baked(path, exiftool, "extended_xmp", 40)
+
+
+@_item(".jpg")
+def extended_xmp_parts(path, exiftool, _ffmpeg=None):
+    """`tagged` given a bake of 100 faces, its extension in three segments. More than one part: 2,091 / 24 / 0 / 1 (the
+    J2 census, 2026-11-30: photo_index's of 2 to 46 parts, kr-track's 23 of 2 and 1 of 3, mu_dance's 1 of 2)."""
+    return _baked(path, exiftool, "extended_xmp_parts", 100)
+
+
+def _parts_laid(path, exiftool, lay):
+    """A laid item: `extended_xmp_parts` with its extension segments (contiguous, as ExifTool lays them) laid anew by
+    `lay(their bytes in order)`."""
+    def laid(data):
+        parts = _jpeg_of(data).of_kind("xmp-extension")
+        return data[:parts[0].offset] + lay([data[each.offset:each.end] for each in parts]) + data[parts[-1].end:]
+    return _laid(path, exiftool, "extended_xmp_parts", laid)
+
+
+@_item(".jpg")
+def extension_reordered(path, exiftool, _ffmpeg=None):
+    """`extended_xmp_parts`, its extension's parts last first: joined by their offsets, as ExifTool joins them. 0 / 0 /
+    0 / 0; user action: a program that lays the parts so."""
+    return _parts_laid(path, exiftool, lambda parts: b"".join(reversed(parts)))
+
+
+@_item(".jpg")
+def extension_part_missing(path, exiftool, _ffmpeg=None):
+    """`extended_xmp_parts` without its middle part: the refusal arm (xmp_packet.EXTENSION_NOT_WHOLE), 0 / 0 / 0 / 0;
+    user action: a program that drops a segment it does not know."""
+    return _parts_laid(path, exiftool, lambda parts: parts[0] + b"".join(parts[2:]))
+
+
+@_item(".jpg")
+def extension_part_twice(path, exiftool, _ffmpeg=None):
+    """`extended_xmp_parts`, its first part once more after its last: the refusal arm, 0 / 0 / 0 / 0."""
+    return _parts_laid(path, exiftool, lambda parts: b"".join(parts) + parts[0])
+
+
+@_item(".jpg")
+def extension_guid_unnamed(path, exiftool, _ffmpeg=None):
+    """`extended_xmp`, its main packet's xmpNote:HasExtendedXMP naming another GUID than its extension's: the refusal
+    arm, 0 of the 2,585 JPEGs with an extension."""
+    def lay(data):
+        held = _one(data, "xmp")
+        guid = data[_one(data, "xmp-extension").offset + 4 + 35:][:32]
+        return data[:held.offset] + data[held.offset:held.end].replace(guid, b"0" * 32) + data[held.end:]
+    return _laid(path, exiftool, "extended_xmp", lay)
+
+
+@_item(".jpg")
+def extension_copies_differing(path, exiftool, _ffmpeg=None):
+    """`extended_xmp`, its extension given an exif:DateTimeOriginal another second than the main packet's and an
+    xmp:Rating another than its, its GUID the new digest: ExifTool reads the extension after every segment, so answers
+    the main packet's DateTimeOriginal (read at priority 0: segment_edits._FIRST_COPY_KEPT) and the extension's Rating.
+    0 of 2,500 photo_index JPEGs sampled (113 with an extension; counted 2026-11-30); user action: none through the real
+    writers (ExifTool's split moves a property whole), a program that writes the extension alone."""
+    def lay(data):
+        from tagpup.files import containers
+        main, part = _one(data, "xmp"), _one(data, "xmp-extension")
+        body = data[part.offset + 4 + len(containers.XMP_EXTENSION_HEAD):part.end]
+        extended = body[40:].replace(b"</rdf:RDF>", (
+            b"<rdf:Description rdf:about='' xmlns:exif='http://ns.adobe.com/exif/1.0/'"
+            b" xmlns:xmp='http://ns.adobe.com/xap/1.0/'>"
+            b"<exif:DateTimeOriginal>2019-06-01T10:00:07</exif:DateTimeOriginal>"
+            b"<xmp:Rating>5</xmp:Rating></rdf:Description></rdf:RDF>"), 1)
+        guid = hashlib.md5(extended).hexdigest().upper().encode("ascii")
+        laid = segment(0xE1, containers.XMP_EXTENSION_HEAD + guid + struct.pack(">II", len(extended), 0) + extended)
+        return (data[:main.offset] + data[main.offset:main.end].replace(body[:32], guid) + data[main.end:part.offset]
+                + laid + data[part.end:])
+    return _laid(path, exiftool, "extended_xmp", lay)
+
+
+@_item(".jpg")
+def baked(path, exiftool, _ffmpeg=None):
+    """`tagged` given a bake of 3 faces, its regions and face vectors in the main packet: 62,158 of 62,161 JPEGs hold a
+    bake."""
+    return _baked(path, exiftool, "baked", 3)
 
 
 @_item(".jpg")
@@ -895,6 +982,66 @@ def no_taken(path, exiftool, _ffmpeg=None):
 def ifd0_xmp(path, exiftool, _ffmpeg=None):
     """The captured header whose IFD0 holds an XMP packet (photo_with_xmp_in_ifd0): 39 / 0 / 0 / 0 (#3108)."""
     return made(path, ["laid", "ifd0_xmp"], photo_with_xmp_in_ifd0)
+
+
+@_item(".jpg")
+def ifd0_xmp_differing(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its APP1 packet's first keyword another of the same length than the IFD0 packet's: ExifTool answers
+    the packet it reads later, the APP1 one after the EXIF segment. Of the 39 photo_index JPEGs holding both packets, 25
+    hold a property read otherwise in the two (the J2 census, 2026-11-30: DateTimeOriginal 24, dc:title 2, xmp:Rating
+    1). User action: a program that writes the APP1 packet alone."""
+    def lay(data):
+        held = _one(data, "xmp")
+        return data[:held.offset] + data[held.offset:held.end].replace(b"Robin Lark", b"Robin Lake", 1) + data[held.end:]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
+
+
+@_item(".jpg")
+def ifd0_xmp_rating_differing(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its APP1 packet given an xmp:Rating another than the IFD0 packet's and the EXIF's, its length as it
+    was: ExifTool answers the later packet's, xmp:Rating being read at priority 1 and the EXIF's Rating at 0 (1 / 0 / 0
+    / 0 JPEGs, counted 2026-11-30)."""
+    def lay(data):
+        import re
+        held = _one(data, "xmp")
+        segment = data[held.offset:held.end]
+        about = re.search(rb"rdf:about=('[^']*')", segment).group(1)
+        rating = (b"<rdf:Description rdf:about=" + about + b" xmlns:xmp='http://ns.adobe.com/xap/1.0/'>"
+                  b"<xmp:Rating>4</xmp:Rating></rdf:Description>\n")
+        laid = segment.replace(b"</rdf:RDF>", rating + b"</rdf:RDF>", 1).replace(b" " * len(rating) + b"<?xpacket end",
+                                                                               b"<?xpacket end", 1)
+        assert len(laid) == len(segment), "the packet's padding takes the description"
+        return data[:held.offset] + laid + data[held.end:]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
+
+
+@_item(".jpg")
+def ifd0_xmp_padded_after(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its IFD0 packet's padding but one blank moved after the wrapper's end, its length as it was, as 27 /
+    0 / 0 / 0 JPEGs hold theirs (counted 2026-11-30): ExifTool reads it."""
+    def lay(data):
+        import re
+        held = _one(data, "exif")
+        end = re.compile(rb"(\s+)(<\?xpacket end=['\"]w['\"]\?>)").search(data, held.offset, held.end)
+        blanks, closing = end.group(1), end.group(2)
+        return data[:end.start()] + blanks[:1] + closing + blanks[1:] + data[end.end():]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
+
+
+@_item(".jpg")
+def ifd0_xmp_date_differing(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its APP1 packet's DateTimeOriginal another second than the IFD0 packet's: ExifTool answers the IFD0
+    packet's, the first XMP copy, exif:DateTimeOriginal being read at priority 0 (segment_edits._FIRST_COPY_KEPT): 24
+    photo_index JPEGs (the J2 census, 2026-11-30)."""
+    def lay(data):
+        import re
+        held = _one(data, "xmp")
+        segment = re.sub(rb"(exif:DateTimeOriginal[>=\"']+\d{4}-\d\d-\d\dT\d\d:\d\d:)(\d)(\d)",
+                         lambda found: found.group(1) + found.group(2) + (b"7" if found.group(3) != b"7" else b"3"),
+                         data[held.offset:held.end], count=1)
+        assert segment != data[held.offset:held.end], "the APP1 packet holds a DateTimeOriginal"
+        return data[:held.offset] + segment + data[held.end:]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
 
 
 @_item(".jpg")
@@ -1154,7 +1301,8 @@ _INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
 
 @_item(".jpg")
 def exif_value_outside(path, exiftool=None, _ffmpeg=None):
-    """IFD0's Model pointing past the end of its block: a block the walk cannot follow, 7 / 0 / 0 / 0."""
+    """IFD0's Model pointing past the end of its block: a block the walk cannot follow, refused (exif_block.UNFOLLOWED),
+    0 / 0 / 0 / 0 (the J2 census, 2026-11-30)."""
     return _before_picture(path, "exif_value_outside",
                            _exif_of(raw_tiff("<", [_INLINE_MAKE, (0x0110, 2, 9, _packed("<", "I", 0x1000))])))
 
@@ -1162,18 +1310,35 @@ def exif_value_outside(path, exiftool=None, _ffmpeg=None):
 @_item(".jpg")
 def exif_count_overflow(path, exiftool=None, _ffmpeg=None):
     """IFD0's Artist of 0x40000001 LONGs, whose length is 4 in 32 bits and far past the block: a block the walk cannot
-    follow, 7 / 0 / 0 / 0."""
+    follow, refused, 0 / 0 / 0 / 0."""
     return _before_picture(path, "exif_count_overflow",
                            _exif_of(raw_tiff("<", [_INLINE_MAKE, (0x013B, 4, 0x40000001, _packed("<", "I", 8))])))
 
 
 @_item(".jpg")
 def exif_cut_mid_ifd(path, exiftool=None, _ffmpeg=None):
-    """An EXIF segment that stops inside IFD0's table, its third entry cut: a block the walk cannot follow, 7 / 0 / 0 /
-    0."""
+    """An EXIF segment that stops inside IFD0's table, its third entry cut: a block the walk cannot follow, refused, 0 /
+    0 / 0 / 0."""
     entries = [_INLINE_MAKE, (0x0110, 2, 2, b"M\0\0\0"), (0x0112, 3, 1, _packed("<", "H", 1, 0)),
                (0x4746, 3, 1, _packed("<", "H", 3, 0))]
     return _before_picture(path, "exif_cut_mid_ifd", _exif_of(raw_tiff("<", entries)[:8 + 2 + 12 * 2 + 6]))
+
+
+@_item(".jpg")
+def exif_next_cut(path, exiftool=None, _ffmpeg=None):
+    """An EXIF segment whose IFD0 (Make, Orientation 6) stops before its next-IFD offset: refused, 0 / 0 / 0 / 0 (the J2
+    census, 2026-11-30). ExifTool 13.59 reads its Make, which the walk read nothing of before; a refusal, not less."""
+    return _before_picture(path, "exif_next_cut", _exif_of(
+        raw_tiff("<", [_INLINE_MAKE, (0x0112, 3, 1, _packed("<", "H", 6, 0))])[:-4]))
+
+
+@_item(".jpg")
+def exif_thumbnail_outside(path, exiftool=None, _ffmpeg=None):
+    """IFD0 (Make, Orientation 6) and an IFD1 whose thumbnail runs past the end of its block: the walk marks it and reads
+    the rest, as ExifTool does, 7 / 0 / 0 / 0 (the J2 census, 2026-11-30)."""
+    ifd0 = raw_tiff("<", [_INLINE_MAKE, (0x0112, 3, 1, _packed("<", "H", 6, 0))], next_at=8 + 2 + 2 * 12 + 4)
+    ifd1 = struct.pack("<HHHIHHHHIIHHII", 3, 0x0103, 3, 1, 6, 0, 0x0201, 4, 1, 80, 0x0202, 4, 1, 0x1000) + bytes(4)
+    return _before_picture(path, "exif_thumbnail_outside", _exif_of(ifd0 + ifd1 + bytes(16)))
 
 
 @_item(".jpg")
@@ -1189,6 +1354,30 @@ def iptc_cut_short(path, exiftool=None, _ffmpeg=None):
     """IPTC with no 1:90, its third Keywords dataset saying 64 bytes and holding 5: read up to it, 251 / 0 / 0 / 0."""
     data = b"\x1c\x02\x19\x00\x05Kites\x1c\x02\x19\x00\x05Dunes\x1c\x02\x19\x00\x40short"
     return _before_picture(path, "iptc_cut_short", iptc_segment(resource(0x0404, data)))
+
+
+@_item(".jpg")
+def iptc_marked_twice(path, exiftool=None, _ffmpeg=None):
+    """IPTC holding the UTF-8 marker (1:90) twice, its datasets laid as the 3 / 0 / 0 / 0 JPEGs holding two lay theirs
+    (record, dataset and length): read as ExifTool reads it, a keyword outside ASCII among them."""
+    marker = _dataset(1, 90, b"\x1b%G")
+    iptc = (marker + marker + _dataset(1, 0, b"\0\x04") + _dataset(2, 0, b"\0\x04")
+            + _dataset(2, 5, b"Picnic by the dam") + _dataset(2, 55, b"20140621") + _dataset(2, 60, b"143015+0000")
+            + _dataset(2, 25, "Events/Caf\u00e9 picnics 14".encode()) + _dataset(2, 25, b"People/Family/Ida Corwell Junior"))
+    resources = resource(0x0404, iptc) + resource(0x0425, bytes(16)) + resource(0x03ED, bytes(16))
+    return _before_picture(path, "iptc_marked_twice", iptc_segment(resources))
+
+
+@_item(".jpg")
+def iptc_after_phut(path, exiftool=None, _ffmpeg=None):
+    """IPTC (a UTF-8 marker, an ObjectName, a caption of one letter) after two of ImageReady's PHUT resources, laid as
+    1 / 0 / 0 / 0 JPEGs lay it (record, dataset and length; resource ids and sizes): ExifTool's read walks past them."""
+    iptc = _dataset(1, 90, b"\x1b%G") + _dataset(2, 5, b"Harbour at dusk 2") + _dataset(2, 120, b"K")
+    resources = (resource(0x03ED, bytes(16)) + resource(0x03F3, bytes(8)) + resource(0x2710, bytes(10))
+                 + resource(0x03F5, bytes(72)) + resource(0x0400, bytes(2)) + resource(0x0402, bytes(2))
+                 + b"PHUT" + resource(0x0835, bytes(68))[4:] + b"PHUT" + resource(0x0834, bytes(4))[4:]
+                 + resource(0x0406, bytes(7)) + resource(0x0404, iptc))
+    return _before_picture(path, "iptc_after_phut", iptc_segment(resources))
 
 
 def _picture_made(path, exiftool, kind, values):

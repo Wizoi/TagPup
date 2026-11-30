@@ -3,8 +3,9 @@
 Pure: bytes in, bytes out, no file and no container; a JPEG's segment and a clip's box both hand it the packet alone.
 
 `read(packet)` is {name: value} of the owned properties the packet holds (a Bag a list of str, the rest a str);
-`read(packet, also=True)` the properties READ as well, which nothing edits, and a packet whose root is rdf:RDF with
-no x:xmpmeta in a whole wrapper (a photo's read: segment_edits.held; an edit refuses that packet). A text
+`read(packet, also=True)` the properties READ as well, which nothing edits -- the bake's among them, a structure or a
+list as ExifTool's `-struct` read answers it (_structured), in the forms ExifTool writes it -- and a packet whose root is rdf:RDF with no x:xmpmeta in a
+whole wrapper (a photo's read: segment_edits.held; an edit refuses that packet). A text
 property is read alike written as an element or as an attribute of rdf:Description (`xmp:CreateDate="..."`, as Adobe's
 tools write a clip's packet); an edit changes such an attribute's value where it stands, or removes the attribute, and
 a property added to a self-closing `<rdf:Description .../>` opens it.
@@ -24,10 +25,12 @@ Either answers `containers.Refusal`, a sentence, for a packet it does not wholly
 bytes on doubt (an edit is parsed again and read back before it is answered). What it refuses, with the counts of the
 three libraries behind each rule: docs/domains/files.md, "The XMP packet editor".
 """
+import hashlib
 import re
+import struct
 from xml.parsers import expat
 
-from tagpup.files import containers
+from tagpup.files import bake, containers
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 _DC = "http://purl.org/dc/elements/1.1/"
@@ -54,6 +57,27 @@ READ = {
     "exifEX:LensModel": ("http://cipa.jp/exif/1.0/", "LensModel", "Text"),
     "xmp:Rating": ("http://ns.adobe.com/xap/1.0/", "Rating", "Text"),
 }
+_MWG_RS = "http://www.metadataworkinggroup.com/schemas/regions/"
+#: The bake's properties (tagpup.files.bake): TagPup's own, by the names of bake.OWN, and MWG's regions, whose
+#: property ExifTool names RegionInfo. Read, never edited here. "Structured": read as ExifTool's `-struct` read answers
+#: it, whatever its shape (_structured): FaceVectors a list, the regions a structure. 62,158 of 62,161 JPEGs hold a bake.
+BAKE = {**{"tagpup:" + key.split(":")[1]: (bake.URI, key.split(":")[1], "Structured" if key == bake.FACE_VECTORS
+                                           else "Text") for key in bake.OWN},
+        "mwg-rs:Regions": (_MWG_RS, "Regions", "Structured")}
+#: The main packet's property naming the GUID of the extension it goes on in (joined).
+EXTENDED = "xmpNote:HasExtendedXMP"
+READ.update(BAKE, **{EXTENDED: ("http://ns.adobe.com/xmp/note/", "HasExtendedXMP", "Text")})
+#: Why a photo's extended XMP is not read (joined): 0 of the 2,585 JPEGs with an extension (2,488 / 85 / 5 / 7).
+EXTENSION_NOT_WHOLE = ("Its XMP goes on in extension segments that are not whole (a part missing, repeated or cut, or "
+                       "a GUID or digest its main packet does not name); nothing was read from it.")
+#: The namespaces of the fields of a structure a read takes: MWG's regions' own, and its Area's and Dimensions' types.
+#: A field in another (a program's extension of a region) is refused: ExifTool names one by its group, not as here.
+_STRUCT_NAMESPACES = frozenset({_MWG_RS, "http://ns.adobe.com/xmp/sType/Area#",
+                                "http://ns.adobe.com/xap/1.0/sType/Dimensions#"})
+_PARSE_TYPE = (RDF, "parseType")
+#: How deep a bake's structure is read: MWG's regions as ExifTool writes them nest 5 levels (RegionList, its rdf:li, an
+#: Area, its X); one deeper than this is refused, long before Python's recursion limit.
+_DEEPEST = 32
 _NAMES = {(uri, local): name for name, (uri, local, _) in PROPERTIES.items()}
 _READ_NAMES = {**_NAMES, **{(uri, local): name for name, (uri, local, _) in READ.items()}}
 _FORMS = {name: form for name, (_uri, _local, form) in {**PROPERTIES, **READ}.items()}
@@ -183,9 +207,48 @@ def _text(node):
     return "".join(node.text)
 
 
+def _structured(node, depth=0):
+    """What `node` holds as ExifTool's `-struct` read answers it, in the forms ExifTool writes a bake in (every live
+    bake is its write): a structure {Field: value} of an rdf:parseType="Resource" element's fields, each named by its
+    local name with a capital first letter; a list of an rdf:Bag's or rdf:Seq's items ("" for none); or its text. A
+    structure written another way (an rdf:Description, attributes, an rdf:Alt), or nested deeper than _DEEPEST, is
+    refused: no live bake holds one."""
+    if depth > _DEEPEST:
+        raise _Refused("A value of the bake nests deeper than %d levels, which TagPup does not read." % _DEEPEST)
+    if node.attrs.get(_PARSE_TYPE) == "Resource" and len(node.attrs) == 1:
+        return _fields(node.children, depth + 1)
+    if node.attrs:
+        raise _Refused("A value of the bake is written with attributes, which TagPup does not read.")
+    if not node.children:
+        return "".join(node.text)
+    container = node.children[0]
+    items = container.children
+    if (len(node.children) != 1 or container.name() not in ((RDF, "Bag"), (RDF, "Seq")) or container.attrs
+            or any(item.name() != (RDF, "li") for item in items)):
+        raise _Refused("A value of the bake is no rdf:Bag or rdf:Seq of rdf:li TagPup reads.")
+    return [_structured(item, depth + 1) for item in items] if items else ""
+
+
+def _fields(children, depth):
+    """{Field: value} of a structure's `children` (_Node), each named by its local name with a capital first letter, as
+    ExifTool names a field of MWG's regions (_STRUCT_NAMESPACES alone)."""
+    found = {}
+    for child in children:
+        uri, local = child.name()
+        if uri not in _STRUCT_NAMESPACES:
+            raise _Refused("The regions hold a field outside MWG's namespaces (%s), which TagPup does not read." % local)
+        field = local[:1].upper() + local[1:]
+        if field in found:
+            raise _Refused("A structure names its field %s twice." % field)
+        found[field] = _structured(child, depth)
+    return found
+
+
 def _value(name, node):
     """The value of property `name` held in `node`, refusing a form TagPup does not write."""
     form = _FORMS[name]
+    if form == "Structured":
+        return _structured(node)
     try:
         if node.attrs:
             raise _Refused("attributes")
@@ -212,15 +275,16 @@ def _value(name, node):
 class _Packet:
     """A packet read: its descriptions, the owned properties' (description, node) and values, and its padding's span
     (None for a packet with no wrapper). `reading`: a read alone (read's `also`), which takes an rdf:RDF root with no
-    x:xmpmeta inside a whole wrapper, as ExifTool reads one (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29);
-    an edit refuses it, since what it would write round the root is no rule TagPup has."""
+    x:xmpmeta inside a whole wrapper, as ExifTool reads one (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29),
+    and whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to 2,054 blanks, counted 2026-11-30);
+    an edit refuses both, since what it would write round the root or after the end is no rule TagPup has."""
 
     def __init__(self, data, names=_NAMES, reading=False):
         if data[:3] == b"\xef\xbb\xbf" or data[:2] in (b"\xfe\xff", b"\xff\xfe") or b"\0" in data[:4]:
             raise _Refused("The packet starts with a byte order mark or is UTF-16: only plain UTF-8 is read.")
         self.data = data
         root = _tree(data)
-        closing = _END.match(data, root.end)
+        closing = _END.match(data, root.end, len(data.rstrip(b" \t\r\n")) if reading else len(data))
         if _BEGIN.match(data[:root.start]) and closing:
             self.padding = (root.end, root.end + len(closing.group(1)))
         elif root.start == 0 and not data[root.end:].strip():
@@ -272,6 +336,28 @@ def read(packet, also=False):
         return dict(_Packet(packet, _READ_NAMES if also else _NAMES, reading=also).values)
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def joined(named, parts):
+    """The extended packet the extension segments' `parts` join into -- each part the body after its head
+    (containers.XMP_EXTENSION_HEAD): its GUID, 32 hex digits; the whole packet's length and this part's offset, 4 bytes
+    each, big-endian; its bytes -- laid by offset, whatever their order in the file, as ExifTool joins them; `named` (the
+    main packet's EXTENDED) every part's GUID and the joined bytes' MD5. A Refusal (EXTENSION_NOT_WHOLE) otherwise: a part
+    missing, twice or cut, another GUID, a digest that differs, a GUID naming no part, a part no GUID names."""
+    pieces, total = {}, None
+    for part in parts:
+        length, offset = struct.unpack(">II", part[32:40]) if len(part) >= 40 else (None, None)
+        if part[:32].decode("latin-1") != named or length is None or total not in (None, length) or offset in pieces:
+            return containers.Refusal(EXTENSION_NOT_WHOLE)
+        total, pieces[offset] = length, part[40:]
+    data = b""
+    for offset in sorted(pieces):
+        if offset != len(data):
+            return containers.Refusal(EXTENSION_NOT_WHOLE)
+        data += pieces[offset]
+    if len(data) != total or hashlib.md5(data).hexdigest().upper() != named:
+        return containers.Refusal(EXTENSION_NOT_WHOLE)
+    return data
 
 
 def _escaped(text):

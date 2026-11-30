@@ -260,6 +260,29 @@ phase 6 XMP census (`inspect.xmp_census`, `scripts/census_xmp.py`) is gone: this
 a JPEG (the XMP packet's size, EXIF Orientation; regions, extended XMP and two XMP segments it counted already), and its
 17 TIFF and 2 PNG rows are no feature's count.
 
+## The own JPEG reader's census (J2), 2026-11-30
+
+Every JPEG row of the four libraries read by the own reader (`field_values._jpeg_row`) and compared with its stored row,
+read-only, counted 2026-11-30 by J2a's census (the JPEG rows and the stale SourceFile recounted the same day). Columns:
+photo_index / kr-track / renton_parkrun / mu_dance.
+
+| | photo_index | kr-track | renton_parkrun | mu_dance |
+|---|---|---|---|---|
+| JPEG rows | 57,392 | 2,181 | 1,308 | 1,280 |
+| answered | 57,392 | 2,181 | 1,308 | 1,256 (24 files gone) |
+| refused | 0 | 0 | 0 | 0 |
+| a stored value differs: a keyword list of one, read as text | 14 | 60 | 691 | 0 |
+| the stored SourceFile names the path before a move | 635 | 324 | 1,306 | 0 |
+| an XMP extension of 1 part | 398 | 61 | 5 | 6 |
+| of more than one (photo_index 2 to 46; kr-track 23 of 2, 1 of 3) | 2,091 | 24 | 0 | 1 |
+| an XMP packet in IFD0 (25 differing from APP1's) | 39 | 0 | 0 | 0 |
+| an EXIF thumbnail outside its block (the walk's one mark) | 7 | 0 | 0 | 0 |
+
+No other stored value differs. The extensions and the EXIF walk's marks are read again by
+`scripts/census_segments.py --sample 100000 --db data/<library>.db` (every JPEG: "extended XMP", "EXIF structure not
+followed"); the parts of an extension, IFD0's packet, and the answered and stored-differs rows were a one-off read
+against the rows, not kept: J2b makes the own reader the index's, and each row's next read answers them.
+
 ## The XMP packet editor
 
 `tagpup/files/xmp_packet.py` (M2 of docs/PLAN_OWN_METADATA.md; its one caller `segment_edits`, for a JPEG's packet and, as `segment_edits.new_packet`, a clip's): pure, a packet's bytes in

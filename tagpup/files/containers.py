@@ -19,8 +19,9 @@ cut short, a box that claims more than the file holds, or bytes that are no box 
             slack: the bytes a rewrite of the segment at its old length may use, as the in-place study defined them
             (DECISIONS 2026-11-02, "THE JPEG PATCH IS BUILT WITH THE VIDEOS"): XMP's whitespace between </x:xmpmeta>
             and the packet's end (one newline kept), EXIF's zero bytes after the last data its IFDs point at, IPTC's
-            dummy 8BIM resource (PAD_RESOURCE) at the end; and bytes after the last 8BIM resource that are no resource
-            (`stray`), which break ExifTool's next write and Windows' reader.
+            dummy 8BIM resource (PAD_RESOURCE) at the end; its resources, of another signature than 8BIM too, as
+            ExifTool's read walks them (`Resource.foreign`, which an edit refuses); and bytes after the last resource
+            that are no resource (`stray`), which break ExifTool's next write and Windows' reader.
 """
 import struct
 from dataclasses import dataclass, field
@@ -57,6 +58,14 @@ _META_CHILDREN = frozenset({"hdlr", "keys", "ilst", "mhdr"})
 #: What a MOV/MP4/M4V starts with: an ftyp box, or a skip box before it (2 of the 2,184 live .mov/.mp4/.m4v files,
 #: counted 2026-11-02; no other first box among them).
 FIRST_TYPES = frozenset({"ftyp", "skip"})
+#: {format: the bytes a file of it starts with} of the formats told by a signature (format_of); a TIFF is told by its
+#: header (tiff_head), a clip by its first box (FIRST_TYPES).
+SIGNATURES = {"jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
+#: {format: the MIME type ExifTool names a file of it by (File:MIMEType)}; a clip's is its ftyp brand's, which no own
+#: reader reads before C1: None.
+MIME_TYPES = {"jpeg": "image/jpeg", "png": "image/png", "tiff": "image/tiff", "clip": None}
+#: How many of a file's first bytes format_of is given.
+START = 16
 #: The id of the 8BIM resource the in-place writer pads an IPTC segment with, and the only id read as that padding:
 #: 0x0DAC (3500), in the gap Adobe's Photoshop File Formats Specification leaves undefined between Origin Path Info
 #: (0x0BB8) and the Plug-In resources (0x0FA0), so no program writes it with a meaning. It was 0x2710 before it was
@@ -75,10 +84,14 @@ MOST_BODY = 0xFFFF - 2
 XMP_PADDING_LEAST = 1
 
 XMP_HEAD = b"http://ns.adobe.com/xap/1.0/\0"
-_XMP_EXTENSION_HEAD = b"http://ns.adobe.com/xmp/extension/\0"
+#: What an extended XMP segment's body starts with, before its GUID, lengths and part (xmp_packet.joined).
+XMP_EXTENSION_HEAD = b"http://ns.adobe.com/xmp/extension/\0"
 #: What an EXIF segment's body starts with, before its TIFF block.
 EXIF_HEAD = b"Exif\0\0"
 _IPTC_HEAD = b"Photoshop 3.0\0"
+#: The signatures of the resources ExifTool's Photoshop read walks past beside 8BIM's, reading none of their ids as
+#: Photoshop's (Photoshop.pm, ProcessPhotoshop: ImageReady's PHUT, PhotoDeluxe's MeSa).
+_OTHER_SIGNATURES = (b"PHUT", b"DCSR", b"AgHg", b"MeSa")
 _PACKET_END = b"<?xpacket end="
 _XMPMETA_END = b"</x:xmpmeta>"
 #: Bytes of each TIFF field type (EXIF): a type not here makes the EXIF slack unknown, taken as none.
@@ -271,13 +284,26 @@ class Video:
 
 @dataclass(frozen=True)
 class Resource:
-    """One 8BIM resource of a Photoshop (APP13) segment: `size` is the whole resource, header and padding included;
-    its data is `length` bytes at file offset `data`."""
+    """One resource of a Photoshop (APP13) segment: `size` is the whole resource, header and padding included; its data
+    is `length` bytes at file offset `data`; `signature` 8BIM, or another ExifTool's read walks past (_OTHER_SIGNATURES:
+    1 / 0 / 0 / 0 JPEGs hold PHUT resources before the IPTC block, counted 2026-11-30)."""
     id: int
     offset: int
     size: int
     data: int
     length: int
+    signature: bytes = b"8BIM"
+
+    @property
+    def foreign(self):
+        """Of another signature than 8BIM: none of its ids is Photoshop's, and an edit, which lays again only what it
+        reads, refuses the segment holding it (iptc_block, in_place)."""
+        return self.signature != b"8BIM"
+
+    @property
+    def iptc(self):
+        """The IPTC block (0x0404) of Photoshop's."""
+        return self.id == IPTC_RESOURCE and not self.foreign
 
 
 @dataclass(frozen=True)
@@ -334,15 +360,28 @@ class Jpeg:
         return self._only("iptc")
 
 
+def format_of(start):
+    """The format of a file whose first bytes are `start` (START of them, fewer for a smaller file), whatever its name
+    says: "jpeg" or "png" by SIGNATURES, "tiff" by its header, "clip" by its first box (FIRST_TYPES); None for any other.
+    The one telling of a file's format by its bytes: `read`'s, the own reader's (field_values._format_of) and the picture
+    check's."""
+    found = next((kind for kind, signature in SIGNATURES.items() if start.startswith(signature)), None)
+    if found is None and tiff_head(start) is not None:
+        found = "tiff"
+    if found is None and len(start) >= 8 and start[4:8].decode("latin-1") in FIRST_TYPES:
+        found = "clip"
+    return found
+
+
 def read(handle):
     """The layout of the file open in `handle` (binary, seekable): `Video`, `Jpeg` or `Unreadable`. Never raises for
     what the bytes hold or for a read that fails."""
     try:
         file_size = handle.seek(0, 2)
-        start = _read_at(handle, 0, 16)
-        if start[:3] == b"\xff\xd8\xff":
+        kind = format_of(_read_at(handle, 0, START))
+        if kind == "jpeg":
             return _read_jpeg(handle, file_size)
-        if len(start) >= 8 and start[4:8].decode("latin-1") in FIRST_TYPES:
+        if kind == "clip":
             return _read_video(handle, file_size)
         return Unreadable("neither a JPEG nor a MOV/MP4/M4V: it starts with no JPEG marker and no ftyp or skip box")
     except OSError as problem:
@@ -539,7 +578,7 @@ def _read_jpeg(handle, file_size):
 def _segment(marker, offset, size, body):
     if marker == 0xE1 and body.startswith(XMP_HEAD):
         return Segment(marker, offset, size, "xmp", slack=_xmp_slack(body[len(XMP_HEAD):]))
-    if marker == 0xE1 and body.startswith(_XMP_EXTENSION_HEAD):
+    if marker == 0xE1 and body.startswith(XMP_EXTENSION_HEAD):
         return Segment(marker, offset, size, "xmp-extension")
     if marker == 0xE1 and body.startswith(EXIF_HEAD):
         return Segment(marker, offset, size, "exif", slack=_exif_slack(body[len(EXIF_HEAD):]))
@@ -589,8 +628,10 @@ class Tiff:
     reached by their usual pointer, by "ifd0", "ifd1", "exif", "gps", "interop"; `spans` ((start, end, owner), ...) every
     byte range an IFD points at, its owner ("ifd", offset) for an IFD's own table, (IFD offset, tag) for a value of more
     than four bytes, ("thumbnail", IFD offset) for IFD1's JPEG; `used` the end of the last. `slack` the zero bytes after
-    it (0 when anything else lies there). `unfollowed`: an entry points at bytes the walk does not follow (strips,
-    tiles, SubIFDs, an entry of type IFD)."""
+    it (0 when anything else lies there, or the walk marked an entry). `unfollowed`: an entry points at bytes the walk
+    does not follow (strips, tiles, SubIFDs, an entry of type IFD). `marks`: ((IFD offset, 0x0201), ...) of each IFD whose
+    thumbnail lies outside the block: the walk went on past it, as ExifTool's read does, so only a read takes a marked
+    block (exif_block.held); an edit refuses it, and its slack is 0."""
     order: str
     size: int
     ifds: tuple
@@ -599,6 +640,7 @@ class Tiff:
     used: int
     slack: int
     unfollowed: bool
+    marks: tuple = ()
 
 
 def tiff_head(tiff):
@@ -613,18 +655,21 @@ def tiff_head(tiff):
 
 
 def exif_tiff(tiff):
-    """The `Tiff` of an EXIF block's TIFF bytes, or None when its structure cannot be followed: no TIFF header, an IFD
-    or a value that does not fit in the block, an entry of no TIFF type (walk)."""
+    """The `Tiff` of an EXIF block's TIFF bytes, or None when it has no TIFF header or walk cannot follow it. A thumbnail
+    that does not fit in the block is marked in it (`Tiff.marks`)."""
     head = tiff_head(tiff)
     return None if head is None else walk(tiff, head[1], head[0])
 
 
 def walk(tiff, first, order):
     """The `Tiff` of the IFDs of `tiff` from the IFD at offset `first`, in struct's byte `order` ("<" or ">"), every
-    offset counted from the start of `tiff`; None when its structure cannot be followed: an IFD or a value that does not
-    fit in `tiff`, an entry of no TIFF type. An IFD reached twice (a loop) is walked once. The one walk of IFDs: an EXIF
-    block's from its TIFF header (exif_tiff), and a bare IFD's, which has none, from where its container says."""
-    ifds, named, spans, unfollowed = [], {}, [], False
+    offset counted from the start of `tiff`; None for a block it cannot follow, which a read refuses whole (DECISIONS
+    2026-11-29): an entry of no TIFF type, an IFD whose table or next-IFD offset, or a value that, does not fit in
+    `tiff` (0 of the libraries' JPEGs, the J2 census, 2026-11-30). A thumbnail that does not fit is marked
+    (`Tiff.marks`) and the walk goes on past it, as ExifTool's read does: 7 / 0 / 0 / 0 JPEGs hold one. An IFD reached
+    twice (a loop) is walked once. The one walk of IFDs: an EXIF block's from its TIFF header (exif_tiff), and a bare
+    IFD's, which has none, from where its container says."""
+    ifds, named, spans, unfollowed, marks = [], {}, [], False, []
     queue, seen = [(first, "ifd0")], set()
     while queue:
         at, name = queue.pop()
@@ -656,13 +701,14 @@ def walk(tiff, first, order):
         if len(thumbnail) == 2:
             end = thumbnail[0x0201] + thumbnail[0x0202]
             if end > len(tiff):
-                return None
-            spans.append((thumbnail[0x0201], end, ("thumbnail", at)))
+                marks.append((at, 0x0201))
+            else:
+                spans.append((thumbnail[0x0201], end, ("thumbnail", at)))
         queue.append((here.next, "ifd1" if name == "ifd0" else None))
     used = max([8] + [end for _start, end, _owner in spans])
     rest = tiff[used:]
-    return Tiff(order, len(tiff), tuple(ifds), named, tuple(spans), used, 0 if rest.strip(b"\0") else len(rest),
-                unfollowed)
+    return Tiff(order, len(tiff), tuple(ifds), named, tuple(spans), used,
+                0 if marks or rest.strip(b"\0") else len(rest), unfollowed, tuple(marks))
 
 
 def value_bytes(tiff, entry):
@@ -770,8 +816,9 @@ def ifd(tiff, at, order):
 
 
 def photoshop_resources(body):
-    """(the 8BIM resources of an APP13 segment's `body` -- what follows its marker and length -- each at its offset in
-    `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's."""
+    """(the resources of an APP13 segment's `body` -- what follows its marker and length -- each at its offset in
+    `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's:
+    the layout's walk (_resources), of a body alone."""
     if not body.startswith(_IPTC_HEAD):
         return None
     return _resources(body[len(_IPTC_HEAD):], len(_IPTC_HEAD))
@@ -819,10 +866,11 @@ def iptc_records(block):
 
 
 def _resources(data, start):
-    """(the 8BIM resources of a Photoshop segment's `data`, which starts at file offset `start`; how many bytes after
-    the last whole one are not a resource)."""
+    """(the resources of a Photoshop segment's `data`, which starts at file offset `start`, 8BIM's and those of the other
+    signatures ExifTool's read walks past (_OTHER_SIGNATURES); how many bytes after the last whole one are not a
+    resource). The one walk of an APP13 segment."""
     found, at = [], 0
-    while len(data) - at >= 12 and data[at:at + 4] == b"8BIM":
+    while len(data) - at >= 12 and (data[at:at + 4] == b"8BIM" or data[at:at + 4] in _OTHER_SIGNATURES):
         resource_id = int.from_bytes(data[at + 4:at + 6], "big")
         name = 1 + data[at + 6]
         name += name & 1
@@ -833,6 +881,6 @@ def _resources(data, start):
         whole = 6 + name + 4 + length + (length & 1)
         if at + whole > len(data):
             break
-        found.append(Resource(resource_id, start + at, whole, start + size_at + 4, length))
+        found.append(Resource(resource_id, start + at, whole, start + size_at + 4, length, data[at:at + 4]))
         at += whole
     return tuple(found), len(data) - at

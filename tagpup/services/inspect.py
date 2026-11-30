@@ -199,8 +199,10 @@ def photo_against_file(library, photo_id, fields, reveal=False):
     in_row, in_file = row["raw_metadata"], _as_stored(record["raw_metadata"])
     # A field one side lacks is not a difference: rows were written by readers that kept
     # different fields (a row read before stage G holds bare keys too, until B2 strips them),
-    # and only what both hold can disagree, by its grouped name.
-    differing = sorted(k for k in set(in_row) & set(in_file) if not core_fields.same_values(in_row[k], in_file[k]))
+    # and only what both hold can disagree, by its grouped name. SourceFile is no field of the
+    # file: the path it was read at, which a move leaves stale in the row (DECISIONS 2026-11-29).
+    differing = sorted(k for k in set(in_row) & set(in_file) - {"SourceFile"}
+                       if not core_fields.same_values(in_row[k], in_file[k]))
     answer.update(
         mtime={"same": photo_rows.same_mtime(row["mtime"], record["mtime"]),
                "seconds_apart": None if row["mtime"] is None else round(record["mtime"] - row["mtime"], 3)},

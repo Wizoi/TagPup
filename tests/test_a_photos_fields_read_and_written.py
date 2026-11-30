@@ -31,11 +31,14 @@ How it fails: two runs at once each copy into a home of their own (FilesCase), s
 answers, whose makers take turns; a file held open is let go, and one made read-only made writable again, at the
 test's end however it ends; the share-away stand-in is a patch of this test (setUp's), gone with it.
 
-The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1, no product caller until J2): every JPEG item read by
-field_values._jpeg_row, in metadata.structured's shape, is Fields.whole's raw_metadata of it (ExifTool's whole read) and
-names the file as the oracle does, or is refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a
+The own JPEG reader (S5; docs/plans/own-metadata-library.md, J1 and J2, no product caller until J2b): every JPEG item
+read by field_values._jpeg_row, in metadata.structured's shape, is Fields.whole's raw_metadata of it (ExifTool's whole
+read), its bake's fields Fields.whole's `baked` (read under -struct), and names the file as the oracle does, or is
+refused with the sentence OWN_REFUSED names; it sends ExifTool nothing, a
 refusal included; a share that does not answer is NotAnswered, a file held open or gone its OSError, and the next read
-answers. Under replay a new item's whole read is a miss once, recorded with the real ExifTool.
+answers. Every item's format is told by its first bytes (field_values._format_of), whatever its name, and its MIME type
+is the oracle's File:MIMEType (a clip's: its brand's, the oracle's alone until C1). Under replay a new item's whole read
+is a miss once, recorded with the real ExifTool.
 
 Breaks that fail these, each tried on a copy of the code (2026-11-27): segment_edits.new_header writing one byte more
 into a segment the write's fields are not held in fails S2.1 (the segments outside the write); in_place.patch_jpeg
@@ -62,7 +65,7 @@ import test_file_journal  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.files import bake, containers, exiftool_session, field_values, images, in_place, lock_owners, metadata  # noqa: E402
-from tagpup.files import exif_block, segment_edits, shares  # noqa: E402
+from tagpup.files import exif_block, segment_edits, shares, xmp_packet  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 
@@ -129,16 +132,21 @@ SKIPPED = {
 }
 #: Items read as ExifTool reads them, written by no case of S2 (S3's).
 READ_ONLY = ("cut_short", "no_picture", "xmp_lowercase_names")
-#: {item: the sentence the own JPEG reader refuses it with}: what J2 joins (an extension, the IFD0 packet), what no
-#: read is given (two packets), a block the walk cannot follow, a file with no picture or no JPEG. S5 reads every other
-#: JPEG item as ExifTool's whole read.
-OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "extended_xmp": segment_edits.EXTENDED_XMP,
-               "ifd0_xmp": segment_edits.XMP_IN_IFD0, "no_picture": segment_edits.NO_PICTURE,
+#: {item: the sentence the own JPEG reader refuses it with}: what no read is given (two packets, an extension that is
+#: not whole), a tag held in two IFDs it does not choose between, an EXIF block its walk cannot follow (no live file
+#: holds one: DECISIONS 2026-11-29), a file with no picture or no JPEG. S5 reads every other JPEG item as ExifTool's whole
+#: read (J2): a thumbnail outside its block (exif_thumbnail_outside), an extension joined (extended_xmp,
+#: extended_xmp_parts, extension_reordered), the IFD0 packet beside APP1's (ifd0_xmp, ifd0_xmp_differing) among them.
+OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "no_picture": segment_edits.NO_PICTURE,
+               **dict.fromkeys(("extension_part_missing", "extension_part_twice", "extension_guid_unnamed"),
+                                xmp_packet.EXTENSION_NOT_WHOLE),
                **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_JPEG),
-               **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd"),
-                                exif_block.UNFOLLOWED + " Nothing was read from it."),
+               **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd", "exif_next_cut"),
+                               exif_block.UNFOLLOWED + " Nothing was read from it."),
                "make_in_ifd0_and_exif": "Tag 0x010F is held in ifd0, exif: ExifTool's choice among its copies is no rule "
                                         "TagPup reads. Nothing was read from it."}
+#: The oracle's name of a file's MIME type, in its whole read.
+MIME_TYPE = "File:MIMEType"
 #: The fields S1 and S3 read: every field the index reads, each by its group.
 GROUPED = list(fields.METADATA_FIELDS)
 #: What a file that is not a photo is refused with by name (#46), and the clip patch's open that failed.
@@ -316,10 +324,17 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
 
     def own_read(self, path):
         """The own JPEG reader's row of `path` as the index keeps one (metadata.structured), or the Unreadable it raised."""
+        return self.own_whole(path)[0]
+
+    def own_whole(self, path):
+        """(the own JPEG reader's row of `path` as the index keeps one, metadata.structured; the bake's fields it holds,
+        as Fields.whole's `baked`), or (the Unreadable it raised, None)."""
         try:
-            return metadata.structured(field_values._jpeg_row(path, GROUPED))
+            row = field_values._jpeg_row(path, GROUPED + list(field_values.BAKE_FIELDS))
         except field_values.Unreadable as why:
-            return why
+            return why, None
+        baked = {key: row.pop(key) for key in field_values.BAKE_FIELDS if key in row}
+        return metadata.structured(row), baked
 
     def planned(self, name, op, path, held):
         """The values `op` writes into the item `name` at `path`, holding `held`; None when it holds them already."""
@@ -615,16 +630,36 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         copies = [self.copy(name) for name in names]
         # The oracle's batch fails whole on a file that is no photo; the refused are not compared with it.
         rows = self.whole([path for name, path in zip(names, copies) if name not in OWN_REFUSED])
-        records = self.fields.whole(copies)
+        records = self.fields.whole(copies, bakes=True)
         for name, path, record in zip(names, copies, records):
             with self.subTest("S5.1", item=name):
-                own, commands = self.counted(lambda: self.own_read(path))
+                (own, baked), commands = self.counted(lambda: self.own_whole(path))
                 self.assertEqual(0, commands, "the own reader sends ExifTool nothing, a refusal included")
                 if name in OWN_REFUSED:
                     self.assertEqual((field_values.Unreadable, OWN_REFUSED[name]), (type(own), str(own)))
                 else:
                     self.assertEqual(record["raw_metadata"], own)
+                    self.assertEqual(record["baked"], baked)
                     self.assertEqual(rows[paths.key(path)]["SourceFile"], own["SourceFile"])
+            with self.subTest("S5.3 its format by its first bytes", item=name):
+                if OWN_REFUSED.get(name) == field_values.NOT_A_JPEG:
+                    self.assertIsNone(field_values._format_of(path))
+                elif paths.key(path) in rows:
+                    self.assertEqual(("jpeg", rows[paths.key(path)][MIME_TYPE]), field_values._format_of(path))
+                else:
+                    self.assertEqual(("jpeg", "image/jpeg"), field_values._format_of(path))
+
+    def test_every_other_items_format_is_told_by_its_first_bytes_as_the_oracle_names_it(self):
+        names = [name for name, (ext, _maker) in corpus.ITEMS.items() if ext != ".jpg"]
+        copies = [self.copy(name) for name in names]
+        rows = self.whole(copies)
+        for name, path in zip(names, copies):
+            with self.subTest("S5.3 its format by its first bytes", item=name):
+                kind, mime = field_values._format_of(path)
+                self.assertEqual(format_of(path), kind)
+                oracle = rows[paths.key(path)][MIME_TYPE]
+                self.assertEqual(oracle if kind != "clip" else None, mime, oracle)
+                self.assertTrue(oracle.startswith("video/") if kind == "clip" else oracle.startswith("image/"), oracle)
 
     def test_the_own_reader_of_a_share_not_answering_a_file_held_open_or_gone_reads_nothing(self):
         tagged = self.copy("tagged")

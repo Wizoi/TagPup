@@ -236,13 +236,14 @@ def _truncate(handle, size):
 
 def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
-    patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or bytes after the last 8BIM."""
+    patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or an APP13 holding bytes after
+    its last resource or a resource of another signature than 8BIM (iptc_block's edit refuses both)."""
     layout = containers.read(handle)
     if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
     if any(len(layout.of_kind(kind)) > 1 for kind in PATCHED_KINDS) or layout.of_kind("xmp-extension"):
         return None
-    if any(segment.stray for segment in layout.of_kind("iptc")):
+    if any(segment.stray or any(each.foreign for each in segment.resources) for segment in layout.of_kind("iptc")):
         return None
     end = layout.segments[-1].end
     handle.seek(0)
@@ -396,6 +397,16 @@ def headers_held(path):
     read."""
     layout = layout_held(path)
     return None if layout is None else clip_patch.header_dates(layout)
+
+
+def start_held(path):
+    """The first containers.START bytes of the file at `path` (fewer for a smaller one), for field_values' telling of
+    its format (containers.format_of). Read with a plain open, bounded by SECONDS; nothing written. Raises Away when its
+    share does not answer, the OSError of the open or the read."""
+    def read():
+        with open(path, "rb") as handle:
+            return handle.read(containers.START)
+    return _bounded(path, read)
 
 
 def jpeg_header_held(path):

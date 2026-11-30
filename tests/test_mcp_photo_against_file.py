@@ -4,6 +4,9 @@
   (`XMP:Subject`, `Subject`), and most stored rows held the prefixed spelling only -- two spellings of one value
   (findings, phase 7 review). Since stage G a read keeps grouped names alone, and a row read before holds the bare
   spelling beside each until B2 strips it: both are compared by their grouped names, a bare key the row's alone.
+- It called a photo moved since its read stale, its only difference the stored SourceFile: the path the indexer read
+  it at, a copy of photos.path inside raw_metadata that a move leaves as it was (2,265 rows of the four libraries,
+  2026-11-30; DECISIONS 2026-11-29 keeps storing it). The compare leaves it out.
 - It answered "KeyError" for a file ExifTool could not read.
 - An apply whose write failed answered with the error's kind alone, not the backup it
   had already taken. Since phase 7.5 an apply takes no backup: it is one transaction,
@@ -84,6 +87,28 @@ class APhotoAgainstItsFile(ALibrary):
                 self.assertFalse(answer["stale"], answer)
                 self.assertEqual(([], len(older) - len(prefixed) if shape == "read before" else 0),
                                  (answer["raw_metadata"]["fields_differing"], answer["raw_metadata"]["only_in_row"]))
+
+    def test_a_photo_moved_since_its_read_is_not_stale_for_the_path_its_row_kept(self):
+        exiftool = own_home.installed_exiftool()
+        if not exiftool:
+            self.skipTest("ExifTool is not installed")
+        path = self.photo()
+        (record,) = photo_rows.read_whole(exiftool, [path])
+        conn = db.connect(self.db_path)
+        try:
+            # As the indexer records the read: raw_metadata with the SourceFile it was read at.
+            photo_id = photo_rows.add_read(conn, path, {k: v for k, v in record["raw_metadata"].items()
+                                                        if k != "SourceFile"})
+            conn.commit()
+        finally:
+            conn.close()
+        moved = os.path.join(os.path.dirname(path), "Harbour 2019", "b.jpg")
+        os.makedirs(os.path.dirname(moved))
+        os.rename(path, moved)
+        self.assertEqual(1, photo_rows.move(self.db_path, {path: moved})[0])
+        with field_values.opened(exiftool) as fields:
+            answer = inspect.photo_against_file(self.library, photo_id, fields)
+        self.assertEqual((False, []), (answer["stale"], answer["raw_metadata"]["fields_differing"]), answer)
 
     def test_a_keyword_field_held_as_a_one_item_list_equals_the_files_text(self):
         # A bulk tag records a keyword field as a list; a fresh read of the same file records its text.

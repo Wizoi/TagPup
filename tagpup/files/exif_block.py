@@ -43,8 +43,11 @@ FIELDS = {
 #: name: (tag, kind) of what `held` reads beside FIELDS, never edited: the camera and the lens (photo_meta's), and the
 #: Rating. "camera": text whose trailing blanks ExifTool's read takes off (its Make and Model); the Rating a "short" as
 #: Orientation is, one SHORT or LONG (every Rating of the libraries' JPEGs is one SHORT, counted 2026-11-29).
+#: The name `held` answers the XMP packet the EXIF holds by (tag 0x02BC, ApplicationNotes: Windows Live Photo Gallery
+#: writes one in IFD0 beside the APP1 packet, 39 / 0 / 0 / 0 JPEGs, #3108), its bytes as they are (`packet`).
+PACKET = "ApplicationNotes"
 READ = {"Make": (0x010F, "camera"), "Model": (0x0110, "camera"), "LensMake": (0xA433, "text"),
-        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short")}
+        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short"), PACKET: (0x02BC, "bytes")}
 #: name: (the GPS IFD's tag of its reference, of its degrees, the reference's first letter that makes it negative): the
 #: position `held` answers as ExifTool's Composite:GPSLatitude and GPSLongitude are made, signed decimal degrees.
 GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W")}
@@ -61,7 +64,7 @@ _TWO_PLACES = {("ifd0", "ifd1"): "ifd0", ("exif", "interop"): "interop"}
 HELD_TWICE = "Tag 0x%04X is held in %s: ExifTool's choice among its copies is no rule TagPup reads."
 #: Perl's whitespace, which ExifTool takes off the end of a Make or a Model.
 _BLANKS = " \t\n\r\f\v"
-#: Why a block is neither read nor edited: its IFDs cannot be followed (_layout).
+#: Why a block is neither edited nor read: its IFDs cannot be followed (_layout, containers.walk).
 UNFOLLOWED = "Its EXIF block cannot be followed: an IFD or a value lies outside it, or an entry is of no TIFF type."
 #: The types an owned tag is read in (each seen in the libraries' files), and the type it is written in.
 _READ_TYPES = {"text": (2,), "date": (2,), "digits": (2,), "ucs2": (1, 2), "short": (3, 4)}
@@ -113,14 +116,16 @@ def _text_read(raw):
     return (text, False) if text.encode("utf-8") == head else (text.replace(chr(0xFFFD), "?"), True)
 
 
-def _layout(body):
+def _layout(body, reading=False):
     """(the TIFF bytes of the EXIF segment's `body`, their containers.Tiff), for an edit and a read alike; raises
-    _Refused for a body that is no EXIF segment's, or whose IFDs the walk cannot follow (UNFOLLOWED)."""
+    _Refused for a body that is no EXIF segment's, or whose IFDs the walk cannot follow (UNFOLLOWED). `reading` (held)
+    takes a block whose walk marked a thumbnail outside it (containers.Tiff.marks), as ExifTool reads one: the 7 / 0 / 0
+    / 0 JPEGs holding one."""
     if not body.startswith(containers.EXIF_HEAD):
         raise _Refused("The segment is not an EXIF segment.")
     tiff = body[len(containers.EXIF_HEAD):]
     layout = containers.exif_tiff(tiff)
-    if layout is None or "ifd0" not in layout.named:
+    if layout is None or (not reading and (layout.marks or "ifd0" not in layout.named)):
         raise _Refused(UNFOLLOWED)
     return tiff, layout
 
@@ -239,18 +244,21 @@ def _gps(tiff, layout):
 def held(body):
     """{name: value} of FIELDS and READ the EXIF segment's `body` holds as ExifTool reads each -- a text up to its first
     NUL (a Make's or Model's trailing blanks off), an XP tag as UCS-2, a number one SHORT or LONG -- found where
-    _found says, and GPS's positions; or a Refusal for a block whose IFDs its walk cannot follow (UNFOLLOWED), a tag
+    _found says (a thumbnail outside the block passed by), and GPS's positions; or a Refusal for a block its walk
+    cannot follow (UNFOLLOWED), a tag
     held in two places it does not choose between (HELD_TWICE), or a value in a form it does not read. Unlike `read`, a block an edit would refuse (strips, a
     value two IFDs share, a tag twice) is read: nothing is written from what `held` answers."""
     values = {}
     try:
-        tiff, layout = _layout(body)
+        tiff, layout = _layout(body, reading=True)
         for name, (tag, kind) in {**{name: (tag, kind) for name, (_where, tag, kind) in FIELDS.items()}, **READ}.items():
             entry = _found(layout, tag)
             if entry is None:
                 continue
             raw = containers.value_bytes(tiff, entry)
-            if kind in ("short", "ucs2"):
+            if kind == "bytes":
+                values[name] = raw
+            elif kind in ("short", "ucs2"):
                 values[name] = _decoded(name, kind, entry, raw, layout.order)
             else:
                 text = _text_read(raw)[0]
@@ -259,6 +267,15 @@ def held(body):
     except _Refused as why:
         return containers.Refusal("%s Nothing was read from it." % why)
     return values
+
+
+def packet(body):
+    """The XMP packet the EXIF segment's `body` holds (PACKET), its bytes as they are, found where `held` finds a tag;
+    None for none; a Refusal for a block `held` refuses. The one finder of it: a photo's read joins it with the APP1
+    packet (segment_edits._xmp_held, from `held`), and a write is no patch where one is held, or where none can be told
+    (segment_edits.new_header): a patch of the APP1 packet alone would leave it stale."""
+    found = held(body)
+    return found if isinstance(found, containers.Refusal) else found.get(PACKET)
 
 
 def _wanted(name, value, order):

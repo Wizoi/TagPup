@@ -264,6 +264,14 @@ class AClipsPacketWithItsPropertiesAsAttributes(unittest.TestCase):
         with self.subTest("unwrapped, it is refused as before"):
             self.assertIsInstance(xp.read(re.sub(rb"<\?xpacket[^>]*\?>\n?", b"", bare), also=True), containers.Refusal)
 
+    def test_blanks_after_the_wrappers_end_are_read_for_a_photo_and_never_edited(self):
+        # 27 / 0 / 0 / 0 packets an EXIF's IFD0 holds: ExifTool reads them; the editor refuses one as before
+        padded = caption_only() + b" " * 40 + b"\n"
+        self.assertEqual({"dc:description": "A day at the lake"}, xp.read(padded, also=True))
+        self.assertIsInstance(xp.read(padded), containers.Refusal)
+        self.assertIsInstance(xp.edit(padded, {"dc:description": "Rain"}), containers.Refusal)
+        self.assertIsInstance(xp.read(caption_only() + b" x", also=True), containers.Refusal)
+
     def test_a_value_xml_reads_otherwise_in_an_attribute_is_written_as_a_reference(self):
         text = "Fish & chips <by> the 'pier' \"at\"\tnoon" + CR + "\ncaf\u00e9"
         for data, quote in ((PREMIERE, b'"'), (PREMIERE.replace(b'"xmp.did:7c2d0e4a"', b"'xmp.did:7c2d0e4a'"), b"'")):
@@ -390,6 +398,18 @@ class APacketDamagedAnywhere(unittest.TestCase):
     def test_cut_short_at_every_seventh_byte(self):
         edited = sum(self.check(FULL[:end]) for end in range(0, len(FULL), 7))
         self.assertEqual(0, edited)
+
+    def test_a_bake_nested_past_pythons_recursion_limit_is_refused_with_a_sentence(self):
+        # A hostile structure, 700 levels deep: a photo's read refuses it (no RecursionError out of a read); ExifTool's
+        # bake of MWG's regions nests 6 deep (0 live deeper: user action none through the real writers)
+        level = b"<mwg-rs:RegionList rdf:parseType='Resource'>"
+        regions = (b"<mwg-rs:Regions rdf:parseType='Resource'>" + level * 700 + b"</mwg-rs:RegionList>" * 700
+                   + b"</mwg-rs:Regions>")
+        data = packet(b" <rdf:Description rdf:about=''\n  xmlns:mwg-rs='%s'>\n  %s\n </rdf:Description>\n"
+                      % (xp._MWG_RS.encode(), regions))
+        found = xp.read(data, also=True)
+        self.assertIsInstance(found, containers.Refusal)
+        self.assertIn("deeper", found.reason)
 
     def test_one_byte_changed_anywhere(self):
         edited = 0

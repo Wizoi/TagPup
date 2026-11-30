@@ -128,7 +128,8 @@ def _shape(layout, header, tail, counts, makers, toolkits, orders):
             counts["XMP size " + _bucket(len(body) - len(b"http://ns.adobe.com/xap/1.0/\0"), XMP_SIZES, "48K+")] += 1
             _xmp(body[len(b"http://ns.adobe.com/xap/1.0/\0"):], counts, toolkits)
         elif segment.kind == "iptc":
-            counts["IPTC stray bytes after the last 8BIM"] += segment.stray > 0
+            counts["IPTC stray bytes after the last resource"] += segment.stray > 0
+            counts["IPTC resources of another signature"] += any(each.foreign for each in segment.resources)
             counts["IPTC padded (PAD_RESOURCE)"] += segment.slack > 0
             _iptc(segment, header, counts)
     orders[" ".join(labels)] += 1
@@ -158,7 +159,7 @@ def _vendor(tiff, ifd0):
 
 def _exif(tiff, counts, makers):
     layout = containers.exif_tiff(tiff)
-    if layout is None or "ifd0" not in layout.named:
+    if layout is None or layout.marks or "ifd0" not in layout.named:
         counts["EXIF structure not followed"] += 1
         return
     order, named = layout.order, layout.named
@@ -238,7 +239,8 @@ def _resource_data(resource, header):
 def _iptc(segment, header, counts):
     by_id = collections.defaultdict(list)
     for resource in segment.resources:
-        by_id[resource.id].append(_resource_data(resource, header))
+        if not resource.foreign:
+            by_id[resource.id].append(_resource_data(resource, header))
     blocks = by_id.get(0x0404, [])
     counts["IPTC 0x0404 blocks %s" % _how_many(len(blocks))] += 1
     if not blocks:
