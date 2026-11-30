@@ -49,18 +49,24 @@ editors) are the evidence those scenario tests cite.
      ExifTool's batch for the rest; ExifToolSession is constructed in field_values alone, but for the write sessions L0b moves. A timeout ends the read and leaves every photo not read unread (#1490).
    - One writer of a photo's fields, `field_values.write`; the identity the index's bake mints is written through it, by `write_fields`
      (a clip's too, its `minting` the one write that may name a clip's DocumentID, `field_values.clip_refused`).
-     It writes a file one of two ways: a journaled write of a JPEG whose fields fit is patched in place
-     (`in_place.patch_jpeg`, called from nowhere else; `PATCH_IN_PLACE`, True), every other write is ExifTool's rewrite.
+     It writes a file one of three ways: a journaled write of a JPEG whose fields fit is patched in place
+     (`in_place.patch_jpeg`, called from nowhere else; `PATCH_IN_PLACE`, True); a JPEG write of the fields
+     `fields.EDITED_AS` names that does not fit, or is given no `saving`, is the library's rewrite beside the photo
+     (`in_place.rewrite_jpeg` of `segment_edits.new_file`, J3a, through `field_values._rewritten`); every other write
+     is ExifTool's rewrite.
      A patch's new segments are made by `segment_edits`, the own writer (the one caller of the three block editors,
      `tests/test_the_block_editors_have_one_caller.py`; on since 4d, 2026-11-16, ExifTool's header-copy patch deleted).
-     `file_only` and the bake fields do not reach the own writer (no `saving`, or not in
-     `fields.EDITED_AS`, so `segment_edits` refuses): they are ExifTool's rewrite, an identity minted beside
+     `file_only` (no `saving`) is never patched, the library's rewrite where `new_file` takes it; the bake fields
+     do not reach the own writer (not in `fields.EDITED_AS`, so `segment_edits` refuses): they are ExifTool's rewrite,
+     as is the shadow comparison's ExifTool side (`Fields.write(by_exiftool=True)`), an identity minted beside
      the bake's fields with them; one minted alone (`XMP-xmpMM:DocumentID` is in `EDITED_AS`) is patched where
      the XMP has room. A clip is patched by `clip_patch`
      (a clip patch is outside `field_values.write`; Media's Convert reaches Files' packet only through
      `field_values.packet_held` / `packet_given`, `PACKET_UNREAD`, `NotAnswered`: contract row 77).
      It writes every photo beside itself and moves the new file over it only once its picture is the photo's
-     (`_landed`, #2377, DECISIONS 2026-11-03): the one check of a rewrite, the patch in place's verify the other
+     (`_landed`, #2377, DECISIONS 2026-11-03; the library's rewrite also finds the photo's bytes before its picture as it
+     read them, or removes its new file, `CHANGED_MEANWHILE`): the one check of a rewrite, by either writer, under one
+     scratch name (`<photo>_exiftool_tmp`) and one age rule (`file_changes.SCRATCH_STALE`); the patch in place's verify the other
      mechanism of the same rule (INVARIANTS), not merged with it: a patch checks only the bytes it changed
      and reads no other byte of the file (DECISIONS 2026-11-03).
    - One answer to "is this file there to be written", `file_changes.file_states`, with `write_fields` the one place
@@ -408,8 +414,9 @@ own header 12, note-relative 9, not an IFD 46, the Canon footer wrong 1 (photo_i
   than ExifTool's in 10, the same length in 2; every EXIF tag ExifTool reads from the two equal, but ThumbnailOffset
   (ExifTool moves the thumbnail; TagPup keeps it) in 8.
 - **Not verified**: Windows' own reading (Windows Photo Gallery, the Windows property system) of an XP tag TagPup
-  wrote; a file with MPF when the EXIF block grows (MPF's offsets count from its own segment, which then moves); a
-  rewrite in a file, byte for byte against ExifTool's (M4's shadow comparison).
+  wrote; a rewrite in a file, byte for byte against ExifTool's (M4's shadow comparison). A file with MPF whose
+  segments before it grow is the library's rewrite's (J3a): its offsets moved by the growth (`segment_edits._mpf_moved`,
+  `tests/test_a_photo_written_by_its_own_editors.py`).
 
 ## The IPTC block editor
 
@@ -496,8 +503,17 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   rewrite); EXIF dates not of the one shape (a rewrite): DateTimeOriginal 2, CreateDate 5, photo_index only (counted
   2026-11-03, read-only). ExifTool spells the five shapes (plain, zone, fraction, both, Z) as segment_edits does,
   byte for byte, compared on a made-up JPEG.
+- **The library's rewrite** (`new_file`, J3a): what `new_header` does not fit, each body edited with `grow` (an XMP
+  packet laid again with `xmp_packet.RESERVE` of padding, an EXIF grown at its end, an IPTC block grown or made where
+  the photo has none, a NUL XMP segment given a blank packet, #2349), the header laid again with every other segment and
+  byte as it was, the MPF's offsets moved; None, ExifTool's rewrite, for what it does not make yet (an EXIF entry or a
+  segment the photo lacks: J3a-2; an rdf-root packet; an XMP over its 64 KB segment, J3b's split; the layouts of J3b). A
+  block an editor built that does not read back as written (an XMP packet failing `checked`, an EXIF or IPTC block's
+  `Refusal(fault=True)`) is `Refused`, never either rewrite. The census of which writer takes each operation on the four
+  libraries: docs/plans/own-metadata-library.md, J3a.
 - **No patch**: an unmapped field; a value it cannot spell; any editor's Refusal or DoesNotFit or `length_changed`
-  (never `grow`); a change for a segment the photo lacks (ExifTool makes one: a rewrite), a clear of one it lacks
+  (never `grow`); a change for a segment the photo lacks (a rewrite: the library's makes an IPTC block, ExifTool's
+  any other), a clear of one it lacks
   changing nothing; a photo holding two segments of a patched kind (two EXIF 4 / 0 / 0, two APP13 0 / 2 / 3 in the census
   above), refused before this module by `in_place._header_of`, whatever the write changes; a photo whose EXIF IFD0 holds
   an XMP packet of its own (tag 0x02BC, Windows Live Photo Gallery's; ExifTool's read answers that copy, so a patch of
