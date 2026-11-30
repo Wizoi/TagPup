@@ -296,7 +296,16 @@ The padding is one rule: `containers.XMP_PADDING_LEAST` (one line break) is the 
 slack (`containers._xmp_slack`) and the own writer's packet fit (`segment_edits`) leave of it, and
 `xmp_packet.padding(size)` lays the bytes (lines of 100 spaces) for the editor and the patch alike.
 All three editors answer `containers.Edited(body, length_changed)` or `containers.Refusal(reason)`, one pair.
-An edit is parsed again and read back before it is answered. Scenario tests: how a laid-out packet reads and that a
+What an edit built is checked before a byte of it is written (`xmp_packet.checked`, Q10 of
+docs/plans/own-metadata-library.md; `segment_edits` calls it on every packet it gives `in_place`, a JPEG's segment and
+a clip's box alike): UTF-8, no C0 control character, a strict parse by expat (every prefix bound), each owned property
+the change moves read back as given and every other as it was, `&` `<` `>` escaped in what it wrote. A packet that fails
+it is no write: `Refused` with its sentence, no patch saved to the journal, no byte written and no ExifTool rewrite. A
+JPEG's read back after the patch is the library's own reader (J2); ExifTool confirms it in the suite only. Counted
+2026-11-30, read-only, photo_index's 57,392 JPEGs: 57,389 packets read (3 refused, as before), 225 of them
+rdf-root packets read and, as before, refused by the edit (J3a's); of the 57,164 an edit takes, 0 refused by the check
+as they stand, and 0 after a keyword added (`&`, a keyword outside cp1252, a bare `>`), a caption set or keywords
+cleared. Scenario tests: how a laid-out packet reads and that a
 write changes its targets only, F12 (`tests/test_a_photos_fields_read_and_written.py`, on the corpus's `tagged` and
 `premiere_mp4`); the decisions inside a packet, `tests/test_xmp_packet_edits_what_it_owns.py` (F1).
 
