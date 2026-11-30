@@ -22,6 +22,10 @@ GUID and digest the main packet names still name them, and the main packet alone
 holds a property the write names (_extension_kept): ExifTool reads the extension after every segment, so its copy
 would be answered over the main packet's, and the write is not the library's.
 
+Two EXIF segments (73 / 0 / 0 / 0, J3b): each is given the write, as ExifTool's write gives each EXIF it meets the new
+values (and its read answers the later copy of a tag both hold): a patch where both fit, else the rewrite of both;
+either refused by its editor is no write of the library's.
+
 Every XMP packet new_header or new_packet gives the patch is checked first (xmp_packet.checked, Q10 of
 docs/plans/own-metadata-library.md): one that fails it raises tagpup.core.result.Refused with its sentence, no write
 at all -- never a rewrite, which would only hide the fault -- so nothing is saved to the journal and no byte written.
@@ -398,6 +402,15 @@ def _extension_kept(layout, header, wanted):
         raise _NotAPatch("Its extended XMP holds %s: an edit of the main packet would leave that copy." % both[0])
 
 
+def _segments(layout, kind):
+    """The segments of `kind` a write edits: every EXIF segment (_EDITORS' one per kind but EXIF, which a photo may hold
+    twice: the module), the one XMP or IPTC segment; (None,) for none."""
+    found = layout.of_kind(kind)
+    if len(found) > 1 and kind != "exif":
+        raise ValueError("a header holding two %s segments is not a write's (in_place._header_of)" % kind)
+    return found or (None,)
+
+
 def new_header(layout, header, values):
     """(`header` with `values` written into its segments, the fields of `values` left stale), or None for a write that
     is not a patch. `layout` is the containers.Jpeg of `header`, the bytes up to its first scan's header's end, as
@@ -410,10 +423,10 @@ def new_header(layout, header, values):
         _extension_kept(layout, header, by_kind.get("xmp"))
         written = bytearray(header)
         for kind, wanted in by_kind.items():
-            (segment,) = layout.of_kind(kind) or (None,)
-            body = _edited(kind, segment, header, wanted)
-            if body is not None:
-                written[segment.offset + 4 + len(_EDITORS[kind][1]):segment.end] = body
+            for segment in _segments(layout, kind):
+                body = _edited(kind, segment, header, wanted)
+                if body is not None:
+                    written[segment.offset + 4 + len(_EDITORS[kind][1]):segment.end] = body
         assert len(written) == len(header), "a patch changed the header's length"
         return bytes(written), stale
     except _NotAPatch as why:
@@ -422,14 +435,15 @@ def new_header(layout, header, values):
 
 
 def _no_packet_in_ifd0(layout, header):
-    """Raise _NotAPatch for a photo whose IFD0 holds an XMP packet (0x02BC), or whose EXIF cannot be told to: a write of
-    the APP1 packet alone would leave it stale (#3108); both are written by ExifTool's rewrite (J3b)."""
-    exif = layout.of_kind("exif")
-    packet = exif_block.packet(header[exif[0].offset + 4:exif[0].end]) if exif else None
-    if isinstance(packet, containers.Refusal):
-        raise _NotAPatch("Whether its EXIF holds an XMP packet cannot be told: %s" % packet.reason)
-    if packet is not None:
-        raise _NotAPatch("IFD0 holds an XMP packet (0x02BC): a write of the APP1 packet alone would leave it stale.")
+    """Raise _NotAPatch for a photo whose IFD0 holds an XMP packet (0x02BC), in either of its EXIF segments, or whose
+    EXIF cannot be told to: a write of the APP1 packet alone would leave it stale (#3108); both are written by
+    ExifTool's rewrite (J3b)."""
+    for exif in layout.of_kind("exif"):
+        packet = exif_block.packet(header[exif.offset + 4:exif.end])
+        if isinstance(packet, containers.Refusal):
+            raise _NotAPatch("Whether its EXIF holds an XMP packet cannot be told: %s" % packet.reason)
+        if packet is not None:
+            raise _NotAPatch("IFD0 holds an XMP packet (0x02BC): a write of the APP1 packet alone would leave it stale.")
 
 
 def new_file(layout, header, values):
@@ -439,13 +453,13 @@ def new_file(layout, header, values):
     an XMP packet the editor built that fails its check (_checked)."""
     try:
         _no_packet_in_ifd0(layout, header)
-        bodies, by_kind = {}, _changes(values)
+        bodies, by_kind = [], _changes(values)
         _extension_kept(layout, header, by_kind.get("xmp"))
         for kind, wanted in by_kind.items():
-            (segment,) = layout.of_kind(kind) or (None,)
-            body = _edited(kind, segment, header, wanted, grow=True)
-            if body is not None:
-                bodies[kind] = (segment, _segment_of(kind, body))
+            for segment in _segments(layout, kind):
+                body = _edited(kind, segment, header, wanted, grow=True)
+                if body is not None:
+                    bodies.append((segment, _segment_of(kind, body)))
         return _laid_out(layout, header, bodies), ()
     except _NotAPatch as why:
         log.info("Not the library's rewrite: %s", why)
@@ -462,11 +476,11 @@ def _segment_of(kind, body):
 
 
 def _laid_out(layout, header, bodies):
-    """`header` laid again: each segment of `layout` as it is, or as `bodies` ({kind: (its segment, None for one made;
-    its new bytes)}) makes it, the bytes before and between them kept (the SOI first), a segment made laid before the first that is no
+    """`header` laid again: each segment of `layout` as it is, or as `bodies` ([(its segment, None for one made; its
+    new bytes)]) makes it, the bytes before and between them kept (the SOI first), a segment made laid before the first that is no
     APP0-APP12; the MPF's offsets moved by the change in length after it (_mpf_moved)."""
-    made = {segment.offset: whole for segment, whole in bodies.values() if segment is not None}
-    new = b"".join(whole for segment, whole in bodies.values() if segment is None)
+    made = {segment.offset: whole for segment, whole in bodies if segment is not None}
+    new = b"".join(whole for segment, whole in bodies if segment is None)
     pieces, at = [], 0      # (its segment, None for one made; its bytes now; their length before)
     for segment in layout.segments:
         kept = header[at:segment.offset]
