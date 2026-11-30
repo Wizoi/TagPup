@@ -844,15 +844,15 @@ def _baked(path, exiftool, name, faces):
 
 @_item(".jpg")
 def extended_xmp(path, exiftool, _ffmpeg=None):
-    """`tagged` given a bake of 40 faces, ExifTool splitting its packet into an extended one of one part: 2,488 / 85 /
-    5 / 7."""
+    """`tagged` given a bake of 40 faces, ExifTool splitting its packet into an extended one of one part: 398 / 61 / 5 /
+    6 (an extension of any parts: 2,489 / 85 / 5 / 7; the J2 census, 2026-11-30)."""
     return _baked(path, exiftool, "extended_xmp", 40)
 
 
 @_item(".jpg")
 def extended_xmp_parts(path, exiftool, _ffmpeg=None):
-    """`tagged` given a bake of 100 faces, its extension in three segments. More than one part: 0 / 0 / 0 / 0 (census of
-    every header, 2026-11-29); user action: a bake of more than about 45 faces (a crowd photo baked)."""
+    """`tagged` given a bake of 100 faces, its extension in three segments. More than one part: 2,091 / 24 / 0 / 1 (the
+    J2 census, 2026-11-30: photo_index's of 2 to 46 parts, kr-track's 23 of 2 and 1 of 3, mu_dance's 1 of 2)."""
     return _baked(path, exiftool, "extended_xmp_parts", 100)
 
 
@@ -964,9 +964,9 @@ def ifd0_xmp(path, exiftool, _ffmpeg=None):
 @_item(".jpg")
 def ifd0_xmp_differing(path, exiftool, _ffmpeg=None):
     """`ifd0_xmp`, its APP1 packet's first keyword another of the same length than the IFD0 packet's: ExifTool answers
-    the packet it reads later, the APP1 one after the EXIF segment. Of the 39 photo_index JPEGs holding both packets,
-    those whose two packets name an owned field otherwise: counted in the J2 census (docs/plans/own-metadata-library.md).
-    User action: a program that writes the APP1 packet alone."""
+    the packet it reads later, the APP1 one after the EXIF segment. Of the 39 photo_index JPEGs holding both packets, 25
+    hold a property read otherwise in the two (the J2 census, 2026-11-30: DateTimeOriginal 24, dc:title 2, xmp:Rating
+    1). User action: a program that writes the APP1 packet alone."""
     def lay(data):
         held = _one(data, "xmp")
         return data[:held.offset] + data[held.offset:held.end].replace(b"Robin Lark", b"Robin Lake", 1) + data[held.end:]
@@ -1008,8 +1008,8 @@ def ifd0_xmp_padded_after(path, exiftool, _ffmpeg=None):
 @_item(".jpg")
 def ifd0_xmp_date_differing(path, exiftool, _ffmpeg=None):
     """`ifd0_xmp`, its APP1 packet's DateTimeOriginal another second than the IFD0 packet's: ExifTool answers the IFD0
-    packet's, the first XMP copy, since the EXIF holds a DateTimeOriginal too (segment_edits._outranked). 7 photo_index
-    JPEGs read in the J2 census (2026-11-30)."""
+    packet's, the first XMP copy, exif:DateTimeOriginal being read at priority 0 (segment_edits._FIRST_COPY_KEPT): 24
+    photo_index JPEGs (the J2 census, 2026-11-30)."""
     def lay(data):
         import re
         held = _one(data, "xmp")
