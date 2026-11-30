@@ -21,6 +21,17 @@ Every XMP packet new_header or new_packet gives the patch is checked first (xmp_
 docs/plans/own-metadata-library.md): one that fails it raises tagpup.core.result.Refused with its sentence, no write
 at all -- never a rewrite, which would only hide the fault -- so nothing is saved to the journal and no byte written.
 
+`new_file(layout, header, values)` is the library's rewrite (docs/plans/own-metadata-library.md, J3a): (the header of a
+whole new file holding `values`, the fields left stale), every copy `values` names written (DECISIONS 2026-11-03, A
+REWRITE REFRESHES EVERY COPY), each edited segment grown as its editor grows it -- XMP's padding laid afresh as ExifTool
+lays it (xmp_packet.RESERVE), EXIF's new values appended at its end (no pointer moves), IPTC's 0x0404 laid again by its
+charset rule --, an IPTC segment the photo lacks made before its first segment that is no APP0-APP12 (where ExifTool
+puts one), an XMP segment of NUL bytes given a packet, and an MPF's offsets moved by the change in length of the
+segments after it; every other segment and every byte between them kept. None when the rewrite is not the library's
+but ExifTool's (until J3b and J3c): a field no editor writes (the bake's), an XMP packet in IFD0, a block an editor
+refuses, an EXIF the photo lacks, a segment grown past what one holds (an extended XMP's split), an MPF it does not read.
+The caller (in_place.rewrite_jpeg) writes the new file beside the photo with every byte after the header copied.
+
 `held(layout, header, wanted)` is the other way: the fields of `wanted` the header holds, by the key and in the shape
 ExifTool's whole read answers each (fields.read_key; its JSON's numbers and lists), each read where fields.EDITED_AS
 writes it (its first target) or, for a field no write names, where READ_AS says, by the three blocks' read arms
@@ -49,6 +60,7 @@ added. Each text as a write sends it (fields.as_written).
 import json
 import logging
 import re
+import struct
 
 from tagpup.core import fields
 from tagpup.core.result import Refused
@@ -58,6 +70,13 @@ log = logging.getLogger(__name__)
 
 #: kind: (its editor, the bytes of a segment's body before what the editor is given).
 _EDITORS = {"exif": (exif_block, b""), "iptc": (iptc_block, b""), "xmp": (xmp_packet, containers.XMP_HEAD)}
+#: kind: the marker of its segment.
+_MARKERS = {"exif": 0xE1, "xmp": 0xE1, "iptc": 0xED}
+#: The markers a new segment goes after (APP0-APP12): a new IPTC segment is laid before the first segment of another.
+_BEFORE_NEW = range(0xE0, 0xED)
+#: An MPF segment (APP2, CIPA DC-007): its signature, then a TIFF header its offsets count from, and the tag of its MP
+#: Entry list: 16 bytes an image, the third four its offset (0 for the first image, the file's own).
+_MPF_MARKER, _MPF_HEAD, _MP_ENTRY = 0xE2, b"MPF\0", 0xB002
 _BAGS = frozenset(name for name, (_uri, _local, form) in xmp_packet.PROPERTIES.items() if form == "Bag") | {"IPTC:Keywords"}
 _ORIENTATIONS = frozenset({"Orientation", "tiff:Orientation"})
 _XMP_DATES = frozenset({"exif:DateTimeOriginal", "xmp:CreateDate"})
@@ -191,15 +210,21 @@ def _changes(values):
     return by_kind
 
 
-def _edited(kind, segment, header, wanted):
-    """The new body of `segment` with `wanted` made (None: nothing to change), or raises _NotAPatch."""
+def _edited(kind, segment, header, wanted, grow=False):
+    """The new body of `segment` (after its head, _EDITORS) with `wanted` made (None: nothing to change), or raises
+    _NotAPatch. `grow`, the rewrite's (new_file): the body may grow, an IPTC segment the photo lacks is made, an XMP
+    segment of NUL bytes (3 / 0 / 0 / 0, #2349) is given a blank packet."""
     editor, head = _EDITORS[kind]
     if segment is None:
-        if any(fields.field_values(texts) for _field, texts, followed in wanted.values() if not followed):
+        if not any(fields.field_values(texts) for _field, texts, followed in wanted.values() if not followed):
+            return None
+        if not (grow and kind == "iptc"):
             raise _NotAPatch("The photo has no %s segment for the change: making one is a rewrite." % kind)
-        return None
-    start = segment.offset + 4 + len(head)
-    body = header[start:segment.end]
+        body = containers.IPTC_HEAD
+    else:
+        body = header[segment.offset + 4 + len(head):segment.end]
+        if grow and kind == "xmp" and not body.strip(b"\0"):
+            body = xmp_packet.blank()
     if any(followed for _field, _texts, followed in wanted.values()):
         held = editor.read(body)
         if isinstance(held, containers.Refusal):
@@ -208,14 +233,16 @@ def _edited(kind, segment, header, wanted):
     changes = {name: _value(field, name, texts) for name, (field, texts, _followed) in wanted.items()}
     if not changes:
         return None
-    result = editor.edit(body, changes)
+    result = editor.edit(body, changes, grow=True) if grow and editor is not iptc_block else editor.edit(body, changes)
     if not isinstance(result, containers.Edited):
         raise _NotAPatch(result.reason)
-    if result.length_changed:
+    if result.length_changed and not grow:
         raise _NotAPatch("The change does not fit the %s segment." % kind)
-    if editor is xmp_packet and result.body != body:
+    if result.body == body and segment is not None:
+        return None
+    if editor is xmp_packet:
         _checked(result.body, body, changes)
-    return start, segment.end, result.body
+    return result.body
 
 
 def _exif_date(text):
@@ -344,23 +371,97 @@ def new_header(layout, header, values):
     `in_place._header_of` answers them: it refuses a header holding two segments of a patched kind, so none comes here.
     Raises Refused for an XMP packet the editor built that fails its check (_checked): no write, not even a rewrite."""
     try:
-        exif = layout.of_kind("exif")
-        packet = exif_block.packet(header[exif[0].offset + 4:exif[0].end]) if exif else None
-        if isinstance(packet, containers.Refusal):
-            raise _NotAPatch("Whether its EXIF holds an XMP packet cannot be told: %s" % packet.reason)
-        if packet is not None:
-            raise _NotAPatch("IFD0 holds an XMP packet (0x02BC): a patch of the APP1 packet alone would leave it stale.")
+        _no_packet_in_ifd0(layout, header)
         stale = stale_of(values)
         by_kind = _changes({field: texts for field, texts in values.items() if field not in stale})
         written = bytearray(header)
         for kind, wanted in by_kind.items():
             (segment,) = layout.of_kind(kind) or (None,)
-            edited = _edited(kind, segment, header, wanted)
-            if edited is not None:
-                start, end, body = edited
-                written[start:end] = body
+            body = _edited(kind, segment, header, wanted)
+            if body is not None:
+                written[segment.offset + 4 + len(_EDITORS[kind][1]):segment.end] = body
         assert len(written) == len(header), "a patch changed the header's length"
         return bytes(written), stale
     except _NotAPatch as why:
         log.info("Not a patch in place: %s", why)
         return None
+
+
+def _no_packet_in_ifd0(layout, header):
+    """Raise _NotAPatch for a photo whose IFD0 holds an XMP packet (0x02BC), or whose EXIF cannot be told to: a write of
+    the APP1 packet alone would leave it stale (#3108); both are written by ExifTool's rewrite (J3b)."""
+    exif = layout.of_kind("exif")
+    packet = exif_block.packet(header[exif[0].offset + 4:exif[0].end]) if exif else None
+    if isinstance(packet, containers.Refusal):
+        raise _NotAPatch("Whether its EXIF holds an XMP packet cannot be told: %s" % packet.reason)
+    if packet is not None:
+        raise _NotAPatch("IFD0 holds an XMP packet (0x02BC): a write of the APP1 packet alone would leave it stale.")
+
+
+def new_file(layout, header, values):
+    """(the header of a new file holding `values`, the fields of `values` it leaves as they were: none), or None when
+    the rewrite is ExifTool's (the module). `layout` and `header` as new_header's (in_place._header_of answers no header
+    holding two segments of an edited kind, an extension, or bytes an IPTC edit does not lay again). Raises Refused for
+    an XMP packet the editor built that fails its check (_checked)."""
+    try:
+        _no_packet_in_ifd0(layout, header)
+        bodies = {}
+        for kind, wanted in _changes(values).items():
+            (segment,) = layout.of_kind(kind) or (None,)
+            body = _edited(kind, segment, header, wanted, grow=True)
+            if body is not None:
+                bodies[kind] = (segment, _segment_of(kind, body))
+        return _laid_out(layout, header, bodies), ()
+    except _NotAPatch as why:
+        log.info("Not the library's rewrite: %s", why)
+        return None
+
+
+def _segment_of(kind, body):
+    """The bytes of a `kind` segment holding `body` (after its head): marker, length, head, body."""
+    whole = _EDITORS[kind][1] + body
+    if len(whole) > containers.MOST_BODY:
+        raise _NotAPatch("The %s segment would hold %d bytes, over the %d one holds." % (kind, len(whole),
+                                                                                       containers.MOST_BODY))
+    return bytes((0xFF, _MARKERS[kind])) + (len(whole) + 2).to_bytes(2, "big") + whole
+
+
+def _laid_out(layout, header, bodies):
+    """`header` laid again: each segment of `layout` as it is, or as `bodies` ({kind: (its segment, None for one made;
+    its new bytes)}) makes it, the bytes before and between them kept, a segment made laid before the first that is no
+    APP0-APP12; the MPF's offsets moved by the change in length after it (_mpf_moved)."""
+    made = {segment.offset: whole for segment, whole in bodies.values() if segment is not None}
+    new = b"".join(whole for segment, whole in bodies.values() if segment is None)
+    pieces, at = [], 0      # (its segment, None for one made; its bytes now; their length before)
+    for segment in layout.segments:
+        if new and segment.marker not in _BEFORE_NEW:
+            pieces.append((None, new, 0))
+            new = b""
+        kept = header[at:segment.offset]
+        pieces.append((segment, kept + made.get(segment.offset, header[segment.offset:segment.end]), segment.end - at))
+        at = segment.end
+    for index, (segment, whole, length) in enumerate(pieces):
+        if segment is not None and segment.marker == _MPF_MARKER and header[segment.offset + 4:].startswith(_MPF_HEAD):
+            moved = sum(len(later) - before for _each, later, before in pieces[index + 1:])
+            if moved:
+                pieces[index] = (segment, _mpf_moved(whole, len(whole) - segment.size, moved), length)
+            break
+    return b"".join(whole for _segment, whole, _length in pieces)
+
+
+def _mpf_moved(whole, start, moved):
+    """`whole` with the MPF segment in it from `start` holding each image's offset but the first's (0: the file's own
+    picture) moved by `moved` bytes: the offsets count from the MPF's TIFF header to the bytes after the first EOI,
+    which a segment grown, shrunk or made after it moves. Raises _NotAPatch for an MPF index it does not read."""
+    tiff = bytearray(whole[start + 4 + len(_MPF_HEAD):])
+    head = containers.tiff_head(bytes(tiff))
+    found = containers.ifd(bytes(tiff), head[1], head[0]) if head else None
+    entries = [entry for entry in (found[0] if found else ()) if entry[0] == _MP_ENTRY]
+    if len(entries) != 1 or entries[0][2] % 16 or entries[0][4] + entries[0][2] > len(tiff):
+        raise _NotAPatch("Its MPF index cannot be read to move its offsets.")
+    order, (_tag, _type, count, _raw, at) = head[0], entries[0]
+    for each in range(at + 8, at + count, 16):
+        offset = struct.unpack(order + "I", tiff[each:each + 4])[0]
+        if offset:
+            tiff[each:each + 4] = struct.pack(order + "I", offset + moved)
+    return whole[:start + 4 + len(_MPF_HEAD)] + bytes(tiff)

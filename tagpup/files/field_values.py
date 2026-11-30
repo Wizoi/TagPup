@@ -34,8 +34,12 @@ XMP segments writes only those bytes (tagpup.files.in_place.patch_jpeg, PATCH_IN
 own writer's (tagpup.files.segment_edits.new_header), given the journal's values by field, which writes a keyword or
 caption save into the XMP copy alone and answers the copies it left (fields.XMP_ONLY). What does not fit, or what the
 own writer refuses (a field it does not write, an XMP packet in IFD0, a segment an editor cannot read: segment_edits),
-is ExifTool's rewrite as above; so is every write given no `saving` (a just-look
-photo's, the shadow comparison's ExifTool side). The picture is never read or written by a patch; the journal checks
+is the library's own rewrite (segment_edits.new_file, written beside the photo by in_place.rewrite_jpeg, checked
+and moved as ExifTool's new file is: docs/plans/own-metadata-library.md, J3a); so is every write given no `saving` (a
+just-look photo's, the shadow comparison's). What the library does not rewrite yet is ExifTool's rewrite as above: a
+field no editor writes (the bake's, J3c), the layouts of J3b (an extended XMP, two segments of an edited kind, an XMP
+packet in IFD0, bytes after an IPTC block's last resource), a block an editor refuses, an EXIF the photo lacks. The
+picture is never read or written by a patch; the journal checks
 the bytes it changed, and the fields read back, before the file is done (tagpup.services.file_changes._verified), and
 reads no other byte of the file.
 
@@ -128,6 +132,15 @@ NO_PICTURE = ("it starts as a JPEG but holds no picture data that could be found
 #: disc; one open in another program): the OS's own words, then this. It names no path: a photo is named by its id.
 NOT_MOVED = ("its new file could not be put in place of it (%s): the photo may be marked read-only or open in another "
              "program; the new file was removed and the photo is as it was")
+
+#: Why the library's rewrite failed whose photo's folder did not answer in in_place.SECONDS: the photo is as it was, and
+#: its new file, as far as it was written, is left beside it for the scratch rules (file_changes.removed_scratch).
+REWRITE_NOT_ANSWERED = "its folder did not answer the write of its new file in %d s; the photo is as it was"
+
+#: Why a rewrite's checked new file was not moved over a photo whose bytes before its picture are no longer those the
+#: rewrite read: another process wrote it meanwhile (a patch of the server's while the CLI rewrote it). Removed.
+CHANGED_MEANWHILE = ("it was written by another program while its new file was made; the new file was removed and the "
+                     "photo is as that write left it")
 
 #: Why a patch in place failed whose photo's folder did not answer (in_place.Away) in in_place.SECONDS: the file is
 #: settled by its bytes (file_changes._by_bytes).
@@ -783,6 +796,10 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
             raise NotAnswered(PATCH_NOT_ANSWERED % in_place.SECONDS) from None
         if stale is not None:
             return stale
+    if PATCH_IN_PLACE and set(values) <= set(fields.EDITED_AS) and images.content_type(photo_path) == "image/jpeg":
+        stale = _rewritten(photo_path, values, scratch, scratch_written, seen)
+        if stale is not None:
+            return stale
     _command(et, photo_path, scratch, params, clear)
     if scratch_written is not None:
         scratch_written()
@@ -798,6 +815,30 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
         raise
     _landed(photo_path, scratch, seen)
     return ()
+
+
+def _rewritten(photo_path, values, scratch, scratch_written, seen):
+    """The library's rewrite of the JPEG at `photo_path` (in_place.rewrite_jpeg of segment_edits.new_file): the fields
+    it left as they were once its new file, beside the photo at `scratch`, is checked and moved over the photo (_landed,
+    which also finds the photo's bytes before its picture as the rewrite read them); None when the rewrite is
+    ExifTool's, nothing written. Raises NotAnswered (REWRITE_NOT_ANSWERED) for a share that did not answer, the new file
+    left as far as it was written; ScratchInTheWay for a scratch file there already; Refused(OPEN_ELSEWHERE) for a photo
+    another program holds open; what _landed raises."""
+    try:
+        made = in_place.rewrite_jpeg(photo_path, scratch, lambda layout, header: segment_edits.new_file(
+            layout, header, values))
+    except in_place.Away:
+        raise NotAnswered(REWRITE_NOT_ANSWERED % in_place.SECONDS) from None
+    except FileExistsError:
+        raise exiftool_session.ScratchInTheWay() from None
+    if made is None:
+        return None
+    held, stale, written = made
+    if written:
+        if scratch_written is not None:
+            scratch_written()
+        _landed(photo_path, scratch, seen, held)
+    return stale
 
 
 def writes(path):
@@ -1014,9 +1055,10 @@ def _picture_at(handle):
     return layout.image_offset if isinstance(layout, containers.Jpeg) else None
 
 
-def _same_picture(photo_path, scratch, seen=None):
+def _same_picture(photo_path, scratch, seen=None, held=None):
     """Do the photo and the new file beside it hold the same picture bytes, from each one's first scan to its end? None
-    for a photo that is no JPEG (unchecked); NO_PICTURE for a JPEG whose picture is not found. The same, `seen` (a Seen)
+    for a photo that is no JPEG (unchecked); NO_PICTURE for a JPEG whose picture is not found; CHANGED_MEANWHILE for one
+    whose bytes before its picture are not `held` (given: the library's rewrite read them so). The same, `seen` (a Seen)
     is given the two headers and the picture's CRC32, made as it is compared: the picture is read once."""
     with open(photo_path, "rb") as photo, open(scratch, "rb") as written:
         # A photo that is no JPEG by its first bytes (a TIFF, a PNG) is written unchecked.
@@ -1032,6 +1074,10 @@ def _same_picture(photo_path, scratch, seen=None):
         size, new_size = photo.seek(0, 2), written.seek(0, 2)
         if size - start != new_size - new_start:
             return False
+        if held is not None:
+            photo.seek(0)
+            if photo.read(start) != held:
+                return CHANGED_MEANWHILE
         photo.seek(start)
         written.seek(new_start)
         crc = 0
@@ -1049,26 +1095,28 @@ def _same_picture(photo_path, scratch, seen=None):
         return True
 
 
-def _landed(photo_path, scratch, seen=None):
+def _landed(photo_path, scratch, seen=None, held=None):
     """Move the new file ExifTool wrote at `scratch` over the photo, once its picture is the photo's (_same_picture),
     with os.replace: a move of a file beside it on its volume, never a copy. A picture that differs: the new file is
     removed and PictureChanged raised. The look is bounded (CHECK_SECONDS): a share that does not answer raises
     NotAnswered, the photo as it was and the new file left beside it for the scratch rules (file_changes.removed_scratch).
-    `seen`, a Seen, is given what the check read once the photo is the new file (_same_picture).
+    `seen`, a Seen, is given what the check read once the photo is the new file (_same_picture). `held`, the library's
+    rewrite's: the photo's bytes before its picture as it read them; a photo another process wrote since is not written
+    over (CHANGED_MEANWHILE), the new file removed.
     A move that fails (a photo marked read-only, one open in another program) leaves the photo untouched -- os.replace is
     one rename -- so the write removes its own new file, which would otherwise make the next write of the photo wait out
     the scratch rules and fail the same way, and raises an OSError of the same winerror (lock_owners.explain still names
     a holder) saying NOT_MOVED, no path in it. A kill between the new file and the move still leaves it to the rules."""
     # The check's own Seen: one a check that did not answer in time fills later is no write's.
     checked = Seen()
-    answer, same = shares.bounded(photo_path, lambda: _same_picture(photo_path, scratch, checked), CHECK_SECONDS)
+    answer, same = shares.bounded(photo_path, lambda: _same_picture(photo_path, scratch, checked, held), CHECK_SECONDS)
     if answer == "away":
         raise NotAnswered("its folder did not answer the picture check in %d s; the photo is as it was" % CHECK_SECONDS)
     if answer == "error":
         raise same
-    if same == NO_PICTURE:
+    if same in (NO_PICTURE, CHANGED_MEANWHILE):
         os.remove(scratch)
-        raise RuntimeError(NO_PICTURE)
+        raise RuntimeError(same)
     if same is False:
         try:
             os.remove(scratch)

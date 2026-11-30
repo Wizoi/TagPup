@@ -55,7 +55,7 @@ from exiftool.exceptions import ExifToolExecuteError, ExifToolNotRunning, ExifTo
 
 from tagpup.core import processes
 
-__all__ = ["ExifToolSession", "ExifToolTimeout", "ExifToolFailed", "StaysDead", "DEFAULT_TIMEOUT"]
+__all__ = ["ExifToolSession", "ExifToolTimeout", "ExifToolFailed", "ScratchInTheWay", "StaysDead", "DEFAULT_TIMEOUT"]
 
 logger = logging.getLogger(__name__)
 
@@ -143,9 +143,19 @@ def scratch_of(photo_path):
     return photo_path + SCRATCH_SUFFIX
 
 
+class ScratchInTheWay(Exception):
+    """The library's own rewrite (tagpup.files.in_place.rewrite_jpeg) found the photo's scratch file there already: it
+    makes its new file only where none is, as ExifTool's `-o` does. Its words are ExifTool's refusal's (TEMPORARY_SENTENCE),
+    so the owner is told the same, whichever writer met it."""
+
+    def __init__(self):
+        super().__init__("Its new file could not be made beside it" + TEMPORARY_SENTENCE)
+
+
 def scratch_in_the_way(error):
-    """Did ExifTool refuse a write because the photo's scratch file is there already (TEMPORARY_IN_THE_WAY)?"""
-    return isinstance(error, ExifToolFailed) and TEMPORARY_IN_THE_WAY in str(error)
+    """Was a write refused because the photo's scratch file is there already: ExifTool's (TEMPORARY_IN_THE_WAY), or the
+    library's own rewrite's (ScratchInTheWay)?"""
+    return isinstance(error, ScratchInTheWay) or (isinstance(error, ExifToolFailed) and TEMPORARY_IN_THE_WAY in str(error))
 
 
 def written_lately(error):

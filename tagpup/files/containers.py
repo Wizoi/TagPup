@@ -88,7 +88,8 @@ XMP_HEAD = b"http://ns.adobe.com/xap/1.0/\0"
 XMP_EXTENSION_HEAD = b"http://ns.adobe.com/xmp/extension/\0"
 #: What an EXIF segment's body starts with, before its TIFF block.
 EXIF_HEAD = b"Exif\0\0"
-_IPTC_HEAD = b"Photoshop 3.0\0"
+#: What a Photoshop (APP13) segment's body starts with, before its 8BIM resources.
+IPTC_HEAD = b"Photoshop 3.0\0"
 #: The signatures of the resources ExifTool's Photoshop read walks past beside 8BIM's, reading none of their ids as
 #: Photoshop's (Photoshop.pm, ProcessPhotoshop: ImageReady's PHUT, PhotoDeluxe's MeSa).
 _OTHER_SIGNATURES = (b"PHUT", b"DCSR", b"AgHg", b"MeSa")
@@ -583,9 +584,9 @@ def _segment(marker, offset, size, body):
         return Segment(marker, offset, size, "xmp-extension")
     if marker == 0xE1 and body.startswith(EXIF_HEAD):
         return Segment(marker, offset, size, "exif", slack=_exif_slack(body[len(EXIF_HEAD):]))
-    if marker == 0xED and body.startswith(_IPTC_HEAD):
-        start = offset + 4 + len(_IPTC_HEAD)
-        resources, stray = _resources(body[len(_IPTC_HEAD):], start)
+    if marker == 0xED and body.startswith(IPTC_HEAD):
+        start = offset + 4 + len(IPTC_HEAD)
+        resources, stray = _resources(body[len(IPTC_HEAD):], start)
         slack = resources[-1].size if resources and resources[-1].id == PAD_RESOURCE else 0
         return Segment(marker, offset, size, "iptc", slack=slack, stray=stray, resources=resources)
     return Segment(marker, offset, size, "other")
@@ -820,9 +821,9 @@ def photoshop_resources(body):
     """(the resources of an APP13 segment's `body` -- what follows its marker and length -- each at its offset in
     `body`; how many bytes after the last whole one are no resource), or None for a body that is not Photoshop 3.0's:
     the layout's walk (_resources), of a body alone (an edit's, before and after)."""
-    if not body.startswith(_IPTC_HEAD):
+    if not body.startswith(IPTC_HEAD):
         return None
-    return _resources(body[len(_IPTC_HEAD):], len(_IPTC_HEAD))
+    return _resources(body[len(IPTC_HEAD):], len(IPTC_HEAD))
 
 
 def walked_resources(segment):
