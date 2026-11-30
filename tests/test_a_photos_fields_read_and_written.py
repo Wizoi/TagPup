@@ -135,7 +135,8 @@ READ_ONLY = ("cut_short", "no_picture")
 OWN_REFUSED = {"two_xmp": segment_edits.TWO_XMP, "extended_xmp": segment_edits.EXTENDED_XMP,
                "ifd0_xmp": segment_edits.XMP_IN_IFD0, "no_picture": segment_edits.NO_PICTURE,
                **dict.fromkeys(("zeros", "text_named_jpg"), field_values.NOT_A_JPEG),
-               **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd"), exif_block.UNFOLLOWED),
+               **dict.fromkeys(("exif_value_outside", "exif_count_overflow", "exif_cut_mid_ifd"),
+                                exif_block.UNFOLLOWED + " Nothing was read from it."),
                "make_in_ifd0_and_exif": "Tag 0x010F is held in ifd0, exif: ExifTool's choice among its copies is no rule "
                                         "TagPup reads. Nothing was read from it."}
 #: The fields S1 and S3 read: every field the index reads, each by its group.

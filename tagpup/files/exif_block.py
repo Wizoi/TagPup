@@ -61,9 +61,8 @@ _TWO_PLACES = {("ifd0", "ifd1"): "ifd0", ("exif", "interop"): "interop"}
 HELD_TWICE = "Tag 0x%04X is held in %s: ExifTool's choice among its copies is no rule TagPup reads."
 #: Perl's whitespace, which ExifTool takes off the end of a Make or a Model.
 _BLANKS = " \t\n\r\f\v"
-#: What `held` answers for a block whose IFDs its walk cannot follow.
-UNFOLLOWED = ("Its EXIF block cannot be followed (an IFD or a value lies outside it, or an entry is of no TIFF type); "
-              "nothing was read from it.")
+#: Why a block is neither read nor edited: its IFDs cannot be followed (_layout).
+UNFOLLOWED = "Its EXIF block cannot be followed: an IFD or a value lies outside it, or an entry is of no TIFF type."
 #: The types an owned tag is read in (each seen in the libraries' files), and the type it is written in.
 _READ_TYPES = {"text": (2,), "date": (2,), "digits": (2,), "ucs2": (1, 2), "short": (3, 4)}
 _WRITE_TYPE = {"text": 2, "date": 2, "digits": 2, "ucs2": 1, "short": 3}
@@ -109,6 +108,18 @@ def _decoded(name, kind, entry, raw, order):
         raise _Refused("%s holds bytes that are not UTF-8." % name) from None
 
 
+def _layout(body):
+    """(the TIFF bytes of the EXIF segment's `body`, their containers.Tiff), for an edit and a read alike; raises
+    _Refused for a body that is no EXIF segment's, or whose IFDs the walk cannot follow (UNFOLLOWED)."""
+    if not body.startswith(containers.EXIF_HEAD):
+        raise _Refused("The segment is not an EXIF segment.")
+    tiff = body[len(containers.EXIF_HEAD):]
+    layout = containers.exif_tiff(tiff)
+    if layout is None or "ifd0" not in layout.named:
+        raise _Refused(UNFOLLOWED)
+    return tiff, layout
+
+
 class _Block:
     """An EXIF body read: its TIFF bytes and layout, the owned fields' entries and values, and whether bytes no IFD
     points at are free (`free`, a sentence saying why not when they are not)."""
@@ -116,13 +127,7 @@ class _Block:
     def __init__(self, body, limit):
         if len(body) > limit:
             raise _Refused("The EXIF segment is %d bytes, over the %d a segment holds." % (len(body), limit))
-        if not body.startswith(containers.EXIF_HEAD):
-            raise _Refused("The segment is not an EXIF segment.")
-        self.tiff = tiff = body[len(containers.EXIF_HEAD):]
-        self.layout = layout = containers.exif_tiff(tiff)
-        if layout is None or "ifd0" not in layout.named:
-            raise _Refused("The EXIF block's structure cannot be followed: an IFD or a value lies outside it, or an "
-                           "entry is of no TIFF type.")
+        self.tiff, self.layout = tiff, layout = _layout(body)
         if layout.unfollowed:
             raise _Refused("The EXIF block points at strips, tiles or SubIFDs, which its walk does not follow.")
         order = layout.order
@@ -234,14 +239,9 @@ def held(body):
     _found says, and GPS's positions; or a Refusal for a block whose IFDs its walk cannot follow (UNFOLLOWED), a tag
     held in two places it does not choose between (HELD_TWICE), or a value in a form it does not read. Unlike `read`, a block an edit would refuse (strips, a
     value two IFDs share, a tag twice) is read: nothing is written from what `held` answers."""
-    if not body.startswith(containers.EXIF_HEAD):
-        return containers.Refusal("The segment is not an EXIF segment.")
-    tiff = body[len(containers.EXIF_HEAD):]
-    layout = containers.exif_tiff(tiff)
-    if layout is None or "ifd0" not in layout.named:
-        return containers.Refusal(UNFOLLOWED)
     values = {}
     try:
+        tiff, layout = _layout(body)
         for name, (tag, kind) in {**{name: (tag, kind) for name, (_where, tag, kind) in FIELDS.items()}, **READ}.items():
             entry = _found(layout, tag)
             if entry is None:
