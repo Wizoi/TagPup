@@ -60,7 +60,7 @@ editors) are the evidence those scenario tests cite.
      do not reach the own writer (not in `fields.EDITED_AS`, so `segment_edits` refuses): they are ExifTool's rewrite,
      as is the shadow comparison's ExifTool side (`Fields.write(by_exiftool=True)`), an identity minted beside
      the bake's fields with them; one minted alone (`XMP-xmpMM:DocumentID` is in `EDITED_AS`) is patched where
-     the XMP has room. A clip is patched by `clip_patch`
+     the XMP has room, and is the library's rewrite where it lacks room (as any other save the patch does not fit). A clip is patched by `clip_patch`
      (a clip patch is outside `field_values.write`; Media's Convert reaches Files' packet only through
      `field_values.packet_held` / `packet_given`, `PACKET_UNREAD`, `NotAnswered`: contract row 77).
      It writes every photo beside itself and moves the new file over it only once its picture is the photo's

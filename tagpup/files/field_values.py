@@ -32,13 +32,13 @@ attributes: a photo marked hidden or system loses the mark at its write (#2389).
 docs/PLAN_OWN_METADATA.md). A journaled write (one given `saving`) of a JPEG whose new fields fit its old EXIF, IPTC and
 XMP segments writes only those bytes (tagpup.files.in_place.patch_jpeg, PATCH_IN_PLACE). The new segments are TagPup's
 own writer's (tagpup.files.segment_edits.new_header), given the journal's values by field, which writes a keyword or
-caption save into the XMP copy alone and answers the copies it left (fields.XMP_ONLY). What does not fit, or what the
-own writer refuses (a field it does not write, an XMP packet in IFD0, a segment an editor cannot read: segment_edits),
-is the library's own rewrite (segment_edits.new_file, written beside the photo by in_place.rewrite_jpeg, checked
-and moved as ExifTool's new file is: docs/plans/own-metadata-library.md, J3a); so is every write given no `saving` (a
-just-look photo's, the shadow comparison's). What the library does not rewrite yet is ExifTool's rewrite as above: a
-field no editor writes (the bake's, J3c), the layouts of J3b (an extended XMP, two segments of an edited kind, an XMP
-packet in IFD0, bytes after an IPTC block's last resource), a block an editor refuses, an EXIF the photo lacks. The
+caption save into the XMP copy alone and answers the copies it left (fields.XMP_ONLY). What does not fit
+is the library's own rewrite (segment_edits.new_file, written beside the photo by in_place.rewrite_jpeg, checked and
+moved as ExifTool's new file is: docs/plans/own-metadata-library.md, J3a) when every field written is one an editor
+writes (set(values) <= fields.EDITED_AS) and new_file answers; so is every such write given no `saving` (a just-look
+photo's, the shadow comparison's). Every other write is ExifTool's rewrite: a field no editor writes (the bake's, J3c),
+and what new_file answers None for (the layouts of J3b: an extended XMP, two segments of an edited kind, an XMP packet
+in IFD0, bytes after an IPTC block's last resource; a block an editor refuses; an EXIF the photo lacks). The
 picture is never read or written by a patch; the journal checks
 the bytes it changed, and the fields read back, before the file is done (tagpup.services.file_changes._verified), and
 reads no other byte of the file.

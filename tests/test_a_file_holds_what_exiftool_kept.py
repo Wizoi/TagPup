@@ -783,6 +783,17 @@ class APhotoIsRewrittenByTheLibraryBesideItself(APhotoIsWrittenBesideItselfAndMo
         self.assertEqual((["conflict"], self.before, held), (self.states(change), bytes_of(self.a), bytes_of(self.scratch)))
         self.assertIn("try again after 5 minutes", self.rows("SELECT note FROM change_files")[0][0])
 
+    def test_an_identity_minted_alone_where_the_patch_does_not_fit_is_the_librarys_rewrite(self):
+        # The index's mint (bake_after_index) into a photo whose XMP lacks room: DocumentID is in EDITED_AS, so the
+        # library's rewrite writes it, ExifTool never started (setUp refuses its command).
+        minted, written = identity.mint_document_id(), exiftool_fields.opened(self, EXIFTOOL)
+        with self.forced():
+            written.write(self.a, {identity.DOCUMENT_ID_FIELD: minted})
+        held = fields.read_document_id(written.read_one(self.a, [identity.DOCUMENT_ID_FIELD], whole=False))
+        self.assertEqual(minted, held)
+        self.assertEqual(picture_of(self.before), picture_of(bytes_of(self.a)))
+        self.assertFalse(os.path.exists(self.scratch))
+
     def test_a_copy_that_fails_for_want_of_room_leaves_no_scratch_file_and_the_next_save_is_not_refused(self):
         def full(source, out, _size):
             out.write(source.read(100))
