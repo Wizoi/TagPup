@@ -1,8 +1,9 @@
 """What the review of phase 7 found in the MCP server and the maintenance scaffold.
 
-- `photo_against_file` called nearly every real row stale: a fresh read keeps each field
-  twice, prefixed and bare (`XMP:Subject`, `Subject`), and most stored rows hold the
-  prefixed spelling only -- two spellings of one value (findings, phase 7 review).
+- `photo_against_file` called nearly every real row stale: a read kept each field twice, prefixed and bare
+  (`XMP:Subject`, `Subject`), and most stored rows held the prefixed spelling only -- two spellings of one value
+  (findings, phase 7 review). Since stage G a read keeps grouped names alone, and a row read before holds the bare
+  spelling beside each until B2 strips it: both are compared by their grouped names, a bare key the row's alone.
 - It answered "KeyError" for a file ExifTool could not read.
 - An apply whose write failed answered with the error's kind alone, not the backup it
   had already taken. Since phase 7.5 an apply takes no backup: it is one transaction,
@@ -68,16 +69,21 @@ class APhotoAgainstItsFile(ALibrary):
         finally:
             conn.close()
         record = photo_rows.read_whole(exiftool, [path], people=known)[0]
-        # As most real rows hold it: the prefixed spelling of each field only.
+        # As a read since stage G records it: the prefixed spelling of each field only.
         prefixed = {k: v for k, v in record["raw_metadata"].items() if ":" in k}
-        photo_id = self.execute(
-            "INSERT INTO photos (path, mtime, size, tags, captions, raw_metadata, document_id) VALUES (?,?,?,?,?,?,?)",
-            (path, record["mtime"], record["size"], json.dumps(record["tags"]), json.dumps(record["captions"]),
-             json.dumps(prefixed, default=str), record.get("document_id")))
-        with field_values.opened(exiftool) as fields:
-            answer = inspect.photo_against_file(self.library, photo_id, fields)
-        self.assertFalse(answer["stale"], answer)
-        self.assertEqual([], answer["raw_metadata"]["fields_differing"])
+        # As a row read before holds it, until B2 strips it: each again under its bare name.
+        older = dict(prefixed, **{k.split(":")[-1]: v for k, v in prefixed.items()})
+        for shape, raw in (("read since", prefixed), ("read before", older)):
+            photo_id = self.execute(
+                "INSERT OR REPLACE INTO photos (path, mtime, size, tags, captions, raw_metadata, document_id)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (path, record["mtime"], record["size"], json.dumps(record["tags"]), json.dumps(record["captions"]),
+                 json.dumps(raw, default=str), record.get("document_id")))
+            with self.subTest(shape), field_values.opened(exiftool) as fields:
+                answer = inspect.photo_against_file(self.library, photo_id, fields)
+                self.assertFalse(answer["stale"], answer)
+                self.assertEqual(([], len(older) - len(prefixed) if shape == "read before" else 0),
+                                 (answer["raw_metadata"]["fields_differing"], answer["raw_metadata"]["only_in_row"]))
 
     def test_a_file_exiftool_cannot_read_is_said_so(self):
         path = self.photo()

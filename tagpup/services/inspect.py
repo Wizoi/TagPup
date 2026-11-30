@@ -172,16 +172,6 @@ def _as_stored(value):
     return json.loads(json.dumps(value, default=str))
 
 
-def _by_field(raw):
-    """Raw metadata keyed by field name alone. A fresh read keeps grouped names only (`XMP:Subject`);
-    a row read before stage G also holds a bare spelling (`Subject`) beside it, which setdefault
-    ignores. Deleted when B2 strips those keys."""
-    fields = {}
-    for key, value in raw.items():
-        fields.setdefault(key.split(":", 1)[-1], value)
-    return fields
-
-
 def photo_against_file(library, photo_id, fields, reveal=False):
     """A photo's row against what its file holds now, read with ExifTool the way the
     indexer reads it (`fields`, over the library's ExifTool: runtimes.fields): whether the file is there; its modified time and size; its tags,
@@ -205,9 +195,10 @@ def photo_against_file(library, photo_id, fields, reveal=False):
         answer.update(file_read=False, stale=None)
         return answer
     answer["file_read"] = True
-    in_row, in_file = _by_field(row["raw_metadata"]), _by_field(_as_stored(record["raw_metadata"]))
+    in_row, in_file = row["raw_metadata"], _as_stored(record["raw_metadata"])
     # A field one side lacks is not a difference: rows were written by readers that kept
-    # different fields, and only what both hold can disagree.
+    # different fields (a row read before stage G holds bare keys too, until B2 strips them),
+    # and only what both hold can disagree, by its grouped name.
     differing = sorted(k for k in set(in_row) & set(in_file) if in_row[k] != in_file[k])
     answer.update(
         mtime={"same": photo_rows.same_mtime(row["mtime"], record["mtime"]),
