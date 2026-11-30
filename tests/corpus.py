@@ -969,6 +969,22 @@ def ifd0_xmp_differing(path, exiftool, _ffmpeg=None):
 
 
 @_item(".jpg")
+def ifd0_xmp_date_differing(path, exiftool, _ffmpeg=None):
+    """`ifd0_xmp`, its APP1 packet's DateTimeOriginal another second than the IFD0 packet's: ExifTool answers the IFD0
+    packet's, the first XMP copy, since the EXIF holds a DateTimeOriginal too (segment_edits._outranked). 7 photo_index
+    JPEGs read in the J2 census (2026-11-30)."""
+    def lay(data):
+        import re
+        held = _one(data, "xmp")
+        segment = re.sub(rb"(exif:DateTimeOriginal[>=\"']+\d{4}-\d\d-\d\dT\d\d:\d\d:)(\d)(\d)",
+                         lambda found: found.group(1) + found.group(2) + (b"7" if found.group(3) != b"7" else b"3"),
+                         data[held.offset:held.end], count=1)
+        assert segment != data[held.offset:held.end], "the APP1 packet holds a DateTimeOriginal"
+        return data[:held.offset] + segment + data[held.end:]
+    return _laid(path, exiftool, "ifd0_xmp", lay)
+
+
+@_item(".jpg")
 def nul_xmp(path, exiftool, _ffmpeg=None):
     """`tagged`, its XMP packet all zero bytes (xmp_of_zeros): 3 / 0 / 0 / 0 (#2349)."""
     return _laid(path, exiftool, "tagged", xmp_of_zeros)

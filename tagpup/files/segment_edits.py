@@ -228,21 +228,32 @@ def _packet_held(packet):
     return containers.Refusal(NOT_READ_XMP % found.reason) if isinstance(found, containers.Refusal) else found
 
 
-def _xmp_held(layout, header, ifd0_packet):
-    """{name: value} of the photo's XMP as ExifTool reads it, or a Refusal: the packet IFD0 holds (`ifd0_packet`, from
-    exif_block.held: 39 / 0 / 0 / 0) and the APP1 packet, in file order, a property both hold answered by the later;
-    then the extension the APP1 packet names, joined by its GUID (xmp_packet.joined: 2,488 / 85 / 5 / 7), which ExifTool
-    reads after every segment."""
+def _outranked(name, exif):
+    """Whether the EXIF (`exif`, exif_block.held's) holds a tag of the name ExifTool gives the XMP property `name` (its
+    local name with a capital first letter: DateTimeOriginal, CreateDate, Orientation, Rating, Make, Model, LensMake,
+    LensModel). ExifTool keeps one tag of a name and numbers the others as copies; its EXIF outranks its XMP, so of two
+    XMP copies the first found is the first copy, and the one an XMP read answers."""
+    local = name.split(":", 1)[1]
+    return local[:1].upper() + local[1:] in exif
+
+
+def _xmp_held(layout, header, exif):
+    """{name: value} of the photo's XMP as ExifTool reads it, or a Refusal: the packet the EXIF holds (`exif`,
+    exif_block.held's PACKET: 39 / 0 / 0 / 0) and the APP1 packet, in file order, a property both hold answered by the
+    later, or by the earlier where the EXIF holds a tag of its name (_outranked: the photo_index JPEGs whose two packets
+    differ in DateTimeOriginal); then the extension the APP1 packet names, joined by its GUID (xmp_packet.joined: 2,488
+    / 85 / 5 / 7), which ExifTool reads after every segment."""
     main = layout.of_kind("xmp")
     packets = [(segment.offset, header[segment.offset + 4 + len(containers.XMP_HEAD):segment.end]) for segment in main]
-    if ifd0_packet is not None:
-        packets.append((layout.of_kind("exif")[0].offset, ifd0_packet))
+    if exif.get(exif_block.PACKET) is not None:
+        packets.append((layout.of_kind("exif")[0].offset, exif[exif_block.PACKET]))
     values, named = {}, None
     for at, packet in sorted(packets):
         found = _packet_held(packet)
         if isinstance(found, containers.Refusal):
             return found
-        values.update(found)
+        values.update({name: value for name, value in found.items()
+                       if name not in values or not _outranked(name, exif)})
         if main and at == main[0].offset:
             named = found.get(xmp_packet.EXTENDED)
     parts = [header[segment.offset + 4 + len(containers.XMP_EXTENSION_HEAD):segment.end]
@@ -288,7 +299,7 @@ def held(layout, header, wanted):
     kinds = {place[0] for place in places.values() if place}
     blocks = {}
     for kind in sorted(kinds | ({"exif"} if "xmp" in kinds else set())):
-        blocks[kind] = (_xmp_held(layout, header, blocks["exif"].get(exif_block.PACKET)) if kind == "xmp"
+        blocks[kind] = (_xmp_held(layout, header, blocks["exif"]) if kind == "xmp"
                         else _block_held(kind, layout, header))
         if isinstance(blocks[kind], containers.Refusal):
             return blocks[kind]
