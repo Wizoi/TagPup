@@ -22,9 +22,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 from baked_files import DIGEST, EXIFTOOL, FACE_MODEL, PHOTO_MODEL, area, record, unit  # noqa: E402
 import baked_files  # noqa: E402
-from tagpup.core import fields, orientation, paths  # noqa: E402
-from tagpup.files import bake, field_values, images  # noqa: E402
-from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
+from tagpup.core import fields, orientation  # noqa: E402
+from tagpup.files import bake, images  # noqa: E402
 
 
 def half_bytes(values):
@@ -151,10 +150,7 @@ class ABakeAsExifToolReadsItBack(unittest.TestCase):
         return baked_files.write(path, baked_files.baked(unit(bake.PHOTO_DIM, 1), faces, (48, 32)))
 
     def read(self, path):
-        records = {}
-        with ExifToolSession(executable=EXIFTOOL, common_args=list(bake.READ_ARGS)) as et:
-            field_values._read(et, [path], [], also=bake.FIELDS, records=records)
-        return bake.parse(records[paths.key(path)])
+        return baked_files.held(path)
 
     def test_faces_one_and_two_and_none(self):
         boxes = [[4, 6, 16, 22], [30, 2, 44, 20]]

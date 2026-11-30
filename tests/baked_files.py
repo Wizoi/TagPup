@@ -82,10 +82,14 @@ def write(path, held):
 
 
 def held(path):
-    """The bake the photo at `path` holds, as the index reads it: bake.parse of its record (a Bake, or bake.Rejected)."""
+    """The bake the photo at `path` holds, as the index reads it: bake.parse of its record (a Bake, or bake.Rejected).
+    A JPEG's is the own reader's; ExifTool reads any other file under bake.READ_ARGS. Raises the Unreadable of a file
+    neither reads."""
     records = {}
     with exiftool_session.ExifToolSession(executable=EXIFTOOL, common_args=list(bake.READ_ARGS)) as et:
-        field_values._read(et, [path], [], also=bake.FIELDS, records=records)
+        found = field_values._read(lambda: et, [path], [], also=bake.FIELDS, records=records)
+    if isinstance(found.get(paths.key(path)), Exception):
+        raise found[paths.key(path)]
     return bake.parse(records[paths.key(path)])
 
 

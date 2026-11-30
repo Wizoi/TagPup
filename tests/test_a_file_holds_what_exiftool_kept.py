@@ -260,7 +260,8 @@ REGIONS_XMP = """<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?>
  xmlns:stArea='http://ns.adobe.com/xmp/sType/Area#' xmlns:nw='http://example.org/nowhere/'>
 <mwg-rs:Regions rdf:parseType='Resource'><mwg-rs:RegionList><rdf:Bag><rdf:li rdf:parseType='Resource'>
 <mwg-rs:Type>Face</mwg-rs:Type>%s
-<mwg-rs:Area stArea:x='0.5' stArea:y='0.5' stArea:w='0.25' stArea:h='0.25' stArea:unit='normalized'/>
+<mwg-rs:Area rdf:parseType='Resource'><stArea:x>0.5</stArea:x><stArea:y>0.5</stArea:y><stArea:w>0.25</stArea:w>
+<stArea:h>0.25</stArea:h><stArea:unit>normalized</stArea:unit></mwg-rs:Area>
 </rdf:li></rdf:Bag></mwg-rs:RegionList></mwg-rs:Regions></rdf:Description></rdf:RDF></x:xmpmeta>
 <?xpacket end='w'?>"""
 
@@ -480,8 +481,12 @@ class ABakeIsWritten(BakeCase):
         a = self.make_read("a.jpg")
         before = self.seed_regions(a, "<mwg-rs:Extensions rdf:parseType='Resource'><nw:Thing>1</nw:Thing></mwg-rs:Extensions>")
         self.assertEqual({"XMP-nw:Thing": 1}, before["XMP:RegionInfo"]["RegionList"][0]["Extensions"])
-        change = self.bake([a], self.values(2)).details["change"]
-        undone = self.undo(change)
+        with self.assertRaisesRegex(field_values.Unreadable, "outside MWG's namespaces"):
+            field_values._jpeg_row(a, [fields.REGION_INFO])
+        # The own reader refuses a JPEG holding them (no live file does: the J2 census); ExifTool reads a PNG's still.
+        with mock.patch.object(field_values, "OWN_READ", False):
+            change = self.bake([a], self.values(2)).details["change"]
+            undone = self.undo(change)
         self.assertEqual(0, undone.changed)
         self.assertIn("is not a writable XMP tag", str(undone.errors))
         self.assertEqual(["conflict"], self.states(change))
@@ -508,10 +513,14 @@ class ABakeIsWritten(BakeCase):
         listed = before["XMP:RegionInfo"]["RegionList"]
         self.assertEqual(("0.38281250000000006", 2147483647),
                          (listed[0]["Area"]["X"], listed[0]["Extensions"]["XMP-apple-fi:Timestamp"]), "not Apple's shape")
+        with self.assertRaisesRegex(field_values.Unreadable, "outside MWG's namespaces"):
+            field_values._jpeg_row(a, [fields.REGION_INFO])
+        # The own reader refuses a JPEG holding Apple's regions (no live file does: the J2 census); ExifTool reads a PNG's.
         values = self.values(2)
-        change = self.bake([a], values).details["change"]
-        self.assert_baked(a, values, 2)
-        undone = self.undo(change)
+        with mock.patch.object(field_values, "OWN_READ", False):
+            change = self.bake([a], values).details["change"]
+            self.assert_baked(a, values, 2)
+            undone = self.undo(change)
         self.assertEqual((1, []), (undone.changed, undone.errors))
         self.assertEqual(["undone"], self.states(change))
         self.assertEqual(before, self.regions_of(a))

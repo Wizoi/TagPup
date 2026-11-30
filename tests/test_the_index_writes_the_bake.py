@@ -66,7 +66,7 @@ import tagpup_cli  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import paths, processes  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import bake, exiftool_session, field_values, identity, images  # noqa: E402
+from tagpup.files import bake, field_values, identity, images, in_place  # noqa: E402
 from tagpup.ml import clip  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import bake_after_index, baking, batches, file_changes, tagging  # noqa: E402
@@ -86,21 +86,17 @@ FACE = [300, 200, 400, 330]
 SECOND = [60, 60, 160, 180]
 
 
-class _StallsAfter:
-    """An ExifTool session that answers its first `answered` reads and then does not, as a share that goes away
-    part-way through a folder's read: field_values.read's batch read sees ExifTool time out."""
+def _away_after(answered):
+    """The own reader's open of a file (in_place.header_held) as a share that answers its first `answered` files and then
+    does not, going away part-way through a folder's read: field_values' read sees in_place.Away."""
+    real, opened = in_place.header_held, []
 
-    def __init__(self, et, answered):
-        self.et, self.answered = et, answered
-
-    def get_tags(self, *args, **kwargs):
-        if self.answered <= 0:
-            raise exiftool_session.ExifToolTimeout("ExifTool did not answer in 300 s")
-        self.answered -= 1
-        return self.et.get_tags(*args, **kwargs)
-
-    def __getattr__(self, name):
-        return getattr(self.et, name)
+    def header_held(path):
+        if len(opened) >= answered:
+            raise in_place.Away("the photo's folder did not answer in %d s" % in_place.SECONDS)
+        opened.append(path)
+        return real(path)
+    return mock.patch.object(in_place, "header_held", side_effect=header_held)
 
 
 @unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
@@ -561,15 +557,8 @@ class TheIndexWritesTheBake(unittest.TestCase):
 
     def test_a_share_that_stops_answering_while_its_folder_is_read_leaves_every_photo_not_written_owed(self):
         a, b = self.never_baked("a.jpg", "b.jpg")
-        real = field_values._read
-
-        def folder_read(et, photo_paths, *args, **kwargs):
-            # The folder's one read (baking.FolderRead), in batches of one: the share goes away after the first.
-            if len(photo_paths) > 1:
-                return real(_StallsAfter(et, 1), photo_paths, *args, **kwargs)
-            return real(et, photo_paths, *args, **kwargs)
-        with mock.patch.object(field_values, "READ_BATCH", 1), \
-                mock.patch.object(field_values, "_read", side_effect=folder_read):
+        # The folder's one read (baking.FolderRead): the share goes away after its first file.
+        with _away_after(1):
             baked = bake_after_index.bake_folders(self.library, exiftool_fields.opened(self, EXIFTOOL), DETECTOR, [self.folder], {})
         self.assertEqual((True, 0, 0), (baked.stalled, baked.written, baked.adopted))
         self.assertEqual([[], []], [self.fingerprint_row(path) for path in (a, b)],
@@ -655,17 +644,11 @@ class TheIndexWritesTheBake(unittest.TestCase):
 
     def test_a_new_folders_share_that_stops_answering_while_the_bake_reads_it_leaves_its_photos_owed(self):
         a, b = self.picture("a.jpg", (200, 40, 40)), self.picture("b.jpg", (40, 200, 40))
-        real_read, real_bake = field_values._read, bake_after_index.bake_folders
-
-        def folder_read(et, photo_paths, *args, **kwargs):
-            # The bake's one read of the folder (baking.FolderRead), in batches of one: the share goes away after the first.
-            if len(photo_paths) > 1:
-                return real_read(_StallsAfter(et, 1), photo_paths, *args, **kwargs)
-            return real_read(et, photo_paths, *args, **kwargs)
+        real_bake = bake_after_index.bake_folders
 
         def bake(*args, **kwargs):
-            with mock.patch.object(field_values, "READ_BATCH", 1), \
-                    mock.patch.object(field_values, "_read", side_effect=folder_read):
+            # The bake's one read of the folder (baking.FolderRead): the share goes away after its first file.
+            with _away_after(1):
                 return real_bake(*args, **kwargs)
         with mock.patch.object(bake_after_index, "bake_folders", side_effect=bake):
             said = " ".join(self.index().output.split())
@@ -810,16 +793,10 @@ class TheIndexWritesTheBake(unittest.TestCase):
         """The share stops answering while the bake reads the folder (a.jpg read, b.jpg not): the folder is written
         nothing, and a.jpg, planned with its identity alone, has no fingerprint row: its row comes after its write."""
         a, _b = self.identity_taken_off()
-        real_read, real_bake = field_values._read, bake_after_index.bake_folders
-
-        def folder_read(et, photo_paths, *args, **kwargs):
-            if len(photo_paths) > 1:
-                return real_read(_StallsAfter(et, 1), photo_paths, *args, **kwargs)
-            return real_read(et, photo_paths, *args, **kwargs)
+        real_bake = bake_after_index.bake_folders
 
         def bake(*args, **kwargs):
-            with mock.patch.object(field_values, "READ_BATCH", 1), \
-                    mock.patch.object(field_values, "_read", side_effect=folder_read):
+            with _away_after(1):
                 return real_bake(*args, **kwargs)
         with mock.patch.object(bake_after_index, "bake_folders", side_effect=bake):
             said = " ".join(self.index().output.split())

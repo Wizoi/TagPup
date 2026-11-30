@@ -291,8 +291,8 @@ class TaggingAPhoto(ReadFilesCase):
         self.assertEqual("2019:06:15 10:30:00", str(field_of(a, "EXIF:DateTimeOriginal")))
         # One write, ExifTool's rewrite of the photo: the own writer, which runs no ExifTool command, refuses this save
         # (the photo's EXIF block has no Exif IFD to hold DateTimeOriginal: tagpup.files.segment_edits). Still one
-        # session and one change.
-        self.assertEqual((1, 2, 1), (len(sessions), len(reads), len(writes)), "sessions, reads, writes of one save")
+        # session and one change; no ExifTool read: the read before and the read back are the own reader's (J2).
+        self.assertEqual((1, 0, 1), (len(sessions), len(reads), len(writes)), "sessions, reads, writes of one save")
         self.assertEqual([True], [files == [a] for files, *_rest in writes], "the photo")
         conn = db.connect(db.readonly_uri(self.library.path), uri=True)
         try:

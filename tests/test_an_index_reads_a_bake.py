@@ -966,7 +966,11 @@ class AnIndexReadsABake(unittest.TestCase):
         after.update(fields.caption_fields("Boats at the harbour wall"))
         after.update({"XMP:Title": "Harbour wall", "XMP:Rating": 4, "EXIF:GPSLatitude": 51.5, "EXIF:GPSLatitudeRef": "N",
                       "EXIF:GPSLongitude": 1.25, "EXIF:GPSLongitudeRef": "W"})
-        written = file_only.write_fields(exiftool_fields.opened(self, EXIFTOOL), [path], list(after), lambda _path, _held: file_changes.Plan(after=after))
+        # The write reads the fields before it writes them; EXIF's GPS fields no product reader asks of the own reader
+        # (the index asks Composite's), so ExifTool reads them here.
+        with mock.patch.object(field_values, "OWN_READ", False):
+            written = file_only.write_fields(exiftool_fields.opened(self, EXIFTOOL), [path], list(after),
+                                             lambda _path, _held: file_changes.Plan(after=after))
         self.assertEqual(1, written.changed, written.errors)
         with field_values.opened(EXIFTOOL) as reader:
             (plain,), (struct,) = reader.whole([path]), reader.whole([path], bakes=True)
