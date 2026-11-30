@@ -253,7 +253,7 @@ def _own_read(photo_paths, wanted, also, records, stop=None):
 
 
 def _exiftool_read(et, photo_paths, wanted, also=(), records=None, stop=None, params=()):
-    """_read's answer of the files it leaves to ExifTool (none a JPEG: _own_row's), read by `et`, the operation's
+    """_read's answer of the files it leaves to ExifTool, none a JPEG (_own_row's), read by `et`, the operation's
     session. Read in batches; a batch ExifTool refuses is read again a photo at a time, so
     one bad file does not cost the others. A command ExifTool does not answer in its deadline (a share gone away) ends
     the read: that photo, and every photo not read yet, is NotAnswered, so one read waits one deadline. `also`'s answers
