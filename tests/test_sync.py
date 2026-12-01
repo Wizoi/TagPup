@@ -616,6 +616,44 @@ class MovedWithoutAnIdentity(SyncTestCase):
         self.assertEqual([new_name], self.reads.read, "only the file the stamps did not settle is read")
         self.assertEqual(2, result.details["counts"]["moved"])
 
+    def arrived(self, folder, count):
+        """`count` new files in `folder` that no stamp pairs with a row: names and sizes of their own."""
+        return [self.photo(folder, f"Harbour - {n:02}.jpg", body=b"x" * (10 + n)) for n in range(1, count + 1)]
+
+    def test_a_row_with_no_identity_reads_only_the_new_files_of_its_own_folder(self):
+        """#3630: every whole sync of photo_index read all 13,448 new files the stamps left, for one missing row with no
+        identity whose folder held no new file, and paired nothing. A row with no identity pairs only with a file of its
+        own folder (by the name TagPup's renamer kept, relink_photos.pair): no other file is worth reading."""
+        lost = self.photo(self.meet, "IMG_0001.jpg")
+        self.indexed(lost, self.photo(self.trip, "IMG_0002.jpg"))
+        os.remove(lost)
+        self.arrived(self.trip, 5)
+        counts = self.run_sync().details["counts"]
+        self.assertEqual([], self.reads.read, "new files no rule can pair with the row were read")
+        self.assertEqual((0, 1, 5), (counts["moved"], counts["missing"], counts["new"]))
+
+        beside = self.photo(self.meet, "Invitational - 01.jpg", body=b"yy")
+        self.run_sync()
+        self.assertEqual([beside], self.reads.read, "only the new file in the row's own folder is read")
+
+    def test_a_row_holding_its_identity_still_reads_every_new_file_and_follows_its_file(self):
+        """Beside a row with no identity, one holding its DocumentID is claimed by a file of any folder: a folder
+        moved and renamed. Every new file is read, as before #3630, and the row follows its file."""
+        lost = self.photo(self.meet, "IMG_0001.jpg")
+        known = self.photo(self.meet, "IMG_0003.jpg", body=b"known", **{"XMP:DocumentID": "uuid:5d0b-known"})
+        self.indexed(lost, known, self.photo(self.trip, "IMG_0002.jpg"))
+        photo_id = self.rows()[known][0]
+        os.remove(lost)
+        followed = os.path.join(self.trip, "Harbour - 09.jpg")
+        os.rename(known, followed)
+        self.truth["Harbour - 09.jpg"] = self.truth.pop("IMG_0003.jpg")
+        arrived = self.arrived(self.trip, 5)
+        result = self.run_sync(apply=True, queue=lambda folders: Result(attempted=len(folders), changed=len(folders)))
+        self.assertTrue(result.ok, result.message())
+        self.assertEqual(set(arrived) | {followed}, set(self.reads.read), "a row holding its identity reads every new file")
+        self.assertEqual((1, 1), (result.details["counts"]["moved"], result.details["counts"]["missing"]))
+        self.assertEqual(photo_id, self.rows()[followed][0])
+
 
 class APictureToCheck(SyncTestCase):
     """A file written outside the app after its photo vector was made: the vector's stamp no longer describes it

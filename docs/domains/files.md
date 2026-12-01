@@ -179,9 +179,15 @@ The one place is `sync.look`; nothing else removes a row for a missing file (the
 - **A rename in its folder:** `pair_by_stamp` pairs a missing row with a new file of its own folder with its size and
   modified time, one to one, as a move: the row follows with its faces (#2155). Two such files is ambiguous, held
   back, and nothing is removed. A file renamed and saved again, or moved and renamed, with no identity, is not paired.
+- **What the pairing reads:** the rows the stamps leave are paired by DocumentID, with a file of any folder, or by the
+  name TagPup's renamer kept, with a file of the row's own folder (`relink_photos.pair`); the new files read for it are
+  only those that could pair a row left (`relink_photos.could_pair`): every one when a row left holds a DocumentID, else
+  those in a left row's folder, none when it has none. photo_index's one missing row (no identity, its folder gone, not
+  removable: under none of its roots) had every whole sync read the 13,448 new files the stamps left, twice when a
+  removal was planned (#3630).
 - Guards: `tests/test_sync.py` (MissingFiles: the two walks, a share dropping in the second, a file moved mid-walk,
   a rename in place, ambiguity, a different time, the command's count, the removal said once in the sync's closing
-  line with its named faces).
+  line with its named faces; MovedWithoutAnIdentity: what the pairing reads).
 
 ## Roots and machines: a share away
 
