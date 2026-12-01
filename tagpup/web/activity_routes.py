@@ -427,13 +427,13 @@ def timeline():
 
 @routes.get("/api/activity/logs")
 def log_list():
-    """The logs in data/logs, each with its group, and a run's kind and library; each kind of run in words, and how many
-    runs' logs of a library and kind are kept. The Activity page filters the runs' logs from it."""
-    found = logs.log_files()
-    kinds = {entry["kind"] for entry in found if entry["kind"]}
-    return jsonify({"folder": logs.log_dir(), "server": logs.SERVER_LOG, "logs": found, "levels": list(logs.LEVELS),
-                    "groups": [logs.SYSTEM, logs.RUN], "keep_runs": logs.KEEP_RUN_LOGS,
-                    "kinds": {kind: logs.kind_words(kind) for kind in sorted(kinds)}})
+    """The logs in data/logs, each with its group, a run's kind and library, and the section the Activity page lists it
+    in; the sections in order, each in words and whether it is set aside at first (tagpup.logs.SECTIONS), and how many
+    runs' logs of a library and kind are kept. The page groups the logs from it and holds no copy of a section."""
+    return jsonify({"folder": logs.log_dir(), "server": logs.SERVER_LOG, "logs": logs.log_files(),
+                    "levels": list(logs.LEVELS), "groups": [logs.SYSTEM, logs.RUN], "keep_runs": logs.KEEP_RUN_LOGS,
+                    "sections": [{"section": section, "words": words, "aside": aside}
+                                 for section, words, aside in logs.SECTIONS]})
 
 
 def _offset(name, value):

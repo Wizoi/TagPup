@@ -75,29 +75,32 @@
         <section id="logs" aria-labelledby="logs-title">
             <details class="fold" data-fold="logs">
                 <summary aria-describedby="logs-folded logs-status"><h2 id="logs-title">Logs</h2></summary>
-                <h3 id="log-system-title" class="log-group">The programs' own logs</h3>
-                <div id="log-system" class="log-files" role="group" aria-labelledby="log-system-title"></div>
-                <h3 id="log-runs-title" class="log-group">Runs' logs</h3>
-                <div class="log-controls">
-                    <label>Library <select id="log-library"></select></label>
-                    <label>Kind <select id="log-kind"></select></label>
-                    <span id="log-kept" class="about"></span>
+                <div id="log-list">
+                    <p id="log-kept" class="about"></p>
+                    <div id="log-sections"></div>
                 </div>
-                <div id="log-runs" class="log-files" role="group" aria-labelledby="log-runs-title"></div>
-                <div class="log-controls">
-                    <label>Level <select id="log-level"></select></label>
-                    <label>Text <input id="log-text" type="search" placeholder="Filter the lines" autocomplete="off"></label>
-                    <span id="log-run" class="chip hidden">Run <code id="log-run-tag"></code>
-                        <button id="log-run-clear" type="button" class="link" aria-label="Show every run's lines">x</button></span>
-                    <label><input id="log-follow" type="checkbox"> Follow</label>
-                    <button id="log-older" type="button" class="btn" disabled>Older</button>
-                    <a id="log-raw" class="btn" href="#" target="_blank" rel="noopener">Raw</a>
-                    <a id="log-download" class="btn" href="#" download>Download</a>
-                </div>
-                <div class="table-wrap">
-                    <table class="log-table">
-                        <tbody id="log-records"></tbody>
-                    </table>
+                <div id="log-view" class="hidden">
+                    <div class="log-head">
+                        <button id="log-back" type="button" class="btn">Back to the list</button>
+                        <h3 id="log-title" class="log-title"></h3>
+                        <span id="log-state"></span>
+                        <span id="log-about" class="about"></span>
+                    </div>
+                    <div class="log-controls">
+                        <label>Level <select id="log-level"></select></label>
+                        <label>Text <input id="log-text" type="search" placeholder="Filter the lines" autocomplete="off"></label>
+                        <span id="log-run" class="chip hidden">Run <code id="log-run-tag"></code>
+                            <button id="log-run-clear" type="button" class="link" aria-label="Show every run's lines">x</button></span>
+                        <label><input id="log-follow" type="checkbox"> Follow</label>
+                        <button id="log-older" type="button" class="btn" disabled>Older</button>
+                        <a id="log-raw" class="btn" href="#" target="_blank" rel="noopener">Raw</a>
+                        <a id="log-download" class="btn" href="#" download>Download</a>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="log-table">
+                            <tbody id="log-records"></tbody>
+                        </table>
+                    </div>
                 </div>
             </details>
             <p id="logs-folded" class="folded">Asking...</p>

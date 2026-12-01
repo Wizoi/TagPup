@@ -13,7 +13,8 @@ owner opens the page on:
     morning     breakwater's share dropped overnight (Needs you, Run it now); jetty's server was killed mid-sync (an
                 abandoned run says why); harbour's sync and its index ended (a tree); pier is no library at all. Its
                 logs (/api/activity/logs): the web server's and the MCP server's own, the runs' of harbour's and
-                lighthouse's indexes, written by tagpup.logs, and a failed test run's (tools/run_tests.py names it);
+                lighthouse's indexes, written by tagpup.logs, a one-off script's (named as scripts/mint_identities.py
+                names its own) and a failed test run's (tools/run_tests.py names it);
                 the index of the folder that waited wrote none, and reading its log answers why (`missing_log`).
 
 The clocks are the scenarios' own (time.time is the scenario's throughout -- the index queue's thread and the claim
@@ -248,6 +249,8 @@ class RepliesForTheActivityPage(_Libraries):
         self.write_log(logs.run_log(indexing.INDEXER_LOG, cli_held["run"]), cli_held["run"],
                        "The indexer stopped answering", at + 30 * MINUTE)
         self.write_log("run_tests-20260921-150500.log", None, "FAILED (failures=1)", night - 2 * HOUR)
+        self.write_log("mint_identities-harbour-20260921T143000-%s-1.log" % STAND_IN_PID, None, "Minted 3 identities",
+                       night - 3 * HOUR)
         waited = logs.run_log(indexing.INDEXER_LOG, index_tags[None])
         found["morning"] = self.replies([harbour, lighthouse, breakwater, jetty], night + 4 * HOUR, missing=waited)
 

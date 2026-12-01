@@ -1,7 +1,6 @@
-// What the sections share: a section's body, a badge, an empty line, and the link to a
-// run's lines in the logs. Elements are built from text (web/common/dom.js).
+// What the sections share: a section's body, a badge, an empty line, a tree of runs and how an outcome looks (a run's
+// link to its lines is the logs' own: runLinks, logs.js). Elements are built from text (web/common/dom.js).
 import { buildElement, replaceContent } from './common/dom.js';
-import { showRunLogs } from './logs.js';
 
 /** Show `children` in `body`, a section's body (none when it is not there). */
 export function fill(body, ...children) {
@@ -37,20 +36,4 @@ export function outcomeKind(outcome) {
     if (outcome === 'failed' || outcome === 'abandoned' || outcome === 'not in step') return 'bad';
     if (outcome === 'running' || outcome === 'queued' || outcome === 'preparing') return 'busy';
     return 'quiet';
-}
-
-/**
- * "Logs for this run": a button for each log the server says the run `run` logged in
- * (`logs`, its own first), showing its lines there. The page never spells a log's name.
- */
-export function runLinks(run, logs) {
-    if (!run || !logs || !logs.length) return [];
-    return logs.map((name, index) => {
-        const button = buildElement('button', {
-            className: 'link run-logs', text: index ? `...in ${name}` : 'Logs for this run', title: `${run} in ${name}`,
-            attrs: { type: 'button' }, data: { run, log: name },
-        });
-        button.addEventListener('click', () => showRunLogs(run, name));
-        return button;
-    });
 }

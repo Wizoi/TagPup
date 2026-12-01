@@ -15,7 +15,8 @@ import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { asked, touched } from './poll.js';
 import { ago, duration, parseTime, secondsBetween } from './format.js';
-import { badge, fill, none, runLinks, runTree } from './view.js';
+import { badge, fill, none, runTree } from './view.js';
+import { runLinks } from './logs.js';
 
 /** Ask what runs now, and show it. */
 export function loadNow() {
@@ -150,7 +151,7 @@ function treeOf(library, data) {
 }
 
 /** One run's line, and under it the folder its walk is at. */
-function runLine(item, at) {
+function runLine(item, at, library) {
     const times = timing(at, item.started, item.progressed, item.state, item.quiet);
     const hasPercent = item.percent !== undefined && item.percent !== null;
     const line = buildElement('div', { className: `activity run-line${times.stuck ? ' stuck' : ''}` }, [
@@ -164,15 +165,16 @@ function runLine(item, at) {
                                                 title: `${item.percent}%` }) : null,
         hasPercent ? buildElement('span', { className: 'percent', text: `${item.percent}%` }) : null,
         buildElement('span', { className: times.stuck ? 'when error' : 'when', text: times.text }),
-        ...runLinks(item.run, item.logs),
+        ...runLinks(item.run, item.logs, { title: `${item.label}, ${library}`, outcome: item.state }),
     ]);
     const where = item.at ? buildElement('div', { className: 'activity at' }, [
         buildElement('span', { className: 'detail path', text: `at ${item.at}` })]) : null;
     return [line, where];
 }
 
-function treeList(nodes, at) {
-    return runTree(nodes, node => runLine(node.item, at), node => ({ className: 'run', data: { label: node.item.label } }));
+function treeList(nodes, at, library) {
+    return runTree(nodes, node => runLine(node.item, at, library),
+                   node => ({ className: 'run', data: { label: node.item.label } }));
 }
 
 /** The folders waiting for this process's index, and the library's Suggest runs. */
@@ -225,7 +227,7 @@ function libraryCard(library, roots, at) {
         error ? buildElement('p', { className: 'activity unreadable' }, [
             badge('unreadable', 'bad'),
             buildElement('span', { className: 'error', text: `Could not read this library: ${error}` })]) : null,
-        roots.length ? treeList(roots, at) : null,
+        roots.length ? treeList(roots, at, library.name) : null,
         ...others,
         roots.length || others.length || error ? null : none(nothingRunning(library.name)),
     ]);

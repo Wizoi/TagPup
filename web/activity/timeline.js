@@ -11,7 +11,8 @@ import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { asked, touched } from './poll.js';
 import { ago, counts, duration } from './format.js';
-import { badge, fill, none, outcomeKind, runLinks, runTree } from './view.js';
+import { badge, fill, none, outcomeKind, runTree } from './view.js';
+import { runLinks } from './logs.js';
 
 /** How many more entries More asks for. */
 const MORE = 50;
@@ -67,7 +68,8 @@ function entryLine({ entry }) {
         entry.error ? buildElement('span', { className: 'error', text: entry.error }) : null,
         known(entry.seconds) ? buildElement('span', { className: 'detail took', text: `took ${duration(entry.seconds)}` }) : null,
         said ? buildElement('span', { className: 'detail counts', text: said }) : null,
-        ...runLinks(entry.run, entry.logs),
+        ...runLinks(entry.run, entry.logs, { title: `${entry.what || entry.kind}, ${entry.library}`,
+                                             outcome: entry.outcome || (entry.finished ? 'done' : null) }),
     ])];
 }
 

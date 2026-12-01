@@ -422,7 +422,7 @@ describe("Scheduled jobs, Snapshots, Server and Logs fold, and a folded one says
     assert.match(line(document, "jobs"), /^next due .+ \(2026-09-22 01:13:20\); 1 failed last time$/);
     assert.match(line(document, "server"), /^Version 20260926-090000-abc1234; up \d/);
     assert.match(line(document, "snapshots"), /^Last taken 2026-09-26 09:00:00 \(.+\); 3\.0 GB all together$/);
-    assert.equal(line(document, "logs"), "2 system logs; 3 runs' logs kept");
+    assert.equal(line(document, "logs"), "2 system logs; 4 runs' logs kept");
     // Now, Needs you, Sync and Recent activity never fold.
     for (const id of ["now", "needs", "sync", "timeline"]) assert.equal(document.querySelector(`#${id} details`), null, id);
   });
@@ -452,7 +452,7 @@ describe("Scheduled jobs, Snapshots, Server and Logs fold, and a folded one says
       url: "http://localhost:8090/activity/?every=5000", before: refuse });
     await flush(window, 8);
     assert.deepEqual(opened(document), []);
-    assert.equal(line(document, "logs"), "2 system logs; 3 runs' logs kept");
+    assert.equal(line(document, "logs"), "2 system logs; 4 runs' logs kept");
     click(window, summary(document, "snapshots"));
     await flush(window, 2);
     assert.deepEqual(opened(document), ["snapshots"]);
@@ -956,78 +956,246 @@ describe("Unload models now", () => {
 describe("Logs", () => {
   const INDEX_RUN = "index:harbour:20260921T152320-4242-1";
   const INDEX_LOG = "indexer-harbour-20260921T152320-4242-1.log";
+  const LIGHTHOUSE_LOG = "indexer-lighthouse-20260921T151320-4242-2.log";
+  const SCRIPT_LOG = "mint_identities-harbour-20260921T143000-4242-1.log";
+  const TEST_LOG = "run_tests-20260921-150500.log";
+  const REMOVED = { success: false, removed: true,
+                    error: "The log of this run was removed: the last 5 runs' logs of each library and kind are kept." };
 
-  const RUN_LOGS = ["run_tests-20260921-150500.log", "indexer-lighthouse-20260921T151320-4242-2.log", INDEX_LOG];
-  const logsIn = (document, id) => [...document.querySelectorAll(`#${id} button.log-file`)].map((button) => button.dataset.log);
+  const shelf = (document, section) => document.querySelector(`#log-sections details.log-shelf[data-section="${section}"]`);
+  const logsIn = (document, section) => [...shelf(document, section).querySelectorAll("button.log-file")]
+    .map((button) => button.dataset.log);
+  const listed = (document, name) => document.querySelector(`#log-sections button.log-file[data-log="${name}"]`);
+  const shown = (document, id) => !document.getElementById(id).classList.contains("hidden");
   const choose = (window, id, value) => {
     const select = window.document.getElementById(id);
     select.value = value;
     select.dispatchEvent(new window.Event("change"));
   };
+  const unfoldLogs = (window) => click(window, window.document.querySelector('details.fold[data-fold="logs"] > summary'));
+  const followOn = (window) => {
+    const follow = window.document.getElementById("log-follow");
+    follow.checked = true;
+    follow.dispatchEvent(new window.Event("change"));
+  };
+  const reads = (fake) => fake.urls().filter((url) => url.startsWith("/api/activity/logs/"));
 
-  test("the programs' own logs apart from the runs', each run's said in words, the web server's shown first", async (t) => {
+  /** The morning's listing with `indexers` more runs of the indexer and `tests` more failed test runs, each older than
+   *  the last, made from the listing's own entries as the server sends them. */
+  function many(indexers, tests) {
+    const reply = SERVED.morning.logs;
+    const like = (name) => reply.logs.find((file) => file.name === name);
+    const more = [];
+    for (let n = 0; n < indexers; n++) {
+      const name = `indexer-harbour-202609${10 + n}T080000-4242-1.log`;
+      more.push({ ...like(INDEX_LOG), name, program: name.slice(0, -4), source: `Indexer, harbour, 09-${10 + n} 08:00`,
+                  modified: like(INDEX_LOG).modified - (20 - n) * 86400 });
+    }
+    for (let n = 0; n < tests; n++) {
+      const name = `run_tests-202609${10 + n}-080000.log`;
+      more.push({ ...like(TEST_LOG), name, program: name.slice(0, -4), source: `Test run, 09-${10 + n} 08:00`,
+                  modified: like(TEST_LOG).modified - (20 - n) * 86400 });
+    }
+    return { ...reply, logs: reply.logs.concat(more) };
+  }
+
+  test("the logs listed in their sections, each in a few words and its size, scripts and test runs set aside, none read", async (t) => {
+    // #3629: forty runs' logs in one row of buttons, each "last written <date>, <size>", a one-off script's by its
+    // file's name, and the web server's 4 MB log read as the page opened, under them.
     const fake = server();
     const { document, window } = await open(t, fake);
     await flush(window, 8);
-    assert.deepEqual(logsIn(document, "log-system"), ["tagpup_web.log", "tagpup_mcp.log"]);
-    assert.deepEqual(logsIn(document, "log-runs"), RUN_LOGS);
-    const shown = document.querySelector('#log-system button[data-log="tagpup_web.log"]');
-    assert.equal(shown.getAttribute("aria-pressed"), "true");
-    assert.ok(shown.classList.contains("chosen"));
-    // What each run's log is, in words: what ran, the library, when, its size; its file's name is only its title.
-    const lighthouse = document.querySelector(`#log-runs button[data-log="${RUN_LOGS[1]}"]`);
-    assert.match(lighthouse.textContent, /^Indexer \(lighthouse, 09-21 15:13\)last written \d{4}-\d\d-\d\d \d\d:\d\d, \d+ bytes$/);
-    assert.equal(lighthouse.title, RUN_LOGS[1]);
-    assert.match(document.querySelector(`#log-runs button[data-log="${RUN_LOGS[0]}"]`).textContent, /^Test run/);
+    unfoldLogs(window);
+    await flush(window, 2);
+    const sections = [...document.querySelectorAll("#log-sections details.log-shelf")];
+    assert.deepEqual(sections.map((each) => [each.dataset.section, each.querySelector("summary").textContent, each.open]), [
+      ["system", "The programs' own logs(2)", true], ["indexer", "Indexer runs(2)", true],
+      ["scripts", "One-off scripts(1)", false], ["run_tests", "Test runs(1)", false]]);
+    assert.deepEqual(logsIn(document, "system"), ["tagpup_web.log", "tagpup_mcp.log"]);
+    assert.deepEqual(logsIn(document, "indexer"), [LIGHTHOUSE_LOG, INDEX_LOG]);
+    assert.deepEqual(logsIn(document, "scripts"), [SCRIPT_LOG]);
+    assert.deepEqual(logsIn(document, "run_tests"), [TEST_LOG]);
+    // A run's log: what ran, the library and when, then its size; its file's name and last write only its title.
+    const lighthouse = listed(document, LIGHTHOUSE_LOG);
+    assert.equal(lighthouse.querySelector("span").textContent, "Indexer, lighthouse, 09-21 15:13");
+    assert.equal(lighthouse.querySelector("small").textContent, "137 bytes");
+    assert.match(lighthouse.title, new RegExp(`^${LIGHTHOUSE_LOG}, last written \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d$`));
+    assert.equal(listed(document, SCRIPT_LOG).querySelector("span").textContent, "mint_identities, harbour, 09-21 14:30");
+    assert.match(listed(document, "tagpup_web.log").querySelector("small").textContent, /^82 bytes, \d{4}-\d\d-\d\d \d\d:\d\d$/);
     assert.equal(document.getElementById("log-kept").textContent, "The last 5 runs' logs of each library and kind are kept.");
-    const options = (id) => [...document.getElementById(id).options].map((option) => [option.value, option.textContent]);
-    assert.deepEqual(options("log-library"), [["", "All"], ["harbour", "harbour"], ["lighthouse", "lighthouse"]]);
-    assert.deepEqual(options("log-kind"), [["", "All"], ["indexer", "Indexer runs"], ["run_tests", "Test runs"]]);
-    const read = fake.urls().find((url) => url.startsWith("/api/activity/logs/tagpup_web.log?"));
-    assert.ok(read, fake.urls().join("\n"));
+    assert.equal(document.getElementById("log-library"), null, "a Library filter beside the sections");
+    // The list, and no log read until one is chosen.
+    assert.ok(shown(document, "log-list"));
+    assert.equal(shown(document, "log-view"), false);
+    assert.deepEqual(reads(fake), []);
+  });
+
+  test("a section of many runs lists its newest five and the rest behind Show N older, kept as the list is drawn again", async (t) => {
+    const fake = server().first(/\/api\/activity\/logs$/, many(6, 11));
+    const { document, window } = await open(t, fake);
+    await flush(window, 8);
+    unfoldLogs(window);
+    assert.equal(logsIn(document, "indexer").length, 5);
+    assert.deepEqual(logsIn(document, "indexer").slice(0, 2), [LIGHTHOUSE_LOG, INDEX_LOG], "the newest first");
+    const older = () => shelf(document, "indexer").querySelector("button.log-older-toggle");
+    assert.equal(older().textContent, "Show 3 older");
+    assert.equal(older().getAttribute("aria-expanded"), "false");
+    older().focus();
+    click(window, older());
+    assert.equal(logsIn(document, "indexer").length, 8);
+    assert.equal(older().textContent, "Show only the newest 5");
+    assert.equal(document.activeElement, older(), "the keyboard's focus left the button pressed");
+    // The test runs, set aside, opened by the owner; a log chosen and Back: the list as the owner left it.
+    const tests = shelf(document, "run_tests");
+    assert.equal(tests.open, false);
+    tests.open = true;
+    tests.dispatchEvent(new window.Event("toggle"));
+    click(window, listed(document, "tagpup_web.log"));
+    await flush(window, 6);
+    click(window, document.getElementById("log-back"));
+    await flush(window, 2);
+    assert.equal(shelf(document, "run_tests").open, true);
+    assert.equal(logsIn(document, "run_tests").length, 5);
+    assert.equal(logsIn(document, "indexer").length, 8);
+  });
+
+  test("a log chosen is shown in place of the list under its title, and Back returns with the focus on its button", async (t) => {
+    const fake = server();
+    const { document, window } = await open(t, fake, 20);
+    await flush(window, 8);
+    unfoldLogs(window);
+    followOn(window);
+    const web = listed(document, "tagpup_web.log");
+    web.focus();
+    click(window, web);
+    await flush(window, 6);
+    assert.equal(shown(document, "log-list"), false);
+    assert.ok(shown(document, "log-view"));
+    assert.equal(document.getElementById("log-title").textContent, "Web server");
+    assert.equal(document.getElementById("log-state").textContent, "", "a program's own log said to be a run's");
+    assert.match(document.getElementById("log-about").textContent, /^tagpup_web\.log, 20 KB, last written after \d{4}-/);
+    assert.equal(document.activeElement, document.getElementById("log-back"), "the focus left on a hidden button");
+    const read = reads(fake).at(-1);
+    assert.ok(read.startsWith("/api/activity/logs/tagpup_web.log?"), read);
     assert.match(read, /level=INFO/);
     assert.match(document.getElementById("log-records").textContent, /slow: GET \/api\/tags/);
     assert.equal(document.getElementById("log-raw").getAttribute("href"), "/api/activity/logs/tagpup_web.log/raw");
     assert.equal(document.getElementById("log-download").getAttribute("href"), "/api/activity/logs/tagpup_web.log/download");
+    await settled(() => reads(fake).some((url) => url.includes("after=")), "the log to be followed");
+    click(window, document.getElementById("log-back"));
+    await flush(window, 2);
+    assert.ok(shown(document, "log-list"));
+    assert.equal(document.activeElement.dataset.log, "tagpup_web.log");
+    assert.equal(document.activeElement.getAttribute("aria-pressed"), "true");
+    const asked = reads(fake).length;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(reads(fake).length, asked, "the list shown, the log was still followed");
   });
 
-  test("the runs' logs filtered by library and kind from the one listing, a test run's of no library", async (t) => {
+  test("Logs for this run of a stuck index: the run's title, stuck, its lines alone; let go, the log's own words", async (t) => {
+    // The owner's #3629: a stuck run's Logs for this run showed a pill among the filters and two lines, nothing saying
+    // which run they were or how it stood.
+    const fake = server("stuck").first(/\/api\/activity\/logs$/, SERVED.morning.logs);
+    const { document, window } = await open(t, fake);
+    await flush(window, 8);
+    click(window, document.querySelector(`#now-body button.run-logs[data-log="${LIGHTHOUSE_LOG}"]`));
+    await flush(window, 8);
+    assert.ok(shown(document, "log-view"));
+    assert.equal(document.getElementById("log-title").textContent, "index, lighthouse");
+    assert.equal(document.getElementById("log-state").textContent, "stuck");
+    assert.ok(document.querySelector("#log-state .badge-bad"));
+    assert.match(document.getElementById("log-about").textContent, /^in Indexer, lighthouse, 09-21 15:13: indexer-lighthouse/);
+    assert.equal(shown(document, "log-run"), true);
+    assert.match(reads(fake).at(-1), /run=index%3Alighthouse%3A/);
+    click(window, document.getElementById("log-run-clear"));
+    await flush(window, 6);
+    assert.equal(document.getElementById("log-title").textContent, "Indexer, lighthouse, 09-21 15:13");
+    assert.equal(document.getElementById("log-state").textContent, "stuck", "its own log, its run still Now's");
+    assert.doesNotMatch(reads(fake).at(-1), /run=/);
+  });
+
+  test("a run opened while stuck, and gone from Now, is ended, never still stuck", async (t) => {
+    let answer = SERVED.stuck.now;
+    const fake = server("stuck", { first: [["/api/activity/now", () => answer], [/\/api\/activity\/logs$/, SERVED.morning.logs]] });
+    const { document, window } = await open(t, fake, 20);
+    await flush(window, 8);
+    click(window, document.querySelector(`#now-body button.run-logs[data-log="${LIGHTHOUSE_LOG}"]`));
+    await flush(window, 8);
+    assert.equal(document.getElementById("log-state").textContent, "stuck");
+    answer = SERVED.morning.now;
+    await settled(() => document.getElementById("log-state").textContent !== "stuck", "the run to leave Now");
+    assert.equal(document.getElementById("log-state").textContent, "ended");
+  });
+
+  test("the chosen log's size is the one the last read found, not the listing's from the page's opening", async (t) => {
+    const grown = (url) => ({ ...records(["a line"]), bytes: 5000000 });
+    const fake = server("morning", { first: [[/tagpup_web\.log\?.*after=/, grown]] });
+    const { document, window } = await open(t, fake, 20);
+    await flush(window, 8);
+    unfoldLogs(window);
+    followOn(window);
+    click(window, listed(document, "tagpup_web.log"));
+    await settled(() => /5\.0 MB/.test(document.getElementById("log-about").textContent), "the head to show the grown size");
+    assert.doesNotMatch(document.getElementById("log-about").textContent, /82 bytes/);
+  });
+
+  test("Back to a log behind Show older opens that section's older logs and focuses its button", async (t) => {
+    const fake = server().first(/\/api\/activity\/logs$/, many(6, 11));
+    const { document, window } = await open(t, fake);
+    await flush(window, 8);
+    unfoldLogs(window);
+    const name = "indexer-harbour-20260915T080000-4242-1.log";
+    assert.equal(listed(document, name), null, "the log is behind Show older");
+    const { chooseLog } = pageExports(window, "web/activity/logs.js");
+    await chooseLog(name);
+    click(window, document.getElementById("log-back"));
+    await flush(window, 2);
+    assert.ok(listed(document, name), "the chosen log's button was not drawn");
+    assert.equal(document.activeElement, listed(document, name));
+    assert.equal(listed(document, name).getAttribute("aria-pressed"), "true");
+  });
+
+  test("a mouse click on a log leaves the focus alone; a keyboard activation puts it on Back", async (t) => {
+    const { document, window } = await open(t, server(), 5000);
+    await flush(window, 8);
+    unfoldLogs(window);
+    const web = listed(document, "tagpup_web.log");
+    web.focus();
+    web.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await flush(window, 6);
+    assert.notEqual(document.activeElement, document.getElementById("log-back"));
+    click(window, document.getElementById("log-back"));
+    await flush(window, 2);
+    click(window, listed(document, "tagpup_web.log"));   // detail 0: Enter or Space on the button
+    await flush(window, 6);
+    assert.equal(document.activeElement, document.getElementById("log-back"));
+  });
+
+  test("Logs for this run of a run that ended says how it ended, as its line did", async (t) => {
     const fake = server();
     const { document, window } = await open(t, fake);
     await flush(window, 8);
-    const asked = fake.urls().length;
-    choose(window, "log-library", "lighthouse");
-    assert.deepEqual(logsIn(document, "log-runs"), [RUN_LOGS[1]]);
-    // A test run belongs to no library: the owner with several libraries, one chosen, still finds the test runs' logs.
-    choose(window, "log-kind", "run_tests");
-    assert.deepEqual(logsIn(document, "log-runs"), [RUN_LOGS[0]]);
-    assert.equal(document.getElementById("log-library").disabled, true, "a library offered for runs of no library");
-    choose(window, "log-kind", "");
-    assert.equal(document.getElementById("log-library").disabled, false);
-    assert.deepEqual(logsIn(document, "log-runs"), [RUN_LOGS[1]]);
-    choose(window, "log-kind", "run_tests");
-    choose(window, "log-library", "");
-    assert.deepEqual(logsIn(document, "log-runs"), [RUN_LOGS[0]]);
-    // The programs' own logs and the log shown stay as they were; a filter asks the server nothing.
-    assert.deepEqual(logsIn(document, "log-system"), ["tagpup_web.log", "tagpup_mcp.log"]);
-    assert.equal(document.querySelector("#log-system button.chosen").dataset.log, "tagpup_web.log");
-    await flush(window, 2);
-    assert.deepEqual(fake.urls().slice(asked).filter((url) => url.includes("/api/activity/logs")), []);
+    click(window, document.querySelector(`#timeline-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
+    await flush(window, 6);
+    assert.equal(document.getElementById("log-title").textContent, "index of 1 folder(s), harbour");
+    assert.equal(document.getElementById("log-state").textContent, "completed");
+    const read = reads(fake).at(-1);
+    assert.ok(read.startsWith(`/api/activity/logs/${INDEX_LOG}?`), read);
+    assert.match(read, /run=index%3Aharbour%3A20260921T152320-4242-1/);
+    assert.match(read, /level=INFO/);
+    assert.match(document.getElementById("log-records").textContent, /the run's line/);
+    assert.equal(document.querySelector("#log-sections button.chosen").dataset.log, INDEX_LOG, "the run's log is the one chosen");
   });
 
   test("a run's log removed between the listing and the read says why where its lines would be", async (t) => {
-    const removed = { success: false, removed: true,
-                      error: "The log of this run was removed: the last 5 runs' logs of each library and kind are kept." };
-    const fake = server().first(`/api/activity/logs/${RUN_LOGS[1]}?`, removed, { status: 404 });
+    const fake = server().first(`/api/activity/logs/${LIGHTHOUSE_LOG}?`, REMOVED, { status: 404 });
     const { document, window } = await open(t, fake, 20);
     await flush(window, 8);
-    click(window, document.querySelector('details.fold[data-fold="logs"] > summary'));
-    const follow = document.getElementById("log-follow");
-    follow.checked = true;
-    follow.dispatchEvent(new window.Event("change"));
-    click(window, document.querySelector(`#log-runs button[data-log="${RUN_LOGS[1]}"]`));
+    unfoldLogs(window);
+    followOn(window);
+    click(window, listed(document, LIGHTHOUSE_LOG));
     await flush(window, 6);
-    assert.equal(document.getElementById("log-records").textContent, removed.error);
+    assert.equal(document.getElementById("log-records").textContent, REMOVED.error);
     assert.equal(document.getElementById("log-older").disabled, true);
     for (const id of ["log-raw", "log-download"]) {
       const link = document.getElementById(id);
@@ -1035,9 +1203,10 @@ describe("Logs", () => {
       assert.equal(link.getAttribute("aria-disabled"), "true", id);
     }
     await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.equal(fake.urls().filter((url) => url.includes(`${RUN_LOGS[1]}?`) && url.includes("after=")).length, 0,
+    assert.equal(reads(fake).filter((url) => url.includes(`${LIGHTHOUSE_LOG}?`) && url.includes("after=")).length, 0,
                  "a log that is not there was followed");
-    click(window, document.querySelector('#log-system button[data-log="tagpup_web.log"]'));
+    click(window, document.getElementById("log-back"));
+    click(window, listed(document, "tagpup_web.log"));
     await flush(window, 6);
     assert.match(document.getElementById("log-records").textContent, /slow: GET \/api\/tags/);
     assert.equal(document.getElementById("log-raw").getAttribute("href"), "/api/activity/logs/tagpup_web.log/raw");
@@ -1045,18 +1214,16 @@ describe("Logs", () => {
   });
 
   test("a log removed by a server's start while the page follows it says why, and the poll is not failing", async (t) => {
-    const removed = { success: false, removed: true,
-                      error: "The log of this run was removed: the last 5 runs' logs of each library and kind are kept." };
-    const fake = server().first(/tagpup_web\.log\?.*after=/, removed, { status: 404 });
+    const fake = server().first(/tagpup_web\.log\?.*after=/, REMOVED, { status: 404 });
     // A poll slower than the test looks: the next tick would clear a failure line, so it is read as the removal is said.
     const { document, window } = await open(t, fake, 200);
     await flush(window, 8);
-    click(window, document.querySelector('details.fold[data-fold="logs"] > summary'));
-    const follow = document.getElementById("log-follow");
-    follow.checked = true;
-    follow.dispatchEvent(new window.Event("change"));
+    unfoldLogs(window);
+    click(window, listed(document, "tagpup_web.log"));
+    await flush(window, 6);
+    followOn(window);
     const followed = () => fake.urls().filter((url) => /tagpup_web\.log\?.*after=/.test(url)).length;
-    await settled(() => document.getElementById("log-records").textContent === removed.error, "the removal to be said");
+    await settled(() => document.getElementById("log-records").textContent === REMOVED.error, "the removal to be said");
     await flush(window, 6);
     assert.equal(document.getElementById("logs-status").textContent, "", "a removed log read as the server failing");
     const asked = followed();
@@ -1067,74 +1234,72 @@ describe("Logs", () => {
   });
 
   test("a newly chosen log is not followed from the previous log's end while its first read is in flight", async (t) => {
-    let reads = 0;
+    let first = 0;
     const slowNewLog = (url) => {
       if (url.includes("after=")) return { ...records(["a later line"]), end: 20500 };
-      reads += 1;
+      first += 1;
       const reply = { ...records(["the new log's line"]), end: 777 };
-      return reads === 1 ? new Promise((resolve) => setTimeout(() => resolve(reply), 150)) : reply;
+      return first === 1 ? new Promise((resolve) => setTimeout(() => resolve(reply), 150)) : reply;
     };
-    const fake = server().first(`/api/activity/logs/${RUN_LOGS[1]}?`, slowNewLog);
+    const fake = server().first(`/api/activity/logs/${LIGHTHOUSE_LOG}?`, slowNewLog);
     const { document, window } = await open(t, fake, 20);
     await flush(window, 8);
-    click(window, document.querySelector('details.fold[data-fold="logs"] > summary'));
-    const follow = document.getElementById("log-follow");
-    follow.checked = true;
-    follow.dispatchEvent(new window.Event("change"));
+    unfoldLogs(window);
+    click(window, listed(document, "tagpup_web.log"));
+    followOn(window);
     await flush(window, 6);
-    click(window, document.querySelector(`#log-runs button[data-log="${RUN_LOGS[1]}"]`));
+    click(window, document.getElementById("log-back"));
+    click(window, listed(document, LIGHTHOUSE_LOG));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const onNew = () => fake.urls().filter((url) => url.startsWith(`/api/activity/logs/${RUN_LOGS[1]}?`) && url.includes("after="));
+    const onNew = () => fake.urls().filter((url) => url.startsWith(`/api/activity/logs/${LIGHTHOUSE_LOG}?`) && url.includes("after="));
     assert.deepEqual(onNew(), [], "the new log was followed before its first read answered");
     await settled(() => onNew().length > 0, "the new log to be followed once read");
     assert.ok(onNew().every((url) => url.includes("after=777")), onNew().join("\n"));
   });
 
   test("a log removed and shown as such stays the chosen one when Logs for this run is overtaken by a filter", async (t) => {
-    const removed = { success: false, removed: true,
-                      error: "The log of this run was removed: the last 5 runs' logs of each library and kind are kept." };
-    let listed = 0;
+    let listings = 0;
     const withoutIt = () => {
-      listed += 1;
+      listings += 1;
       const reply = SERVED.morning.logs;
-      if (listed < 2) return reply;
-      const gone = { ...reply, logs: reply.logs.filter((file) => file.name !== RUN_LOGS[1]) };
+      if (listings < 2) return reply;
+      const gone = { ...reply, logs: reply.logs.filter((file) => file.name !== LIGHTHOUSE_LOG) };
       return new Promise((resolve) => setTimeout(() => resolve(gone), 100));
     };
     const fake = server().first(/\/api\/activity\/logs$/, withoutIt)
-      .first(`/api/activity/logs/${RUN_LOGS[1]}?`, removed, { status: 404 });
+      .first(`/api/activity/logs/${LIGHTHOUSE_LOG}?`, REMOVED, { status: 404 });
     const { document, window } = await open(t, fake);
     await flush(window, 8);
-    click(window, document.querySelector(`#log-runs button[data-log="${RUN_LOGS[1]}"]`));
+    click(window, listed(document, LIGHTHOUSE_LOG));
     await flush(window, 6);
-    assert.equal(document.getElementById("log-records").textContent, removed.error);
+    assert.equal(document.getElementById("log-records").textContent, REMOVED.error);
     click(window, document.querySelector(`#timeline-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
     choose(window, "log-level", "ERROR");
     await new Promise((resolve) => setTimeout(resolve, 200));
     await flush(window, 6);
-    assert.equal(document.getElementById("log-records").textContent, removed.error);
+    assert.equal(document.getElementById("log-records").textContent, REMOVED.error);
     assert.equal(document.querySelector("button.log-file.chosen"), null,
                  "a button is chosen whose log is not the one shown");
   });
 
   test("Older on a log removed meanwhile says why where its lines would be", async (t) => {
-    const removed = { success: false, removed: true,
-                      error: "The log of this run was removed: the last 5 runs' logs of each library and kind are kept." };
-    const fake = server().first(/tagpup_web\.log\?.*before=/, removed, { status: 404 });
+    const fake = server().first(/tagpup_web\.log\?.*before=/, REMOVED, { status: 404 });
     const { document, window } = await open(t, fake);
     await flush(window, 8);
+    click(window, listed(document, "tagpup_web.log"));
+    await flush(window, 6);
     click(window, document.getElementById("log-older"));
     await flush(window, 6);
-    assert.equal(document.getElementById("log-records").textContent, removed.error);
+    assert.equal(document.getElementById("log-records").textContent, REMOVED.error);
     assert.equal(document.getElementById("log-older").disabled, true);
   });
 
   test("rapid clicks on two runs' logs show the last one clicked, however slowly the first listing answers", async (t) => {
-    let listed = 0;
+    let listings = 0;
     const slowFirstClick = () => {
-      listed += 1;
+      listings += 1;
       const reply = SERVED.morning.logs;
-      return listed === 2 ? new Promise((resolve) => setTimeout(() => resolve(reply), 80)) : reply;
+      return listings === 2 ? new Promise((resolve) => setTimeout(() => resolve(reply), 80)) : reply;
     };
     const fake = server().first(/\/api\/activity\/logs$/, slowFirstClick);
     const { document, window } = await open(t, fake);
@@ -1144,19 +1309,9 @@ describe("Logs", () => {
     click(window, link("index:lighthouse:20260921T151320-4242-2"));
     await new Promise((resolve) => setTimeout(resolve, 150));
     await flush(window, 6);
-    assert.equal(document.querySelector("#log-runs button.chosen").dataset.log, RUN_LOGS[1], "an older click won");
+    assert.equal(document.querySelector("#log-sections button.chosen").dataset.log, LIGHTHOUSE_LOG, "an older click won");
     const read = fake.urls().filter((url) => url.includes("/api/activity/logs/") && url.includes("run=")).at(-1);
-    assert.ok(read.startsWith(`/api/activity/logs/${RUN_LOGS[1]}?`), read);
-  });
-
-  test("the log button pressed keeps the keyboard's focus as the lists are drawn again", async (t) => {
-    const { document, window } = await open(t, server());
-    await flush(window, 8);
-    const pressed = document.querySelector(`#log-runs button[data-log="${RUN_LOGS[1]}"]`);
-    pressed.focus();
-    click(window, pressed);
-    await flush(window, 6);
-    assert.equal(document.activeElement.dataset.log, RUN_LOGS[1], "the focus went to the page");
+    assert.ok(read.startsWith(`/api/activity/logs/${LIGHTHOUSE_LOG}?`), read);
   });
 
   test("Logs for this run of a run that wrote no log says so, in the server's words", async (t) => {
@@ -1168,35 +1323,15 @@ describe("Logs", () => {
     await flush(window, 8);
     assert.equal(document.getElementById("log-records").textContent, "This run has written no log of its own (yet).");
     assert.equal(document.getElementById("log-run").classList.contains("hidden"), false);
+    assert.equal(document.getElementById("log-about").textContent, waited, "a log the listing does not hold: its name");
   });
 
-  test("a data folder with no logs yet says so, in each list and in the folded line", async (t) => {
+  test("a data folder with no logs yet says so, in the list and in the folded line", async (t) => {
     const { document, window } = await open(t, server("quiet"));
     await flush(window, 8);
     assert.equal(document.getElementById("logs-folded").textContent, "No logs yet.");
-    assert.equal(document.getElementById("log-system").textContent, "No program has written a log yet.");
-    assert.equal(document.getElementById("log-runs").textContent, "No run has written a log yet.");
+    assert.equal(document.getElementById("log-sections").textContent, "No program or run has written a log yet.");
     assert.equal(document.getElementById("log-records").textContent, "Choose a log.");
-  });
-
-  test("Logs for this run reads only that run's lines, INFO and worse, in its log", async (t) => {
-    const fake = server();
-    const { document, window } = await open(t, fake);
-    await flush(window, 8);
-    const link = document.querySelector(`#timeline-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`);
-    assert.ok(link, "no Logs for this run beside the run of the indexer");
-    click(window, link);
-    await flush(window, 6);
-    const read = fake.urls().filter((url) => url.startsWith(`/api/activity/logs/${INDEX_LOG}?`)).at(-1);
-    assert.ok(read, fake.urls().join("\n"));
-    assert.match(read, /run=index%3Aharbour%3A20260921T152320-4242-1/);
-    assert.match(read, /level=INFO/);
-    assert.equal(document.getElementById("log-run").classList.contains("hidden"), false);
-    assert.match(document.getElementById("log-records").textContent, /the run's line/);
-    assert.equal(document.querySelector("#log-runs button.chosen").dataset.log, INDEX_LOG, "the run's log is the one shown");
-    click(window, document.getElementById("log-run-clear"));
-    await flush(window, 6);
-    assert.doesNotMatch(fake.urls().at(-1), /run=/);
   });
 
   test("a log with no line to show says so: of the run asked for, or under the filters", async (t) => {
@@ -1207,6 +1342,8 @@ describe("Logs", () => {
     const { document, window } = await open(t, fake);
     await flush(window, 8);
     const said = () => document.getElementById("log-records").textContent;
+    click(window, listed(document, "tagpup_web.log"));
+    await flush(window, 6);
     assert.equal(said(), "No lines match.");
     click(window, document.querySelector(`#timeline-body button.run-logs[data-run="${INDEX_RUN}"][data-log="${INDEX_LOG}"]`));
     await flush(window, 6);
@@ -1246,10 +1383,9 @@ describe("Logs", () => {
     const fake = server();
     const { document, window } = await open(t, fake, 30);
     await flush(window, 8);
-    click(window, document.querySelector('details.fold[data-fold="logs"] > summary'));
-    const follow = document.getElementById("log-follow");
-    follow.checked = true;
-    follow.dispatchEvent(new window.Event("change"));
+    unfoldLogs(window);
+    click(window, listed(document, "tagpup_web.log"));
+    followOn(window);
     await new Promise((resolve) => setTimeout(resolve, 120));
     assert.ok(fake.urls().some((url) => /\/api\/activity\/logs\/tagpup_web\.log\?.*after=20480/.test(url)), fake.urls().join("\n"));
     click(window, document.getElementById("log-older"));
@@ -1263,10 +1399,9 @@ describe("Logs", () => {
       : records(["the first line"]))]] });
     const { document, window, consoleErrors } = await open(t, fake, 30);
     await flush(window, 8);
-    click(window, document.querySelector('details.fold[data-fold="logs"] > summary'));
-    const follow = document.getElementById("log-follow");
-    follow.checked = true;
-    follow.dispatchEvent(new window.Event("change"));
+    unfoldLogs(window);
+    click(window, listed(document, "tagpup_web.log"));
+    followOn(window);
     await settled(() => /a line written since/.test(document.body.textContent), "the followed line to be drawn");
     assert.deepEqual(consoleErrors, [], "Follow's answer was thrown away");
   });
@@ -1275,16 +1410,15 @@ describe("Logs", () => {
     const fake = server();
     const { document, window } = await open(t, fake, 20);
     await flush(window, 8);
+    click(window, listed(document, "tagpup_web.log"));
+    await flush(window, 6);
     const followed = () => fake.urls().filter((url) => /\/api\/activity\/logs\/tagpup_web\.log\?.*after=/.test(url)).length;
-    const follow = document.getElementById("log-follow");
-    follow.checked = true;
-    follow.dispatchEvent(new window.Event("change"));
+    followOn(window);
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(followed(), 0, "a folded Logs was read every few seconds");
-    const logs = document.querySelector('details.fold[data-fold="logs"] > summary');
-    click(window, logs);
+    unfoldLogs(window);
     await settled(() => followed() > 0, "Follow to read once Logs is opened");
-    click(window, logs);
+    unfoldLogs(window);
     await flush(window, 4);
     const folded = followed();
     await new Promise((resolve) => setTimeout(resolve, 200));

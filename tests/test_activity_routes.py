@@ -26,6 +26,7 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import activity  # noqa: E402
+from tagpup.services import indexing as indexing_service  # noqa: E402
 from tagpup.services import job_runs as job_runs_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import settings  # noqa: E402
@@ -603,7 +604,7 @@ class Logs(Base):
         self.assertEqual({"tagpup_web.log", "tagpup_web.console.log", INDEXED, "run_tests-20260926-080000.log"},
                          set(by_name))
         self.assertEqual("Web server", by_name["tagpup_web.log"]["source"])
-        self.assertEqual("Indexer (harbour, 09-26 08:00)", by_name[INDEXED]["source"])
+        self.assertEqual("Indexer, harbour, 09-26 08:00", by_name[INDEXED]["source"])
         self.assertEqual(["tagpup_web.log.1"], [each["name"] for each in by_name["tagpup_web.log"]["rotated"]])
 
     def test_the_installed_servers_start_up_output_is_said_in_words(self):
@@ -617,16 +618,30 @@ class Logs(Base):
         self.assertEqual(("system", "Server start-up output (installed copy)"), (entry["group"], entry["source"]))
 
     def test_a_programs_own_logs_apart_from_the_runs_and_the_runs_by_library_and_kind(self):
-        """The owner tells what a file is: a program's own log, or a run's, of which library and kind (the page filters
-        the runs' logs by them, from this one listing)."""
+        """The owner tells what a file is: a program's own log, or a run's, of which library and kind, and the section the
+        page lists it in -- the programs' own, the indexer's runs, one-off scripts, test runs (#3629: forty runs' logs
+        in one row of buttons, a one-off script's by its file's name)."""
+        script = "mint_identities-harbour.before-merge-20260926T070000-4242-1.log"
+        self.write(script, a_line("2026-09-26 07:00:00", "INFO", "minted"))
         by_name = {entry["name"]: entry for entry in self.get("/api/activity/logs")["logs"]}
         self.assertEqual(("system", None, None), self.group(by_name["tagpup_web.log"]))
         self.assertEqual(("system", None, None), self.group(by_name["tagpup_web.console.log"]))
         self.assertEqual(("run", "indexer", "harbour"), self.group(by_name[INDEXED]))
         self.assertEqual(("run", "run_tests", None), self.group(by_name["run_tests-20260926-080000.log"]))
-        self.assertEqual(logs.KEEP_RUN_LOGS, self.get("/api/activity/logs")["keep_runs"])
-        # Each kind of run the listing holds, in the words the page's Kind filter offers (it holds no copy).
-        self.assertEqual({"indexer": "Indexer runs", "run_tests": "Test runs"}, self.get("/api/activity/logs")["kinds"])
+        self.assertEqual(("run", "mint_identities", "harbour.before-merge"), self.group(by_name[script]))
+        self.assertEqual("mint_identities, harbour.before-merge, 09-26 07:00", by_name[script]["source"])
+        self.assertEqual("Test run, 09-26 08:00", by_name["run_tests-20260926-080000.log"]["source"])
+        listing = self.get("/api/activity/logs")
+        self.assertEqual(logs.KEEP_RUN_LOGS, listing["keep_runs"])
+        self.assertEqual({"tagpup_web.log": "system", "tagpup_web.console.log": "system", INDEXED: "indexer",
+                          script: "scripts", "run_tests-20260926-080000.log": "run_tests"},
+                         {entry["name"]: entry["section"] for entry in listing["logs"]})
+        # The sections in the page's order, in the words it shows (it holds no copy); one-off scripts and test runs
+        # set aside. The indexer's section is the kind its runs' logs are written as.
+        self.assertEqual([("system", "The programs' own logs", False), ("indexer", "Indexer runs", False),
+                          ("scripts", "One-off scripts", True), ("run_tests", "Test runs", True)],
+                         [(each["section"], each["words"], each["aside"]) for each in listing["sections"]])
+        self.assertEqual(indexing_service.INDEXER_LOG, logs.INDEXER)
 
     def group(self, entry):
         return entry["group"], entry["kind"], entry["library"]
