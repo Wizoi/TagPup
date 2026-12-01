@@ -18,8 +18,8 @@ a fault of the writer, stood in by its edit's bytes damaged) is refused with its
 saved to the journal, no change kept, and no ExifTool rewrite; so is an EXIF block that does not read back as written
 (containers.Refusal's `fault`; on the code before, ExifTool's rewrite).
 A turn of a photo whose packet holds tiff:Orientation and whose thumbnail an Orientation of its own (hazard c), and a
-photo holding a second XMP packet inside its EXIF (IFD0 tag 0x02BC: ExifTool's rewrite, read back as asked; the same
-entry under another tag patched in place), are F12's: tests/test_a_photos_fields_read_and_written.py on the corpus's
+photo holding a second XMP packet inside its EXIF (IFD0 tag 0x02BC: given the APP1 packet's change in one patch or
+rewrite, each packet read back by the oracle; the same entry under another tag patched in place), are F12's: tests/test_a_photos_fields_read_and_written.py on the corpus's
 `thumb_turn` and `ifd0_xmp` (#3108 is cited by the item).
 
 Real JPEGs written by the real ExifTool in a home of the test's own (test_file_journal.FilesCase); nothing of the

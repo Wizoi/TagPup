@@ -219,7 +219,7 @@ class AnExifToolPacketReadAndWritten(unittest.TestCase):
             "two languages": lake.replace(b"</rdf:Alt>", b" <rdf:li xml:lang='de'>Ein Tag</rdf:li>\n   </rdf:Alt>"),
             "a Seq for a Bag": packet(description("dc", bag(b"dc:subject", b"Beach").replace(b"Bag", b"Seq"))),
             "a Bag for text": packet(description("tiff", bag(b"tiff:Orientation", b"1"))),
-            "bytes after the end": lake + b"\n",
+            "bytes after the end": lake + b"\n<x/>",
             "a read-only packet": lake.replace(b"end='w'", b"end='r'"),
             "a cut wrapper": lake[:-len(END)],
             "not XML": lake.replace(b"</rdf:RDF>", b"</rdf:RDX>"),
@@ -268,12 +268,16 @@ class AClipsPacketWithItsPropertiesAsAttributes(unittest.TestCase):
         with self.subTest("unwrapped, it is refused as before"):
             self.assertIsInstance(xp.read(re.sub(rb"<\?xpacket[^>]*\?>\n?", b"", bare), also=True), containers.Refusal)
 
-    def test_blanks_after_the_wrappers_end_are_read_for_a_photo_and_never_edited(self):
-        # 27 / 0 / 0 / 0 packets an EXIF's IFD0 holds: ExifTool reads them; the editor refuses one as before
+    def test_blanks_after_the_wrappers_end_are_read_and_kept_by_an_edit(self):
+        # 27 / 0 / 0 / 0 packets an EXIF's IFD0 holds: ExifTool reads them, and the library's write of such a packet
+        # (segment_edits._ifd0_packet) keeps the blanks after its end as they were; anything else there is refused
         padded = caption_only() + b" " * 40 + b"\n"
-        self.assertEqual({"dc:description": "A day at the lake"}, xp.read(padded, also=True))
-        self.assertIsInstance(xp.read(padded), containers.Refusal)
-        self.assertIsInstance(xp.edit(padded, {"dc:description": "Rain"}), containers.Refusal)
+        for also in (True, False):
+            self.assertEqual({"dc:description": "A day at the lake"}, xp.read(padded, also=also))
+        edited = self.edited(padded, {"dc:description": "Rain"}).body
+        self.assertEqual((len(padded), True, {"dc:description": "Rain"}),
+                         (len(edited), edited.endswith(END + b" " * 40 + b"\n"), xp.read(edited)))
+        self.assertIsNone(xp.checked(edited, padded, {"dc:description": "Rain"}))
         self.assertIsInstance(xp.read(caption_only() + b" x", also=True), containers.Refusal)
 
     def test_a_value_xml_reads_otherwise_in_an_attribute_is_written_as_a_reference(self):
