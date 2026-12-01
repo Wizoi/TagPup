@@ -190,6 +190,44 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
                 self.assertFalse(inside.length_changed)
                 ifd0_moved_alone(self, roomy, inside.body)
 
+    def test_a_date_of_a_block_with_no_exif_ifd_makes_one_and_a_blank_block_takes_any_field(self):
+        # A date of a photo whose EXIF holds no Exif IFD (corpus no_taken), and a turn, a date or a keyword of one with
+        # no EXIF segment, given exif_block.blank (segment_edits._edited): IFD0 given the pointer, the Exif IFD laid in
+        # the room holding the dates alone; every other entry, IFD and value kept where it was.
+        date = {"DateTimeOriginal": "2019:07:14 10:22:31", "CreateDate": "2019:07:14 10:22:31"}
+        for order in "<>":
+            with self.subTest(order=order):
+                body = block(order, exif=False)
+                self.assertIsInstance(eb.edit(body, date), eb.DoesNotFit)
+                made = eb.edit(body, date, grow=True)
+                self.assertIsInstance(made, containers.Edited, made)
+                old, new = containers.exif_tiff(body[6:]), containers.exif_tiff(made.body[6:])
+                self.assertEqual({**eb.read(body), **date}, eb.read(made.body))
+                self.assertEqual(set(old.named) | {"exif"}, set(new.named))
+                self.assertEqual(([e for e in old.named["ifd0"].entries if e[0] not in OWNED_TAGS], [0x8769]),
+                                 ([e for e in new.named["ifd0"].entries if e[0] not in OWNED_TAGS | {0x8769}],
+                                  [e[0] for e in new.named["ifd0"].entries if e[0] == 0x8769]))
+                self.assertEqual([0x9003, 0x9004], [e[0] for e in new.named["exif"].entries])
+                for start, end, owner in old.spans:
+                    if owner[0] not in ("ifd", old.named["ifd0"].offset):
+                        self.assertEqual(body[6 + start:6 + end], made.body[6 + start:6 + end], owner)
+                laid = (new.named["ifd0"].offset, new.named["exif"].offset)
+                ours = [(4, 8)] + [(s, e) for s, e, o in new.spans if (o[0] == "ifd" and o[1] in laid) or (
+                    o[0] in laid and o[1] in OWNED_TAGS)]
+                was = body[6:] + bytes(len(made.body) - len(body))
+                self.assertEqual([], [at for at in range(len(made.body) - 6) if was[at] != made.body[6 + at] and made.body[
+                    6 + at] and not any(s <= at < e for s, e in ours)], "bytes changed outside what TagPup owns")
+                self.assertEqual(made.body, eb.edit(made.body, date, grow=True).body, "written again, it changed")
+                roomy = block(order, exif=False, slack=256)
+                inside = eb.edit(roomy, date)
+                self.assertFalse(inside.length_changed, "the slack holds the new IFD: a patch")
+                self.assertEqual({**eb.read(roomy), **date}, eb.read(inside.body))
+        blank = eb.blank()
+        self.assertEqual({}, eb.read(blank))
+        given = {"Orientation": 6, "XPKeywords": "Beach;Kites", "DateTimeOriginal": "2019:07:14 10:22:31"}
+        self.assertIsInstance(eb.edit(blank, given), eb.DoesNotFit)
+        self.assertEqual(given, eb.read(eb.edit(blank, given, grow=True).body))
+
     def test_orientation_takes_one_to_eight_and_an_odd_one_held_is_left_alone(self):
         self.assertEqual(8, eb.read(self.edited(BIG, {"Orientation": 8}).body)["Orientation"])
         # (a value equal to the one held is not looked at: True, given for a held 1, changes no byte)
@@ -252,7 +290,6 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
             "a caption not UTF-8": (block(ifd0={0x010E: (2, b"Caf\xe9 by the lake\0")}), {"XPComment": "Kelp"},
                                     "not UTF-8"),
             "two tags, one value": (shared, {"ImageDescription": "Kelp"}, "shares its bytes"),
-            "a date and no Exif IFD": (block(exif=False), {"DateTimeOriginal": "2019:07:14 10:22:31"}, "no Exif"),
         }
         for why, (body, change, words, *kw) in refused.items():
             with self.subTest(why):

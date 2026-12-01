@@ -101,6 +101,8 @@ _EDITORS = {"exif": (exif_block, b""), "iptc": (iptc_block, b""), "xmp": (xmp_pa
 _MARKERS = {"exif": 0xE1, "xmp": 0xE1, "iptc": 0xED}
 #: The markers a new segment goes after (APP0-APP12): a new IPTC segment is laid before the first segment of another.
 _BEFORE_NEW = range(0xE0, 0xED)
+#: The markers a new EXIF segment goes after (APP0: JFIF, JFXX), as ExifTool lays one: before every other segment.
+_BEFORE_NEW_EXIF = range(0xE0, 0xE1)
 #: An MPF segment (APP2, CIPA DC-007): its signature, then a TIFF header its offsets count from, and the tag of its MP
 #: Entry list: 16 bytes an image, the third four its offset (0 for the first image, the file's own).
 _MPF_MARKER, _MPF_HEAD, _MP_ENTRY = 0xE2, b"MPF\0", 0xB002
@@ -248,16 +250,16 @@ def _changes(values):
 def _edited(kind, segment, header, wanted, grow=False, also=None):
     """The new body of `segment` (after its head, _EDITORS) with `wanted` made, and `also` ({name: value} the editor is
     given as it is: an EXIF's IFD0 packet, _ifd0_packet) (None: nothing to change), or raises _NotAPatch. `grow`, the
-    rewrite's (new_file): the body may grow, an IPTC or XMP segment the photo lacks is made (an XMP one holding
-    xmp_packet.blank, edited: a camera's photo given its first bake), an XMP segment of NUL bytes (3 / 0 / 0 / 0, #2349)
-    is given a blank packet."""
+    rewrite's (new_file): the body may grow, a segment the photo lacks is made (an XMP one holding xmp_packet.blank,
+    edited: a camera's photo given its first bake; an EXIF one holding exif_block.blank: a turn or a date of a photo
+    saved with no EXIF), an XMP segment of NUL bytes (3 / 0 / 0 / 0, #2349) is given a blank packet."""
     if segment is None:
         if not any(fields.field_values(texts) for _field, texts, followed in wanted.values() if not followed):
             return None
-        if not grow or kind == "exif":
+        if not grow:
             raise _NotAPatch("The photo has no %s segment for the change: making one is a rewrite." % kind)
-        return _body_edited(kind, containers.IPTC_HEAD if kind == "iptc" else xmp_packet.blank(), wanted, grow,
-                            made=True)
+        blank = {"iptc": containers.IPTC_HEAD, "exif": exif_block.blank()}.get(kind) or xmp_packet.blank()
+        return _body_edited(kind, blank, wanted, grow, made=True)
     body = header[segment.offset + 4 + len(_EDITORS[kind][1]):segment.end]
     if grow and kind == "xmp" and not body.strip(b"\0"):
         body = xmp_packet.blank()
@@ -597,16 +599,19 @@ def _xmp_segments(packet):
 
 def _laid_out(layout, header, bodies):
     """`header` laid again: each segment of `layout` as it is, or as `bodies` ([(its segment, None for one made; its
-    new bytes)]) makes it, the bytes before and between them kept (the SOI first), a segment made laid before the first that is no
-    APP0-APP12; the MPF's offsets moved by the change in length after it (_mpf_moved)."""
+    new bytes)]) makes it, the bytes before and between them kept (the SOI first), an EXIF segment made laid before the
+    first that is no APP0, another made before the first that is no APP0-APP12; the MPF's offsets moved by the change
+    in length after it (_mpf_moved)."""
     made = {segment.offset: whole for segment, whole in bodies if segment is not None}
-    new = b"".join(whole for segment, whole in bodies if segment is None)
+    new = [(_BEFORE_NEW_EXIF if whole[4:4 + len(containers.EXIF_HEAD)] == containers.EXIF_HEAD else _BEFORE_NEW, whole)
+           for segment, whole in bodies if segment is None]
     pieces, at = [], 0      # (its segment, None for one made; its bytes now; their length before)
     for segment in layout.segments:
         kept = header[at:segment.offset]
-        if new and segment.marker not in _BEFORE_NEW:
-            pieces.append((None, kept + new, len(kept)))      # what was kept first (the SOI), then the segment made
-            new, kept, at = b"", b"", segment.offset
+        here = b"".join(whole for after, whole in new if segment.marker not in after)
+        if here:
+            pieces.append((None, kept + here, len(kept)))      # what was kept first (the SOI), then the segments made
+            new, kept, at = [(after, whole) for after, whole in new if segment.marker in after], b"", segment.offset
         pieces.append((segment, kept + made.get(segment.offset, header[segment.offset:segment.end]), segment.end - at))
         at = segment.end
     for index, (segment, whole, length) in enumerate(pieces):
