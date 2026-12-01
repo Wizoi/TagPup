@@ -219,7 +219,9 @@ class _Read:
     after each few files (relink_photos.TOLD_EVERY), it tells the run recorded on this thread the files read of those to
     read, as the walk tells its counts (_Walked: job_runs.tell, at most every 10 s), and logs a line at most every
     LOG_SECONDS seconds, never a line a file, and once more at the end when it said one. A file that does not answer
-    tells nothing until its read's bound (in_place.SECONDS) ends it, so a read that hangs still goes stuck."""
+    tells nothing until its read's bound ends it (in_place.SECONDS, 30 s, for a JPEG's header; ExifTool's
+    DEFAULT_TIMEOUT, 300 s, for any other): the read is then NotAnswered, every later file NotAnswered unopened, and the
+    run goes on and tells again, so a read that hangs does not itself reach activity.STUCK_AFTER (300 s)."""
 
     def __init__(self, clock=time.monotonic):
         self._clock = clock
@@ -385,7 +387,7 @@ def _removable(conn, candidates, by_key, on_disk, walked):
     root is confirmed there: the first place of the root a row is under (a library with no roots: the topmost folder
     walked above it) is a folder (shares.folder_state), and the walk found a file of that root's rows. An unplugged
     drive, a root gone, or a root repointed at an empty or wrong folder confirms nothing. A row under none of the
-    library's roots is not removed (none in the three live libraries, 2026-10-28)."""
+    library's roots is not removed (1 row of photo_index, an .mp4 stored on the C drive outside every root, of 304 C drive rows under no root, counted 2026-11-30)."""
     if not candidates:
         return []
     roots = store_roots.roots_for(conn)

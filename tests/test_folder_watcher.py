@@ -886,10 +886,10 @@ class AWholeSyncReadingAMovedFolder(unittest.TestCase):
     """#3628: a folder renamed outside TagPup, its files renamed too, leaves rows missing and files new that their stamps
     do not pair: the sync reads each new file on the share (photo_index's whole sync, 13,448 of them, minutes). While it
     reads, its run says how far -- reading what changed, N of M files -- so the Activity page does not call it stuck,
-    and the log says so once in a while, never a line a file; a file that does not answer says nothing more, and the
-    run goes stuck as it should."""
+    and the log says so once in a while, never a line a file. (A read that hangs is bounded in production, 30 s for a
+    JPEG: the run tells again after it; the test holds the read with a patch to prove the page's stuck rule.)"""
 
-    def test_says_how_far_its_read_got_and_a_file_that_hangs_goes_stuck(self):
+    def test_says_how_far_its_read_got_and_the_page_calls_a_run_whose_heartbeat_stopped_stuck(self):
         home = own_home.for_test(self, prefix="watcher_read_")
         library = Library(home.library("harbour.db"))
         schema.ensure(library.path)
@@ -938,8 +938,8 @@ class AWholeSyncReadingAMovedFolder(unittest.TestCase):
                 self.assertEqual((sync_service.AFTER_THE_WALK, 2, 5), (progress["phase"], progress["done"], progress["of"]))
                 self.assertEqual(run.heartbeat, progress["progressed"])
                 self.assertEqual({"harbour", "regatta"}, {each["name"] for each in now["libraries"]})
-                # The file that hangs tells nothing more: the run is running until STUCK_AFTER from its last tell, then
-                # stuck, as the page says it.
+                # The patched read holds (the real one is bounded and tells again): with the heartbeat stopped the
+                # run is running until STUCK_AFTER from its last tell, then stuck, as the page says it.
                 last = job_runs.seconds(run.heartbeat)
                 for seconds, state in ((activity.STUCK_AFTER - 1, activity.RUNNING), (activity.STUCK_AFTER + 1,
                                                                                       activity.STUCK)):
