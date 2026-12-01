@@ -356,12 +356,20 @@ CLIP_FIELDS = fields_of(CLIP_WRITES)
 #: undo never gives a clip back "no id" (the bake is not undone).
 CLIP_IDENTITY = ("XMP-xmpMM:DocumentID",)
 
+#: A bake's fields, named once (tagpup.files.bake builds its keys from them; EDITED_AS places them): TagPup's own, in
+#: its XMP namespace as ExifTool names the group, and MWG's regions, a structure, the one struct field a change writes.
+BAKE_NAMESPACE = "XMP-tagpup"
+BAKE_NAMES = ("PhotoModel", "FaceModel", "Fingerprint", "PhotoVector", "FacesFound", "FaceVectors")
+REGION_INFO = "XMP-mwg-rs:RegionInfo"
+BAKE_FIELDS = tuple("%s:%s" % (BAKE_NAMESPACE, name) for name in BAKE_NAMES) + (REGION_INFO,)
+
 #: Where TagPup's own JPEG writer (tagpup.files.segment_edits) puts each field a journaled write names: (segment kind,
 #: the property or field its editor names it by), xmp_packet's, exif_block's or iptc_block's. A target after the first
 #: is written only where its segment holds it already, as ExifTool's write of "Orientation" (WRITTEN_AS) updates an XMP
-#: tiff:Orientation held and makes none. A field not here is not the own writer's: a bake's fields; a write naming one is
-#: ExifTool's. The DocumentID the index's bake mints (tagpup.services.bake_after_index) is: a mint alone patches where
-#: the XMP has room.
+#: tiff:Orientation held and makes none. A bake's fields (tagpup.files.bake.WRITTEN: TagPup's namespace and MWG's
+#: regions) are XMP's alone (docs/plans/own-metadata-library.md, J3c), and so is the DocumentID the index's bake mints
+#: (tagpup.services.bake_after_index): a mint alone patches where the XMP has room. A field not here is no writer's of
+#: the library: a write naming one is ExifTool's (a JPEG's bake never is: tagpup.files.field_values).
 EDITED_AS = {
     "XMP:Subject": (("xmp", "dc:subject"),),
     "XMP:HierarchicalSubject": (("xmp", "lr:hierarchicalSubject"),),
@@ -380,6 +388,8 @@ EDITED_AS = {
     "IPTC:Keywords": (("iptc", "IPTC:Keywords"),),
     "IPTC:Caption-Abstract": (("iptc", "IPTC:Caption-Abstract"),),
     "IPTC:ObjectName": (("iptc", "IPTC:ObjectName"),),
+    **{"%s:%s" % (BAKE_NAMESPACE, name): (("xmp", "tagpup:" + name),) for name in BAKE_NAMES},
+    REGION_INFO: (("xmp", "mwg-rs:Regions"),),
 }
 
 
@@ -463,9 +473,6 @@ def record_dates(raw_meta, written):
 #: The fields whose value is a list: a keyword field holds several, and ExifTool answers
 #: one of them alone as a bare value; a bake's FaceVectors, one per face (tagpup.files.bake).
 LIST_FIELDS = ("XMP:Subject", "IPTC:Keywords", "XMP:HierarchicalSubject", "XMP:FaceVectors")
-
-#: MWG's regions, a structure: the one struct field a change writes (a bake's, tagpup.files.bake).
-REGION_INFO = "XMP-mwg-rs:RegionInfo"
 
 #: The fields whose value is a structure. The journal keeps one as ONE text, ExifTool's serialised form of it
 #: (tagpup.files.bake.region_text): read with -struct and made that text as it is read (tagpup.files.field_values), written

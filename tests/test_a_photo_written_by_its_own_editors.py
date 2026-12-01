@@ -27,8 +27,7 @@ owner's. Breaks that fail these, each tried on a copy of the code: segment_edits
 test_three_keywords_added_are_three_patches_of_the_xmp_alone; dropping `row.stale = in_place.left_stale(saved[0])` in
 file_changes._by_bytes fails test_killed_after_the_last_byte_it_is_done_as_the_patch_left_it; in_place._alone opening
 with sharing fails test_two_saves_at_once_never_write_one_photo_together; field_values.write taking in_place.Away for a
-rewrite fails test_a_share_that_stops_answering_at_the_write_is_written_at_the_next_start; xmp_packet reading a property
-written as an attribute fails test_a_packet_the_editor_refuses_is_rewritten; tagging._tags_held reading XMP alone fails
+rewrite fails test_a_share_that_stops_answering_at_the_write_is_written_at_the_next_start; tagging._tags_held reading XMP alone fails
 test_a_person_added_to_a_photo_whose_keywords_are_in_iptc_alone; segment_edits.stale_of leaving a group whose XMP value
 is empty fails test_the_last_keyword_taken_off_is_taken_from_every_copy; file_changes._carry keeping the target as the
 journal's after (the read back then corrects it, warning) fails test_an_undo_puts_back_the_bytes_the_photo_held; in_place._header_of letting two APP13 segments
@@ -190,36 +189,6 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         start_again(self.library)
         self.assertEqual(["done"], self.states(change))
         self.assert_patched_xmp_alone(a, ["Beach", "Harbour"], change)
-
-    def test_a_packet_the_editor_refuses_is_rewritten(self):
-        # A packet the XMP editor refuses (docs/PLAN_OWN_METADATA.md, "XMP") and the own reader reads: the save is
-        # ExifTool's rewrite, every copy written.
-        a = self.make("a.jpg", row=False)
-        held = read(a)
-        xmp = containers.read(io.BytesIO(held)).of_kind("xmp")[0]
-        segment = held[xmp.offset:xmp.end]
-        # Its packet's root made rdf:RDF, no x:xmpmeta round it, as 225 live photo_index packets are (counted 2026-11-29):
-        # the own reader reads it (J2), the editor refuses it (J3a's to lay). A dc:subject written as an attribute, the
-        # case before, the reader refuses whole (no live file holds one: docs/domains/files.md, the J2 census).
-        start = segment.index(b"<x:xmpmeta")
-        opening = segment[start:segment.index(b">", start) + 1]
-        segment = segment.replace(opening, b" " * len(opening)).replace(b"</x:xmpmeta>", b" " * len(b"</x:xmpmeta>"))
-        with open(a, "wb") as handle:
-            handle.write(held[:xmp.offset] + segment + held[xmp.end:])
-        self.assertIsInstance(xmp_packet.read(segment[4 + len(containers.XMP_HEAD):]), containers.Refusal)
-        self.assertEqual("Beach", field_of(a, "XMP:Subject"))
-        self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
-        answers = []
-        real = segment_edits.new_header
-
-        def new_header(*args):
-            answers.append(real(*args))
-            return answers[-1]
-        with mock.patch.object(segment_edits, "new_header", new_header), saves_counted() as saved:
-            result = self.add([a])
-        self.assertEqual((1, [], 0, [None]), (result.changed, result.errors, saved.call_count, answers), result.message())
-        self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
-                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
 
     def test_a_keyword_with_an_ampersand_and_one_outside_cp1252_are_patched_and_read_back_by_the_own_reader(self):
         a = self.make("a.jpg")
@@ -421,13 +390,14 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
             self.assertEqual(2, len(containers.read(io.BytesIO(variant)).of_kind("iptc")), name)
             self.assertIsNone(in_place._header_of(io.BytesIO(variant)), name)
         # a split holding no IPTC block (0 live): the gate lets it through, and a write naming an IPTC field is no write of
-        # the library's (ExifTool's, until J3c), never a block made in a segment chosen by default
+        # the library's (refused with its sentence), never a block made in a segment chosen by default
         bare = (original[:first.offset] + corpus.segment(0xED, head + thumbnail[:at])
                 + corpus.segment(0xED, head + thumbnail[at:] + corpus.DIGEST) + original[first.end:])
         found = in_place._header_of(io.BytesIO(bare))
         self.assertIsNotNone(found)
         self.assertIsNone(segment_edits.new_header(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
-        self.assertIsNone(segment_edits.new_file(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
+        self.assertEqual(containers.Refusal("Its APP13 segments hold no IPTC block to edit or to make."),
+                         segment_edits.new_file(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
         second = containers.read(io.BytesIO(read(a))).of_kind("iptc")[1]
         kept = read(a)[second.offset:second.end]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})

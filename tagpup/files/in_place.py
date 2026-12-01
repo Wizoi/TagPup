@@ -28,13 +28,15 @@ segment at its old length (XMP by the whitespace before its packet's end, EXIF b
 by a dummy 8BIM resource, containers.PAD_RESOURCE). It is not a patch's, and the caller rewrites the whole file, when
 the file is no JPEG or holds two XMP segments, or two APP13 it does not tell apart (`_header_of`), or
 the writer answers no header (segment_edits' rules: a change that does not fit, a segment it would have to make, a field
-it does not write, an XMP packet in IFD0, a property its extended XMP holds). An extended XMP's segments are never
-written: the main packet is patched and they keep their bytes (J3b). The photo is opened once, with no sharing on Windows, from the
+it does not write, a property its extended XMP holds at another value, which the rewrite joins into the packet). An
+extended XMP's segments are never written by a patch: the main packet is patched and they keep their bytes (J3b). The photo is opened once, with no sharing on Windows, from the
 read of its header to the last byte written, so no other program writes it, nor reads it half written, meanwhile; one
 that holds it open already makes it the rewrite's. Every read and write of it is bounded (shares.bounded, SECONDS).
 
-**A JPEG's rewrite** (`rewrite_jpeg`; docs/plans/own-metadata-library.md, J3a). A write the patch does not fit, or given
-no `saving`, is the library's rewrite where segment_edits.new_file makes its header: the photo opened alone to read (no
+**A JPEG's rewrite** (`rewrite_jpeg`; docs/plans/own-metadata-library.md, J3a, J3c). A write the patch does not fit, or
+given no `saving`, is the library's rewrite where segment_edits.new_file makes its header, else a containers.Refusal
+saying why (NOT_REWRITTEN for a layout _header_of refuses; new_file's sentence), nothing written, for the caller to
+refuse the write with or hand to ExifTool's write, never a JPEG's bake (field_values): the photo opened alone to read (no
 other program writes it meanwhile; one holding it open refuses the write at once, OPEN_ELSEWHERE), and in ONE bounded
 call (shares.bounded, SECONDS) its header read, the new one made, and the new file written beside it at the scratch
 name (`<photo>_exiftool_tmp`, exiftool_session.scratch_of; made only when none is there, so a second write of the
@@ -98,6 +100,11 @@ class Away(OSError):
 #: Why a clip open in another program when it is saved is refused at once, never waited for (owner, 2026-11-05).
 OPEN_ELSEWHERE = ("it is open in another program (a player, an editor): close it there and save again; nothing was "
                   "written")
+
+#: Why rewrite_jpeg refuses a JPEG whose layout _header_of answers no header of (a Refusal's reason, as
+#: segment_edits.new_file's sentences are).
+NOT_REWRITTEN = ("Its layout is not one TagPup rewrites: no JPEG by its first bytes, no picture data found, two XMP "
+                 "segments, two APP13 segments that are not one Photoshop stream, or a file cut short.")
 
 #: What a file holds against its record (held).
 NEW, OLD, TORN, NEITHER = "new", "old", "torn", "neither"
@@ -352,20 +359,21 @@ def patch_jpeg(path, new_header, saving):
 def rewrite_jpeg(path, scratch, new_file):
     """Write the new file of the JPEG at `path` beside it, at `scratch` (the module): (its bytes before its picture as
     the rewrite read them, for the picture check to find them unchanged; the fields left stale; whether a new file was
-    written -- False when the new header is the old, nothing then written), or None when the rewrite is not the
-    library's (no JPEG, a layout _header_of leaves to ExifTool, `new_file` answering None), nothing written.
+    written -- False when the new header is the old, nothing then written), or a containers.Refusal when the rewrite is
+    not the library's (no JPEG or a layout _header_of refuses: NOT_REWRITTEN; `new_file` answering one), nothing
+    written.
 
     `new_file(layout, header)` is the writer's (segment_edits.new_file, its values given): (the new header, the fields
-    left stale), or None. Raises Refused(OPEN_ELSEWHERE) at once when another program holds the photo open; Away when
-    its share does not answer, the photo as it was and the scratch file as far as it was written; FileExistsError when a
+    left stale), or a containers.Refusal. Raises Refused(OPEN_ELSEWHERE) at once when another program holds the photo
+    open; Away when its share does not answer, the photo as it was and the scratch file as far as it was written; FileExistsError when a
     scratch file is there already (another write's, or an interrupted one's: the caller's scratch rule); any other
     OSError of the open, a read or the write; whatever `new_file` raises."""
     with _opened_to_patch(path, write=False) as lent:
         def written():
             found = _header_of(lent.handle)
-            made = None if found is None else new_file(*found)
-            if made is None:
-                return None
+            made = containers.Refusal(NOT_REWRITTEN) if found is None else new_file(*found)
+            if isinstance(made, containers.Refusal):
+                return made
             (layout, header), (new, stale) = found, made
             if new != header:
                 with open(scratch, "xb") as out:        # FileExistsError: another write's file, never removed here

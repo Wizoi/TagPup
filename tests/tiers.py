@@ -63,6 +63,7 @@ SCENARIO = frozenset({
     "test_every_file_write_leaves_its_audit_record",
     "test_a_daily_review_of_what_writes_changed",
     "test_a_file_holds_what_exiftool_kept",
+    "test_a_jpegs_bake_is_the_librarys_write",
     "test_stale_record_precondition",
     "test_a_photos_title_and_caption",
     "test_derived_follow_writes",

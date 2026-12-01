@@ -334,7 +334,10 @@ refused. Each was edited in memory (a caption, a keyword added, an Orientation),
   `&`, `<`, `>` are escaped and a CR written `&#xD;`. No size is refused here; a JPEG packet is bounded by its segment, a clip's by `PATCH_CAP`.
 - **Handled instances**: the empty caption `<rdf:li xml:lang='x-default'/>` (photo_index 264 of 1,000, renton_parkrun 1)
   reads '' and '' or None writes nothing; no wrapper, 7 in kr-track (an edit at its length, or growing with no padding
-  laid; the 7 grow); a single line break of padding in 11 (kr-track 9, renton_parkrun 2): an edit needing room is
+  laid; the 7 grow; every one a phone's motion photo beside an extension, joined and split with no wrapper again, as
+  ExifTool's write keeps one, XMP_NO_XPACKET: J3c); a root of rdf:RDF with no x:xmpmeta inside a whole wrapper,
+  225 / 0 / 0 / 0, read and edited, its root kept (ExifTool's XMP_NO_XMPMETA), an extended packet split from it laid in
+  an x:xmpmeta as ExifTool lays every one (J3c); a single line break of padding in 11 (kr-track 9, renton_parkrun 2): an edit needing room is
   refused without `grow` (a JPEG's, whose segment is fixed: the rewrite's); with `grow` the packet is laid `RESERVE` of padding and grows (a clip's, placed by `clip_patch`); a namespace URI holding `xmlns/` (Iptc4xmpCore), 2
   in photo_index. ExifTool's padding, a line break and 24 lines of 100 spaces (`padding(2425)`), in 4,355 of the 4,366
   wrapped packets.

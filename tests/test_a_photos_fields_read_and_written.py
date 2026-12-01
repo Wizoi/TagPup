@@ -17,7 +17,7 @@ says, as held. So the suite does not fail where an undo of a caption cleared lea
 (IPTC:Caption-Abstract, EXIF:ImageDescription and EXIF:XPComment: DECISIONS 2026-11-03 and 2026-11-05 (1)).
 
 The backend is observed, never chosen: ANSWERS says who answers each (format, call) today (a JPEG's rewrite: the
-library's since J3a, but for the items and fields REWRITTEN_BY_EXIFTOOL names), and every call of Fields
+library's since J3a, a bake's since J3c, but for the items REWRITTEN_BY_EXIFTOOL names), and every call of Fields
 here counts the commands ExifTool is sent while it runs (ExifToolSession.execute, a replayed one too; a start's own
 -ver is no command): OWN, none; EXIFTOOL, at least one. A stage that moves a format flips its line in the merge that
 moves it: the suite then fails where a caller was forgotten (commands seen) or anything falls back to ExifTool (none
@@ -85,18 +85,21 @@ ANSWERS = {
 }
 FORMATS = {".jpg": "jpeg", ".png": "png", ".tif": "tiff"}
 #: {item: (why, the operations it names, None for every one)}: the JPEG items whose rewrite is still ExifTool's
-#: (field_values._write; docs/plans/own-metadata-library.md): J3b's layouts, and what segment_edits.new_file does not
-#: make. A field no editor writes (a bake's, J3c) is ExifTool's for every item.
-NO_XMP = "no XMP segment, which new_file makes none of"
+#: (field_values._write; docs/plans/own-metadata-library.md): what segment_edits.new_file refuses but for a bake, which
+#: it writes into every item here (J3c). A photo with no XMP segment is given one (camera), and an extension holding a
+#: property written is joined into the packet (extension_holds_subject; EXTENSION_JOINED).
 NEW_ENTRY = ("an Exif IFD entry its EXIF lacks (DateTimeOriginal), data after the IFD's table: exif_block moves IFD0's "
              "table alone")
 REWRITTEN_BY_EXIFTOOL = {
-    "extension_holds_subject": ("its extended XMP holds dc:subject, the copy ExifTool's read answers", ("keyword added",)),
-    "rdf_root": ("a packet whose root is rdf:RDF, no x:xmpmeta: the XMP editor refuses its edit", None),
-    "camera": (NO_XMP, ("keyword added", "person added", "caption set", "preserved name set", "title set",
-                        "Date Taken set", "a mint")),
+    "rdf_root": ("no EXIF segment, which the library's rewrite of a keyword (EXIF:XPKeywords) does not make; its patch "
+                 "leaves that copy stale", ("keyword added",)),
     "no_taken": (NEW_ENTRY, None),
 }
+#: The (item, operation) writes whose photo's extended XMP holds a property written at another value: the library's
+#: rewrite joins the extension into the packet, edits the whole and splits it anew (segment_edits._xmp_rewritten), so
+#: its extension segments are the write's. A re-bake over a bake that spans one (extended_xmp holds a bake of 40).
+EXTENSION_JOINED = {("extension_holds_subject", "keyword added"), ("extended_xmp", "a bake of 1"),
+                    ("no_wrapper_extended", "a bake of 40")}
 
 #: The suite's own operations beside metadata_check.OPERATIONS (decision 3 of the plan).
 TITLE = "Gulls over the breakwater"
@@ -119,8 +122,8 @@ WRITES = {
     **{name: (("last keyword taken off", "caption cleared", "keyword added"), P, {})
        for name in ("iptc_tail", "iptc_hidden_datasets", "iptc_utf8_marked_twice", "app13_phut", "app13_stray")},
     "two_exif": (("Date Taken shifted", "turned right", "last keyword taken off", "caption cleared"), P, {}),
-    "extended_xmp": (("keyword added", "last keyword taken off", "turned right", "a bake of 40"), P,
-                     {"a bake of 40": R}),
+    "extended_xmp": (("keyword added", "last keyword taken off", "turned right", "a bake of 1"), P,
+                     {"a bake of 1": R}),
     "extension_reordered": (("caption set",), P, {}),
     "extension_holds_subject": (("keyword added", "caption set"), R, {"caption set": P}),
     "big_xmp": (("keyword added",), P, {}),
@@ -136,7 +139,8 @@ WRITES = {
                               {"Date Taken shifted": P, "turned right": P}),
     "nul_xmp": (("keyword added",), R, {}),
     "no_wrapper": (("keyword added",), R, {}),
-    "rdf_root": (("keyword added",), R, {}),
+    "rdf_root": (("keyword added", "a bake of 1", "a bake of 40"), P, dict.fromkeys(("a bake of 1", "a bake of 40"), R)),
+    "no_wrapper_extended": (("keyword added", "a bake of 40"), R, {}),
     "other_appn": (("keyword added", "Date Taken shifted"), P, {}),
     "thumb_turn": (("turned right", "mirrored"), P, {}),
     "png": (PHOTO, R, {}),
@@ -307,6 +311,13 @@ class AsTheAppWrites:
 
 
 @unittest.skipIf(EXIFTOOL_PATH is None or FFMPEG.problem, "ExifTool or ffmpeg not installed")
+class TheBakesFieldsAreNamedOnce(unittest.TestCase):
+    def test_the_fields_a_bake_writes_are_the_fields_the_editor_places(self):
+        self.assertEqual(set(fields.BAKE_FIELDS), set(bake.WRITTEN.values()))
+        self.assertTrue(set(fields.BAKE_FIELDS) <= set(fields.EDITED_AS))
+        self.assertEqual(["XMP:" + name for name in fields.BAKE_NAMES], list(bake.OWN))
+
+
 class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
     def setUp(self):
         super().setUp()
@@ -554,8 +565,10 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                              "outside EXIF, XMP and IPTC changed")
             if how == P or not by_exiftool:
                 kinds = {kind for field in after if field not in stale for kind, _name in fields.EDITED_AS[field]}
-                if "xmp" in kinds and not segments_outside(data, {"exif", "xmp", "iptc"}):
-                    # The extension segments a packet split into are its own; an extension the photo held is kept.
+                if "xmp" in kinds and (not segments_outside(data, {"exif", "xmp", "iptc"})
+                                       or (name, op) in EXTENSION_JOINED):
+                    # The extension segments a packet split into are its own, and one joined into it (EXTENSION_JOINED);
+                    # an extension the photo held is kept.
                     kinds.add("xmp-extension")
                 if "xmp" in kinds and name in IFD0_PACKET_ITEMS:
                     # The XMP packet an EXIF holds is given the write's XMP changes (segment_edits._ifd0_packet).
