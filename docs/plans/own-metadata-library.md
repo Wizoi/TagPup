@@ -567,6 +567,25 @@ half, `fake_exiftool`'s JPEG users moved to corpus copies. Gate: conformance ste
 Rollback: before the deletion merge, a revert of J3c alone restores ExifTool's bake write. What the owner sees: no JPEG
 read or write starts ExifTool.
 
+*J3c as built (2026-12-01), cut 1 and cut 2a; cut 2b deletes ExifTool's JPEG write.* Cut 1: `xmp_packet` writes the
+bake (TagPup's namespace, MWG's regions), its field names spelled once in `fields.py`, and takes the two layouts
+ExifTool's write kept as found (an rdf:RDF root, 225 / 0 / 0 / 0; a main packet with no wrapper beside an extension,
+46 / 7 / 0 / 0); a JPEG's bake is the library's alone. Cut 2a: every JPEG write is the library's alone, decided before
+any write (`field_values._write`): a patch, else its rewrite, else `Refused(JPEG_NOT_WRITTEN)` with the library's
+sentence -- a field no editor writes, a layout `in_place._header_of` refuses, a block an editor refuses, a value it
+cannot spell -- nothing written and no ExifTool started (`BAKE_NOT_WRITTEN` folded into it). ExifTool writes a JPEG
+only when asked by name (`by_exiftool`, metadata-check's oracle side). `Fields.ready_to_write(paths)` starts none for
+JPEGs alone; a change, a settle and an undo pass their files; the index's bake asks before it plans a folder holding a
+PNG or a TIFF (42 in 5 folders), a refusal ending the run once, not before its first folder (a folder of JPEGs starts
+none). `exif_block` makes what a write needs: an EXIF
+segment a photo lacks (`blank()`, laid after the APP0 as ExifTool lays one: 0 / 0 / 3 / 0, all APP0, XMP, ICC; corpus
+`no_exif`) and an Exif IFD for a date (IFD0's ExifOffset added as any new entry, the IFD laid in the slack or the grown
+end; corpus `no_taken`), each holding the fields written alone: ExifTool's own rewrite gives an IFD it makes the tags
+the standard requires (IFD0's resolution and YCbCrPositioning; the Exif IFD's ExifVersion, ColorSpace, image size...),
+so its validation warns of them and metadata-check counts them a difference (a finding of the branch). A packet naming
+two rdf:about values, which ExifTool wrote with `-m`, is now refused (0 live, section 3). Whether the made Exif IFD
+stays waits on the census of a date set on a photo whose EXIF holds none.
+
 **P1. PNG and TIFF** (Files; about 700 added lines; 43 rows). `containers.Png` (chunks) and `containers.Tiff` (IFD0, the
 Exif IFD, XMP in tag 700); reads of every field section 3 names; writes beside (bounded, as J3a's), compared (IDAT,
 strips) and moved: a PNG's iTXt packet rewritten with its CRC, its IPTC profile edited by the #2433 rule, its eXIf where
