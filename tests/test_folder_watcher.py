@@ -27,11 +27,11 @@ from waiting import wait_until  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import images, shares  # noqa: E402
+from tagpup.files import images, in_place, shares  # noqa: E402
 from tagpup.jobs import recurring, watching  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import job_runs as recorded_runs  # noqa: E402
-from tagpup.services import refresh_rows, tagging  # noqa: E402
+from tagpup.services import activity, refresh_rows, relink_photos, tagging  # noqa: E402
 from tagpup.services import sync as sync_service  # noqa: E402
 from tagpup.store import db, job_runs, schema  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
@@ -880,6 +880,79 @@ class AWholeSyncOverASlowShare(unittest.TestCase):
             self.assertEqual([], [line for line in lines if "so far" in line or re.search(r"Sync, \w+: \d+ folder", line)],
                              "a short walk said how far it got")
             self.assertIsNone(page.get("/api/activity/now").get_json()["syncing"])
+
+
+class AWholeSyncReadingAMovedFolder(unittest.TestCase):
+    """#3628: a folder renamed outside TagPup, its files renamed too, leaves rows missing and files new that their stamps
+    do not pair: the sync reads each new file on the share (photo_index's whole sync, 13,448 of them, minutes). While it
+    reads, its run says how far -- reading what changed, N of M files -- so the Activity page does not call it stuck,
+    and the log says so once in a while, never a line a file. (A read that hangs is bounded in production, 30 s for a
+    JPEG: the run tells again after it; the test holds the read with a patch to prove the page's stuck rule.)"""
+
+    def test_says_how_far_its_read_got_and_the_page_calls_a_run_whose_heartbeat_stopped_stuck(self):
+        home = own_home.for_test(self, prefix="watcher_read_")
+        library = Library(home.library("harbour.db"))
+        schema.ensure(library.path)
+        schema.ensure(home.library("regatta.db"))   # a second library, idle: the owner may be looking at it
+        root = os.path.join(home.root, "Photos")
+        before, after = os.path.join(root, "Ferry"), os.path.join(root, "Ferry 2024")
+        os.makedirs(before)
+        seed(library.path, a_jpeg(os.path.join(root, "Regatta - 1.jpg")))
+        for n in range(5):
+            seed(library.path, a_jpeg(os.path.join(before, "Ferry %d.jpg" % n)))
+        os.makedirs(after)
+        for n in range(5):
+            os.rename(os.path.join(before, "Ferry %d.jpg" % n), os.path.join(after, "Quay %d.jpg" % n))
+        os.rmdir(before)
+        hangs, go_on, read = threading.Event(), threading.Event(), []
+        real_read = in_place.header_held
+
+        def slow_read(path, *args, **kwargs):
+            if paths.is_under(path, after):
+                read.append(path)
+                if len(read) == 3:
+                    hangs.set()
+                    go_on.wait(30)
+            return real_read(path, *args, **kwargs)
+
+        runtime = Runtime()
+        watcher = watching.Watcher(lambda: [library], lambda lib: [root],
+                                   lambda lib, folder: runtime.sync(lib, folder=folder, apply=False),
+                                   images.is_photo, whole=recurring.sync_whole, debounce=0.5, recheck=0.2, tick=0.05)
+        app = web.create_app("tagpup", runtime=runtime, lifecycle=Lifecycle(background=runtimes.Background(
+            [(runtimes.FOLDER_WATCHER, watcher)]), runtime=runtime))
+        app.testing = True
+        page = app.test_client()
+        with mock.patch.object(in_place, "header_held", slow_read), mock.patch.object(recorded_runs, "PROGRESS_EVERY", 0), \
+                mock.patch.object(relink_photos, "TOLD_EVERY", 2), mock.patch.object(sync_service, "LOG_SECONDS", 0), \
+                self.assertLogs("tagpup.services.sync", level="INFO") as logged:
+            syncing = threading.Thread(target=watcher._run, args=(library, None))
+            syncing.start()
+            try:
+                self.assertTrue(hangs.wait(30), "the sync never read the renamed folder's files")
+                [run] = job_runs.under_way(library.path)
+                self.assertEqual(("after_the_walk", {"done": 2, "of": 5}), (run.progress["phase"], run.progress["counts"]),
+                                 "the read says how far it got as it goes")
+                now = page.get("/api/activity/now").get_json()
+                progress = now["syncing"]["progress"]
+                self.assertEqual((sync_service.AFTER_THE_WALK, 2, 5), (progress["phase"], progress["done"], progress["of"]))
+                self.assertEqual(run.heartbeat, progress["progressed"])
+                self.assertEqual({"harbour", "regatta"}, {each["name"] for each in now["libraries"]})
+                # The patched read holds (the real one is bounded and tells again): with the heartbeat stopped the
+                # run is running until STUCK_AFTER from its last tell, then stuck, as the page says it.
+                last = job_runs.seconds(run.heartbeat)
+                for seconds, state in ((activity.STUCK_AFTER - 1, activity.RUNNING), (activity.STUCK_AFTER + 1,
+                                                                                      activity.STUCK)):
+                    [held] = activity.runs_now([library], activity.Here(), now=last + seconds)["runs"]
+                    self.assertEqual(state, held["state"], seconds)
+            finally:
+                go_on.set()
+                syncing.join(30)
+        lines = [line for line in logged.output if "reading what changed" in line]
+        self.assertIn("reading what changed: 2 of 5 file(s) read so far", "\n".join(lines))
+        self.assertIn("reading what changed: 5 file(s) read in", "\n".join(lines), "its end is said once it said one")
+        self.assertLess(len([line for line in lines if "so far" in line]), len(read), "a line a file")
+        self.assertEqual([], job_runs.under_way(library.path), "the read's run ended with it")
 
 
 class FakeObserver:

@@ -24,19 +24,34 @@ from tagpup.store import photos as store_photos
 #: The two fields a dead row is matched to a file by, read by their owners (files.identity, files.names).
 MATCHED_BY = [identity.DOCUMENT_ID_FIELD, core_fields.PRESERVED_NAME]
 
+#: The files read between two tells of how far a read has got (claims_of's `told`): a JPEG on the share is about 0.07 s
+#: (photo_index, 2026-11-30), so a tell every second or so, and every few minutes at the in_place.SECONDS a file may take
+#: before it is NotAnswered; each is ExifTool's batch for the files that are not JPEGs (fewer than field_values.READ_BATCH,
+#: a command each).
+TOLD_EVERY = 10
+
 
 def stem_of(path):
     return os.path.splitext(os.path.basename(str(path)))[0].strip().lower()
 
 
-def _read_files(found, wanted, fields):
+def _read_files(found, wanted, fields, told=None):
     """{field: its values} of `wanted` of each photo in `found` it read, and its SourceFile (the path given), through the
     one batch reader (field_values.Fields.read). A photo it could not read, or did not answer for, is not among them. An
     ExifTool that will not start is raised, never read as files holding no claim: pairing nothing would leave a whole
-    sync to remove rows a DocumentID could relink. Only reads."""
+    sync to remove rows a DocumentID could relink. Only reads.
+
+    Read TOLD_EVERY files a call, all in one Fields.together(): a share that does not answer one file leaves it and every
+    later file NotAnswered at once, one deadline for the whole read, as one call did. `told(done, of)`, when given, is
+    called after each: the files read so far of those to read, for the caller to say how far it got (#3628)."""
     if not found:
         return []
-    held = fields.read(found, list(wanted))
+    held = {}
+    with fields.together():
+        for start in range(0, len(found), TOLD_EVERY):
+            held.update(fields.read(found[start:start + TOLD_EVERY], list(wanted)))
+            if told is not None:
+                told(min(start + TOLD_EVERY, len(found)), len(found))
     return [dict(values, SourceFile=path) for path in found
             for values in (held.get(paths.key(path)),) if isinstance(values, dict)]
 
@@ -72,11 +87,12 @@ def _by_original(rows):
     return {k: v for k, v in by_original.items() if v}
 
 
-def claims_of(files, fields):
+def claims_of(files, fields, told=None):
     """(preserved names, identities) of `files`, as preserved_names and identities give
     them for a folder, read in one pass: what sync matches its missing rows against among
-    the files it found new (tagpup.services.sync). Only reads."""
-    rows = _read_files(list(files), MATCHED_BY, fields)
+    the files it found new (tagpup.services.sync). `told(done, of)`, how far the read has got (_read_files). Only
+    reads."""
+    rows = _read_files(list(files), MATCHED_BY, fields, told)
     return _by_original(rows), _by_identity(rows)
 
 
