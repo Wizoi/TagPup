@@ -209,7 +209,7 @@ for its shape (CLAUDE.md). Counts: photo_index / kr-track / renton_parkrun / mu_
 | Extended XMP whose GUID or MD5 does not match (the main packet's `xmpNote:HasExtendedXMP` against the segments' GUID; the joined bytes' MD5 against it) | 0 of the 2,585 files with an extension (2,488 / 85 / 5 / 7): every GUID the main packet names, every MD5 its bytes' | reads it, with a warning | refused with a sentence: one arm, no branch (J2) |
 | XMP packet of 60 KB or more (a bake near the segment's limit) | 202 / 40 / 5 / 9 | splits on growth | J3b's split |
 | An EXIF segment of 60 KB or more (little room to grow) | 234 / 0 / 0 / 0 | grows it to the limit | a rewrite whose EXIF copy of a keyword or caption would pass 64 KB leaves that copy stale, XMP holding the value, answered as a stale field (`fields.as_patched`), as a patch does today; a date or a turn that replaces an entry always fits (J3a) |
-| An XMP packet in IFD0 (0x02BC) beside APP1's | 39 / 0 / 0 / 0 | reads both; writes both | read as the oracle answers (corpus item laid from one file's layout); written in both in one rewrite (J3b) |
+| An XMP packet in IFD0 (0x02BC) beside APP1's | 39 / 0 / 0 / 0 | reads both; writes both | read as the oracle answers (corpus item laid from one file's layout); written in both, patch or rewrite (J3b-2; ExifTool's own write leaves the IFD0 one stale) |
 | An XMP segment holding no packet (NUL bytes) | 3 / 0 / 0 / 0 | reads no XMP; refuses a write ("Invalid XMP", #2349) | reads as no XMP; a write lays a new packet in its place (J3a) |
 | XMP with no packet wrapper | 52 / 7 / 0 / 0 | reads it | read and edited (the editor takes it today) |
 | XMP as UTF-16, with a DTD, a target property twice or as an attribute, two rdf:about values; not well-formed beyond the NUL segments | 0 in all four (the census's "not well-formed" 3 / 0 / 0 / 0 match the 3 NUL segments in number; J2's brief confirms they are the same files) | reads; writes with `-m` | refused with a sentence: one arm (J2 for reads, J3a for writes) |
@@ -522,8 +522,8 @@ Census of every JPEG of the four libraries (read-only, the branch's code, counte
 | an APP13 resource not 8BIM (PHUT) | 1 / 0 / 0 / 0 | the library's |
 | IPTC bytes after the last whole dataset | 251 / 0 / 0 / 0, every one 25 NUL bytes then 7 whole datasets (1:90 UTF-8 marker, 2:80 By-line, 2:120 Caption-Abstract ...) that no reader reads (ExifTool: "Bad IPTC data tag", marker 0x0); none a dataset cut short | the library's |
 | IPTC 1:90 held twice, each the UTF-8 marker | 3 / 0 / 0 / 0 | the library's |
-| **J3b-2**: an XMP packet over its 64 KB segment (the split) | 69 / 37 / 61 operations (keyword added / last keyword off / caption set) of the J3a census | ExifTool's |
-| **J3b-2**: an XMP packet in IFD0 (0x02BC) | 39 / 0 / 0 / 0 | ExifTool's |
+| **J3b-2**: an XMP packet over its 64 KB segment (the split) | 69 / 37 / 61 operations (keyword added / last keyword off / caption set) of the J3a census | the library's (J3b-2 as built) |
+| **J3b-2**: an XMP packet in IFD0 (0x02BC) | 39 / 0 / 0 / 0 | the library's (J3b-2 as built) |
 | an EXIF block the walk cannot follow | 7 / 0 / 0 / 0 | ExifTool's until J3c |
 
 A sample of copies of live photos of each built class (25 of two EXIF, of extended XMP and of IPTC tails; every
@@ -532,6 +532,31 @@ and by the library, compared by `metadata_check._Run` (segments outside metadata
 back, ExifTool's whole read tag for tag, its validation): the library's patch or rewrite on every operation, no
 difference but the MPF second image's offset of extended-XMP photos, which ExifTool's rewrite moves with the header's
 length and the patch keeps (80 operations); the one photo ExifTool's write refuses written by the library alone.
+
+*J3b-2 as built (2026-11-30).* Cut 1: a packet grown past its segment is laid as ExifTool's write lays one
+(`xmp_packet.split`: its padding dropped, else whole rdf:Descriptions moved into an extended packet, GUID and MD5 laid;
+`parts` and `joined`); a write repeated after a split changes no byte (`_extension_kept`). Cut 2: the XMP packet an
+EXIF's IFD0 holds is given the APP1 packet's changes in the same patch or rewrite (`segment_edits._ifd0_packet`,
+`exif_block.PACKET` a field, BYTE, edited only where IFD0 holds one), checked as the APP1 packet is; blanks after a
+packet's wrapper's end kept by an edit. The plan's premise that ExifTool writes both was wrong: its write leaves the
+IFD0 packet as it was, and its read answers that copy's dates and orientation, so the library goes beyond it here
+(main session, 2026-11-30); F12 reads the IFD0 packet back alone through ExifTool (`-b IFD0:ApplicationNotes`).
+
+Census (read-only, the branch's code, 2026-11-30; read 57,392 / 2,181 / 1,256 of 1,280 / 1,308). IFD0 packets: 39 /
+0 / 0 / 0, every one type 1 in IFD0 itself, one EXIF segment, no extension, its EXIF read by the editor, 2-4 KB, none
+ExifTool's layout, padding under 100 bytes in 27 (each with blanks after the wrapper's end) and under 2,425 in 12;
+holding exif:DateTimeOriginal 24, tiff:Orientation 3, dc:subject 39. APP1 packets of 56 KB or more: 328 / 70 / 22 / 6
+(20 / 1 / 0 / 0 beside an extension), every one ExifTool's layout, the largest description TagPup's bake in 334. Each
+operation of the J3a census on these two classes (all four libraries):
+
+| Class | keyword added | last keyword off | keywords cleared | caption set | caption cleared | Date Taken shifted | turned right |
+|---|---|---|---|---|---|---|---|
+| IFD0 packet (39): patch / library's rewrite | 12 / 27 | 19 / 20 | 39 / 0 | 12 / 27 | 35 / 0 (4 nothing) | 29 / 10 | 18 / 21 |
+| 56 KB or more (426): patch / library's rewrite | 351 / 70 | 347 / 48 (27 nothing) | 388 / 11 (27 nothing) | 359 / 62 | 26 / 0 (400 nothing) | 426 / 0 | 160 / 266 |
+| 56 KB or more: ExifTool's (grown past its segment beside an extension it holds) | 5 | 4 | 0 | 5 | 0 | 0 | 0 |
+
+None of either class is ExifTool's for J3b-2's reasons now (J3a census: 69 / 37 / 61 split operations and 39 IFD0
+photos on every operation). Not done in this cut: the sample check on copies of live photos (scripted, not run).
 
 **J3c. The bake's write; ExifTool leaves the JPEG path** (Files; about 500 added lines, more deleted). `xmp_packet` writes
 mwg-rs:RegionInfo and TagPup's namespace, so `EDITED_AS` names every field a writer writes; `metadata_check` becomes one

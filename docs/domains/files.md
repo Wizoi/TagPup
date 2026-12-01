@@ -520,9 +520,12 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   packet laid again with `xmp_packet.RESERVE` of padding, an EXIF grown at its end, an IPTC block grown or made where
   the photo has none, a NUL XMP segment given a blank packet, #2349), the header laid again with every other segment and
   byte as it was, the MPF's offsets moved; None, ExifTool's rewrite, for what it does not make yet (an EXIF entry or a
-  segment the photo lacks but IPTC; an Exif IFD entry the photo lacks; an rdf-root packet; an XMP over its 64 KB segment, J3b-2's split; an XMP packet in IFD0, J3b-2; an extended
-  XMP holding a property the write names, the copy ExifTool's read answers). An extended XMP's segments are
-  kept byte for byte, the main packet edited (J3b). A
+  segment the photo lacks but IPTC; an Exif IFD entry the photo lacks; an rdf-root packet; an XMP grown past its 64 KB
+  segment beside an extension the photo holds already; an extended XMP holding a property the write changes at another
+  value, the copy ExifTool's read answers). An extended XMP's segments are kept byte for byte, the main packet edited
+  (J3b). A packet grown past its segment is laid as ExifTool lays one (`xmp_packet.split`, J3b-2): its padding dropped,
+  else whole rdf:Descriptions moved into extension segments after it. A
+
   block an editor built that does not read back as written (an XMP packet failing `checked`, an EXIF or IPTC block's
   `Refusal(fault=True)`) is `Refused`, never either rewrite. The census of which writer takes each operation on the four
   libraries: docs/plans/own-metadata-library.md, J3a.
@@ -532,9 +535,10 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   changing nothing; a photo holding two XMP segments (0 in the census), or two APP13 of which both hold an IPTC
   block or one holds bytes after its last resource, refused before this module by `in_place._header_of`, whatever the
   write changes (two EXIF segments, 73 / 0 / 0 / 0, are each given the write as ExifTool's write gives each, a patch
-  where both fit; of two APP13, 0 / 2 / 0 / 3, the one holding the IPTC block is edited, J3b); a photo whose EXIF IFD0 holds
-  an XMP packet of its own (tag 0x02BC, Windows Live Photo Gallery's; ExifTool's read answers that copy, so a patch of
-  the APP1 packet alone reads back unwritten; #3108), whatever the write changes, IFD0 read only to its tag list; a rotation of a photo with no EXIF Orientation whose slack does not hold IFD0's table moved (the editor's
+  where both fit; of two APP13, 0 / 2 / 0 / 3, the one holding the IPTC block is edited, J3b); a change the XMP packet
+  an EXIF's IFD0 holds does not fit (tag 0x02BC, Windows Live Photo Gallery's, 39 / 0 / 0 / 0: given the APP1 packet's
+  changes in the same write, as ExifTool's read answers its dates and orientation over APP1's, #3108; ExifTool's own
+  write leaves it stale; J3b-2), or an EXIF whose packet cannot be told; a rotation of a photo with no EXIF Orientation whose slack does not hold IFD0's table moved (the editor's
   DoesNotFit, docs above, "The EXIF block editor"): the library's rewrite moves it, grown (J3a-2).
 - **Not verified here**: a patch in a real file against ExifTool's (the shadow comparison is
   `services/metadata_check.py`; its result is not recorded on this page).
