@@ -4,15 +4,17 @@ docs/PLAN_OWN_METADATA.md, M4 step 4c).
 
 Photos of the shapes the writers part on agree: simple ones, where a keyword, person or caption added is the own
 writer's patch of the XMP alone and ExifTool's rewrite (a disagreement, counted by its direction, never a difference);
-one with two APP13 segments as Photoshop splits one (the library patches it, ExifTool rewrites); one whose packet the XMP editor refuses (its caption cleared falls to
-ExifTool's rewrite on the own side too: both rewrite, and agree); one whose packet holds tiff:Orientation and whose EXIF holds an IFD1
+one with two APP13 segments as Photoshop splits one (the library patches it, ExifTool rewrites); one whose packet holds
+tiff:Orientation and whose EXIF holds an IFD1
 Orientation; one another program wrote last, holding an IPTCDigest (the XMP toolkit differs by design, KNOWN; the
 digest does not); one whose IFD0 is out of order, which ExifTool's write heals and the own patch leaves (the warning was
 the original's: no difference). One whose IPTC block lacks its version datasets and holds an empty caption, which
 the own writer's patch of the XMP leaves stale and ExifTool's rewrite gives versions and drops the empty caption (no
 difference: what the file holds reads the same). A copy the own writer leaves out of order, which ExifTool reads with
 every tag the same but warns of (a warning the original lacks), is a difference; so is a caption the own writer puts in
-the wrong field, or a keyword it drops; so is a side whose second write of the same values changes the file. A photo gone from its folder part way through the run is counted gone and the run goes on; a second
+the wrong field, or a keyword it drops; so is a side whose second write of the same values changes the file. A photo
+with no EXIF segment differs by the tags ExifTool gives the IFD0 it makes and the library's EXIF, holding the fields
+written alone, does not (J3c cut 2a). A photo gone from its folder part way through the run is counted gone and the run goes on; a second
 run while one holds the sandbox is refused, the first's sandbox untouched; a run interrupted (Ctrl+C) stops, says so
 (exit status 2) and leaves no sandbox, and a sandbox a killed run left is removed by the next; a disk without room for
 the copies stops the run before the first; a difference is exit status 1, counts only unless --reveal. Nothing of the
@@ -60,7 +62,7 @@ from click.testing import CliRunner  # noqa: E402
 
 from tagpup.core import byte_lock  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
-from tagpup.files import containers, field_values, in_place, segment_edits, shares, xmp_packet  # noqa: E402
+from tagpup.files import containers, field_values, in_place, segment_edits, shares  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 from tagpup_cli import cli  # noqa: E402
@@ -95,6 +97,7 @@ class TheTwoWritersComparedOnCopies(FilesCase):
     def test_simple_photos_agree_and_nothing_of_the_library_is_written(self):
         made = [self.photo("a.jpg"), self.photo("b.jpg", tags=("Beach", "People/Rowan Thackeray")),
                 self.make("c.jpg", tags=())]
+        write_outside(made[2], {"EXIF:Make": "TestCam"})       # an EXIF segment: one it lacks is the next test's
         held = {path: read(path) for path in made}
         library = read(self.library.path)
         found = self.check()
@@ -159,27 +162,17 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         self.assert_agreed(found, 1)
         self.assertEqual({"rewrite, own patch": 1}, found["how"]["keyword added"])
 
-    def test_a_packet_the_editor_refuses_falls_to_exiftools_rewrite_on_both_sides(self):
-        a = self.photo("a.jpg", tags=("Beach",))
-        held = read(a)
-        xmp = containers.read(io.BytesIO(held)).of_kind("xmp")[0]
-        segment = held[xmp.offset:xmp.end]
-        # Its packet's root made rdf:RDF, no x:xmpmeta round it, as 225 live photo_index packets are: the own reader reads
-        # it (J2), the editor refuses it (J3a's to lay).
-        start = segment.index(b"<x:xmpmeta")
-        opening = segment[start:segment.index(b">", start) + 1]
-        segment = segment.replace(opening, b" " * len(opening)).replace(b"</x:xmpmeta>", b" " * len(b"</x:xmpmeta>"))
-        with open(a, "wb") as handle:
-            handle.write(held[:xmp.offset] + segment + held[xmp.end:])
-        self.assertIsInstance(xmp_packet.read(segment[4 + len(containers.XMP_HEAD):]), containers.Refusal)
-        self.assertEqual("Beach", field_of(a, "XMP:Subject"))
+    def test_a_photo_with_no_exif_differs_by_the_tags_exiftool_gives_the_ifd0_it_makes(self):
+        # A photo another program saved with no EXIF segment (3 live, renton_parkrun, J3a census): a keyword, a person, a
+        # caption, a turn or a mirror gives it one on both sides (EXIF:XPKeywords, XPComment, Orientation). ExifTool's
+        # IFD0 holds the tags the EXIF standard requires of it beside them; the library's the fields written alone
+        # (exif_block.blank), which ExifTool's validation then warns of. Counted, one each a write that made it.
+        self.make("c.jpg", tags=())
         found = self.check()
-        self.assert_agreed(found, 1)
-        # The caption cleared: the own writer refuses the packet, so the journaled side falls to ExifTool's rewrite
-        # too; the two agree, and the copies read the same (no difference).
-        self.assertEqual({"rewrite, own rewrite": 1}, found["how"]["caption cleared"])
-        self.assertIn("caption cleared: 1 written, 1 agreed on patch or rewrite, 0 held it already (ExifTool rewrite, own "
-                      "rewrite 1)", "\n".join(metadata_check.lines(found)))
+        made = {"the sides differ in EXIF:IFD0:%s" % tag: 5
+                for tag in ("ResolutionUnit", "XResolution", "YResolution", "YCbCrPositioning")}
+        self.assertEqual((dict(made, **{"the sides differ in ExifTool:Warning": 5}), None),
+                         (found["differences"], found["stopped"]), "\n".join(metadata_check.lines(found)))
 
     def test_a_photo_whose_thumbnail_holds_an_orientation_turns_alike(self):
         from PIL import Image
@@ -444,6 +437,7 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         # IFD0 are out of order"): ExifTool's write lays the block out again and says no more of it, the own writer's
         # patch of the XMP leaves the block and its warning as they were.
         a = self.photo("a.jpg")
+        write_outside(a, {"EXIF:Orientation#": 1})     # a turn edits its entry: the IFD0 out of order takes no new one
         held = read(a)
         exif = containers.read(io.BytesIO(held)).of_kind("exif")[0]
         tiff = exif.offset + 4 + len(b"Exif\0\0")
