@@ -19,8 +19,9 @@ never grows (no `grow`).
 
 An extended XMP (2,583 of the libraries' JPEGs, the J3a census) is kept (J3b): its segments keep their bytes, so the
 GUID and digest the main packet names still name them, and the main packet alone is edited -- unless the extension
-holds a property the write names (_extension_kept): ExifTool reads the extension after every segment, so its copy
-would be answered over the main packet's, and the write is not the library's.
+holds a property the write changes (_extension_kept): ExifTool reads the extension after every segment, so its copy
+would be answered over the main packet's, and the write is not the library's. One it holds at the value written is no
+change (a write repeated after the library's split moved it there).
 
 Two EXIF segments (73 / 0 / 0 / 0, J3b): each is given the write, as ExifTool's write gives each EXIF it meets the new
 values (and its read answers the later copy of a tag both hold): a patch where both fit, else the rewrite of both;
@@ -36,14 +37,16 @@ module is the one place a fault of an editor is told from a layout it leaves to 
 `new_file(layout, header, values)` is the library's rewrite (docs/plans/own-metadata-library.md, J3a): (the header of a
 whole new file holding `values`, the fields left stale), every copy `values` names written (DECISIONS 2026-11-03, A
 REWRITE REFRESHES EVERY COPY), each edited segment grown as its editor grows it -- XMP's padding laid afresh as ExifTool
-lays it (xmp_packet.RESERVE), EXIF's new values appended at its end and an IFD0 entry the photo lacks made, IFD0's
+lays it (xmp_packet.RESERVE), a packet grown past its segment laid as ExifTool lays it (_xmp_segments: its padding
+dropped, else split into extension segments after it), EXIF's new values appended at its end and an IFD0 entry the photo lacks made, IFD0's
 table moved whole when data follows it (exif_block: the TIFF header's offset the one pointer moved), IPTC's 0x0404 laid
 again by its charset rule --, an IPTC segment the photo lacks made before its first segment that is no APP0-APP12 (where ExifTool
 puts one), an XMP segment of NUL bytes given a packet, and an MPF's offsets moved by the change in length of the
 segments after it; every other segment and every byte between them kept. None when the rewrite is not the library's
 but ExifTool's (until J3b and J3c): a field no editor writes (the bake's), an XMP packet in IFD0, a block an editor
-refuses (a new entry of the Exif IFD among them), an EXIF the photo lacks, a segment grown past what one holds (an extended XMP's split), an MPF it does not read,
-a property an extended XMP holds.
+refuses (a new entry of the Exif IFD among them), an EXIF the photo lacks, an EXIF or IPTC segment grown past what one
+holds, an XMP packet grown past its segment beside an extension the photo holds already, an MPF it does not read, a
+property an extended XMP holds.
 The caller (in_place.rewrite_jpeg) writes the new file beside the photo with every byte after the header copied.
 
 `held(layout, header, wanted)` is the other way: the fields of `wanted` the header holds, by the key and in the shape
@@ -386,14 +389,16 @@ def held(layout, header, wanted):
 
 
 def _extension_kept(layout, header, wanted):
-    """Raise _NotAPatch when the photo's extended XMP holds a property of `wanted` (the XMP names a write changes, or
-    changes where held), or cannot be joined to be told: an edit of the main packet alone would leave that copy, which
+    """`wanted` ({name: change} of the XMP a write changes, or changes where held; None for none) less the names the
+    photo's extended XMP holds at the value written: nothing to write, and the main packet is given no second copy (a
+    write repeated after the library's split moved a property there, _xmp_segments). Raise _NotAPatch when it holds one
+    at another value, or cannot be joined to be told: an edit of the main packet alone would leave that copy, which
     ExifTool's read answers after the main packet's (_xmp_held). The extension itself is never edited: kept byte for
     byte, its GUID and digest still those the main packet names."""
     parts = [header[segment.offset + 4 + len(containers.XMP_EXTENSION_HEAD):segment.end]
              for segment in layout.of_kind("xmp-extension")]
     if not parts or not wanted:
-        return
+        return wanted
     main = layout.of_kind("xmp")
     found = _packet_held(header[main[0].offset + 4 + len(containers.XMP_HEAD):main[0].end]) if main else {}
     extended = xmp_packet.joined(found.get(xmp_packet.EXTENDED) if isinstance(found, dict) else None, parts)
@@ -401,8 +406,12 @@ def _extension_kept(layout, header, wanted):
     if isinstance(held, containers.Refusal):
         raise _NotAPatch("Its extended XMP cannot be read: %s" % held.reason)
     both = sorted(set(wanted) & set(held))
-    if both:
-        raise _NotAPatch("Its extended XMP holds %s: an edit of the main packet would leave that copy." % both[0])
+    for name in both:
+        field, texts, _followed = wanted[name]
+        same = xmp_packet.edit(extended, {name: _value(field, name, texts)})
+        if not isinstance(same, containers.Edited) or same.body != extended:
+            raise _NotAPatch("Its extended XMP holds %s: an edit of the main packet would leave that copy." % name)
+    return {name: change for name, change in wanted.items() if name not in both}
 
 
 def _segments(layout, kind):
@@ -430,7 +439,8 @@ def new_header(layout, header, values):
         _no_packet_in_ifd0(layout, header)
         stale = stale_of(values)
         by_kind = _changes({field: texts for field, texts in values.items() if field not in stale})
-        _extension_kept(layout, header, by_kind.get("xmp"))
+        if "xmp" in by_kind:
+            by_kind["xmp"] = _extension_kept(layout, header, by_kind["xmp"])
         written = bytearray(header)
         for kind, wanted in by_kind.items():
             for segment in _segments(layout, kind):
@@ -464,12 +474,13 @@ def new_file(layout, header, values):
     try:
         _no_packet_in_ifd0(layout, header)
         bodies, by_kind = [], _changes(values)
-        _extension_kept(layout, header, by_kind.get("xmp"))
+        if "xmp" in by_kind:
+            by_kind["xmp"] = _extension_kept(layout, header, by_kind["xmp"])
         for kind, wanted in by_kind.items():
             for segment in _segments(layout, kind):
                 body = _edited(kind, segment, header, wanted, grow=True)
                 if body is not None:
-                    bodies.append((segment, _segment_of(kind, body)))
+                    bodies.append((segment, _xmp_segments(body) if kind == "xmp" else _segment_of(kind, body)))
         return _laid_out(layout, header, bodies), ()
     except _NotAPatch as why:
         log.info("Not the library's rewrite: %s", why)
@@ -483,6 +494,24 @@ def _segment_of(kind, body):
         raise _NotAPatch("The %s segment would hold %d bytes, over the %d one holds." % (kind, len(whole),
                                                                                        containers.MOST_BODY))
     return bytes((0xFF, _MARKERS[kind])) + (len(whole) + 2).to_bytes(2, "big") + whole
+
+
+def _xmp_segments(packet):
+    """The bytes of the XMP segment holding `packet`, an edit grown, and of the extension segments after it where it
+    is over one (xmp_packet.split, ExifTool's rule: of the J3a census, 69 / 37 / 61 operations, a keyword added, the last
+    keyword taken off, a caption set, counted 2026-11-30). _NotAPatch where split refuses it (an extension the photo
+    holds already: J3b keeps that one byte for byte, and a second would be named by no GUID); Refused for a split that
+    does not read back, a fault of the writer's (_checked)."""
+    found = xmp_packet.split(packet)
+    if isinstance(found, containers.Refusal):
+        if found.fault:
+            log.error("An XMP packet the writer split does not read back: %s", found.reason)
+            raise Refused(found.reason)
+        raise _NotAPatch(found.reason)
+    main, extended = found
+    head = containers.XMP_EXTENSION_HEAD
+    return _segment_of("xmp", main) + b"".join(bytes((0xFF, _MARKERS["xmp"])) + (len(head + part) + 2).to_bytes(2, "big")
+                                               + head + part for part in xmp_packet.parts(extended or b""))
 
 
 def _laid_out(layout, header, bodies):

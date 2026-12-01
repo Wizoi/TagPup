@@ -125,6 +125,7 @@ WRITES = {
     "extension_reordered": (("caption set",), P, {}),
     "extension_holds_subject": (("keyword added", "caption set"), R, {"caption set": P}),
     "big_xmp": (("keyword added",), P, {}),
+    "xmp_at_its_limit": (("keyword added", "caption set", "last keyword taken off"), R, {"last keyword taken off": P}),
     "mpf": (("keyword added", "Date Taken shifted"), P, {}),
     "trailer": (("keyword added", "Date Taken shifted"), P, {}),
     "maker_note": (("Date Taken shifted", "turned right"), P, {}),
@@ -184,7 +185,8 @@ REFUSED = {"no_picture": "ExifTool: Error: Corrupted JPEG image",
            "text_named_jpg": "ExifTool: Error: Not a valid JPG (looks more like a TXT)"}
 #: {item: tags (by name) ExifTool's rewrite lays out again, by its own rule}: where the picture lies (a TIFF's strips,
 #: an MPO's second frame: as KNOWN's ThumbnailOffset). An EXIF IFD a rewrite makes is its own too (landed).
-ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",), "extension_holds_subject": ("XMP-xmpNote",)}
+ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",), "extension_holds_subject": ("XMP-xmpNote",),
+        "xmp_at_its_limit": ("XMP-xmpNote",)}
 #: What a bake's write makes beside its fields, set aside from "a tag outside it": past 64 KB, the extended packet's GUID
 #: (ExifTool's digest of the part it split off).
 BAKE_ALSO = ("XMP-xmpNote",)
@@ -520,6 +522,9 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                              "outside EXIF, XMP and IPTC changed")
             if how == P or not by_exiftool:
                 kinds = {kind for field in after if field not in stale for kind, _name in fields.EDITED_AS[field]}
+                if "xmp" in kinds and not segments_outside(data, {"exif", "xmp", "iptc"}):
+                    # The extension segments a packet split into are its own; an extension the photo held is kept.
+                    kinds.add("xmp-extension")
                 self.assertEqual(segments_outside(data, kinds), segments_outside(now, kinds),
                                  "the own %s changed a segment none of its fields is held in" % how)
         back, commands = self.counted(lambda: self.fields.read_back(copy, list(after)))

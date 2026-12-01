@@ -841,14 +841,19 @@ def two_xmp(path, exiftool, _ffmpeg=None):
     return _laid(path, exiftool, "tagged", _twice("xmp"))
 
 
-def _baked(path, exiftool, name, faces):
-    """A laid item: `tagged` given a bake of `faces` faces (baked_files.values_of) by the one writer."""
+def _baked(path, exiftool, name, faces, lay=None):
+    """A laid item: `tagged` given a bake of `faces` faces (baked_files.values_of) by the one writer, then `lay(bytes)`."""
     def build(target):
         import baked_files
         from tagpup.files import field_values
         tagged(target, exiftool)
         with field_values.opened(exiftool) as fields_of:
             fields_of.write(target, baked_files.values_of(baked_files.record(faces=faces)))
+        if lay is not None:
+            with open(target, "rb") as handle:
+                data = handle.read()
+            with open(target, "wb") as handle:
+                handle.write(lay(data))
     return made(path, ["laid", name], build, exiftool)
 
 
@@ -950,6 +955,33 @@ def extension_holds_subject(path, exiftool, _ffmpeg=None):
         laid = segment(0xE1, containers.XMP_EXTENSION_HEAD + guid + struct.pack(">II", len(extended), 0) + extended)
         return data[:main.offset] + segment(0xE1, packet) + data[main.end:part.offset] + laid + data[part.end:]
     return _laid(path, exiftool, "extended_xmp", lay)
+
+
+def _filled_to_the_limit(data):
+    """`data` with its XMP packet filled to what its segment holds (xmp_packet.MAIN_MOST): its padding but its last line
+    break dropped, as ExifTool lays a packet whose padding would not fit, and blanks laid before its largest
+    rdf:Description's end tag (whitespace between elements: every value as it was)."""
+    import re
+    from tagpup.files import containers, xmp_packet
+    held = _one(data, "xmp")
+    packet = data[held.offset + 4 + len(containers.XMP_HEAD):held.end]
+    root_end = packet.rindex(b"</x:xmpmeta>") + len(b"</x:xmpmeta>")
+    packet = packet[:root_end] + b"\n" + packet[packet.rindex(b"<?xpacket end"):]
+    blocks = [(found.end() - found.start(), found.end()) for found in re.finditer(
+        rb"<rdf:Description\b.*?</rdf:Description>", packet, re.S)]
+    at = max(blocks)[1] - len(b"</rdf:Description>")
+    packet = packet[:at] + b" " * (xmp_packet.MAIN_MOST - len(packet)) + packet[at:]
+    return data[:held.offset] + segment(0xE1, containers.XMP_HEAD + packet) + data[held.end:]
+
+
+@_item(".jpg")
+def xmp_at_its_limit(path, exiftool, _ffmpeg=None):
+    """`tagged` given a bake of 18 faces, its packet filled to what its segment holds (_filled_to_the_limit): a keyword
+    added splits it into an extension, as ExifTool's write lays one (xmp_packet.split), the bake's description, its
+    largest, moved. Of the J3a census, 69 / 37 / 61 operations (a keyword added, the last keyword taken off, a caption
+    set) grew a packet past its segment; a packet of 60 KB or more 202 / 40 / 5 / 9 (a bake near the limit). User
+    action: a keyword added to a photo whose bake nearly fills its XMP."""
+    return _baked(path, exiftool, "xmp_at_its_limit", 18, _filled_to_the_limit)
 
 
 @_item(".jpg")
