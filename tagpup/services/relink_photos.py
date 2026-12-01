@@ -9,9 +9,10 @@ A dead row is matched to a file by the identity indexing recorded for it (the fi
 DocumentID), else by the name TagPup's renamer kept in `XMP-xmpMM:PreservedFileName`,
 matched against the stem of the row's file name in the same folder -- extensions ignored on
 both sides, since the preserved name is usually the RAW original (.CR3) and the indexed file
-the JPEG made from it. `claims_of` reads the files, `pair` matches, `edits_for` makes the
-journaled re-pointing (sync applies it; a row whose new name already has one is left). The
-folder-wide command that used this on its own is gone (owner, 2026-10-10).
+the JPEG made from it. `could_pair` says which files are worth reading, `claims_of` reads
+them, `pair` matches, `edits_for` makes the journaled re-pointing (sync applies it; a row whose
+new name already has one is left). The folder-wide command that used this on its own is gone
+(owner, 2026-10-10).
 """
 import os
 
@@ -94,6 +95,17 @@ def claims_of(files, fields, told=None):
     reads."""
     rows = _read_files(list(files), MATCHED_BY, fields, told)
     return _by_original(rows), _by_identity(rows)
+
+
+def could_pair(dead, files, row_identity):
+    """The `files` (paths) `pair` could match one of the `dead` rows (paths as stored) to, by its two rules: every file
+    when a dead row holds an identity (`row_identity`, {path: document_id}; a file of any folder can claim it), else only
+    the files in a dead row's own folder (a preserved name matches only there). What a sync reads (claims_of) when the
+    stamps left rows: a row no file can pair costs no read (#3630). Reads nothing."""
+    if any(row_identity.get(old) for old in dead):
+        return list(files)
+    folders = {paths.key(os.path.dirname(old)) for old in dead}
+    return [path for path in files if paths.key(os.path.dirname(path)) in folders]
 
 
 def pair(dead, lookup, by_identity, row_identity, live):

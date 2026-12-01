@@ -23,7 +23,9 @@ folder scan's rule), and sorts what differs:
   files are not queued. A file both moved and renamed, or saved again after a rename, is
   not matched by its stamp.
   What that leaves is matched by the DocumentID (or, renamed in its folder by TagPup,
-  the PreservedFileName) read from those new files alone (relink_photos.claims_of, pair);
+  the PreservedFileName) read from those new files alone, and only from the files that
+  could pair a row left: every one when a row left holds a DocumentID, else those in a
+  left row's own folder (relink_photos.could_pair, claims_of, pair);
 - work the index owes -- a photo with no vector under the library's photo model, one whose vector's stamp no longer
   describes its file (photo_fingerprints.same_picture, the one rule; owner, DECISIONS 2026-10-27), whether or not its
   row does (a row an earlier sync re-read keeps the vector's old stamp), one never examined for faces by the
@@ -462,15 +464,18 @@ def _pair_moves(conn, by_key, missing, new, fields, read=True):
     """(pairs [(old, new)], ambiguous rows [path], ambiguous files {key}) of the missing
     rows [(photo_id, path, mtime, size)] and the new files: by name, size and time first,
     reading nothing; then, for what that left and only when `read`, by the identity read
-    from those new files alone."""
+    from those of the new files that could pair a row left (relink_photos.could_pair: none, for a row with no
+    identity whose folder has no new file)."""
     pairs, ambiguous_rows, ambiguous_files = pair_by_stamp(missing, new)
     settled = {paths.key(old) for old, _new in pairs} | {paths.key(new_path) for _old, new_path in pairs}
     left_rows = [path for _id, path, _m, _s in missing if paths.key(path) not in settled]
     left_files = sorted(path for key, (path, _m, _s) in new.items() if key not in settled)
     if read and left_rows and left_files:
-        lookup, by_identity = relink_photos.claims_of(left_files, fields, _Read())
+        row_identity = store_photos.identities(conn)
+        to_read = relink_photos.could_pair(left_rows, left_files, row_identity)
+        lookup, by_identity = relink_photos.claims_of(to_read, fields, _Read())
         live = set(by_key) - {paths.key(path) for _id, path, _m, _s in missing}
-        by_id, _unmatched = relink_photos.pair(left_rows, lookup, by_identity, store_photos.identities(conn), live)
+        by_id, _unmatched = relink_photos.pair(left_rows, lookup, by_identity, row_identity, live)
         pairs += by_id
         found_by_id = {paths.key(old) for old, _new in by_id} | {paths.key(new_path) for _old, new_path in by_id}
         ambiguous_rows = [path for path in ambiguous_rows if paths.key(path) not in found_by_id]

@@ -884,7 +884,8 @@ class AWholeSyncOverASlowShare(unittest.TestCase):
 
 class AWholeSyncReadingAMovedFolder(unittest.TestCase):
     """#3628: a folder renamed outside TagPup, its files renamed too, leaves rows missing and files new that their stamps
-    do not pair: the sync reads each new file on the share (photo_index's whole sync, 13,448 of them, minutes). While it
+    do not pair: the sync reads each new file on the share for the rows' DocumentIDs (all but 4 of photo_index's 60,355
+    rows hold one; a row with none is paired only in its own folder, so a read for it alone reads none there, #3630). While it
     reads, its run says how far -- reading what changed, N of M files -- so the Activity page does not call it stuck,
     and the log says so once in a while, never a line a file. (A read that hangs is bounded in production, 30 s for a
     JPEG: the run tells again after it; the test holds the read with a patch to prove the page's stuck rule.)"""
@@ -899,7 +900,9 @@ class AWholeSyncReadingAMovedFolder(unittest.TestCase):
         os.makedirs(before)
         seed(library.path, a_jpeg(os.path.join(root, "Regatta - 1.jpg")))
         for n in range(5):
-            seed(library.path, a_jpeg(os.path.join(before, "Ferry %d.jpg" % n)))
+            photo = a_jpeg(os.path.join(before, "Ferry %d.jpg" % n))
+            db.write_with_connection(library.path, lambda conn, photo=photo, n=n: photo_rows.add_indexed(
+                conn, photo, {"XMP:DocumentID": "uuid:ferry-%d" % n}))
         os.makedirs(after)
         for n in range(5):
             os.rename(os.path.join(before, "Ferry %d.jpg" % n), os.path.join(after, "Quay %d.jpg" % n))
