@@ -1400,6 +1400,41 @@ def rdf_root(path, exiftool=None, _ffmpeg=None):
     return _before_picture(path, "rdf_root", _xmp_of(held))
 
 
+#: The x:xmpmeta and rdf:RDF start tags ExifTool lays, and their end tags.
+_XMP_OPEN = ("<x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='Image::ExifTool 12.76'>\n"
+             "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n")
+_XMP_CLOSE = "</rdf:RDF>\n</x:xmpmeta>\n"
+
+
+def _descriptions(*each):
+    return "".join("\n <rdf:Description rdf:about=''\n  %s>\n  %s\n </rdf:Description>\n" % one for one in each)
+
+
+@_item(".jpg")
+def no_wrapper_extended(path, exiftool=None, _ffmpeg=None):
+    """A phone's motion photo baked by ExifTool's write: its main XMP packet with no <?xpacket?> wrapper and no padding
+    (as the phone wrote it, which ExifTool's write keeps: XMP_NO_XPACKET), naming an extension in two segments that
+    holds the phone's HDR+ maker note alone, laid as one live photo's headers are (an EXIF segment first, the
+    descriptions' namespaces and order, the extension's size; every value fictional). 7 / 0 / 0 / 0 (every JPEG header, counted 2026-11-30): the
+    library joins it into the main packet for a write that outgrows the segment beside it, and lays the split with no
+    wrapper again."""
+    import base64
+    import random
+    from tagpup.files import containers, xmp_packet
+    note = random.Random(SEED).randbytes(57000)
+    extended = (_XMP_OPEN + _descriptions(("xmlns:GCamera='http://ns.google.com/photos/1.0/camera/'",
+                                           "<GCamera:HdrPlusMakernote>%s</GCamera:HdrPlusMakernote>"
+                                           % base64.b64encode(note).decode("ascii"))) + _XMP_CLOSE).encode("utf-8")
+    guid = hashlib.md5(extended).hexdigest().upper()
+    main = (_XMP_OPEN + _descriptions(
+        ("xmlns:xmpNote='http://ns.adobe.com/xmp/note/'", "<xmpNote:HasExtendedXMP>%s</xmpNote:HasExtendedXMP>" % guid),
+        _RDF_ROOT_DESCRIPTIONS[3], _RDF_ROOT_DESCRIPTIONS[6], _RDF_ROOT_DESCRIPTIONS[1], _RDF_ROOT_DESCRIPTIONS[5])
+        + _XMP_CLOSE).encode("utf-8")
+    parts = [segment(0xE1, containers.XMP_EXTENSION_HEAD + part) for part in xmp_packet.parts(extended)]
+    exif = _exif_of(laid_tiff("<", ifd0=[(0x010F, 2, b"Pixfone\0"), (0x0110, 2, b"PF 7\0")]))
+    return _before_picture(path, "no_wrapper_extended", exif, _xmp_of(main), *parts)
+
+
 #: An entry the damaged blocks share: IFD0's Make, held in its entry.
 _INLINE_MAKE = (0x010F, 2, 4, b"FC1\0")
 

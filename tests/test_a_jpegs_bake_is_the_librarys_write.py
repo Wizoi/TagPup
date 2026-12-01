@@ -12,8 +12,13 @@ of the bake's fields) and through ExifTool, the oracle (regions_of):
 - a rewrite stopped part way through the new file beside the photo (its share gone; a process killed leaves the same),
   or a crash once it is whole there: the photo holds its old bytes, and a settle, once the scratch file is old, writes
   the bake;
-- a photo whose packet the library's XMP editor refuses (rdf_root: a packet whose root is rdf:RDF, 225 / 0 / 0 / 0) is
-  refused with its sentence (field_values.BAKE_NOT_WRITTEN), the photo and its row as they were, and no ExifTool
+- the two live layouts ExifTool's write kept as it found them, each laid from a live photo's headers (tests/corpus.py):
+  a packet whose root is rdf:RDF with no x:xmpmeta (rdf_root, 225 / 0 / 0 / 0) given a bake of 1 and then of 40 faces,
+  its root kept, split into an extension in x:xmpmeta; a phone's motion photo whose main packet has no wrapper beside an
+  extension holding its maker note (no_wrapper_extended, 7 / 0 / 0 / 0) given a bake of 40, the extension joined in and
+  split anew with no wrapper; each undone to the bake it held, the root or the missing wrapper as found;
+- a bake the library's rewrite refuses (segment_edits.new_file's sentence, whatever the layout) is refused with it
+  (field_values.BAKE_NOT_WRITTEN), the photo and its row as they were, no file left beside it, and no ExifTool
   started: a JPEG's bake is never handed to ExifTool's write.
 Real ExifTool makes the photos (tests/corpus.py) and reads them as the oracle; a home of the test's own (FilesCase).
 """
@@ -31,7 +36,7 @@ import test_a_file_holds_what_exiftool_kept as kept  # noqa: E402
 from test_file_journal import EXIFTOOL, Crash, crash_at  # noqa: E402
 
 from tagpup.core import fields  # noqa: E402
-from tagpup.files import bake, containers, exiftool_session, field_values, in_place  # noqa: E402
+from tagpup.files import bake, containers, exiftool_session, field_values, in_place, segment_edits  # noqa: E402
 from tagpup.services import file_changes  # noqa: E402
 from tagpup.store import db  # noqa: E402
 
@@ -42,6 +47,17 @@ NOT_EXIFTOOLS = AssertionError("ExifTool's write was asked for a JPEG's bake")
 def bytes_of(path):
     with open(path, "rb") as handle:
         return handle.read()
+
+
+def main_packet_of(data):
+    """The packet of the JPEG `data`'s XMP segment, after its head."""
+    held = containers.read(io.BytesIO(data)).of_kind("xmp")[0]
+    return data[held.offset + 4 + len(containers.XMP_HEAD):held.end]
+
+
+def tag_of(found, name):
+    """The value of the tag `name` in the oracle's read `found`, whatever group names it."""
+    return next(value for key, value in found.items() if key.split(":")[-1] == name)
 
 
 def extension_of(data):
@@ -147,27 +163,86 @@ class AJpegsBakeIsTheLibrarysWrite(kept.BakeCase):
                                                           side_effect=crash_at(file_changes.SCRATCH_WRITTEN)), raises=True)
         self.settled(change, long_ago)
 
-    def test_a_photo_whose_packet_the_library_refuses_is_refused_with_its_sentence_and_exiftool_never_started(self):
-        folder = os.path.join(self.folder, "refused")
-        a = corpus.of("rdf_root", folder, EXIFTOOL)
+    def laid(self, name, subject):
+        """The corpus item `name`, in a folder of its own, its row as the indexer leaves it after reading `subject`."""
+        folder = os.path.join(self.folder, name)
+        a = corpus.of(name, folder, EXIFTOOL)
         conn = db.connect(self.library.path)
         try:
-            photo_rows.add_read(conn, a, {"XMP:Subject": ["Dune Départ", "Ellis Marlowe"]})
+            photo_rows.add_read(conn, a, {"XMP:Subject": subject})
             conn.commit()
         finally:
             conn.close()
+        return a
+
+    def oracle_of(self, path, *tags):
+        """ExifTool's read of `tags` of `path`, the oracle's, a binary value's bytes given (-b)."""
+        with exiftool_session.ExifToolSession(executable=EXIFTOOL) as et:
+            found = et.get_tags([path], tags=list(tags), params=["-struct", "-b"])[0]
+        return {key: value for key, value in found.items() if key != "SourceFile"}
+
+    def test_a_packet_whose_root_is_rdf_alone_is_baked_split_and_undone_its_root_kept(self):
+        a = self.laid("rdf_root", ["Dune Départ", "Ellis Marlowe"])
+        held = self.oracle_of(a, "XMP-tagpup:all", "XMP-dc:Subject", "XMP-GContainer:all")
+        changes = []
+        for faces in (1, 40):
+            with self.subTest(faces=faces):
+                values = self.values(faces, seed=faces)
+                result = self.baked(a, values)
+                self.assertEqual((1, []), (result.changed, result.errors))
+                changes.append(result.details["change"])
+                self.assert_reads_back(a, values, faces)
+                packet = main_packet_of(bytes_of(a))
+                self.assertEqual((True, False), (packet.startswith(b"<?xpacket"), b"xmpmeta" in packet),
+                                 "the root was not kept as found")
+                self.assertEqual(faces == 40, bool(extension_of(bytes_of(a))), "an extension only past 64 KB")
+        self.assertEqual(tag_of(held, "Subject"), tag_of(self.oracle_of(a, "XMP-dc:Subject"), "Subject"))
+        for change in reversed(changes):
+            with self.library_alone():
+                undone = self.undo(change)
+            self.assertEqual((1, []), (undone.changed, undone.errors))
+        self.assertEqual((held, {}, []), (self.oracle_of(a, "XMP-tagpup:all", "XMP-dc:Subject", "XMP-GContainer:all"),
+                                          self.regions_of(a), extension_of(bytes_of(a))))
+        self.assertNotIn(b"xmpmeta", main_packet_of(bytes_of(a)))
+
+    def test_a_motion_photo_whose_main_packet_has_no_wrapper_beside_an_extension_is_rebaked_and_undone(self):
+        a = self.laid("no_wrapper_extended", [])
+        before = bytes_of(a)
+        held = self.oracle_of(a, "XMP-tagpup:all", "XMP-GCamera:all", "XMP-GContainer:all")
+        values = self.values(40)
+        result = self.baked(a, values)
+        self.assertEqual((1, []), (result.changed, result.errors))
+        self.assert_reads_back(a, values, 40)
+        packet = main_packet_of(bytes_of(a))
+        self.assertEqual((False, True), (packet.startswith(b"<?xpacket"), packet.endswith(b"</x:xmpmeta>\n")),
+                         "the main packet was given a wrapper or padding")
+        self.assertTrue(extension_of(bytes_of(a)))
+        self.assertEqual(tag_of(held, "HDRPlusMakerNote"),
+                         tag_of(self.oracle_of(a, "XMP-GCamera:all"), "HDRPlusMakerNote"), "the maker note")
+        self.assertEqual(kept.picture_of(before), kept.picture_of(bytes_of(a)))
+        with self.library_alone():
+            undone = self.undo(result.details["change"])
+        self.assertEqual((1, []), (undone.changed, undone.errors))
+        self.assertEqual((held, {}), (self.oracle_of(a, "XMP-tagpup:all", "XMP-GCamera:all", "XMP-GContainer:all"),
+                                      self.regions_of(a)))
+        self.assertFalse(main_packet_of(bytes_of(a)).startswith(b"<?xpacket"))
+
+    def test_a_bake_the_librarys_rewrite_refuses_is_refused_with_its_sentence_and_exiftool_never_started(self):
+        a = self.make_read("a.jpg")
         before, row = bytes_of(a), self.rows("SELECT * FROM photos WHERE path = ?", (a,))
         written = exiftool_fields.opened(self, EXIFTOOL)
-        values = self.values(2)
-        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=AssertionError("ExifTool started")):
+        values = self.values(40)        # past the XMP segment: the rewrite's
+        refused = containers.Refusal("Its layout is one TagPup does not rewrite.")
+        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=AssertionError("ExifTool started")), \
+                mock.patch.object(segment_edits, "new_file", return_value=refused):
             result = file_changes.write_fields(self.library, "bake", written, [a], list(values),
                                                lambda path, held: file_changes.Plan(after=values))
         self.assertEqual((0, [a]), (result.changed, [what for what, _why in result.errors]))
         said = str(result.errors[0][1])
         self.assertIn(field_values.BAKE_NOT_WRITTEN.split(":")[0], said)
-        self.assertIn("The packet holds no rdf:RDF inside an x:xmpmeta.", said)
+        self.assertIn(refused.reason, said)
         self.assertEqual((before, row), (bytes_of(a), self.rows("SELECT * FROM photos WHERE path = ?", (a,))))
-        self.assertEqual(["rdf_root.jpg"], os.listdir(folder), "a file was left beside the photo")
+        self.assertFalse(os.path.exists(exiftool_session.scratch_of(a)), "a file was left beside the photo")
 
 
 if __name__ == "__main__":

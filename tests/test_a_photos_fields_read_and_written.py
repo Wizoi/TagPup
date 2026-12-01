@@ -91,13 +91,15 @@ FORMATS = {".jpg": "jpeg", ".png": "png", ".tif": "tiff"}
 NEW_ENTRY = ("an Exif IFD entry its EXIF lacks (DateTimeOriginal), data after the IFD's table: exif_block moves IFD0's "
              "table alone")
 REWRITTEN_BY_EXIFTOOL = {
-    "rdf_root": ("a packet whose root is rdf:RDF, no x:xmpmeta: the XMP editor refuses its edit", None),
+    "rdf_root": ("no EXIF segment, which the library's rewrite of a keyword (EXIF:XPKeywords) does not make; its patch "
+                 "leaves that copy stale", ("keyword added",)),
     "no_taken": (NEW_ENTRY, None),
 }
 #: The (item, operation) writes whose photo's extended XMP holds a property written at another value: the library's
 #: rewrite joins the extension into the packet, edits the whole and splits it anew (segment_edits._xmp_rewritten), so
 #: its extension segments are the write's. A re-bake over a bake that spans one (extended_xmp holds a bake of 40).
-EXTENSION_JOINED = {("extension_holds_subject", "keyword added"), ("extended_xmp", "a bake of 1")}
+EXTENSION_JOINED = {("extension_holds_subject", "keyword added"), ("extended_xmp", "a bake of 1"),
+                    ("no_wrapper_extended", "a bake of 40")}
 
 #: The suite's own operations beside metadata_check.OPERATIONS (decision 3 of the plan).
 TITLE = "Gulls over the breakwater"
@@ -137,7 +139,8 @@ WRITES = {
                               {"Date Taken shifted": P, "turned right": P}),
     "nul_xmp": (("keyword added",), R, {}),
     "no_wrapper": (("keyword added",), R, {}),
-    "rdf_root": (("keyword added",), R, {}),
+    "rdf_root": (("keyword added", "a bake of 1", "a bake of 40"), P, dict.fromkeys(("a bake of 1", "a bake of 40"), R)),
+    "no_wrapper_extended": (("keyword added", "a bake of 40"), R, {}),
     "other_appn": (("keyword added", "Date Taken shifted"), P, {}),
     "thumb_turn": (("turned right", "mirrored"), P, {}),
     "png": (PHOTO, R, {}),
