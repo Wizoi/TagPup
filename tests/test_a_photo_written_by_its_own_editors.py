@@ -421,13 +421,14 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
             self.assertEqual(2, len(containers.read(io.BytesIO(variant)).of_kind("iptc")), name)
             self.assertIsNone(in_place._header_of(io.BytesIO(variant)), name)
         # a split holding no IPTC block (0 live): the gate lets it through, and a write naming an IPTC field is no write of
-        # the library's (ExifTool's, until J3c), never a block made in a segment chosen by default
+        # the library's (refused with its sentence), never a block made in a segment chosen by default
         bare = (original[:first.offset] + corpus.segment(0xED, head + thumbnail[:at])
                 + corpus.segment(0xED, head + thumbnail[at:] + corpus.DIGEST) + original[first.end:])
         found = in_place._header_of(io.BytesIO(bare))
         self.assertIsNotNone(found)
         self.assertIsNone(segment_edits.new_header(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
-        self.assertIsNone(segment_edits.new_file(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
+        self.assertEqual(containers.Refusal("Its APP13 segments hold no IPTC block to edit or to make."),
+                         segment_edits.new_file(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
         second = containers.read(io.BytesIO(read(a))).of_kind("iptc")[1]
         kept = read(a)[second.offset:second.end]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
