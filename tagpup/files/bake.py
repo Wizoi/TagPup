@@ -43,7 +43,7 @@ from tagpup.core import fields, orientation
 from tagpup.files import exiftool_session, images
 
 #: TagPup's XMP namespace: its group as ExifTool names it, and its URI.
-NAMESPACE = "XMP-tagpup"
+NAMESPACE = fields.BAKE_NAMESPACE
 URI = "http://ns.tagpup.app/bake/1.0/"
 
 #: The keys of a bake in a record read under READ_ARGS (`-G` names the family-0 group, XMP).

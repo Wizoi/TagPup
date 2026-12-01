@@ -311,6 +311,13 @@ class AsTheAppWrites:
 
 
 @unittest.skipIf(EXIFTOOL_PATH is None or FFMPEG.problem, "ExifTool or ffmpeg not installed")
+class TheBakesFieldsAreNamedOnce(unittest.TestCase):
+    def test_the_fields_a_bake_writes_are_the_fields_the_editor_places(self):
+        self.assertEqual(set(fields.BAKE_FIELDS), set(bake.WRITTEN.values()))
+        self.assertTrue(set(fields.BAKE_FIELDS) <= set(fields.EDITED_AS))
+        self.assertEqual(["XMP:" + name for name in fields.BAKE_NAMES], list(bake.OWN))
+
+
 class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
     def setUp(self):
         super().setUp()
