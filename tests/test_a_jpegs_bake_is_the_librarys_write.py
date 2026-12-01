@@ -16,10 +16,9 @@ of the bake's fields) and through ExifTool, the oracle (regions_of):
   a packet whose root is rdf:RDF with no x:xmpmeta (rdf_root, 225 / 0 / 0 / 0) given a bake of 1 and then of 40 faces,
   its root kept, split into an extension in x:xmpmeta; a phone's motion photo whose main packet has no wrapper beside an
   extension holding its maker note (no_wrapper_extended, 7 / 0 / 0 / 0) given a bake of 40, the extension joined in and
-  split anew with no wrapper; each undone to the bake it held, the root or the missing wrapper as found;
-- a bake the library's rewrite refuses (segment_edits.new_file's sentence, whatever the layout) is refused with it
-  (field_values.BAKE_NOT_WRITTEN), the photo and its row as they were, no file left beside it, and no ExifTool
-  started: a JPEG's bake is never handed to ExifTool's write.
+  split anew with no wrapper; each undone to the bake it held, the root or the missing wrapper as found.
+A bake the library refuses is refused as every JPEG write is (field_values.JPEG_NOT_WRITTEN), with no ExifTool started:
+tests/test_a_jpeg_written_with_no_exiftool.py.
 Real ExifTool makes the photos (tests/corpus.py) and reads them as the oracle; a home of the test's own (FilesCase).
 """
 import io
@@ -36,7 +35,7 @@ import test_a_file_holds_what_exiftool_kept as kept  # noqa: E402
 from test_file_journal import EXIFTOOL, Crash, crash_at  # noqa: E402
 
 from tagpup.core import fields  # noqa: E402
-from tagpup.files import bake, containers, exiftool_session, field_values, in_place, segment_edits  # noqa: E402
+from tagpup.files import bake, containers, exiftool_session, field_values, in_place  # noqa: E402
 from tagpup.services import file_changes  # noqa: E402
 from tagpup.store import db  # noqa: E402
 
@@ -226,23 +225,6 @@ class AJpegsBakeIsTheLibrarysWrite(kept.BakeCase):
         self.assertEqual((held, {}), (self.oracle_of(a, "XMP-tagpup:all", "XMP-GCamera:all", "XMP-GContainer:all"),
                                       self.regions_of(a)))
         self.assertFalse(main_packet_of(bytes_of(a)).startswith(b"<?xpacket"))
-
-    def test_a_bake_the_librarys_rewrite_refuses_is_refused_with_its_sentence_and_exiftool_never_started(self):
-        a = self.make_read("a.jpg")
-        before, row = bytes_of(a), self.rows("SELECT * FROM photos WHERE path = ?", (a,))
-        written = exiftool_fields.opened(self, EXIFTOOL)
-        values = self.values(40)        # past the XMP segment: the rewrite's
-        refused = containers.Refusal("Its layout is one TagPup does not rewrite.")
-        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=AssertionError("ExifTool started")), \
-                mock.patch.object(segment_edits, "new_file", return_value=refused):
-            result = file_changes.write_fields(self.library, "bake", written, [a], list(values),
-                                               lambda path, held: file_changes.Plan(after=values))
-        self.assertEqual((0, [a]), (result.changed, [what for what, _why in result.errors]))
-        said = str(result.errors[0][1])
-        self.assertIn(field_values.BAKE_NOT_WRITTEN.split(":")[0], said)
-        self.assertIn(refused.reason, said)
-        self.assertEqual((before, row), (bytes_of(a), self.rows("SELECT * FROM photos WHERE path = ?", (a,))))
-        self.assertFalse(os.path.exists(exiftool_session.scratch_of(a)), "a file was left beside the photo")
 
 
 if __name__ == "__main__":
