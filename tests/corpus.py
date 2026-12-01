@@ -429,7 +429,7 @@ DIGEST = resource(0x0425, bytes(range(16)))
 
 
 def second_app13(data):
-    """The JPEG `data` whose APP13 is split over two segments as every live one is (0 / 2 / 3 / 0, counted 2026-11-30):
+    """The JPEG `data` whose APP13 is split over two segments as every live one is (0 / 2 / 0 / 3, counted 2026-11-30):
     the first its resources then the first SPLIT_AT bytes of a thumbnail resource, the second the rest of the
     thumbnail and the IPTCDigest, each segment its own "Photoshop 3.0" head."""
     from tagpup.files import containers
@@ -1472,6 +1472,16 @@ def iptc_tail(path, exiftool, _ffmpeg=None):
     """`tagged`, its IPTC block ending in a Keywords dataset that says 64 bytes and holds 5, as the 251 / 0 / 0 / 0 JPEGs
     hold bytes no whole dataset: read up to it, kept byte for byte by a write (J3b)."""
     return _laid(path, exiftool, "tagged", _app13_laid("tagged", lambda data: data + b"\x1c\x02\x19\x00\x40short"))
+
+
+@_item(".jpg")
+def iptc_hidden_datasets(path, exiftool, _ffmpeg=None):
+    """`tagged`, its IPTC block laid as the 251 / 0 / 0 / 0 JPEGs lay it: 25 NUL bytes, then a UTF-8 marker (1:90), a
+    By-line (2:80) and a Caption-Abstract (2:120), whole datasets that no reader reads (ExifTool: "Bad IPTC data tag",
+    marker 0x0) and a write keeps byte for byte (J3b). The values are fictional."""
+    hidden = (_dataset(1, 90, b"\x1b%G") + _dataset(2, 80, "Rowan Fictional".encode()) +
+              _dataset(2, 120, "A harbour at dusk".encode()))
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", lambda data: bytes(25) + hidden))
 
 
 @_item(".jpg")

@@ -118,7 +118,7 @@ WRITES = {
     "app13_without_iptc": (("caption set", "keyword added"), P, {}),
     "two_app13": (("last keyword taken off", "caption cleared"), P, {}),
     **{name: (("last keyword taken off", "caption cleared", "keyword added"), P, {})
-       for name in ("iptc_tail", "iptc_utf8_marked_twice", "app13_phut", "app13_stray")},
+       for name in ("iptc_tail", "iptc_hidden_datasets", "iptc_utf8_marked_twice", "app13_phut", "app13_stray")},
     "two_exif": (("Date Taken shifted", "turned right", "last keyword taken off", "caption cleared"), P, {}),
     "extended_xmp": (("keyword added", "last keyword taken off", "turned right", "a bake of 40"), P,
                      {"a bake of 40": R}),
