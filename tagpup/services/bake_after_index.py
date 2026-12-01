@@ -241,9 +241,9 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
     if write:
         owe_first(library, folders, handed)
     # One deadline for the run (Fields.together): a share away ends it at that folder, the rest baked by the next index.
+    # A folder of JPEGs starts no ExifTool; a PNG's or a TIFF's read whose ExifTool will not start raises, ending the run
+    # once, not as an unreadable line a photo (Fields.read).
     with fields.together():
-        if folders and write:
-            fields.ready_to_write()   # an ExifTool that will not start fails the run once, not as an unreadable line per photo
         for number, folder in enumerate(folders, 1):
             if stop is not None and stop():
                 break
