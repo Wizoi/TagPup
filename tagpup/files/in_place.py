@@ -28,8 +28,8 @@ segment at its old length (XMP by the whitespace before its packet's end, EXIF b
 by a dummy 8BIM resource, containers.PAD_RESOURCE). It is not a patch's, and the caller rewrites the whole file, when
 the file is no JPEG or holds two XMP segments, or two APP13 it does not tell apart (`_header_of`), or
 the writer answers no header (segment_edits' rules: a change that does not fit, a segment it would have to make, a field
-it does not write, an XMP packet in IFD0, a property its extended XMP holds). An extended XMP's segments are never
-written: the main packet is patched and they keep their bytes (J3b). The photo is opened once, with no sharing on Windows, from the
+it does not write, a property its extended XMP holds at another value, which the rewrite joins into the packet). An
+extended XMP's segments are never written by a patch: the main packet is patched and they keep their bytes (J3b). The photo is opened once, with no sharing on Windows, from the
 read of its header to the last byte written, so no other program writes it, nor reads it half written, meanwhile; one
 that holds it open already makes it the rewrite's. Every read and write of it is bounded (shares.bounded, SECONDS).
 
