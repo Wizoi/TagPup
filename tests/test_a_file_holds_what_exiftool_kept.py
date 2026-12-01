@@ -26,8 +26,10 @@ the guard that leaves a file another program changed since its write -> test_a_f
 
 A bake (tagpup.files.bake) is kept as ExifTool keeps it too: its regions are one structure, journaled as ONE text, the
 canonical serialised form ExifTool writes as given, so the text a read gives is the text written (4000 and 4000.0 alike, a
-float of 17 digits exactly); a dict in a plan is refused (it was planned as "clear the regions"), and so is a session that
-does not know TagPup's namespace (ABakeIsWritten).
+float of 17 digits exactly); a dict in a plan is refused (it was planned as "clear the regions"), and so is ExifTool's
+write in a session that does not know TagPup's namespace (ABakeIsWritten). A JPEG's bake is the library's since J3c: an
+XMP segment of NUL bytes is given a packet and the bake, and a region field MWG does not define is laid as given; the
+tests of ExifTool's bake write ask for it (`by_exiftool`) until cut 2 deletes it.
 """
 import errno
 import io
@@ -420,7 +422,7 @@ class ABakeIsWritten(BakeCase):
             self.bake([a], {fields.REGION_INFO: regions})
         with ExifToolSession(executable=EXIFTOOL) as et:
             with self.assertRaises(ValueError):
-                field_values._write(et, a, self.values(1))
+                field_values._write(et, a, self.values(1), by_exiftool=True)
         self.assertEqual((None, written), (self.last_change(), os.stat(a).st_mtime_ns))
 
     def test_a_structure_reads_back_as_the_text_written(self):
@@ -447,38 +449,36 @@ class ABakeIsWritten(BakeCase):
                     self.assertEqual({fields.REGION_INFO: [text]}, et.read_one(a, [fields.REGION_INFO]))
                 self.assertEqual(name, self.regions_of(a)["XMP:RegionInfo"]["RegionList"][0]["Name"])
 
-    def test_a_region_field_exiftool_does_not_know_fails_the_write_and_writes_no_byte_of_the_photo(self):
-        # ExifTool writes the rest of the structure, warns, and succeeds: a write recorded it as made (#1881). Its warning
-        # comes before the photo's first byte, of the header's copy a patch writes or of the new file a rewrite writes
-        # beside it: the write is refused there, the photo as it was and the bake withdrawn, whichever writes it.
+    def test_a_region_field_exiftool_does_not_know_is_laid_as_written_and_read_alike(self):
+        # ExifTool's write refused it (#1881: it warned, and the write was withdrawn). The library lays any field a
+        # region names in MWG's namespace, and no writer of TagPup's makes one (bake.region_text's of bake.values names
+        # Type, Name, Area and AppliedToDimensions alone): what is written is what ExifTool and the library read back.
         text = bake.region_text({"RegionList": [{"Type": "Face", "Bogus": "1"}]})
-        for patched in (True, False):
-            with self.subTest(patched=patched), mock.patch.object(field_values, "PATCH_IN_PLACE", patched):
-                a = self.make_read("patched.jpg" if patched else "rewritten.jpg")
-                before = bytes_of(a)
-                result = file_changes.write_fields(self.library, "bake", exiftool_fields.opened(self, EXIFTOOL), [a], [fields.REGION_INFO],
-                                                   lambda path, held: file_changes.Plan(after={fields.REGION_INFO: [text]}))
-                self.assertEqual(0, result.changed)
-                self.assertIn("is not a field of", str(result.errors))
-                self.assertEqual([], self.states(result.details["change"]), "a bake that wrote nothing is kept")
-                self.assertEqual(before, bytes_of(a), "the photo was written")
-                self.assertNotIn(os.path.basename(exiftool_session.scratch_of(a)), os.listdir(os.path.dirname(a)))
+        a = self.make_read("a.jpg")
+        with mock.patch.object(ExifToolSession, "execute", side_effect=AssertionError("ExifTool was asked to write")):
+            result = file_changes.write_fields(self.library, "bake", exiftool_fields.opened(self, EXIFTOOL), [a],
+                                               [fields.REGION_INFO],
+                                               lambda path, held: file_changes.Plan(after={fields.REGION_INFO: [text]}))
+        self.assertEqual((1, [], ["done"]), (result.changed, result.errors, self.states(result.details["change"])))
+        self.assertEqual({"RegionList": [{"Type": "Face", "Bogus": 1}]}, self.regions_of(a)["XMP:RegionInfo"])
+        self.assertEqual([text], field_values._value(field_values._jpeg_row(a, [fields.REGION_INFO]), fields.REGION_INFO))
 
-    def test_a_photo_whose_xmp_segment_is_all_zero_bytes_fails_the_write_not_recorded_as_written(self):
-        # ExifTool warns "Invalid XMP", exits 0 and leaves the file as it was (#2349).
+    def test_a_photo_whose_xmp_segment_is_all_zero_bytes_is_given_a_packet_and_the_bake(self):
+        # ExifTool warned "Invalid XMP", exited 0 and left the file as it was (#2349): the bake was refused. The library
+        # gives the segment a blank packet and the bake (segment_edits._edited), as it gives a photo with none.
         a = self.make_read("a.jpg")
         self.outside(a, "-XMP-dc:Subject=seed")
         with open(a, "rb") as handle:
             before = corpus.xmp_of_zeros(handle.read())
         with open(a, "wb") as handle:
             handle.write(before)
-        text = bake.region_text({"RegionList": [{"Type": "Face", "Name": "Face"}]})
-        result = file_changes.write_fields(self.library, "bake", exiftool_fields.opened(self, EXIFTOOL), [a], [fields.REGION_INFO],
-                                           lambda path, held: file_changes.Plan(after={fields.REGION_INFO: [text]}))
-        self.assertEqual(0, result.changed)
-        self.assertIn("Invalid XMP", str(result.errors))
-        with open(a, "rb") as handle:
-            self.assertEqual(before, handle.read())
+        values = self.values(2)
+        result = self.bake([a], values)
+        self.assertEqual((1, [], ["done"]), (result.changed, result.errors, self.states(result.details["change"])))
+        self.assert_baked(a, values, 2)
+        self.assertEqual(picture_of(before), picture_of(bytes_of(a)))
+        with ExifToolSession(executable=EXIFTOOL) as et:
+            self.assertNotIn("Invalid XMP", str(et.get_tags([a], tags=["ExifTool:Warning"])[0]))
 
     def test_a_jpeg_holding_regions_in_a_foreign_namespace_is_refused_by_the_own_reader(self):
         # No live file holds them (the J2 census): refused, never baked over nor put back (DECISIONS 2026-11-29).
@@ -501,7 +501,7 @@ class ABakeIsWritten(BakeCase):
                 et.terminate()
                 field_values._read_one(et, a, [fields.REGION_INFO])
                 with self.assertRaisesRegex(RuntimeError, "is not defined"):
-                    field_values._write(et, a, self.values(1))
+                    field_values._write(et, a, self.values(1), by_exiftool=True)
 
     def test_a_jpeg_holding_apple_photos_regions_is_refused_by_the_own_reader(self):
         # No live file holds them (the J2 census): refused, never baked over nor put back (DECISIONS 2026-11-29).
