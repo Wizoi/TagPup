@@ -4,8 +4,8 @@ Pure: bytes in, bytes out, no file and no container; a JPEG's segment and a clip
 
 `read(packet)` is {name: value} of the owned properties the packet holds (a Bag a list of str, the rest a str);
 `read(packet, also=True)` the properties READ as well, which nothing edits -- the bake's among them, a structure or a
-list as ExifTool's `-struct` read answers it (_structured), in the forms ExifTool writes it -- and a packet whose root is rdf:RDF with no x:xmpmeta in a
-whole wrapper (a photo's read: segment_edits.held; an edit refuses that packet). A text
+list as ExifTool's `-struct` read answers it (_structured), in the forms ExifTool writes it. A packet whose root is
+rdf:RDF with no x:xmpmeta, in a whole wrapper, is read and edited, its root kept as found (_Packet). A text
 property is read alike written as an element or as an attribute of rdf:Description (`xmp:CreateDate="..."`, as Adobe's
 tools write a clip's packet); an edit changes such an attribute's value where it stands, or removes the attribute, and
 a property added to a self-closing `<rdf:Description .../>` opens it.
@@ -50,6 +50,10 @@ from xml.parsers import expat
 from tagpup.files import bake, containers
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+_META = "adobe:ns:meta/"
+#: The x:xmpmeta start tag of a packet the library lays whole: a blank one, and an extended packet split from a packet
+#: whose root is rdf:RDF (ExifTool's extended packet is always in one: WriteXMP.pl, LimitXMPSize).
+_XMPMETA_OPEN = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'>\n"
 _DC = "http://purl.org/dc/elements/1.1/"
 _MWG_RS = "http://www.metadataworkinggroup.com/schemas/regions/"
 #: The namespaces of the structures MWG's regions name, and the prefix ExifTool declares each by: a region's Area's
@@ -325,9 +329,10 @@ class _Packet:
     """A packet read: its descriptions, the owned properties' (description, node) and values, and its padding's span
     (None for a packet with no wrapper). Whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to
     2,054 blanks, counted 2026-11-30) is taken, as ExifTool reads it, and an edit keeps it byte for byte after the end.
-    `reading`: a read alone (read's `also`), which takes an rdf:RDF root with no x:xmpmeta inside a whole wrapper, as
-    ExifTool reads one (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29); an edit refuses it, since what it would
-    write round the root is no rule TagPup has."""
+    A root of rdf:RDF with no x:xmpmeta inside a whole wrapper (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29)
+    is taken as an x:xmpmeta's rdf:RDF, for a read and an edit: the edit lays no x:xmpmeta round it, as ExifTool's write
+    lays none round a root it found so (WriteXMP.pl, XMP_NO_XMPMETA). `reading`: a read alone (read's `also`), which
+    finds a property's local name in any case."""
 
     def __init__(self, data, names=_NAMES, reading=False):
         if data[:3] == b"\xef\xbb\xbf" or data[:2] in (b"\xfe\xff", b"\xff\xfe") or b"\0" in data[:4]:
@@ -342,10 +347,10 @@ class _Packet:
         else:
             raise _Refused("The packet's <?xpacket?> wrapper is not whole, or bytes lie outside it.")
         rdf = [node for node in root.children if node.name() == (RDF, "RDF")]
-        if reading and self.padding is not None and root.name() == (RDF, "RDF"):
+        if self.padding is not None and root.name() == (RDF, "RDF"):
             rdf = [root]
-        elif root.name() != ("adobe:ns:meta/", "xmpmeta") or len(rdf) != 1:
-            raise _Refused("The packet holds no rdf:RDF inside an x:xmpmeta.")
+        elif root.name() != (_META, "xmpmeta") or len(rdf) != 1:
+            raise _Refused("The packet holds no rdf:RDF inside an x:xmpmeta, nor one alone inside a whole wrapper.")
         self.root, self.rdf, self.descriptions = root, rdf[0], rdf[0].children
         if not self.descriptions or any(node.name() != (RDF, "Description") for node in self.descriptions):
             raise _Refused("The packet's rdf:RDF holds something other than rdf:Description, or nothing.")
@@ -641,7 +646,7 @@ def padding(size):
 
 #: A packet holding one empty rdf:Description, laid out as ExifTool lays one (its padding follows: blank).
 _BLANK = (b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>\n"
-          b"<x:xmpmeta xmlns:x='adobe:ns:meta/'>\n"
+          + _XMPMETA_OPEN +
           b"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n\n"
           b" <rdf:Description rdf:about=''/>\n"
           b"</rdf:RDF>\n"
@@ -705,22 +710,25 @@ def split(packet):
     (MAIN_MOST) as it is; else its padding but its last line break dropped, where that fits, as ExifTool lays none where
     its reserve would not fit; else split by whole rdf:Description, each with the whitespace before it: the smallest kept
     in the main packet while they fit, the rest moved, in the packet's order, into an extended packet that opens and
-    closes x:xmpmeta and rdf:RDF as the packet does (no wrapper), and an rdf:Description holding
-    xmpNote:HasExtendedXMP, the extended packet's GUID (parts), laid first in the main packet, its padding RESERVE where
-    that fits, else none. A Refusal for a packet with no wrapper or holding HasExtendedXMP already (an extension of its
-    own, kept byte for byte: segment_edits), or whose main packet would not fit; one with `fault` for a split that does
-    not read back as `packet` (NOT_SPLIT)."""
+    closes x:xmpmeta and rdf:RDF as the packet does (no wrapper; an x:xmpmeta laid round a root of rdf:RDF, as ExifTool
+    lays every extended packet), and an rdf:Description holding xmpNote:HasExtendedXMP, the extended packet's GUID
+    (parts), laid first in the main packet, its padding RESERVE where that fits, else none. A main packet with no wrapper
+    (7 / 0 / 0 / 0 beside an extension, a phone's motion photo, counted 2026-11-30) is laid with none and no padding, as
+    ExifTool's write lays a packet it read with none (XMP_NO_XPACKET). A Refusal for a packet holding HasExtendedXMP
+    already (an extension of its own, kept byte for byte: segment_edits), or whose main packet would not fit; one with
+    `fault` for a split that does not read back as `packet` (NOT_SPLIT)."""
     if len(packet) <= MAIN_MOST:
         return packet, None
     try:
         held, before = _Packet(packet), read(packet, also=True)
         if isinstance(before, containers.Refusal):
             raise _Refused(before.reason)
-        if held.padding is None or EXTENDED in before:
-            raise _Refused("Its XMP, over its segment, has no wrapper or names an extension already.")
-        begin, end = held.padding
+        if EXTENDED in before:
+            raise _Refused("Its XMP, over its segment, names an extension already.")
+        wrapped = held.padding is not None
+        begin, end = held.padding if wrapped else (len(packet), len(packet))
         least = packet[:begin] + padding(containers.XMP_PADDING_LEAST) + packet[end:]
-        if len(least) <= MAIN_MOST:
+        if wrapped and len(least) <= MAIN_MOST:
             return least, None
         first, rdf = held.descriptions[0], held.rdf
         ends = [rdf.open_end] + [description.end for description in held.descriptions]
@@ -731,7 +739,8 @@ def split(packet):
             b"</xmpNote:HasExtendedXMP>\n </%s>" % (tag, first.prefix.encode(), _escaped_attribute(about, "'"),
                                                     _NOTE.encode(), b"0" * 32, tag)
         tail = packet[ends[-1]:held.root.end]
-        size = begin - (ends[-1] - rdf.open_end) + len(note) + containers.XMP_PADDING_LEAST + len(packet) - end
+        size = (begin - (ends[-1] - rdf.open_end) + len(note) + len(packet) - end
+                + (containers.XMP_PADDING_LEAST if wrapped else 0))
         kept = set()
         for index in sorted(range(len(blocks)), key=lambda each: len(blocks[each])):
             if size + len(blocks[index]) <= MAIN_MOST:
@@ -739,13 +748,17 @@ def split(packet):
                 size += len(blocks[index])
         if size > MAIN_MOST:
             raise _Refused("Its XMP does not fit its segment even split.")
-        extended = (packet[held.root.start:rdf.open_end] + b"".join(blocks[each] for each in range(len(blocks))
-                                                                    if each not in kept) + tail + b"\n")
+        opened, closed = (_XMPMETA_OPEN, b"\n</x:xmpmeta>") if held.root is rdf else (b"", b"")
+        extended = (opened + packet[held.root.start:rdf.open_end] + b"".join(
+            blocks[each] for each in range(len(blocks)) if each not in kept) + tail + closed + b"\n")
         guid = parts(extended)[0][:32]
         main = packet[:rdf.open_end] + note.replace(b"0" * 32, guid) + b"".join(
             blocks[each] for each in sorted(kept)) + tail
-        pad = RESERVE if size - containers.XMP_PADDING_LEAST + RESERVE <= MAIN_MOST else containers.XMP_PADDING_LEAST
-        main += padding(pad) + packet[end:]
+        if wrapped:
+            pad = RESERVE if size - containers.XMP_PADDING_LEAST + RESERVE <= MAIN_MOST else containers.XMP_PADDING_LEAST
+            main += padding(pad) + packet[end:]
+        else:
+            main += packet[held.root.end:]
     except _Refused as why:
         return containers.Refusal(str(why))
     found, moved = read(main, also=True), read(extended, also=True)
@@ -760,14 +773,15 @@ def rejoined(main, extended):
     the main packet's, and the main packet's xmpNote:HasExtendedXMP taken out (its rdf:Description with it, where it
     holds nothing else, as `split` and ExifTool lay it) -- the photo's XMP as one packet, for a rewrite to edit and lay
     again (`split`), as ExifTool's write reads both and writes them anew. A Refusal for a pair the edit could not take
-    as one: a main packet with no wrapper or not naming its extension, an extended packet whose rdf:RDF binds other
-    prefixes than the main packet's."""
+    as one: a main packet not naming its extension, an extended packet whose rdf:RDF binds other prefixes than the main
+    packet's (x:xmpmeta's own aside: a root of rdf:RDF has none). A main packet with no wrapper (7 / 0 / 0 / 0 beside an
+    extension) is joined as one with: the edit grows it, and `split` lays it with none again."""
     try:
         held = _Packet(main, {**_NAMES, (_NOTE, "HasExtendedXMP"): EXTENDED})
         more = _Packet(extended)
-        if held.padding is None or EXTENDED not in held.nodes:
-            raise _Refused("Its main XMP packet has no wrapper or does not name its extension.")
-        if more.rdf.scope != held.rdf.scope:
+        if EXTENDED not in held.nodes:
+            raise _Refused("Its main XMP packet does not name its extension.")
+        if _bound(more.rdf) != _bound(held.rdf):
             raise _Refused("Its extended XMP binds other prefixes than its main packet.")
         description, node = held.nodes[EXTENDED]
         if isinstance(node, _Attribute):
@@ -783,6 +797,11 @@ def rejoined(main, extended):
         return main[:cut[0]] + main[cut[1]:last] + moved + main[last:]
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def _bound(node):
+    """{URI: prefix} in scope at `node` but x:xmpmeta's own namespace."""
+    return {uri: prefix for uri, prefix in node.scope.items() if uri != _META}
 
 
 def _value_spans(node):
