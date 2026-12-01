@@ -20,11 +20,12 @@ it fits, else the same rewrite). Then compared, a difference each:
   holds what it held), and ExifTool's whole read of the two, tag for tag (field_values.oracle: every copy of a tag, each by its
   family 0 and 1 groups, what SET_ASIDE names aside), a tag held empty as one not held (fields.field_values: an empty
   caption ExifTool's rewrite drops and the own writer's patch leaves): a copy the own writer left stale holds the
-  original's value, and KNOWN tags may differ;
+  original's value, KNOWN tags may differ, and so may a MADE tag neither the original nor the own copy holds;
 - what ExifTool says of each copy as it reads it (each warning and error of its validation, by its text: field_values.READER_SAYS),
   where the own writer's copy says a thing neither ExifTool's copy nor the original says (one ExifTool heals as it reads
   still reads the same tags, and another reader may refuse it; a warning the original held already is not the writer's,
-  and a copy saying fewer of the original's is no worse: its validation's counts are not compared);
+  and a copy saying fewer of the original's is no worse: its validation's counts are not compared; nor is its saying
+  the copy lacks a MADE tag the original does not hold, MADE_SAYS);
 - a side failing where the other wrote; a copy that could not be compared;
 - a side whose second write of the same values changes a byte of its copy (each writer's write is idempotent).
 How each side wrote (patch, rewrite, unchanged, failed) is counted, and whether both agree; a disagreement is counted by
@@ -74,6 +75,16 @@ SET_ASIDE = frozenset({"SourceFile", "File", "Composite", "ExifTool:ExifToolVers
 #: an XMP-only save does not write as it was (DECISIONS 2026-11-03, 2026-11-05); no reader reads them.
 KNOWN = frozenset({"XMP:XMP-x:XMPToolkit", "EXIF:IFD1:ThumbnailOffset", "IPTC:EnvelopeRecordVersion",
                    "IPTC:ApplicationRecordVersion"})
+#: The tags the EXIF standard requires of an IFD, which ExifTool's rewrite gives an IFD it makes and the library's does
+#: not: an EXIF segment the photo lacked (its IFD0) or an Exif IFD its EXIF lacked, made by the library, holds the fields
+#: written alone (exif_block; DECISIONS 2026-12-01). A difference in one the original does not hold and the own copy
+#: does not either is no difference; one the original holds is compared as any tag.
+MADE = frozenset({"EXIF:IFD0:XResolution", "EXIF:IFD0:YResolution", "EXIF:IFD0:ResolutionUnit",
+                  "EXIF:IFD0:YCbCrPositioning", "EXIF:ExifIFD:ExifVersion", "EXIF:ExifIFD:ComponentsConfiguration",
+                  "EXIF:ExifIFD:ColorSpace", "EXIF:ExifIFD:ExifImageWidth", "EXIF:ExifIFD:ExifImageHeight"})
+#: How ExifTool's validation begins its saying a copy lacks one ("Missing required JPEG IFD0 tag 0x0213
+#: YCbCrPositioning": the IFD's family 1 group, the tag's id and its name).
+MADE_SAYS = "Missing required JPEG "
 #: What every operation's planner reads of a copy.
 READ = tuple(dict.fromkeys(tagging.SAVE_READ + tuple(core_fields.caption_fields("")) + dates.DATE_TAKEN_FIELDS
                            + (core_fields.ORIENTATION, core_fields.PRESERVED_NAME)))
@@ -189,16 +200,30 @@ def _said(row):
             if tag.split(":")[0] == field_values.READER_SAYS and tag.rsplit(":", 1)[-1] in SAID}
 
 
+def _made_lacks(text, original):
+    """Whether ExifTool's saying `text` of the own copy is that it lacks a MADE tag (MADE_SAYS) the original does not
+    hold: the IFD the library made holds the fields written alone."""
+    words = text.split()
+    if not text.startswith(MADE_SAYS) or len(words) < 7:
+        return False
+    tag = "EXIF:%s:%s" % (words[3], words[-1])
+    return tag in MADE and tag not in original
+
+
 def _tags_differing(original, theirs, own, stale):
     """The tags of ExifTool's whole read on which the two sides differ (a field the own writer left stale: own's holds
     other than the original's; what ExifTool says of the copy, field_values.READER_SAYS, named "ExifTool:Warning" or
-    "ExifTool:Error": own's says a thing neither ExifTool's copy nor the original says). A tag's field is its family 0
-    group and its name (field_values.WHOLE_READ's keys)."""
+    "ExifTool:Error": own's says a thing neither ExifTool's copy nor the original says, but that it lacks a MADE tag;
+    a MADE tag neither the original nor own's holds: none). A tag's field is its family 0 group and its name
+    (field_values.WHOLE_READ's keys)."""
     found = ["%s:%s" % (field_values.READER_SAYS, name) for name in
-             sorted({name for name, _text in _said(own) - _said(theirs) - _said(original)})]
+             sorted({name for name, text in _said(own) - _said(theirs) - _said(original)
+                     if not _made_lacks(text, original)})]
     for tag in sorted(set(theirs) | set(own)):
         group = tag.split(":")[0]
         if group in SET_ASIDE or tag in SET_ASIDE or tag in KNOWN or group == field_values.READER_SAYS:
+            continue
+        if tag in MADE and tag not in original and tag not in own:
             continue
         if group == "MakerNotes" or "%s:%s" % (group, tag.rsplit(":", 1)[-1]) in stale:
             # A maker note ExifTool cannot parse (bad offsets) is dropped by its rewrite and kept byte for byte by the
