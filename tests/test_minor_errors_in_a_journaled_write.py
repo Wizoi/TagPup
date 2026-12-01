@@ -6,15 +6,17 @@ refuses to write such a photo ("[minor] Different 'rdf:about' attributes not han
 it calls minor does not stop it (`-m`). A bake of such photos counted them Failed and wrote nothing; only a write that
 set an identity was made again with `-m`, carrying the keyword fields in a second try (#1355). Now every write is made
 with `-m`, once: the bake, the keywords and the identity in one command, the keywords and the other description's
-field kept. A packet that is not XMP at all (no closing tag) is refused with `-m` as without it, and the file is left as
-it was. Real ExifTool, on JPEGs whose XMP segment is put in by hand, as the photos hold it.
+field kept. A packet that is not XMP at all (no closing tag) is refused, and the file is left as it was: a JPEG's bake
+is the library's alone (J3c), which refuses it with its sentence before ExifTool is asked. Real ExifTool, on JPEGs whose
+XMP segment is put in by hand, as the photos hold it.
 
 One command (#271): the values set and the cleared fields (`-FIELD=`) were two commands, and a crash between them left a
 file holding neither what the plan read nor what it was to hold, which settling calls a conflict and never finishes; a
 DocumentID went in a command of its own too (#282). The clears still happen, in the one command that sets the rest.
 A JPEG write of the fields the library's editors write is the library's own rewrite (J3a), no ExifTool command: the
-one-command claims are ExifTool's rewrite's, asked for by `by_exiftool` (a bake's fields and J3b's layouts are still
-ExifTool's).
+one-command claims are ExifTool's rewrite's, asked for by `by_exiftool`, a bake's among them: the library refuses a
+packet naming two rdf:about values (xmp_packet), so a bake of one is ExifTool's here alone, until cut 2 deletes ExifTool's
+JPEG write.
 """
 import hashlib
 import os
@@ -26,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 
 from tagpup.core import fields  # noqa: E402
+from tagpup.core.result import Refused  # noqa: E402
 from tagpup.files import bake, field_values, identity  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolFailed, ExifToolSession  # noqa: E402
 
@@ -94,7 +97,7 @@ class APhotoWhoseXmpExifToolObjectsTo(unittest.TestCase):
         photo = photo_holding(self, TWO_ABOUTS)
         plan = a_bake()
         with field_values.opened(EXIFTOOL) as et:
-            et.write(photo, plan)
+            et.write(photo, plan, by_exiftool=True)
             held = et.read_one(photo, list(plan))
         self.assertTrue(fields.same_fields(held, plan), held)
 
@@ -104,7 +107,7 @@ class APhotoWhoseXmpExifToolObjectsTo(unittest.TestCase):
         plan.update({identity.DOCUMENT_ID_FIELD: "xmp.did:harbour-new", "IPTC:Keywords": ["Places/Harbour", "Quay"]})
         with field_values.opened(EXIFTOOL) as et:
             with mock.patch.object(ExifToolSession, "execute", autospec=True, side_effect=ExifToolSession.execute) as execute:
-                et.write(photo, plan)
+                et.write(photo, plan, by_exiftool=True)
             self.assertEqual(1, len(writes(execute)), "a write was %d commands" % len(writes(execute)))
             held = et.read_one(photo, list(plan))
             kept = et.read_one(photo, ["XMP:Subject", "XMP:HierarchicalSubject"])
@@ -136,10 +139,11 @@ class APhotoWhoseXmpExifToolObjectsTo(unittest.TestCase):
         photo = photo_holding(self, NO_CLOSING_TAG)
         before = digest(photo)
         with field_values.opened(EXIFTOOL) as et:
-            with self.assertRaises(ExifToolFailed):
+            with mock.patch.object(ExifToolSession, "execute", side_effect=AssertionError("ExifTool was asked")), \
+                    self.assertRaisesRegex(Refused, "could not be written into it, so nothing was written"):
                 et.write(photo, a_bake())
         self.assertEqual(before, digest(photo))
-        self.assertEqual(["a.jpg"], os.listdir(os.path.dirname(photo)), "ExifTool left a file beside the photo")
+        self.assertEqual(["a.jpg"], os.listdir(os.path.dirname(photo)), "a file was left beside the photo")
 
 
 @unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")

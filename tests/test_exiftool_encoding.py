@@ -173,20 +173,18 @@ class ATextHoldingALineBreakReachesTheFileWhole(kept.BakeCase):
         self.assertEqual(before, self.regions_of(a))
         self.assertEqual(bake.NOT_BAKED, self.bake_of(a).reason)
 
-    def test_a_bake_over_a_region_named_with_a_dollar_and_a_line_break_is_written_and_its_undo_refused(self):
-        # A coverage test: pins behaviour that already holds (no live text holds both; ExifToolSession refuses the pair).
+    def test_a_bake_over_a_region_named_with_a_dollar_and_a_line_break_is_written_and_undone_whole(self):
+        # No live text holds both, which ExifToolSession refuses to send; a JPEG's bake and its undo are the library's
+        # (J3c), which writes the name into the packet as it is: the undo puts the region back as it was.
         a = self.make_read("a.jpg")
-        self.seed_regions(a, "<mwg-rs:Name>Fare $4&#10;Ash</mwg-rs:Name>")
+        before = self.seed_regions(a, "<mwg-rs:Name>Fare $4&#10;Ash</mwg-rs:Name>")
+        self.assertEqual("Fare $4\nAsh", before["XMP:RegionInfo"]["RegionList"][0]["Name"])
         values = self.values(2)
         change = self.bake([a], values).details["change"]
         self.assert_baked(a, values, 2)
-        written = os.stat(a).st_mtime_ns
         undone = self.undo(change)
-        self.assertEqual(0, undone.changed)
-        self.assertIn("cannot be given to ExifTool", str(undone.errors))
-        self.assertEqual(["conflict"], self.states(change))
-        self.assertEqual(written, os.stat(a).st_mtime_ns)
-        self.assert_baked(a, values, 2)
+        self.assertEqual((1, []), (undone.changed, undone.errors))
+        self.assertEqual(before, self.regions_of(a))
 
 
 if __name__ == "__main__":
