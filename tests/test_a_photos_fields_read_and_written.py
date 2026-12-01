@@ -315,7 +315,7 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         self.oracle = field_values.oracle(EXIFTOOL_PATH)
         self.oracle.__enter__()
         self.addCleanup(self.oracle.__exit__, None, None, None)
-        self.seen, self.away, self.made = None, set(), 0
+        self.seen, self.away, self.made, self.extractor = None, set(), 0, None
         real_execute, real_bounded = ExifToolSession.execute, shares.bounded
 
         def execute(session, *params, **kwargs):
@@ -516,7 +516,11 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         ExifTool gives its bytes (-b) and reads them as an XMP file of their own; None for another item."""
         if os.path.splitext(os.path.basename(copy))[0] not in IFD0_PACKET_ITEMS:
             return None
-        inner = self.oracle._et.execute("-b", "-IFD0:" + IFD0_PACKET, copy)
+        if self.extractor is None:
+            self.extractor = ExifToolSession(executable=EXIFTOOL_PATH)
+            self.extractor.__enter__()
+            self.addCleanup(self.extractor.__exit__, None, None, None)
+        inner = self.extractor.execute("-b", "-IFD0:" + IFD0_PACKET, copy)
         folder = os.path.dirname(copy) + "-ifd0"
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "packet.xmp")
