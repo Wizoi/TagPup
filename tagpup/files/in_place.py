@@ -36,7 +36,7 @@ that holds it open already makes it the rewrite's. Every read and write of it is
 **A JPEG's rewrite** (`rewrite_jpeg`; docs/plans/own-metadata-library.md, J3a, J3c). A write the patch does not fit, or
 given no `saving`, is the library's rewrite where segment_edits.new_file makes its header, else a containers.Refusal
 saying why (NOT_REWRITTEN for a layout _header_of refuses; new_file's sentence), nothing written, for the caller to
-refuse the write with or leave to ExifTool (field_values: a JPEG's bake never is): the photo opened alone to read (no
+refuse the write with or hand to ExifTool's write, never a JPEG's bake (field_values): the photo opened alone to read (no
 other program writes it meanwhile; one holding it open refuses the write at once, OPEN_ELSEWHERE), and in ONE bounded
 call (shares.bounded, SECONDS) its header read, the new one made, and the new file written beside it at the scratch
 name (`<photo>_exiftool_tmp`, exiftool_session.scratch_of; made only when none is there, so a second write of the
