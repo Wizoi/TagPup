@@ -2,7 +2,8 @@
 and sync's pairing read each cost one deadline and are never retried photo by photo, whatever the count; what the indexer did not
 hear about is left unread, never stamped (docs/findings.md, #1473). An ExifTool that will not start: a read that decides
 from its answer (sync's pairing, Smart Rename's captions) raises, never reads every photo as holding nothing, the index's
-read leaves every photo unread, and a write is refused whole before its change is recorded. Fictional names only.
+read leaves every photo unread, and a write is refused whole before its change is recorded (the index's bake of a folder
+holding a PNG, and a JPEG's write that starts none: tests/test_a_jpeg_written_with_no_exiftool.py). Fictional names only.
 """
 import os
 import shutil
@@ -194,13 +195,6 @@ class AnExifToolThatWillNotStart(T.Bulk):
             records = reader.whole(self.photos)
         self.assertEqual([(None, metadata.NOT_STARTED)] * 2, [(r["mtime"], r["unread"]) for r in records])
         self.assertEqual(2, WillNotStart.starts, "each call tries the start again")
-
-    def test_the_bake_after_an_index_fails_once_rather_than_calling_every_photo_unreadable(self):
-        from tagpup.services import bake_after_index
-        folder = os.path.dirname(self.photos[0])
-        with self.assertRaises(field_values.Refused):
-            bake_after_index.bake_folders(self.library, exiftool_fields.opened(self, "exiftool"), "detector", [folder], {})
-        self.assertEqual(1, WillNotStart.starts, "one start attempt, not one per photo")
 
     def test_the_change_is_refused_before_its_record(self):
         # A write's Fields starts ExifTool at its first command, and a save hands in its own read: that command could come
