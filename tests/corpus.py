@@ -421,12 +421,22 @@ def exif_segment(zeros):
 PRINT_FLAGS = resource(0x2710, bytes(range(1, 23)))
 
 
+#: A thumbnail resource (0x040C) and an IPTCDigest (0x0425), as Photoshop lays them after the IPTC block; the
+#: thumbnail's bytes fictional.
+SPLIT_THUMBNAIL = resource(0x040C, b"\xff\xd8" + bytes(range(256)) * 2 + b"\xff\xd9")
+SPLIT_AT = 200
+DIGEST = resource(0x0425, bytes(range(16)))
+
+
 def second_app13(data):
-    """The JPEG `data` given a second APP13 segment, holding PRINT_FLAGS alone, after its first: Photoshop's resources
-    split over two segments (0 / 2 / 3 / 0 photos in the census, docs/domains/files.md)."""
+    """The JPEG `data` whose APP13 is split over two segments as every live one is (0 / 2 / 0 / 3, counted 2026-11-30):
+    the first its resources then the first SPLIT_AT bytes of a thumbnail resource, the second the rest of the
+    thumbnail and the IPTCDigest, each segment its own "Photoshop 3.0" head."""
     from tagpup.files import containers
     first = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
-    return data[:first.end] + iptc_segment(PRINT_FLAGS) + data[first.end:]
+    body = data[first.offset + 4:first.end]
+    return (data[:first.offset] + segment(0xED, body + SPLIT_THUMBNAIL[:SPLIT_AT])
+            + iptc_segment(SPLIT_THUMBNAIL[SPLIT_AT:], DIGEST) + data[first.end:])
 
 
 #: The header of a photo_index JPEG whose EXIF's IFD0 holds an XMP packet (0x02BC: 39 / 0 / 0 / 0, #3108), captured,
@@ -815,7 +825,7 @@ def app13_without_iptc(path, exiftool, _ffmpeg=None):
 
 @_item(".jpg")
 def two_app13(path, exiftool, _ffmpeg=None):
-    """`tagged` given a second APP13 (second_app13): 0 / 2 / 3 / 0."""
+    """`tagged`'s APP13 split over two segments mid-resource (second_app13): 0 / 2 / 3 / 0."""
     return _laid(path, exiftool, "tagged", second_app13)
 
 
@@ -916,6 +926,29 @@ def extension_copies_differing(path, exiftool, _ffmpeg=None):
         laid = segment(0xE1, containers.XMP_EXTENSION_HEAD + guid + struct.pack(">II", len(extended), 0) + extended)
         return (data[:main.offset] + data[main.offset:main.end].replace(body[:32], guid) + data[main.end:part.offset]
                 + laid + data[part.end:])
+    return _laid(path, exiftool, "extended_xmp", lay)
+
+
+@_item(".jpg")
+def extension_holds_subject(path, exiftool, _ffmpeg=None):
+    """`extended_xmp`, its main packet's dc:subject moved into its extension (its GUID the new digest): ExifTool's split
+    moves a property of more than 10 KB into the extension whole, so a keyword write of it must write the extension, the
+    copy ExifTool's read answers; the library's edit of the main packet alone leaves it to ExifTool's rewrite. User
+    action: a photo of many keywords given ExifTool's bake."""
+    def lay(data):
+        import re
+        from tagpup.files import containers
+        main, part = _one(data, "xmp"), _one(data, "xmp-extension")
+        packet = data[main.offset:main.end]
+        subject = re.search(rb"\s*<dc:subject>.*?</dc:subject>", packet, re.S).group(0)
+        body = data[part.offset + 4 + len(containers.XMP_EXTENSION_HEAD):part.end]
+        extended = body[40:].replace(b"</rdf:RDF>", (
+            b"<rdf:Description rdf:about='' xmlns:dc='http://purl.org/dc/elements/1.1/'>" + subject
+            + b"</rdf:Description></rdf:RDF>"), 1)
+        guid = hashlib.md5(extended).hexdigest().upper().encode("ascii")
+        packet = packet[4:].replace(subject, b"").replace(body[:32], guid)
+        laid = segment(0xE1, containers.XMP_EXTENSION_HEAD + guid + struct.pack(">II", len(extended), 0) + extended)
+        return data[:main.offset] + segment(0xE1, packet) + data[main.end:part.offset] + laid + data[part.end:]
     return _laid(path, exiftool, "extended_xmp", lay)
 
 
@@ -1418,6 +1451,59 @@ def iptc_after_phut(path, exiftool=None, _ffmpeg=None):
                  + b"PHUT" + resource(0x0835, bytes(68))[4:] + b"PHUT" + resource(0x0834, bytes(4))[4:]
                  + resource(0x0406, bytes(7)) + resource(0x0404, iptc))
     return _before_picture(path, "iptc_after_phut", iptc_segment(resources))
+
+
+def _app13_laid(base, block=lambda data: data, before=b"", after=b""):
+    """A lay of the item `base`: its APP13's IPTC block made `block(its data)`, `before` laid before its first resource
+    and `after` after its last."""
+    def lay(data):
+        from tagpup.files import containers
+        held = _one(data, "iptc")
+        body = data[held.offset + 4:held.end]
+        resources, _stray = containers.walked_resources(held)
+        laid = b"".join(resource(each.id, block(body[each.data:each.data + each.length])) if each.iptc
+                        else body[each.offset:each.offset + each.size] for each in resources)
+        return data[:held.offset] + iptc_segment(before + laid, after=after) + data[held.end:]
+    return lay
+
+
+@_item(".jpg")
+def iptc_tail(path, exiftool, _ffmpeg=None):
+    """`tagged`, its IPTC block ending in a Keywords dataset that says 64 bytes and holds 5, as the 251 / 0 / 0 / 0 JPEGs
+    hold bytes no whole dataset: read up to it, kept byte for byte by a write (J3b)."""
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", lambda data: data + b"\x1c\x02\x19\x00\x40short"))
+
+
+@_item(".jpg")
+def iptc_hidden_datasets(path, exiftool, _ffmpeg=None):
+    """`tagged`, its IPTC block laid as the 251 / 0 / 0 / 0 JPEGs lay it: 25 NUL bytes, then a UTF-8 marker (1:90), a
+    By-line (2:80) and a Caption-Abstract (2:120), whole datasets that no reader reads (ExifTool: "Bad IPTC data tag",
+    marker 0x0) and a write keeps byte for byte (J3b). The values are fictional."""
+    hidden = (_dataset(1, 90, b"\x1b%G") + _dataset(2, 80, "Rowan Fictional".encode()) +
+              _dataset(2, 120, "A harbour at dusk".encode()))
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", lambda data: bytes(25) + hidden))
+
+
+@_item(".jpg")
+def iptc_utf8_marked_twice(path, exiftool, _ffmpeg=None):
+    """`iptc_utf8`, its UTF-8 marker (1:90) held twice, as the 3 / 0 / 0 / 0 JPEGs hold it: kept by a write (J3b)."""
+    marker = _dataset(1, 90, b"\x1b%G")
+    return _laid(path, exiftool, "iptc_utf8", _app13_laid("iptc_utf8", lambda data: data.replace(marker, marker * 2, 1)))
+
+
+@_item(".jpg")
+def app13_phut(path, exiftool, _ffmpeg=None):
+    """`tagged`, its APP13 holding two of ImageReady's PHUT resources before its IPTC block, as 1 / 0 / 0 / 0 JPEGs hold
+    them: walked past by the read, kept by a write (J3b)."""
+    phut = b"PHUT" + resource(0x0835, bytes(68))[4:] + b"PHUT" + resource(0x0834, bytes(4))[4:]
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", before=phut))
+
+
+@_item(".jpg")
+def app13_stray(path, exiftool, _ffmpeg=None):
+    """`tagged`, its APP13 ending in 6 bytes that begin no resource, as 1 / 0 / 0 / 0 JPEGs end it: kept by a write
+    (J3b)."""
+    return _laid(path, exiftool, "tagged", _app13_laid("tagged", after=b"\0\0\x01\x02\0\0"))
 
 
 def _picture_made(path, exiftool, kind, values):

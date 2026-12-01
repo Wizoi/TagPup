@@ -4,7 +4,7 @@ docs/PLAN_OWN_METADATA.md, M4 step 4c).
 
 Photos of the shapes the writers part on agree: simple ones, where a keyword, person or caption added is the own
 writer's patch of the XMP alone and ExifTool's rewrite (a disagreement, counted by its direction, never a difference);
-one with two APP13 segments (both rewrite it); one whose packet the XMP editor refuses (its caption cleared falls to
+one with two APP13 segments as Photoshop splits one (the library patches it, ExifTool rewrites); one whose packet the XMP editor refuses (its caption cleared falls to
 ExifTool's rewrite on the own side too: both rewrite, and agree); one whose packet holds tiff:Orientation and whose EXIF holds an IFD1
 Orientation; one another program wrote last, holding an IPTCDigest (the XMP toolkit differs by design, KNOWN; the
 digest does not); one whose IFD0 is out of order, which ExifTool's write heals and the own patch leaves (the warning was
@@ -148,14 +148,16 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         self.assertEqual({True}, set(by["library"]), "the library's rewrite wrote the ExifTool side, or not the own")
         self.assertIn(False, by["ExifTool"])
 
-    def test_a_photo_with_two_app13_segments_is_rewritten_by_both(self):
+    def test_a_photo_with_its_app13_split_over_two_segments_is_patched_by_the_library(self):
+        # Photoshop's split (every live two-APP13 photo, 0 / 2 / 0 / 3): the segment holding the IPTC block is the
+        # library's to edit, the other kept (J3b); both sides read alike.
         a = self.photo("a.jpg")
         laid = corpus.second_app13(read(a))
         with open(a, "wb") as handle:
             handle.write(laid)
         found = self.check()
         self.assert_agreed(found, 1)
-        self.assertEqual({"rewrite, own rewrite": 1}, found["how"]["keyword added"])
+        self.assertEqual({"rewrite, own patch": 1}, found["how"]["keyword added"])
 
     def test_a_packet_the_editor_refuses_falls_to_exiftools_rewrite_on_both_sides(self):
         a = self.photo("a.jpg", tags=("Beach",))

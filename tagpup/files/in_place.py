@@ -26,9 +26,10 @@ the first scan's header, its EXIF, IPTC and XMP bodies changed and every other b
 (`new_header`, field_values.write): TagPup's own writer (tagpup.files.segment_edits.new_header), which keeps each
 segment at its old length (XMP by the whitespace before its packet's end, EXIF by zero bytes after its last data, IPTC
 by a dummy 8BIM resource, containers.PAD_RESOURCE). It is not a patch's, and the caller rewrites the whole file, when
-the file is no JPEG or holds two segments of one kind, an extended XMP, or bytes after its last 8BIM resource
-(`_header_of`), or the writer answers no header (segment_edits' rules: a change that does not fit, a segment it would
-have to make, a field it does not write, an XMP packet in IFD0). The photo is opened once, with no sharing on Windows, from the
+the file is no JPEG or holds two XMP segments, or two APP13 it does not tell apart (`_header_of`), or
+the writer answers no header (segment_edits' rules: a change that does not fit, a segment it would have to make, a field
+it does not write, an XMP packet in IFD0, a property its extended XMP holds). An extended XMP's segments are never
+written: the main packet is patched and they keep their bytes (J3b). The photo is opened once, with no sharing on Windows, from the
 read of its header to the last byte written, so no other program writes it, nor reads it half written, meanwhile; one
 that holds it open already makes it the rewrite's. Every read and write of it is bounded (shares.bounded, SECONDS).
 
@@ -84,6 +85,9 @@ SECONDS = 30.0
 
 #: The segments a patch may rewrite, by containers.Segment.kind.
 PATCHED_KINDS = ("exif", "xmp", "iptc")
+#: The patched kind a photo holding two of is no patch's nor the library's rewrite: two EXIF are each written, of two
+#: APP13 the one holding the IPTC block (segment_edits._segments).
+_ONE_ONLY = ("xmp",)
 
 
 class Away(OSError):
@@ -261,19 +265,37 @@ def _truncate(handle, size):
 
 def _header_of(handle):
     """(the JPEG's layout, its bytes up to its first scan's header's end) of the open file, or None when it is not a
-    patch's: no JPEG, no scan found, two segments of one patched kind, an extended XMP, or an APP13 holding bytes after
-    its last resource or a resource of another signature than 8BIM (iptc_block's edit refuses both)."""
+    patch's: no JPEG, no scan found, two XMP segments, or two APP13 segments that are not one Photoshop stream an edit
+    of one keeps whole (_app13_kept). An extended XMP is the writer's to take or refuse (segment_edits: the main packet
+    edited, the extension kept)."""
     layout = containers.read(handle)
     if not isinstance(layout, containers.Jpeg) or not layout.has_picture:
         return None
-    if any(len(layout.of_kind(kind)) > 1 for kind in PATCHED_KINDS) or layout.of_kind("xmp-extension"):
-        return None
-    if any(segment.stray or any(each.foreign for each in segment.resources) for segment in layout.of_kind("iptc")):
+    if any(len(layout.of_kind(kind)) > 1 for kind in _ONE_ONLY):
         return None
     end = layout.segments[-1].end
     handle.seek(0)
     header = handle.read(end)
-    return (layout, header) if len(header) == end else None
+    if len(header) != end or not _app13_kept(layout, header):
+        return None
+    return layout, header
+
+
+def _app13_kept(layout, header):
+    """Whether the photo's APP13 segments are a write's: one, or none; or two or more whose bodies, joined after their
+    heads as ExifTool's read joins them, walk to whole resources with no byte left (Photoshop's split, a resource cut
+    where a segment ends: every live one, 0 / 2 / 0 / 3, a thumbnail split across two), holding at most one IPTC block,
+    whole in one segment's own walk. That segment is the one an edit takes (segment_edits._segments); the edit keeps
+    the bytes after its last resource at its end (iptc_block), so the join stays whole, and the others are kept byte
+    for byte. An IPTC block a segment's walk does not find whole, or bytes the join leaves over, is ExifTool's."""
+    app13 = layout.of_kind("iptc")
+    if len(app13) < 2:
+        return True
+    joined = containers.joined_resources(layout, header)
+    if joined is None or joined[1]:
+        return False
+    blocks = sum(each.iptc for each in joined[0])
+    return blocks <= 1 and blocks == sum(segment.holds_iptc for segment in app13)
 
 
 def _ranges(layout, header, new):

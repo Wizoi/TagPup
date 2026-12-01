@@ -198,9 +198,9 @@ for its shape (CLAUDE.md). Counts: photo_index / kr-track / renton_parkrun / mu_
 | A rewrite refreshes every copy (DECISIONS 2026-11-03) | every rewrite | writes every copy | the rewrite writes every copy `fields` names (J3a) |
 | IPTC with no 1:90 charset; a value outside cp1252 | 1:90 absent 15,444 / 4 / 0 / 0; values outside ASCII 124 / 0 / 0 / 0 | writes UTF-8 and adds 1:90 | `iptc_block`'s rule (built): cp1252 when every value fits and the file had no marker, else 1:90 UTF-8 (J3a for the grown block) |
 | IPTC bytes after the last 8BIM | 2 / 2 / 3 / 0 | rewrites the block | kept byte for byte after the resources the editor rewrites (J3b) |
-| IPTC datasets cut short or garbage | 251 / 0 / 0 / 0 | reads what it can | read as the oracle reads them (a corpus item laid from one file's layout); a write keeps every dataset the oracle reads and the unreadable tail byte for byte (J1 read, J3b write) |
-| Two APP13 segments | 0 / 2 / 3 / 0 | reads both, writes one | read as the oracle reads them, the segment holding 0x0404 edited, the other kept byte for byte (J3b) |
-| Two EXIF segments | 73 / 0 / 0 / 0 | reads the first, writes the first | the first read and written, the second kept byte for byte (J3b) |
+| IPTC datasets cut short or garbage | 251 / 0 / 0 / 0 | reads what it can | read as the oracle reads them (a corpus item laid from one file's layout); a write keeps every dataset the oracle reads and the unreadable tail (25 NUL bytes then whole datasets no reader reads) byte for byte (J1 read, J3b write) |
+| Two APP13 segments | 0 / 2 / 0 / 3 | reads both, writes one | read as the oracle reads them (Photoshop's split, the join walked whole), the split APP13 joined and the segment holding 0x0404 edited in place, the other kept byte for byte (J3b) |
+| Two EXIF segments | 73 / 0 / 0 / 0 | reads the first, writes the first | the first read; each written, as ExifTool's write gives each the values (J3b) |
 | Two XMP main segments (the patch refuses two of any patched kind: in_place.py :236) | 0 in all four (the census's "XMP segments 1" is every JPEG read: 57,392 / 2,181 / 1,308 / 1,280) | not checked (no file holds one) | refused with a sentence: one arm, no branch (J2 read, J3a write) |
 | An EXIF block the walk cannot follow (`containers.exif_tiff` answers no IFD0) | 7 / 0 / 0 / 0 | reads what it can | J2 reads them, as the oracle reads them (J1 refuses them with a sentence, the corpus items exif_value_outside, exif_count_overflow and exif_cut_mid_ifd laid from the layouts); `containers.walk` marks the entry it cannot follow in its `Tiff`, and the reader goes on from that mark: no second walk; a date or a turn of one refused with a sentence, its keywords and captions (XMP's) written (J2 read, J3a write) |
 | An XMP packet whose root is rdf:RDF with no x:xmpmeta, inside a whole xpacket wrapper | 225 / 0 / 0 / 0 (counted 2026-11-29) | reads it | J1 reads it (`_Packet(reading=)`, which only a photo's read passes); an EDIT of one is still refused with a sentence: what a write lays round the root (an x:xmpmeta, or the root as it stands) is J3a's brief; J2 must READ these, never refuse them: a refusal would make 225 photos the owner tags today unsaveable (J1 read, J3a write) |
@@ -496,6 +496,42 @@ is not built (no instance). The census script is the worker's scratch (`census.p
 a segment split (`xmp_packet.split`: GUID, MD5, chunk offsets); the IFD0 packet written with APP1's; two APP13 read and
 written as the oracle reads them; two EXIF, the first written and the second kept; bytes after the last 8BIM, and an IPTC block's unreadable tail, kept. Gate: a corpus item for each, laid from a
 census class, conformance step 2; `--real-exiftool`. Rollback: a revert.
+
+*J3b as built (2026-11-30), cut at the layouts the editors keep; a packet's split and the IFD0 packet are J3b-2.*
+An extended XMP is kept byte for byte and the main packet patched or rewritten (`segment_edits._extension_kept`); a
+write naming a property the extension holds stays ExifTool's. Two EXIF segments are each given the write, as
+ExifTool's write gives each (not "the first written and the second kept": ExifTool's read answers the later copy, so
+both must hold the value); the read stays on the first, no live later copy differing in a name read. Of two APP13 the
+one holding the IPTC block is edited and the other kept byte for byte, taken when their bodies, joined after their
+heads as ExifTool's read joins them, walk whole (`in_place._app13_kept`, `containers.joined_resources`): every live
+one is Photoshop's split, a thumbnail cut where the first segment ends, whose head the edit keeps at that segment's
+end. The IPTC editor keeps where they were a resource not 8BIM (PHUT), bytes after the last resource, bytes after
+the last whole dataset (ExifTool's write drops these; its read stops at them, so both read alike), and a 1:90 held
+twice. Corpus items: extension_reordered (now written), extension_holds_subject, two_exif, two_app13 (laid as the
+split), iptc_tail, iptc_utf8_marked_twice, app13_phut, app13_stray.
+
+Census of every JPEG of the four libraries (read-only, the branch's code, counted 2026-11-30; read 57,392 / 2,181 /
+1,256 of 1,280 / 1,308, photo_index / kr-track / mu_dance / renton_parkrun):
+
+| Layout | photo_index / kr-track / mu_dance / renton_parkrun | Writer now |
+|---|---|---|
+| extended XMP | 2,489 / 85 / 7 / 5 | the library's (main packet); its extension holding a property a write names 0 / 0 / 0 / 0 |
+| two EXIF segments | 73 / 0 / 0 / 0, every pair adjacent | the library's (each written); a later copy differing in a name read: 0 (52 byte for byte alike) |
+| two APP13 segments | 0 / 2 / 0 / 3, every pair adjacent, each a thumbnail split across them | the library's |
+| APP13 bytes after its last resource | 1 / 2 / 0 / 3 (5 of them the split's) | the library's (the one alone, a 0x0421 cut short, ExifTool's write refuses) |
+| an APP13 resource not 8BIM (PHUT) | 1 / 0 / 0 / 0 | the library's |
+| IPTC bytes after the last whole dataset | 251 / 0 / 0 / 0, every one 25 NUL bytes then 7 whole datasets (1:90 UTF-8 marker, 2:80 By-line, 2:120 Caption-Abstract ...) that no reader reads (ExifTool: "Bad IPTC data tag", marker 0x0); none a dataset cut short | the library's |
+| IPTC 1:90 held twice, each the UTF-8 marker | 3 / 0 / 0 / 0 | the library's |
+| **J3b-2**: an XMP packet over its 64 KB segment (the split) | 69 / 37 / 61 operations (keyword added / last keyword off / caption set) of the J3a census | ExifTool's |
+| **J3b-2**: an XMP packet in IFD0 (0x02BC) | 39 / 0 / 0 / 0 | ExifTool's |
+| an EXIF block the walk cannot follow | 7 / 0 / 0 / 0 | ExifTool's until J3c |
+
+A sample of copies of live photos of each built class (25 of two EXIF, of extended XMP and of IPTC tails; every
+two-APP13, APP13-stray, PHUT and 1:90-twice photo), each of metadata_check's operations written by ExifTool's rewrite
+and by the library, compared by `metadata_check._Run` (segments outside metadata and the picture, the fields read
+back, ExifTool's whole read tag for tag, its validation): the library's patch or rewrite on every operation, no
+difference but the MPF second image's offset of extended-XMP photos, which ExifTool's rewrite moves with the header's
+length and the patch keeps (80 operations); the one photo ExifTool's write refuses written by the library alone.
 
 **J3c. The bake's write; ExifTool leaves the JPEG path** (Files; about 500 added lines, more deleted). `xmp_packet` writes
 mwg-rs:RegionInfo and TagPup's namespace, so `EDITED_AS` names every field a writer writes; `metadata_check` becomes one

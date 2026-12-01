@@ -91,8 +91,8 @@ NO_XMP = "no XMP segment, which new_file makes none of"
 NEW_ENTRY = ("an Exif IFD entry its EXIF lacks (DateTimeOriginal), data after the IFD's table: exif_block moves IFD0's "
              "table alone")
 REWRITTEN_BY_EXIFTOOL = {
-    "two_app13": ("two APP13 segments (J3b)", None), "two_exif": ("two EXIF segments (J3b)", None),
-    "extended_xmp": ("an extended XMP (J3b)", None), "ifd0_xmp": ("an XMP packet in IFD0 (J3b)", None),
+    "ifd0_xmp": ("an XMP packet in IFD0 (J3b)", None),
+    "extension_holds_subject": ("its extended XMP holds dc:subject, the copy ExifTool's read answers", ("keyword added",)),
     "rdf_root": ("a packet whose root is rdf:RDF, no x:xmpmeta: the XMP editor refuses its edit", None),
     "camera": (NO_XMP, ("keyword added", "person added", "caption set", "preserved name set", "title set",
                         "Date Taken set", "a mint")),
@@ -116,9 +116,14 @@ WRITES = {
     "iptc_alone": (("keyword added", "last keyword taken off", "preserved name set"), P, {}),
     "iptc_utf8": (("caption set", "caption cleared", "keyword added"), P, {}),
     "app13_without_iptc": (("caption set", "keyword added"), P, {}),
-    "two_app13": (("last keyword taken off", "caption cleared"), R, {}),
-    "two_exif": (("Date Taken shifted", "turned right"), R, {}),
-    "extended_xmp": (("keyword added", "a bake of 40"), R, {}),
+    "two_app13": (("last keyword taken off", "caption cleared"), P, {}),
+    **{name: (("last keyword taken off", "caption cleared", "keyword added"), P, {})
+       for name in ("iptc_tail", "iptc_hidden_datasets", "iptc_utf8_marked_twice", "app13_phut", "app13_stray")},
+    "two_exif": (("Date Taken shifted", "turned right", "last keyword taken off", "caption cleared"), P, {}),
+    "extended_xmp": (("keyword added", "last keyword taken off", "turned right", "a bake of 40"), P,
+                     {"a bake of 40": R}),
+    "extension_reordered": (("caption set",), P, {}),
+    "extension_holds_subject": (("keyword added", "caption set"), R, {"caption set": P}),
     "big_xmp": (("keyword added",), P, {}),
     "mpf": (("keyword added", "Date Taken shifted"), P, {}),
     "trailer": (("keyword added", "Date Taken shifted"), P, {}),
@@ -179,7 +184,7 @@ REFUSED = {"no_picture": "ExifTool: Error: Corrupted JPEG image",
            "text_named_jpg": "ExifTool: Error: Not a valid JPG (looks more like a TXT)"}
 #: {item: tags (by name) ExifTool's rewrite lays out again, by its own rule}: where the picture lies (a TIFF's strips,
 #: an MPO's second frame: as KNOWN's ThumbnailOffset). An EXIF IFD a rewrite makes is its own too (landed).
-ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",)}
+ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",), "extension_holds_subject": ("XMP-xmpNote",)}
 #: What a bake's write makes beside its fields, set aside from "a tag outside it": past 64 KB, the extended packet's GUID
 #: (ExifTool's digest of the part it split off).
 BAKE_ALSO = ("XMP-xmpNote",)

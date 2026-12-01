@@ -7,7 +7,7 @@ Three keywords added one at a time are three patches of the XMP alone, IPTC and 
 against what the patch leaves, never a conflict (#2434); a photo another process is patching is not written by this
 one, and one this process is patching is not opened by another; a share that stops answering at the write leaves the
 photo as it was and its record, and the next start writes it; a packet the XMP editor refuses (dc:subject written as an
-attribute) and a photo holding two APP13 segments are ExifTool's rewrite; a person added to a photo whose keywords are in
+attribute) and a photo whose two APP13 segments are not Photoshop's split are ExifTool's rewrite; a person added to a photo whose keywords are in
 IPTC alone gets every keyword in XMP; the last keyword taken off writes every copy (#2433); an undo puts back the bytes
 the photo held; a save repeated, or a tag the photo holds added again, is holding it already as the patch leaves it
 (fields.as_patched of field_values.left_as_they_were): nothing written, nothing journaled, `changed` 0, and the first
@@ -32,7 +32,7 @@ written as an attribute fails test_a_packet_the_editor_refuses_is_rewritten; tag
 test_a_person_added_to_a_photo_whose_keywords_are_in_iptc_alone; segment_edits.stale_of leaving a group whose XMP value
 is empty fails test_the_last_keyword_taken_off_is_taken_from_every_copy; file_changes._carry keeping the target as the
 journal's after (the read back then corrects it, warning) fails test_an_undo_puts_back_the_bytes_the_photo_held; in_place._header_of letting two APP13 segments
-through fails test_a_photo_with_two_app13_segments_is_rewritten; file_changes._holds_already comparing against the plan's after
+through that are no whole split fails test_a_photo_with_two_app13_segments_is_patched_in_the_one_holding_iptc; file_changes._holds_already comparing against the plan's after
 (the planner before the fix), or in_place.patch_jpeg answering () when no byte changes, fails
 test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing; segment_edits giving in_place a packet
 without xmp_packet.checked (the code before stage J2b-2) fails test_a_packet_failing_its_check_writes_no_byte_and_journals_nothing.
@@ -397,22 +397,48 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual(["Beach", "Trips/Coast"], keywords_of(made[-1]))
         self.assertEqual("Beach", field_of(made[-1], "IPTC:Keywords"), "a tag added patches the XMP alone")
 
-    def test_a_photo_with_two_app13_segments_is_rewritten(self):
-        # Photoshop splits its resources over two APP13 segments (0 / 2 / 3 photos in the census, docs/domains/files.md):
-        # in_place._header_of refuses the photo before any writer is asked.
+    def test_a_photo_with_two_app13_segments_is_patched_in_the_one_holding_iptc(self):
+        # Photoshop splits its resources over two APP13 segments, a thumbnail cut where the first ends (every live one,
+        # 0 / 2 / 0 / 3): the one holding the IPTC block is the writer's, the other kept byte for byte (J3b); a tag
+        # added patches the XMP alone, IPTC left as it was (fields.XMP_ONLY).
         a = self.make("a.jpg", row=False)
-        laid = corpus.second_app13(read(a))
+        original = read(a)
+        laid = corpus.second_app13(original)
         with open(a, "wb") as handle:
             handle.write(laid)
-        self.assertEqual(2, len(containers.read(io.BytesIO(read(a))).of_kind("iptc")))
+        app13 = containers.read(io.BytesIO(laid)).of_kind("iptc")
+        self.assertEqual((2, (), True), (len(app13), app13[1].resources, app13[0].stray > 0))
+        self.assertIsNotNone(in_place._header_of(io.BytesIO(laid)))
+        # what the gate leaves to ExifTool: bytes the join leaves over; an IPTC block no segment's own walk holds whole
+        first = containers.read(io.BytesIO(original)).of_kind("iptc")[0]
+        head, thumbnail, at = b"Photoshop 3.0\0", corpus.SPLIT_THUMBNAIL, corpus.SPLIT_AT
+        block = original[first.offset + 4 + len(head):first.end]
+        for name, bodies in (
+                ("bytes over", (head + block + thumbnail[:at], head + thumbnail[at:] + corpus.DIGEST + b"\1\2")),
+                ("the block after the split", (head + thumbnail[:at], head + thumbnail[at:] + block))):
+            variant = (original[:first.offset] + b"".join(corpus.segment(0xED, body) for body in bodies)
+                       + original[first.end:])
+            self.assertEqual(2, len(containers.read(io.BytesIO(variant)).of_kind("iptc")), name)
+            self.assertIsNone(in_place._header_of(io.BytesIO(variant)), name)
+        # a split holding no IPTC block (0 live): the gate lets it through, and a write naming an IPTC field is no write of
+        # the library's (ExifTool's, until J3c), never a block made in a segment chosen by default
+        bare = (original[:first.offset] + corpus.segment(0xED, head + thumbnail[:at])
+                + corpus.segment(0xED, head + thumbnail[at:] + corpus.DIGEST) + original[first.end:])
+        found = in_place._header_of(io.BytesIO(bare))
+        self.assertIsNotNone(found)
+        self.assertIsNone(segment_edits.new_header(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
+        self.assertIsNone(segment_edits.new_file(found[0], found[1], {"IPTC:Keywords": ["Beach"]}))
+        second = containers.read(io.BytesIO(read(a))).of_kind("iptc")[1]
+        kept = read(a)[second.offset:second.end]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
         with mock.patch.object(segment_edits, "new_header", wraps=segment_edits.new_header) as asked, \
                 saves_counted() as saved:
             result = self.add([a])
-        self.assertEqual((1, [], 0, 0), (result.changed, result.errors, saved.call_count, asked.call_count),
+        self.assertEqual((1, [], 1, 1), (result.changed, result.errors, saved.call_count, asked.call_count),
                          result.message())
-        self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
-                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+        self.assertEqual((["Beach", "Harbour"], "Beach", ["Beach", "Harbour"], kept),
+                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a),
+                          read(a)[second.offset:second.end]))
 
     def test_a_caption_into_a_photo_of_two_pictures_with_no_iptc_makes_its_iptc_and_moves_the_second(self):
         self.caption_into_two_pictures_with_no_iptc(comment_first=False)
@@ -448,9 +474,9 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         self.assertEqual((len(now), second), (found["MPF:MPImageStart"] + found["MPF:MPImageLength"],
                                               now[found["MPF:MPImageStart"]:]))
 
-    def test_a_photo_holding_a_resource_of_another_signature_is_rewritten(self):
+    def test_a_photo_holding_a_resource_of_another_signature_is_patched_and_keeps_it(self):
         # ImageReady's PHUT resource in the APP13, before the IPTC block (1 / 0 / 0 / 0 photos): the read walks past it
-        # as ExifTool's does; the patch lays again only what it reads, so in_place._header_of refuses the photo first.
+        # as ExifTool's does, and an edit keeps its bytes (J3b); a tag added patches the XMP alone.
         a = self.make("a.jpg", row=False)
         data = read(a)
         app13 = containers.read(io.BytesIO(data)).of_kind("iptc")[0]
@@ -460,14 +486,17 @@ class APhotoWrittenByItsOwnEditors(FilesCase):
         with open(a, "wb") as handle:
             handle.write(laid)
         self.assertEqual(1, read(a).count(b"PHUT"))
+        app13 = containers.read(io.BytesIO(read(a))).of_kind("iptc")[0]
+        kept = read(a)[app13.offset:app13.end]
         self.seed(a, {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"], "EXIF:XPKeywords": "Beach"})
         with mock.patch.object(segment_edits, "new_header", wraps=segment_edits.new_header) as asked, \
                 saves_counted() as saved:
             result = self.add([a])
-        self.assertEqual((1, [], 0, 0), (result.changed, result.errors, saved.call_count, asked.call_count),
+        self.assertEqual((1, [], 1, 1), (result.changed, result.errors, saved.call_count, asked.call_count),
                          result.message())
-        self.assertEqual((["Beach", "Harbour"], ["Beach", "Harbour"], ["Beach", "Harbour"]),
-                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a)))
+        self.assertEqual((["Beach", "Harbour"], "Beach", ["Beach", "Harbour"], kept),
+                         (keywords_of(a), field_of(a, "IPTC:Keywords"), self.indexed(a),
+                          read(a)[app13.offset:app13.end]))
 
     def test_a_save_repeated_or_a_tag_held_added_again_writes_and_journals_nothing(self):
         # The photo panel's Save of the same keywords again, and Add to all selected of a tag the photo has. The file

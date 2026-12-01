@@ -37,9 +37,10 @@ is the library's own rewrite (segment_edits.new_file, written beside the photo b
 moved as ExifTool's new file is: docs/plans/own-metadata-library.md, J3a) when every field written is one an editor
 writes (set(values) <= fields.EDITED_AS) and new_file answers; so is every such write given no `saving` (a just-look
 photo's, the shadow comparison's). Every other write is ExifTool's rewrite: a field no editor writes (the bake's, J3c),
-and what new_file answers None for (the layouts of J3b: an extended XMP, two segments of an edited kind, an XMP packet
-in IFD0, bytes after an IPTC block's last resource; a block an editor refuses, an Exif IFD entry to make among
-them; an EXIF the photo lacks). The
+and what new_file answers None for (the layouts of J3b: an extended XMP holding a property written, or one the
+main packet outgrows, two XMP segments, two APP13 that are not one Photoshop stream an edit keeps whole
+(in_place._app13_kept), an XMP packet in
+IFD0; a block an editor refuses, an Exif IFD entry to make among them; an EXIF the photo lacks). The
 picture is never read or written by a patch; the journal checks
 the bytes it changed, and the fields read back, before the file is done (tagpup.services.file_changes._verified), and
 reads no other byte of the file.

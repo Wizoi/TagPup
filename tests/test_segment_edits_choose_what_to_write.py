@@ -222,13 +222,16 @@ def keyword_fields_of():
 
 class AKeywordOrCaptionSave(unittest.TestCase):
 
-    def test_the_last_keyword_taken_off_a_copy_that_cannot_take_it_is_no_patch(self):
-        # An IPTC block whose data does not start with a dataset (6 of photo_index's 1,467 read) is refused: with the
-        # keyword group not XMP-only, the whole write goes to the rewrite; XMP-only, the block is not touched.
+    def test_the_last_keyword_taken_off_a_copy_whose_block_starts_with_no_dataset_keeps_its_bytes(self):
+        # An IPTC block whose data does not start with a dataset (6 of photo_index's 1,467 read) holds none, as
+        # ExifTool reads it: the last keyword taken off, not XMP-only, is a patch that leaves the block as it was (J3b:
+        # bytes no whole dataset kept), the keyword group XMP-only does not touch it either.
         layout, data = header(iptc=iptc_body(lead=b"\0\0junk"))
-        self.assertIsInstance(iptc_block.read(data[layout.iptc.offset + 4:layout.iptc.end]), containers.Refusal)
-        self.assertIsNone(segment_edits.new_header(layout, data, keywords([])))
-        self.assertIsNotNone(segment_edits.new_header(layout, data, keywords([PERSON, "Shore"])))
+        block = data[layout.iptc.offset:layout.iptc.end]
+        self.assertEqual({}, iptc_block.read(block[4:]))
+        for wanted in ([], [PERSON, "Shore"]):
+            new, _stale = segment_edits.new_header(layout, data, keywords(wanted))
+            self.assertEqual(block, new[layout.iptc.offset:layout.iptc.end], wanted)
 
     def test_a_save_beside_a_packet_inside_the_exif_or_an_exif_block_the_read_refuses_is_no_patch(self):
         # exif_block.packet is the one finder of the XMP packet an EXIF holds (39 / 0 / 0 / 0, #3108), the read's and
