@@ -73,7 +73,8 @@ function logButton(file) {
         attrs: { type: 'button', 'aria-pressed': chosen ? 'true' : 'false' },
         data: { log: file.name },
     }, [buildElement('span', { text: file.source }), buildElement('small', { text: size })]);
-    button.addEventListener('click', () => chooseLog(file.name, { focus: true }));
+    // A click's `detail` is 0 when the keyboard made it (Enter, Space): only then does the focus follow to Back.
+    button.addEventListener('click', event => chooseLog(file.name, { focus: event.detail === 0 }));
     return button;
 }
 
@@ -175,7 +176,7 @@ function liveRow() {
         : state.logs.name !== state.logs.server && (row.logs || [])[0] === state.logs.name)) || null;
 }
 
-const UNDER_WAY = ['running', 'queued', 'preparing'];
+const UNDER_WAY = ['running', 'stuck', 'queued', 'preparing'];
 
 /** How the run of the lines shown stands: Now's row's state (running, stuck, queued) while it has one; else, for a run
  *  asked for, how the button that asked said it ended, or ended once Now has been read without it; null for a log
@@ -202,7 +203,10 @@ function renderLogHead() {
     const about = document.getElementById('log-about');
     if (about) {
         const where = state.logs.about && state.logs.about.title && file ? `in ${file.source}: ` : '';
-        about.textContent = file ? `${where}${file.name}, ${bytes(file.bytes)}, last written ${clock(file.modified)}`
+        // The size is the file's as the last read found it; the listing's last write is older once it has grown.
+        const grown = file && state.logs.bytes !== null && state.logs.bytes !== file.bytes;
+        about.textContent = file
+            ? `${where}${file.name}, ${bytes(grown ? state.logs.bytes : file.bytes)}, last written ${grown ? 'after ' : ''}${clock(file.modified)}`
             : state.logs.name || '';
     }
 }
@@ -211,6 +215,7 @@ function renderLogHead() {
  *  the whole log (no run's lines alone, no title but its own) and the keyboard's focus goes to Back (`focus`). */
 export function chooseLog(name, { focus = false, run = null, about = null } = {}) {
     Object.assign(state.logs, { name, run, about, viewing: true, why: '' });
+    state.logs.bytes = null;
     state.logs.end = null;   // the previous log's end is no place in this one: not followed until it is read
     renderView();
     renderLogFiles();
@@ -227,6 +232,13 @@ export function backToList() {
     state.logs.viewing = false;
     state.logs.asked += 1;   // a read on its way is answered into nothing
     renderView();
+    // Its button may be behind "Show older" in a section folded or set aside: opened, so the bold log is there to focus.
+    const file = fileOf(state.logs.name);
+    if (file) {
+        const held = state.logs.files.filter(each => each.section === file.section);
+        if (held.indexOf(file) >= LOG_LATEST) state.logs.older[file.section] = true;
+        state.logs.opened[file.section] = true;
+    }
     renderLogFiles();
     const button = logButtonOf(state.logs.name) || document.querySelector('button.log-file');
     if (button) button.focus();
@@ -257,8 +269,10 @@ export function readLog() {
         state.logs.start = data.start;
         state.logs.end = data.end;
         state.logs.complete = !!data.complete;
+        state.logs.bytes = data.bytes;
         state.logs.why = '';
         renderLogRecords();
+        renderLogHead();
         return data;
     });
 }
@@ -304,7 +318,9 @@ export function followLog() {
             state.logs.records = (data.records || []).concat(state.logs.records).slice(0, LOG_KEEP);
         }
         state.logs.end = data.end;
+        state.logs.bytes = data.bytes;
         if ((data.records || []).length || data.rotated) renderLogRecords();
+        renderLogHead();
         return data;
     });
 }

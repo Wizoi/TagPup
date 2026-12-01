@@ -42,6 +42,8 @@ export const state = {
         opened: {},
         older: {},
         name: null,
+        //: The chosen log's size as the last read of it found it (the listing's is from the page's opening), or null.
+        bytes: null,
         //: The log chosen is shown in place of the list (Back to the list hides it).
         viewing: false,
         //: The run's title and how it ended, as the button that asked for its lines said them: { title, outcome } or null.

@@ -1073,7 +1073,7 @@ describe("Logs", () => {
     assert.ok(shown(document, "log-view"));
     assert.equal(document.getElementById("log-title").textContent, "Web server");
     assert.equal(document.getElementById("log-state").textContent, "", "a program's own log said to be a run's");
-    assert.match(document.getElementById("log-about").textContent, /^tagpup_web\.log, 82 bytes, last written \d{4}-/);
+    assert.match(document.getElementById("log-about").textContent, /^tagpup_web\.log, 20 KB, last written after \d{4}-/);
     assert.equal(document.activeElement, document.getElementById("log-back"), "the focus left on a hidden button");
     const read = reads(fake).at(-1);
     assert.ok(read.startsWith("/api/activity/logs/tagpup_web.log?"), read);
@@ -1112,6 +1112,63 @@ describe("Logs", () => {
     assert.equal(document.getElementById("log-title").textContent, "Indexer, lighthouse, 09-21 15:13");
     assert.equal(document.getElementById("log-state").textContent, "stuck", "its own log, its run still Now's");
     assert.doesNotMatch(reads(fake).at(-1), /run=/);
+  });
+
+  test("a run opened while stuck, and gone from Now, is ended, never still stuck", async (t) => {
+    let answer = SERVED.stuck.now;
+    const fake = server("stuck", { first: [["/api/activity/now", () => answer], [/\/api\/activity\/logs$/, SERVED.morning.logs]] });
+    const { document, window } = await open(t, fake, 20);
+    await flush(window, 8);
+    click(window, document.querySelector(`#now-body button.run-logs[data-log="${LIGHTHOUSE_LOG}"]`));
+    await flush(window, 8);
+    assert.equal(document.getElementById("log-state").textContent, "stuck");
+    answer = SERVED.morning.now;
+    await settled(() => document.getElementById("log-state").textContent !== "stuck", "the run to leave Now");
+    assert.equal(document.getElementById("log-state").textContent, "ended");
+  });
+
+  test("the chosen log's size is the one the last read found, not the listing's from the page's opening", async (t) => {
+    const grown = (url) => ({ ...records(["a line"]), bytes: 5000000 });
+    const fake = server("morning", { first: [[/tagpup_web\.log\?.*after=/, grown]] });
+    const { document, window } = await open(t, fake, 20);
+    await flush(window, 8);
+    unfoldLogs(window);
+    followOn(window);
+    click(window, listed(document, "tagpup_web.log"));
+    await settled(() => /5\.0 MB/.test(document.getElementById("log-about").textContent), "the head to show the grown size");
+    assert.doesNotMatch(document.getElementById("log-about").textContent, /82 bytes/);
+  });
+
+  test("Back to a log behind Show older opens that section's older logs and focuses its button", async (t) => {
+    const fake = server().first(/\/api\/activity\/logs$/, many(6, 11));
+    const { document, window } = await open(t, fake);
+    await flush(window, 8);
+    unfoldLogs(window);
+    const name = "indexer-harbour-20260915T080000-4242-1.log";
+    assert.equal(listed(document, name), null, "the log is behind Show older");
+    const { chooseLog } = pageExports(window, "web/activity/logs.js");
+    await chooseLog(name);
+    click(window, document.getElementById("log-back"));
+    await flush(window, 2);
+    assert.ok(listed(document, name), "the chosen log's button was not drawn");
+    assert.equal(document.activeElement, listed(document, name));
+    assert.equal(listed(document, name).getAttribute("aria-pressed"), "true");
+  });
+
+  test("a mouse click on a log leaves the focus alone; a keyboard activation puts it on Back", async (t) => {
+    const { document, window } = await open(t, server(), 5000);
+    await flush(window, 8);
+    unfoldLogs(window);
+    const web = listed(document, "tagpup_web.log");
+    web.focus();
+    web.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await flush(window, 6);
+    assert.notEqual(document.activeElement, document.getElementById("log-back"));
+    click(window, document.getElementById("log-back"));
+    await flush(window, 2);
+    click(window, listed(document, "tagpup_web.log"));   // detail 0: Enter or Space on the button
+    await flush(window, 6);
+    assert.equal(document.activeElement, document.getElementById("log-back"));
   });
 
   test("Logs for this run of a run that ended says how it ended, as its line did", async (t) => {
