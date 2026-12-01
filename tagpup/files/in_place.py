@@ -284,7 +284,7 @@ def _header_of(handle):
 def _app13_kept(layout, header):
     """Whether the photo's APP13 segments are a write's: one, or none; or two or more whose bodies, joined after their
     heads as ExifTool's read joins them, walk to whole resources with no byte left (Photoshop's split, a resource cut
-    where a segment ends: every live one, 0 / 2 / 3 / 0, a thumbnail split across two), holding at most one IPTC block,
+    where a segment ends: every live one, 0 / 2 / 0 / 3, a thumbnail split across two), holding at most one IPTC block,
     whole in one segment's own walk. That segment is the one an edit takes (segment_edits._segments); the edit keeps
     the bytes after its last resource at its end (iptc_block), so the join stays whole, and the others are kept byte
     for byte. An IPTC block a segment's walk does not find whole, or bytes the join leaves over, is ExifTool's."""

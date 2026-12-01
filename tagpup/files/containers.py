@@ -328,7 +328,7 @@ class Segment:
 
     @property
     def holds_iptc(self):
-        """An APP13 holding Photoshop's IPTC block (0x0404): of two APP13 (0 / 2 / 3 / 0), the one a write edits and a
+        """An APP13 holding Photoshop's IPTC block (0x0404): of two APP13 (0 / 2 / 0 / 3), the one a write edits and a
         read reads (segment_edits), two holding it no write of the library's (in_place._header_of)."""
         return any(each.iptc for each in self.resources)
 
@@ -846,7 +846,7 @@ def walked_resources(segment):
 def joined_resources(layout, data):
     """photoshop_resources of the APP13 segments of the JPEG `layout` (`data` its bytes, to its last segment's end at
     least), their bodies joined after each one's head, as ExifTool's read joins them: Photoshop splits its resources
-    over segments, a resource cut where a segment ends (0 / 2 / 3 / 0 JPEGs hold two APP13, each a thumbnail split
+    over segments, a resource cut where a segment ends (0 / 2 / 0 / 3 JPEGs hold two APP13, each a thumbnail split
     across them, counted 2026-11-30). Offsets are in the joined body; None when a segment is not Photoshop 3.0's."""
     parts = []
     for segment in layout.of_kind("iptc"):

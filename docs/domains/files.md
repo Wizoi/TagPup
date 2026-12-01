@@ -233,7 +233,7 @@ kr-track / renton_parkrun.
   footer's shift each time; on 8 Sony notes called "moved, shift unknown" and the one called TIFF-relative it warns
   "Possibly incorrect maker notes offsets (fix by N?)". So a note with no footer whose pointers land inside it as
   written may have moved too, and nothing but a Canon footer says by how much.
-- IPTC: two APP13 segments 0 / 2 / 3; bytes after the last 8BIM 1 / 4 / 6; no 0x0404 block in 1 / 2 / 3; padded with
+- IPTC: two APP13 segments 0 / 2 / 0 / 3; bytes after the last 8BIM 1 / 4 / 6; no 0x0404 block in 1 / 2 / 3; padded with
   PAD_RESOURCE 0 / 0 / 0. Charset 1:90 UTF-8 in 2,194 / 2,057 / 1,305, absent in 746 / 4 / 0; values outside ASCII 6 / 0 / 0
   in 2:xx datasets; datasets cut short 12 / 0 / 0.
 - IPTCDigest (0x0425 against the MD5 of 0x0404): matches 2,093 / 153 / 463, differs 112 / 1,902 / 839, absent 735 / 6 / 3.
@@ -443,7 +443,7 @@ lay are kept where they were (J3b): a resource of another signature (ImageReady'
 and bytes after the last whole dataset (a dataset cut short, stray bytes), which ExifTool's write drops and its read
 stops at, so either reads alike and nothing the photo holds is lost; a 1:90 held twice, each the UTF-8 marker, is kept
 as ExifTool's write keeps it. Of two APP13 segments the caller edits the one holding 0x0404 and keeps the other byte
-for byte (`segment_edits._segments`). Every live two-APP13 photo (0 / 2 / 3 / 0) is Photoshop's split, a thumbnail
+for byte (`segment_edits._segments`). Every live two-APP13 photo (0 / 2 / 0 / 3) is Photoshop's split, a thumbnail
 cut where the first segment ends: the bytes after the first's last resource are the head of the resource split, kept
 at its end by an edit, so the bodies joined after their heads (`containers.joined_resources`, as ExifTool's read joins
 them) still walk whole. Two whose join leaves bytes over, holds two IPTC blocks, or holds one no segment's own walk
@@ -532,7 +532,7 @@ caller rewrites the file, nothing written. It is the one caller of the three edi
   changing nothing; a photo holding two XMP segments (0 in the census), or two APP13 of which both hold an IPTC
   block or one holds bytes after its last resource, refused before this module by `in_place._header_of`, whatever the
   write changes (two EXIF segments, 73 / 0 / 0 / 0, are each given the write as ExifTool's write gives each, a patch
-  where both fit; of two APP13, 0 / 2 / 3 / 0, the one holding the IPTC block is edited, J3b); a photo whose EXIF IFD0 holds
+  where both fit; of two APP13, 0 / 2 / 0 / 3, the one holding the IPTC block is edited, J3b); a photo whose EXIF IFD0 holds
   an XMP packet of its own (tag 0x02BC, Windows Live Photo Gallery's; ExifTool's read answers that copy, so a patch of
   the APP1 packet alone reads back unwritten; #3108), whatever the write changes, IFD0 read only to its tag list; a rotation of a photo with no EXIF Orientation whose slack does not hold IFD0's table moved (the editor's
   DoesNotFit, docs above, "The EXIF block editor"): the library's rewrite moves it, grown (J3a-2).

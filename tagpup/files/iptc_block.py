@@ -17,9 +17,10 @@ other resource, the IPTCDigest (0x0425) among them (DECISIONS 2026-11-03: left s
 their bytes, a resource of another signature than 8BIM (ImageReady's PHUT, 1 / 0 / 0 / 0) and bytes after the last
 resource (1 / 0 / 0 / 0) among them (J3b). Zero bytes after the last dataset are
 dropped, as ExifTool drops them, so an edit is ExifTool's byte for byte where it lays the datasets as ExifTool does; other
-bytes there that begin no whole dataset (a dataset cut short, stray bytes: 27 / 250 / 9 operations of the J3a census)
-are kept byte for byte after the datasets (J3b): ExifTool's write drops them, its read stops where they begin, so
-either reads alike, and nothing the photo holds is lost. A 1:90 held more than once, every copy the UTF-8 marker
+bytes there that begin no whole dataset (a dataset cut short; 251 / 0 / 0 / 0 live blocks hold 25 NUL bytes then 7
+whole datasets that no reader reads: ExifTool's "Bad IPTC data tag", marker 0x0; 27 / 250 / 9 operations of the J3a
+census) are kept byte for byte after the datasets (J3b): ExifTool's write drops them, its read stops where they begin,
+so either reads alike, and nothing the photo holds is lost. A 1:90 held more than once, every copy the UTF-8 marker
 (3 / 0 / 0 / 0), is kept as it is, as ExifTool's write keeps it. The body
 keeps its length when the change fits, the dummy resource (`containers.PAD_RESOURCE`) at its end taking up or giving
 the room as the in-place patch lays it; `length_changed` says it did not fit, for the caller to choose a patch or a

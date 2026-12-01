@@ -4,7 +4,7 @@ TagPup's own writer (docs/PLAN_OWN_METADATA.md, M3) changes a caption, a keyword
 rewriting those tags' entries and values inside the block: every other byte -- the other tags, the MakerNote, IFD1 and
 its thumbnail, GPS -- stays where it was, a longer value is paid for out of the slack after the last byte any IFD points
 at, and a block it does not wholly understand is refused, never repaired. The editor is given one segment's body; a
-file with two EXIF segments (2 of 1,500 photo_index files sampled) is its caller's to refuse. The values here are
+file with two EXIF segments (73 of the libraries' JPEGs) is given the editor once for each (segment_edits). The values here are
 fictional; the layouts are the ones the census counted (docs/domains/files.md, "The EXIF block editor").
 
 How a laid-out block reads in either byte order, and that a write changes its targets only, gives the bytes back when
