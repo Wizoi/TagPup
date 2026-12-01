@@ -91,7 +91,6 @@ NO_XMP = "no XMP segment, which new_file makes none of"
 NEW_ENTRY = ("an Exif IFD entry its EXIF lacks (DateTimeOriginal), data after the IFD's table: exif_block moves IFD0's "
              "table alone")
 REWRITTEN_BY_EXIFTOOL = {
-    "ifd0_xmp": ("an XMP packet in IFD0 (J3b)", None),
     "extension_holds_subject": ("its extended XMP holds dc:subject, the copy ExifTool's read answers", ("keyword added",)),
     "rdf_root": ("a packet whose root is rdf:RDF, no x:xmpmeta: the XMP editor refuses its edit", None),
     "camera": (NO_XMP, ("keyword added", "person added", "caption set", "preserved name set", "title set",
@@ -125,13 +124,16 @@ WRITES = {
     "extension_reordered": (("caption set",), P, {}),
     "extension_holds_subject": (("keyword added", "caption set"), R, {"caption set": P}),
     "big_xmp": (("keyword added",), P, {}),
+    "xmp_at_its_limit": (("keyword added", "caption set", "last keyword taken off"), R, {"last keyword taken off": P}),
     "mpf": (("keyword added", "Date Taken shifted"), P, {}),
     "trailer": (("keyword added", "Date Taken shifted"), P, {}),
     "maker_note": (("Date Taken shifted", "turned right"), P, {}),
     "maker_note_no_orientation": (("turned right",), R, {}),
     "no_taken": (("Date Taken set",), R, {}),
     "no_orientation": (("turned right", "mirrored", "caption set"), R, {"caption set": P}),
-    "ifd0_xmp": (("keyword added", "Date Taken shifted", "turned right", "last keyword taken off"), R, {}),
+    "ifd0_xmp": (("keyword added", "Date Taken shifted", "turned right", "last keyword taken off"), P, {}),
+    "ifd0_xmp_padded_after": (("keyword added", "Date Taken shifted", "turned right"), R,
+                              {"Date Taken shifted": P, "turned right": P}),
     "nul_xmp": (("keyword added",), R, {}),
     "no_wrapper": (("keyword added",), R, {}),
     "rdf_root": (("keyword added",), R, {}),
@@ -182,9 +184,17 @@ NOT_OPENED = "it could not be read or opened for its write"
 REFUSED = {"no_picture": "ExifTool: Error: Corrupted JPEG image",
            "zeros": "ExifTool: Error: Not a valid JPG",
            "text_named_jpg": "ExifTool: Error: Not a valid JPG (looks more like a TXT)"}
+#: The items whose EXIF's IFD0 holds an XMP packet (ApplicationNotes, exif_block.PACKET) that S2 writes: the library's
+#: write gives it the APP1 packet's changes (segment_edits._ifd0_packet), which ExifTool's own write does not (it leaves
+#: that packet as it was: its read then answers the dates and orientation written as not written). The oracle's whole
+#: read names no ApplicationNotes tag, only the properties of both packets under one name (an earlier copy kept for a
+#: property read at priority 0, a later one for the rest), so "a tag outside it" cannot see a change of that packet's
+#: bytes and nothing is set aside for it; `landed` reads the packet alone through the oracle ("the IFD0 packet's copy").
+IFD0_PACKET, IFD0_PACKET_ITEMS = "ApplicationNotes", ("ifd0_xmp", "ifd0_xmp_padded_after")
 #: {item: tags (by name) ExifTool's rewrite lays out again, by its own rule}: where the picture lies (a TIFF's strips,
 #: an MPO's second frame: as KNOWN's ThumbnailOffset). An EXIF IFD a rewrite makes is its own too (landed).
-ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",), "extension_holds_subject": ("XMP-xmpNote",)}
+ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",), "extension_holds_subject": ("XMP-xmpNote",),
+        "xmp_at_its_limit": ("XMP-xmpNote",)}
 #: What a bake's write makes beside its fields, set aside from "a tag outside it": past 64 KB, the extended packet's GUID
 #: (ExifTool's digest of the part it split off).
 BAKE_ALSO = ("XMP-xmpNote",)
@@ -305,7 +315,7 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         self.oracle = field_values.oracle(EXIFTOOL_PATH)
         self.oracle.__enter__()
         self.addCleanup(self.oracle.__exit__, None, None, None)
-        self.seen, self.away, self.made = None, set(), 0
+        self.seen, self.away, self.made, self.extractor = None, set(), 0, None
         real_execute, real_bounded = ExifToolSession.execute, shares.bounded
 
         def execute(session, *params, **kwargs):
@@ -492,7 +502,31 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         if how == P or own:
             self.assertEqual(set(), said(row) - said(start or was), "ExifTool says of the written copy what it did "
                                                                      "not say of the file it wrote")
+            inner = self.ifd0_packet_read(copy)
+            if inner is not None:
+                # Both packets hold what was written: the APP1 one as `row` answers it, the IFD0 one read alone.
+                xmp = [field for field in plain if field not in stale and fields.EDITED_AS[field][0][0] == "xmp"]
+                self.assertEqual({}, {field: (oracle_value(inner, field), wanted[field]) for field in xmp
+                                      if not lands(field, oracle_value(inner, field), wanted[field])},
+                                 "the IFD0 packet's copy of the targets")
         return row, wanted
+
+    def ifd0_packet_read(self, copy):
+        """The oracle's whole read of the XMP packet the EXIF of `copy` holds (an item of IFD0_PACKET_ITEMS), as
+        ExifTool gives its bytes (-b) and reads them as an XMP file of their own; None for another item."""
+        if os.path.splitext(os.path.basename(copy))[0] not in IFD0_PACKET_ITEMS:
+            return None
+        if self.extractor is None:
+            self.extractor = ExifToolSession(executable=EXIFTOOL_PATH)
+            self.extractor.__enter__()
+            self.addCleanup(self.extractor.__exit__, None, None, None)
+        inner = self.extractor.execute("-b", "-IFD0:" + IFD0_PACKET, copy)
+        folder = os.path.dirname(copy) + "-ifd0"
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "packet.xmp")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(inner)
+        return self.whole([path])[paths.key(path)]
 
     def written(self, original, was, before, after, path_today, own, also, regions=None, op=None):
         """S2.1-S2.3 of the write of `after` into a fresh copy of `original` (`regions`: the structure a bake writes)."""
@@ -520,6 +554,12 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                              "outside EXIF, XMP and IPTC changed")
             if how == P or not by_exiftool:
                 kinds = {kind for field in after if field not in stale for kind, _name in fields.EDITED_AS[field]}
+                if "xmp" in kinds and not segments_outside(data, {"exif", "xmp", "iptc"}):
+                    # The extension segments a packet split into are its own; an extension the photo held is kept.
+                    kinds.add("xmp-extension")
+                if "xmp" in kinds and name in IFD0_PACKET_ITEMS:
+                    # The XMP packet an EXIF holds is given the write's XMP changes (segment_edits._ifd0_packet).
+                    kinds.add("exif")
                 self.assertEqual(segments_outside(data, kinds), segments_outside(now, kinds),
                                  "the own %s changed a segment none of its fields is held in" % how)
         back, commands = self.counted(lambda: self.fields.read_back(copy, list(after)))

@@ -18,8 +18,13 @@ changes no byte; a Bag keeps the order it is given, a repeat dropped.
 `blank()` is a wrapped packet holding nothing, with RESERVE bytes of padding: a clip with no XMP is given it,
 edited, as its first packet (tagpup.files.segment_edits.new_packet; tagpup.files.clip_patch appends it).
 
-No size is refused here (owner, 2026-11-12): a JPEG's packet is bounded by its segment (containers.MOST_BODY) and a
-JPEG's edit never grows it; a clip's is bounded by the journal's cap on a patch (tagpup.store.file_journal.PATCH_CAP).
+`split(packet)` lays a packet an edit grew past what a JPEG's segment holds (MAIN_MOST) as ExifTool's write lays it: its
+padding dropped where that is enough, else whole rdf:Descriptions moved into an extended packet, which `parts` cuts into
+the extension segments' bodies and `joined` reads back (the library's rewrite, segment_edits.new_file).
+
+No size is refused here (owner, 2026-11-12): a JPEG's packet is bounded by its segment (containers.MOST_BODY), a
+patch never grows it and the rewrite splits one grown past it (`split`); a clip's is bounded by the journal's cap on a
+patch (tagpup.store.file_journal.PATCH_CAP).
 
 Either answers `containers.Refusal`, a sentence, for a packet it does not wholly understand: it never repairs one. What it
 refuses, with the counts of the three libraries behind each rule: docs/domains/files.md, "The XMP packet editor".
@@ -69,7 +74,17 @@ BAKE = {**{"tagpup:" + key.split(":")[1]: (bake.URI, key.split(":")[1], "Structu
         "mwg-rs:Regions": (_MWG_RS, "Regions", "Structured")}
 #: The main packet's property naming the GUID of the extension it goes on in (joined).
 EXTENDED = "xmpNote:HasExtendedXMP"
-READ.update(BAKE, **{EXTENDED: ("http://ns.adobe.com/xmp/note/", "HasExtendedXMP", "Text")})
+_NOTE = "http://ns.adobe.com/xmp/note/"
+READ.update(BAKE, **{EXTENDED: (_NOTE, "HasExtendedXMP", "Text")})
+#: The longest packet a JPEG's main XMP segment holds, its head taken off a segment's body: 65,504, ExifTool's limit too
+#: (Writer.pl's $maxXMPLen less the APP1 header).
+MAIN_MOST = containers.MOST_BODY - len(containers.XMP_HEAD)
+#: The most bytes of an extended packet one extension segment holds, after its head, GUID, length and offset: 65,458,
+#: as ExifTool cuts one (WriteMultiXMP).
+PART_MOST = containers.MOST_BODY - len(containers.XMP_EXTENSION_HEAD) - 40
+#: Why a packet `split` built is no write: it does not read back as the packet it was split from (a fault of the
+#: writer's, refused as `checked` refuses one).
+NOT_SPLIT = "The XMP split over its segments does not read back as the packet it was split from"
 #: Why a photo's extended XMP is not read (joined): 0 of the 2,585 JPEGs with an extension (2,488 / 85 / 5 / 7).
 EXTENSION_NOT_WHOLE = ("Its XMP goes on in extension segments that are not whole (a part missing, repeated or cut, or "
                        "a GUID or digest its main packet does not name); nothing was read from it.")
@@ -291,17 +306,18 @@ def _value(name, node):
 
 class _Packet:
     """A packet read: its descriptions, the owned properties' (description, node) and values, and its padding's span
-    (None for a packet with no wrapper). `reading`: a read alone (read's `also`), which takes an rdf:RDF root with no
-    x:xmpmeta inside a whole wrapper, as ExifTool reads one (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29),
-    and whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to 2,054 blanks, counted 2026-11-30);
-    an edit refuses both, since what it would write round the root or after the end is no rule TagPup has."""
+    (None for a packet with no wrapper). Whitespace after the wrapper's end (27 / 0 / 0 / 0 packets in IFD0, 1,446 to
+    2,054 blanks, counted 2026-11-30) is taken, as ExifTool reads it, and an edit keeps it byte for byte after the end.
+    `reading`: a read alone (read's `also`), which takes an rdf:RDF root with no x:xmpmeta inside a whole wrapper, as
+    ExifTool reads one (225 / 0 / 0 / 0, every one wrapped, counted 2026-11-29); an edit refuses it, since what it would
+    write round the root is no rule TagPup has."""
 
     def __init__(self, data, names=_NAMES, reading=False):
         if data[:3] == b"\xef\xbb\xbf" or data[:2] in (b"\xfe\xff", b"\xff\xfe") or b"\0" in data[:4]:
             raise _Refused("The packet starts with a byte order mark or is UTF-16: only plain UTF-8 is read.")
         self.data = data
         root = _tree(data)
-        closing = _END.match(data, root.end, len(data.rstrip(b" \t\r\n")) if reading else len(data))
+        closing = _END.match(data, root.end, len(data.rstrip(b" \t\r\n")))
         if _BEGIN.match(data[:root.start]) and closing:
             self.padding = (root.end, root.end + len(closing.group(1)))
         elif root.start == 0 and not data[root.end:].strip():
@@ -313,7 +329,7 @@ class _Packet:
             rdf = [root]
         elif root.name() != ("adobe:ns:meta/", "xmpmeta") or len(rdf) != 1:
             raise _Refused("The packet holds no rdf:RDF inside an x:xmpmeta.")
-        self.descriptions = rdf[0].children
+        self.root, self.rdf, self.descriptions = root, rdf[0], rdf[0].children
         if not self.descriptions or any(node.name() != (RDF, "Description") for node in self.descriptions):
             raise _Refused("The packet's rdf:RDF holds something other than rdf:Description, or nothing.")
         if len({node.attrs[(RDF, "about")] for node in self.descriptions if (RDF, "about") in node.attrs}) > 1:
@@ -375,6 +391,15 @@ def joined(named, parts):
     if len(data) != total or hashlib.md5(data).hexdigest().upper() != named:
         return containers.Refusal(EXTENSION_NOT_WHOLE)
     return data
+
+
+def parts(extended):
+    """The bodies, after containers.XMP_EXTENSION_HEAD, of the extension segments holding the extended packet
+    `extended`, as ExifTool lays them (WriteMultiXMP): each its GUID -- the uppercase hex MD5 of `extended` --, the whole
+    length and its offset, 4 bytes each, big-endian, then at most PART_MOST of its bytes; `joined` reads them back."""
+    guid = hashlib.md5(extended).hexdigest().upper().encode("ascii")
+    return [guid + struct.pack(">II", len(extended), at) + extended[at:at + PART_MOST]
+            for at in range(0, len(extended), PART_MOST)]
 
 
 def _escaped(text):
@@ -548,6 +573,62 @@ def edit(packet, changes, grow=False, reserve=RESERVE):
         return containers.Edited(result, len(result) != len(packet))
     except _Refused as why:
         return containers.Refusal(str(why))
+
+
+def split(packet):
+    """(the main packet, the extended packet or None) of `packet`, a wrapped packet an edit built for a JPEG's segment,
+    laid as ExifTool's write lays one there (WriteXMP.pl, LimitXMPSize, 13.59; probed 2026-11-30): one that fits
+    (MAIN_MOST) as it is; else its padding but its last line break dropped, where that fits, as ExifTool lays none where
+    its reserve would not fit; else split by whole rdf:Description, each with the whitespace before it: the smallest kept
+    in the main packet while they fit, the rest moved, in the packet's order, into an extended packet that opens and
+    closes x:xmpmeta and rdf:RDF as the packet does (no wrapper), and an rdf:Description holding
+    xmpNote:HasExtendedXMP, the extended packet's GUID (parts), laid first in the main packet, its padding RESERVE where
+    that fits, else none. A Refusal for a packet with no wrapper or holding HasExtendedXMP already (an extension of its
+    own, kept byte for byte: segment_edits), or whose main packet would not fit; one with `fault` for a split that does
+    not read back as `packet` (NOT_SPLIT)."""
+    if len(packet) <= MAIN_MOST:
+        return packet, None
+    try:
+        held, before = _Packet(packet), read(packet, also=True)
+        if isinstance(before, containers.Refusal):
+            raise _Refused(before.reason)
+        if held.padding is None or EXTENDED in before:
+            raise _Refused("Its XMP, over its segment, has no wrapper or names an extension already.")
+        begin, end = held.padding
+        least = packet[:begin] + padding(containers.XMP_PADDING_LEAST) + packet[end:]
+        if len(least) <= MAIN_MOST:
+            return least, None
+        first, rdf = held.descriptions[0], held.rdf
+        ends = [rdf.open_end] + [description.end for description in held.descriptions]
+        blocks = [packet[start:stop] for start, stop in zip(ends, ends[1:])]
+        about = first.attrs.get((RDF, "about"), "")
+        tag = first.qname()
+        note = packet[rdf.open_end:first.start] + b"<%s %s:about='%s'\n  xmlns:xmpNote='%s'>\n  <xmpNote:HasExtendedXMP>%s" \
+            b"</xmpNote:HasExtendedXMP>\n </%s>" % (tag, first.prefix.encode(), _escaped_attribute(about, "'"),
+                                                    _NOTE.encode(), b"0" * 32, tag)
+        tail = packet[ends[-1]:held.root.end]
+        size = begin - (ends[-1] - rdf.open_end) + len(note) + containers.XMP_PADDING_LEAST + len(packet) - end
+        kept = set()
+        for index in sorted(range(len(blocks)), key=lambda each: len(blocks[each])):
+            if size + len(blocks[index]) <= MAIN_MOST:
+                kept.add(index)
+                size += len(blocks[index])
+        if size > MAIN_MOST:
+            raise _Refused("Its XMP does not fit its segment even split.")
+        extended = (packet[held.root.start:rdf.open_end] + b"".join(blocks[each] for each in range(len(blocks))
+                                                                    if each not in kept) + tail + b"\n")
+        guid = parts(extended)[0][:32]
+        main = packet[:rdf.open_end] + note.replace(b"0" * 32, guid) + b"".join(
+            blocks[each] for each in sorted(kept)) + tail
+        pad = RESERVE if size - containers.XMP_PADDING_LEAST + RESERVE <= MAIN_MOST else containers.XMP_PADDING_LEAST
+        main += padding(pad) + packet[end:]
+    except _Refused as why:
+        return containers.Refusal(str(why))
+    found, moved = read(main, also=True), read(extended, also=True)
+    if isinstance(found, containers.Refusal) or isinstance(moved, containers.Refusal) or set(found) & set(moved) - {
+            EXTENDED} or {**found, **moved} != {**before, EXTENDED: guid.decode("ascii")}:
+        return containers.Refusal(NOT_SPLIT, fault=True)
+    return main, extended
 
 
 def _value_spans(node):

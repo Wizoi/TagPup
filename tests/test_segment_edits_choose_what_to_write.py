@@ -233,17 +233,35 @@ class AKeywordOrCaptionSave(unittest.TestCase):
             new, _stale = segment_edits.new_header(layout, data, keywords(wanted))
             self.assertEqual(block, new[layout.iptc.offset:layout.iptc.end], wanted)
 
-    def test_a_save_beside_a_packet_inside_the_exif_or_an_exif_block_the_read_refuses_is_no_patch(self):
+    def test_a_save_beside_a_packet_inside_the_exif_writes_it_too_and_an_exif_block_the_read_refuses_is_no_patch(self):
         # exif_block.packet is the one finder of the XMP packet an EXIF holds (39 / 0 / 0 / 0, #3108), the read's and
-        # this: a patch of the APP1 packet alone would leave it stale, and one whose EXIF the read refuses cannot tell.
-        for name, entry, said in (("a packet", (0x02BC, 1, len(packet()), packet()), "IFD0 holds an XMP packet"),
-                                  ("no TIFF type", (0x0131, 99, 1, bytes(4)), "cannot be told")):
-            body = (containers.EXIF_HEAD + b"MM\0*" + struct.pack(">I", 8)
+        # this: a save gives it the APP1 packet's change (ExifTool's read answers its dates and orientation over APP1's),
+        # its padding paying for a patch and the blanks after its wrapper's end kept (27 of the 39 hold theirs so), the
+        # rewrite growing the EXIF where its padding is too short; an EXIF the read refuses cannot tell, and is no patch.
+        def exif(entry):
+            return (containers.EXIF_HEAD + b"MM\0*" + struct.pack(">I", 8)
                     + _ifd(">", [_ascii(0x010F, "Canon"), entry], 8) + bytes(64))
-            layout, data = header(exif=body)
-            with self.subTest(name), self.assertLogs("tagpup.files.segment_edits", "INFO") as logged:
-                self.assertIsNone(segment_edits.new_header(layout, data, keywords([PERSON, "Shore"])))
-            self.assertIn(said, logged.output[0])
+
+        def inner(pad, after=b""):
+            return packet().replace(xmp_packet.padding(xmp_packet.RESERVE), xmp_packet.padding(pad)) + after
+        wanted = [PERSON, "Beach", "Long Shore"]
+        roomy = inner(xmp_packet.RESERVE, b"\n" + b" " * 40)
+        layout, data = header(exif=exif((0x02BC, 1, len(roomy), roomy)))
+        new, _stale = segment_edits.new_header(layout, data, keywords(wanted))
+        held = bodies(new)[0]["exif"][exif_block.PACKET]
+        self.assertEqual((wanted, len(roomy), True), (xmp_packet.read(held)["dc:subject"], len(held),
+                                                      held.endswith(b"?>\n" + b" " * 40)))
+        tight = inner(containers.XMP_PADDING_LEAST)
+        layout, data = header(exif=exif((0x02BC, 1, len(tight), tight)))
+        with self.assertLogs("tagpup.files.segment_edits", "INFO") as logged:
+            self.assertIsNone(segment_edits.new_header(layout, data, keywords(wanted)))
+        self.assertIn("padding", logged.output[0])
+        new, _stale = segment_edits.new_file(layout, data, keywords(wanted))
+        self.assertEqual(wanted, xmp_packet.read(bodies(new)[0]["exif"][exif_block.PACKET])["dc:subject"])
+        layout, data = header(exif=exif((0x0131, 99, 1, bytes(4))))
+        with self.assertLogs("tagpup.files.segment_edits", "INFO") as logged:
+            self.assertIsNone(segment_edits.new_header(layout, data, keywords(wanted)))
+        self.assertIn("cannot be told", logged.output[0])
 
     def test_the_last_keyword_taken_off_a_copy_it_does_not_fit_is_no_patch(self):
         # A block with no dummy resource (none was laid by a patch yet) holding one short keyword: taking it off frees

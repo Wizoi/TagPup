@@ -3,8 +3,8 @@
 Pure: the EXIF segment's body (the bytes after its length field: "Exif\\0\\0" and the TIFF block) in, the same out; no
 file. The layout of the TIFF block is `containers.exif_tiff`'s, its MakerNote's classes `containers.maker_note`'s.
 
-`read(body)` is {name: value} of the owned fields the block holds (FIELDS: text, Orientation an int), as the editor
-reads them; `held(body)` is what a read of the photo answers of FIELDS and of READ, as ExifTool reads each. `edit(body,
+`read(body)` is {name: value} of the owned fields the block holds (FIELDS: text, Orientation an int, the XMP packet
+IFD0 holds its bytes), as the editor reads them; `held(body)` is what a read of the photo answers of FIELDS and of READ, as ExifTool reads each. `edit(body,
 changes)` sets each named field (None or '' clears it) and answers `containers.Edited`; every other byte stays where it was, and
 the values of the other tags, the other IFDs, the MakerNote, IFD1 and its thumbnail, GPS and Interoperability, the
 byte order, all keep their bytes and offsets. A value of the same length or shorter is written where it was (the rest
@@ -31,7 +31,12 @@ from tagpup.files import containers
 
 #: name: (IFD, tag, kind). "text": TIFF ASCII (type 2), NUL-ended, written as UTF-8 as ExifTool writes it; "date" and
 #: "digits" text of that shape; "ucs2": an XP tag, UCS-2 little-endian whatever the block's byte order, NUL-ended,
-#: written as BYTE (type 1) as ExifTool writes it; "short": Orientation, SHORT (type 3).
+#: written as BYTE (type 1) as ExifTool writes it; "short": Orientation, SHORT (type 3); "packet": the XMP packet IFD0
+#: holds (PACKET), its bytes as they are, BYTE (type 1) as every live one is, edited only where IFD0 holds one: the
+#: library's write gives it the APP1 packet's changes (segment_edits._ifd0_packet), never makes or clears one.
+#: The name of the XMP packet the EXIF holds (tag 0x02BC, ApplicationNotes: Windows Live Photo Gallery writes one in
+#: IFD0 beside the APP1 packet, 39 / 0 / 0 / 0 JPEGs, #3108), which `held` answers its bytes by (`packet`).
+PACKET = "ApplicationNotes"
 FIELDS = {
     "ImageDescription": ("ifd0", 0x010E, "text"),
     "Orientation": ("ifd0", 0x0112, "short"),
@@ -42,15 +47,13 @@ FIELDS = {
     "SubSecTime": ("exif", 0x9290, "digits"),
     "SubSecTimeOriginal": ("exif", 0x9291, "digits"),
     "SubSecTimeDigitized": ("exif", 0x9292, "digits"),
+    PACKET: ("ifd0", 0x02BC, "packet"),
 }
 #: name: (tag, kind) of what `held` reads beside FIELDS, never edited: the camera and the lens (photo_meta's), and the
 #: Rating. "camera": text whose trailing blanks ExifTool's read takes off (its Make and Model); the Rating a "short" as
 #: Orientation is, one SHORT or LONG (every Rating of the libraries' JPEGs is one SHORT, counted 2026-11-29).
-#: The name `held` answers the XMP packet the EXIF holds by (tag 0x02BC, ApplicationNotes: Windows Live Photo Gallery
-#: writes one in IFD0 beside the APP1 packet, 39 / 0 / 0 / 0 JPEGs, #3108), its bytes as they are (`packet`).
-PACKET = "ApplicationNotes"
 READ = {"Make": (0x010F, "camera"), "Model": (0x0110, "camera"), "LensMake": (0xA433, "text"),
-        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short"), PACKET: (0x02BC, "bytes")}
+        "LensModel": (0xA434, "text"), "Rating": (0x4746, "short")}
 #: name: (the GPS IFD's tag of its reference, of its degrees, the reference's first letter that makes it negative): the
 #: position `held` answers as ExifTool's Composite:GPSLatitude and GPSLongitude are made, signed decimal degrees.
 GPS = {"GPSLatitude": (0x0001, 0x0002, "S"), "GPSLongitude": (0x0003, 0x0004, "W")}
@@ -70,8 +73,8 @@ _BLANKS = " \t\n\r\f\v"
 #: Why a block is neither edited nor read: its IFDs cannot be followed (_layout, containers.walk).
 UNFOLLOWED = "Its EXIF block cannot be followed: an IFD or a value lies outside it, or an entry is of no TIFF type."
 #: The types an owned tag is read in (each seen in the libraries' files), and the type it is written in.
-_READ_TYPES = {"text": (2,), "date": (2,), "digits": (2,), "ucs2": (1, 2), "short": (3, 4)}
-_WRITE_TYPE = {"text": 2, "date": 2, "digits": 2, "ucs2": 1, "short": 3}
+_READ_TYPES = {"text": (2,), "date": (2,), "digits": (2,), "ucs2": (1, 2), "short": (3, 4), "packet": (1,)}
+_WRITE_TYPE = {"text": 2, "date": 2, "digits": 2, "ucs2": 1, "short": 3, "packet": 1}
 _IFD_NAMES = {"ifd0": "IFD0", "exif": "Exif"}
 LIMIT = containers.MOST_BODY
 #: The MakerNote classes (containers.maker_note) whose every pointer lands inside the note, as written or shifted:
@@ -109,6 +112,8 @@ def _decoded(name, kind, entry, raw, order):
         raise _Refused("%s is stored as TIFF type %d, count %d: not a form TagPup reads." % (name, entry[1], entry[2]))
     if kind == "short":
         return struct.unpack(order + ("H" if entry[1] == 3 else "I"), raw[:2 if entry[1] == 3 else 4])[0]
+    if kind == "packet":
+        return raw
     if kind == "ucs2":
         # ExifTool's reading: UCS-2 little-endian, an odd last byte dropped, up to the first NUL character.
         return raw[:len(raw) // 2 * 2].decode("utf-16-le", "surrogatepass").split("\0")[0]
@@ -158,7 +163,7 @@ class _Block:
                 raw = containers.value_bytes(tiff, found[0])
                 self.entries[name] = found[0]
                 self.values[name] = _decoded(name, kind, found[0], raw, order)
-                if kind not in ("short", "ucs2") and _text_read(raw)[1]:
+                if kind not in ("short", "ucs2", "packet") and _text_read(raw)[1]:
                     raise _Refused("%s holds bytes that are not UTF-8." % name)
         owned = {("ifd", layout.named[where].offset) for where in _IFD_NAMES if where in layout.named}
         owned |= {(layout.named[FIELDS[name][0]].offset, FIELDS[name][1]) for name in self.entries}
@@ -263,7 +268,7 @@ def held(body):
             if entry is None:
                 continue
             raw = containers.value_bytes(tiff, entry)
-            if kind == "bytes":
+            if kind == "packet":
                 values[name] = raw
             elif kind in ("short", "ucs2"):
                 values[name] = _decoded(name, kind, entry, raw, layout.order)
@@ -279,8 +284,8 @@ def held(body):
 def packet(body):
     """The XMP packet the EXIF segment's `body` holds (PACKET), its bytes as they are, found where `held` finds a tag;
     None for none; a Refusal for a block `held` refuses. The one finder of it: a photo's read joins it with the APP1
-    packet (segment_edits._xmp_held, from `held`), and a write is no patch where one is held, or where none can be told
-    (segment_edits.new_header): a patch of the APP1 packet alone would leave it stale."""
+    packet (segment_edits._xmp_held, from `held`), and a write gives it the APP1 packet's changes, or is no write of the
+    library's where none can be told (segment_edits._ifd0_packet): the APP1 packet alone written would leave it stale."""
     found = held(body)
     return found if isinstance(found, containers.Refusal) else found.get(PACKET)
 
@@ -288,6 +293,10 @@ def packet(body):
 def _wanted(name, value, order):
     """(the value `name` is to hold, normalised, None for cleared; its (type, count, bytes), None for cleared)."""
     kind = FIELDS[name][2]
+    if kind == "packet":
+        if not isinstance(value, bytes) or not value:
+            raise _Refused("%s takes a packet's bytes: TagPup edits the one IFD0 holds, never clears it." % name)
+        return value, (_WRITE_TYPE[kind], len(value), value)
     if kind == "short":
         if value is None:
             return None, None
@@ -451,6 +460,8 @@ def edit(body, changes, grow=False, limit=LIMIT):
             raise _Refused("%s is not an EXIF field TagPup owns." % unknown[0])
         before = _Block(body, limit)
         order = before.layout.order
+        if PACKET in changes and PACKET not in before.entries:
+            raise _Refused("IFD0 holds no XMP packet to edit: TagPup makes none.")
         # A value the block holds already is not looked at: an Orientation of 0 (1 of 3,000 photo_index files),
         # given back as it was read, changes no byte.
         wanted = {name: _wanted(name, changes[name], order) for name in FIELDS
