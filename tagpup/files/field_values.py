@@ -14,8 +14,10 @@ file holding neither what it held nor what it was to hold (docs/findings.md, #27
 photo's identity goes in that command too (#282).
 
 A struct field (tagpup.core.fields.STRUCT_FIELDS: a bake's regions) is one text, read with -struct and made the canonical
-text of what ExifTool answers (tagpup.files.bake.region_text), written whole as that text and cleared whole. TagPup's own
-bake fields are written only by a session that knows its namespace: _new_session(), which every Fields opens (opened).
+text of what ExifTool answers (tagpup.files.bake.region_text), written whole as that text -- a JPEG's by the library,
+which reads it back into the structure it lays (bake.structure) -- and cleared whole. ExifTool writes TagPup's own bake
+fields (a file that is no JPEG) only in a session that knows its namespace: _new_session(), which every Fields opens
+(opened).
 
 **The picture check** (#2377; DECISIONS 2026-11-03). Photo files rewritten through this PC had bytes of their picture
 data changed, a few at a 64-byte stride, after an ordinary write. So ExifTool never writes over a photo: it writes the new
@@ -35,13 +37,14 @@ own writer's (tagpup.files.segment_edits.new_header), given the journal's values
 caption save into the XMP copy alone and answers the copies it left (fields.XMP_ONLY). What does not fit
 is the library's own rewrite (segment_edits.new_file, written beside the photo by in_place.rewrite_jpeg, checked and
 moved as ExifTool's new file is: docs/plans/own-metadata-library.md, J3a) when every field written is one an editor
-writes (set(values) <= fields.EDITED_AS) and new_file answers; so is every such write given no `saving` (a just-look
-photo's, the shadow comparison's). Every other write is ExifTool's rewrite: a field no editor writes (the bake's, J3c),
-and what new_file answers None for (the layouts of J3b: an extended XMP holding a property written, or one the
-main packet outgrows, two XMP segments, two APP13 that are not one Photoshop stream an edit keeps whole
-(in_place._app13_kept), an XMP packet in
-IFD0; a block an editor refuses, an Exif IFD entry to make among them; an EXIF the photo lacks). The
-picture is never read or written by a patch; the journal checks
+writes (set(values) <= fields.EDITED_AS, a bake's among them) and new_file makes its header; so is every such write given
+no `saving` (a just-look photo's, the shadow comparison's). A JPEG's bake (bake.WRITTEN: TagPup's namespace, MWG's
+regions) is the library's alone, decided before any write (J3c): one it refuses -- a layout in_place._header_of refuses,
+a block an editor refuses, a value it cannot spell -- is Refused with its sentence (BAKE_NOT_WRITTEN), nothing written,
+never handed to ExifTool. Every other write is ExifTool's rewrite (_exiftool_written): a field no editor writes, a TIFF's
+or a PNG's (P1), a just-look write given `by_exiftool`, and what new_file refuses (two XMP segments, two APP13 that are
+not one Photoshop stream an edit keeps whole, in_place._app13_kept; a block an editor refuses, an Exif IFD entry to make
+among them; an EXIF the photo lacks). The picture is never read or written by a patch; the journal checks
 the bytes it changed, and the fields read back, before the file is done (tagpup.services.file_changes._verified), and
 reads no other byte of the file.
 
@@ -147,6 +150,10 @@ CHANGED_MEANWHILE = ("it was written by another program while its new file was m
 #: Why a patch in place failed whose photo's folder did not answer (in_place.Away) in in_place.SECONDS: the file is
 #: settled by its bytes (file_changes._by_bytes).
 PATCH_NOT_ANSWERED = "its folder did not answer the patch of its fields in %d s; it is settled by its bytes the next time"
+
+#: Why a JPEG's bake the library refuses (segment_edits.new_file's sentence, or in_place.NOT_REWRITTEN, follows) is not
+#: written: it is the library's alone, never ExifTool's (docs/plans/own-metadata-library.md, J3c).
+BAKE_NOT_WRITTEN = "its faces and vectors (the bake) could not be written into it, so nothing was written: %s"
 
 
 class Seen:
@@ -491,7 +498,8 @@ class Fields:
         identity (clip_refused). `again()`, given, is called before a second write when the first's new
         file's picture differed, and that one is made (written_once_more). Returns the fields left holding what they
         held. A clip is never ExifTool's to write (_write): its write starts no session. `seen`, a Seen, is filled with
-        what the write saw of the file's bytes. ExifTool is started at the write's first command (a patch sends none).
+        what the write saw of the file's bytes. ExifTool is started at the write's first command: a JPEG's write the
+        library makes (a patch, its rewrite) sends none, and a JPEG's bake is never ExifTool's (_write).
         `by_exiftool`: ExifTool's rewrite, never the library's (_write), for the shadow comparison's ExifTool side
         (tagpup.services.metadata_check), the oracle the library's writer is compared with until J3c."""
         options = {name: value for name, value in (("saving", saving), ("scratch_written", scratch_written),
@@ -734,39 +742,79 @@ def _read_one(session, photo_path, wanted):
 
 
 def _write(et, photo_path, values, saving=None, scratch_written=None, minting=False, seen=None, by_exiftool=False):
-    """Write `values` ({field: value}) into a photo, in one ExifTool command, clearing a
-    field whose value is empty, telling ExifTool an objection it calls minor does not stop it (WRITE_OPTIONS: a photo
-    with two rdf:about attributes in its XMP takes a write; DECISIONS 2026-10-27). Raises
-    when ExifTool fails. ExifTool writes the new file beside the photo, which the picture check moves over it or removes
-    (_landed; the module's docstring): PictureChanged, the photo untouched. `scratch_written()`, the journal's, is called
-    once the new file is written and before it is checked (file_changes.STEPS). Nothing else beside the photo is deleted
-    here (its own new file, when the picture differs or the move fails, is the write's): the scratch file an
-    interrupted write left is removed only by file_changes, by the owner's rules (#2180); an
-    old one, of a write before the picture check that failed after deleting the original, is the photo's only copy (#1410).
-
-    A struct field's value is its one text (bake.region_text); an empty one clears the structure whole. TagPup's own fields
-    (bake.NAMESPACE) are written only through a session opened by _new_session(): ExifTool would refuse them, by a warning,
-    under any other, so another is refused here, by a ValueError, before anything is written. A write of a struct field
-    or of TagPup's own that ExifTool warns left a field unwritten (NOT_WRITTEN) raises RuntimeError before the photo's
-    first byte: ExifTool's new file is discarded, and the photo holds what it held (the own writer writes neither: such a
-    field is no patch's, segment_edits). A text holding a line break is sent as ExifToolSession sends it (exiftool_session.CSTR).
+    """Write `values` ({field: value}) into a photo: a clip's by _clip_written; a JPEG's by the library -- patched in
+    place where it fits, given `saving` (PATCH_IN_PLACE), else its rewrite (_rewritten) where every field is one an
+    editor writes (fields.EDITED_AS) -- and every other by ExifTool's rewrite (_exiftool_written). Which writer is decided
+    before a byte is written: a JPEG's bake (bake.WRITTEN: TagPup's namespace, MWG's regions) is the library's alone
+    (docs/plans/own-metadata-library.md, J3c), and one the library refuses raises Refused(BAKE_NOT_WRITTEN), its sentence
+    inside, nothing written and no ExifTool started; another write its rewrite refuses is ExifTool's. Either rewrite
+    writes the new file beside the photo, which the picture check moves over it or removes (_landed; the module's
+    docstring): PictureChanged, the photo untouched. `scratch_written()`, the journal's, is called once the new file is
+    written and before it is checked (file_changes.STEPS). Nothing else beside the photo is deleted here (its own new
+    file, when the picture differs or the move fails, is the write's): the scratch file an interrupted write left is
+    removed only by file_changes, by the owner's rules (#2180); an old one, of a write before the picture check that
+    failed after deleting the original, is the photo's only copy (#1410).
 
     `saving(record, before)` is the journal's (tagpup.services.file_changes): given, a JPEG whose fields fit is patched
-    in place by the own writer (the module; PATCH_IN_PLACE; not while ExifTool's new file is beside the photo), which calls it with its record (tagpup.files.in_place.record) and writes no
-    byte until it returns, nor at all when it raises. ExifTool's rewrite never calls it: it leaves the file it held or the
-    one it was to hold, whole. A JPEG patch is at most three segments of 64 KB, with its record under
-    file_journal.PATCH_CAP, so the journal's PatchTooLarge (a Refused) is not met here; a clip's may be (_clip_written). A patch whose photo's share does not answer raises NotAnswered, the file
+    in place by the own writer (the module; PATCH_IN_PLACE; not while a new file is beside the photo), which calls it
+    with its record (tagpup.files.in_place.record) and writes no byte until it returns, nor at all when it raises. A
+    rewrite never calls it: it leaves the file it held or the one it was to hold, whole. A JPEG patch is at most three
+    segments of 64 KB, with its record under file_journal.PATCH_CAP, so the journal's PatchTooLarge (a Refused) is not
+    met here; a clip's may be (_clip_written). A patch whose photo's share does not answer raises NotAnswered, the file
     settled by its bytes (file_changes._by_bytes).
 
     Returns the fields of `values` the write left holding what they held before (fields.XMP_ONLY: a keyword or caption
     save the own writer patches into the XMP alone), even when the patch had no byte to write; file_changes records the
-    file as fields.as_patched says. () for every other write, which writes them all.
+    file as fields.as_patched says. () for every other write, which writes them all, and for no values.
 
     A clip (images.is_clip) is never ExifTool's to write: _clip_written patches its XMP or refuses it (`minting`: the
     index's bake's write, which may name its identity, clip_refused). `by_exiftool`, given no `saving`: ExifTool's
     rewrite whatever the library's would take (the shadow comparison's oracle side, Fields.write)."""
     if images.is_clip(photo_path):
         return _clip_written(photo_path, values, saving, minting, seen)
+    if not values:
+        return ()
+    scratch = exiftool_session.scratch_of(photo_path)
+    library = PATCH_IN_PLACE and not by_exiftool and images.content_type(photo_path) == "image/jpeg"
+    baked = library and not set(values).isdisjoint(bake.WRITTEN.values())
+    # A new file beside the photo is the one sign another process's rewrite is under way: its os.replace would land over
+    # a patched file (the tag lost), so a patch is made only when none is there, and the rewrite settles that one.
+    if PATCH_IN_PLACE and saving is not None and shares.stamp_of(scratch) is None:
+        # The journal's values, by field (fields.EDITED_AS), never ExifTool's params by the name it is written as.
+        def new_header(layout, header):
+            made = segment_edits.new_header(layout, header, values)
+            if made is not None and seen is not None:
+                # The header the patch read, and the one it writes, the same length (in_place.patch_jpeg).
+                seen.method, seen.spans, seen.picture_crc = PATCH, ((0, header, made[0]),), None
+            return made
+        try:
+            stale = in_place.patch_jpeg(photo_path, new_header, saving)
+        except in_place.Away:
+            raise NotAnswered(PATCH_NOT_ANSWERED % in_place.SECONDS) from None
+        if stale is not None:
+            return stale
+    if library and (baked or set(values) <= set(fields.EDITED_AS)):
+        stale = _rewritten(photo_path, values, scratch, scratch_written, seen)
+        if not isinstance(stale, containers.Refusal):
+            return stale
+        if baked:
+            logger.info("A JPEG's bake the library refuses is not written: %s", stale.reason)
+            raise Refused(BAKE_NOT_WRITTEN % stale.reason)
+    return _exiftool_written(et, photo_path, values, scratch, scratch_written, seen)
+
+
+def _exiftool_written(et, photo_path, values, scratch, scratch_written, seen):
+    """ExifTool's rewrite of `values` (non-empty) into the photo, in one command into the new file at `scratch`, clearing
+    a field whose value is empty, telling ExifTool an objection it calls minor does not stop it (WRITE_OPTIONS: a photo
+    with two rdf:about attributes in its XMP takes a write; DECISIONS 2026-10-27); then checked and moved (_landed).
+    Raises when ExifTool fails. Returns (): it writes every field.
+
+    A struct field's value is its one text (bake.region_text); an empty one clears the structure whole. TagPup's own
+    fields (bake.NAMESPACE) are written only through a session opened by _new_session(): ExifTool would refuse them, by a
+    warning, under any other, so another is refused here, by a ValueError, before anything is written (asked of `et`
+    here alone: the ask starts ExifTool). A write of a struct field or of TagPup's own that ExifTool warns left a field
+    unwritten (NOT_WRITTEN) raises RuntimeError before the photo's first byte: ExifTool's new file is discarded, and the
+    photo holds what it held. A text holding a line break is sent as ExifToolSession sends it (exiftool_session.CSTR)."""
     own = [field for field in values if str(field).startswith(bake.NAMESPACE + ":")]
     if own and getattr(et, "config_file", None) != bake.config_path():
         raise ValueError("%s is written only by a session that knows TagPup's namespace (field_values.opened); this one "
@@ -783,31 +831,7 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
             params[named] = list(texts)
         else:
             params[named] = texts[0]
-    if not params and not clear:
-        return ()
     checked = own or any(fields.is_struct(field) for field in values)
-    scratch = exiftool_session.scratch_of(photo_path)
-    # ExifTool's new file beside the photo is the one sign another process's rewrite is under way: its os.replace would land
-    # over a patched file (the tag lost), so a patch is made only when none is there, and the rewrite settles that one.
-    if PATCH_IN_PLACE and saving is not None and shares.stamp_of(scratch) is None:
-        # The journal's values, by field (fields.EDITED_AS), never ExifTool's params by the name it is written as.
-        def new_header(layout, header):
-            made = segment_edits.new_header(layout, header, values)
-            if made is not None and seen is not None:
-                # The header the patch read, and the one it writes, the same length (in_place.patch_jpeg).
-                seen.method, seen.spans, seen.picture_crc = PATCH, ((0, header, made[0]),), None
-            return made
-        try:
-            stale = in_place.patch_jpeg(photo_path, new_header, saving)
-        except in_place.Away:
-            raise NotAnswered(PATCH_NOT_ANSWERED % in_place.SECONDS) from None
-        if stale is not None:
-            return stale
-    if PATCH_IN_PLACE and not by_exiftool and set(values) <= set(fields.EDITED_AS) \
-            and images.content_type(photo_path) == "image/jpeg":
-        stale = _rewritten(photo_path, values, scratch, scratch_written, seen)
-        if stale is not None:
-            return stale
     _command(et, photo_path, scratch, params, clear)
     if scratch_written is not None:
         scratch_written()
@@ -828,10 +852,11 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
 def _rewritten(photo_path, values, scratch, scratch_written, seen):
     """The library's rewrite of the JPEG at `photo_path` (in_place.rewrite_jpeg of segment_edits.new_file): the fields
     it left as they were once its new file, beside the photo at `scratch`, is checked and moved over the photo (_landed,
-    which also finds the photo's bytes before its picture as the rewrite read them); None when the rewrite is
-    ExifTool's, nothing written. Raises NotAnswered (REWRITE_NOT_ANSWERED) for a share that did not answer, the new file
-    left as far as it was written; ScratchInTheWay for a scratch file there already; Refused(OPEN_ELSEWHERE) for a photo
-    another program holds open; what _landed raises."""
+    which also finds the photo's bytes before its picture as the rewrite read them); a containers.Refusal, its sentence,
+    when the library refuses the rewrite (a layout in_place._header_of refuses, new_file's), nothing written. Raises
+    NotAnswered (REWRITE_NOT_ANSWERED) for a share that did not answer, the new file left as far as it was written;
+    ScratchInTheWay for a scratch file there already; Refused(OPEN_ELSEWHERE) for a photo another program holds open;
+    what _landed raises."""
     try:
         made = in_place.rewrite_jpeg(photo_path, scratch, lambda layout, header: segment_edits.new_file(
             layout, header, values))
@@ -839,8 +864,8 @@ def _rewritten(photo_path, values, scratch, scratch_written, seen):
         raise NotAnswered(REWRITE_NOT_ANSWERED % in_place.SECONDS) from None
     except FileExistsError:
         raise exiftool_session.ScratchInTheWay() from None
-    if made is None:
-        return None
+    if isinstance(made, containers.Refusal):
+        return made
     held, stale, written = made
     if written:
         if scratch_written is not None:
