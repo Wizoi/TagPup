@@ -5,7 +5,8 @@ slashes, a folder is typed in another case, a relative folder is walked: each of
 -- a deleted photo kept its row and faces, a caption rename inserted a second row and left the faces behind, the folder
 scan re-read every file, the index embedded the same photos again under a second row, a face lost its photo's people.
 Rows are written the way the indexer writes them (os.path.abspath, photo_rows), never through the code under test; ExifTool
-and the models are stand-ins, because the question is where the rows end up.
+and the models are stand-ins, because the question is where the rows end up. The photo a caption renames is a real JPEG
+(PIL's), written by the library's own JPEG writer (docs/plans/own-metadata-library.md, J3c), which no stand-in sees.
 
 Lifted: test_tagpup_server_finds_native_rows (#94, #276), test_cli_path_spelling and test_path_spelling_in_faces_and_records
 (the index locks went to test_index_progress_end_to_end; the folder time shift to test_time_shift). The old CLI test
@@ -259,17 +260,15 @@ class TheRoutes(HandlerCase):
                                      for table in ("photos", "faces", "embeddings")])
 
     def test_a_caption_that_renames_the_photo_moves_its_row_with_its_faces_and_tags_and_never_onto_another_row(self):
-        photo = self.make_file("Parade - 1.jpg")
+        photo = os.path.join(self.folder, "Parade - 1.jpg")
+        make_jpeg(photo)
         self.seed(photo, tags=(), faces=["Rowan Thackeray", "Ada Marchetti"])
         renamed_to = os.path.join(self.folder, "Parade - 1 - Finish line.jpg")
-        # What a real write leaves in the file, which the row then records.
-        written = {"XMP:Subject": ["Places/Harbour"], "XMP:Description": "Finish line"}
-        with patch("tagpup.files.exiftool_session.ExifToolSession", fake_exiftool([written])), \
-                patch("tagpup.files.metadata.title_filename", side_effect=lambda *a: forward(renamed_to)):
-            # The stand-in answers every read with what the write leaves: the page's record read it too (its base).
+        # The row then records what the write left in the file.
+        with patch("tagpup.files.metadata.title_filename", side_effect=lambda *a: forward(renamed_to)):
             result = page_writes.saved(self.call("POST", page_writes.ROUTE, page_writes.save(
                 self.db_path, forward(photo), title="Finish line", tags=["Places/Harbour"],
-                base={"tags": ["Places/Harbour"], "title": "Finish line"})))
+                base={"tags": [], "title": ""})))
         new_stored = os.path.abspath(renamed_to)
         self.assertEqual(new_stored, result["new_path"])
         conn = tagpup_db.connect(self.db_path)
@@ -287,12 +286,12 @@ class TheRoutes(HandlerCase):
         self.assertEqual((b"an-embedding", ["Places/Harbour"], ["Finish line"]), (vector, json.loads(tags), json.loads(captions)))
 
         # A destination the index already has is not doubled: both stay as they were.
-        other = self.make_file("Parade - 2.jpg")
+        other = os.path.join(self.folder, "Parade - 2.jpg")
+        make_jpeg(other)
         taken = os.path.join(self.folder, "Parade - 2 - Done.jpg")
-        self.seed(other, faces=["Rowan Thackeray"])
+        self.seed(other, tags=(), faces=["Rowan Thackeray"])
         self.seed(taken, faces=["Ada Marchetti"], embedding=b"another-photo")
-        with patch("tagpup.files.exiftool_session.ExifToolSession", fake_exiftool([{}])), \
-                patch("tagpup.files.metadata.title_filename", side_effect=lambda *a: taken):
+        with patch("tagpup.files.metadata.title_filename", side_effect=lambda *a: taken):
             self.call("POST", page_writes.ROUTE, page_writes.save(self.db_path, other, title="Done", tags=[],
                                                                   base={"tags": [], "title": ""}))
         self.assertEqual(3, self.count("SELECT COUNT(*) FROM photos"))
