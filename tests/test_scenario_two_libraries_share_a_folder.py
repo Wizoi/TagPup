@@ -7,8 +7,9 @@ let one library's tags, rows or tree reach the other's; a library that does not 
 folder is refused Suggest there, and refused a write there too (test_rows_only_in_folders_added.py,
 test_roots_scenarios.py (AFolderTheLibraryDoesNotHold) already cover that half of this story).
 
-ExifTool is stood in for (exiftool() below; test_sync.py's for sync); the
-photo files and both libraries' rows are real.
+The photos are real JPEGs (PIL's), a keyword written into one by the library's own JPEG writer
+(docs/plans/own-metadata-library.md, J3c); sync's reads are stood in for (Reads, as test_sync.py's); both libraries'
+rows are real.
 
 Both libraries index the shared folder, and each index writes the bake (docs/PLAN_KEEP_IN_STEP.md, cut 2): a bake under
 the libraries' keys of the picture as it is now is the other's to adopt, never rewritten (owner, DECISIONS 2026-10-27).
@@ -24,7 +25,6 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import exiftool_fields  # noqa: E402
-import fake_exiftool  # noqa: E402
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 
@@ -48,34 +48,6 @@ from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db  # noqa: E402
 
 EXIFTOOL = own_home.installed_exiftool()
-
-
-def exiftool(files):
-    """A session whose photos hold the keywords in `files` (path -> tags), which keeps each keyword write in `files` as a
-    file would (the journal reads back what it wrote). Returns (session, et)."""
-    et = mock.MagicMock()
-    et.get_tags.side_effect = lambda paths, tags=None, params=None: [
-        {"SourceFile": p, "XMP:Subject": list(files.get(p, []))} for p in paths]
-
-    def set_tags(paths, tags=None, params=None):
-        for path in paths:
-            if "XMP:Subject" in (tags or {}):
-                value = tags["XMP:Subject"]
-                files[path] = list(value) if isinstance(value, list) else [value]
-            elif "-XMP:Subject=" in (params or []):
-                files[path] = []
-
-    def execute(*args):
-        if "-XMP:Subject=" in args:
-            files[args[-1]] = []
-        return ""
-
-    et.set_tags.side_effect = set_tags
-    et.execute.side_effect = execute
-    session = mock.MagicMock()
-    session.return_value.__enter__.return_value = et
-    session.return_value.__exit__.return_value = False
-    return session, et
 
 
 class Reads:
@@ -110,7 +82,6 @@ class SharedFolderTwoLibraries(unittest.TestCase):
     own; alpha alone holds Pictures/Alpha Only."""
 
     def setUp(self):
-        fake_exiftool.writes_no_file(self)
         self.home = own_home.for_test(self, prefix="shared_folder_")
         self.pictures = os.path.join(self.home.root, "Pictures")
         self.meet = os.path.join(self.pictures, "2025-10 Meet")
@@ -126,11 +97,15 @@ class SharedFolderTwoLibraries(unittest.TestCase):
         self.truth = {}
 
     def photo(self, folder, name, **fields):
+        """A JPEG of its own picture (a colour of its own) holding nothing; `fields` is what sync's read of it answers."""
         path = os.path.join(folder, name)
-        with open(path, "wb") as handle:
-            handle.write(b"jpeg")
+        Image.new("RGB", (16, 12), (40 + 20 * len(self.truth), 110, 130)).save(path, "JPEG")
         self.truth[name] = dict(fields)
         return path
+
+    def keywords_written(self, photo_path, add):
+        """alpha's bulk tagging of the photo adding `add`, through the library's own writer."""
+        return tagging.change_tags(self.alpha, [photo_path], add, [], exiftool_fields.opened(self, EXIFTOOL))
 
     def indexed(self, db_path, *photo_paths):
         conn = db.connect(db_path)
@@ -163,16 +138,14 @@ class SharedFolderTwoLibraries(unittest.TestCase):
                 mock.patch("tagpup.files.exiftool_session.ExifToolSession", side_effect=reads.session):
             return sync.sync(library, apply=True, **kwargs)
 
+    @unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
     def test_a_write_through_one_library_never_reaches_the_others_tree_or_rows(self):
         meet_photo = self.photo(self.meet, "meet_01.jpg")
         self.indexed(self.alpha_path, meet_photo)
         self.indexed(self.beta_path, meet_photo)
 
-        files = {meet_photo: []}
-        session, _et = exiftool(files)
-        with mock.patch("tagpup.files.exiftool_session.ExifToolSession", session):
-            result = tagging.change_tags(self.alpha, [meet_photo], ["Trips/Meet"], [], exiftool_fields.opened(self, "exiftool"))
-        self.assertEqual((1, 1), (result.attempted, result.changed))
+        result = self.keywords_written(meet_photo, ["Trips/Meet"])
+        self.assertEqual((1, 1), (result.attempted, result.changed), result.message())
 
         self.assertEqual(["Trips/Meet"], self.tags_of(self.alpha_path, meet_photo))
         self.assertNotIn("Trips/Meet", self.tree_tags(self.alpha_path))
@@ -181,6 +154,7 @@ class SharedFolderTwoLibraries(unittest.TestCase):
         self.assertEqual([], self.tags_of(self.beta_path, meet_photo))
         self.assertNotIn("Trips/Meet", self.tree_tags(self.beta_path))
 
+    @unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
     def test_betas_sync_of_the_shared_file_grows_no_tree_and_touches_only_what_it_holds(self):
         meet_photo = self.photo(self.meet, "meet_01.jpg")
         alpha_private = self.photo(self.alpha_only, "private.jpg")
@@ -188,10 +162,8 @@ class SharedFolderTwoLibraries(unittest.TestCase):
         self.indexed(self.beta_path, meet_photo)
 
         # alpha writes the shared file; on disk, beta's row now describes it wrongly.
-        files = {meet_photo: []}
-        session, _et = exiftool(files)
-        with mock.patch("tagpup.files.exiftool_session.ExifToolSession", session):
-            tagging.change_tags(self.alpha, [meet_photo], ["Trips/Meet"], [], exiftool_fields.opened(self, "exiftool"))
+        written = self.keywords_written(meet_photo, ["Trips/Meet"])
+        self.assertEqual(1, written.changed, written.message())
         later = os.stat(meet_photo).st_mtime + 10
         os.utime(meet_photo, (later, later))
         self.truth["meet_01.jpg"] = {"XMP:Subject": ["Trips/Meet"]}
