@@ -713,7 +713,7 @@ def split(packet):
     closes x:xmpmeta and rdf:RDF as the packet does (no wrapper; an x:xmpmeta laid round a root of rdf:RDF, as ExifTool
     lays every extended packet), and an rdf:Description holding xmpNote:HasExtendedXMP, the extended packet's GUID
     (parts), laid first in the main packet, its padding RESERVE where that fits, else none. A main packet with no wrapper
-    (7 / 0 / 0 / 0 beside an extension, a phone's motion photo, counted 2026-11-30) is laid with none and no padding, as
+    (46 / 7 / 0 / 0 beside an extension, a phone's motion photo, counted 2026-12-01) is laid with none and no padding, as
     ExifTool's write lays a packet it read with none (XMP_NO_XPACKET). A Refusal for a packet holding HasExtendedXMP
     already (an extension of its own, kept byte for byte: segment_edits), or whose main packet would not fit; one with
     `fault` for a split that does not read back as `packet` (NOT_SPLIT)."""
@@ -774,7 +774,7 @@ def rejoined(main, extended):
     holds nothing else, as `split` and ExifTool lay it) -- the photo's XMP as one packet, for a rewrite to edit and lay
     again (`split`), as ExifTool's write reads both and writes them anew. A Refusal for a pair the edit could not take
     as one: a main packet not naming its extension, an extended packet whose rdf:RDF binds other prefixes than the main
-    packet's (x:xmpmeta's own aside: a root of rdf:RDF has none). A main packet with no wrapper (7 / 0 / 0 / 0 beside an
+    packet's (x:xmpmeta's own aside: a root of rdf:RDF has none). A main packet with no wrapper (46 / 7 / 0 / 0 beside an
     extension) is joined as one with: the edit grows it, and `split` lays it with none again."""
     try:
         held = _Packet(main, {**_NAMES, (_NOTE, "HasExtendedXMP"): EXTENDED})

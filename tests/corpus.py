@@ -1415,7 +1415,7 @@ def no_wrapper_extended(path, exiftool=None, _ffmpeg=None):
     """A phone's motion photo baked by ExifTool's write: its main XMP packet with no <?xpacket?> wrapper and no padding
     (as the phone wrote it, which ExifTool's write keeps: XMP_NO_XPACKET), naming an extension in two segments that
     holds the phone's HDR+ maker note alone, laid as one live photo's headers are (an EXIF segment first, the
-    descriptions' namespaces and order, the extension's size; every value fictional). 7 / 0 / 0 / 0 (every JPEG header, counted 2026-11-30): the
+    descriptions' namespaces and order, the extension's size; every value fictional). 46 / 7 / 0 / 0 (every JPEG header, counted 2026-12-01): the
     library joins it into the main packet for a write that outgrows the segment beside it, and lays the split with no
     wrapper again."""
     import base64
