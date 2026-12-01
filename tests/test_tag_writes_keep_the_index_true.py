@@ -27,19 +27,21 @@ tests/test_taxonomy_edits_report_what_they_wrote.py (a rename or delete that cou
 
 Rows are seeded the way the indexer writes them -- native paths, and raw_metadata in
 the shape real rows have, bare aliases and all -- never through the code under test.
-ExifTool is replaced by a stand-in that changes the file the way a real write does.
+The photo is a real JPEG holding those keywords (a corpus copy, tests/corpus.py), written by the library's own JPEG
+writer (docs/plans/own-metadata-library.md, J3c), so its new size and time are a real write's.
 """
 import contextlib
 import json
 import os
 import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WORKSPACE_DIR)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import corpus  # noqa: E402
 import exiftool_fields  # noqa: E402
 import photo_rows  # noqa: E402
 from handler_harness import Library  # noqa: E402
@@ -70,50 +72,7 @@ def raw_metadata_as_scanned(keywords, hierarchical):
     }
 
 
-def exiftool_that_writes():
-    """ExifToolHelper stand-in whose writes change the file the way a real one does:
-    new bytes, so a new size, and a new mtime. Returns (helper class, et).
-
-    It reads back what it holds, too: the bulk writers start from the keywords in the
-    file. A file it has not written holds what photo() seeds by default."""
-    et = MagicMock()
-    held = {}
-
-    def touch(path):
-        with open(path, "ab") as f:
-            f.write(b" keywords rewritten")
-        st = os.stat(path)
-        os.utime(path, (st.st_atime, st.st_mtime + 120))
-
-    def fields(path):
-        scanned = raw_metadata_as_scanned(KEYWORDS, HIERARCHICAL)
-        return held.setdefault(path, {k: v for k, v in scanned.items() if ":" in k})
-
-    def set_tags(files, tags=None, params=None):
-        for p in files:
-            fields(p).update({k: v for k, v in (tags or {}).items() if v not in ([], "")})
-            # A field cleared in the same command (docs/findings.md, #271).
-            for param in params or []:
-                if param.startswith("-") and param.endswith("="):
-                    fields(p).pop(param[1:-1], None)
-            touch(p)
-
-    def execute(*args):
-        for arg in args:
-            if arg.startswith("-") and arg.endswith("="):
-                fields(args[-1]).pop(arg[1:-1], None)
-        touch(args[-1])
-
-    et.set_tags.side_effect = set_tags
-    et.execute.side_effect = execute
-    et.get_tags.side_effect = lambda files, tags=None, params=None: [
-        dict(fields(p), SourceFile=p) for p in files]
-    helper = MagicMock()
-    helper.return_value.__enter__.return_value = et
-    helper.return_value.__exit__.return_value = False
-    return helper, et
-
-
+@requires_exiftool
 class IndexCase(unittest.TestCase):
     def setUp(self):
         self.lib = Library(self, "tag_writes")
@@ -123,10 +82,11 @@ class IndexCase(unittest.TestCase):
         self.library = self.lib.library
 
     def photo(self, name="IMG_0001.jpg", keywords=KEYWORDS, hierarchical=HIERARCHICAL):
-        """A file on disk and its index row, as the indexer leaves them."""
-        path = os.path.join(self.folder, name)
-        with open(path, "wb") as f:
-            f.write(b"not really a jpeg")
+        """A JPEG holding `keywords` in XMP and IPTC and `hierarchical`, as another program wrote them, and its index
+        row, as the indexer leaves it."""
+        path = corpus.jpeg(os.path.join(self.folder, name), {
+            "XMP:Subject": list(keywords), "IPTC:Keywords": list(keywords),
+            "XMP:HierarchicalSubject": list(hierarchical)}, EXIFTOOL)
         stored = os.path.abspath(path)
         st = os.stat(stored)
         conn = tagpup_db.connect(self.db_path)
@@ -168,18 +128,18 @@ class IndexCase(unittest.TestCase):
 class TestARemovedTagStaysRemoved(IndexCase):
     def test_a_bulk_remove_survives_renaming_another_tag(self):
         stored = self.photo()
-        helper, _ = exiftool_that_writes()
-        with patch("tagpup.files.exiftool_session.ExifToolSession", helper):
-            self.call(page_writes.tags({stored: {"remove": ["Cross Country"]}}))
-            self.assertNotIn("Cross Country", self.row(stored)["tags"])
+        self.call(page_writes.tags({stored: {"remove": ["Cross Country"]}}))
+        self.assertNotIn("Cross Country", self.row(stored)["tags"])
 
-            # Renaming "Beach" re-derives this photo's tags from its raw_metadata.
-            recorded = tagging.replace_tag(self.library, [stored], "Beach", "Places/Beach", exiftool_fields.opened(self, "exiftool")).changed
+        # Renaming "Beach" re-derives this photo's tags from its raw_metadata.
+        recorded = tagging.replace_tag(self.library, [stored], "Beach", "Places/Beach",
+                                       exiftool_fields.opened(self, EXIFTOOL)).changed
 
         tags = self.row(stored)["tags"]
         self.assertIn("Places/Beach", tags)
         self.assertNotIn("Cross Country", tags, "the renamed photo got its removed tag back")
         self.assertEqual(recorded, 1)
+        self.assertEqual(["People/Rowan Thackeray", "Places/Beach"], keywords_of(stored))
 
     def test_the_writer_and_the_recorder_name_the_same_fields(self):
         # One list, two consumers: whatever the journaled keyword write sets is what the index is
@@ -192,16 +152,16 @@ class TestARemovedTagStaysRemoved(IndexCase):
 class TestTheRowKeepsTheFilesNewStat(IndexCase):
     def test_bulk_tagging(self):
         stored = self.photo()
-        helper, _ = exiftool_that_writes()
-        with patch("tagpup.files.exiftool_session.ExifToolSession", helper):
-            self.call(page_writes.tags({stored: {"add": ["Relay"]}}))
+        before = os.stat(stored)
+        self.call(page_writes.tags({stored: {"add": ["Relay"]}}))
+        self.assertNotEqual((before.st_mtime_ns, before.st_size), (os.stat(stored).st_mtime_ns, os.stat(stored).st_size))
         self.assertRowMatchesTheFile(stored)
 
     def test_renaming_a_tag(self):
         stored = self.photo()
-        helper, _ = exiftool_that_writes()
-        with patch("tagpup.files.exiftool_session.ExifToolSession", helper):
-            tagging.replace_tag(self.library, [stored], "Beach", "Places/Beach", exiftool_fields.opened(self, "exiftool"))
+        result = tagging.replace_tag(self.library, [stored], "Beach", "Places/Beach",
+                                     exiftool_fields.opened(self, EXIFTOOL))
+        self.assertEqual((1, []), (result.changed, result.errors))
         self.assertRowMatchesTheFile(stored)
 
 
@@ -210,26 +170,24 @@ class TestBulkWritersTellTheIndex(IndexCase):
     # called and which are gone; the same checks now hold TagPup's to them.
     def test_bulk_tags(self):
         stored = self.photo()
-        helper, _ = exiftool_that_writes()
-        with patch("tagpup.files.exiftool_session.ExifToolSession", helper):
-            self.call(page_writes.tags({stored: {"add": ["Relay"], "remove": ["Cross Country"]}}))
+        self.call(page_writes.tags({stored: {"add": ["Relay"], "remove": ["Cross Country"]}}))
 
         row = self.row(stored)
         # A cold folder cache starts from the file; it used to start from nothing and
         # write only the added tag, erasing the rest.
         self.assertEqual(sorted(row["tags"]), ["Beach", "People/Rowan Thackeray", "Relay"])
         self.assertNotIn("Cross Country", extract_tags(row["raw"]))
+        self.assertEqual(["Beach", "People/Rowan Thackeray", "Relay"], keywords_of(stored))
         self.assertRowMatchesTheFile(stored)
 
     def test_save_metadata_records_every_field_and_the_new_stat(self):
         stored = self.photo()
-        helper, _ = exiftool_that_writes()
-        with patch("tagpup.files.exiftool_session.ExifToolSession", helper), \
-                patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
+        with patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
             self.call(page_writes.save(self.library, stored, title="", tags=["Beach"]))
 
         row = self.row(stored)
         self.assertEqual(extract_tags(row["raw"]), ["Beach"])
+        self.assertEqual(["Beach"], keywords_of(stored))
         self.assertRowMatchesTheFile(stored)
 
     def test_no_tuner_handler_writes_keyword_fields_its_own_way(self):
