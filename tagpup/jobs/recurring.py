@@ -184,7 +184,12 @@ def _sync(library, run):
     runtime = run.given.get("runtime")
     if runtime is None:
         raise RuntimeError("the sync job needs the process's Runtime, which this runner was not given")
-    return runtime.sync(library, apply=True)
+    result = runtime.sync(library, apply=True)
+    if result.refused:
+        # Refused before it began (the Runtime's, while names are given from tags): its own start line is never reached,
+        # and the runner's is DEBUG for this job, so the run's tag would hold nothing for "Logs for this run".
+        logger.info("The sync for %s did not run: %s", library.name, result.refused)
+    return result
 
 
 #: The daily review of the files a write changed since their last review (tagpup.services.picture_scrub).

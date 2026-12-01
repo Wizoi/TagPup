@@ -146,6 +146,15 @@ class WhatIsDue(Base):
         self.assertEqual(["harbour", "cove"], [o.library for o in runner.run_due() if o.ran])
         self.assertEqual(["cove"], [run.library for run in job_runs.runs(cove.path)])
 
+    def test_a_sync_the_runtime_refuses_says_why_in_the_log_of_its_run(self):
+        """Names being given from tags refuse the daily sync: its run's logs held no line, so Logs for this run was empty."""
+        from types import SimpleNamespace
+        from tagpup.services import sync as sync_service
+        runtime = SimpleNamespace(sync=lambda library, apply: sync_service.not_run("Names are being given from tags.", apply))
+        with self.assertLogs("tagpup.jobs.recurring", "INFO") as logged:
+            recurring._sync(self.harbour, SimpleNamespace(given={"runtime": runtime}))
+        self.assertIn("Names are being given from tags.", logged.output[0])
+
     def test_a_job_not_run_per_library_is_called_with_them_all_and_recorded_in_the_first(self):
         cove = made(self.home, "cove")
         seen = []
