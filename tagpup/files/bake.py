@@ -22,9 +22,11 @@ not used, and the photo is worked out as if it held none. None of these fields i
 the index's copy of a file's fields is not where a bake goes.
 
 Writing it. Nothing here writes a file: `values` says what a baked file is to hold, as the journal keeps a field's value
-(a list of texts, the regions ONE text: region_text), and tagpup.services.file_changes.write_fields writes it through
-tagpup.files.field_values, journaled and undoable, in a session opened with config_path(): ExifTool writes the namespace
-only under its configuration (NAMESPACE_CONFIG).
+(a list of texts, the regions ONE text: region_text, which `structure` reads back), and
+tagpup.services.file_changes.write_fields writes it through tagpup.files.field_values, journaled and undoable: a JPEG's by
+the library's own writer (tagpup.files.xmp_packet lays the namespace and the regions as ExifTool lays them;
+docs/plans/own-metadata-library.md, J3c), any other file's by ExifTool, in a session opened with config_path(): ExifTool
+writes the namespace only under its configuration (NAMESPACE_CONFIG).
 """
 import base64
 import binascii
@@ -236,6 +238,46 @@ def region_text(info):
     if not isinstance(info, dict):
         raise ValueError("the regions are not a structure")
     return _serialised(info)
+
+
+def structure(text):
+    """The structure region_text's `text` holds, as the XMP read answers one (tagpup.files.xmp_packet: a structure's
+    fields by name, a list, every value its text): what a write lays in a file. Reads ExifTool's serialised form, each
+    character after a "|" as it is. Raises ValueError for a text that is not one structure of it."""
+    value, at = _structure(text, 0)
+    if at != len(text) or not isinstance(value, dict):
+        raise ValueError("the regions' text is not one structure")
+    return value
+
+
+def _structure(text, at):
+    """(the value serialised at `at` of `text`, where it ends)."""
+    if text.startswith("{", at) or text.startswith("[", at):
+        whole, close, at = text[at] == "{", "}" if text[at] == "{" else "]", at + 1
+        found = {} if whole else []
+        while not text.startswith(close, at):
+            if whole:
+                named = text.find("=", at)
+                name = text[at:named]
+                if named < 0 or not name or name in found or any(char in _SPECIAL for char in name):
+                    raise ValueError("a field of the regions has no name, or one twice")
+                found[name], at = _structure(text, named + 1)
+            else:
+                item, at = _structure(text, at)
+                found.append(item)
+            if text.startswith(",", at) and not text.startswith(close, at + 1):
+                at += 1
+            elif not text.startswith(close, at):
+                raise ValueError("the regions' text is cut or holds a stray character")
+        return found, at + 1
+    kept = []
+    while at < len(text) and text[at] not in ",]}":
+        if text[at] in "[{" or (text[at] == "|" and at + 1 == len(text)):
+            raise ValueError("the regions' text holds a stray character")
+        at += text[at] == "|"
+        kept.append(text[at])
+        at += 1
+    return "".join(kept), at
 
 
 def values(photo_vector, faces, applied, fingerprint, photo_model, face_model):

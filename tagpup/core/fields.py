@@ -359,9 +359,10 @@ CLIP_IDENTITY = ("XMP-xmpMM:DocumentID",)
 #: Where TagPup's own JPEG writer (tagpup.files.segment_edits) puts each field a journaled write names: (segment kind,
 #: the property or field its editor names it by), xmp_packet's, exif_block's or iptc_block's. A target after the first
 #: is written only where its segment holds it already, as ExifTool's write of "Orientation" (WRITTEN_AS) updates an XMP
-#: tiff:Orientation held and makes none. A field not here is not the own writer's: a bake's fields; a write naming one is
-#: ExifTool's. The DocumentID the index's bake mints (tagpup.services.bake_after_index) is: a mint alone patches where
-#: the XMP has room.
+#: tiff:Orientation held and makes none. A bake's fields (tagpup.files.bake.WRITTEN: TagPup's namespace and MWG's
+#: regions) are XMP's alone (docs/plans/own-metadata-library.md, J3c), and so is the DocumentID the index's bake mints
+#: (tagpup.services.bake_after_index): a mint alone patches where the XMP has room. A field not here is no writer's of
+#: the library: a write naming one is ExifTool's (a JPEG's bake never is: tagpup.files.field_values).
 EDITED_AS = {
     "XMP:Subject": (("xmp", "dc:subject"),),
     "XMP:HierarchicalSubject": (("xmp", "lr:hierarchicalSubject"),),
@@ -380,6 +381,9 @@ EDITED_AS = {
     "IPTC:Keywords": (("iptc", "IPTC:Keywords"),),
     "IPTC:Caption-Abstract": (("iptc", "IPTC:Caption-Abstract"),),
     "IPTC:ObjectName": (("iptc", "IPTC:ObjectName"),),
+    **{"XMP-tagpup:" + name: (("xmp", "tagpup:" + name),)
+       for name in ("PhotoModel", "FaceModel", "Fingerprint", "PhotoVector", "FacesFound", "FaceVectors")},
+    "XMP-mwg-rs:RegionInfo": (("xmp", "mwg-rs:Regions"),),
 }
 
 

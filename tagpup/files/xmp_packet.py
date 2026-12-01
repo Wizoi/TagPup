@@ -20,7 +20,16 @@ edited, as its first packet (tagpup.files.segment_edits.new_packet; tagpup.files
 
 `split(packet)` lays a packet an edit grew past what a JPEG's segment holds (MAIN_MOST) as ExifTool's write lays it: its
 padding dropped where that is enough, else whole rdf:Descriptions moved into an extended packet, which `parts` cuts into
-the extension segments' bodies and `joined` reads back (the library's rewrite, segment_edits.new_file).
+the extension segments' bodies and `joined` reads back (the library's rewrite, segment_edits.new_file). `rejoined(main,
+extended)` is the other way: a photo's main packet holding its extension's descriptions again, for a rewrite to edit and
+split anew, as ExifTool's write reads both and writes them again.
+
+The bake (tagpup.files.bake; docs/plans/own-metadata-library.md, J3c) is owned as the rest is: TagPup's namespace's
+texts and FaceVectors (an rdf:Seq), and MWG's regions, a structure (mwg-rs:Regions, which ExifTool names RegionInfo),
+each laid as ExifTool lays it -- a namespace no rdf:Description declares in an rdf:Description of its own after the
+others (the split moves whole descriptions, so a bake laid in another's could not leave the main packet), a structure's
+fields sorted by name, MWG's in its namespace and an Area's and a Dimensions' in theirs (stArea, stDim) -- and a list or
+a structure written whole, in place of the one held.
 
 No size is refused here (owner, 2026-11-12): a JPEG's packet is bounded by its segment (containers.MOST_BODY), a
 patch never grows it and the rewrite splits one grown past it (`split`); a clip's is bounded by the journal's cap on a
@@ -42,6 +51,19 @@ from tagpup.files import bake, containers
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 _DC = "http://purl.org/dc/elements/1.1/"
+_MWG_RS = "http://www.metadataworkinggroup.com/schemas/regions/"
+#: The namespaces of the structures MWG's regions name, and the prefix ExifTool declares each by: a region's Area's
+#: fields, AppliedToDimensions' fields. Every other field of the regions is MWG's, named as the read names it.
+_AREA, _DIMENSIONS = "http://ns.adobe.com/xmp/sType/Area#", "http://ns.adobe.com/xap/1.0/sType/Dimensions#"
+_PREFIXES = {_MWG_RS: "mwg-rs", _AREA: "stArea", _DIMENSIONS: "stDim"}
+_FIELDS_IN = {"Area": _AREA, "AppliedToDimensions": _DIMENSIONS}
+#: The bake's properties (tagpup.files.bake): TagPup's own, by the names of bake.OWN, and MWG's regions, whose
+#: property ExifTool names RegionInfo. "Structured": read as ExifTool's `-struct` read answers it, whatever its shape
+#: (_structured), and written as a structure; "Seq": FaceVectors, read so too, written an rdf:Seq. 62,158 of 62,161
+#: JPEGs hold a bake. Each laid in an rdf:Description of its own namespace where the packet has none (_described).
+BAKE = {**{"tagpup:" + key.split(":")[1]: (bake.URI, key.split(":")[1], "Seq" if key == bake.FACE_VECTORS else "Text")
+           for key in sorted(bake.OWN, key=str.lower)},
+        "mwg-rs:Regions": (_MWG_RS, "Regions", "Structured")}
 _XML_LANG = ("http://www.w3.org/XML/1998/namespace", "lang")
 #: name: (namespace URI, local name, form). A property is found by its URI; the name's prefix is the one declared for a
 #: packet that has no declaration of the URI.
@@ -55,6 +77,7 @@ PROPERTIES = {
     "tiff:Orientation": ("http://ns.adobe.com/tiff/1.0/", "Orientation", "Text"),
     "xmpMM:DocumentID": ("http://ns.adobe.com/xap/1.0/mm/", "DocumentID", "Text"),
     "xmpMM:PreservedFileName": ("http://ns.adobe.com/xap/1.0/mm/", "PreservedFileName", "Text"),
+    **BAKE,
 }
 #: Properties read, never edited (read's `also`): the camera, the lens (photo_meta's XMP:LensModel and XMP:LensMake are
 #: CIPA's exifEX namespace; aux:Lens is no name ExifTool answers either by) and the Rating.
@@ -65,17 +88,10 @@ READ = {
     "exifEX:LensModel": ("http://cipa.jp/exif/1.0/", "LensModel", "Text"),
     "xmp:Rating": ("http://ns.adobe.com/xap/1.0/", "Rating", "Text"),
 }
-_MWG_RS = "http://www.metadataworkinggroup.com/schemas/regions/"
-#: The bake's properties (tagpup.files.bake): TagPup's own, by the names of bake.OWN, and MWG's regions, whose
-#: property ExifTool names RegionInfo. Read, never edited here. "Structured": read as ExifTool's `-struct` read answers
-#: it, whatever its shape (_structured): FaceVectors a list, the regions a structure. 62,158 of 62,161 JPEGs hold a bake.
-BAKE = {**{"tagpup:" + key.split(":")[1]: (bake.URI, key.split(":")[1], "Structured" if key == bake.FACE_VECTORS
-                                           else "Text") for key in bake.OWN},
-        "mwg-rs:Regions": (_MWG_RS, "Regions", "Structured")}
 #: The main packet's property naming the GUID of the extension it goes on in (joined).
 EXTENDED = "xmpNote:HasExtendedXMP"
 _NOTE = "http://ns.adobe.com/xmp/note/"
-READ.update(BAKE, **{EXTENDED: (_NOTE, "HasExtendedXMP", "Text")})
+READ[EXTENDED] = (_NOTE, "HasExtendedXMP", "Text")
 #: The longest packet a JPEG's main XMP segment holds, its head taken off a segment's body: 65,504, ExifTool's limit too
 #: (Writer.pl's $maxXMPLen less the APP1 header).
 MAIN_MOST = containers.MOST_BODY - len(containers.XMP_HEAD)
@@ -90,8 +106,9 @@ EXTENSION_NOT_WHOLE = ("Its XMP goes on in extension segments that are not whole
                        "a GUID or digest its main packet does not name); nothing was read from it.")
 #: The namespaces of the fields of a structure a read takes: MWG's regions' own, and its Area's and Dimensions' types.
 #: A field in another (a program's extension of a region) is refused: ExifTool names one by its group, not as here.
-_STRUCT_NAMESPACES = frozenset({_MWG_RS, "http://ns.adobe.com/xmp/sType/Area#",
-                                "http://ns.adobe.com/xap/1.0/sType/Dimensions#"})
+_STRUCT_NAMESPACES = frozenset(_PREFIXES)
+#: A structure's field name a write lays as an element's local name.
+_FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
 _PARSE_TYPE = (RDF, "parseType")
 #: How deep a bake's structure is read: MWG's regions as ExifTool writes them nest 5 levels (RegionList, its rdf:li, an
 #: Area, its X); one deeper than this is refused, long before Python's recursion limit.
@@ -279,7 +296,7 @@ def _fields(children, depth):
 def _value(name, node):
     """The value of property `name` held in `node`, refusing a form TagPup does not write."""
     form = _FORMS[name]
-    if form == "Structured":
+    if form in ("Structured", "Seq"):
         return _structured(node)
     try:
         if node.attrs:
@@ -415,23 +432,45 @@ def _escaped_attribute(text, quote):
 
 def _wanted(name, value):
     """The value `name` is to hold, normalised (None: cleared); raises _Refused for one it cannot hold."""
-    if PROPERTIES[name][2] == "Bag":
+    form = PROPERTIES[name][2]
+    if form in ("Bag", "Seq"):
         if value is not None and not (isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value)):
             raise _Refused("%s takes a list of text." % name)
         if "" in (value or ()):
             raise _Refused("%s is given an empty item; a keyword is never empty." % name)
-        value = list(dict.fromkeys(value or ()))
+        # A Bag's repeat is dropped; a Seq is a list in order, each item its own (a face's vector).
+        value = list(dict.fromkeys(value or ())) if form == "Bag" else list(value or ())
+    elif form == "Structured":
+        if value is not None and not isinstance(value, dict):
+            raise _Refused("%s takes a structure." % name)
     elif isinstance(value, int) and not isinstance(value, bool):
         value = str(value)
     elif value is not None and not isinstance(value, str):
         raise _Refused("%s takes text." % name)
-    if any(_NOT_XML.search(text) for text in (value if isinstance(value, list) else [value or ""])):
+    value = value or None
+    if any(_NOT_XML.search(text) for text in _texts(name, value)):
         raise _Refused("A value of %s holds a character XML cannot carry (a control character or NUL)." % name)
-    return value or None
+    return value
 
 
-def _element(qname, rdf, form, value, indent):
-    """A new property element as ExifTool lays one out, its lines indented from `indent` (a line break and spaces)."""
+def _texts(name, value):
+    """Every text of `value` (a text, a list, a structure of them; None, none); raises _Refused for a structure TagPup
+    does not lay: an empty list (read back as an empty text), a field that is no element's name, a value of no kind."""
+    if value is None or isinstance(value, str):
+        return [value or ""]
+    if isinstance(value, list) and value:
+        return [text for item in value for text in _texts(name, item)]
+    if isinstance(value, dict) and all(isinstance(field, str) and _FIELD_NAME.match(field) for field in value):
+        return [text for item in value.values() for text in _texts(name, item)]
+    raise _Refused("%s is given a structure TagPup does not lay (an empty list, a field no element is named by, or a "
+                   "value of no kind)." % name)
+
+
+def _element(qname, rdf, form, value, indent, prefixes=None):
+    """A new property element as ExifTool lays one out, its lines indented from `indent` (a line break and spaces);
+    `prefixes`, {URI: prefix} a structure's fields are named by (_struct)."""
+    if form == "Structured":
+        return _struct(qname, rdf, value, indent, prefixes, _MWG_RS)
     if form == "Text":
         return b"<%s>%s</%s>" % (qname, _escaped(value), qname)
     inner, item, kind = indent + b" ", indent + b"  ", form.encode()
@@ -442,8 +481,84 @@ def _element(qname, rdf, form, value, indent):
     return b"<%s>%s<%s:%s>%s%s</%s:%s>%s</%s>" % (qname, inner, rdf, kind, items, inner, rdf, kind, indent, qname)
 
 
-def _changed(packet, name, value):
-    """The splice (start, end, bytes) that makes property `name`, which `packet` holds, hold `value`."""
+def _struct(qname, rdf, value, indent, prefixes, uri):
+    """The element `qname` holding `value` as ExifTool lays a structure: a structure's fields, of namespace `uri`, sorted
+    by name in an rdf:parseType='Resource' element, each named by its local name (MWG's as the read names it, an Area's
+    and a Dimensions' with a small first letter: xmp_packet._fields reads them back capitalised); a list an rdf:Bag of
+    rdf:li (MWG's RegionList); a text its text."""
+    if isinstance(value, str):
+        return b"<%s>%s</%s>" % (qname, _escaped(value), qname)
+    inner = indent + b" "
+    if isinstance(value, list):
+        item = inner + b" "
+        items = b"".join(item + _struct(rdf + b":li", rdf, each, item, prefixes, uri) for each in value)
+        return b"<%s>%s<%s:Bag>%s%s</%s:Bag>%s</%s>" % (qname, inner, rdf, items, inner, rdf, indent, qname)
+    fields = []
+    for field in sorted(value):
+        local = field if uri == _MWG_RS else field[:1].lower() + field[1:]
+        named = ("%s:%s" % (prefixes[uri], local)).encode()
+        fields.append(inner + _struct(named, rdf, value[field], inner, prefixes, _FIELDS_IN.get(field, _MWG_RS)))
+    return b"<%s %s:parseType='Resource'>%s%s</%s>" % (qname, rdf, b"".join(fields), indent, qname)
+
+
+def _declared(data, description, prefix, uri):
+    """The splice declaring `prefix` for `uri` in `description`'s start tag, after its last declaration, as ExifTool
+    lays one."""
+    tag = data[description.start:description.open_end - (2 if description.closed else 1)].rstrip()
+    at = tag.rfind(b"xmlns:")
+    gap = tag[len(tag[:at].rstrip()):at] if at > 0 else b" "
+    end = description.start + len(tag)
+    return end, end, gap + b"xmlns:%s='%s'" % (prefix.encode(), uri.encode())
+
+
+def _struct_prefixes(data, description, out, added):
+    """{URI: prefix} a structure laid in `description` names its fields by: those its scope binds, and ExifTool's
+    prefix of each it does not, declared in its start tag (a splice put in `out`, once: `added`); raises _Refused where
+    that prefix names another namespace there."""
+    prefixes = {}
+    for uri, prefix in _PREFIXES.items():
+        if uri in description.scope:
+            prefixes[uri] = description.scope[uri]
+            continue
+        if (id(description), uri) not in added:
+            if prefix in description.scope.values():
+                raise _Refused("The prefix %s names another namespace in the packet." % prefix)
+            added[(id(description), uri)] = prefix
+            out.append(_declared(data, description, prefix, uri))
+        prefixes[uri] = prefix
+    return prefixes
+
+
+def _described(packet, fresh):
+    """The splice laying `fresh` ({URI: [(name, value)]}, the bake's properties of namespaces no rdf:Description of
+    `packet` declares) as ExifTool lays them: an rdf:Description of each namespace after the last, its about the
+    packet's, its declarations on lines of their own (MWG's regions' with stArea and stDim), its properties in
+    PROPERTIES' order."""
+    data, last = packet.data, packet.descriptions[-1]
+    before = packet.descriptions[-2].end if len(packet.descriptions) > 1 else packet.rdf.open_end
+    gap = data[before:last.start]
+    indent = gap[gap.rfind(b"\n"):] if b"\n" in gap else b"\n "
+    rdf, inner = last.prefix.encode(), indent + b" "
+    about = _escaped_attribute(packet.descriptions[0].attrs.get((RDF, "about"), ""), "'")
+    laid = b""
+    for uri, named in fresh.items():
+        prefix = named[0][0].split(":")[0]
+        if prefix in packet.rdf.scope.values():
+            raise _Refused("The prefix %s names another namespace in the packet." % prefix)
+        prefixes = {**_PREFIXES, uri: prefix}
+        declared = [(prefix, uri)] + ([(_PREFIXES[each], each) for each in (_AREA, _DIMENSIONS)]
+                                      if any(PROPERTIES[name][2] == "Structured" for name, _value in named) else [])
+        laid += gap + b"<%s:Description %s:about='%s'" % (rdf, rdf, about) + b"".join(
+            inner + b"xmlns:%s='%s'" % (each.encode(), where.encode()) for each, where in declared) + b">"
+        laid += b"".join(inner + _element(name.encode(), rdf, PROPERTIES[name][2], value, inner, prefixes)
+                         for name, value in named)
+        laid += indent + b"</%s:Description>" % rdf
+    return last.end, last.end, laid
+
+
+def _changed(packet, name, value, prefixes=None):
+    """The splice (start, end, bytes) that makes property `name`, which `packet` holds, hold `value` (`prefixes`, a
+    structure's: _struct_prefixes)."""
     data, (description, node) = packet.data, packet.nodes[name]
     form = PROPERTIES[name][2]
     if isinstance(node, _Attribute):
@@ -453,6 +568,9 @@ def _changed(packet, name, value):
     if value is None:
         index = description.children.index(node)
         return description.children[index - 1].end if index else description.open_end, node.end, b""
+    if form in ("Seq", "Structured"):
+        indent = data[data.rfind(b"\n", 0, node.start):node.start]
+        return node.start, node.end, _element(node.qname(), description.prefix.encode(), form, value, indent, prefixes)
     if form != "Bag":
         held = node.children[0].children[0] if form == "Alt" else node
         if held.end == held.open_end:
@@ -470,25 +588,27 @@ def _changed(packet, name, value):
 
 def _splices(packet, changes):
     """[(start, end, bytes)] that make `changes` ({name: normalised value}, in PROPERTIES' order) of `packet`."""
-    data, out, declared, opened = packet.data, [], {}, {}
+    data, out, declared, opened, fresh, added = packet.data, [], {}, {}, {}, {}
     for name, value in changes.items():
         uri, local, form = PROPERTIES[name]
         if name in packet.nodes:
-            out.append(_changed(packet, name, value))
+            structured = form == "Structured" and value is not None
+            out.append(_changed(packet, name, value, _struct_prefixes(data, packet.nodes[name][0], out, added)
+                                if structured else None))
             continue
         if value is None:
             continue
         description = declared.get(uri) or next((d for d in packet.descriptions if uri in d.scope), None)
+        if description is None and name in BAKE:
+            fresh.setdefault(uri, []).append((name, value))
+            continue
+        prefixes = None
         if description is None:
             description = declared[uri] = packet.descriptions[0]
             prefix = name.split(":")[0]
             if prefix in description.scope.values():
                 raise _Refused("The prefix %s names another namespace in the packet." % prefix)
-            tag = data[description.start:description.open_end - (2 if description.closed else 1)].rstrip()
-            at = tag.rfind(b"xmlns:")
-            gap = tag[len(tag[:at].rstrip()):at] if at > 0 else b" "
-            end = description.start + len(tag)
-            out.append((end, end, gap + b"xmlns:%s='%s'" % (prefix.encode(), uri.encode())))
+            out.append(_declared(data, description, prefix, uri))
         else:
             prefix = description.scope.get(uri, name.split(":")[0])
         if description.closed:
@@ -502,9 +622,13 @@ def _splices(packet, changes):
             last = description.children[-1].end if description.children else description.open_end
             indent = data[last:description.close_start] + b" "
         qname = (prefix + ":" + local if prefix else local).encode()
-        out.append((last, last, indent + _element(qname, description.prefix.encode(), form, value, indent)))
+        if form == "Structured":
+            prefixes = _struct_prefixes(data, description, out, added)
+        out.append((last, last, indent + _element(qname, description.prefix.encode(), form, value, indent, prefixes)))
     for description, line in opened.values():
         out.append((description.open_end, description.open_end, line + b"</%s>" % description.qname()))
+    if fresh:
+        out.append(_described(packet, fresh))
     return out
 
 
@@ -631,13 +755,44 @@ def split(packet):
     return main, extended
 
 
+def rejoined(main, extended):
+    """The main packet `main` holding the extended packet `extended` (joined) again: its rdf:Descriptions laid after
+    the main packet's, and the main packet's xmpNote:HasExtendedXMP taken out (its rdf:Description with it, where it
+    holds nothing else, as `split` and ExifTool lay it) -- the photo's XMP as one packet, for a rewrite to edit and lay
+    again (`split`), as ExifTool's write reads both and writes them anew. A Refusal for a pair the edit could not take
+    as one: a main packet with no wrapper or not naming its extension, an extended packet whose rdf:RDF binds other
+    prefixes than the main packet's."""
+    try:
+        held = _Packet(main, {**_NAMES, (_NOTE, "HasExtendedXMP"): EXTENDED})
+        more = _Packet(extended)
+        if held.padding is None or EXTENDED not in held.nodes:
+            raise _Refused("Its main XMP packet has no wrapper or does not name its extension.")
+        if more.rdf.scope != held.rdf.scope:
+            raise _Refused("Its extended XMP binds other prefixes than its main packet.")
+        description, node = held.nodes[EXTENDED]
+        if isinstance(node, _Attribute):
+            cut = node.start, node.end
+        elif description.children == [node] and not set(description.attrs) - {(RDF, "about")}:
+            index = held.descriptions.index(description)
+            cut = held.descriptions[index - 1].end if index else held.rdf.open_end, description.end
+        else:
+            index = description.children.index(node)
+            cut = description.children[index - 1].end if index else description.open_end, node.end
+        last = held.descriptions[-1].end
+        moved = extended[more.rdf.open_end:more.descriptions[-1].end]
+        return main[:cut[0]] + main[cut[1]:last] + moved + main[last:]
+    except _Refused as why:
+        return containers.Refusal(str(why))
+
+
 def _value_spans(node):
-    """The byte spans of the text a property's node holds: an attribute's value, a text element's, or each rdf:li's of
-    its Alt or Bag."""
+    """The byte spans of the text a property's node holds: an attribute's value, or each leaf's of its element (a text
+    element's own, each rdf:li's of its Alt, Bag or Seq, every field's of a structure)."""
     if isinstance(node, _Attribute):
         return [(node.value_start, node.value_end)]
-    leaves = node.children[0].children if node.children else [node]
-    return [(leaf.open_end, leaf.close_start) for leaf in leaves]
+    if not node.children:
+        return [(node.open_end, node.close_start)]
+    return [span for child in node.children for span in _value_spans(child)]
 
 
 def checked(packet, old, changes):
