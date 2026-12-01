@@ -1412,6 +1412,9 @@ def no_exif(path, exiftool=None, _ffmpeg=None):
         from PIL import ImageCms
         data = damaged_photos.whole_jpeg(target, seed=SEED, size=NOISE)
         icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        # Its header's date (bytes 24-36) fixed, and its profile ID (84-100) zeros, "not computed": littleCMS stamps the
+        # time the profile is made, and a recipe is its bytes.
+        icc = icc[:24] + struct.pack(">6H", 2026, 1, 1, 0, 0, 0) + icc[36:84] + bytes(16) + icc[100:]
         held = packet('xmlns:dc="http://purl.org/dc/elements/1.1/"',
                       "<dc:subject><rdf:Bag><rdf:li>Trips/Dune</rdf:li></rdf:Bag></dc:subject>")
         at = 4 + int.from_bytes(data[4:6], "big")       # after the APP0 PIL writes first
