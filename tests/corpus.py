@@ -1400,6 +1400,26 @@ def rdf_root(path, exiftool=None, _ffmpeg=None):
     return _before_picture(path, "rdf_root", _xmp_of(held))
 
 
+@_item(".jpg")
+def no_exif(path, exiftool=None, _ffmpeg=None):
+    """PIL's JPEG (its JFIF APP0), then an XMP packet holding a keyword and an sRGB ICC profile (APP2), no EXIF segment:
+    laid as the photos another program saved with no EXIF are (APP0, APP1 XMP, APP2 ICC). 0 / 0 / 3 / 0 (the JPEG headers
+    of kr-track, renton_parkrun and mu_dance counted 2026-12-01, photo_index's by J3a's census; the 3 all laid so). A
+    turn, a Date Taken or a keyword copy outside XMP gives it an EXIF segment, laid
+    after its APP0 as ExifTool lays one (exif_block.blank), and a Date Taken the Exif IFD that holds it."""
+    def build(target):
+        import damaged_photos
+        from PIL import ImageCms
+        data = damaged_photos.whole_jpeg(target, seed=SEED, size=NOISE)
+        icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        held = packet('xmlns:dc="http://purl.org/dc/elements/1.1/"',
+                      "<dc:subject><rdf:Bag><rdf:li>Trips/Dune</rdf:li></rdf:Bag></dc:subject>")
+        at = 4 + int.from_bytes(data[4:6], "big")       # after the APP0 PIL writes first
+        with open(target, "wb") as handle:
+            handle.write(data[:at] + _xmp_of(held) + segment(0xE2, b"ICC_PROFILE\0\1\1" + icc) + data[at:])
+    return made(path, ["laid", "no_exif"], build)
+
+
 #: The x:xmpmeta and rdf:RDF start tags ExifTool lays, and their end tags.
 _XMP_OPEN = ("<x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='Image::ExifTool 12.76'>\n"
              "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n")

@@ -99,8 +99,9 @@ P, R = "patch", "rewrite"
 
 #: {item: (its operations, the path a journaled write of each takes today, {operation: the other path})}; an
 #: outside write is a rewrite (a JPEG's the library's, a PNG's or a TIFF's ExifTool's) or refused (a clip's, S2.1's one
-#: case of it). A JPEG's rewrite makes the segment a write needs: an XMP one (camera), an EXIF one (rdf_root's keyword,
-#: its EXIF:XPKeywords), an Exif IFD (no_taken's DateTimeOriginal), each holding the fields written alone (landed).
+#: case of it). A JPEG's rewrite makes the segment a write needs: an XMP one (camera), an EXIF one (no_exif's turn,
+#: rdf_root's keyword: its EXIF:XPKeywords), an Exif IFD (no_taken's DateTimeOriginal), an EXIF segment and its Exif
+#: IFD both (no_exif's Date Taken), each holding the fields written alone (landed).
 WRITES = {
     "camera": (PHOTO, R, dict.fromkeys(("Date Taken shifted", "turned right", "mirrored"), P)),
     "tagged": (PHOTO, P, dict.fromkeys(BAKES, R)),
@@ -130,6 +131,7 @@ WRITES = {
     "nul_xmp": (("keyword added",), R, {}),
     "no_wrapper": (("keyword added",), R, {}),
     "rdf_root": (("keyword added", "a bake of 1", "a bake of 40"), P, dict.fromkeys(("a bake of 1", "a bake of 40"), R)),
+    "no_exif": (("turned right", "Date Taken set", "keyword added"), R, {}),
     "no_wrapper_extended": (("keyword added", "a bake of 40"), R, {}),
     "other_appn": (("keyword added", "Date Taken shifted"), P, {}),
     "thumb_turn": (("turned right", "mirrored"), P, {}),
@@ -500,6 +502,8 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         plain = [field for field in after if not fields.is_struct(field)]
         held = {tag.split(":")[1] for tag in was if tag.startswith("EXIF:")}
         made = {tag.split(":")[1] for tag in row if tag.startswith("EXIF:")} - held
+        if made and not held:
+            made.add("IFD0")        # an EXIF segment made: its IFD0, holding no more than the Exif IFD's pointer
         if (how == R or rewritten) and not own:
             # An IFD the file held none of, made by ExifTool's rewrite, holds the tags ExifTool requires of it.
             also = tuple(also) + tuple(made)
@@ -556,6 +560,10 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         if jpeg:
             self.assertEqual(metadata_check.outside(data), metadata_check.outside(now), "the picture or a segment "
                              "outside EXIF, XMP and IPTC changed")
+            laid = containers.read(io.BytesIO(now)).segments
+            if not containers.read(io.BytesIO(data)).of_kind("exif") and any(each.kind == "exif" for each in laid):
+                self.assertEqual("exif", next(each.kind for each in laid if each.marker != 0xE0),
+                                 "the EXIF segment made is not laid where ExifTool lays one: after the APP0, first")
             kinds = {kind for field in after if field not in stale for kind, _name in fields.EDITED_AS[field]}
             if "xmp" in kinds and (not segments_outside(data, {"exif", "xmp", "iptc"})
                                    or (name, op) in EXTENSION_JOINED):
