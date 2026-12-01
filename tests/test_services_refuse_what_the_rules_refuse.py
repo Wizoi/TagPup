@@ -7,6 +7,15 @@ validator, bulk tagging, Apply All, Smart Rename, Shift Date Taken, moving a del
 tag's photos, the CLI's write, a new library and indexing a folder took what they were
 given; the web routes checked some of them, and nothing else did. The rules themselves
 are tested with the cases the pages share (test_validation.py).
+
+A photo's writes are asked of a real JPEG holding the fields each test names (a corpus copy, tests/corpus.py): a
+refusal leaves its bytes as they were, and what a write left is read back by ExifTool. A JPEG's write is the library's
+own (docs/plans/own-metadata-library.md, J3c), so a stand-in ExifTool would see none of it. A title or caption holding
+a control character is laid in IPTC or EXIF, where another program can write one: ExifTool writes none into XMP, whose
+XML cannot hold it. The rule lets a held one by; the save then writes it into every title field, and the library's IPTC
+writer holds no control character, so the save is refused with its sentence and nothing is written, where ExifTool's
+rewrite wrote it. No photo of the libraries shows such a title (its captions; one holds a control character in
+IPTC:ObjectName beside another title it shows, counted 2026-12-01).
 """
 import os
 import sys
@@ -14,10 +23,12 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
 import exiftool_fields  # noqa: E402
 from service_fixture import TempLibrary  # noqa: E402
 import own_home  # noqa: E402
 import web_client  # noqa: E402
+from test_file_journal import EXIFTOOL, keywords_of, requires_exiftool  # noqa: E402
 
 from tagpup.core import fields, vocabulary  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
@@ -29,37 +40,14 @@ CAPTION = "A caption cannot contain a control character other than a tab or a li
 BELL = chr(7)
 
 
-def fake_exiftool(fields):
-    """An ExifTool session whose file holds `fields`, recording every write and keeping
-    it, as a file would: a journaled write that left the file as it was is not a change
-    (docs/findings.md, #276)."""
-    held = dict(fields)
-    et = mock.MagicMock()
-    et.get_tags.side_effect = lambda paths, tags=None, params=None: [dict(held)]
-
-    def set_tags(paths, tags=None, params=None):
-        held.update(tags or {})
-        for param in params or []:
-            if param.startswith("-") and param.endswith("="):
-                held.pop(param[1:-1], None)
-
-    def execute(*args):
-        for arg in args:
-            if arg.startswith("-") and arg.endswith("="):
-                held.pop(arg[1:-1], None)
-        return ""
-
-    et.set_tags.side_effect = set_tags
-    et.execute.side_effect = execute
-    session = mock.MagicMock()
-    session.return_value.__enter__.return_value = et
-    session.return_value.__exit__.return_value = False
-    return session, et
-
-
 def base_read(held):
     """The base a page read of a file holding `held`: its tags and its title as the page shows them."""
     return {"tags": vocabulary.extract_tags(held), "title": fields.title_of(held)}
+
+
+def bytes_of(path):
+    with open(path, "rb") as handle:
+        return handle.read()
 
 
 class PhotoCase(unittest.TestCase):
@@ -68,96 +56,95 @@ class PhotoCase(unittest.TestCase):
         self.photo = self.lib.photo("IMG_0100.jpg")
         self.lib.add_row(self.photo, tags=["Places/Harbour"])
 
-    def exiftool(self, fields=None):
-        self.base = base_read(fields or {"XMP:Subject": ["Places/Harbour"]})
-        session, et = fake_exiftool(fields or {"XMP:Subject": ["Places/Harbour"]})
-        patcher = mock.patch("tagpup.files.exiftool_session.ExifToolSession", session)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        return session, et
 
+@requires_exiftool
+class Tagging(unittest.TestCase):
+    def setUp(self):
+        self.lib = TempLibrary(self)
+        self.photo = os.path.abspath(os.path.join(self.lib.photos, "IMG_0100.jpg"))
 
-class Tagging(PhotoCase):
+    def holding(self, held=None):
+        """The photo, holding `held` (its keywords Places/Harbour by default) as another program wrote it, its row, and
+        the base a page read of it; returns its bytes."""
+        held = held or {"XMP:Subject": ["Places/Harbour"]}
+        corpus.jpeg(self.photo, held, EXIFTOOL)
+        self.lib.add_row(self.photo, tags=vocabulary.extract_tags(held))
+        self.base = base_read(held)
+        return bytes_of(self.photo)
+
     def test_tags_added_to_many_photos(self):
-        session, et = self.exiftool()
-        result = tagging.change_tags(self.lib.library, [self.photo], ["Places//Dunes"], [], exiftool_fields.opened(self, "exiftool"))
+        before = self.holding()
+        result = tagging.change_tags(self.lib.library, [self.photo], ["Places//Dunes"], [], exiftool_fields.opened(self, EXIFTOOL))
         self.assertEqual(result.refused, EMPTY_LEVEL)
         self.assertEqual((result.changed, result.details["written"]), (0, {}))
-        session.assert_not_called()
+        self.assertEqual(before, bytes_of(self.photo))
 
     def test_tags_added_many_photos_are_spelled_once(self):
         # The route spelled them before; the service does now, for every caller.
-        _session, et = self.exiftool()
-        result = tagging.change_tags(self.lib.library, [self.photo], [" Places / Dunes "], [], exiftool_fields.opened(self, "exiftool"))
+        self.holding()
+        result = tagging.change_tags(self.lib.library, [self.photo], [" Places / Dunes "], [], exiftool_fields.opened(self, EXIFTOOL))
         self.assertTrue(result.ok, result.message())
         self.assertIn("Places/Dunes", result.details["written"][self.photo][0])
+        self.assertEqual(["Places/Dunes", "Places/Harbour"], keywords_of(self.photo))
 
     def test_taking_a_bad_tag_off_is_still_allowed(self):
-        self.exiftool({"XMP:Subject": ["Legacy|Keyword"]})
-        result = tagging.change_tags(self.lib.library, [self.photo], [], ["Legacy|Keyword"], exiftool_fields.opened(self, "exiftool"))
+        self.holding({"XMP:Subject": ["Legacy|Keyword"]})
+        result = tagging.change_tags(self.lib.library, [self.photo], [], ["Legacy|Keyword"], exiftool_fields.opened(self, EXIFTOOL))
         self.assertIsNone(result.refused)
+        self.assertEqual((True, []), (result.ok, keywords_of(self.photo)), result.message())
 
     def test_apply_all(self):
-        session, _et = self.exiftool()
-        result = tagging.add_tags(self.lib.library, {self.photo: ["Places/Dunes", "Places|Harbour"]}, exiftool_fields.opened(self, "exiftool"))
+        before = self.holding()
+        result = tagging.add_tags(self.lib.library, {self.photo: ["Places/Dunes", "Places|Harbour"]}, exiftool_fields.opened(self, EXIFTOOL))
         self.assertEqual(result.refused, PIPE)
-        session.assert_not_called()
+        self.assertEqual(before, bytes_of(self.photo))
 
     def test_a_caption_being_set(self):
-        _session, et = self.exiftool()
+        before = self.holding()
         result = tagging.save_photo(self.lib.library, self.photo, "Relays" + BELL, ["Places/Harbour"],
-                                    None, exiftool_fields.opened(self, "exiftool"), "{grouping} - {index} - {caption}", base=self.base)
+                                    None, exiftool_fields.opened(self, EXIFTOOL), "{grouping} - {index} - {caption}", base=self.base)
         self.assertEqual(result.refused, CAPTION)
-        et.set_tags.assert_not_called()
-        et.execute.assert_not_called()
-
-    def test_a_caption_the_file_holds_already_is_not_being_set(self):
-        # Written by another program; refusing it would leave the photo unsaveable.
-        _session, et = self.exiftool({"XMP:Subject": ["Places/Harbour"], "XMP:Description": "Relays" + BELL})
-        with mock.patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
-            result = tagging.save_photo(self.lib.library, self.photo, "Relays" + BELL, ["Places/Harbour"],
-                                        None, exiftool_fields.opened(self, "exiftool"), "{grouping} - {index} - {caption}", base=self.base)
-        self.assertIsNone(result.refused)
-        et.set_tags.assert_called()
-
-    def reading_only_what_is_asked(self, fields):
-        """ExifTool as it answers: only the fields asked for."""
-        _session, et = self.exiftool()
-        held = dict(fields)
-        self.base = base_read(held)
-        et.get_tags.return_value = None
-        et.get_tags.side_effect = lambda files, tags=None, params=None: [
-            {key: value for key, value in held.items() if tags is None or key in tags}]
-        # And keeps what is written, as a file does.
-        et.set_tags.side_effect = lambda files, tags=None, params=None: held.update(tags or {})
-        return et
+        self.assertEqual(before, bytes_of(self.photo))
 
     def save(self, caption):
         with mock.patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
             return tagging.save_photo(self.lib.library, self.photo, caption, ["Places/Harbour"],
-                                      None, exiftool_fields.opened(self, "exiftool"), "{grouping} - {index} - {caption}", base=self.base)
+                                      None, exiftool_fields.opened(self, EXIFTOOL), "{grouping} - {index} - {caption}", base=self.base)
+
+    def assertNotRefusedButNotWritten(self, result, before):
+        """The rule let the held caption by (no refusal); the library's IPTC writer would not hold it, and said so, the
+        photo's bytes as they were."""
+        self.assertIsNone(result.refused)
+        self.assertEqual((False, True, before), (result.ok, "IPTC:ObjectName holds a NUL or a control character"
+                                                 in result.message(), bytes_of(self.photo)), result.message())
+
+    def test_a_caption_the_file_holds_already_is_not_being_set(self):
+        # Written by another program; the rule refusing it would leave the photo unsaveable.
+        before = self.holding({"XMP:Subject": ["Places/Harbour"], "IPTC:ObjectName": "Relays" + BELL})
+        self.assertNotRefusedButNotWritten(self.save("Relays" + BELL), before)
 
     def test_a_caption_held_only_in_exif_is_not_being_set(self):
         # Another program's caption, in EXIF ImageDescription alone: the save that keeps
         # it was refused as if setting it. Found in review of 3c04892.
-        self.reading_only_what_is_asked({"XMP:Subject": ["Places/Harbour"], "EXIF:ImageDescription": "Relays" + BELL})
-        self.assertIsNone(self.save("Relays" + BELL).refused)
+        before = self.holding({"XMP:Subject": ["Places/Harbour"], "EXIF:ImageDescription": "Relays" + BELL})
+        self.assertNotRefusedButNotWritten(self.save("Relays" + BELL), before)
 
     def test_a_held_caption_saved_again_with_blanks_around_it_is_not_being_set(self):
         # The file's captions were compared trimmed, the caller's as sent: a CLI or MCP
         # save with a space around the caption was refused. Found in review of 3c04892.
-        self.reading_only_what_is_asked({"XMP:Subject": ["Places/Harbour"], "XMP:Description": "Relays" + BELL})
-        self.assertIsNone(self.save("  Relays" + BELL + " ").refused)
+        before = self.holding({"XMP:Subject": ["Places/Harbour"], "IPTC:ObjectName": "Relays" + BELL})
+        self.assertNotRefusedButNotWritten(self.save("  Relays" + BELL + " "), before)
 
     def test_a_new_caption_breaking_the_rule_is_still_refused(self):
-        self.reading_only_what_is_asked({"XMP:Subject": ["Places/Harbour"], "EXIF:ImageDescription": "Relays"})
+        before = self.holding({"XMP:Subject": ["Places/Harbour"], "EXIF:ImageDescription": "Relays"})
         self.assertEqual(self.save("Relays" + BELL).refused, CAPTION)
+        self.assertEqual(before, bytes_of(self.photo))
 
     def test_the_bulk_tags_write(self):
-        session, _et = self.exiftool()
-        result = tagging.change_tags(self.lib.library, [self.photo], ["Places|Dunes"], [], exiftool_fields.opened(self, "exiftool"))
+        before = self.holding()
+        result = tagging.change_tags(self.lib.library, [self.photo], ["Places|Dunes"], [], exiftool_fields.opened(self, EXIFTOOL))
         self.assertEqual((result.refused, result.changed), (PIPE, 0))
-        session.assert_not_called()
+        self.assertEqual(before, bytes_of(self.photo))
 
 
 class Renaming(PhotoCase):
