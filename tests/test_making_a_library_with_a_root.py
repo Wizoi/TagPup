@@ -13,6 +13,7 @@ retry after a lost reply) is answered as made and sets the root once; a library 
 photos under the folder, is not converted by a create. A home of the test's own; Flask's test client; fictional names.
 """
 import os
+import shutil
 import sys
 import unittest
 from unittest import mock
@@ -24,6 +25,7 @@ import web_client  # noqa: E402
 from test_file_journal import Crash, crash_at  # noqa: E402
 
 from tagpup import config  # noqa: E402
+from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -124,6 +126,72 @@ class MakingALibraryWithARoot(unittest.TestCase):
         self.assertEqual({"success": True, "db_name": "harbour_lib"}, reply.get_json())
         self.assertEqual([], store_roots.listing(self.home.library("harbour_lib.db")))
         self.assertEqual({}, config.machine_roots())
+
+    def test_a_new_library_makes_its_root_inside_another_librarys_root(self):
+        """The owner's map: a library of each inner root beside the outer root's library. A photo under an inner root's
+        folder is the inner root's row in its library and the outer root's in the outer root's library."""
+        places = self.live_map()
+        photo = os.path.join(places["cross-country"], "2025 Meet", "IMG_cross-country.jpg")
+        for name, row in (("cross-country", "@cross-country/2025 Meet/IMG_cross-country.jpg"),
+                          ("pictures", "@pictures/Cross Country/2025 Meet/IMG_cross-country.jpg")):
+            with self.subTest(name=name):
+                db_path = self.home.library(self.library_of(name) + ".db")
+                self.assertEqual([name], [each["name"] for each in store_roots.listing(db_path)])
+                added = library_actions.add(Library(db_path), [os.path.dirname(photo)],
+                                            lambda folders: Result(details={"queued": folders}))
+                self.assertIsNone(added.refused, added.refused)
+                conn = db.connect(db_path)
+                try:
+                    photo_rows.add_read(conn, photo, rl.read(photo))
+                    conn.commit()
+                finally:
+                    conn.close()
+                self.assertEqual([(row,)], self.rows(self.library_of(name), "SELECT path FROM photos"))
+                self.assertEqual([], roots_service.check(Library(db_path)))
+
+    def test_a_new_library_shares_a_root_kept_inside_another(self):
+        places = self.live_map()
+        reply = self.create(library="meets_lib", name="parkrun", folder=places["parkrun"])
+        self.assertEqual(200, reply.status_code, reply.data)
+        self.assertEqual(["parkrun"], [each["name"] for each in store_roots.listing(self.home.library("meets_lib.db"))])
+        self.assertEqual(1, len(self.set_changes("meets_lib", "parkrun")))
+        self.assertEqual({name: (place,) for name, place in places.items()}, self.map(), "the map's one place shared")
+
+    def test_where_a_root_may_be_kept_is_the_maps_rule(self):
+        """placeable -- what set_root and a create ask before anything is written -- says what the map says, for every
+        name and place on a nested map: config.add_machine_root (which refuses a name kept at another place, and every
+        map paths.check_locations refuses, the rule each load of the map applies). For a name the map does not keep, it
+        is check_locations' verdict. services/roots writes no rule of its own."""
+        places = self.live_map()
+        kept = self.map()
+        candidates = sorted(set(places.values()) | {
+            self.home.root, os.path.join(places["cross-country"], "2025 Meet"), os.path.join(self.pictures, "Holidays"),
+            os.path.join(self.home.root, "Elsewhere")})
+        for each in candidates:
+            os.makedirs(each, exist_ok=True)
+        copy = os.path.join(self.home.root, "machine_roots_copy.json")
+        verdicts = set()
+        for name in sorted(places) + ["holidays"]:
+            for place in candidates:
+                with self.subTest(name=name, place=place):
+                    shutil.copyfile(config.machine_roots_path(), copy)
+                    try:
+                        config.add_machine_root(name, place, path=copy)
+                        writer = None
+                    except config.MachineMapError as problem:
+                        writer = str(problem)
+                    if name not in kept:
+                        try:
+                            paths.check_locations({**kept, name: [place]})
+                            rule = None
+                        except paths.RootsError as problem:
+                            rule = str(problem)
+                        self.assertEqual(writer is None, rule is None, (writer, rule))
+                    asked, _placed = roots_service.placeable(name, place, rl.machine())
+                    self.assertEqual(writer is None, asked.refused is None, (writer, asked.refused))
+                    verdicts.add(writer is None)
+        self.assertEqual({True, False}, verdicts, "the pairs hold both a place the map keeps and one it refuses")
+        self.assertEqual(kept, self.map(), "placeable wrote the map")
 
     # ---- how it fails ------------------------------------------------------------------------------------------------
 
