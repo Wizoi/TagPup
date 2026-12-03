@@ -3,12 +3,14 @@ the picker, names the library and its root and browses to the root's folder; the
 the library and sets the root on it in one change of its History; Manage folders opens at the root, a folder under it is
 added and its photos are held as the root's rows.
 
-How it fails, each a test: a root refused (a name or a folder that is not one) makes nothing; a root at, inside or over
-another library's root of another name is refused by the map, nothing made, and one of the same name at the same folder
-is shared; interrupted after the map is written (before the library, or before its change commits) the map's entry is
-harmless and the next create sets the root; two creates at once with one root name at two folders make one, the second
-refused by the map with nothing made; a library of that name there already, holding photos under the folder, is not
-converted by a create. A home of the test's own; Flask's test client; fictional names.
+How it fails, each a test, on a map shaped like the owner's (one outer root, two roots inside it): a root refused (a
+name or a folder that is not one) makes nothing; a root at another root's place under another name, or of a root's name
+at another place, is refused by the map, nothing made (one inside or over another's is kept: the deeper root wins), and
+one of the same name at the same folder is shared; interrupted after the map is written (before the library, or before
+its change commits) the map's entry is harmless and the next create sets the root; two creates at once with one root
+name at two folders make one, the second refused by the map with nothing made; the same create twice (a second tab, a
+retry after a lost reply) is answered as made and sets the root once; a library of that name there already, holding
+photos under the folder, is not converted by a create. A home of the test's own; Flask's test client; fictional names.
 """
 import os
 import sys
@@ -54,8 +56,30 @@ class MakingALibraryWithARoot(unittest.TestCase):
         finally:
             conn.close()
 
-    def set_changes(self, library):
-        return self.rows(library, "SELECT id FROM changes WHERE operation = ?", ("set root: %s" % NAME,))
+    def set_changes(self, library, name=NAME):
+        return self.rows(library, "SELECT id FROM changes WHERE operation = ?", ("set root: %s" % name,))
+
+    def live_map(self):
+        """This machine's map as the owner's is shaped, each root made with a library of its own: `pictures` over the
+        folders of `cross-country` and `parkrun`, each holding a photo. {name: folder}."""
+        self.pictures = os.path.join(self.home.root, "Pictures")
+        places = {"pictures": self.pictures, "cross-country": os.path.join(self.pictures, "Cross Country"),
+                  "parkrun": os.path.join(self.pictures, "Parkrun")}
+        for name, place in places.items():
+            rl.make_jpeg(os.path.join(place, "2025 Meet", "IMG_%s.jpg" % name))
+        for name, place in places.items():
+            reply = self.create(library=self.library_of(name), name=name, folder=place)
+            self.assertEqual(200, reply.status_code, reply.data)
+        self.assertEqual({name: (place,) for name, place in places.items()}, self.map())
+        return places
+
+    @staticmethod
+    def library_of(name):
+        return name.replace("-", "_") + "_lib"
+
+    @staticmethod
+    def map():
+        return {key: tuple(value) for key, value in config.machine_roots().items()}
 
     def made(self, library):
         return os.path.exists(self.home.library(library + ".db"))
@@ -118,17 +142,25 @@ class MakingALibraryWithARoot(unittest.TestCase):
                                                json={"db_name": "harbour_lib", "root": "harbour"}).status_code)
 
     def test_another_librarys_root_of_another_name_is_refused_and_one_of_the_same_name_is_shared(self):
-        self.assertEqual(200, self.create().status_code)
-        for name, folder in (("coast", os.path.join(self.photos, "2025 Coast")), ("coast", self.photos),
-                             ("coast", self.home.root), (NAME, os.path.join(self.photos, "2025 Coast"))):
+        """Refused by the map's rule (paths.check_locations, config.add_machine_root): another root's place under another
+        name, and a root's name at another place. Not refused: a place inside another root's (live_map made two)."""
+        places = self.live_map()
+        kept = self.map()
+        holidays = os.path.join(self.pictures, "Holidays")
+        rl.make_jpeg(os.path.join(holidays, "IMG_0005.jpg"))
+        for name, folder, said in (("holidays", places["pictures"], "is listed under 'pictures' and under 'holidays'"),
+                                   ("holidays", places["parkrun"], "is listed under 'parkrun' and under 'holidays'"),
+                                   ("parkrun", holidays, "keeps a root called parkrun at")):
             with self.subTest(name=name, folder=folder):
                 reply = self.create(library="coast_lib", name=name, folder=folder)
                 self.assertEqual(400, reply.status_code, reply.data)
+                self.assertIn(said, reply.get_json()["error"])
                 self.assertFalse(self.made("coast_lib"))
-        self.assertEqual({NAME: (self.photos,)}, {key: tuple(value) for key, value in config.machine_roots().items()})
-        shared = self.create(library="coast_lib")
+        self.assertEqual(kept, self.map())
+        shared = self.create(library="coast_lib", name="pictures", folder=places["pictures"])
         self.assertEqual(200, shared.status_code, shared.data)
-        self.assertEqual([NAME], [each["name"] for each in store_roots.listing(self.home.library("coast_lib.db"))])
+        self.assertEqual(["pictures"], [each["name"] for each in store_roots.listing(self.home.library("coast_lib.db"))])
+        self.assertEqual(kept, self.map(), "a shared root is the map's one place")
 
     def test_interrupted_after_the_map_the_next_create_sets_the_root(self):
         db_path = self.home.library("harbour_lib.db")
@@ -159,19 +191,26 @@ class MakingALibraryWithARoot(unittest.TestCase):
         coast = os.path.join(self.home.root, "Coast Photos")
         rl.make_jpeg(os.path.join(coast, "IMG_0003.jpg"))
         read_before = roots_service.Machine(lambda: {}, config.add_machine_root, config.machine_roots_path)
-        first = self.create()
-        self.assertEqual(200, first.status_code, first.data)
-        second = library_actions.create(self.home.library("coast_lib.db"), root=(NAME, coast), machine=read_before)
-        self.assertIn("Not made", second.refused)
+        places = self.live_map()
+        second = library_actions.create(self.home.library("coast_lib.db"), root=("parkrun", coast), machine=read_before)
+        self.assertTrue(second.refused.startswith("The library was not made: "), second.refused)
         self.assertFalse(self.made("coast_lib"))
-        self.assertEqual([self.photos], list(config.machine_roots()[NAME]))
+        self.assertEqual((places["parkrun"],), self.map()["parkrun"])
 
     def test_the_same_create_twice_sets_the_root_once(self):
-        self.assertEqual(200, self.create().status_code)
-        twice = self.create()
-        self.assertEqual(400, twice.status_code, twice.data)
-        self.assertIn("has a root called %s already" % NAME, twice.get_json()["error"])
-        self.assertEqual(1, len(self.set_changes("harbour_lib")))
+        """A second tab, or a retry after a reply was lost: the library holds the root already, at that place, and is
+        answered as made, its root set once."""
+        places = self.live_map()
+        library = self.library_of("parkrun")
+        twice = self.create(library=library, name="parkrun", folder=places["parkrun"])
+        self.assertEqual(200, twice.status_code, twice.data)
+        self.assertEqual({"success": True, "db_name": library, "root": "parkrun", "folder": places["parkrun"]},
+                         twice.get_json())
+        self.assertEqual(1, len(self.set_changes(library, "parkrun")))
+        again = library_actions.create(self.home.library(library + ".db"), root=("parkrun", places["parkrun"]),
+                                       machine=rl.machine())
+        self.assertIsNone(again.refused, again.refused)
+        self.assertEqual((0, None), (again.changed, again.details.get("change")))
 
     def test_a_library_there_already_holding_photos_under_the_folder_is_not_converted_by_a_create(self):
         self.assertEqual(200, self.create(name=None).status_code)

@@ -6,7 +6,7 @@ How it fails, each a test: the dry run writes nothing; interrupted part-way (a c
 its commit) the library is as it was and the map's entry for a root no library has is harmless, the next try sets it;
 two clicks on Set (or two processes) set it once, the second told so; an index running in the library (any process's:
 the library's job runs) refuses it, nothing written, instead of the index stopping for RootsChanged; two libraries
-holding one folder share a root of one name and are refused a second name over it; a later change of the converted
+holding one folder share a root of one name and are refused a second name at its place; a later change of the converted
 rows, or of a photo under the root since, refuses the undo until it is undone first. Fictional names; a home of the
 test's own; rows as the indexer stores them (tests/roots_library.py).
 """
@@ -153,7 +153,7 @@ class SettingARoot(unittest.TestCase):
         other = rl.Side(self.home, "quay", real=2, bulk=3, outside=1, share=self.side)
         self.assertEqual(self.under, self.set().changed)
         clash = self.set(side=other, name="photos")
-        self.assertIn("one root holds each folder", clash.refused)
+        self.assertIn("is listed under %r and under 'photos'" % rl.NAME, clash.refused, "the map's rule: check_locations")
         self.assertEqual([], [p for p in other.raw_paths() if p.startswith("@")])
         self.assertEqual(self.under, self.set(side=other).changed, "the same name: the map's place shared")
 
