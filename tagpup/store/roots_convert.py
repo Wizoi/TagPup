@@ -7,7 +7,8 @@ made in the app has no root and nothing could add one).
 and the paths in suggestions.raw (JSON_COLUMNS), and the folders of the two folder settings; the root's place added to
 library.roots, the folders sync walks (one owner for both lists, owner 2026-12-03), and the folders the caller names
 added to library.ignored (those under the new root holding no indexed photo: tagpup.services.settings.excluded_under).
-**Remove**: the same the other way, the root's row deleted and its line taken off library.roots. Each in ONE transaction
+**Remove**: the same the other way, the root's row deleted and its line of library.roots made its place again, kept
+(the folder walked still). Each in ONE transaction
 under the library's write lock, the derived tables rebuilt (derived.rebuild_all) and the rows held to the roots
 (roots_check) before the commit; each ONE change of the journal, SET or REMOVE with the root's name, whose rows of the
 journaled tables (photos, suggestions, settings) are ordinary RowChanges, so a later change of one of them refuses its
@@ -170,7 +171,9 @@ def _shift(conn, roots, name, forward, counts):
 
 def _settings(conn, roots, name, forward, ignored, counts):
     """The two folder settings converted a line at a time, the root's line added to library.roots (unless a line holds
-    its place already) or taken off it, and `ignored` added to library.ignored: their RowChanges."""
+    its place already), and `ignored` added to library.ignored: their RowChanges. A removal converts the root's line back
+    to its place and keeps it: the folder is walked still, as before the set when a line held it, and a photo in a new
+    folder of it is indexed."""
     step = _to_row if forward else _to_native
     mark, place = paths.ROOT_MARK + name, roots.locations[name][0]
     changes = []
@@ -181,8 +184,6 @@ def _settings(conn, roots, name, forward, ignored, counts):
         if key == ROOTS_SETTING and forward and not any(
                 line == mark or (not line.startswith(paths.ROOT_MARK) and paths.is_under(place, line)) for line in new):
             new.append(mark)
-        if key == ROOTS_SETTING and not forward:
-            new = [line for line in new if not paths.same(line, place)]
         if key == IGNORED_SETTING:
             new += [step(paths.stored(folder), roots, name, counts)[0] for folder in ignored]
         if new == lines:

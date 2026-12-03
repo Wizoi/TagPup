@@ -97,12 +97,18 @@ class SettingARoot(unittest.TestCase):
             "SELECT value FROM settings WHERE key = ?", (library_settings.ROOTS,))[0][0])
 
     def test_removing_it_converts_back_and_its_undo_sets_it_again(self):
+        """The root set at the folder sync walks already, then removed: the folder is walked still, its line native
+        again, as before the set (a removal converts the line back and never takes it off)."""
+        walked = self.side.rows("SELECT value FROM settings WHERE key = ?", (library_settings.ROOTS,))
         self.set(address=rl.ADDRESS)
         set_rows = sorted(self.side.raw_paths())
         removed = roots_service.remove_root(self.side.library, rl.NAME, apply=True)
         self.assertEqual(self.under, removed.changed)
         self.assertEqual([], [p for p in self.side.raw_paths() if p.startswith("@")])
         self.assertEqual([], self.side.library_roots())
+        self.assertEqual([(self.side.pictures,)], walked)
+        self.assertEqual(walked, self.side.rows("SELECT value FROM settings WHERE key = ?", (library_settings.ROOTS,)),
+                         "set then remove is not the folders sync walked")
         self.assertIn(rl.NAME, config.machine_roots(), "another library may hold it; an undo needs it")
         undone = journal_service.undo(self.side.library, self.change_of(removed), apply=True)
         self.assertIsNone(undone.refused, undone.refused)

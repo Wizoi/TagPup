@@ -326,8 +326,8 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
 
 
 def remove_root(library, name, apply=False, busy=None):
-    """Remove root `name` from the library: every row of it made this machine's path again, its place taken off the
-    folders sync walks, the root's row deleted, in ONE journaled change undone as one (tagpup.store.roots_convert). A
+    """Remove root `name` from the library: every row of it made this machine's path again, its line of the folders
+    sync walks made its place again (kept: the folder is walked still), the root's row deleted, in ONE journaled change undone as one (tagpup.store.roots_convert). A
     dry run unless `apply`. The machine's map keeps the root (another library may hold it; an undo needs it).
     Refused, nothing written: a name the library has not, anything running in it, a row that would still name the
     root, and every refusal of the store's change. A Result: `changed` the photo rows converted back, re-read."""
