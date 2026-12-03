@@ -43,6 +43,9 @@ NOT_A_PATH = frozenset({
 
 #: Read by a route and a path, resolved somewhere else, each with where.
 RESOLVED_ELSEWHERE = {
+    # A new library's root: its name and its folder, a place of this machine, never a root's spelling (roots.placeable
+    # refuses one that is not a native absolute folder).
+    "root": "web/libraries.create_library -> services/libraries.create -> services/roots.placeable",
     # The library view's sources: the service canonicalises every folder of a source or a union
     # (tagpup.services.library_view._source_of; the selection's source is read by the same function).
     "value": "services/library_view._source_of canonicalises a folder source and each member of a union",
