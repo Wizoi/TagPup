@@ -1,9 +1,10 @@
 /**
  * New library, the dialog the picker's + opens on both pages (web/common/library.js; docs/plans/set-roots-for-a-library.md).
  * It asks for the library's name and, if the owner gives one, its root: a name and a folder of this PC, chosen with
- * Browse... The server makes the library holding the root, or refuses with nothing made, and its sentence is shown here
- * (/api/databases/create, tagpup.services.libraries.create). The root's rules are the server's alone: the page sends
- * what was typed.
+ * Browse... The server makes the library holding the root, or refuses, and its sentence is shown here as it is
+ * (/api/databases/create, tagpup.services.libraries.create): it says what was made. The root's rules are the server's
+ * alone: the page sends what was typed, and offers no name for the root (half of the rule here offered names the server
+ * then refused).
  *
  * A second press of Create while one is on its way does nothing, and the dialog stays until the reply: the library may
  * be made by then. `made(reply)` is called once one is, and takes the page to it.
@@ -11,7 +12,6 @@
 import { api } from './api.js';
 import { holdFocus, releaseFocus } from './dialog.js';
 import { buildElement } from './dom.js';
-import { baseName } from './paths.js';
 import { ruleProblem } from './validate.js';
 
 const dialog = { modal: null, name: null, rootName: null, folder: null, browse: null, create: null, status: null,
@@ -29,7 +29,6 @@ function browse() {
     return api.json('/api/browse-folder').then(data => {
         if (!data || !data.path || !dialog.modal || dialog.modal.classList.contains('hidden')) return;
         dialog.folder.value = data.path;
-        if (!dialog.rootName.value.trim()) dialog.rootName.value = baseName(data.path).toLowerCase();
     }).catch(err => say('Could not browse: ' + err.message));
 }
 
@@ -63,10 +62,11 @@ function create() {
             if (dialog.made) dialog.made(data);
             return data;
         }
-        say('Not made: ' + ((data && data.error) || 'Unknown error'));
+        say((data && data.error) || 'Unknown error');
         return null;
     }).catch(err => {
-        say('Not made: ' + err.message);
+        // No reply: the library may be made. The same Create again is answered as made (the server's).
+        say('No answer from TagPup (' + err.message + '): press Create again.');
         return null;
     }).finally(() => {
         dialog.busy = false;

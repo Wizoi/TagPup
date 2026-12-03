@@ -1,8 +1,9 @@
 /**
  * Making a library: the + in the picker opens New library, which asks for the library's name and, if given, its root
- * (a name and a folder, Browse... fills both); the person is told "library" (never "database"). The first load of the
+ * (a name and a folder, Browse... fills the folder; the root's name is the owner's, the page offers none: the rule is the
+ * server's); the person is told "library" (never "database"). The first load of the
  * new library opens Manage folders once, at the root's folder when it has one, saying what to do next. A refused
- * create keeps the dialog open with the server's sentence; a double click on Create sends one request; a later reload
+ * create keeps the dialog open with the server's sentence as it is; a double click on Create sends one request; a later reload
  * and a switch to an existing library open nothing. Both pages (web/common/library.js, new-library.js, wired in each
  * page's gear.js).
  */
@@ -52,7 +53,7 @@ async function openDialog(ctx) {
 
 for (const app of ["tagpup", "tagtuner"]) {
   describe(`${app}: a new library`, () => {
-    test("Browse fills the root; Create sends the name and the root and remembers them for one load", async (t) => {
+    test("Browse fills the folder; Create sends the name and the root and remembers them for one load", async (t) => {
       const ctx = await loadApp(app, { t, url: "http://localhost:8090/alpha/", server: serverFor(
         { success: true, db_name: "fresh_one", root: "harbour photos", folder: ROOT_FOLDER }) });
       const dialog = await openDialog(ctx);
@@ -63,7 +64,7 @@ for (const app of ["tagpup", "tagtuner"]) {
       click(ctx.window, dialog.browse);
       await flush(ctx.window, 4);
       assert.equal(dialog.folder.value, ROOT_FOLDER);
-      assert.equal(dialog.rootName.value, "harbour photos", "the folder's name offered as the root's");
+      assert.equal(dialog.rootName.value, "", "the page offers a root's name: the rule is the server's");
       dialog.rootName.value = "harbour";
       click(ctx.window, dialog.create);
       await flush(ctx.window, 4);
@@ -92,7 +93,7 @@ for (const app of ["tagpup", "tagtuner"]) {
       click(ctx.window, dialog.create);
       await flush(ctx.window, 4);
       assert.equal(ctx.window.sessionStorage.getItem(KEY), null);
-      assert.match(dialog.status.textContent, /Not made: This machine keeps a root called harbour/);
+      assert.equal(dialog.status.textContent, "This machine keeps a root called harbour at E:\\Other already");
       assert.ok(modalOpen(ctx.document, "new-library-modal"));
       assert.ok(!dialog.create.disabled, "Create stays pressable for another try");
       assert.ok(!modalOpen(ctx.document));
