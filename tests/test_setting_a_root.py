@@ -25,11 +25,10 @@ import roots_library as rl  # noqa: E402
 from test_file_journal import Crash, crash_at  # noqa: E402
 
 from tagpup import config  # noqa: E402
-from tagpup.core import paths  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
-from tagpup.store import db, derived, journal, roots_convert, schema  # noqa: E402
+from tagpup.store import db, derived, journal, roots_convert  # noqa: E402
 from tagpup.store import job_runs as store_job_runs  # noqa: E402
 
 WINDOWS = os.name == "nt"
@@ -231,8 +230,7 @@ class SettingARoot(unittest.TestCase):
         """photo_index holds 60,086 photos under its root, more than SQLite takes variables in one statement (32,766):
         the owner sets a root on such a library, then clicks Undo in History. The rehearsal and the undo go through, the
         change undone (not left derived_pending) and the rows as they were. Every connection takes VARIABLES, so that
-        MANY photos stand for photo_index's (33,000 against 32,766 took 48 s); the copies are one row as the indexer
-        stored it, copied by SQL."""
+        MANY photos stand for photo_index's (33,000 against 32,766 took 48 s), each read as the indexer reads it."""
         connect = db.connect
 
         def limited(*args, **kwargs):
@@ -243,12 +241,10 @@ class SettingARoot(unittest.TestCase):
         self.enterContext(mock.patch.object(db, "connect", limited))
         conn = db.connect(self.side.db_path)
         try:
-            columns = [column for column in schema.table_columns(conn, "photos") if column != "id"]
-            template = paths.stored(self.side.rows_only[-1])
-            copied = ", ".join("? || n.i || '.jpg'" if column == "path" else "p." + column for column in columns)
-            conn.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)"
-                         " INSERT INTO photos (%s) SELECT %s FROM n, photos p WHERE p.path = ?" % (", ".join(columns), copied),
-                         (MANY, os.path.join(os.path.dirname(template), "Copy_"), template))
+            folder = os.path.dirname(self.side.rows_only[-1])
+            for n in range(MANY):
+                path = os.path.join(folder, "Later_%04d.jpg" % n)
+                photo_rows.add_read(conn, path, rl.read(path))
             conn.commit()
         finally:
             conn.close()
