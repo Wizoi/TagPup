@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-03 | low: the undo of a set root or a removal of a root (History, `journal_service.undo` -> `journal.OWN_UNDO`) is not refused while an index, Suggest or sync of the library runs: `roots_convert.undo_check` reads only the journal, and `services.roots.set_root`/`remove_root` are the only callers asking `roots_location.running`; the run under way stops at its next write with `store.roots.RootsChanged` (`services.roots.STOPPED`, "start it again") instead of the undo being refused with a sentence. user action: Undo of a `set root:` change in History while an index of the library runs (set roots plan cut A, branch set-roots-a) | open |
+| B-2 | 2026-12-03 | low: `roots_convert._under` counts the rows at or under the root's place in `change_files.path` and `.new_path` by a SCAN (no path index on change_files; EXPLAIN QUERY PLAN on photo_index), four scans a set root beside `_shift`'s one chunked read of every row of the table; photos and added_folders seek their path index (MULTI-INDEX OR). live: 108268 change_files rows in photo_index, counted read-only 2026-12-03 | decided: one count a change, of the order of the read the change makes of the same table anyway; no index added for it |
+| B-3 | 2026-12-03 | wrong: the journal's record of a removal of a root (`roots_convert.change`, `remove=True`) kept the caller's address (empty) instead of the root's, so its undo set the root again with no share address; the record now keeps the address `_convert` read from the roots table. tests/test_setting_a_root.py `test_removing_it_converts_back_and_its_undo_sets_it_again` failed on the old line | fixed: b032ddf9 |
+| B-4 | 2026-12-03 | low: `journal.later_values` (asked by `roots_convert.undo_check`, so by History's listing of a set root) was led by `idx_change_rows_row (table_name=?)` and walked every journaled row of `photos`: 0.69 s on photo_index (43,641 such rows of 1,551,798); led by the changes after the set root (CROSS JOIN, `idx_changes_status` then `idx_change_rows_change`) it takes under a millisecond. live: 43641 | fixed: 4b6f372c |
