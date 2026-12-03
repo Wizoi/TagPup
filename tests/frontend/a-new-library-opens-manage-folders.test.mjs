@@ -141,6 +141,14 @@ for (const app of ["tagpup", "tagtuner"]) {
       assert.ok(!ctx.server.urls().some((u) => u.includes("/api/folder/subfolders")));
     });
 
+    test("a mark an older page left (the library's name alone) is taken and opens nothing", async (t) => {
+      const before = (window) => window.sessionStorage.setItem(KEY, "fresh_one");
+      const ctx = await loadApp(app, { t, url: "http://localhost:8090/fresh_one/", server: serverFor(), before });
+      await flush(ctx.window, 4);
+      assert.ok(!modalOpen(ctx.document));
+      assert.equal(ctx.window.sessionStorage.getItem(KEY), null, "the mark stays for the next load");
+    });
+
     test("an existing library, even with a mark left for another, opens nothing", async (t) => {
       const before = (window) => window.sessionStorage.setItem(KEY, JSON.stringify({ library: "fresh_one", folder: "" }));
       const ctx = await loadApp(app, { t, url: "http://localhost:8090/alpha/", server: serverFor(), before });

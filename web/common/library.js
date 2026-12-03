@@ -36,14 +36,19 @@ export const NEW_LIBRARY_LINE = 'Add the folders this library holds.';
 
 /**
  * `{ folder }` once, on the first load of a library made just now (and only if this page is that library): the folder of
- * its root, '' for none, where Manage folders opens; else null. The mark is taken whatever the answer, so a later
- * reload, or another library, does not open Manage folders.
+ * its root, '' for none, where Manage folders opens; else null. The mark is taken whatever the answer -- one that does
+ * not parse too (an older page's, the library's name alone) -- so a later reload, or another library, does not open
+ * Manage folders.
  */
 export function takeNewLibraryWelcome() {
+    let held = null;
+    try {
+        held = sessionStorage.getItem(WELCOME_KEY);
+        sessionStorage.removeItem(WELCOME_KEY);
+    } catch (e) { return null; }
     let made = null;
     try {
-        made = JSON.parse(sessionStorage.getItem(WELCOME_KEY));
-        sessionStorage.removeItem(WELCOME_KEY);
+        made = JSON.parse(held);
     } catch (e) { return null; }
     if (!made || made.library !== libraryIn(window.location.pathname)) return null;
     return { folder: made.folder || '' };
