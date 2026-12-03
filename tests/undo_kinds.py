@@ -54,6 +54,8 @@ LEFT = {
     "rename tag": AS_SAVE,
     "remove tag": AS_SAVE,
     "time shift": AS_SAVE,
+    # Undone from History in tests/test_a_caption_only_photo_gets_its_title.py.
+    tagging.PROMOTE: AS_SAVE,
     **{operation: AS_SAVE for operation in bulk_edit.OPERATIONS.values()},
     face_people.ADDED: AS_SAVE,
     face_people.REMOVED: AS_SAVE,

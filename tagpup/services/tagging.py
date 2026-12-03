@@ -93,6 +93,17 @@ def _caption_moved(path, now):
     return {field: "" for field in core_fields.caption_fields("") if _holds_text(now, field, shown)}
 
 
+def _title_and_caption(path, now, wanted):
+    """The title and caption fields a save writes, of `wanted` (fields.title_fields of the title saved, and the date
+    fields a save of a date asks): the title where _title_written puts it, the dates where the file holds them
+    (fields.held_dates), and the caption fields holding the text the photo showed as its title cleared (_caption_moved).
+    The one rule of a save (save_photo) and of the promotion of a caption shown as the title (promote_captions).
+    `now` holds BASE_READ and the caption fields."""
+    after = core_fields.held_dates(_title_written(path, now, wanted), now)
+    after.update(_caption_moved(path, now))
+    return after
+
+
 def _holds_text(now, field, text):
     """Does `field` of `now` (what a file holds, or a row's raw_metadata) hold `text`, trimmed as the reader trims it?
     The one test of a caption field holding the title: a save's (_caption_moved) and the sweep's (duplicate_captions)."""
@@ -198,6 +209,97 @@ def clear_duplicate_captions(library, fields, apply=False, on_planned=None, on_c
     return result
 
 
+# ---- The one-off promotion of a caption shown as the title -------------------------------------------------------------
+
+#: What the promotion reads of each file: every field a title is shown from (fields.CAPTION_FIELDS: its title fields
+#: among them) and every field a caption is held in (fields.caption_fields: EXIF's and Windows' Comment too).
+PROMOTE_READ = tuple(dict.fromkeys(core_fields.CAPTION_FIELDS + tuple(core_fields.caption_fields(""))))
+#: The promotion's change, as History names it.
+PROMOTE = "promote captions to titles"
+#: Why a photo the index named is left alone when its file is read.
+OWN_TITLE, NO_CAPTION = "holds a title of its own", "holds no caption"
+#: The title field that keeps the first 64 characters of a title (fields.IPTC_LIMITS); XMP:Title holds all of it.
+OBJECT_NAME = "IPTC:ObjectName"
+
+
+def caption_only(library):
+    """([path] of the photos whose index row shows a caption as its title and holds no title of its own, how many clips'
+    rows do): the photos the promotion reads, from the index alone. Each file decides (promote_captions)."""
+    found, clips = [], 0
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        for path, raw in photos.raw_rows(conn):
+            if core_fields.holds_title(raw) or not _held_title(raw):
+                continue
+            if images.is_clip(path):
+                clips += 1
+            else:
+                found.append(path)
+    finally:
+        conn.close()
+    return found, clips
+
+
+def _promotion(path, held):
+    """The plan of one photo, from what its file holds: what a save of the title it shows, its tags as they are, writes
+    (_title_and_caption), or why it is left alone."""
+    if core_fields.holds_title(held):
+        return file_changes.skip(OWN_TITLE)
+    shown = _held_title(held)
+    if not shown:
+        return file_changes.skip(NO_CAPTION)
+    after = _title_and_caption(path, held, core_fields.title_fields(shown))
+    cut = core_fields.as_written(OBJECT_NAME, shown)[0] != shown
+    return file_changes.Plan(after=after, detail={"cut": cut, "before": [f for f in PROMOTE_READ if held.get(f)]})
+
+
+def promote_captions(library, fields, apply=False, on_planned=None, on_chunk=None):
+    """The one-off promotion (scripts/promote_captions_to_titles.py; #3671): every photo whose file holds a caption shown
+    as its title (another program's, Lightroom's: a Description and no Title) gets what a save of that title writes --
+    the title fields (a patch in place sets XMP's alone), the caption fields holding that text cleared (DECISIONS 2026-11-06, THE
+    TITLE AND THE CAPTION ARE TWO VALUES). A photo holding a title of its own, a clip, a file gone, unreadable or on a share
+    that did not answer is left alone, counted by why.
+
+    A dry run (the default) reads each file and writes nothing. With `apply`, one change of photo files
+    (file_changes.write_fields: chunks, each file read again before its write and one changed since a conflict, each row
+    following its file), undoable as one; a run stopped part-way is continued by running it again: the photos done hold a
+    title; `changed` is the files written. details: `named`, `clips` (the index's), `left alone` {why: n}, `to write` (the
+    photos planned), `cut` (of them, the titles IPTC:ObjectName would keep the first 64 characters of), `example` (one
+    photo's plan: the fields it held, its `after`)."""
+    found, clips = caption_only(library)
+    plans = {}
+
+    def plan_one(path, held):
+        plans[paths.key(path)] = plan = _promotion(path, held)
+        return plan
+
+    if apply and found:
+        result = file_changes.write_fields(library, PROMOTE, fields, found, list(PROMOTE_READ), plan_one,
+                                           summary={"photos": len(found)}, unreadable="skip", uncapped=True, patient=True,
+                                           on_planned=on_planned, on_chunk=on_chunk)
+    else:
+        result = Result(attempted=len(found), details={"change": None, "conflicts": [], "written": {}})
+        held = fields.read(found, list(PROMOTE_READ)) if found else {}
+        for path in found:
+            now = held.get(paths.key(path))
+            if isinstance(now, field_values.NotAnswered):
+                result.details.setdefault("not_answered", []).append(path)
+            if not isinstance(now, dict):
+                result.skip(path, now)
+            elif plan_one(path, now).skip:
+                result.skip(path, plans[paths.key(path)].skip)
+    away = {paths.key(path) for path in result.details.get("not_answered", [])}
+    left = {OWN_TITLE: 0, NO_CAPTION: 0, "unreadable or gone": 0, "away": 0}
+    for path, why in result.skipped:
+        left["away" if paths.key(path) in away else why if why in left else "unreadable or gone"] += 1
+    planned = [plan for plan in plans.values() if not plan.skip]
+    result.details.update(named=len(found), clips=clips, dry_run=not apply, cut=sum(p.detail["cut"] for p in planned))
+    result.details["left alone"] = left
+    result.details["to write"] = len(planned)
+    result.details["example"] = (planned[0].detail["before"], planned[0].after) if planned else None
+    return result
+
+
 @file_changes.exclusively()
 @roots_service.canonical_args("photo_path")
 def save_photo(library, photo_path, title, tags, date_taken, fields, rename_format, stamp=None, *, base):
@@ -300,10 +402,9 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
         tags = [t if t in held else vocabulary.normalize(t) for t in tags]
         flat, hierarchical = core_fields.expand_tag_fields(tags)
         after = dict(core_fields.keyword_fields(flat, hierarchical))
-        after.update(core_fields.held_dates(_title_written(photo_path, now, wanted), now))
+        after.update(_title_and_caption(photo_path, now, wanted))
         asked = core_fields.date_taken_fields(date_taken, clip=images.is_clip(photo_path)) if date_taken else ()
         dates_written = {field: after[field] for field in asked if field in after}
-        after.update(_caption_moved(photo_path, now))
         plan = lambda _path, _held: file_changes.Plan(after=after)   # noqa: E731
         if files_only:
             written = file_only.write_fields(fields, [photo_path], list(after), plan, held={paths.key(photo_path): now})
