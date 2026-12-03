@@ -341,6 +341,15 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
     if reasons:
         return report, []
     broken_before, under_before = _broken(conn, before_roots), _under(conn, roots, name)
+    # Rows another of the library's roots holds inside the new root's place: the deeper root would take them, and the
+    # conversion does not move rows from one root to another. Told before anything is converted, so that a place holding
+    # only such rows is not told "none under the root's place".
+    shadowed = sum(1 for kind, _row in _broken(conn, roots) - broken_before if kind == roots_check.SHADOWED) if forward else 0
+    if shadowed:
+        reasons.append("%d row(s) held under another of the library's roots lie inside the place of the root %s, which "
+                       "would take them (the deeper root wins): moving rows from one root to another is not built"
+                       % (shadowed, name))
+        return report, []
     counts = collections.Counter()
     changes = _shift(conn, roots, name, forward, counts)
     changes += _settings(conn, roots, name, forward, ignored, counts) if settings is None else settings
@@ -362,14 +371,9 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
         store_roots.delete(conn, name)
     derived.rebuild_all(conn)
     after_roots = roots if forward else _roots_with(conn, name, None, None)
-    wrong = _broken(conn, after_roots) - broken_before
-    shadowed = sum(1 for kind, _row in wrong if kind == roots_check.SHADOWED)
-    if shadowed:
-        reasons.append("%d row(s) held under another of the library's roots lie inside the place of the root %s, which "
-                       "would take them (the deeper root wins): moving rows from one root to another is not built"
-                       % (shadowed, name))
-    if len(wrong) - shadowed:
-        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % (len(wrong) - shadowed))
+    wrong = len(_broken(conn, after_roots) - broken_before)
+    if wrong:
+        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % wrong)
     under_after = _under(conn, roots, name)
     left = sum(under_after.values())
     if not forward and left:
