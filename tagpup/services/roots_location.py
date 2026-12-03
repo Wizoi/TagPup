@@ -114,7 +114,7 @@ def _places(machine, name):
     return list(machine.roots().get(name, ()))
 
 
-def running(library, name=None, others=(), busy=None):
+def under_way(library, name=None, others=(), busy=None):
     """The sentences for what runs in the library, or is queued: `busy()` what the caller knows of (its process's
     queue), then the library's own job runs, any process's (_running_here); with root `name`, the runs of each library
     among `others` that holds it too (the map is one for them all). [] when nothing: what refuses a change of the
@@ -237,7 +237,7 @@ def change_location(library, name, location, machine, apply=False, override=Fals
         return result
 
     # The map is one for every library that holds the root: a run in one of them is held up too.
-    running_now = running(library, name, others, busy)
+    running_now = under_way(library, name, others, busy)
     if running_now:
         result.details["conflict"] = True
         result.refuse("Not changed: %s. Wait for it to finish or cancel it, then try again. %s" % (

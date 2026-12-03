@@ -249,9 +249,9 @@ def _clash(placed, name, location):
 
 
 def _not_now(library, busy):
-    """The refusal while anything runs in the library (roots_location.running): a run holds its paths as the roots
+    """The refusal while anything runs in the library (roots_location.under_way): a run holds its paths as the roots
     were, and would stop for the change (store.roots.RootsChanged) rather than be told before."""
-    said = roots_location.running(library, busy=busy)
+    said = roots_location.under_way(library, busy=busy)
     return ("Not changed: %s. Wait for it to finish or cancel it, then try again. %s" % (
         "; ".join(said), roots_location.SEES_ONLY_ITS_OWN)) if said else None
 
