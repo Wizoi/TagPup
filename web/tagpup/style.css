@@ -92,7 +92,9 @@ body {
 
 .header-status {
     display: flex;
-    flex-shrink: 0;
+    /* It gives way, and its sentence is cut with an ellipsis, when an index's closing sentence (two folders' at once)
+       is longer than the room: it ran the Undo button out of the window (#3667). */
+    min-width: 0;
     align-items: center;
     gap: 8px;
     font-size: 13px;
@@ -118,6 +120,20 @@ body {
 .status-text {
     color: var(--text-secondary);
     font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.db-selector-label {
+    font-size: 13px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+#btn-undo {
+    flex-shrink: 0;
 }
 
 /* An index's closing sentence's Re-examine: TagTuner's, for the index's folder (web/tagpup/suggestions.js). */
