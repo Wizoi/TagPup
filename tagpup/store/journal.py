@@ -1196,11 +1196,11 @@ def _unfiled(conn, writes):
 OWN_UNDO = {}
 
 
-def _own_kind(operation):
-    """Is `operation` the name of a kind whose way back is its own (OWN_UNDO)? Such a change, later than another, does
+def _own_kind(name):
+    """Is `name` the operation of a kind whose way back is its own (OWN_UNDO)? Such a change, later than another, does
     not refuse the other's undo for the rows they share: it changed only their spelling (a set root converts a path to
     its root's row), and the other's recorded values are read in the library's form now (_load)."""
-    return any(operation.startswith(start) for start in OWN_UNDO)
+    return any(name.startswith(start) for start in OWN_UNDO)
 
 
 def _own(conn, change_id):

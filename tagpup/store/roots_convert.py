@@ -333,6 +333,24 @@ def undo_refusals(conn, change_id):
     return _later(conn, change_id, found[1]["root"]) if found and found[0].startswith(SET % "") else []
 
 
+def undo_check(conn, change_id, operation, summary):
+    """tagpup.services.journal.UNDO_CHECKS' check of a set or a removal of a root, change `change_id`, on a read-only
+    connection: why its undo is refused before a row is read -- a later change that recorded photos under the root; a
+    change of photo files not finished; undoing a removal, a root of that name again, one nesting with it, or a map that
+    does not place it -- or None. What only the rows can say (a row that does not convert back, two that would become
+    one) is the rehearsal's, which runs the way back itself."""
+    name = summary["root"]
+    if operation.startswith(SET % ""):
+        reasons = undo_refusals(conn, change_id) or _early(conn, name, False, None)
+    else:
+        address = summary.get("address", "")
+        held = machine.roots_of({name: address})
+        places = held.locations.get(name)
+        reasons = _early(conn, name, True, _roots_with(conn, name, address, places)) if places else [
+            held.what_to_add(name)]
+    return "; ".join(reasons) or None
+
+
 def _way_back(conn, change_id, recorded, again):
     """journal.OWN_UNDO's way back of a set or a removal of a root, change `change_id` (`again`: the change once more):
     the other direction on the rows as they are now, the settings it recorded put back as it found them (again: as it
