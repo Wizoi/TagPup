@@ -1221,11 +1221,12 @@ def write_rows(conn, changes):
 
 def later_values(conn, change_id, table, column):
     """[(id, operation, old, new)] of each value of `table`.`column` that a change after `change_id`, applied and not
-    undone, recorded: what a kind whose way back is its own (OWN_UNDO) asks of the changes after it. By the index of the
-    rows of a change."""
+    undone, recorded: what a kind whose way back is its own (OWN_UNDO) asks of the changes after it. The changes after
+    it first, then each one's rows by their index (CROSS JOIN keeps that order): led by the table's rows instead, the
+    plan walked every row of `photos` the journal holds (photo_index, 2026-12-03: 0.69 s against under a millisecond)."""
     return conn.execute(
-        "SELECT c.id, c.operation, r.old, r.new FROM change_rows r JOIN changes c ON c.id = r.change_id"
-        " WHERE r.change_id > ? AND c.undone IS NULL AND c.status IN ('applied', 'derived_pending')"
+        "SELECT c.id, c.operation, r.old, r.new FROM changes c CROSS JOIN change_rows r ON r.change_id = c.id"
+        " WHERE c.id > ? AND c.undone IS NULL AND c.status IN ('applied', 'derived_pending')"
         " AND r.table_name = ? AND r.column_name = ? ORDER BY c.id", (change_id, table, column)).fetchall()
 
 
