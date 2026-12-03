@@ -288,6 +288,15 @@ def sql_in(conn, column, folder):
     return paths.sql_in(column, folder, roots_for(conn))
 
 
+def sql_at_or_under(column, folder, roots):
+    """(clause, params) of the rows whose `column` is `folder` or inside it, by the `roots` given rather than the
+    connection's: for the change of a library's roots (tagpup.store.roots_convert), whose connection holds the new
+    roots only once it commits."""
+    equals, at = paths.sql_equals(column, folder, roots)
+    under, below = paths.sql_under(column, folder, roots)
+    return "(%s OR %s)" % (equals, under), at + below
+
+
 def natives(conn, rows, *columns, raw=()):
     """`rows`, as read, with the path at each index in `columns` made native, and the
     raw_metadata at each index in `raw` read as this machine would have it: the rows

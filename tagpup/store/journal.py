@@ -1158,7 +1158,7 @@ def refusal(conn, change_id):
             return ["change %d was made at schema %d and the library is at %d: its rows may not mean"
                     " what they did (%s)" % (change_id, version, current, blocking)]
     return (["change %d (%s), applied after it, changed the same rows: undo it first" % (other, name)
-             for other, name in _newer_overlapping(conn, change_id)]
+             for other, name in _newer_overlapping(conn, change_id) if not _own_kind(name)]
             + [(FILE_RENAMED_SINCE if renamed else FILE_WRITTEN_SINCE)
                % {"other": other, "operation": name, "photos": photos, "change": change_id}
                for other, name, renamed, photos in _files_since(conn, change_id)])
@@ -1194,6 +1194,13 @@ def _unfiled(conn, writes):
 #: Filled by tagpup.store.roots_convert, which this module imports at its end so that every process that can undo a
 #: change has them.
 OWN_UNDO = {}
+
+
+def _own_kind(operation):
+    """Is `operation` the name of a kind whose way back is its own (OWN_UNDO)? Such a change, later than another, does
+    not refuse the other's undo for the rows they share: it changed only their spelling (a set root converts a path to
+    its root's row), and the other's recorded values are read in the library's form now (_load)."""
+    return any(operation.startswith(start) for start in OWN_UNDO)
 
 
 def _own(conn, change_id):

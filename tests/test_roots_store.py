@@ -649,7 +649,7 @@ class TheJournalSpeaksOneForm(unittest.TestCase):
         applied = self.edit(self.a, self.renamed)
         before = self.side.rows("SELECT * FROM change_rows ORDER BY id")
         self.assertTrue(self.side.adopt().ok)
-        after = self.side.rows("SELECT * FROM change_rows ORDER BY id")
+        after = self.side.rows("SELECT * FROM change_rows WHERE change_id <= ? ORDER BY id", (applied.change_id,))
         self.assertEqual(before, after)
         self.assertEqual(1, len([row for row in after if row[1] == applied.change_id]))
 
