@@ -47,8 +47,8 @@ export function wireTagPupGear() {
     // Folders queued: their indexes are followed to their end, whichever folder or view is open (suggestions.js), and the
     // open folder is asked again whether it is the library's (membership.js). A folder removed: the navigator's counts and
     // the view that is open are read again.
-    const manageFolders = (welcome) => openFolderManager({
-        welcome,
+    const manageFolders = (welcome, parent) => openFolderManager({
+        welcome, parent,
         queued: (data) => {
             checkIndexingStatus(data.queued || []);
             if (state.scannedFolder) upper.checkFolderMembership(state.scannedFolder);
@@ -74,7 +74,8 @@ export function wireTagPupGear() {
         }),
         'manage-folders': () => manageFolders(),
     });
-    // A library made a moment ago opens on Manage folders, once (library.js).
-    if (takeNewLibraryWelcome()) manageFolders(NEW_LIBRARY_LINE);
+    // A library made a moment ago opens on Manage folders, at its root, once (library.js).
+    const welcome = takeNewLibraryWelcome();
+    if (welcome) manageFolders(NEW_LIBRARY_LINE, welcome.folder);
     return gear;
 }

@@ -1,0 +1,96 @@
+/* New library (web/common/new-library.js): its frame is its own, as Manage folders' is. */
+
+.new-library-modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: rgba(9, 13, 22, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.new-library-modal.hidden {
+    display: none !important;
+}
+
+.new-library-content {
+    width: 520px;
+    max-width: 92vw;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    color: var(--text-primary);
+}
+
+.new-library-content .modal-header,
+.new-library-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 20px;
+}
+
+.new-library-content .modal-header {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.new-library-content .close-btn {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.new-library-body {
+    padding: 8px 20px;
+}
+
+.new-library-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0;
+    flex: 1;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.new-library-field input {
+    padding: 6px 8px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+}
+
+.new-library-folder {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.new-library-folder .btn {
+    margin-bottom: 8px;
+}
+
+.new-library-about,
+.new-library-status {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+.new-library-footer {
+    border-top: 1px solid var(--border-color);
+}
+
+.new-library-status {
+    flex: 1;
+}

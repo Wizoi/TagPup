@@ -116,20 +116,18 @@ describe("each page fetches the rules once", () => {
 describe("a new library's name is held to the server's rule, reserved names too", () => {
   async function create(t, typed) {
     const server = new FakeServer()
-      .on("/api/databases/create", { success: true })
+      .on("/api/databases/create", { success: true, db_name: "harbour_2026" })
       .on("/api/databases", { databases: ["photo_index"] });
-    const ctx = await loadApp("tagtuner", {
-      t, server, url: "http://localhost:8091/",
-      before: (window) => {
-        window.prompt = () => typed;
-      },
-    });
-    const alerts = [];
-    ctx.window.alert = (message) => alerts.push(message);
+    const ctx = await loadApp("tagtuner", { t, server, url: "http://localhost:8091/" });
     await flush(ctx.window, 6);
     click(ctx.window, ctx.document.getElementById("btn-create-db"));
+    const modal = ctx.document.getElementById("new-library-modal");
+    modal.querySelector("input").value = typed;
+    click(ctx.window, [...modal.querySelectorAll("button")].find((b) => b.textContent === "Create"));
     await flush(ctx.window, 6);
-    return { alerts, sent: server.calls.filter((c) => c.url.includes("databases/create")) };
+    const said = modal.querySelector('[role="status"]').textContent;
+    return { alerts: said && !said.startsWith("Making") ? [said] : [],
+      sent: server.calls.filter((c) => c.url.includes("databases/create")) };
   }
 
   test("a route's name is refused before it is sent", async (t) => {

@@ -29,7 +29,8 @@ export function wireTunerGear() {
             if (photosChanged) refreshSidebarQuietly();
         },
     });
-    const manageFolders = (welcome) => openFolderManager({ welcome, queued: indexingQueued, removed: () => fetchPhotos() });
+    const manageFolders = (welcome, parent) => openFolderManager({
+        welcome, parent, queued: indexingQueued, removed: () => fetchPhotos() });
     const gear = wireGear(document.getElementById('btn-gear'), document.getElementById('gear-menu'), {
         'tag-editor': editor.open,
         'library-settings': openSettings,
@@ -46,7 +47,8 @@ export function wireTunerGear() {
             },
         }),
     });
-    // A library made a moment ago opens on Manage folders, once (library.js).
-    if (takeNewLibraryWelcome()) manageFolders(NEW_LIBRARY_LINE);
+    // A library made a moment ago opens on Manage folders, at its root, once (library.js).
+    const welcome = takeNewLibraryWelcome();
+    if (welcome) manageFolders(NEW_LIBRARY_LINE, welcome.folder);
     return gear;
 }

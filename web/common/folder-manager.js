@@ -359,10 +359,11 @@ function buildDialog() {
 }
 
 /**
- * Open the dialog on the page's library: its folders read now, nothing browsed yet. `queued(reply)` is called once
- * folders are queued, `removed(folder, reply)` once one is removed -- each after the write, even if the dialog closed.
+ * Open the dialog on the page's library: its folders read now, nothing browsed yet, or `parent`'s subfolders listed (a
+ * library made with its root opens at the root). `queued(reply)` is called once folders are queued, `removed(folder,
+ * reply)` once one is removed -- each after the write, even if the dialog closed.
  */
-export function openFolderManager({ queued, removed, welcome } = {}) {
+export function openFolderManager({ queued, removed, welcome, parent } = {}) {
     if (!manager.modal) buildDialog();
     manager.queued = queued || null;
     manager.removed = removed || null;
@@ -380,6 +381,7 @@ export function openFolderManager({ queued, removed, welcome } = {}) {
     showRemoveSelection();
     manager.modal.classList.remove('hidden');
     holdFocus(manager.modal, { cancel: closeFolderManager, focus: manager.add.browse });
+    if (parent) loadSubfolders(parent);
     return loadIndexed();
 }
 
