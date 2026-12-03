@@ -212,7 +212,7 @@ _SCENARIO_FILES = {
     "D10": "test_removing_a_folder_from_either_app",
     "D11": "test_a_write_audit_kept_and_read_back",
     "D7": (
-        "test_library_roots test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
+        "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
         "test_roots_store test_setting_a_root"
     ),
     "F1": (
@@ -554,6 +554,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_making_a_library_with_a_root "
         "test_a_write_audit_kept_and_read_back test_every_file_write_leaves_its_audit_record "
         "test_a_daily_review_of_what_writes_changed "
         "test_a_photos_fields_read_and_written test_a_bake_is_planned_from_the_library test_coverage_map test_a_bake_is_used_only_whole "

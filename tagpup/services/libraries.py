@@ -126,32 +126,86 @@ thread."""
     return thread
 
 
-def create(db_path):
+def create(db_path, root=None, machine=None):
     """Make the library at `db_path`: its folder, its tables, and its first nodes. A
     library already there is brought up to date and its tree left alone.
 
+    With `root`, (a name, a folder of this machine), the library is made holding that root
+    (docs/plans/set-roots-for-a-library.md): what would refuse the root is asked first
+    (roots.placeable), then this machine's map is written (`machine`, tagpup.services.roots.Machine),
+    then the library is made, then ONE journaled change sets the root on it (roots.set_root, on a
+    library of no rows: nothing converted). Interrupted after the map, the map keeps a root no
+    library has, which is harmless (the other order would refuse every request of the library); after
+    the library is made, the next create of it with the root sets the root: a library there already is
+    given the root when it holds no photo under the root's place, and refused when it does (setting a
+    root converts its rows: that is its Roots' to do, with the dry run shown).
+
     Refused, and nothing made, when its name -- the file's, without ".db" or a test
-    prefix -- may not name a library (tagpup.core.validation). changed: 1 when the
-    library was made, 0 when it was there already."""
+    prefix -- may not name a library (tagpup.core.validation), and for every refusal of
+    the root's. changed: 1 when the library was made, 0 when it was there already;
+    details: `root` and `folder` as set, `change` the journal's change of it."""
     result = Result(attempted=1)
     problem = validation.problem("library name", picker_name(os.path.basename(db_path)))
     if problem:
         result.refuse(problem)
         return result
-    existed = os.path.exists(db_path)
-    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    if root is not None:
+        checked, _placed = roots_service.placeable(root[0], root[1], machine)
+        if checked.refused:
+            return checked
+        root = (checked.details["root"], checked.details["location"])
+        result.details.update(root=root[0], folder=root[1])
+    # Two creates of one library at once (two tabs): one makes it, the other finds it made.
+    with db.lock_for(db_path):
+        existed = os.path.exists(db_path)
+        if existed and root is not None:
+            looked = _rooted_already(db_path, root, machine)
+            if looked:
+                result.refuse(looked)
+                return result
+        if root is not None:
+            try:
+                machine.add(*root)
+            except ValueError as problem:   # config.MachineMapError: the map changed since it was read
+                result.refuse("Not made: %s" % problem)
+                return result
+        os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        try:
+            bring_up_to_date(db_path)
+        except NewerLibrary as e:
+            result.refuse(str(e))   # a library of that name is there, from a newer TagPup: not touched
+            return result
+        taxonomy.seed(db_path)
+        if not existed:
+            # A new library holds the defaults from the start (tagpup.services.settings): it
+            # was made with nothing else, whatever an old config.ini beside it says.
+            settings.stamp(Library(db_path), None)
+        result.changed = 0 if existed else 1
+        if root is not None:
+            made = roots_service.set_root(Library(db_path), root[0], root[1], machine, apply=True)
+            if made.refused:
+                result.refuse("The library was made, but not its root: %s" % made.refused, made.refused_kind)
+                return result
+            result.details["change"] = made.details.get("change")
+    return result
+
+
+def _rooted_already(db_path, root, machine):
+    """Why a library there already is not given `root` by a create, or None: one made by a newer TagPup, or
+    the root's own refusal of it (roots.set_root's dry run), or photos under its place, whose conversion is
+    the library's Roots' to do, its dry run shown."""
     try:
         bring_up_to_date(db_path)
     except NewerLibrary as e:
-        result.refuse(str(e))   # a library of that name is there, from a newer TagPup: not touched
-        return result
-    taxonomy.seed(db_path)
-    if not existed:
-        # A new library holds the defaults from the start (tagpup.services.settings): it
-        # was made with nothing else, whatever an old config.ini beside it says.
-        settings.stamp(Library(db_path), None)
-    result.changed = 0 if existed else 1
-    return result
+        return str(e)
+    looked = roots_service.set_root(Library(db_path), root[0], root[1], machine)
+    if looked.refused:
+        return looked.refused
+    under = looked.details["converted"].get("photos.path", 0)
+    if under:
+        return ("A library called %s is there already and holds %d photo(s) under %s: open it and set its root there, "
+                "where what it converts is shown first." % (picker_name(os.path.basename(db_path)), under, root[1]))
+    return None
 
 
 

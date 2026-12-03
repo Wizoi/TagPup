@@ -265,6 +265,40 @@ def _converted(result, report):
     return result
 
 
+def placeable(name, location, machine):
+    """May root `name` be kept at `location`, a folder of this machine? (a Result, refused with the one sentence of why
+    when not -- a name or folder that is not one, a folder not there (a share that does not answer is told as such),
+    a map that keeps the name elsewhere or another root at, inside or over the folder -- its details the root's name
+    folded and the folder as stored; this machine's map as read.) Writes nothing: what set_root and a library made
+    with its root (tagpup.services.libraries.create) ask before anything is written."""
+    result = Result()
+    try:
+        name = paths.root_name(name)
+    except ValueError as problem:
+        result.refuse(str(problem))
+        return result, {}
+    if not isinstance(location, str) or not paths.is_native_absolute(location):
+        result.refuse("%r is not an absolute folder on this machine: a drive and folder (D:\\Photos) or a share "
+                      "(\\\\server\\share\\Photos)." % (location,))
+        return result, {}
+    location = paths.stored(location)
+    result.details.update(root=name, location=location)
+    refusal = shares.folder_refusal(location)
+    if refusal is not None:
+        refusal.details.update(result.details)
+        return refusal, {}
+    try:
+        placed = machine.roots()
+    except ValueError as problem:
+        result.refuse(str(problem))
+        return result, {}
+    clash = _clash(placed, name, location)
+    if clash:
+        result.details["conflict"] = False
+        result.refuse(clash)
+    return result, placed
+
+
 def set_root(library, name, location, machine, address="", apply=False, busy=None):
     """Set root `name` on the library at `location`, a folder of this machine (docs/plans/set-roots-for-a-library.md):
     every path the library holds under it becomes the root's row, its place added to the folders sync walks, and each
@@ -277,32 +311,15 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
     running in the library; and every refusal of the store's change. The map is written only once the dry run passes,
     and before the change (a map entry for a root no library has is harmless; a root's row before the map places it
     refuses every request). A Result: `changed` the photo rows converted, re-read."""
-    result = Result(details={"dry_run": not apply})
-    try:
-        name = paths.root_name(name)
-    except ValueError as problem:
-        result.refuse(str(problem))
+    result, placed = placeable(name, location, machine)
+    result.details["dry_run"] = not apply
+    if result.refused:
         return result
-    if not isinstance(location, str) or not paths.is_native_absolute(location):
-        result.refuse("%r is not an absolute folder on this machine: a drive and folder (D:\\Photos) or a share "
-                      "(\\\\server\\share\\Photos)." % (location,))
-        return result
-    location = paths.stored(location)
-    result.details.update(root=name, location=location)
-    refusal = shares.folder_refusal(location)
-    if refusal is not None:
-        refusal.details.update(result.details)
-        return refusal
-    try:
-        placed = machine.roots()
-    except ValueError as problem:
-        result.refuse(str(problem))
-        return result
-    clash = _clash(placed, name, location)
-    busy_now = None if clash else _not_now(library, busy)
-    if clash or busy_now:
-        result.details["conflict"] = bool(busy_now)
-        result.refuse(clash or busy_now)
+    name, location = result.details["root"], result.details["location"]
+    busy_now = _not_now(library, busy)
+    if busy_now:
+        result.details["conflict"] = True
+        result.refuse(busy_now)
         return result
     places = list(placed.get(name, ())) or [location]
     # settings reaches sync, which reaches this module.

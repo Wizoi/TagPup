@@ -42,6 +42,7 @@ THIS_PC_ONLY = (
     ("/activity", _ACTIVITY),
     ("/api/activity", _ACTIVITY),
     ("/api/roots", "Roots are shown and changed from this PC only"),
+    ("/api/databases/create", "A library is made from this PC only: its root is this machine's"),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
 )
 
