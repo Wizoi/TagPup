@@ -6,8 +6,8 @@ Three keywords added one at a time are three patches of the XMP alone, IPTC and 
 (fields.as_patched); a save killed once its record is saved, or after its last byte, is settled at the next start as done
 against what the patch leaves, never a conflict (#2434); a photo another process is patching is not written by this
 one, and one this process is patching is not opened by another; a share that stops answering at the write leaves the
-photo as it was and its record, and the next start writes it; a packet the XMP editor refuses (dc:subject written as an
-attribute) and a photo whose two APP13 segments are not Photoshop's split are ExifTool's rewrite; a person added to a photo whose keywords are in
+photo as it was and its record, and the next start writes it; a photo whose two APP13 segments are not Photoshop's
+split is ExifTool's rewrite; a person added to a photo whose keywords are in
 IPTC alone gets every keyword in XMP; the last keyword taken off writes every copy (#2433); an undo puts back the bytes
 the photo held; a save repeated, or a tag the photo holds added again, is holding it already as the patch leaves it
 (fields.as_patched of field_values.left_as_they_were): nothing written, nothing journaled, `changed` 0, and the first
