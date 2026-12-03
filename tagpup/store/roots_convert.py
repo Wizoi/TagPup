@@ -23,7 +23,8 @@ ignored), shared with it or not, until the removal is undone; a set or a
 removal does not refuse an earlier change for the photo and suggestion rows they share (SPELLED), nor for a folder
 setting whose lines it only respelled, and refuses it, as any later change does, for a folder setting it added a line
 to or took one off: a set adds the root's line to library.roots (and folders to library.ignored), which the earlier
-change's undo would write over (two roots set one after the other: the second first).
+change's undo would write over. An earlier set or removal is refused for any folder setting they share: its own way
+back writes the lines it recorded, not respelled (two roots set one after the other: the second first).
 
 **Refused**, nothing written, each reason a count and never a path: a root of that name already (or, removing, none); a
 place nesting with another root's place or address; an unfinished change of photo files; a row that does not convert
@@ -298,11 +299,15 @@ def _stands(conn, change_id, later_id, operation, shared):
     it refuses the earlier one's undo, or None. A removal refuses it when the earlier change recorded a value of the root
     (_recorded_of): undone after the removal, it would put back a value of a root the library no
     longer has. Either refuses it for a row they share that it did not only respell (SPELLED, a setting's lines
-    converted): a line it added to a folder setting or took off."""
+    converted): a line it added to a folder setting or took off; and for any folder setting they share when the earlier
+    change is a set or a removal itself, whose way back (_way_back) writes the settings as it recorded them, not in the
+    library's form now, so a line the later one only respelled would lose its root's mark."""
     if operation.startswith(REMOVE % "") and _recorded_of(conn, change_id, operation[len(REMOVE % ""):]):
         return ("change %d (%s), applied after it, removed the root %s of rows it recorded: undo it first"
                 % (later_id, operation, operation[len(REMOVE % ""):]))
-    if shared - SPELLED - {"settings"} or ("settings" in shared and _added_or_took(conn, change_id, later_id)):
+    if shared - SPELLED - {"settings"} or ("settings" in shared and (
+            journal.described(conn, change_id)[0].startswith((SET % "", REMOVE % ""))
+            or _added_or_took(conn, change_id, later_id))):
         return journal.CHANGED_SINCE % {"other": later_id, "operation": operation}
     return None
 

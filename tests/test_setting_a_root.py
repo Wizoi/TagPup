@@ -267,6 +267,31 @@ class SettingARoot(unittest.TestCase):
         for change in (second, first):
             self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
         self.assertEqual(before, self.state())
+
+    def test_a_second_root_set_at_a_folder_already_walked_refuses_the_first_ones_undo(self):
+        """Two folders added in Manage Folders (the photos' and the loose ones'), a root set at each: the second only
+        respelled its line of the folders sync walks, which the first's undo, writing what it recorded, would write over.
+        Undo of the first in History: refused naming the second, no Undo offered, nothing written; undone in order,
+        both are and the library is as it was."""
+        walked = library_settings.change(self.side.library, {library_settings.ROOTS: "\n".join(
+            (self.side.pictures, self.side.outside_folder))}, apply=True)
+        self.assertTrue(walked.changed, walked.message())
+        before = self.state()
+        first = self.change_of(self.set())
+        second = self.change_of(self.set(name="loose", location=self.side.outside_folder))
+        self.assertEqual(["@%s" % rl.NAME, "@loose"], self.side.rows(
+            "SELECT value FROM settings WHERE key = ?", (library_settings.ROOTS,))[0][0].split("\n"))
+        because = "change %d (%s), applied after it, changed the same rows: undo it first" % (
+            second, roots_convert.SET % "loose")
+        self.assertIn(because, journal_service.refusals(self.side.library, [{"id": first}])[first])
+        both = self.state()
+        self.assertIn(because, journal_service.undo(self.side.library, first, apply=False).refused)
+        self.assertIn(because, journal_service.undo(self.side.library, first, apply=True).refused)
+        self.assertEqual(both, self.state(), "a refused undo wrote")
+        for change in (second, first):
+            self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
+        self.assertEqual(before, self.state())
+
     def test_its_undo_over_more_photos_than_one_statement_takes(self):
         """photo_index holds 60,086 photos under its root, more than SQLite takes variables in one statement (32,766):
         the owner sets a root on such a library, then clicks Undo in History. The rehearsal and the undo go through, the
