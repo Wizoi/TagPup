@@ -17,11 +17,12 @@ undo (journal.refusal). The other tables (change_files, added_folders) are conve
 settings as the change found them. A set's undo is refused, besides, while a later change not undone recorded a photo's
 path under the root (a photo indexed or deleted under it since): undone after it, that change's own undo would write a
 row of a root the library no longer has. The same holds the other way (journal.LATER_OWN, `_stands`): a removal refuses
-the undo of an earlier change not undone that recorded a photo's path of the root (a sync's removal of a photo under it,
-a rename), shared with it or not, until the removal is undone; a set does not refuse an earlier change for the photo
-and suggestion rows they share (SPELLED), whose spelling alone it changed, and refuses it, as any later change does, for
-a settings row they share: a set adds the root's line to library.roots (and folders to library.ignored), which the
-earlier change's undo would write over (two roots set one after the other: the second first).
+the undo of an earlier change not undone that recorded a photo's path or a folder setting's line of the root (a sync's
+removal of a photo under it, a rename, a folder ignored), shared with it or not, until the removal is undone; a set or a
+removal does not refuse an earlier change for the photo and suggestion rows they share (SPELLED), nor for a folder
+setting whose lines it only respelled, and refuses it, as any later change does, for a folder setting it added a line
+to or took one off: a set adds the root's line to library.roots (and folders to library.ignored), which the earlier
+change's undo would write over (two roots set one after the other: the second first).
 
 **Refused**, nothing written, each reason a count and never a path: a root of that name already (or, removing, none); a
 place nesting with another root's place or address; an unfinished change of photo files; a row that does not convert
@@ -33,6 +34,7 @@ The machine's map is the caller's, written first (tagpup.services.roots.set_root
 is harmless, where a root's row committed before the map placed it would refuse every request of the library.
 """
 import collections
+import json
 
 from tagpup.core import machine, paths, validation
 from tagpup.store import db, derived, journal, roots_check, schema
@@ -251,25 +253,43 @@ def _later(conn, change_id, name):
             for later, operation in named.items()]
 
 
+def _lines(table, key_text, value):
+    """The paths a recorded value holds: a photo's path itself, a folder setting's lines, none of another setting."""
+    if table == "photos":
+        return [value]
+    return validation.folder_list(value or "") if json.loads(key_text)[0] in store_roots.FOLDER_SETTINGS else []
+
+
 def _recorded_of(conn, change_id, name):
-    """Did change `change_id` record a photo's path of root `name`, before or after? Its rows by idx_change_rows_change,
-    the first found ends the read."""
-    for old, new in conn.execute("SELECT old, new FROM change_rows WHERE change_id = ? AND table_name = 'photos'"
-                                 " AND column_name = 'path'", (change_id,)):
-        if store_roots.of_root(old, name) or store_roots.of_root(new, name):
+    """Did change `change_id` record a photo's path or a folder setting's line of root `name`, before or after? Its rows
+    by idx_change_rows_change, the first found ends the read."""
+    for table, key_text, old, new in conn.execute(
+            "SELECT table_name, row_key, old, new FROM change_rows WHERE change_id = ? AND ((table_name = 'photos'"
+            " AND column_name = 'path') OR (table_name = 'settings' AND column_name = 'value'))", (change_id,)):
+        if any(store_roots.of_root(line, name) for value in (old, new) for line in _lines(table, key_text, value)):
             return True
     return False
 
 
+def _added_or_took(conn, change_id, later_id):
+    """Did change `later_id`, a set or a removal, add a line to or take one off a setting change `change_id` recorded too,
+    not only respell its lines (a conversion keeps their number)?"""
+    return any(len(validation.folder_list(old or "")) != len(validation.folder_list(new or "")) for old, new in conn.execute(
+        "SELECT old, new FROM change_rows WHERE change_id = ? AND table_name = 'settings' AND column_name = 'value'"
+        " AND row_key IN (SELECT row_key FROM change_rows WHERE change_id = ? AND table_name = 'settings')",
+        (later_id, change_id)))
+
+
 def _stands(conn, change_id, later_id, operation, shared):
     """journal.LATER_OWN's way of a set or a removal of a root, change `later_id`, applied after change `change_id`: why
-    it refuses the earlier one's undo, or None. A removal refuses it when the earlier change recorded a photo's path of
-    the root: undone after the removal, it would put back a row of a root the library no longer has. Either refuses it
-    for a row they share that is not a spelling alone (SPELLED): the settings' lines it added or took off."""
+    it refuses the earlier one's undo, or None. A removal refuses it when the earlier change recorded a photo's path or a
+    folder setting's line of the root: undone after the removal, it would put back a value of a root the library no
+    longer has. Either refuses it for a row they share that it did not only respell (SPELLED, a setting's lines
+    converted): a line it added to a folder setting or took off."""
     if operation.startswith(REMOVE % "") and _recorded_of(conn, change_id, operation[len(REMOVE % ""):]):
         return ("change %d (%s), applied after it, removed the root %s of rows it recorded: undo it first"
                 % (later_id, operation, operation[len(REMOVE % ""):]))
-    if shared - SPELLED:
+    if shared - SPELLED - {"settings"} or ("settings" in shared and _added_or_took(conn, change_id, later_id)):
         return journal.CHANGED_SINCE % {"other": later_id, "operation": operation}
     return None
 
