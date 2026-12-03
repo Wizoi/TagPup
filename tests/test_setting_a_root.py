@@ -212,6 +212,44 @@ class SettingARoot(unittest.TestCase):
             self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
         self.assertIn(gone_path, self.side.raw_paths())
         self.assertIn(renamed_path, self.side.raw_paths())
+
+    def test_a_removal_refuses_the_undo_of_an_earlier_change_that_recorded_its_root_inside_a_photos_metadata(self):
+        """While the root is set, a sync reads a changed photo again (its raw_metadata, whose SourceFile is the root's
+        row, and no path) and Suggest offers it something else (the paths in the suggestion's output); then the root is
+        removed, and the owner clicks Undo on either in History. Each is refused naming the removal, nothing written;
+        undone in order, all are. Every journaled column the conversion respells is one of these (the guard: a column
+        the conversion takes on is a case here too)."""
+        self.change_of(self.set())
+        photo_id = self.side.rows("SELECT id FROM photos WHERE path = ?", (
+            "@%s/%s" % (rl.NAME, os.path.relpath(self.side.real[0], self.side.pictures).replace(os.sep, "/")),))[0][0]
+        raw, suggested = self.side.rows("SELECT p.raw_metadata, s.raw FROM photos p JOIN suggestions s ON s.photo_id = p.id"
+                                        " WHERE p.id = ?", (photo_id,))[0]
+        self.assertIn('"@%s/' % rl.NAME, raw)
+        self.assertIn('"@%s/' % rl.NAME, suggested)
+        earlier = {
+            ("photos", "raw_metadata"): journal.apply(self.side.db_path, "sync", [journal.update(
+                "photos", (photo_id,), {"raw_metadata": raw},
+                {"raw_metadata": json.dumps(dict(json.loads(raw), **{"XMP:Rating": 3}))})]).change_id,
+            ("suggestions", "raw"): journal.apply(self.side.db_path, "suggest", [journal.update(
+                "suggestions", (photo_id,), {"raw": suggested},
+                {"raw": json.dumps(dict(json.loads(suggested), title="Finish"))})]).change_id}
+        self.assertEqual({(table, column) for table, (_key, columns, json_columns) in roots_convert._tables().items()
+                          if table in journal.KEYS for column in columns + [each[0] for each in json_columns]},
+                         set(earlier) | {("photos", "path")}, "a journaled column the conversion respells, not tested here")
+        removed = self.change_of(roots_service.remove_root(self.side.library, rl.NAME, apply=True))
+        because = "change %d (%s), applied after it" % (removed, roots_convert.REMOVE % rl.NAME)
+        before = self.state()
+        for column, change in earlier.items():
+            with self.subTest(column=column):
+                self.assertIn(because, journal_service.refusals(self.side.library, [{"id": change}])[change])
+                self.assertIn(because, journal_service.undo(self.side.library, change, apply=False).refused)
+                self.assertIn(because, journal_service.undo(self.side.library, change, apply=True).refused)
+                self.assertEqual(before, self.state(), "a refused undo wrote")
+        for change in [removed] + sorted(earlier.values(), reverse=True):
+            self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
+        self.assertEqual([(raw, suggested)], self.side.rows(
+            "SELECT p.raw_metadata, s.raw FROM photos p JOIN suggestions s ON s.photo_id = p.id WHERE p.id = ?", (photo_id,)))
+
     def test_a_second_root_set_after_it_refuses_its_undo_until_that_one_is_undone(self):
         """Two roots set one after the other (the photos' folder, then the loose ones' folder): the second added its
         line to the folders sync walks, which the first's undo would write over. Undo of the first in History: refused

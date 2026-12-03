@@ -17,8 +17,9 @@ undo (journal.refusal). The other tables (change_files, added_folders) are conve
 settings as the change found them. A set's undo is refused, besides, while a later change not undone recorded a photo's
 path under the root (a photo indexed or deleted under it since): undone after it, that change's own undo would write a
 row of a root the library no longer has. The same holds the other way (journal.LATER_OWN, `_stands`): a removal refuses
-the undo of an earlier change not undone that recorded a photo's path or a folder setting's line of the root (a sync's
-removal of a photo under it, a rename, a folder ignored), shared with it or not, until the removal is undone; a set or a
+the undo of an earlier change not undone that recorded a value of the root in any journaled column it respells or a
+folder setting's line of it (a sync's removal of a photo under it, a rename, a photo read again, a suggestion, a folder
+ignored), shared with it or not, until the removal is undone; a set or a
 removal does not refuse an earlier change for the photo and suggestion rows they share (SPELLED), nor for a folder
 setting whose lines it only respelled, and refuses it, as any later change does, for a folder setting it added a line
 to or took one off: a set adds the root's line to library.roots (and folders to library.ignored), which the earlier
@@ -35,6 +36,7 @@ is harmless, where a root's row committed before the map placed it would refuse 
 """
 import collections
 import json
+import os
 
 from tagpup.core import machine, paths, validation
 from tagpup.store import db, derived, journal, roots_check, schema
@@ -253,20 +255,31 @@ def _later(conn, change_id, name):
             for later, operation in named.items()]
 
 
-def _lines(table, key_text, value):
-    """The paths a recorded value holds: a photo's path itself, a folder setting's lines, none of another setting."""
-    if table == "photos":
-        return [value]
-    return validation.folder_list(value or "") if json.loads(key_text)[0] in store_roots.FOLDER_SETTINGS else []
+def _holds_root(name):
+    """{(table, column): holds(key_text, value)}, whether one recorded value holds a row of root `name`, for each
+    journaled column _shift respells -- a path column, a JSON column (by its own conversion to native: whether it
+    changes, the root placed anywhere) -- and the folder settings' lines."""
+    placed = paths.Roots.of({name: ""}, {name: [paths.stored(os.path.abspath(os.sep))]})
+    tests = {("settings", "value"): lambda key_text, value: json.loads(key_text)[0] in store_roots.FOLDER_SETTINGS and any(
+        store_roots.of_root(line, name) for line in validation.folder_list(value or ""))}
+    for table, (_key, columns, json_columns) in _tables().items():
+        if table in journal.KEYS:
+            tests.update({(table, column): lambda _key_text, value: store_roots.of_root(value, name) for column in columns})
+            tests.update({(table, column): lambda _key_text, value, to_native=to_native: bool(value) and to_native(
+                value, placed, name) != value for column, _to_row_form, to_native in json_columns})
+    return tests
 
 
 def _recorded_of(conn, change_id, name):
-    """Did change `change_id` record a photo's path or a folder setting's line of root `name`, before or after? Its rows
-    by idx_change_rows_change, the first found ends the read."""
-    for table, key_text, old, new in conn.execute(
-            "SELECT table_name, row_key, old, new FROM change_rows WHERE change_id = ? AND ((table_name = 'photos'"
-            " AND column_name = 'path') OR (table_name = 'settings' AND column_name = 'value'))", (change_id,)):
-        if any(store_roots.of_root(line, name) for value in (old, new) for line in _lines(table, key_text, value)):
+    """Did change `change_id` record a value of root `name`, before or after: a photo's path, the SourceFile in its
+    raw_metadata, a path in a suggestion (every journaled column _shift respells), a folder setting's line? Its rows of
+    those columns by idx_change_rows_change, the first found ends the read."""
+    holds = _holds_root(name)
+    for table, column, key_text, old, new in conn.execute(
+            "SELECT table_name, column_name, row_key, old, new FROM change_rows WHERE change_id = ? AND (%s)"
+            % " OR ".join("(table_name = ? AND column_name = ?)" for _each in holds),
+            [change_id] + [part for each in holds for part in each]):
+        if any(holds[table, column](key_text, value) for value in (old, new)):
             return True
     return False
 
@@ -282,8 +295,8 @@ def _added_or_took(conn, change_id, later_id):
 
 def _stands(conn, change_id, later_id, operation, shared):
     """journal.LATER_OWN's way of a set or a removal of a root, change `later_id`, applied after change `change_id`: why
-    it refuses the earlier one's undo, or None. A removal refuses it when the earlier change recorded a photo's path or a
-    folder setting's line of the root: undone after the removal, it would put back a value of a root the library no
+    it refuses the earlier one's undo, or None. A removal refuses it when the earlier change recorded a value of the root
+    (_recorded_of): undone after the removal, it would put back a value of a root the library no
     longer has. Either refuses it for a row they share that it did not only respell (SPELLED, a setting's lines
     converted): a line it added to a folder setting or took off."""
     if operation.startswith(REMOVE % "") and _recorded_of(conn, change_id, operation[len(REMOVE % ""):]):
