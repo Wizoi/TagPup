@@ -28,7 +28,9 @@ change's undo would write over. An earlier set or removal is refused for any fol
 back writes the lines it recorded, not respelled (two roots set one after the other: the second first).
 
 **Refused**, nothing written, each reason a count and never a path: a root of that name already (or, removing, none); a
-place nesting with another root's place or address; an unfinished change of photo files; a row that does not convert
+place or address the same as another root's of the library (one inside or over another's is fine: the deeper root wins,
+paths.Roots.locate, as the map's own rule has it); rows held by another of the library's roots inside the new root's
+place, which it would shadow (moving rows from one root to another is not built); an unfinished change of photo files; a row that does not convert
 and back to the same file (spelled by the root's share address, or not what to_row writes); two rows that would become
 one; no photo row under the place of a library that holds photos (a wrong place); a row the conversion leaves wrong for
 the roots (roots_check), that was not wrong before. An empty library is the row's insert alone.
@@ -225,21 +227,22 @@ def _broken(conn, roots):
 
 # ---- What stands in the way ------------------------------------------------------------------------------------------
 
-def _nesting(roots, name):
-    """The roots of `roots` other than `name` whose place or address is the same as, under or over one of `name`'s."""
+def _same_place(roots, name):
+    """The roots of `roots` other than `name` whose place or address is the same as one of `name`'s. One inside or over
+    another's is not among them: the deeper root wins (paths.Roots.locate; paths.check_locations, the map's rule)."""
     def places(each):
         address = roots.logical.get(each, "")
         return list(roots.locations.get(each, ())) + ([address] if paths.is_native_absolute(address) else [])
     mine = places(name)
     return sorted(other for other in roots.logical if other != name and any(
-        paths.same(a, b) or paths.is_under(a, b) or paths.is_under(b, a) for a in mine for b in places(other)))
+        paths.same(a, b) for a in mine for b in places(other)))
 
 
 def _early(conn, name, forward, roots):
     """What refuses the change before a row is read: sentences, never a path."""
     reasons = ["the library has a root called %s already" % name] if forward and name in store_roots.logical(conn) else []
-    reasons += ["the place of the root %s is the same as, inside or over that of the library's root %s: one root holds "
-                "each folder" % (name, other) for other in (_nesting(roots, name) if forward else [])]
+    reasons += ["the place of the root %s is the same as that of the library's root %s: one root holds each folder"
+                % (name, other) for other in (_same_place(roots, name) if forward else [])]
     planned = conn.execute("SELECT COUNT(*) FROM changes WHERE status = 'planned'").fetchone()[0]
     if planned:
         reasons.append("%d change(s) of photo files are not finished: let TagPup finish them, or undo them, first" % planned)
@@ -359,9 +362,14 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
         store_roots.delete(conn, name)
     derived.rebuild_all(conn)
     after_roots = roots if forward else _roots_with(conn, name, None, None)
-    wrong = len(_broken(conn, after_roots) - broken_before)
-    if wrong:
-        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % wrong)
+    wrong = _broken(conn, after_roots) - broken_before
+    shadowed = sum(1 for kind, _row in wrong if kind == roots_check.SHADOWED)
+    if shadowed:
+        reasons.append("%d row(s) held under another of the library's roots lie inside the place of the root %s, which "
+                       "would take them (the deeper root wins): moving rows from one root to another is not built"
+                       % (shadowed, name))
+    if len(wrong) - shadowed:
+        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % (len(wrong) - shadowed))
     under_after = _under(conn, roots, name)
     left = sum(under_after.values())
     if not forward and left:

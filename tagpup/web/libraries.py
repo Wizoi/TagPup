@@ -25,8 +25,8 @@ from tagpup import config as tagpup_config
 from tagpup.core import library as libraries
 from tagpup.core import validation
 from tagpup.core.library import Library
+from tagpup import runtime
 from tagpup.services import libraries as library_actions
-from tagpup.services import roots as roots_service
 from tagpup.web import lifecycle, responses
 
 logger = logging.getLogger(__name__)
@@ -203,13 +203,8 @@ def create_library():
         return responses.error(400, "A root is a name and a folder of this PC.")
     db_name = libraries.file_name_for(db_name)
     db_path = tagpup_config.library_path(libraries.for_mode(db_name, test_mode()))
-    try:
-        result = library_actions.create(
-            db_path, root=None if root is None else (root.get("name"), root.get("folder")),
-            machine=roots_service.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
-                                          tagpup_config.machine_roots_path))
-    except Exception as e:
-        return responses.error(500, "Error creating database: %s" % e)
+    result = library_actions.create(db_path, root=None if root is None else (root.get("name"), root.get("folder")),
+                                    machine=runtime.machine())
     if result.refused:
         return responses.refused(result)
     made = {"success": True, "db_name": os.path.splitext(db_name)[0]}

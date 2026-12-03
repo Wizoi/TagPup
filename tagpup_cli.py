@@ -1592,13 +1592,6 @@ def tags_from_faces(ctx, apply_, guesses, folder):
         raise SystemExit(1)
 
 
-def _machine():
-    """This machine's map of the roots (machine_roots.json in the TagPup home), handed to the
-    service: tagpup.services does not import tagpup.config."""
-    return library_roots.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
-                                 tagpup_config.machine_roots_path)
-
-
 @cli.group("roots", invoke_without_command=True)
 @click.pass_context
 def roots_command(ctx):
@@ -1609,7 +1602,7 @@ def roots_command(ctx):
         return
     library = _existing_library(ctx)
     try:
-        found = library_roots.listing(library, _machine())
+        found = library_roots.listing(library, runtimes.machine())
     except ValueError as e:
         raise click.ClickException(str(e)) from e
     if not found["roots"]:

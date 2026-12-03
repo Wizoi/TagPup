@@ -235,16 +235,19 @@ def problem(library):
 # ---- Setting a root, and removing one -----------------------------------------------------------------------------
 
 def _clash(placed, name, location):
-    """The sentence when this machine's map keeps another root at, inside or over `location`, or keeps `name`
-    elsewhere; None when the root may be kept there."""
-    if placed.get(name) and not any(paths.same(location, place) for place in placed[name]):
+    """The sentence when this machine's map would not keep root `name` at `location`, by the map's own rules: `name`
+    kept at another place (config.add_machine_root), or the place kept under another name (paths.check_locations,
+    which every load of the map applies; a place inside or over another root's is kept, the deeper root winning).
+    None when the root may be kept there: at its own place already, the root is shared."""
+    if placed.get(name):
+        if any(paths.same(location, place) for place in placed[name]):
+            return None
         return ("This machine keeps a root called %s at %s already: give the new root another name, or choose that "
                 "folder." % (name, placed[name][0]))
-    for other, places in sorted(placed.items()):
-        for place in places if other != name else ():
-            if paths.same(location, place) or paths.is_under(location, place) or paths.is_under(place, location):
-                return ("This machine keeps the root %s at %s, which is the same as, inside or over %s: one root "
-                        "holds each folder." % (other, place, location))
+    try:
+        paths.check_locations({**placed, name: [location]})
+    except paths.RootsError as problem:
+        return "This machine's map cannot keep the root %s there: %s." % (name, problem)
     return None
 
 
@@ -268,7 +271,7 @@ def _converted(result, report):
 def placeable(name, location, machine):
     """May root `name` be kept at `location`, a folder of this machine? (a Result, refused with the one sentence of why
     when not -- a name or folder that is not one, a folder not there (a share that does not answer is told as such),
-    a map that keeps the name elsewhere or another root at, inside or over the folder -- its details the root's name
+    a map that keeps the name elsewhere or another root at the folder (_clash) -- its details the root's name
     folded and the folder as stored; this machine's map as read.) Writes nothing: what set_root and a library made
     with its root (tagpup.services.libraries.create) ask before anything is written."""
     result = Result()
@@ -307,7 +310,8 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
     `address` is the share's own address of the root, if it has one. `busy()` says what the caller's process runs.
 
     Refused, nothing written: a name or folder that is not one; a folder not there (a share that does not answer is
-    told as such); a map that keeps the name elsewhere, or another root at, inside or over the folder; anything
+    told as such); a map that keeps the name elsewhere, or another root at the folder (inside or over another root's
+    place is fine: the deeper root wins); anything
     running in the library; and every refusal of the store's change. The map is written only once the dry run passes,
     and before the change (a map entry for a root no library has is harmless; a root's row before the map places it
     refuses every request). A Result: `changed` the photo rows converted, re-read."""
