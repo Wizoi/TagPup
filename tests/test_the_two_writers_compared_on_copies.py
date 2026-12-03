@@ -132,7 +132,7 @@ class TheTwoWritersComparedOnCopies(FilesCase):
 
         def rewrite(*args):
             made = real_rewrite(*args)
-            if made is not None:
+            if not isinstance(made, containers.Refusal):
                 by["library"].append(side[0])
             return made
 
