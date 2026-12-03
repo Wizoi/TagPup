@@ -29,7 +29,8 @@ each with what the plan read of the row (`expect`). Then:
   saying whether the undo restored every row exactly. Nothing is written.
 
 A change whose rows its writer writes itself is recorded instead (`record`), applied, in
-the writer's transaction. One may be added to in later transactions of its own
+the writer's transaction. A kind whose way back is not the inverse of its rows names its own
+(OWN_UNDO): the setting of a root, whose undo converts the root's rows back by their structure. One may be added to in later transactions of its own
 (`add_counts`, while `kept`): a retiring of vectors continues its change and adds each
 piece's counts in that piece's transaction, so a change stopped part-way says what was
 committed. (The face pass, deleted 2026-10-27, added each photo's rows so; its changes
@@ -757,10 +758,10 @@ def _not_as_left(conn, change_id, changes):
 
 
 def _newer_overlapping(conn, change_id):
-    """(id, operation) of each change after `change_id`, applied and not undone, that
-    touched a row it touched."""
+    """(id, operation, table) of each change after `change_id`, applied and not undone, that
+    touched a row it touched, and the table of such a row."""
     return conn.execute(
-        "SELECT DISTINCT c.id, c.operation FROM"
+        "SELECT DISTINCT c.id, c.operation, theirs.table_name FROM"
         " (SELECT DISTINCT table_name, row_key FROM change_rows WHERE change_id = ?) mine"
         " JOIN change_rows theirs ON theirs.table_name = mine.table_name AND theirs.row_key = mine.row_key"
         " JOIN changes c ON c.id = theirs.change_id"
@@ -1156,11 +1157,45 @@ def refusal(conn, change_id):
         if blocking is not None:
             return ["change %d was made at schema %d and the library is at %d: its rows may not mean"
                     " what they did (%s)" % (change_id, version, current, blocking)]
-    return (["change %d (%s), applied after it, changed the same rows: undo it first" % (other, name)
-             for other, name in _newer_overlapping(conn, change_id)]
+    return (_later_rows(conn, change_id)
             + [(FILE_RENAMED_SINCE if renamed else FILE_WRITTEN_SINCE)
                % {"other": other, "operation": name, "photos": photos, "change": change_id}
                for other, name, renamed, photos in _files_since(conn, change_id)])
+
+
+#: Why a change of rows is not undone once a later change, not undone, changed one of its rows.
+CHANGED_SINCE = "change %(other)d (%(operation)s), applied after it, changed the same rows: undo it first"
+
+
+def _later_rows(conn, change_id):
+    """The sentences of the changes after change `change_id`, applied and not undone, that refuse its undo for its rows,
+    in their order: each that changed one of the same rows (_newer_overlapping, CHANGED_SINCE), and each of a kind that
+    says itself how it stands (LATER_OWN), sharing rows with it or not."""
+    shared = {}
+    for other, name, table in _newer_overlapping(conn, change_id):
+        shared.setdefault((other, name), set()).add(table)
+    for other, name in _later_own_changes(conn, change_id):
+        shared.setdefault((other, name), set())
+    found = []
+    for (other, name), tables in sorted(shared.items()):
+        why = _later_own(name)
+        sentence = (CHANGED_SINCE % {"other": other, "operation": name} if why is None
+                    else why(conn, change_id, other, name, frozenset(tables)))
+        if sentence:
+            found.append(sentence)
+    return found
+
+
+def _later_own_changes(conn, change_id):
+    """(id, operation) of each change after `change_id`, applied and not undone, of a kind in LATER_OWN: its operation
+    read by the range of its start, never a function of the column."""
+    if not LATER_OWN:
+        return []
+    starts = sorted(LATER_OWN)
+    return conn.execute(
+        "SELECT id, operation FROM changes WHERE id > ? AND undone IS NULL AND status IN ('applied', 'derived_pending')"
+        " AND (%s) ORDER BY id" % " OR ".join("(operation >= ? AND operation < ?)" for _start in starts),
+        [change_id] + [bound for start in starts for bound in (start, start[:-1] + chr(ord(start[-1]) + 1))]).fetchall()
 
 
 def described(conn, change_id):
@@ -1186,6 +1221,55 @@ def _unfiled(conn, writes):
             "name them again" % len(gone)] if gone else []
 
 
+#: The kinds of change whose way back is their own, not the inverse of the rows they recorded: {the start of their
+#: operation's name: way(conn, change_id, recorded, again)}, which writes the way back (again: the change once more, for
+#: the rehearsal's round trip) in the caller's transaction, `recorded` the change's rows as recorded (RowChanges), and
+#: raises Refusal. Their rows still stand for the journal's account (refusal: a later change of one of them refuses).
+#: Filled by tagpup.store.roots_convert, which this module imports at its end so that every process that can undo a
+#: change has them.
+OWN_UNDO = {}
+
+#: How a later change of a kind whose way back is its own stands against the undo of an earlier change, in place of the
+#: rule of the rows they share (CHANGED_SINCE): {the start of its operation: why(conn, change_id, later_id, operation,
+#: shared)}, a sentence refusing the undo of change `change_id`, or None; `shared` the tables of the rows both recorded
+#: (empty: none). A set of a root changed only the spelling of the photo rows it shares, the earlier change's values read
+#: in the library's form now (_load), not of the settings rows (its line in library.roots); a removal of one refuses an
+#: earlier change that recorded a row of its root, shared or not. Filled by tagpup.store.roots_convert with OWN_UNDO.
+LATER_OWN = {}
+
+
+def _later_own(name):
+    """LATER_OWN's way of the change whose operation is `name`, or None for a kind that has none."""
+    return next((why for start, why in LATER_OWN.items() if name.startswith(start)), None)
+
+
+def _own(conn, change_id):
+    """The way back of change `change_id` when its kind has its own (OWN_UNDO), else None."""
+    found = described(conn, change_id)
+    if found is None:
+        return None
+    return next((way for start, way in OWN_UNDO.items() if found[0].startswith(start)), None)
+
+
+def write_rows(conn, changes):
+    """Write `changes` (RowChanges of tables in KEYS, each read in this transaction) as an apply writes them, in the
+    caller's transaction, for a change that records them itself (`record`) and rebuilds the derived data itself before
+    its commit: the setting of a root (tagpup.store.roots_convert), which rebuilds it whole."""
+    _recordable(change.table for change in changes)
+    _write(conn, changes)
+
+
+def later_values(conn, change_id, table, column):
+    """[(id, operation, old, new)] of each value of `table`.`column` that a change after `change_id`, applied and not
+    undone, recorded: what a kind whose way back is its own (OWN_UNDO) asks of the changes after it. The changes after
+    it first, then each one's rows by their index (CROSS JOIN keeps that order): led by the table's rows instead, the
+    plan walked every row of `photos` the journal holds (photo_index, 2026-12-03: 0.69 s against under a millisecond)."""
+    return conn.execute(
+        "SELECT c.id, c.operation, r.old, r.new FROM changes c CROSS JOIN change_rows r ON r.change_id = c.id"
+        " WHERE c.id > ? AND c.undone IS NULL AND c.status IN ('applied', 'derived_pending')"
+        " AND r.table_name = ? AND r.column_name = ? ORDER BY c.id", (change_id, table, column)).fetchall()
+
+
 def _undo_in(conn, change_id):
     """_undo_rows, a root this machine does not place or a map that cannot be read being a
     refusal that says so, not an error."""
@@ -1205,17 +1289,22 @@ def _undo_rows(conn, change_id):
     reasons = refusal(conn, change_id)
     if reasons:
         raise Refusal(reasons)
-    changes = _load(conn, change_id)
-    reasons = _not_as_left(conn, change_id, changes)
-    inverse = [_inverse(change) for change in reversed(changes)]
-    if not reasons:
-        reasons = _blocked(conn, inverse) + _unfiled(conn, inverse)
-    if reasons:
-        raise Refusal(reasons)
-    try:
-        _write(conn, inverse)
-    except sqlite3.IntegrityError as e:
-        raise _integrity(e) from e
+    own = _own(conn, change_id)
+    if own is not None:
+        changes = _load(conn, change_id, canonical=False)
+        own(conn, change_id, changes, False)
+    else:
+        changes = _load(conn, change_id)
+        reasons = _not_as_left(conn, change_id, changes)
+        inverse = [_inverse(change) for change in reversed(changes)]
+        if not reasons:
+            reasons = _blocked(conn, inverse) + _unfiled(conn, inverse)
+        if reasons:
+            raise Refusal(reasons)
+        try:
+            _write(conn, inverse)
+        except sqlite3.IntegrityError as e:
+            raise _integrity(e) from e
     conn.execute("UPDATE changes SET status = 'derived_pending', undone = ? WHERE id = ?", (_now(), change_id))
     return changes
 
@@ -1357,9 +1446,13 @@ def rehearse_undo(db_path, change_id):
                 except Refusal as e:
                     return Rehearsal(refused=str(e))
                 _derive(conn, changes)
+                own = _own(conn, change_id)
 
                 def again():
-                    _write(conn, [_again(change) for change in changes])
+                    if own is not None:
+                        own(conn, change_id, _load(conn, change_id, canonical=False), True)
+                    else:
+                        _write(conn, [_again(change) for change in changes])
                     _derive(conn, changes)
 
                 rehearsal = _rehearsed(conn, before, changes, again, len(changes), stale)
@@ -1488,3 +1581,8 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
         return entries
     finally:
         conn.close()
+
+
+# The kinds whose way back is their own fill OWN_UNDO as they are imported: imported here, at the end, so that every process
+# that holds this module holds them (a set root undone as the inverse of its rows would leave rows no root reads).
+from tagpup.store import roots_convert  # noqa: E402,F401

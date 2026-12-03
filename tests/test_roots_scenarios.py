@@ -52,7 +52,7 @@ from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import sync, tagging  # noqa: E402
 from tagpup.services.search import PhotoIndex  # noqa: E402
 from tagpup.store import added_folders, db, folders, journal, suggestions  # noqa: E402
-from tagpup.store import checks, roots_check  # noqa: E402
+from tagpup.store import checks, roots_check, roots_convert  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 from tagpup.store import taxonomy  # noqa: E402
@@ -91,7 +91,8 @@ class Twins(unittest.TestCase):
 
     def seen(self, side):
         """The library as its owner sees it: every photo and its tags, the
-        folders added and ignored, and the journal's names and states."""
+        folders added and ignored, and the journal's names and states (the rooted twin's setting of its root, which
+        the plain twin has not, left out)."""
         conn = db.connect(db.readonly_uri(side.db_path), uri=True)
         try:
             listing = sorted((path, tags) for path, _m, _s, tags, *_rest in store_photos.rows_under(
@@ -102,7 +103,7 @@ class Twins(unittest.TestCase):
         finally:
             conn.close()
         changes = [(e["operation"], e["status"], e["files"]) for e in journal.history(side.db_path, limit=50)
-                   if not e["operation"].startswith("migration")]
+                   if not e["operation"].startswith(("migration", roots_convert.SET % ""))]
         return {"photos": listing, "folders": held, "added": added, "ignored": ignored,
                 "journal": changes}
 

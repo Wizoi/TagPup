@@ -26,6 +26,8 @@ OPERATIONS = {
     journal_service.FACE_PASS: ("pass", "later pass"),
     "refresh_rows": ("refresh",),
     baking.OPERATION: ("bake",),
+    "set root: %s": ("set root",),
+    "remove root: %s": ("remove root",),
 }
 
 #: A write of photo files' fields through file_changes.write_fields (tagging.change_each and face_people.write_tags

@@ -193,7 +193,10 @@ SCENARIOS = {
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
 _SCENARIO_FILES = {
     "D1": "test_a_library_from_a_newer_tagpup test_newer_library_guard_in_a_long_lived_process",
-    "D2": "test_journal test_maintenance test_undo_after_every_later_kind test_a_chunked_tag_write_is_one_line_of_history",
+    "D2": (
+        "test_journal test_maintenance test_undo_after_every_later_kind test_a_chunked_tag_write_is_one_line_of_history "
+        "test_setting_a_root"
+    ),
     # test_a_photo_written_by_its_own_editors runs F1 too (the own writer's saves); its crash settles are D3's.
     "D3": (
         "test_journal test_a_crash_part_way_is_settled_at_the_next_start test_a_photo_written_by_its_own_editors "
@@ -210,7 +213,7 @@ _SCENARIO_FILES = {
     "D11": "test_a_write_audit_kept_and_read_back",
     "D7": (
         "test_library_roots test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
-        "test_roots_store"
+        "test_roots_store test_setting_a_root"
     ),
     "F1": (
         "test_a_file_holds_what_exiftool_kept test_a_jpegs_bake_is_the_librarys_write test_a_photo_patched_in_place "
@@ -520,6 +523,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
+        "test_setting_a_root "
         "test_a_clip_is_matched_on_its_best_frame test_a_person_count_reads_only_their_photos "
         "test_a_share_that_drops_mid_walk test_a_share_that_wakes test_automatch_references "
         "test_automatch_writes_once test_background_tasks test_backups_are_kept_to_five test_bulk_scripts_back_up test_camera_words "

@@ -27,19 +27,21 @@ def date_photos(conn, photo_ids=None):
     """Record when each photo in `photo_ids` -- every photo, without -- was taken, from its
     raw metadata and its path (tagpup.core.dates): `taken`, its Date Taken as recorded,
     and `year`, the year of it, else one in its name. Every write of a photo's metadata
-    or path calls this; readers read the columns. The caller commits."""
+    or path calls this; readers read the columns. The caller commits. The photos asked for are read derived.CHUNK at a
+    time: one variable each, a set root's undo asks for every photo under the root (60,086 in photo_index), more than
+    SQLite takes in one statement."""
     query = "SELECT id, path, raw_metadata, kind FROM photos"
-    params = ()
-    if photo_ids is not None:
-        photo_ids = list(photo_ids)
-        if not photo_ids:
-            return
-        query += " WHERE id IN (%s)" % ",".join("?" * len(photo_ids))
-        params = tuple(photo_ids)
     roots = store_roots.roots_for(conn)
-    dated = [_dated(raw_json, paths.from_row(path, roots), kind) + (photo_id,)
-             for photo_id, path, raw_json, kind in conn.execute(query, params).fetchall()]
-    conn.executemany("UPDATE photos SET taken = ?, year = ? WHERE id = ?", dated)
+    if photo_ids is None:
+        reads = [(query, ())]
+    else:
+        photo_ids = list(photo_ids)
+        reads = [(query + " WHERE id IN (%s)" % ",".join("?" * len(chunk)), chunk)
+                 for chunk in (photo_ids[start:start + derived.CHUNK] for start in range(0, len(photo_ids), derived.CHUNK))]
+    for sql, params in reads:
+        dated = [_dated(raw_json, paths.from_row(path, roots), kind) + (photo_id,)
+                 for photo_id, path, raw_json, kind in conn.execute(sql, params).fetchall()]
+        conn.executemany("UPDATE photos SET taken = ?, year = ? WHERE id = ?", dated)
 
 
 def _dated(raw_json, path, kind):

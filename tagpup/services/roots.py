@@ -18,9 +18,11 @@ import os
 from dataclasses import dataclass
 from typing import Callable
 
-from tagpup.core import paths
-from tagpup.core.result import NotFound, Refused
-from tagpup.store import db, roots_check
+from tagpup.core import paths, validation
+from tagpup.core.result import NotFound, Refused, Result
+from tagpup.files import shares
+from tagpup.services import roots_location
+from tagpup.store import db, roots_check, roots_convert
 from tagpup.store import roots as store_roots
 
 
@@ -228,6 +230,122 @@ def problem(library):
         return None
     finally:
         conn.close()
+
+
+# ---- Setting a root, and removing one -----------------------------------------------------------------------------
+
+def _clash(placed, name, location):
+    """The sentence when this machine's map keeps another root at, inside or over `location`, or keeps `name`
+    elsewhere; None when the root may be kept there."""
+    if placed.get(name) and not any(paths.same(location, place) for place in placed[name]):
+        return ("This machine keeps a root called %s at %s already: give the new root another name, or choose that "
+                "folder." % (name, placed[name][0]))
+    for other, places in sorted(placed.items()):
+        for place in places if other != name else ():
+            if paths.same(location, place) or paths.is_under(location, place) or paths.is_under(place, location):
+                return ("This machine keeps the root %s at %s, which is the same as, inside or over %s: one root "
+                        "holds each folder." % (other, place, location))
+    return None
+
+
+def _not_now(library, busy):
+    """The refusal while anything runs in the library (roots_location.under_way): a run holds its paths as the roots
+    were, and would stop for the change (store.roots.RootsChanged) rather than be told before."""
+    said = roots_location.under_way(library, busy=busy)
+    return ("Not changed: %s. Wait for it to finish or cancel it, then try again. %s" % (
+        "; ".join(said), roots_location.SEES_ONLY_ITS_OWN)) if said else None
+
+
+def _converted(result, report):
+    """`result` told what the store's change said: refused with its sentences, else its counts."""
+    result.details.update({key: report[key] for key in ("root", "converted", "rows", "settings", "change")
+                           if key in report})
+    if report["refused"]:
+        result.refuse("Not changed: " + "; ".join(report["refused"]) + ".")
+    return result
+
+
+def set_root(library, name, location, machine, address="", apply=False, busy=None):
+    """Set root `name` on the library at `location`, a folder of this machine (docs/plans/set-roots-for-a-library.md):
+    every path the library holds under it becomes the root's row, its place added to the folders sync walks, and each
+    folder under it holding photos and no indexed photo ignored (settings.excluded_under, 2026-09-26), in ONE journaled
+    change, undone as one (tagpup.store.roots_convert). A dry run unless `apply`: details say what it would convert.
+    `address` is the share's own address of the root, if it has one. `busy()` says what the caller's process runs.
+
+    Refused, nothing written: a name or folder that is not one; a folder not there (a share that does not answer is
+    told as such); a map that keeps the name elsewhere, or another root at, inside or over the folder; anything
+    running in the library; and every refusal of the store's change. The map is written only once the dry run passes,
+    and before the change (a map entry for a root no library has is harmless; a root's row before the map places it
+    refuses every request). A Result: `changed` the photo rows converted, re-read."""
+    result = Result(details={"dry_run": not apply})
+    try:
+        name = paths.root_name(name)
+    except ValueError as problem:
+        result.refuse(str(problem))
+        return result
+    if not isinstance(location, str) or not paths.is_native_absolute(location):
+        result.refuse("%r is not an absolute folder on this machine: a drive and folder (D:\\Photos) or a share "
+                      "(\\\\server\\share\\Photos)." % (location,))
+        return result
+    location = paths.stored(location)
+    result.details.update(root=name, location=location)
+    refusal = shares.folder_refusal(location)
+    if refusal is not None:
+        refusal.details.update(result.details)
+        return refusal
+    try:
+        placed = machine.roots()
+    except ValueError as problem:
+        result.refuse(str(problem))
+        return result
+    clash = _clash(placed, name, location)
+    busy_now = None if clash else _not_now(library, busy)
+    if clash or busy_now:
+        result.details["conflict"] = bool(busy_now)
+        result.refuse(clash or busy_now)
+        return result
+    places = list(placed.get(name, ())) or [location]
+    # settings reaches sync, which reaches this module.
+    from tagpup.services import settings as library_settings
+    held = library_settings.of(library).values
+    ignored = library_settings.excluded_under(library, [location], validation.folder_list(held[library_settings.ROOTS]),
+                                              validation.folder_list(held[library_settings.IGNORED]))
+    result.details["ignored"] = len(ignored)
+    report = roots_convert.change(library.path, name, places, address, ignored=ignored)
+    if report["refused"] or not apply:
+        return _converted(result, report)
+    try:
+        machine.add(name, location)
+    except ValueError as problem:   # config.MachineMapError: the map changed since it was read
+        result.refuse("Not changed: %s" % problem)
+        return result
+    _converted(result, roots_convert.change(library.path, name, places, address, ignored=ignored, apply=True))
+    if not result.refused:
+        result.changed = result.details["converted"].get("photos.path", 0)
+    return result
+
+
+def remove_root(library, name, apply=False, busy=None):
+    """Remove root `name` from the library: every row of it made this machine's path again, its line of the folders
+    sync walks made its place again (kept: the folder is walked still), the root's row deleted, in ONE journaled change undone as one (tagpup.store.roots_convert). A
+    dry run unless `apply`. The machine's map keeps the root (another library may hold it; an undo needs it).
+    Refused, nothing written: a name the library has not, anything running in it, a row that would still name the
+    root, and every refusal of the store's change. A Result: `changed` the photo rows converted back, re-read."""
+    result = Result(details={"dry_run": not apply})
+    try:
+        name = paths.root_name(name)
+    except ValueError as problem:
+        result.refuse(str(problem))
+        return result
+    busy_now = _not_now(library, busy)
+    if busy_now:
+        result.details["conflict"] = True
+        result.refuse(busy_now)
+        return result
+    _converted(result, roots_convert.change(library.path, name, remove=True, apply=apply))
+    if apply and not result.refused:
+        result.changed = result.details["converted"].get("photos.path", 0)
+    return result
 
 
 class SandboxError(Refused):

@@ -43,7 +43,7 @@ from tagpup.services import (
     tags_from_faces,
 )
 from tagpup.services import settings as library_settings
-from tagpup.store import db, file_journal, journal
+from tagpup.store import db, file_journal, journal, roots_convert
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +121,9 @@ UNDO_CHECKS = {
     # A Delete (file_journal.INTERNAL): its record lasts only while it is under way, and the photo is in the Bin.
     file_journal.DELETE: ("change %(change)d (%(operation)s): a Delete is not undone; restore the photo from the "
                           "Recycle Bin"),
+    # The setting of a root and its removal: their way back is their own (store.journal.OWN_UNDO), checked before it.
+    roots_convert.SET: roots_convert.undo_check,
+    roots_convert.REMOVE: roots_convert.undo_check,
 }
 UNDO_CHECKS.update({operation: None for operation in bulk_edit.OPERATIONS.values()})
 UNDO_CHECKS.update({operation: None for operation in face_batch.DESCRIPTIONS.values()})
