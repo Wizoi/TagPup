@@ -3,6 +3,23 @@
 Status: planned 2026-12-03, one-way choices asked of the owner; nothing built. Owners swept it: Data (stored side) and
 Integration (routes, pages). Replaces nothing; reopens DECISIONS 2026-10-11 (roots adoption deleted) on a new fact.
 
+## The owner's answers (2026-12-03), which override the recommendations below where they differ
+
+- **Not collapsed.** "There can be multiple root folders to scan for a dog park": a library holds several roots, and `library.roots`
+  (the sync's folders) stays. Design item 1 and cut 1 are DROPPED. So that "set the root" writes one thing: setting a
+  root (`services/roots.set_root`) adds the root's place to `library.roots` in the same change, and removing a root takes it
+  off, one owner for both (a finding records the coupling for a later look; a library whose two lists differ is left as it is).
+- **General functionality, not app_store.** The conversion of rows under a new root is part of the one change (design item
+  3), built and tested on test libraries only. No production dog park is touched: nothing here is run on the owner's
+  libraries; the owner applies it from the pages when they choose.
+- **A folder under no root: allowed with a warning** (as today). Design item 6's refusal is DROPPED; the server still says
+  which root a folder is under, or "outside every root", and the page shows it.
+- **Undo: refused after a later change of its rows.** No rewriting of later values.
+- CLI `roots set`/`roots remove`: not built (decided by the main session: the owner uses the pages; the cheapest correct change).
+
+Cuts now: A the store conversion + `set_root`/`remove_root` services + undo; B creation with a root; C the shared Roots dialog
+and routes on both pages, add/remove, and the root shown on each folder when adding; D docs.
+
 ## What the owner asked (2026-12-03)
 
 - When making a new dog park (library), a way to set its Root; and a way to update the Root(s) in TagPup (the TagPup page,
