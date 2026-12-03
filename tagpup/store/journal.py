@@ -29,7 +29,8 @@ each with what the plan read of the row (`expect`). Then:
   saying whether the undo restored every row exactly. Nothing is written.
 
 A change whose rows its writer writes itself is recorded instead (`record`), applied, in
-the writer's transaction. One may be added to in later transactions of its own
+the writer's transaction. A kind whose way back is not the inverse of its rows names its own
+(OWN_UNDO): the setting of a root, whose undo converts the root's rows back by their structure. One may be added to in later transactions of its own
 (`add_counts`, while `kept`): a retiring of vectors continues its change and adds each
 piece's counts in that piece's transaction, so a change stopped part-way says what was
 committed. (The face pass, deleted 2026-10-27, added each photo's rows so; its changes
@@ -1186,6 +1187,41 @@ def _unfiled(conn, writes):
             "name them again" % len(gone)] if gone else []
 
 
+#: The kinds of change whose way back is their own, not the inverse of the rows they recorded: {the start of their
+#: operation's name: way(conn, change_id, recorded, again)}, which writes the way back (again: the change once more, for
+#: the rehearsal's round trip) in the caller's transaction, `recorded` the change's rows as recorded (RowChanges), and
+#: raises Refusal. Their rows still stand for the journal's account (refusal: a later change of one of them refuses).
+#: Filled by tagpup.store.roots_convert, which this module imports at its end so that every process that can undo a
+#: change has them.
+OWN_UNDO = {}
+
+
+def _own(conn, change_id):
+    """The way back of change `change_id` when its kind has its own (OWN_UNDO), else None."""
+    found = described(conn, change_id)
+    if found is None:
+        return None
+    return next((way for start, way in OWN_UNDO.items() if found[0].startswith(start)), None)
+
+
+def write_rows(conn, changes):
+    """Write `changes` (RowChanges of tables in KEYS, each read in this transaction) as an apply writes them, in the
+    caller's transaction, for a change that records them itself (`record`) and rebuilds the derived data itself before
+    its commit: the setting of a root (tagpup.store.roots_convert), which rebuilds it whole."""
+    _recordable(change.table for change in changes)
+    _write(conn, changes)
+
+
+def later_values(conn, change_id, table, column):
+    """[(id, operation, old, new)] of each value of `table`.`column` that a change after `change_id`, applied and not
+    undone, recorded: what a kind whose way back is its own (OWN_UNDO) asks of the changes after it. By the index of the
+    rows of a change."""
+    return conn.execute(
+        "SELECT c.id, c.operation, r.old, r.new FROM change_rows r JOIN changes c ON c.id = r.change_id"
+        " WHERE r.change_id > ? AND c.undone IS NULL AND c.status IN ('applied', 'derived_pending')"
+        " AND r.table_name = ? AND r.column_name = ? ORDER BY c.id", (change_id, table, column)).fetchall()
+
+
 def _undo_in(conn, change_id):
     """_undo_rows, a root this machine does not place or a map that cannot be read being a
     refusal that says so, not an error."""
@@ -1205,17 +1241,22 @@ def _undo_rows(conn, change_id):
     reasons = refusal(conn, change_id)
     if reasons:
         raise Refusal(reasons)
-    changes = _load(conn, change_id)
-    reasons = _not_as_left(conn, change_id, changes)
-    inverse = [_inverse(change) for change in reversed(changes)]
-    if not reasons:
-        reasons = _blocked(conn, inverse) + _unfiled(conn, inverse)
-    if reasons:
-        raise Refusal(reasons)
-    try:
-        _write(conn, inverse)
-    except sqlite3.IntegrityError as e:
-        raise _integrity(e) from e
+    own = _own(conn, change_id)
+    if own is not None:
+        changes = _load(conn, change_id, canonical=False)
+        own(conn, change_id, changes, False)
+    else:
+        changes = _load(conn, change_id)
+        reasons = _not_as_left(conn, change_id, changes)
+        inverse = [_inverse(change) for change in reversed(changes)]
+        if not reasons:
+            reasons = _blocked(conn, inverse) + _unfiled(conn, inverse)
+        if reasons:
+            raise Refusal(reasons)
+        try:
+            _write(conn, inverse)
+        except sqlite3.IntegrityError as e:
+            raise _integrity(e) from e
     conn.execute("UPDATE changes SET status = 'derived_pending', undone = ? WHERE id = ?", (_now(), change_id))
     return changes
 
@@ -1357,9 +1398,13 @@ def rehearse_undo(db_path, change_id):
                 except Refusal as e:
                     return Rehearsal(refused=str(e))
                 _derive(conn, changes)
+                own = _own(conn, change_id)
 
                 def again():
-                    _write(conn, [_again(change) for change in changes])
+                    if own is not None:
+                        own(conn, change_id, _load(conn, change_id, canonical=False), True)
+                    else:
+                        _write(conn, [_again(change) for change in changes])
                     _derive(conn, changes)
 
                 rehearsal = _rehearsed(conn, before, changes, again, len(changes), stale)
@@ -1488,3 +1533,8 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
         return entries
     finally:
         conn.close()
+
+
+# The kinds whose way back is their own fill OWN_UNDO as they are imported: imported here, at the end, so that every process
+# that holds this module holds them (a set root undone as the inverse of its rows would leave rows no root reads).
+from tagpup.store import roots_convert  # noqa: E402,F401
