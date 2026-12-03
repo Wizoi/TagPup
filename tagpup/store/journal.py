@@ -1233,8 +1233,8 @@ OWN_UNDO = {}
 #: rule of the rows they share (CHANGED_SINCE): {the start of its operation: why(conn, change_id, later_id, operation,
 #: shared)}, a sentence refusing the undo of change `change_id`, or None; `shared` the tables of the rows both recorded
 #: (empty: none). A set of a root changed only the spelling of the photo rows it shares, the earlier change's values read
-#: in the library's form now (_load); a removal of one refuses an earlier change that recorded a row of its root, shared
-#: or not. Filled by tagpup.store.roots_convert with OWN_UNDO.
+#: in the library's form now (_load), not of the settings rows (its line in library.roots); a removal of one refuses an
+#: earlier change that recorded a row of its root, shared or not. Filled by tagpup.store.roots_convert with OWN_UNDO.
 LATER_OWN = {}
 
 

@@ -19,7 +19,9 @@ path under the root (a photo indexed or deleted under it since): undone after it
 row of a root the library no longer has. The same holds the other way (journal.LATER_OWN, `_stands`): a removal refuses
 the undo of an earlier change not undone that recorded a photo's path of the root (a sync's removal of a photo under it,
 a rename), shared with it or not, until the removal is undone; a set does not refuse an earlier change for the photo
-rows they share, whose spelling alone it changed.
+and suggestion rows they share (SPELLED), whose spelling alone it changed, and refuses it, as any later change does, for
+a settings row they share: a set adds the root's line to library.roots (and folders to library.ignored), which the
+earlier change's undo would write over (two roots set one after the other: the second first).
 
 **Refused**, nothing written, each reason a count and never a path: a root of that name already (or, removing, none); a
 place nesting with another root's place or address; an unfinished change of photo files; a row that does not convert
@@ -61,6 +63,11 @@ def _tables():
     for table, key, column, to_row, to_native in JSON_COLUMNS:
         found.setdefault(table, (key, [], []))[2].append((column, to_row, to_native))
     return found
+
+
+#: The journaled tables whose rows a set or a removal converts by their spelling alone (_shift): a later one shares a row
+#: of them with an earlier change without refusing its undo. The settings rows it writes are not among them (_settings).
+SPELLED = frozenset(table for table in _tables() if table in journal.KEYS)
 
 
 # ---- One value ---------------------------------------------------------------------------------------------------------
@@ -257,10 +264,13 @@ def _recorded_of(conn, change_id, name):
 def _stands(conn, change_id, later_id, operation, shared):
     """journal.LATER_OWN's way of a set or a removal of a root, change `later_id`, applied after change `change_id`: why
     it refuses the earlier one's undo, or None. A removal refuses it when the earlier change recorded a photo's path of
-    the root: undone after the removal, it would put back a row of a root the library no longer has."""
+    the root: undone after the removal, it would put back a row of a root the library no longer has. Either refuses it
+    for a row they share that is not a spelling alone (SPELLED): the settings' lines it added or took off."""
     if operation.startswith(REMOVE % "") and _recorded_of(conn, change_id, operation[len(REMOVE % ""):]):
         return ("change %d (%s), applied after it, removed the root %s of rows it recorded: undo it first"
                 % (later_id, operation, operation[len(REMOVE % ""):]))
+    if shared - SPELLED:
+        return journal.CHANGED_SINCE % {"other": later_id, "operation": operation}
     return None
 
 

@@ -205,6 +205,23 @@ class SettingARoot(unittest.TestCase):
             self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
         self.assertIn(gone_path, self.side.raw_paths())
         self.assertIn(renamed_path, self.side.raw_paths())
+    def test_a_second_root_set_after_it_refuses_its_undo_until_that_one_is_undone(self):
+        """Two roots set one after the other (the photos' folder, then the loose ones' folder): the second added its
+        line to the folders sync walks, which the first's undo would write over. Undo of the first in History: refused
+        naming the second, no Undo offered, nothing written; undone in order, both are and the library is as it was."""
+        before = self.state()
+        first = self.change_of(self.set())
+        second = self.change_of(self.set(name="loose", location=self.side.outside_folder))
+        because = "change %d (%s), applied after it, changed the same rows: undo it first" % (
+            second, roots_convert.SET % "loose")
+        self.assertIn(because, journal_service.refusals(self.side.library, [{"id": first}])[first])
+        both = self.state()
+        self.assertIn(because, journal_service.undo(self.side.library, first, apply=False).refused)
+        self.assertIn(because, journal_service.undo(self.side.library, first, apply=True).refused)
+        self.assertEqual(both, self.state(), "a refused undo wrote")
+        for change in (second, first):
+            self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
+        self.assertEqual(before, self.state())
 
 if __name__ == "__main__":
     unittest.main()
