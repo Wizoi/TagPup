@@ -8,7 +8,7 @@ Integration (routes, pages). Replaces nothing; reopens DECISIONS 2026-10-11 (roo
 - **Not collapsed.** "There can be multiple root folders to scan for a dog park": a library holds several roots, and `library.roots`
   (the sync's folders) stays. Design item 1 and cut 1 are DROPPED. So that "set the root" writes one thing: setting a
   root (`services/roots.set_root`) adds the root's place to `library.roots` in the same change, and removing a root keeps it (converted back to native; 3685)
-  off, one owner for both (a finding records the coupling for a later look; a library whose two lists differ is left as it is).
+  as a walk line, one owner for both (a finding records the coupling for a later look; a library whose two lists differ is left as it is).
 - **General functionality, not app_store.** The conversion of rows under a new root is part of the one change (design item
   3), built and tested on test libraries only. No production dog park is touched: nothing here is run on the owner's
   libraries; the owner applies it from the pages when they choose.
