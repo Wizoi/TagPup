@@ -8,7 +8,7 @@ from tagpup.services import tagging
 from tagpup.services import journal as journal_service
 from tagpup.services import settings as library_settings
 from tagpup.services import tags_from_faces
-from tagpup.store import file_journal, journal, roots_convert
+from tagpup.store import file_journal, journal
 
 #: Each kind of change a row of the matrix makes, by its UNDO_CHECKS key, and the rows (the matrix's BUILT and WRITERS)
 #: making it. A kind no code makes any more (journal_service.RETIRED) is here where a row makes it as its deleted writer
@@ -74,8 +74,8 @@ LEFT = {
                         "is deleted)"),
     file_journal.DELETE: ("a Delete's crash record (file_journal.INTERNAL), never listed nor undone (its sentence): "
                           "tests/test_a_delete_cut_short.py"),
-    roots_convert.SET: ("the setting of a root, its way back its own (roots_convert.undo_check, journal.OWN_UNDO): "
+    "set root: %s": ("the setting of a root, its way back its own (roots_convert.undo_check, journal.OWN_UNDO): "
                         "tests/test_setting_a_root.py"),
-    roots_convert.REMOVE: ("the removal of a root, the setting's way the other way round, its undo the setting again: "
+    "remove root: %s": ("the removal of a root, the setting's way the other way round, its undo the setting again: "
                            "tests/test_setting_a_root.py"),
 }

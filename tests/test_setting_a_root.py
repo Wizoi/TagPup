@@ -1,0 +1,185 @@
+"""Setting a root on a library that holds rows, and removing it (scenario D7; docs/plans/set-roots-for-a-library.md,
+DECISIONS 2026-12-03). A library made in the app holds native paths and no root; its owner sets one at the folder its
+photos are in: a dry run first, then the change, then perhaps its undo from History.
+
+How it fails, each a test: the dry run writes nothing; interrupted part-way (a crash once the change is written, before
+its commit) the library is as it was and the map's entry for a root no library has is harmless, the next try sets it;
+two clicks on Set (or two processes) set it once, the second told so; an index running in the library (any process's:
+the library's job runs) refuses it, nothing written, instead of the index stopping for RootsChanged; two libraries
+holding one folder share a root of one name and are refused a second name over it; a later change of the converted
+rows, or of a photo under the root since, refuses the undo until it is undone first. Fictional names; a home of the
+test's own; rows as the indexer stores them (tests/roots_library.py).
+"""
+import json
+import os
+import sys
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_home  # noqa: E402
+import photo_rows  # noqa: E402
+import roots_library as rl  # noqa: E402
+from test_file_journal import Crash, crash_at  # noqa: E402
+
+from tagpup import config  # noqa: E402
+from tagpup.services import journal as journal_service  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.store import db, derived, journal, roots_convert  # noqa: E402
+from tagpup.store import job_runs as store_job_runs  # noqa: E402
+
+WINDOWS = os.name == "nt"
+#: What the journal and the runs keep of a change, and what is built again from the rows (the derived tables, the search
+#: index's shadow tables among them, and their generations), beside the library's own rows.
+BOOKKEEPING = ("changes", "change_rows", "job_runs", "generations")
+
+
+@unittest.skipUnless(WINDOWS, "spellings below are Windows paths")
+class SettingARoot(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="set_root_")
+        self.side = rl.Side(self.home, "harbour", real=2, bulk=3, outside=1)
+        self.under = len(self.side.real) + len(self.side.rows_only)
+
+    def set(self, apply=True, side=None, name=rl.NAME, location=None, busy=None, address=""):
+        side = side or self.side
+        return roots_service.set_root(side.library, name, location or side.pictures, rl.machine(), address=address,
+                                      apply=apply, busy=busy)
+
+    def state(self, side=None):
+        held = (side or self.side).dump(leave_out=BOOKKEEPING)
+        return json.dumps({table: rows for table, rows in held.items() if not table.startswith(derived.ALL)},
+                          default=repr, sort_keys=True)
+
+    def change_of(self, result):
+        self.assertIsNone(result.refused, result.refused)
+        return result.details["change"]
+
+    # ---- the owner's flow --------------------------------------------------------------------------------------------
+
+    def test_a_dry_run_then_the_change_then_its_undo(self):
+        before = self.state()
+        dry = self.set(apply=False)
+        self.assertIsNone(dry.refused, dry.refused)
+        self.assertEqual(self.under, dry.details["converted"]["photos.path"])
+        self.assertEqual(before, self.state(), "the dry run wrote")
+        self.assertEqual({}, config.machine_roots(), "the dry run wrote the map")
+
+        done = self.set()
+        self.assertEqual(self.under, done.changed)
+        held = self.side.raw_paths()
+        self.assertEqual(self.under, len([p for p in held if p.startswith("@%s/" % rl.NAME)]))
+        self.assertEqual(sorted(self.side.outside), sorted(p for p in held if not p.startswith("@")))
+        self.assertEqual([], roots_service.check(self.side.library))
+        self.assertIn(self.side.pictures, config.machine_roots()[rl.NAME])
+
+        undone = journal_service.undo(self.side.library, self.change_of(done), apply=True)
+        self.assertIsNone(undone.refused, undone.refused)
+        self.assertEqual(before, self.state(), "the undo did not put the library back")
+        self.assertIn(rl.NAME, config.machine_roots(), "the map keeps the root: a root no library has is harmless")
+
+    def test_a_library_made_by_the_page_gets_the_root_walked_and_its_unindexed_folders_ignored(self):
+        cleared = library_settings.change(self.side.library, {library_settings.ROOTS: ""}, apply=True)
+        self.assertTrue(cleared.changed, cleared.message())
+        rl.make_jpeg(os.path.join(self.side.pictures, "Unsorted", "IMG_9001.jpg"))
+        done = self.set()
+        self.assertEqual(1, done.details["ignored"])
+        values = library_settings.of(self.side.library).values
+        self.assertEqual(self.side.pictures, values[library_settings.ROOTS])
+        self.assertIn(os.path.join(self.side.pictures, "Unsorted"), values[library_settings.IGNORED].split("\n"))
+        self.assertEqual("@%s" % rl.NAME, self.side.rows(
+            "SELECT value FROM settings WHERE key = ?", (library_settings.ROOTS,))[0][0])
+
+    def test_removing_it_converts_back_and_its_undo_sets_it_again(self):
+        self.set(address=rl.ADDRESS)
+        set_rows = sorted(self.side.raw_paths())
+        removed = roots_service.remove_root(self.side.library, rl.NAME, apply=True)
+        self.assertEqual(self.under, removed.changed)
+        self.assertEqual([], [p for p in self.side.raw_paths() if p.startswith("@")])
+        self.assertEqual([], self.side.library_roots())
+        self.assertIn(rl.NAME, config.machine_roots(), "another library may hold it; an undo needs it")
+        undone = journal_service.undo(self.side.library, self.change_of(removed), apply=True)
+        self.assertIsNone(undone.refused, undone.refused)
+        self.assertEqual(set_rows, sorted(self.side.raw_paths()))
+        self.assertEqual(rl.ADDRESS, self.side.library_roots()[0]["address"], "the share's address the set gave it")
+
+    # ---- how it fails ------------------------------------------------------------------------------------------------
+
+    def test_a_crash_once_the_change_is_written_leaves_the_library_as_it_was_and_the_next_try_sets_it(self):
+        before = self.state()
+        with mock.patch.object(journal, "_reached", side_effect=crash_at("forward written")):
+            with self.assertRaises(Crash):
+                self.set()
+        self.assertEqual(before, self.state())
+        self.assertIn(rl.NAME, config.machine_roots(), "the map is written first")
+        self.assertEqual([], roots_service.check(self.side.library), "a map entry for a root no library has")
+        self.assertEqual(self.under, self.set().changed)
+
+    def test_two_clicks_on_set_set_it_once(self):
+        first, second = self.set(), self.set()
+        self.assertEqual(self.under, first.changed)
+        self.assertIn("has a root called %s already" % rl.NAME, second.refused)
+        self.assertEqual(0, second.changed)
+        self.assertEqual(1, len(self.side.rows("SELECT id FROM changes WHERE operation = ?",
+                                               (roots_convert.SET % rl.NAME,))))
+
+    def test_an_index_running_in_any_process_refuses_it_and_nothing_is_written(self):
+        before = self.state()
+        claim = store_job_runs.claim(self.side.db_path, "index", self.side.library.name, time.time())
+        self.assertTrue(claim)
+        refused = self.set()
+        self.assertIn("index", refused.refused)
+        self.assertTrue(refused.details["conflict"])
+        self.assertEqual(before, self.state())
+        self.assertEqual({}, config.machine_roots(), "refused before the map is written")
+        told = self.set(busy=lambda: ["Suggest is queued"])
+        self.assertIn("Suggest is queued", told.refused, "what the caller's process runs is said too")
+        store_job_runs.finish(self.side.db_path, claim.run_id, "done", time.time(), {})
+        self.assertEqual(self.under, self.set().changed)
+
+    def test_two_libraries_holding_one_folder_share_a_root_of_one_name_and_not_two(self):
+        other = rl.Side(self.home, "quay", real=2, bulk=3, outside=1, share=self.side)
+        self.assertEqual(self.under, self.set().changed)
+        clash = self.set(side=other, name="photos")
+        self.assertIn("one root holds each folder", clash.refused)
+        self.assertEqual([], [p for p in other.raw_paths() if p.startswith("@")])
+        self.assertEqual(self.under, self.set(side=other).changed, "the same name: the map's place shared")
+
+    def test_a_folder_that_is_not_there_is_refused(self):
+        refused = self.set(location=os.path.join(self.side.base, "Not here"))
+        self.assertIsNotNone(refused.refused)
+        self.assertEqual({}, config.machine_roots())
+
+    def test_a_later_change_of_its_rows_refuses_the_undo_until_it_is_undone(self):
+        change = self.change_of(self.set())
+        photo_id, path = [row for row in self.side.rows("SELECT id, path FROM photos ORDER BY id")
+                          if row[1].startswith("@")][0]
+        later = journal.apply(self.side.db_path, "a change of a photo's path", [
+            journal.update("photos", (photo_id,), {"path": path}, {"path": path[:-4] + " (2).jpg"})])
+        self.assertIn("changed the same rows", journal_service.refusals(self.side.library, [{"id": change}])[change])
+        self.assertIsNotNone(journal_service.undo(self.side.library, change, apply=True).refused)
+        self.assertIsNone(journal_service.undo(self.side.library, later.change_id, apply=True).refused)
+        self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
+
+    def test_a_later_change_of_a_photo_indexed_under_it_since_refuses_the_undo(self):
+        change = self.change_of(self.set())
+        added = os.path.join(self.side.pictures, "2024 Regatta", "IMG_8001.jpg")
+        conn = db.connect(self.side.db_path)
+        try:
+            photo_rows.add_read(conn, added, rl.read(added))
+            conn.commit()
+            photo_id, path = conn.execute("SELECT id, path FROM photos ORDER BY id DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+        journal.apply(self.side.db_path, "a change of a photo's path", [
+            journal.update("photos", (photo_id,), {"path": path}, {"path": path[:-4] + " (2).jpg"})])
+        why = journal_service.refusals(self.side.library, [{"id": change}])[change]
+        self.assertIn("recorded photos under the root %s" % rl.NAME, why)
+        self.assertIn("recorded photos under the root", journal_service.undo(self.side.library, change,
+                                                                             apply=True).refused)
+
+
+if __name__ == "__main__":
+    unittest.main()
