@@ -107,7 +107,6 @@ UNDO_CHECKS = {
     "rename tag": None,
     "remove tag": None,
     tagging.CLEAR_DUPLICATES: None,
-    tagging.PROMOTE: None,
     "rename after caption": None,
     "smart rename": None,
     "smart rename: original names": None,
@@ -131,6 +130,9 @@ UNDO_CHECKS.update({operation: None for operation in face_batch.DESCRIPTIONS.val
 #: Kinds of change no code makes any more, which the live journals hold (counted read-only 2026-10-23: photo_index 3,247
 #: changes, kr-track 341, renton_parkrun 1,220): what their way back says of itself, as UNDO_CHECKS.
 RETIRED = {
+    # The one-off that gave a caption shown as the title its XMP Title (deleted, #3671): 3 applied (app_store 34,
+    # kr-track 1966, photo_index 15184, counted 2026-12-03). A save of their title, undone as Save's is.
+    "promote captions to titles": None,
     # The one-off that dated undated photos and clips by their folders (deleted, DECISIONS 2026-11-15): 2 applied in
     # photo_index (changes 10630 and 10631, counted 2026-11-15). A save of their Date Taken, undone as Save's is.
     "date undated photos by their folders": None,

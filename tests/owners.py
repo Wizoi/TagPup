@@ -229,7 +229,7 @@ _SCENARIO_FILES = {
         "test_batches test_bulk_edits test_bulk_edits_real_exiftool test_bulk_edits_stalled_exiftool "
         "test_bulk_writes_start_from_the_file test_a_bake_is_planned_from_the_library "
         "test_an_index_reads_a_bake "
-        "test_the_index_writes_the_bake test_a_caption_repeating_the_title_is_cleared test_a_caption_only_photo_gets_its_title "
+        "test_the_index_writes_the_bake test_a_caption_repeating_the_title_is_cleared "
         "test_a_long_change_cut_off_is_settled_in_chunks test_photos_with_no_identity_are_given_one "
         "test_a_new_clip_is_given_an_identity"
     ),
@@ -557,7 +557,7 @@ _SIZES = {
         "test_a_write_audit_kept_and_read_back test_every_file_write_leaves_its_audit_record "
         "test_a_daily_review_of_what_writes_changed "
         "test_a_photos_fields_read_and_written test_a_bake_is_planned_from_the_library test_coverage_map test_a_bake_is_used_only_whole "
-        "test_a_bulk_delete_stopped_part_way test_a_caption_repeating_the_title_is_cleared test_a_caption_only_photo_gets_its_title "
+        "test_a_bulk_delete_stopped_part_way test_a_caption_repeating_the_title_is_cleared "
         "test_a_chunked_tag_write_is_one_line_of_history test_a_clip_converted test_a_clip_dated_by_its_name "
         "test_a_clip_dated_through_the_journal test_a_clip_deleted test_a_clip_is_indexed_as_a_video "
         "test_a_new_clip_is_given_an_identity "
