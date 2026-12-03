@@ -291,7 +291,11 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
     if wrong:
         reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % wrong)
     under_after = _under(conn, roots, name)
-    report.update(converted={column: abs(under_after[column] - under_before[column]) for column in under_after},
+    left = sum(under_after.values())
+    if not forward and left:
+        reasons.append("%d row(s) would still name the root %s: they do not convert back to this machine's paths"
+                       % (left, name))
+    report.update(address=address or "", converted={column: abs(under_after[column] - under_before[column]) for column in under_after},
                   rows={table: counts[table] for table in _tables() if counts[table]},
                   settings=sorted(change.key[0] for change in changes if change.table == "settings"))
     return report, changes
@@ -313,7 +317,7 @@ def change(db_path, name, places=None, address="", remove=False, ignored=(), app
                 if report["refused"] or not apply:
                     conn.rollback()
                     return report
-                summary = {"root": name, "address": address or "", "converted": report["converted"]}
+                summary = {"root": name, "address": report["address"], "converted": report["converted"]}
                 report["change"] = journal.record(conn, (REMOVE if remove else SET) % name, _changes, summary)
                 journal._reached("forward written")
                 conn.commit()

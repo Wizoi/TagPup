@@ -114,6 +114,17 @@ def _places(machine, name):
     return list(machine.roots().get(name, ()))
 
 
+def running(library, name=None, others=(), busy=None):
+    """The sentences for what runs in the library, or is queued: `busy()` what the caller knows of (its process's
+    queue), then the library's own job runs, any process's (_running_here); with root `name`, the runs of each library
+    among `others` that holds it too (the map is one for them all). [] when nothing: what refuses a change of the
+    library's roots -- a move of one (change_location), a set or removal (tagpup.services.roots.set_root)."""
+    said = list(busy() if busy is not None else []) + _running_here(library)
+    for other in (sharing(library, name, others) if name else []):
+        said += ["in %s, which uses this root too, %s" % (other.name, each) for each in _running_here(other)]
+    return said
+
+
 def _running_here(library):
     """The sentences for what is running in the library according to its own job runs -- any
     process's -- and not ended: a sync, a scheduled job, an index (of which two processes can each have one, beside a
@@ -225,14 +236,12 @@ def change_location(library, name, location, machine, apply=False, override=Fals
     if not apply:
         return result
 
-    running = list(busy() if busy is not None else []) + _running_here(library)
     # The map is one for every library that holds the root: a run in one of them is held up too.
-    for other in sharing(library, name, others):
-        running += ["in %s, which uses this root too, %s" % (other.name, said) for said in _running_here(other)]
-    if running:
+    running_now = running(library, name, others, busy)
+    if running_now:
         result.details["conflict"] = True
         result.refuse("Not changed: %s. Wait for it to finish or cancel it, then try again. %s" % (
-            "; ".join(running), SEES_ONLY_ITS_OWN))
+            "; ".join(running_now), SEES_ONLY_ITS_OWN))
         return result
     with runs_service.run(library, MOVE_JOB % name, library.name, now, raises=True) as run:
         if not run:
