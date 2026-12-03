@@ -4,8 +4,8 @@ docs/PLAN_OWN_METADATA.md, M4 step 4c).
 
 Photos of the shapes the writers part on agree: simple ones, where a keyword, person or caption added is the own
 writer's patch of the XMP alone and ExifTool's rewrite (a disagreement, counted by its direction, never a difference);
-one with two APP13 segments as Photoshop splits one (the library patches it, ExifTool rewrites); one whose packet the XMP editor refuses (its caption cleared falls to
-ExifTool's rewrite on the own side too: both rewrite, and agree); one whose packet holds tiff:Orientation and whose EXIF holds an IFD1
+one with two APP13 segments as Photoshop splits one (the library patches it, ExifTool rewrites); one whose packet's root is rdf:RDF
+with no x:xmpmeta (the library patches it, its root kept, ExifTool rewrites); one whose packet holds tiff:Orientation and whose EXIF holds an IFD1
 Orientation; one another program wrote last, holding an IPTCDigest (the XMP toolkit differs by design, KNOWN; the
 digest does not); one whose IFD0 is out of order, which ExifTool's write heals and the own patch leaves (the warning was
 the original's: no difference). One whose IPTC block lacks its version datasets and holds an empty caption, which
@@ -159,27 +159,29 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         self.assert_agreed(found, 1)
         self.assertEqual({"rewrite, own patch": 1}, found["how"]["keyword added"])
 
-    def test_a_packet_the_editor_refuses_falls_to_exiftools_rewrite_on_both_sides(self):
+    def test_a_packet_whose_root_is_rdf_rdf_is_patched_by_the_library_and_agrees(self):
         a = self.photo("a.jpg", tags=("Beach",))
         held = read(a)
         xmp = containers.read(io.BytesIO(held)).of_kind("xmp")[0]
         segment = held[xmp.offset:xmp.end]
         # Its packet's root made rdf:RDF, no x:xmpmeta round it, as 225 live photo_index packets are: the own reader reads
-        # it (J2), the editor refuses it (J3a's to lay).
+        # it (J2) and the editor edits it, its root kept, as ExifTool's write keeps a root it found so (J3c cut 1,
+        # XMP_NO_XMPMETA; the editor refused it before).
         start = segment.index(b"<x:xmpmeta")
         opening = segment[start:segment.index(b">", start) + 1]
         segment = segment.replace(opening, b" " * len(opening)).replace(b"</x:xmpmeta>", b" " * len(b"</x:xmpmeta>"))
         with open(a, "wb") as handle:
             handle.write(held[:xmp.offset] + segment + held[xmp.end:])
-        self.assertIsInstance(xmp_packet.read(segment[4 + len(containers.XMP_HEAD):]), containers.Refusal)
+        self.assertEqual({"dc:description": "Boats at dusk", "dc:subject": ["Beach"]},
+                         xmp_packet.read(segment[4 + len(containers.XMP_HEAD):]))
         self.assertEqual("Beach", field_of(a, "XMP:Subject"))
         found = self.check()
         self.assert_agreed(found, 1)
-        # The caption cleared: the own writer refuses the packet, so the journaled side falls to ExifTool's rewrite
-        # too; the two agree, and the copies read the same (no difference).
-        self.assertEqual({"rewrite, own rewrite": 1}, found["how"]["caption cleared"])
-        self.assertIn("caption cleared: 1 written, 1 agreed on patch or rewrite, 0 held it already (ExifTool rewrite, own "
-                      "rewrite 1)", "\n".join(metadata_check.lines(found)))
+        # The caption cleared: the own writer patches the packet where ExifTool's side rewrites it; the copies read the
+        # same (no difference).
+        self.assertEqual({"rewrite, own patch": 1}, found["how"]["caption cleared"])
+        self.assertIn("caption cleared: 1 written, 0 agreed on patch or rewrite, 0 held it already (ExifTool rewrite, own "
+                      "patch 1)", "\n".join(metadata_check.lines(found)))
 
     def test_a_photo_whose_thumbnail_holds_an_orientation_turns_alike(self):
         from PIL import Image
