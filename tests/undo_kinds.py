@@ -27,6 +27,7 @@ OPERATIONS = {
     "refresh_rows": ("refresh",),
     baking.OPERATION: ("bake",),
     "set root: %s": ("set root",),
+    "remove root: %s": ("remove root",),
 }
 
 #: A write of photo files' fields through file_changes.write_fields (tagging.change_each and face_people.write_tags
@@ -75,6 +76,4 @@ LEFT = {
                         "is deleted)"),
     file_journal.DELETE: ("a Delete's crash record (file_journal.INTERNAL), never listed nor undone (its sentence): "
                           "tests/test_a_delete_cut_short.py"),
-    "remove root: %s": ("the removal of a root, the setting's way the other way round, its undo the setting again: "
-                           "tests/test_setting_a_root.py"),
 }

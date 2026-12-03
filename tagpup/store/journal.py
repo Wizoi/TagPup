@@ -758,10 +758,10 @@ def _not_as_left(conn, change_id, changes):
 
 
 def _newer_overlapping(conn, change_id):
-    """(id, operation) of each change after `change_id`, applied and not undone, that
-    touched a row it touched."""
+    """(id, operation, table) of each change after `change_id`, applied and not undone, that
+    touched a row it touched, and the table of such a row."""
     return conn.execute(
-        "SELECT DISTINCT c.id, c.operation FROM"
+        "SELECT DISTINCT c.id, c.operation, theirs.table_name FROM"
         " (SELECT DISTINCT table_name, row_key FROM change_rows WHERE change_id = ?) mine"
         " JOIN change_rows theirs ON theirs.table_name = mine.table_name AND theirs.row_key = mine.row_key"
         " JOIN changes c ON c.id = theirs.change_id"
@@ -1157,11 +1157,45 @@ def refusal(conn, change_id):
         if blocking is not None:
             return ["change %d was made at schema %d and the library is at %d: its rows may not mean"
                     " what they did (%s)" % (change_id, version, current, blocking)]
-    return (["change %d (%s), applied after it, changed the same rows: undo it first" % (other, name)
-             for other, name in _newer_overlapping(conn, change_id) if not _own_kind(name)]
+    return (_later_rows(conn, change_id)
             + [(FILE_RENAMED_SINCE if renamed else FILE_WRITTEN_SINCE)
                % {"other": other, "operation": name, "photos": photos, "change": change_id}
                for other, name, renamed, photos in _files_since(conn, change_id)])
+
+
+#: Why a change of rows is not undone once a later change, not undone, changed one of its rows.
+CHANGED_SINCE = "change %(other)d (%(operation)s), applied after it, changed the same rows: undo it first"
+
+
+def _later_rows(conn, change_id):
+    """The sentences of the changes after change `change_id`, applied and not undone, that refuse its undo for its rows,
+    in their order: each that changed one of the same rows (_newer_overlapping, CHANGED_SINCE), and each of a kind that
+    says itself how it stands (LATER_OWN), sharing rows with it or not."""
+    shared = {}
+    for other, name, table in _newer_overlapping(conn, change_id):
+        shared.setdefault((other, name), set()).add(table)
+    for other, name in _later_own_changes(conn, change_id):
+        shared.setdefault((other, name), set())
+    found = []
+    for (other, name), tables in sorted(shared.items()):
+        why = _later_own(name)
+        sentence = (CHANGED_SINCE % {"other": other, "operation": name} if why is None
+                    else why(conn, change_id, other, name, frozenset(tables)))
+        if sentence:
+            found.append(sentence)
+    return found
+
+
+def _later_own_changes(conn, change_id):
+    """(id, operation) of each change after `change_id`, applied and not undone, of a kind in LATER_OWN: its operation
+    read by the range of its start, never a function of the column."""
+    if not LATER_OWN:
+        return []
+    starts = sorted(LATER_OWN)
+    return conn.execute(
+        "SELECT id, operation FROM changes WHERE id > ? AND undone IS NULL AND status IN ('applied', 'derived_pending')"
+        " AND (%s) ORDER BY id" % " OR ".join("(operation >= ? AND operation < ?)" for _start in starts),
+        [change_id] + [bound for start in starts for bound in (start, start[:-1] + chr(ord(start[-1]) + 1))]).fetchall()
 
 
 def described(conn, change_id):
@@ -1195,12 +1229,18 @@ def _unfiled(conn, writes):
 #: change has them.
 OWN_UNDO = {}
 
+#: How a later change of a kind whose way back is its own stands against the undo of an earlier change, in place of the
+#: rule of the rows they share (CHANGED_SINCE): {the start of its operation: why(conn, change_id, later_id, operation,
+#: shared)}, a sentence refusing the undo of change `change_id`, or None; `shared` the tables of the rows both recorded
+#: (empty: none). A set of a root changed only the spelling of the photo rows it shares, the earlier change's values read
+#: in the library's form now (_load); a removal of one refuses an earlier change that recorded a row of its root, shared
+#: or not. Filled by tagpup.store.roots_convert with OWN_UNDO.
+LATER_OWN = {}
 
-def _own_kind(name):
-    """Is `name` the operation of a kind whose way back is its own (OWN_UNDO)? Such a change, later than another, does
-    not refuse the other's undo for the rows they share: it changed only their spelling (a set root converts a path to
-    its root's row), and the other's recorded values are read in the library's form now (_load)."""
-    return any(name.startswith(start) for start in OWN_UNDO)
+
+def _later_own(name):
+    """LATER_OWN's way of the change whose operation is `name`, or None for a kind that has none."""
+    return next((why for start, why in LATER_OWN.items() if name.startswith(start)), None)
 
 
 def _own(conn, change_id):

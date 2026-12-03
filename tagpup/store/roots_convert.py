@@ -16,7 +16,10 @@ undo (journal.refusal). The other tables (change_files, added_folders) are conve
 **Its undo is its own** (journal.OWN_UNDO, `_way_back`): the other direction run on the rows as they are now, and the
 settings as the change found them. A set's undo is refused, besides, while a later change not undone recorded a photo's
 path under the root (a photo indexed or deleted under it since): undone after it, that change's own undo would write a
-row of a root the library no longer has.
+row of a root the library no longer has. The same holds the other way (journal.LATER_OWN, `_stands`): a removal refuses
+the undo of an earlier change not undone that recorded a photo's path of the root (a sync's removal of a photo under it,
+a rename), shared with it or not, until the removal is undone; a set does not refuse an earlier change for the photo
+rows they share, whose spelling alone it changed.
 
 **Refused**, nothing written, each reason a count and never a path: a root of that name already (or, removing, none); a
 place nesting with another root's place or address; an unfinished change of photo files; a row that does not convert
@@ -241,6 +244,26 @@ def _later(conn, change_id, name):
             for later, operation in named.items()]
 
 
+def _recorded_of(conn, change_id, name):
+    """Did change `change_id` record a photo's path of root `name`, before or after? Its rows by idx_change_rows_change,
+    the first found ends the read."""
+    for old, new in conn.execute("SELECT old, new FROM change_rows WHERE change_id = ? AND table_name = 'photos'"
+                                 " AND column_name = 'path'", (change_id,)):
+        if store_roots.of_root(old, name) or store_roots.of_root(new, name):
+            return True
+    return False
+
+
+def _stands(conn, change_id, later_id, operation, shared):
+    """journal.LATER_OWN's way of a set or a removal of a root, change `later_id`, applied after change `change_id`: why
+    it refuses the earlier one's undo, or None. A removal refuses it when the earlier change recorded a photo's path of
+    the root: undone after the removal, it would put back a row of a root the library no longer has."""
+    if operation.startswith(REMOVE % "") and _recorded_of(conn, change_id, operation[len(REMOVE % ""):]):
+        return ("change %d (%s), applied after it, removed the root %s of rows it recorded: undo it first"
+                % (later_id, operation, operation[len(REMOVE % ""):]))
+    return None
+
+
 # ---- The change --------------------------------------------------------------------------------------------------------
 
 def _convert(conn, name, address, places, forward, ignored=(), settings=None):
@@ -379,3 +402,4 @@ def _way_back(conn, change_id, recorded, again):
 
 
 journal.OWN_UNDO.update({SET % "": _way_back, REMOVE % "": _way_back})
+journal.LATER_OWN.update({SET % "": _stands, REMOVE % "": _stands})

@@ -180,6 +180,31 @@ class SettingARoot(unittest.TestCase):
         self.assertIn("recorded photos under the root", journal_service.undo(self.side.library, change,
                                                                              apply=True).refused)
 
+    def test_a_removal_refuses_the_undo_of_an_earlier_change_that_recorded_rows_of_its_root_until_it_is_undone(self):
+        """While the root is set, a sync removes the row of a photo whose file is gone and a later change renames
+        another photo's row; then the root is removed, and the owner clicks Undo on the sync's removal in History.
+        Undone after the removal, either would put back a row of a root the library no longer has: each is refused
+        naming the removal, History offers no Undo, nothing is written; undone in order, all three are."""
+        self.change_of(self.set())
+        rooted = [row for row in self.side.rows(
+            "SELECT id, path FROM photos WHERE id NOT IN (SELECT photo_id FROM faces) ORDER BY id") if row[1].startswith("@")]
+        (gone_id, gone_path), (renamed_id, renamed_path) = rooted[:2]
+        removal = journal.apply(self.side.db_path, "sync", [journal.delete("photos", (gone_id,), {"path": gone_path})])
+        renamed = journal.apply(self.side.db_path, "a change of a photo's path", [
+            journal.update("photos", (renamed_id,), {"path": renamed_path}, {"path": renamed_path[:-4] + " (2).jpg"})])
+        removed = self.change_of(roots_service.remove_root(self.side.library, rl.NAME, apply=True))
+        because = "change %d (%s), applied after it" % (removed, roots_convert.REMOVE % rl.NAME)
+        before = self.state()
+        for earlier in (removal.change_id, renamed.change_id):
+            with self.subTest(earlier=earlier):
+                self.assertIn(because, journal_service.refusals(self.side.library, [{"id": earlier}])[earlier])
+                self.assertIn(because, journal_service.undo(self.side.library, earlier, apply=False).refused)
+                self.assertIn(because, journal_service.undo(self.side.library, earlier, apply=True).refused)
+                self.assertEqual(before, self.state(), "a refused undo wrote")
+        for change in (removed, renamed.change_id, removal.change_id):
+            self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
+        self.assertIn(gone_path, self.side.raw_paths())
+        self.assertIn(renamed_path, self.side.raw_paths())
 
 if __name__ == "__main__":
     unittest.main()
