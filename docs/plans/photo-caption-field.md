@@ -1,7 +1,6 @@
 # A caption field for a photo
 
-Status: planned 2026-12-03, ON HOLD (owner, 2026-12-03: wait until the title pass for caption-only photos is settled, #3671,
-`scripts/promote_captions_to_titles.py`). Nothing built. Swept by the Files owner (write semantics) and the Integration owner
+Status: planned 2026-12-03, hold lifted 2026-12-04 (the title pass, #3671, is done). Choices answered. Nothing built. Swept by the Files owner (write semantics) and the Integration owner
 (page, save route, read side). No migration, no Data change, no new table.
 
 ## What the owner asked (2026-12-03)
@@ -38,7 +37,7 @@ already searched by words (`photos.captions`, the word index); sort by caption r
   live rows hold it in IPTC only). XMP-only when the value is not empty, as every keyword/title save (`XMP_ONLY`).
 - **Words**: `rename.js` and `edits.js` say "caption" but mean the title (`names.caption_for_name = title_of`): reworded in the
   same branch. `photo.captions = [newTitle]` (edits.js, grid.js) is dropped for `photo.caption`.
-- Not in this feature: the phone page, the library cards, the MCP (the owner named the image edit section).
+- Not in this feature: the library cards, the MCP. The phone page IS (owner, 2026-12-04): cut 4.
 
 ## Cuts (each one concern, about 600 lines or fewer)
 
@@ -56,9 +55,6 @@ already searched by words (`photos.captions`, the word index); sort by caption r
 whose IPTC cut is 64; a caption equal to the title is cleared by the duplicate sweep if it runs again (26 / 51 / 0 / 585);
 a caption with a line break and `$`/`@` on an ExifTool-written file (TIFF/PNG) errors after the plan is committed.
 
-## The owner's choices (asked when this is taken off hold; recommendations first)
+## The owner's choices (answered 2026-12-04, DECISIONS 2026-12-04)
 
-(i) Typing a caption on a photo whose Description is shown as its title promotes the shown text to the Title and writes the new
-caption in one change (recommended). (ii) The box opens itself when the photo holds a caption (recommended). (iii) A page save
-writes XMP and IPTC; the EXIF copies follow only where the block already holds them (0 live third texts). (iv) A cleared caption
-clears every copy. (v) No caption on the phone page.
+(i) Promote the shown text to the Title and write the new caption in one change. (ii) The box opens itself when the photo holds a caption. (iii) A page save writes XMP and IPTC; the EXIF copies follow only where the block already holds them. (iv) A cleared caption clears every copy. (v) **The phone page gets the caption box too** (against the recommendation): a fourth cut, planned with the phone viewer's owner before a worker is briefed; the hold is lifted.
