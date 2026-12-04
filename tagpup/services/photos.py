@@ -62,6 +62,9 @@ def page_record(path, meta, mtime=0.0, size=0):
         # stored `captions`, whose order is the indexer's of the day: a row stored before the title came first showed
         # its Description while the save read its Title, and every save of it was refused as changed on disk (#2582).
         "title": core_fields.title_of(raw_meta),
+        # Its caption by the one rule (fields.caption_of over what the file holds): "" while its Description is the
+        # title shown, so no text is shown twice.
+        "caption": core_fields.caption_of(raw_meta),
         "mtime": mtime,
         "size": size,
         "year": year,

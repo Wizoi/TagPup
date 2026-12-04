@@ -1097,6 +1097,7 @@ export function photoRecord(overrides = {}) {
     tags: [],
     people: [],
     title: "",
+    caption: "",
     mtime: 1600000000,
     size: 1024,
     year: "2020",
