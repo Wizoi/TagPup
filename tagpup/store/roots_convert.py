@@ -241,10 +241,9 @@ def _native_under(conn, place):
     (a row inside a deeper root's place is that root's row, `@inner/...`, and is not among them)."""
     counted = {}
     for table, _key, column in store_roots.PATH_COLUMNS:
-        equals, at = paths.sql_equals(column, place)
-        under, below = paths.sql_under(column, place)
+        where, params = store_roots.sql_at_or_under(column, place, machine.IDENTITY)
         counted["%s.%s" % (table, column)] = conn.execute(
-            "SELECT COUNT(*) FROM %s WHERE %s OR %s" % (table, equals, under), at + below).fetchone()[0]
+            "SELECT COUNT(*) FROM %s WHERE %s" % (table, where), params).fetchone()[0]
     return counted
 
 
