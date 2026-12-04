@@ -143,6 +143,17 @@
     white-space: nowrap;
 }
 
+/* Which of the library's roots holds the folder, as the server says; a folder under none is marked, not refused. */
+.folder-manager-root {
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.folder-manager-root.outside {
+    color: #fbbf24;
+}
+
 .folder-manager-filter {
     width: 100%;
     box-sizing: border-box;

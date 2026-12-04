@@ -4,7 +4,9 @@
  *
  * The replies are the server's own (tagpup.web.folder_routes), captured from a sandbox library holding four photos in
  * three folders, one of them gone from disk; the sandbox's folder is written D:\Pictures, and the folders above it,
- * which its temporary folder added to the list, are left out.
+ * which its temporary folder added to the list, are left out. Which root holds each folder is said as the server says it
+ * on a library shaped like the owner's map (tests/test_adding_a_folder_says_its_root.py): `pictures`, with
+ * `cross-country` and `parkrun` set inside it.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -170,6 +172,51 @@ describe("the library's folders, to remove one", () => {
 });
 
 describe("adding folders", () => {
+  test("each folder offered says which of the library's roots holds it; one under none is marked, and still ticked", async (t) => {
+    const RUNNING = `${PICTURES}\\Running`;
+    const SCANS = "D:\\Scans";
+    const placed = (root, said, over = []) => ({ root, over_root: over, root_said: said });
+    const AROUND = "under pictures, over the root cross-country, over the root parkrun";
+    const replies = {
+      [RUNNING]: { parent: RUNNING, own_images: 2, own_indexed: 0, has_subfolders: true,
+        ...placed("pictures", AROUND, ["cross-country", "parkrun"]),
+        folders: [
+          { path: `${RUNNING}\\Cross Country`, name: "Cross Country", images: 5, has_subfolders: true, indexed: 0,
+            ...placed("cross-country", "under cross-country") },
+          { path: `${RUNNING}\\Parkrun`, name: "Parkrun", images: 3, has_subfolders: false, indexed: 0,
+            ...placed("parkrun", "under parkrun") },
+        ] },
+      [SCANS]: { parent: SCANS, own_images: 0, own_indexed: 0, has_subfolders: true, ...placed(null, "outside every root"),
+        folders: [{ path: `${SCANS}\\Old Albums`, name: "Old Albums", images: 7, has_subfolders: false, indexed: 0,
+          ...placed(null, "outside every root") }] },
+    };
+    const chosen = [RUNNING, SCANS];
+    const server = serverFor()
+      .first("/api/browse-folder", () => ({ path: chosen.shift() }))
+      .first("/api/folder/subfolders", (url) => replies[new URL(url, "http://localhost").searchParams.get("path")]);
+    const ctx = await openManager(t, { server });
+    const whereOf = () => addRows(ctx.document).map((row) => {
+      const where = row.querySelector(".folder-manager-root");
+      return [row.querySelector(".folder-manager-name").textContent, where.textContent, where.classList.contains("outside")];
+    });
+
+    await browse(ctx);
+    assert.deepEqual(whereOf(), [
+      ["Running  (this folder itself)", AROUND, true],
+      ["Cross Country", "under cross-country", false],
+      ["Parkrun", "under parkrun", false],
+    ]);
+    await browse(ctx);
+    assert.deepEqual(whereOf(), [["Old Albums", "outside every root", true]]);
+    assert.equal(rowOf(addRows(ctx.document), "Old Albums").querySelector("input").checked, true,
+      "a folder under no root may still be added");
+
+    // A library with no root: nothing is said of roots.
+    const plain = await openManager(t);
+    await browse(plain);
+    assert.equal(part(plain.document, 0).querySelectorAll(".folder-manager-root").length, 0);
+  });
+
   test("a folder wholly in the library says so and is not ticked; a new one is", async (t) => {
     const ctx = await openManager(t);
     await browse(ctx);

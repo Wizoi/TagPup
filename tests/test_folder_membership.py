@@ -3,8 +3,9 @@
 With kr-track selected, the owner opened a folder another library held, on a network
 share outside kr-track's root folders, and Suggest made 25 rows for its photos in
 kr-track without asking (2026-09-28). The page is to ask first -- "Add this folder to
-kr-track?" -- saying how many photos the folder holds, whether it is outside the
-library's roots (and no other library: the page names only its own). This is what it asks:
+kr-track?" -- saying how many photos the folder holds (and no other library: the page
+names only its own); which of the library's roots holds it is
+tests/test_adding_a_folder_says_its_root.py. This is what it asks:
 tagpup.services.libraries.membership, and GET /api/folder/membership.
 
 A folder is a library's when the library holds a photo directly in it
@@ -108,33 +109,34 @@ class Membership(Libraries, unittest.TestCase):
         self.make(self.home.root)
 
     def test_a_folder_another_library_holds(self):
-        found = library_actions.membership(self.harbour, self.lighthouse, roots=[os.path.dirname(self.regatta)])
+        found = library_actions.membership(self.harbour, self.lighthouse)
         self.assertEqual({
             "library": "harbour", "folder": self.lighthouse, "photos": 3, "photos_held": 0, "photos_ignored": 0,
             "photos_not_held": 3, "folders_not_held": 1, "first_not_held": self.lighthouse,
-            "has_roots": True, "under_roots": False, "ignored": False, "permanent_delete": False, "permanent_reason": None,
+            "ignored": False, "root": None, "over_root": [], "root_said": None, "permanent_delete": False,
+            "permanent_reason": None,
         }, found)
 
     def test_a_held_folder_with_a_subfolder_not_held(self):
-        found = library_actions.membership(self.harbour, self.regatta, roots=[self.regatta])
+        found = library_actions.membership(self.harbour, self.regatta)
         self.assertEqual((3, 2, 1, 1, self.scans), (found["photos"], found["photos_held"], found["photos_not_held"],
                                                    found["folders_not_held"], found["first_not_held"]))
 
     def test_its_ignored_subfolder_is_neither_held_nor_offered(self):
-        found = library_actions.membership(self.harbour, self.regatta, roots=[self.regatta], ignored=[self.scans])
+        found = library_actions.membership(self.harbour, self.regatta, ignored=[self.scans])
         self.assertEqual((3, 2, 1, 0, 0, None), (found["photos"], found["photos_held"], found["photos_ignored"],
                                                  found["photos_not_held"], found["folders_not_held"],
                                                  found["first_not_held"]))
-        self.assertEqual((True, True, False), (found["has_roots"], found["under_roots"], found["ignored"]))
+        self.assertFalse(found["ignored"])
 
     def test_an_ignored_folder_says_so(self):
-        found = library_actions.membership(self.harbour, self.scans, roots=[self.regatta], ignored=[self.scans])
-        self.assertEqual((True, True, 0), (found["under_roots"], found["ignored"], found["photos_held"]))
+        found = library_actions.membership(self.harbour, self.scans, ignored=[self.scans])
+        self.assertEqual((True, 0), (found["ignored"], found["photos_held"]))
 
     def test_a_library_without_roots(self):
         found = library_actions.membership(self.quayside, self.lighthouse)
-        self.assertEqual((False, False, 3, 0, 0), (found["has_roots"], found["under_roots"], found["photos_held"],
-                                                   found["photos_not_held"], found["folders_not_held"]))
+        self.assertEqual((None, None, 3, 0, 0), (found["root"], found["root_said"], found["photos_held"],
+                                                 found["photos_not_held"], found["folders_not_held"]))
 
 
 class TheRoute(unittest.TestCase):
@@ -166,7 +168,7 @@ class TheRoute(unittest.TestCase):
                                                 found["photos_not_held"]))
         self.assertNotIn("others", found)
         self.assertNotIn("quayside", reply.get_data(as_text=True))
-        self.assertFalse(found["has_roots"])
+        self.assertIsNone(found["root_said"], "a library with no root says nothing of roots")
         self.assertEqual([], self.opened, "another library was opened to answer")
 
     def test_refuses_what_is_not_a_folder(self):

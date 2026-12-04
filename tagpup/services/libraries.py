@@ -314,7 +314,7 @@ def ignored_photos(ignored):
     return test
 
 
-def membership(library, folder, roots=(), ignored=()):
+def membership(library, folder, ignored=()):
     """What `library` holds of `folder`, for the page to say before anything is done in it:
     {"library" (its name, as the address bar has it), "folder" (as stored), "photos" (on
     disk under it, at any depth), "photos_held" (the library's rows under it),
@@ -325,9 +325,9 @@ def membership(library, folder, roots=(), ignored=()):
     "permanent_delete" (the place has no Recycle Bin: since #694 a photo deleted there is not deleted for good but goes
     through this PC's Recycle Bin, tagpup.files.recycle_bin.delete_file; the name is kept) and "permanent_reason" (why, as a phrase:
     "on a network share", "on a removable drive", "on a substituted (SUBST) drive", "on a drive without a
-    Recycle Bin"; None otherwise; tagpup.files.recycle_bin.no_bin_reason), "has_roots",
-    "under_roots" (the folder is one of `roots` or under one), "ignored" (likewise, of
-    `ignored`)}. One walk of the folder, no file read. Only `library` is opened: the page
+    Recycle Bin"; None otherwise; tagpup.files.recycle_bin.no_bin_reason), "ignored" (the folder is one of `ignored` or
+    under one), and "root", "over_root", "root_said": which of the library's roots holds it (tagpup.services.roots.placer;
+    the page prints `root_said` as it comes)}. One walk of the folder, no file read. Only `library` is opened: the page
     asking is in one library, which does not open, read or name another (2026-10-02)."""
     folder = paths.stored(folder)
     reason = recycle_bin.no_bin_reason(folder)
@@ -344,9 +344,8 @@ def membership(library, folder, roots=(), ignored=()):
         "photos_not_held": sum(1 for p in on_disk if paths.key(os.path.dirname(p)) in unheld_keys),
         "folders_not_held": len(unheld),
         "first_not_held": unheld[0] if unheld else None,
-        "has_roots": bool(roots),
-        "under_roots": _under_any(folder, roots),
         "ignored": _under_any(folder, ignored),
+        **roots_service.placer(library)(folder),
         "permanent_delete": reason is not None,
         "permanent_reason": reason,
     }
@@ -379,7 +378,7 @@ def could_not_check(folder, why):
     return {"folder": paths.stored(folder), "could_not_check": True, "why": why}
 
 
-def membership_checked(library, folder, roots=(), ignored=(), deadline=None):
+def membership_checked(library, folder, ignored=(), deadline=None):
     """membership, for a page's request (phase 9c, findings #568): the walk is made on a thread of its own and waited for
     `deadline` seconds, and a second request for the same folder while one walk is under way is answered by it -- never a
     second walk of one folder, however often the view is opened. A folder on a network share (a UNC path or a mapped
@@ -404,7 +403,7 @@ def membership_checked(library, folder, roots=(), ignored=(), deadline=None):
     if mine:
         def run():
             try:
-                walk.answer = membership(library, folder, roots, ignored)
+                walk.answer = membership(library, folder, ignored)
             except BaseException as problem:   # handed to whoever waits, not lost on this thread
                 walk.error = problem
             finally:

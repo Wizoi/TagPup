@@ -13,6 +13,7 @@ from tagpup.core import paths
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import libraries as library_actions
 from tagpup.services import photos as photo_actions
+from tagpup.services import roots as roots_service
 from tagpup.web import responses, state
 
 routes = Blueprint("folders", __name__)
@@ -123,7 +124,8 @@ def folder_subfolders():
     """The immediate subfolders of a folder, so a parent can be expanded. Indexing
     already recurses, but as one opaque job with one progress bar for the lot; listing
     the children lets each be queued on its own, which is what makes progress legible
-    and lets one bad folder be left out rather than sinking the whole run."""
+    and lets one bad folder be left out rather than sinking the whole run. Each, and the parent, says which of the
+    library's roots holds it, or that none does (tagpup.services.roots.placer: one read of the roots for the list)."""
     library = state.require()
     wanted = request.args.get("path")
     if not wanted:
@@ -144,6 +146,7 @@ def folder_subfolders():
     entries = sorted(entries)
 
     indexed_by_folder = photo_actions.indexed_by_folder(library)
+    where = roots_service.placer(library)
     folders = []
     for name in entries:
         full = os.path.join(parent, name)
@@ -158,6 +161,7 @@ def folder_subfolders():
             # indexed, read "8756 image(s)" as though new and was preselected.
             "indexed": sum(n for folder, n in indexed_by_folder.items()
                            if folder == paths.key(full) or paths.is_under(folder, full)),
+            **where(full),
         })
     own_images, own_subdirs = photo_actions.count_photos(parent, recursive=False)
     return jsonify({
@@ -166,4 +170,5 @@ def folder_subfolders():
         "own_images": own_images,
         "own_indexed": indexed_by_folder.get(paths.key(parent), 0),
         "has_subfolders": own_subdirs,
+        **where(parent),
     })

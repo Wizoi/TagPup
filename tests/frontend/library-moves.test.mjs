@@ -194,7 +194,7 @@ describe("a folder opened in Organize from a view (openInOrganize)", () => {
 
 describe("the banner: the disk holds photos the library does not", () => {
   const FOLDER_VIEW = `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1`;
-  const MEMBERSHIP = { folder: FOLDER, photos: 12, photos_held: 7, photos_not_held: 5, folders_not_held: 1, has_roots: false, under_roots: false };
+  const MEMBERSHIP = { folder: FOLDER, photos: 12, photos_held: 7, photos_not_held: 5, folders_not_held: 1 };
   const banner = (ctx) => ctx.document.getElementById("moves-banner");
   const bannerText = (ctx) => ctx.document.getElementById("moves-banner-text").textContent;
 

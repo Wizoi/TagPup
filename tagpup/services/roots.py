@@ -232,6 +232,28 @@ def problem(library):
         conn.close()
 
 
+def placer(library):
+    """Which of the library's roots holds a folder, on this machine (docs/plans/set-roots-for-a-library.md, design 6): a
+    function of a native folder answering {"root": the root whose place is it or holds it, the deepest of several (the
+    rule of paths.Roots.locate), else None; "over_root": [the library's roots whose place lies inside it]; "root_said":
+    what the pages print of it -- "under pictures", "outside every root", "over the root parkrun", joined -- or None for
+    a library with no root}. The library's roots are read once (store.roots.roots_for), however many folders are asked:
+    a page's list of hundreds of folders is one read. Nothing asks the disk. What Manage folders and the Add dialog show;
+    a folder under no root may still be added (the owner's answer, 2026-12-03)."""
+    roots = store_roots.roots_for(library)
+    if roots.identity:
+        return lambda _folder: {"root": None, "over_root": [], "root_said": None}
+
+    def where(folder):
+        found = roots.locate(folder)
+        over = sorted(name for name, places in roots.locations.items()
+                      if any(paths.is_under(place, folder) for place in places))
+        said = ["under %s" % found[0]] if found else ([] if over else ["outside every root"])
+        said += ["over the root %s" % name for name in over]
+        return {"root": found[0] if found else None, "over_root": over, "root_said": ", ".join(said)}
+    return where
+
+
 # ---- Setting a root, and removing one -----------------------------------------------------------------------------
 
 def _clash(placed, name, location):

@@ -121,8 +121,11 @@ export function askToAdd(found) {
     } else {
         fact(`${plural(found.photos || 0, 'photo', 'photos')}, none of them in ${name}.`);
     }
-    if (found.has_roots && !found.under_roots) {
-        fact(`Outside ${name}'s root folders.`, 'add-folder-warning');
+    // Which of the library's roots holds it, as the server says (tagpup.services.roots.placer): a warning when none
+    // does, or when another root's place lies inside it.
+    if (found.root_said) {
+        const plain = found.root && !(found.over_root || []).length;
+        fact(`This folder is ${found.root_said}.`, plain ? 'add-folder-note' : 'add-folder-warning');
     }
     if (found.photos_ignored > 0) {
         fact(`${plural(found.photos_ignored, 'photo', 'photos')} in folders ${name} ignores stay out.`,
