@@ -280,6 +280,39 @@ class MakingALibraryWithARoot(unittest.TestCase):
         self.assertIsNone(again.refused, again.refused)
         self.assertEqual((0, None), (again.changed, again.details.get("change")))
 
+    def test_a_library_holding_the_root_on_a_map_that_does_not_place_it_is_not_moved_by_a_create(self):
+        """A PC whose map does not place the library's root (a new PC, a map emptied): a create naming the root at
+        another folder would write the map there, every row of the library then opened at an unchecked folder. It is
+        refused, the map untouched: moving a root is Roots' Change location, which looks at the photos first. At the
+        folder the map places it, the create is answered as made."""
+        self.assertEqual(200, self.create().status_code)
+        db_path = self.home.library("harbour_lib.db")
+        regatta = os.path.join(self.photos, "2025 Regatta")
+        self.assertIsNone(library_actions.add(Library(db_path), [regatta],
+                                              lambda folders: Result(details={"queued": folders})).refused)
+        photo = os.path.join(regatta, "IMG_0001.jpg")
+        conn = db.connect(db_path)
+        try:
+            photo_rows.add_read(conn, photo, rl.read(photo))
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual([("@%s/2025 Regatta/IMG_0001.jpg" % NAME,)], self.rows("harbour_lib", "SELECT path FROM photos"))
+        os.remove(config.machine_roots_path())
+        elsewhere = os.path.join(self.home.root, "Other Photos")
+        rl.make_jpeg(os.path.join(elsewhere, "IMG_0009.jpg"))
+
+        moved = self.create(folder=elsewhere)
+        self.assertEqual(400, moved.status_code, moved.data)
+        self.assertIn("Change location", moved.get_json()["error"])
+        self.assertEqual({}, config.machine_roots(), "the map was written at a folder nobody checked")
+        self.assertEqual(1, len(self.set_changes("harbour_lib")))
+
+        config.add_machine_root(NAME, self.photos)
+        again = self.create()
+        self.assertEqual(200, again.status_code, again.data)
+        self.assertEqual({NAME: (self.photos,)}, self.map())
+
     def test_a_library_there_already_holding_photos_under_the_folder_is_not_converted_by_a_create(self):
         self.assertEqual(200, self.create(name=None).status_code)
         photo = os.path.join(self.photos, "2025 Regatta", "IMG_0001.jpg")

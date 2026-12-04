@@ -141,7 +141,10 @@ def create(db_path, root=None, machine=None):
     with the root sets it. A library there already is given the root when it holds no photo under
     its place (the store's dry run, _not_given), and refused when it does: setting a root converts
     rows, its Roots' to do with the dry run shown. One holding the root already is answered as made,
-    changed 0 (a second tab, a retry after a reply lost), the map written if it did not place it.
+    changed 0 (a second tab, a retry after a reply lost), when this machine's map places the root at
+    that folder; when the map places it nowhere it is refused, the map untouched: writing the map at
+    the folder typed would open every row of the library there unchecked, and moving a root is Roots'
+    Change location, which looks at the photos first.
     The lock is held while the library is looked for, the map written and the library made, never
     across set_root's walk of the root.
 
@@ -165,7 +168,7 @@ def create(db_path, root=None, machine=None):
     with db.lock_for(db_path):
         existed = os.path.exists(db_path)
         if existed and root is not None:
-            refusal = _not_given(db_path, root)
+            refusal = _not_given(db_path, root, machine)
             if refusal:
                 result.refuse(refusal)
                 return result
@@ -203,16 +206,21 @@ def _holds(db_path, name):
     return any(each["name"] == name for each in store_roots.listing(db_path))
 
 
-def _not_given(db_path, root):
+def _not_given(db_path, root, machine):
     """Why a library there already is not given `root` by a create, or None: one made by a newer TagPup, the store's
-    refusal of the root (its dry run, which walks nothing: roots_convert.change), or photos under its place. None too
-    for one holding the root already."""
+    refusal of the root (its dry run, which walks nothing: roots_convert.change), or photos under its place. One holding
+    the root already: None when this machine's map places it at that folder (the map as it is now, under the create's
+    lock), else refused (a map placing it at another folder refused it before: roots.placeable)."""
     try:
         bring_up_to_date(db_path)
     except NewerLibrary as e:
         return str(e)
     if _holds(db_path, root[0]):
-        return None
+        if any(paths.same(root[1], place) for place in machine.roots().get(root[0], ())):
+            return None
+        return ("A library called %s holds the root %s already, and this PC does not keep that root anywhere: open the "
+                "library and say where it is with Roots' Change location, which looks at its photos there first."
+                % (picker_name(os.path.basename(db_path)), root[0]))
     report = roots_convert.change(db_path, root[0], [root[1]])
     if report["refused"]:
         return "The root was not set: %s." % "; ".join(report["refused"])
