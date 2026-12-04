@@ -3,6 +3,7 @@
   "reply": [
    {
     "camera": "",
+    "caption": "",
     "filename": "IMG_0002.jpg",
     "lens": "",
     "media": "photo",
@@ -23,12 +24,14 @@
      "title",
      "date",
      "rotate",
-     "name"
+     "name",
+     "caption"
     ],
     "year": "2020"
    },
    {
     "camera": "",
+    "caption": "",
     "filename": "IMG_0001.jpg",
     "lens": "",
     "media": "photo",
@@ -49,12 +52,14 @@
      "title",
      "date",
      "rotate",
-     "name"
+     "name",
+     "caption"
     ],
     "year": "2020"
    },
    {
     "camera": "",
+    "caption": "",
     "filename": "IMG_0003.jpg",
     "lens": "",
     "media": "photo",
@@ -74,7 +79,8 @@
      "title",
      "date",
      "rotate",
-     "name"
+     "name",
+     "caption"
     ],
     "year": "Unknown"
    }
