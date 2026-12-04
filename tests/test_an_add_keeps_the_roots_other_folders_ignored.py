@@ -21,6 +21,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
+import photo_rows  # noqa: E402
 import roots_library as rl  # noqa: E402
 
 from tagpup import runtime  # noqa: E402
@@ -106,6 +107,49 @@ class AnAddUnderARoot(unittest.TestCase):
         self.assertTrue(changed.ok, changed.message())
         self.assertEqual(([self.coast], []), (second.taken, second.put))
         self.assertEqual([self.sailing], self.ignored())
+
+    def test_an_entry_put_on_above_the_folder_after_the_walk_refuses_the_edit_and_a_retry_builds_on_it(self):
+        # The Add of Sailing/Day 1 walks the root; the Add of Regatta then takes the root off and puts 2024 Sailing on.
+        day = os.path.join(self.sailing, "Day 1")
+        late = settings.Unignoring(self.library, [day])
+        self.assertIsNone(self.add(self.regatta).refused)
+        refused = late.apply()
+        self.assertIn("%s was put on the ignored list meanwhile: add the folder again." % self.sailing,
+                      refused.refused or "")
+        self.assertEqual([self.sailing, self.coast], self.ignored(), "nothing written")
+        again = self.add(day)
+        self.assertIsNone(again.refused, again.refused)
+        self.assertEqual(([self.sailing], []), (again.details["unignored"], again.details["ignored_instead"]))
+        self.assertEqual([self.coast], self.ignored())
+        self.assertEqual([day, self.regatta], self.added())
+
+    def test_a_folder_found_under_an_entry_put_on_after_the_walk_is_not_put_on_again(self):
+        # A library holding rows under its ignored root, as one ignored before the rule (settings.ignores_refusal)
+        # refused it: photo_index holds 19 photos in 4 folders under its ignored folders (counted 2026-12-04). 2025
+        # Coast holds an indexed photo, so the walk finds its Day 2 (the topmost holding none); an Ignore of 2025 Coast
+        # is saved before the Add's edit (nothing under it held while the root is ignored).
+        other = Library(self.home.library("legacy.db"))
+        library_actions.create(other.path)
+        settings.of(other)
+        library_actions.record_added(other, [self.coast], subfolders=False)
+        conn = db.connect(other.path)
+        try:
+            photo_rows.add_read(conn, os.path.join(self.coast, "IMG_0002.jpg"), {})
+            conn.commit()
+        finally:
+            conn.close()
+        with mock.patch.object(settings, "ignores_refusal", return_value=None):
+            self.assertTrue(settings.change(other, {settings.IGNORED: self.photos}).ok)
+        day = os.path.join(self.coast, "Day 2")
+        rl.make_jpeg(os.path.join(day, "IMG_0005.jpg"))
+        unignoring = settings.Unignoring(other, [self.regatta])
+        ignored = settings.ignore_folder(other, self.coast)
+        self.assertEqual((None, 1), (ignored.refused, ignored.changed))
+        changed = unignoring.apply()
+        self.assertTrue(changed.ok, changed.message())
+        self.assertEqual(([self.photos], [self.sailing]), (unignoring.taken, unignoring.put),
+                         "Day 2 put on beneath 2025 Coast, which ignores it already")
+        self.assertEqual([self.sailing, self.coast], sorted(settings.of(other).ignored, key=paths.key))
 
     def test_an_add_interrupted_after_the_list_is_edited_is_settled_by_the_next_add(self):
         with mock.patch.object(library_actions, "_record_held", side_effect=RuntimeError("the process ended here")):
