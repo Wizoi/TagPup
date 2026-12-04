@@ -50,9 +50,10 @@ MOVE_JOB = "change location of root %s"
 BEHIND = ("This library is older than this version of TagPup: open it with TagPup or the CLI once so that it "
           "updates, then try again.")
 
-#: What TagTuner can and cannot see of what runs, said wherever a move is refused or offered.
-SEES_ONLY_ITS_OWN = ("TagTuner sees only its own runs: before moving a root, stop Suggest in "
-                     "TagPup, any index you started from the command line, and a sync.")
+#: What the server cannot see of what runs, said wherever a change of a root is refused or offered: its own runs,
+#: and the jobs the library records, are seen; a run of another program is not.
+SEES_ONLY_ITS_OWN = ("Only this server's runs and the jobs the library records are seen: before changing a root, "
+                     "stop any index, Suggest or sync you started from the command line.")
 
 def _library_roots(library):
     try:

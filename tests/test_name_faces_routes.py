@@ -170,7 +170,8 @@ class TwoClicksAndBusyLibraries(RoutesCase):
     def test_the_writes_that_would_be_written_over_are_refused_while_names_are_given(self):
         # #871: the plan was read, and a name given meanwhile would make it stale.
         import re
-        writing = {"/api/sync": {"apply": True}, "/api/history/<int:change_id>/undo": {"apply": True}}
+        writing = {"/api/sync": {"apply": True}, "/api/history/<int:change_id>/undo": {"apply": True},
+                   **{"/api/roots/" + each: {"dry_run": False} for each in ("add", "remove", "change-location")}}
         guarded = {"/harbour" + re.sub(r"<[^>]+>", "1", path): writing.get(path, {}) for path in sorted(name_faces_routes.GUARDED)}
         with self.while_names_are_given():
             for kind, client in self.apps.items():

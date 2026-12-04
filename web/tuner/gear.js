@@ -1,20 +1,20 @@
 // TagTuner's page: the gear in its header (web/common/gear.js) -- the tag editor, the
 // library's settings (web/common/settings-dialog.js), its history of changes, each
 // undoable (web/common/history-dialog.js), the folders to review (review.js), the roots
-// and where this computer keeps them (roots.js), adding and removing folders
+// and where this computer keeps them (web/common/roots-dialog.js), adding and removing folders
 // (web/common/folder-manager.js), and TagPup on this library.
 import { openFolderManager } from './common/folder-manager.js';
 import { wireGear } from './common/gear.js';
 import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
 import { openHistory } from './common/history-dialog.js';
 import { openSettings } from './common/settings-dialog.js';
+import { openRoots } from './common/roots-dialog.js';
 import { wireTagEditor } from './common/tag-editor.js';
 import { fetchKnownPeople } from './shared.js';
 import { fetchPhotos, refreshSidebarQuietly } from './sidebar.js';
 import { indexingQueued } from './indexing.js';
 import { startNamingFaces } from './name-faces.js';
 import { openReview } from './review.js';
-import { openRoots } from './roots.js';
 
 /**
  * The tag editor, reading the tree itself each time it opens: this page keeps none.
