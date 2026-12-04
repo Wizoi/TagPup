@@ -6,9 +6,12 @@ How it fails, each a test: the dry run writes nothing; interrupted part-way (a c
 its commit) the library is as it was and the map's entry for a root no library has is harmless, the next try sets it;
 two clicks on Set (or two processes) set it once, the second told so; an index running in the library (any process's:
 the library's job runs) refuses it, nothing written, instead of the index stopping for RootsChanged; two libraries
-holding one folder share a root of one name and are refused a second name over it; a later change of the converted
-rows, or of a photo under the root since, refuses the undo until it is undone first. Fictional names; a home of the
-test's own; rows as the indexer stores them (tests/roots_library.py).
+holding one folder share a root of one name and are refused a second name at its place; a later change of the converted
+rows, or of a photo under the root since, refuses the undo until it is undone first. Roots nest as the owner's map has
+them (one outer root, two inside it; the deeper root wins): the outer root set over rows under a place only the map keeps
+takes them all; set on a library holding an inner root, it takes only the rows outside it; an inner root set over rows the
+library holds under its outer root is refused with their count (moving rows between roots is not built). Fictional
+names; a home of the test's own; rows as the indexer stores them (tests/roots_library.py).
 """
 import json
 import os
@@ -153,9 +156,84 @@ class SettingARoot(unittest.TestCase):
         other = rl.Side(self.home, "quay", real=2, bulk=3, outside=1, share=self.side)
         self.assertEqual(self.under, self.set().changed)
         clash = self.set(side=other, name="photos")
-        self.assertIn("one root holds each folder", clash.refused)
+        self.assertIn("is listed under %r and under 'photos'" % rl.NAME, clash.refused, "the map's rule: check_locations")
         self.assertEqual([], [p for p in other.raw_paths() if p.startswith("@")])
         self.assertEqual(self.under, self.set(side=other).changed, "the same name: the map's place shared")
+
+    def inner(self):
+        """The two inner roots' places, folders of the side's Pictures folder, as the owner's map has them."""
+        return {"parkrun": os.path.join(self.side.pictures, rl.FOLDERS[0]),
+                "cross-country": os.path.join(self.side.pictures, rl.FOLDERS[1])}
+
+    def held_under(self, place):
+        return len([p for p in self.side.real + self.side.rows_only if p.startswith(place + os.sep)])
+
+    def test_the_outer_root_set_over_rows_under_a_root_only_the_map_keeps_takes_them_all(self):
+        """Another library holds the inner roots; this one, its rows native, takes the outer: every row under it is the
+        outer root's, those under an inner root's place too (only this library's roots place its rows)."""
+        for name, place in self.inner().items():
+            self.assertTrue(rl.machine().add(name, place))
+        done = self.set()
+        self.assertEqual(self.under, done.changed)
+        held = self.side.raw_paths()
+        self.assertEqual(self.under, len([p for p in held if p.startswith("@%s/" % rl.NAME)]))
+        self.assertEqual(sorted(self.side.outside), sorted(p for p in held if not p.startswith("@")))
+        self.assertEqual([], roots_service.check(self.side.library))
+
+    def test_the_outer_root_set_on_a_library_holding_an_inner_root_takes_only_the_rows_outside_it(self):
+        """And its way back: undone from History, or removed, the outer gives back only its own rows, the inner root's
+        left as they were; the inner's undo while the outer is set names the outer's change to undo first (its rows
+        would be left native inside the outer's place)."""
+        start = self.state()
+        place = self.inner()["parkrun"]
+        inner = self.set(name="parkrun", location=place)
+        self.assertEqual(self.held_under(place), inner.changed)
+        inner_rows = [p for p in self.side.raw_paths() if p.startswith("@parkrun/")]
+        self.assertEqual(self.held_under(place), len(inner_rows))
+        with_inner, with_inner_paths = self.state(), self.side.raw_paths()
+        outer = self.set()
+        self.assertIsNone(outer.refused, outer.refused)
+        self.assertEqual(self.under - self.held_under(place), outer.changed)
+        held = self.side.raw_paths()
+        self.assertEqual(inner_rows, [p for p in held if p.startswith("@parkrun/")], "the inner root's rows changed")
+        self.assertEqual(self.under - self.held_under(place), len([p for p in held if p.startswith("@%s/" % rl.NAME)]))
+        self.assertEqual(sorted(self.side.outside), sorted(p for p in held if not p.startswith("@")))
+        self.assertEqual(["parkrun", rl.NAME], sorted(each["name"] for each in self.side.library_roots()))
+        self.assertEqual([], roots_service.check(self.side.library))
+
+        first = journal_service.undo(self.side.library, self.change_of(inner), apply=True)
+        self.assertIn("change %d (%s), applied after it" % (self.change_of(outer), roots_convert.SET % rl.NAME),
+                      first.refused)
+        undone = journal_service.undo(self.side.library, self.change_of(outer), apply=True)
+        self.assertIsNone(undone.refused, undone.refused)
+        self.assertEqual(with_inner, self.state(), "the outer's undo did not give back its rows alone")
+
+        self.assertEqual(self.under - self.held_under(place), self.set().changed)
+        removed = roots_service.remove_root(self.side.library, rl.NAME, apply=True)
+        self.assertIsNone(removed.refused, removed.refused)
+        self.assertEqual(self.under - self.held_under(place), removed.changed)
+        self.assertEqual(with_inner_paths, self.side.raw_paths(), "the outer's removal did not give back its rows alone")
+        self.assertEqual(["parkrun"], [each["name"] for each in self.side.library_roots()])
+
+        last = journal_service.undo(self.side.library, self.change_of(inner), apply=True)
+        self.assertIsNone(last.refused, last.refused)
+        self.assertEqual(start, self.state())
+
+    def test_an_inner_root_over_rows_the_library_holds_under_its_outer_root_is_refused_with_their_count(self):
+        """They would be shadowed (the deeper root wins) and moving rows from one root to another is not built: refused
+        with the count -- the photos' rows and the added folder's -- nothing written, the map not given the inner root."""
+        self.set()
+        before = self.state()
+        place = self.inner()["parkrun"]
+        folder = "@%s/%s" % (rl.NAME, rl.FOLDERS[0])
+        added = [p for p in self.side.raw_paths("added_folders") if p == folder or p.startswith(folder + "/")]
+        self.assertEqual(1, len(added))
+        refused = self.set(name="parkrun", location=place)
+        self.assertIn("%d row(s) held under another of the library's roots lie inside the place of the root parkrun"
+                      % (self.held_under(place) + len(added)), refused.refused)
+        self.assertEqual(before, self.state())
+        self.assertNotIn("parkrun", config.machine_roots())
+        self.assertEqual([rl.NAME], [each["name"] for each in self.side.library_roots()])
 
     def test_a_folder_that_is_not_there_is_refused(self):
         refused = self.set(location=os.path.join(self.side.base, "Not here"))

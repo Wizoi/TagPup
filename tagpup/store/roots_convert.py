@@ -28,7 +28,9 @@ change's undo would write over. An earlier set or removal is refused for any fol
 back writes the lines it recorded, not respelled (two roots set one after the other: the second first).
 
 **Refused**, nothing written, each reason a count and never a path: a root of that name already (or, removing, none); a
-place nesting with another root's place or address; an unfinished change of photo files; a row that does not convert
+place or address the same as another root's of the library (one inside or over another's is fine: the deeper root wins,
+paths.Roots.locate, as the map's own rule has it); rows held by another of the library's roots inside the new root's
+place, which it would shadow (moving rows from one root to another is not built); an unfinished change of photo files; a row that does not convert
 and back to the same file (spelled by the root's share address, or not what to_row writes); two rows that would become
 one; no photo row under the place of a library that holds photos (a wrong place); a row the conversion leaves wrong for
 the roots (roots_check), that was not wrong before. An empty library is the row's insert alone.
@@ -217,6 +219,14 @@ def _under(conn, roots, name):
     return counted
 
 
+def _own_rows(conn, roots, name):
+    """How many rows of the path columns are root `name`'s own (`@name`, `@name/...`), read now: what a removal leaves
+    naming it. _under under that root alone: a root wholly inside its place has rows of its own, which _under, under
+    all the library's roots, counts too."""
+    alone = paths.Roots.of({name: roots.logical.get(name, "")}, {name: list(roots.locations[name])}, roots.map_file)
+    return sum(_under(conn, alone, name).values())
+
+
 def _broken(conn, roots):
     """{(kind, row)} of the rows roots_check finds wrong under `roots`."""
     found, _why = roots_check.broken(conn, roots)
@@ -225,21 +235,22 @@ def _broken(conn, roots):
 
 # ---- What stands in the way ------------------------------------------------------------------------------------------
 
-def _nesting(roots, name):
-    """The roots of `roots` other than `name` whose place or address is the same as, under or over one of `name`'s."""
+def _same_place(roots, name):
+    """The roots of `roots` other than `name` whose place or address is the same as one of `name`'s. One inside or over
+    another's is not among them: the deeper root wins (paths.Roots.locate; paths.check_locations, the map's rule)."""
     def places(each):
         address = roots.logical.get(each, "")
         return list(roots.locations.get(each, ())) + ([address] if paths.is_native_absolute(address) else [])
     mine = places(name)
     return sorted(other for other in roots.logical if other != name and any(
-        paths.same(a, b) or paths.is_under(a, b) or paths.is_under(b, a) for a in mine for b in places(other)))
+        paths.same(a, b) for a in mine for b in places(other)))
 
 
 def _early(conn, name, forward, roots):
     """What refuses the change before a row is read: sentences, never a path."""
     reasons = ["the library has a root called %s already" % name] if forward and name in store_roots.logical(conn) else []
-    reasons += ["the place of the root %s is the same as, inside or over that of the library's root %s: one root holds "
-                "each folder" % (name, other) for other in (_nesting(roots, name) if forward else [])]
+    reasons += ["the place of the root %s is the same as that of the library's root %s: one root holds each folder"
+                % (name, other) for other in (_same_place(roots, name) if forward else [])]
     planned = conn.execute("SELECT COUNT(*) FROM changes WHERE status = 'planned'").fetchone()[0]
     if planned:
         reasons.append("%d change(s) of photo files are not finished: let TagPup finish them, or undo them, first" % planned)
@@ -248,13 +259,31 @@ def _early(conn, name, forward, roots):
 
 def _later(conn, change_id, name):
     """Why the undo of the set of root `name`, change `change_id`, is refused by a later change: each one not undone
-    that recorded a photo's path under the root."""
+    that recorded a photo's path under the root, and each later set of a root around it (_later_around)."""
     named = {}
     for later, operation, old, new in journal.later_values(conn, change_id, "photos", "path"):
         if store_roots.of_root(old, name) or store_roots.of_root(new, name):
             named.setdefault(later, operation)
     return ["change %d (%s), applied after it, recorded photos under the root %s: undo it first" % (later, operation, name)
-            for later, operation in named.items()]
+            for later, operation in named.items()] + _later_around(conn, change_id, name)
+
+
+def _later_around(conn, change_id, name):
+    """Each later set, applied and not undone, of another root the library holds whose place this machine keeps over
+    root `name`'s: undoing `name` first would leave its rows native inside that root's place (the roots check's "left
+    wrong"), so that set is undone first. The later changes by their id (the primary key); the map read only when one
+    is a set of such a root."""
+    held = store_roots.logical(conn)
+    later = [(found, operation[len(SET % ""):]) for found, operation in conn.execute(
+        "SELECT id, operation FROM changes WHERE id > ? AND undone IS NULL AND status IN ('applied', 'derived_pending')"
+        " ORDER BY id", (change_id,)) if operation.startswith(SET % "")]
+    later = [(found, other) for found, other in later if other != name and other in held]
+    if not later or name not in held:
+        return []
+    placed = machine.roots_of({each: held[each] for each in {name} | {other for _found, other in later}}).locations
+    return ["change %d (%s), applied after it, set the root %s around the place of the root %s: undo it first"
+            % (found, SET % other, other, name) for found, other in later
+            if any(paths.is_under(mine, theirs) for mine in placed.get(name, ()) for theirs in placed.get(other, ()))]
 
 
 def _holds_root(name):
@@ -338,6 +367,15 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
     if reasons:
         return report, []
     broken_before, under_before = _broken(conn, before_roots), _under(conn, roots, name)
+    # Rows another of the library's roots holds inside the new root's place: the deeper root would take them, and the
+    # conversion does not move rows from one root to another. Told before anything is converted, so that a place holding
+    # only such rows is not told "none under the root's place".
+    shadowed = sum(1 for kind, _row in _broken(conn, roots) - broken_before if kind == roots_check.SHADOWED) if forward else 0
+    if shadowed:
+        reasons.append("%d row(s) held under another of the library's roots lie inside the place of the root %s, which "
+                       "would take them (the deeper root wins): moving rows from one root to another is not built"
+                       % (shadowed, name))
+        return report, []
     counts = collections.Counter()
     changes = _shift(conn, roots, name, forward, counts)
     changes += _settings(conn, roots, name, forward, ignored, counts) if settings is None else settings
@@ -363,8 +401,8 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
     if wrong:
         reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % wrong)
     under_after = _under(conn, roots, name)
-    left = sum(under_after.values())
-    if not forward and left:
+    left = 0 if forward else _own_rows(conn, roots, name)
+    if left:
         reasons.append("%d row(s) would still name the root %s: they do not convert back to this machine's paths"
                        % (left, name))
     report.update(address=address or "", converted={column: abs(under_after[column] - under_before[column]) for column in under_after},
@@ -411,8 +449,8 @@ def undo_refusals(conn, change_id):
 
 def undo_check(conn, change_id, operation, summary):
     """tagpup.services.journal.UNDO_CHECKS' check of a set or a removal of a root, change `change_id`, on a read-only
-    connection: why its undo is refused before a row is read -- a later change that recorded photos under the root; a
-    change of photo files not finished; undoing a removal, a root of that name again, one nesting with it, or a map that
+    connection: why its undo is refused before a row is read -- a later change that recorded photos under the root, or
+    set a root around it; a change of photo files not finished; undoing a removal, a root of that name again, one nesting with it, or a map that
     does not place it -- or None. What only the rows can say (a row that does not convert back, two that would become
     one) is the rehearsal's, which runs the way back itself."""
     name = summary["root"]

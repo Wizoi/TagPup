@@ -59,7 +59,10 @@ and routes on both pages, add/remove, and the root shown on each folder when add
    converted rows ordinary `RowChange`s so a later change of those rows refuses the undo; an operation-specific undo through
    one registry (`journal.OWN_UNDO`), not a hard-coded branch.
 5. **Later changes**: add, remove (the inverse conversion, journaled; refused while any row names the root), Change
-   location as today (map-only). Roots may not nest; a root with rows is never bare-deleted; renaming is remove + add (not offered).
+   location as today (map-only). Roots may nest, as the map's own rule has it (`paths.check_locations`: the deeper root
+   wins; the live map nests two roots inside a third); one place is never two roots', and a root is not set over rows
+   another of the library's roots holds inside its place (moving rows between roots is not built; review of cut B,
+   2026-12-03); a root with rows is never bare-deleted; renaming is remove + add (not offered).
    Refused while any run of the library, or of a library sharing the root, is under way (as Change location is).
 6. **Adding a folder**: the server answers which root a folder is under (`Roots.locate`): `/api/folder/subfolders` and
    `/api/folder/membership` carry `root` / `over_root`; Manage folders prints "under <root>" / "outside every root";

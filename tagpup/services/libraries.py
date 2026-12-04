@@ -19,7 +19,8 @@ from tagpup.core.result import Result
 from tagpup.files import images, recycle_bin, shares
 from tagpup.services import job_runs, settings
 from tagpup.services import roots as roots_service
-from tagpup.store import added_folders, db, file_journal, photos, schema, taxonomy
+from tagpup.store import added_folders, db, file_journal, photos, roots_convert, schema, taxonomy
+from tagpup.store import roots as store_roots
 from tagpup.store import job_runs as run_rows
 from tagpup.store import folders as store_folders
 
@@ -126,33 +127,108 @@ thread."""
     return thread
 
 
-def create(db_path):
+def create(db_path, root=None, machine=None):
     """Make the library at `db_path`: its folder, its tables, and its first nodes. A
     library already there is brought up to date and its tree left alone.
 
+    With `root`, (a name, a folder of this machine), the library is made holding that root
+    (docs/plans/set-roots-for-a-library.md): what would refuse the root is asked first
+    (roots.placeable; nothing written on its refusal), then this machine's map is written
+    (`machine`, tagpup.services.roots.Machine), then the library is made, then ONE journaled
+    change sets the root on it (roots.set_root, on a library of no rows: nothing converted).
+    Interrupted after the map, the map keeps a root no library has, which is harmless (the other
+    order would refuse every request of the library); after the library is made, the next create
+    with the root sets it. A library there already is given the root when it holds no photo under
+    its place (the store's dry run, _not_given), and refused when it does: setting a root converts
+    rows, its Roots' to do with the dry run shown. One holding the root already is answered as made,
+    changed 0 (a second tab, a retry after a reply lost), when this machine's map places the root at
+    that folder; when the map places it nowhere it is refused, the map untouched: writing the map at
+    the folder typed would open every row of the library there unchecked, and moving a root is Roots'
+    Change location, which looks at the photos first.
+    The lock is held while the library is looked for, the map written and the library made, never
+    across set_root's walk of the root.
+
     Refused, and nothing made, when its name -- the file's, without ".db" or a test
-    prefix -- may not name a library (tagpup.core.validation). changed: 1 when the
-    library was made, 0 when it was there already."""
+    prefix -- may not name a library (tagpup.core.validation), and for every refusal of
+    the root's; the library made, when the root's change is refused, the sentence says the
+    library was made without it. changed: 1 when the library was made, 0 when it was there
+    already; details: `root` and `folder` as set, `change` the journal's change of it."""
     result = Result(attempted=1)
     problem = validation.problem("library name", picker_name(os.path.basename(db_path)))
     if problem:
         result.refuse(problem)
         return result
-    existed = os.path.exists(db_path)
-    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    if root is not None:
+        checked, _placed = roots_service.placeable(root[0], root[1], machine)
+        if checked.refused:
+            return checked
+        root = (checked.details["root"], checked.details["location"])
+        result.details.update(root=root[0], folder=root[1])
+    # Two creates of one library at once (two tabs): one makes it, the other finds it made.
+    with db.lock_for(db_path):
+        existed = os.path.exists(db_path)
+        if existed and root is not None:
+            refusal = _not_given(db_path, root, machine)
+            if refusal:
+                result.refuse(refusal)
+                return result
+        if root is not None:
+            try:
+                machine.add(*root)
+            except ValueError as problem:   # config.MachineMapError: the map changed since it was read
+                result.refuse("The library was not made: %s" % problem)
+                return result
+        os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        try:
+            bring_up_to_date(db_path)
+        except NewerLibrary as e:
+            result.refuse(str(e))   # a library of that name is there, from a newer TagPup: not touched
+            return result
+        taxonomy.seed(db_path)
+        if not existed:
+            # A new library holds the defaults from the start (tagpup.services.settings): it
+            # was made with nothing else, whatever an old config.ini beside it says.
+            settings.stamp(Library(db_path), None)
+    result.changed = 0 if existed else 1
+    if root is None or _holds(db_path, root[0]):
+        return result
+    made = roots_service.set_root(Library(db_path), root[0], root[1], machine, apply=True)
+    if made.refused and not _holds(db_path, root[0]):   # held: another create set it meanwhile
+        result.refuse(("The root was not set: %s" if existed else "The library was made, but not its root: %s")
+                      % made.refused, made.refused_kind)
+        return result
+    result.details["change"] = made.details.get("change")
+    return result
+
+
+def _holds(db_path, name):
+    """Does the library at `db_path` hold root `name`?"""
+    return any(each["name"] == name for each in store_roots.listing(db_path))
+
+
+def _not_given(db_path, root, machine):
+    """Why a library there already is not given `root` by a create, or None: one made by a newer TagPup, the store's
+    refusal of the root (its dry run, which walks nothing: roots_convert.change), or photos under its place. One holding
+    the root already: None when this machine's map places it at that folder (the map as it is now, under the create's
+    lock), else refused (a map placing it at another folder refused it before: roots.placeable)."""
     try:
         bring_up_to_date(db_path)
     except NewerLibrary as e:
-        result.refuse(str(e))   # a library of that name is there, from a newer TagPup: not touched
-        return result
-    taxonomy.seed(db_path)
-    if not existed:
-        # A new library holds the defaults from the start (tagpup.services.settings): it
-        # was made with nothing else, whatever an old config.ini beside it says.
-        settings.stamp(Library(db_path), None)
-    result.changed = 0 if existed else 1
-    return result
-
+        return str(e)
+    if _holds(db_path, root[0]):
+        if any(paths.same(root[1], place) for place in machine.roots().get(root[0], ())):
+            return None
+        return ("A library called %s holds the root %s already, and this PC does not keep that root anywhere: open the "
+                "library and say where it is with Roots' Change location, which looks at its photos there first."
+                % (picker_name(os.path.basename(db_path)), root[0]))
+    report = roots_convert.change(db_path, root[0], [root[1]])
+    if report["refused"]:
+        return "The root was not set: %s." % "; ".join(report["refused"])
+    under = report["converted"].get("photos.path", 0)
+    if under:
+        return ("A library called %s is there already and holds %d photo(s) under %s: open it and set its root there, "
+                "where what it converts is shown first." % (picker_name(os.path.basename(db_path)), under, root[1]))
+    return None
 
 
 # ---- Does a library hold a folder -------------------------------------------------------

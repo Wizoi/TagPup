@@ -705,6 +705,13 @@ async function tickFirstFace(ctx) {
 
 const TUNER_DIALOGS = {
   "Roots": viaTunerGear("library-roots", "roots-modal"),
+  // web/common/new-library.js, one dialog for both pages; TagPup's + is off while a folder is open (folder.js).
+  "New library": {
+    view: folderView,
+    opener: (ctx) => ctx.document.getElementById("btn-create-db"),
+    open: (ctx) => click(ctx.window, ctx.document.getElementById("btn-create-db")),
+    dialog: (ctx) => ctx.document.getElementById("new-library-modal"),
+  },
   "Folders to review": {
     ...viaTunerGear("folders-review", "review-modal"),
     cancelled: (ctx) => assert.deepEqual(posted(ctx, "/api/sync/review/"), [], "Escape included or ignored a folder"),

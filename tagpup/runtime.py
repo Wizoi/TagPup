@@ -57,12 +57,21 @@ from tagpup.jobs import naming_faces
 from tagpup.jobs import recurring, watching
 from tagpup.services import activity, file_changes, indexing, search
 from tagpup.services import job_runs as recorded_runs
+from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings_service
 from tagpup.services import suggester
 from tagpup.services import sync as sync_service
 from tagpup.store import embeddings as store_embeddings
 
 logger = logging.getLogger(__name__)
+
+
+def machine():
+    """This machine's map of the roots (machine_roots.json in the TagPup home), as the services take it
+    (tagpup.services.roots.Machine; they do not import tagpup.config): the one constructor, for TagTuner's Roots, the
+    CLI's `roots` and a library made with its root (tagpup.web.libraries)."""
+    return roots_service.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
+                                 tagpup_config.machine_roots_path, tagpup_config.set_location)
 
 
 def library_settings(library):

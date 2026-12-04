@@ -16,7 +16,6 @@ import logging
 
 from flask import Blueprint, abort, jsonify, request
 
-from tagpup import config as tagpup_config
 from tagpup import runtime as runtimes
 from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import naming_faces
@@ -25,7 +24,6 @@ from tagpup.services import faces as faces_service
 from tagpup.services import identify as identify_service
 from tagpup.services import people as people_service
 from tagpup.services import photos as photo_actions
-from tagpup.services import roots as roots_service
 from tagpup.services import roots_location
 from tagpup.services import tags as tags_service
 from tagpup.web import desktop, face_routes, responses, roots_gate, roots_ingress, state
@@ -501,12 +499,6 @@ def browse_folder():
 # a row (tagpup.services.roots_location; docs/ARCHITECTURE.md, "Roots and machines"). They answer this
 # PC only, as the Activity page does (tagpup.web.security.THIS_PC_ONLY).
 
-def _machine():
-    """This machine's map, handed to the services (they do not import tagpup.config)."""
-    return roots_service.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
-                                 tagpup_config.machine_roots_path, tagpup_config.set_location)
-
-
 def _busy(library, name=None):
     """What runs for `library` in this process (tagpup.web.lifecycle.running_for) and, for root `name`, in each other
     library of the home that holds it too: the machine's map is one for them all."""
@@ -540,14 +532,14 @@ def _root_named(body):
 def roots_list():
     """Each root of the library and where this machine keeps it."""
     library = state.require()
-    found = _roots_answer(lambda: roots_location.overview(library, _machine(), runtimes.home_libraries(web_libraries.test_mode())))
+    found = _roots_answer(lambda: roots_location.overview(library, runtimes.machine(), runtimes.home_libraries(web_libraries.test_mode())))
     found["busy"] = _busy(library)
     return jsonify(found)
 
 
 def _moved(library, name):
     body = request.get_json(silent=True) or {}
-    machine = _machine()
+    machine = runtimes.machine()
     apply = body.get("dry_run") is False
     result = _roots_answer(lambda: roots_location.change_location(
         library, name, body.get("location"), machine, apply=apply, override=body.get("override") is True,

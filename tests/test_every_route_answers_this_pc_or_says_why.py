@@ -38,7 +38,7 @@ OPEN = {
     "acts on this PC's own desktop (a folder dialog, the photo viewer, Explorer): answered as the library's pages are":
         "/api/browse-folder /api/photo/open /api/photo/open-explorer",
     A_LIBRARYS_PAGES: (
-        "/api/autocomplete-folder /api/databases /api/databases/create /api/face-crop /api/face-matches "
+        "/api/autocomplete-folder /api/databases /api/face-crop /api/face-matches "
         "/api/face-matches-unmatched /api/face/match /api/face/unmatch /api/faces/exclude /api/faces/excluded "
         "/api/faces/match-bulk /api/faces/restore /api/faces/unmatch-bulk /api/folder/add /api/folder/auto-apply "
         "/api/folder/automatch /api/folder/index-active /api/folder/index-cancel /api/folder/index-start "
