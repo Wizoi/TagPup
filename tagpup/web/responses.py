@@ -10,7 +10,8 @@ from flask import Response, abort, jsonify, make_response
 from werkzeug.datastructures import Range
 
 from tagpup.core import paths
-from tagpup.core.result import CHANGED_ON_DISK, REFUSED, SHARE_AWAY, Conflict, NotFound, Refused, Unavailable
+from tagpup.core.result import (
+    CHANGED_ON_DISK, CONFLICT, REFUSED, SHARE_AWAY, Conflict, NotFound, Refused, Unavailable)
 from tagpup.services import photos as photo_actions
 
 logger = logging.getLogger(__name__)
@@ -26,9 +27,11 @@ def error(status, message, **extra):
 
 #: How a refused Result is answered, by its kind (Result.refused_kind): (status, what the reply says beside the error).
 #: 409 when the file is no longer the one the page built its record from, `changed_on_disk` telling the page to read it
-#: again; 503 when a folder's network share did not answer (try again later); REFUSED, the request is not one that is
-#: made, 400.
-STATUS = {REFUSED: (400, {}), CHANGED_ON_DISK: (409, {"changed_on_disk": True}), SHARE_AWAY: (503, {})}
+#: again; 503 when a folder's network share did not answer (try again later); CONFLICT 409, something under way or
+#: changed since the page looked (a run of the library while a root is changed); REFUSED, the request is not one that
+#: is made, 400.
+STATUS = {REFUSED: (400, {}), CHANGED_ON_DISK: (409, {"changed_on_disk": True}), SHARE_AWAY: (503, {}),
+          CONFLICT: (409, {})}
 
 #: What a service raises that a route answers with the exception's own sentence (tagpup.core.result; a root this machine
 #: does not place, tagpup.core.paths), and how: (status, what the reply says beside the error). NotFound 404; Conflict 409

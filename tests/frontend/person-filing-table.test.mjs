@@ -47,7 +47,7 @@ for (const found of TABLE.cases) {
       .on("/api/folder/index-status", { status: "completed", percent: 100 })
       .on("/api/folder/scan", [photo])
       .on("/api/folder/membership", { library: "photo_index", folder: "D:/Library/2020", photos: 1, photos_held: 1,
-        photos_not_held: 0, folders_not_held: 0, first_not_held: null, has_roots: true, under_roots: true, ignored: false })
+        photos_not_held: 0, folders_not_held: 0, first_not_held: null, ignored: false })
       .on("/api/photo-faces", { faces: [], total: 0, unmatched: 0 })
       .on(SAVE, saved())
       .on("/api/folder/suggest-status", {

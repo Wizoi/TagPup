@@ -269,7 +269,7 @@ _SCENARIO_FILES = {
     "I3": "test_install_app test_install_hands_over test_launcher_hands_over",
     "I4": "test_server_migrates_at_start",
     "I5": "test_pages_against_the_real_server",
-    "I6": "test_roots_scenarios",
+    "I6": "test_roots_scenarios test_setting_a_root_from_either_page test_adding_a_folder_says_its_root",
     "I7": "test_mcp_server test_one_library_three_programs",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
@@ -554,7 +554,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_making_a_library_with_a_root "
+        "test_making_a_library_with_a_root test_setting_a_root_from_either_page test_adding_a_folder_says_its_root "
         "test_a_write_audit_kept_and_read_back test_every_file_write_leaves_its_audit_record "
         "test_a_daily_review_of_what_writes_changed "
         "test_a_photos_fields_read_and_written test_a_bake_is_planned_from_the_library test_coverage_map test_a_bake_is_used_only_whole "

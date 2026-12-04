@@ -121,9 +121,9 @@ export function askToAdd(found) {
     } else {
         fact(`${plural(found.photos || 0, 'photo', 'photos')}, none of them in ${name}.`);
     }
-    if (found.has_roots && !found.under_roots) {
-        fact(`Outside ${name}'s root folders.`, 'add-folder-warning');
-    }
+    // Which of the library's roots holds it, and whether that is a warning, as the server says
+    // (tagpup.services.roots.placer: under none, or over another root's place).
+    if (found.root_said) fact(`This folder is ${found.root_said}.`, found.root_warns ? 'add-folder-warning' : 'add-folder-note');
     if (found.photos_ignored > 0) {
         fact(`${plural(found.photos_ignored, 'photo', 'photos')} in folders ${name} ignores stay out.`,
             'add-folder-note');

@@ -79,7 +79,7 @@ function queueOf(held = [REGATTA, HARBOUR]) {
 }
 
 const NOT_HELD = (folder) => ({ library: "photo_index", folder, photos: 2, photos_held: 0, photos_not_held: 2,
-  folders_not_held: 1, first_not_held: folder, has_roots: true, under_roots: true, ignored: false });
+  folders_not_held: 1, first_not_held: folder, ignored: false });
 const HELD = (folder) => ({ ...NOT_HELD(folder), photos_held: 2, photos_not_held: 0, folders_not_held: 0, first_not_held: null });
 
 /** The page on photo_index over `q`; `activeReply` answers index-active instead of the queue when given. */

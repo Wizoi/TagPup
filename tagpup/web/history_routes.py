@@ -14,14 +14,18 @@ would be put back and what refused) or makes it (`apply` true): a change of rows
 where the rehearsal restores every row exactly, a change of photo files file by file,
 each file no longer holding what the change left refused and named by photo id. The
 folder scans TagPup keeps follow by themselves: an undo moves the photos counter
-(tagpup.web.tagpup_routes.FolderCache).
+(tagpup.web.tagpup_routes.FolderCache). The undo of a set or a removal of a root is refused while anything of the
+library runs here (tagpup.web.lifecycle.running_for) or in its job runs and batches, as the change itself is
+(tagpup.services.journal.rehearse); once applied, what this process kept of the library's roots is let go
+(roots_gate, roots_ingress), as after the change (tagpup.web.roots_routes).
 """
 import logging
 
 from flask import Blueprint, jsonify, request
 
 from tagpup.services import journal as journal_service
-from tagpup.web import responses, state
+from tagpup.web import lifecycle as lifecycles
+from tagpup.web import responses, roots_gate, roots_ingress, state
 
 logger = logging.getLogger(__name__)
 routes = Blueprint("history", __name__)
@@ -79,11 +83,15 @@ def undo_change(change_id):
     apply = body.get("apply") is True
     try:
         with state.fields(library) as fields:
-            result = journal_service.undo(library, change_id, apply=apply, fields=fields)
+            result = journal_service.undo(library, change_id, apply=apply, fields=fields,
+                                          busy=lambda: lifecycles.running_for(library))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
         logger.error("Could not undo change %d of %s: %s", change_id, library.name, e, exc_info=True)
         return responses.error(500, str(e))
+    if result.details.get("roots_changed"):
+        roots_gate.forget(library)
+        roots_ingress.forget(library)
     # Refused, nothing was written: 400, as every route answers a refusal.
     return jsonify(_answer(result, change_id)), (400 if result.refused else 200)

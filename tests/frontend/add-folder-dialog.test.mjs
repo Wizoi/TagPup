@@ -7,8 +7,8 @@
  * to be added to a given index so I can also use it to verify the index vs it just
  * adding it." The page names its library in the header at all times, and a folder the
  * library holds photos in none of the folders of opens with a question: "Add this
- * folder to kr-track?", the folder, its photos, whether it is outside the library's
- * roots. It names only the open library, never another (2026-10-02). Add adds it (POST
+ * folder to kr-track?", the folder, its photos, which of the library's roots holds it,
+ * as the server says it. It names only the open library, never another (2026-10-02). Add adds it (POST
  * /api/folder/add); Just look shows it with Suggest and what needs the library held back,
  * and edits to the photo files allowed (tests/frontend/just-look-edits.test.mjs).
  */
@@ -22,11 +22,12 @@ const FOLDER = "\\\\harbour-nas\\photos\\2019\\Lighthouse Trip";
 
 const NOT_HELD = {
   library: "kr-track", folder: FOLDER, photos: 25, photos_held: 0, photos_not_held: 25,
-  folders_not_held: 1, first_not_held: FOLDER, has_roots: true, under_roots: false, ignored: false,
+  folders_not_held: 1, first_not_held: FOLDER, ignored: false, root: null, over_root: [],
+  root_said: "outside every root", root_warns: true,
 };
 
 const HELD = { ...NOT_HELD, photos_held: 25, photos_not_held: 0, folders_not_held: 0, first_not_held: null,
-  under_roots: true };
+  root: "pictures", root_said: "under pictures", root_warns: false };
 
 function server(membership, indexing = { status: "completed", percent: 100, message: "Ready" },
   scanned = [photoRecord({ filename: "IMG_0001.jpg" }), photoRecord({ filename: "IMG_0002.jpg" })]) {
@@ -76,11 +77,30 @@ describe("a folder the library does not hold", () => {
     assert.equal(ctx.$("add-folder-path").textContent, FOLDER);
     const facts = ctx.$("add-folder-facts").textContent;
     assert.match(facts, /25 photos, none of them in kr-track/);
-    assert.match(facts, /Outside kr-track's root folders/);
+    const where = [...ctx.$("add-folder-facts").children].find((li) => /This folder is/.test(li.textContent));
+    assert.equal(where.textContent, "This folder is outside every root.", "the server's sentence, as it comes");
+    assert.equal(where.className, "add-folder-warning");
     assert.doesNotMatch(ctx.$("add-folder-modal").textContent, /photo_index/, "another library was named");
     assert.equal(ctx.$("btn-open-in-other-library"), null, "a button to open another library is back");
     assert.equal(ctx.$("btn-add-folder").textContent, "Add to kr-track");
     assert.equal(ctx.posts("/api/folder/add").length, 0, "it was added without asking");
+  });
+
+  test("which root holds it is the server's sentence: a note under one, a warning over another root", async (t) => {
+    const whereSaid = async (found) => {
+      const ctx = await open(t, { ...NOT_HELD, ...found });
+      const where = [...ctx.$("add-folder-facts").children].find((li) => /This folder is/.test(li.textContent));
+      closeAllApps();
+      return [where.textContent, where.className];
+    };
+    assert.deepEqual(await whereSaid({ root: "pictures", root_said: "under pictures", root_warns: false }),
+      ["This folder is under pictures.", "add-folder-note"]);
+    assert.deepEqual(await whereSaid({ root: "pictures", over_root: ["parkrun"],
+      root_said: "under pictures, over the root parkrun", root_warns: true }),
+    ["This folder is under pictures, over the root parkrun.", "add-folder-warning"]);
+    // A library with no root: nothing is said of roots.
+    const ctx = await open(t, { ...NOT_HELD, root_said: null, root_warns: false });
+    assert.doesNotMatch(ctx.$("add-folder-facts").textContent, /root/);
   });
 
   test("the fact line about Just look is true: the files are edited, the folder is not added", async (t) => {

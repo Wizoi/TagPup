@@ -28,6 +28,7 @@ import roots_library as rl  # noqa: E402
 from test_file_journal import Crash, crash_at  # noqa: E402
 
 from tagpup import config  # noqa: E402
+from tagpup.core.result import CONFLICT  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
@@ -144,7 +145,7 @@ class SettingARoot(unittest.TestCase):
         self.assertTrue(claim)
         refused = self.set()
         self.assertIn("index", refused.refused)
-        self.assertTrue(refused.details["conflict"])
+        self.assertEqual(CONFLICT, refused.refused_kind)
         self.assertEqual(before, self.state())
         self.assertEqual({}, config.machine_roots(), "refused before the map is written")
         told = self.set(busy=lambda: ["Suggest is queued"])

@@ -319,9 +319,8 @@ def folder_membership():
     refused = None if library_actions.on_a_network_drive(folder) else responses.folder_refused(folder)
     if refused:
         return refused
-    settings = runtimes.peek_settings(library)
     # Bounded, and one walk of a folder at a time (findings #568): a page asks it of a library view's folder too.
-    return jsonify(library_actions.membership_checked(library, folder, settings.roots, settings.ignored))
+    return jsonify(library_actions.membership_checked(library, folder, runtimes.peek_settings(library).ignored))
 
 
 @routes.post("/api/folder/add")

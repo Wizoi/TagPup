@@ -2,14 +2,15 @@
 // was the Manage Tags button, the settings of TagPup's own features (Suggest's words,
 // Smart Rename's format: web/common/settings-dialog.js), the library's history of
 // changes, each undoable (web/common/history-dialog.js), Name faces from tags in the whole
-// library (name-faces.js), adding and removing folders (web/common/folder-manager.js), and
-// TagTuner on this library.
+// library (name-faces.js), adding and removing folders (web/common/folder-manager.js), the library's roots
+// (web/common/roots-dialog.js), and TagTuner on this library.
 import { openFolderManager } from './common/folder-manager.js';
 import { wireGear } from './common/gear.js';
 import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
 import { wireTagEditor } from './common/tag-editor.js';
 import { openSettings } from './common/settings-dialog.js';
 import { openHistory } from './common/history-dialog.js';
+import { openRoots } from './common/roots-dialog.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { statusDot, statusText } from './elements.js';
@@ -73,6 +74,7 @@ export function wireTagPupGear() {
             },
         }),
         'manage-folders': () => manageFolders(),
+        'library-roots': openRoots,
     });
     // A library made a moment ago opens on Manage folders, at its root, once (library.js).
     const welcome = takeNewLibraryWelcome();

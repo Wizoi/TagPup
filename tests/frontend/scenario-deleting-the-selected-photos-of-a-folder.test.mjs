@@ -270,7 +270,7 @@ describe("I13: deleting the selected photos of a folder", () => {
 
   test("Just look: the button is shown inert with its sentence, and a click sends nothing", async (t) => {
     const notHeld = { library: "photo_index", folder: FOLDER, photos: 5, photos_held: 0, photos_not_held: 5, folders_not_held: 1,
-      first_not_held: FOLDER, has_roots: true, under_roots: false, ignored: false };
+      first_not_held: FOLDER, ignored: false };
     const ctx = await organize(t, { membership: notHeld });
     click(ctx.window, el(ctx, "btn-just-look"));
     await ctx.settle(40);
