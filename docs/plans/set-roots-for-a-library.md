@@ -1,6 +1,6 @@
 # Set the roots of a library
 
-Status: planned 2026-12-03, one-way choices asked of the owner; nothing built. Owners swept it: Data (stored side) and
+Status: built (cuts A to C merged 2026-12-04, D is the docs: ARCHITECTURE, INVARIANTS, data.md, DECISIONS 2026-12-03 and 2026-12-04). What the owner's answers dropped: design item 1 and cut 1 (`library.roots` stays), item 6's refusal (a folder under no root is allowed), the CLI `roots set`/`remove`. Item 5's rule "a root's rows are never bare-deleted" and the nesting rule are as built (`roots_convert`). Owners swept it: Data (stored side) and
 Integration (routes, pages). Replaces nothing; reopens DECISIONS 2026-10-11 (roots adoption deleted) on a new fact.
 
 ## The owner's answers (2026-12-03), which override the recommendations below where they differ
@@ -66,7 +66,7 @@ and routes on both pages, add/remove, and the root shown on each folder when add
    Refused while any run of the library, or of a library sharing the root, is under way (as Change location is).
 6. **Adding a folder**: the server answers which root a folder is under (`Roots.locate`): `/api/folder/subfolders` and
    `/api/folder/membership` carry `root` / `over_root`; Manage folders prints "under <root>" / "outside every root";
-   `libraries.add` refuses a folder over a root's place, and a folder under no root per the owner's choice below. The page's own
+   `libraries.add` refuses neither a folder over a root's place nor one under no root: the page says it as a warning (`placer`'s `root_warns`; #3702 decided, DECISIONS 2026-12-04). The page's own
    sync-root wording (`membership.js`) goes; the server's sentence replaces it.
 7. **TagPup page**: the Roots dialog moves from `web/tuner/roots.js` to `web/common/roots-dialog.js` (both pages), with the
    routes in a shared `tagpup/web/roots_routes.py` (`GET /api/roots`, `change-location`, new `add`, `remove`) and the one

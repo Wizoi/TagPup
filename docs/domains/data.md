@@ -14,12 +14,14 @@ shows (Views, Integration).
 
 | | photo_index | kr-track | renton_parkrun |
 |---|---|---|---|
-| schema | 38 | 38 | 38 |
-| photos (of them clips) / faces | 61,797 (2,179) / 183,669 | 2,070 (5) / 12,664 | 1,309 (0) / 3,315 |
+| schema | 39 | 39 | 39 |
+| photos (of them clips) / faces | 60,390 (2,927) / 176,087 | 2,187 (5) / 13,316 | 1,309 (0) / 3,315 |
 | a clip's frames 1 to 4 (`embedding_frames`), photo-model keys | 8,708, 1 | 20, 1 | 0, 1 |
-| changes / change_rows / change_files | 6,340 / 1,500,284 / 95,369 | 1,948 / 88,883 / 4,696 | 1,247 / 24,032 / 4,319 |
+| changes / change_rows / change_files | 11,731 / 1,551,835 / 108,609 | 1,952 / 91,052 / 4,697 | 1,249 / 25,337 / 4,319 |
 | changes made below 32 (row undo refused) | 715 | 316 | 1,210 |
-| roots / settings / job_runs | 1 / 11 / 438 | 1 / 10 / 245 | 1 / 10 / 176 |
+| roots / settings / ignored entries | 1 / 11 / 5 | 1 / 10 / 0 | 1 / 10 / 0 |
+
+Three more libraries are made in the app (counted read-only 2026-12-04, all at schema 39): MVYSO (322 photos, 23 clips, 1 root, 3 changes), app_store (19 photos, 0 roots, 31 changes) and mu_dance (1,284 photos, 0 roots, 83 changes). The table above is counted 2026-12-04 except the changes made below 32 and the unfinished work below, which are of 2026-11-08. A library with no root is one set a root on from the pages (`services/roots.set_root`); none has been set on app_store or mu_dance (the owner's to do).
 
 Unfinished work (2026-11-08): 0 `derived_pending`, 0 files `writing`, 0 patch records; 139 `conflict` files, all in
 photo_index (every other file `done`), none with a note the doctor counts (`file_journal.NOTES`) (the doctor's last full
@@ -30,8 +32,8 @@ old to restore". Migration 33 (each face's vector to `face_embeddings`, keyed by
 `faces_pending` and `idx_faces_name`; DECISIONS 2026-10-18, "MIGRATION 33 IS PULLED FORWARD") has run on all three
 (schema 33, counted 2026-10-18), and 34 to 38 after it: 37 (`photos.kind`, 'photo' in every row there was, and
 `change_files.patch` and `patch_before`; DECISIONS 2026-11-02, "VIDEO: THE OWNERS' PLANS AND THE OWNER'S ANSWERS", 4) and
-38 (`embedding_frames`; DECISIONS 2026-11-06, "MIGRATION 38") are additive. All three are at 38 (counted read-only
-2026-11-09). Migration 39 (`photos.width` and `height`, NULL until read; `idx_photo_people_name` dropped; `idx_photos_clips` made; DECISIONS 2026-11-09, "MIGRATION 39") is IN FLIGHT: to be installed and run on the three libraries before another migration starts. What an install needs (disk, one app first, no CLI index meanwhile): DATABASE.md,
+38 (`embedding_frames`; DECISIONS 2026-11-06, "MIGRATION 38") are additive. All three were at 38 (counted read-only
+2026-11-09). Migration 39 (`photos.width` and `height`, NULL until read; `idx_photo_people_name` dropped; `idx_photos_clips` made; DECISIONS 2026-11-09, "MIGRATION 39") has run on every library there is (schema 39, counted 2026-12-04). What an install needs (disk, one app first, no CLI index meanwhile): DATABASE.md,
 section 10.
 
 ## The contract other domains rely on
@@ -50,6 +52,7 @@ section 10.
 | Integration (`runtime.library_settings`) | `services.settings.of / change / stamp`: changes journaled, a locked group acknowledged, no `config.ini` | `test_a_librarys_settings_are_its_own`, `test_config_single_owner` |
 | `services.settings` -> Files (`sync.review`) | a change of roots or ignored folders asks sync which folders to review | `tests/test_library_roots.py` (`FoldersNotAddedAreExcluded`: settings asking sync nothing fails it) |
 | Files, Views, Integration | `store.roots`: a row's path form only at the store boundary | `test_roots_store`, `test_roots_scenarios` |
+| Integration (`services/roots.set_root`, `remove_root`; the Roots dialog and History's undo) | the set and the removal of a root are the two journaled changes `set root: <name>` and `remove root: <name>` (`roots_convert.SET`, `REMOVE`), one transaction each; the only change kinds with their own undo: `journal.OWN_UNDO` (the way back, run on the rows as they are now) and `journal.LATER_OWN` (how they stand against an earlier change's undo), filled by `store/roots_convert.py`; a later change of their rows refuses their undo, and the undo of either is refused while anything of the library runs | `test_setting_a_root`, `test_setting_a_root_from_either_page` |
 | People | `removals`: a person taken off a photo blocks naming that face as them | `test_faces_and_tags_in_step`, `test_two_cousins_called_alike` |
 | Files, Views | `faces_detected`, `added_folders`, `job_runs` | `test_faces_detected_record`, `test_rows_only_in_folders_added`, `test_sync_records`, `test_an_index_is_one_run_under_its_sync` |
 | Files, Integration (the runs of B2) | `services.job_runs.progress(library, run_id, counts, phase)`: `phase` one of `PHASES` (else ValueError), counts names and numbers only, at most every 10 s a run unless the phase changes, skipped while the library is written; False, never raising, for a run gone or a library a restore left at 35 | `test_runs_nest_and_say_how_far_they_got` (D9) |
@@ -107,6 +110,7 @@ section 10.
 One line per item; the reasoning is in DECISIONS.md.
 
 - 2026-10-02 to 10-11: settings journaled, roots adoption and repair-address deleted (DECISIONS 2026-10-11).
+- 2026-12-03 to 12-04: setting a root and removing one, one journaled change that converts the rows (DECISIONS 2026-12-03).
 - 2026-10-15: the baseline moved to 32 and the probes, the data-changing migration kind and `rebuild_table` went (DECISIONS
   2026-10-15, 2026-10-16); one comparison, one column list, one pending list, one row key, one rooted-rows checker.
 - 2026-10-18: migration 33, the face vectors keyed by model (DECISIONS 2026-10-18).

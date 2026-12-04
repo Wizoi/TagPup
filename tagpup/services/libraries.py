@@ -326,8 +326,8 @@ def membership(library, folder, ignored=()):
     through this PC's Recycle Bin, tagpup.files.recycle_bin.delete_file; the name is kept) and "permanent_reason" (why, as a phrase:
     "on a network share", "on a removable drive", "on a substituted (SUBST) drive", "on a drive without a
     Recycle Bin"; None otherwise; tagpup.files.recycle_bin.no_bin_reason), "ignored" (the folder is one of `ignored` or
-    under one), and "root", "over_root", "root_said": which of the library's roots holds it (tagpup.services.roots.placer;
-    the page prints `root_said` as it comes)}. One walk of the folder, no file read. Only `library` is opened: the page
+    under one), and "root", "over_root", "root_said", "root_warns": which of the library's roots holds it (tagpup.services.roots.placer;
+    the page prints `root_said` as it comes, as a warning when `root_warns`)}. One walk of the folder, no file read. Only `library` is opened: the page
     asking is in one library, which does not open, read or name another (2026-10-02)."""
     folder = paths.stored(folder)
     reason = recycle_bin.no_bin_reason(folder)
