@@ -32,6 +32,7 @@ from typing import Dict
 
 from tagpup.core import paths, validation
 from tagpup.core.result import Result
+from tagpup.files import shares
 from tagpup.ml import photo_models
 from tagpup.services import sync as sync_service
 from tagpup.store import db, journal, schema
@@ -323,8 +324,10 @@ class Unignoring:
     folders are 19 at most; counted 2026-12-04), and only when there is one; `apply` edits the list its change reads (edit_ignored), so an Add that landed meanwhile is built on, never
     written over. A folder the walk finds at or above one of `folders`, or another folder held (photos of its own on
     the way down to one), cannot be ignored without hiding it (excluded_under): it is `left` to review. A folder under
-    an entry kept on the list is not put on again. `taken` (the entries taken off, or those
-    a refused change would have), `put` and `left`, once applied."""
+    an entry kept on the list is not put on again. A folder under an entry that would not list (no access, System
+    Volume Information) on a share that answers (shares.away_since) is neither put on nor taken as held: it is
+    `unlisted`, left to review (it refused every Add under the entry, as a share that did not answer does). `taken`
+    (the entries taken off, or those a refused change would have), `put`, `left` and `unlisted`, once applied."""
 
     def __init__(self, library, folders):
         self.library, self.folders = library, [paths.stored(folder) for folder in folders]
@@ -338,6 +341,12 @@ class Unignoring:
                 continue    # walked with the entry above it
             self._found += excluded_under(library, [entry], (), kept, adding=self.folders, not_looked_at=self._unseen,
                                           left=self._left, within=entry)
+        # An entry itself not looked at, or a folder on a share taken as away, refuses (apply); one under an entry that
+        # its share answered but would not list is left to review.
+        self.unlisted = [folder for folder in self._unseen
+                         if any(paths.is_under(folder, entry) for entry in self._walked)
+                         and shares.away_since(shares.share_of(folder)) is None]
+        self._unseen = [folder for folder in self._unseen if folder not in self.unlisted]
 
     def _covers(self, entry):
         return any(store_folders.is_ignored(folder, [entry]) for folder in self.folders)

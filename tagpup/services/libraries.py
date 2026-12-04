@@ -580,6 +580,8 @@ def _taken_off(unignoring):
             "their" if many else "its", _named(unignoring.put))
     if unignoring.left:
         note += " Left to review, as ignoring it would ignore the added folder: %s." % _named(unignoring.left)
+    if unignoring.unlisted:
+        note += " Left to review (could not be listed): %s." % _named(unignoring.unlisted)
     return note
 
 

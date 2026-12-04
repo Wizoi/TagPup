@@ -28,7 +28,7 @@ from tagpup import runtime  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.files import images  # noqa: E402
+from tagpup.files import images, shares  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import settings  # noqa: E402
@@ -171,7 +171,9 @@ class AnAddUnderARoot(unittest.TestCase):
             found = listed(folder, unlisted, listed_to)
             unlisted.append(self.coast)
             return {key: stamp for key, stamp in found.items() if not paths.is_under(stamp[0], self.coast)}
-        with mock.patch.object(sync.images, "stamps_under", side_effect=coast_unlisted):
+        # Its share taken as away (shares.away_since): one that answers and will not list is the next test's.
+        with mock.patch.object(sync.images, "stamps_under", side_effect=coast_unlisted), \
+                mock.patch.object(settings.shares, "away_since", return_value="2026-12-04 08:33:15"):
             result = self.add(self.regatta)
         self.assertIn("Not added: %s is on the ignored list and could not be taken off it: " % self.photos,
                       result.refused or "")
@@ -203,6 +205,23 @@ class AnAddUnderARoot(unittest.TestCase):
         self.assertIsNone(result.refused, result.refused)
         self.assertEqual(([self.photos], [self.photos]), (listed, read), "walked or read outside the ignored entry")
         self.assertEqual([self.sailing, self.coast], self.ignored())
+
+    def test_a_folder_that_will_not_list_on_a_share_that_answers_is_left_to_review(self):
+        # No access to 2025 Coast (or a System Volume Information): it refused every Add under the root, forever.
+        listing = shares.listing
+
+        def denied(folder, *args, **kwargs):
+            if paths.same(folder, self.coast):
+                raise PermissionError(13, "Access is denied")
+            return listing(folder, *args, **kwargs)
+        with mock.patch.object(shares, "listing", side_effect=denied):
+            result = self.add(self.regatta)
+        self.assertIsNone(result.refused, result.refused)
+        self.assertEqual(([self.photos], [self.sailing]), (result.details["unignored"], result.details["ignored_instead"]))
+        self.assertEqual([self.sailing], self.ignored(), "a folder not looked at put on the list")
+        self.assertIn("Left to review (could not be listed): %s." % self.coast, result.details["note"])
+        self.assertEqual([self.regatta], self.added())
+        self.assertEqual([self.coast], self.to_review())
 
     def test_a_folder_under_no_ignored_entry_walks_nothing_and_changes_nothing(self):
         self.add(self.regatta)
