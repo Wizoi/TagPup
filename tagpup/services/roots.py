@@ -273,14 +273,6 @@ def _clash(placed, name, location):
     return None
 
 
-def _not_now(library, busy):
-    """The refusal while anything runs in the library (roots_location.under_way): a run holds its paths as the roots
-    were, and would stop for the change (store.roots.RootsChanged) rather than be told before."""
-    said = roots_location.under_way(library, busy=busy)
-    return ("Not changed: %s. Wait for it to finish or cancel it, then try again. %s" % (
-        "; ".join(said), roots_location.SEES_ONLY_ITS_OWN)) if said else None
-
-
 def _converted(result, report):
     """`result` told what the store's change said: refused with its sentences, else its counts."""
     result.details.update({key: report[key] for key in ("root", "converted", "rows", "settings", "change")
@@ -343,7 +335,7 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
     if result.refused:
         return result
     name, location = result.details["root"], result.details["location"]
-    busy_now = _not_now(library, busy)
+    busy_now = roots_location.not_now(library, busy=busy)
     if busy_now:
         result.details["conflict"] = True
         result.refuse(busy_now)
@@ -381,7 +373,7 @@ def remove_root(library, name, apply=False, busy=None):
     except ValueError as problem:
         result.refuse(str(problem))
         return result
-    busy_now = _not_now(library, busy)
+    busy_now = roots_location.not_now(library, busy=busy)
     if busy_now:
         result.details["conflict"] = True
         result.refuse(busy_now)

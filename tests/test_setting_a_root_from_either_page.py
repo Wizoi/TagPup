@@ -24,6 +24,7 @@ import roots_library as rl  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.files import shares  # noqa: E402
+from tagpup.services import batches  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.jobs import indexing as indexing_jobs  # noqa: E402
 from tagpup.store import roots_convert  # noqa: E402
@@ -113,6 +114,34 @@ class SettingARootFromEitherPage(unittest.TestCase):
             removal = self.post("/api/roots/remove", {"root": "pictures", "dry_run": False})
             self.assertEqual(409, removal.status_code)
         self.assertEqual((rows, {}), (self.rows(), self.mapped()))
+
+    def test_a_batch_of_photo_files_running_refuses_a_set_a_removal_and_a_move_with_the_batch_named(self):
+        """A bulk edit of 3,000 photos is under way in this process: setting the root, removing it and moving it are
+        refused 409 with the batch named, and nothing is written (a run holding the paths as they were would otherwise
+        stop part-way at its next write, store.roots.RootsChanged)."""
+        named = "a photo batch of 3,000 photos (tag) is running"
+        rows = self.rows()
+        with batches.claim(self.side.library, "tag", 3000):
+            for apply in (False, True):
+                reply = self.add(apply=apply)
+                self.assertEqual(409, reply.status_code, reply.get_json())
+                self.assertIn(named, reply.get_json()["error"])
+            self.assertEqual([named], self.get("/api/roots").get_json()["busy"], "the dialog says it before")
+        self.assertEqual((rows, {}), (self.rows(), self.mapped()))
+
+        self.assertTrue(self.add().get_json()["success"])
+        rows, mapped = self.rows(), self.mapped()
+        elsewhere = os.path.join(os.path.dirname(self.side.pictures), "Moved")
+        os.makedirs(elsewhere)
+        with batches.claim(self.side.library, "tag", 3000):
+            removal = self.post("/api/roots/remove", {"root": "pictures", "dry_run": False})
+            self.assertEqual(409, removal.status_code, removal.get_json())
+            self.assertIn(named, removal.get_json()["error"])
+            moved = self.post("/api/roots/change-location", {"root": "pictures", "location": elsewhere,
+                                                              "override": True, "dry_run": False})
+            self.assertEqual(409, moved.status_code, moved.get_json())
+            self.assertIn(named, moved.get_json()["error"])
+        self.assertEqual((rows, mapped), (self.rows(), self.mapped()))
 
     def test_a_crash_between_the_maps_write_and_the_change_leaves_a_harmless_map_entry(self):
         real = roots_convert.change

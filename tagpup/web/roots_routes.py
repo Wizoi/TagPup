@@ -8,9 +8,10 @@ answer this PC only (tagpup.web.security.THIS_PC_ONLY, "/api/roots"); the roots 
 whose root the map does not place, since this is where that is put right (tagpup.web.roots_gate.LET_THROUGH).
 
 Every change is a dry run unless `dry_run` is false, and is refused, with the run named, while anything of the library
-runs in this server (an index, Suggest, a sync, naming faces: tagpup.web.lifecycle.running_for) or in its own job runs
-(any process's), or in another library of the home holding a root of that name (the map is one for them all): a run
-holding the roots as they were would otherwise stop at its next write (store.roots.RootsChanged).
+runs in this server (an index, Suggest, a sync: tagpup.web.lifecycle.running_for), in its own job runs or batches of
+photo files (any process's: tagpup.services.roots_location.not_now), or in another library of the home holding a root of
+that name (the map is one for them all): a run holding the roots as they were would otherwise stop at its next write
+(store.roots.RootsChanged). Naming faces is refused before any of it (tagpup.web.name_faces_routes.GUARDED).
 """
 from flask import Blueprint, jsonify, request
 
@@ -85,10 +86,11 @@ def _changed(library, result, apply):
 
 @routes.get("/api/roots")
 def roots_list():
-    """Each root of the library and where this machine keeps it."""
+    """Each root of the library and where this machine keeps it, and what runs in it now (`busy`: what a change of a
+    root is refused beside, roots_location.under_way)."""
     library = state.require()
     found = _roots_answer(lambda: roots_location.overview(library, runtimes.machine(), _others()))
-    found["busy"] = _busy(library)
+    found["busy"] = roots_location.under_way(library, busy=lambda: _busy(library))
     return jsonify(found)
 
 
