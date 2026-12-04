@@ -633,10 +633,9 @@ def ignore_refusal(folder, held):
     one with rows or one added, and not ignored already) would hide it, its next photos left out of the index silently
     (#3690's review: Folders to review offers a folder holding photos of its own above an added one). The one answer
     for the Ignore and for Folders to review's offer of it (tagpup.runtime.review)."""
-    hidden = [kept for kept in held.walked() if store_folders.is_ignored(kept, [folder]) and held.holds(kept)]
+    hidden = held.hidden_by(folder)
     if not hidden:
         return None
-    hidden.sort(key=paths.key)
     return ("Not ignored: ignoring %s would hide %s%s, which the library holds. Remove it from the library first, "
             "then ignore the folder." % (paths.stored(folder), hidden[0],
                                         " and %d more folder(s)" % (len(hidden) - 1) if len(hidden) > 1 else ""))

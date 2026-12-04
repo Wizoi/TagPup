@@ -39,8 +39,13 @@ def ignored_test(ignored_folders):
 
     def test(folder):
         mine = paths.key(folder)
-        return bool(mine) and any(mine == other or paths.keyed_under(mine, other) for other in keys)
+        return any(_keyed_at_or_under(mine, other) for other in keys)
     return test
+
+
+def _keyed_at_or_under(mine, other):
+    """Is the folder keyed `mine` the one keyed `other`, or under it? The rule of ignored_test, on keys."""
+    return bool(mine) and (mine == other or paths.keyed_under(mine, other))
 
 
 def has_rows(conn, folder):
@@ -81,6 +86,7 @@ class Folders:
         self.rows = {paths.key(folder): (folder, count) for folder, count in rows}
         self.added = [(paths.stored(folder), bool(subfolders)) for folder, subfolders in added]
         self.ignored = [paths.stored(folder) for folder in ignored_folders]
+        self._keyed = None
 
     def holds(self, folder):
         """Is `folder` the library's (the module's holds, from what was read)?"""
@@ -99,6 +105,15 @@ class Folders:
         rows -- an ignored one too, so its rows are kept in step and a missing file told --
         and each added, but an ignored one. Not reduced to the topmost: the caller does."""
         return [folder for folder, _count in self.rows.values()] + self._added_kept()
+
+    def hidden_by(self, folder):
+        """The folders the library holds (walked, and holds) that are `folder` or under it, sorted: what an Ignore of
+        `folder` would hide (is_ignored's rule). The folders keyed once, for asking of many."""
+        if self._keyed is None:
+            self._keyed = [(paths.key(kept), kept) for kept in self.walked()]
+        mine = paths.key(folder)
+        return sorted((kept for key, kept in self._keyed if _keyed_at_or_under(key, mine) and self.holds(kept)),
+                      key=paths.key)
 
     def listed(self):
         """[(folder, photos directly in it)] of the folders Remove Folder offers and the
