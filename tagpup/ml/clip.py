@@ -88,7 +88,7 @@ def tokenizer_of(model_name):
 def cache_only():
     """Hugging Face's Hub is not asked inside: a file in its cache is read as it is, one that is not raises. A model
     whose files are all cached is loaded without a request (a cached load asked the Hub four times, each answered with
-    a warning that no token was set, which the indexer's progress line showed as its status; #3699); the caller
+    a warning that no token was set, which the indexer's progress line showed as its status; #3708); the caller
     tries again outside this when it raised, so a first download and a half-filled cache still work."""
     from huggingface_hub import constants
     was = constants.HF_HUB_OFFLINE

@@ -403,7 +403,7 @@ class SigLIP2sTokenizer(unittest.TestCase):
 
 class ACachedModelIsLoadedWithoutAskingTheHub(unittest.TestCase):
     """(t) A cached model loads from the Hugging Face cache without a request (each request came back with a no-token
-    warning that the indexer's status line showed; #3699), and a first download or half-filled cache still asks."""
+    warning that the indexer's status line showed; #3708), and a first download or half-filled cache still asks."""
 
     def load(self, made):
         """Load a ClipModel whose parts come from `made(offline)`, which is told whether the Hub could be asked."""
