@@ -32,6 +32,9 @@ const DELEGATED = {
   // The grid is ONE stop: the arrows move over its cards; a card's file name is renamed in place by a click, and
   // a stop for each would undo the one stop (the brief: no new thumbnail stops).
   "span.thumbnail-filename": "renamed in place from the grid, which is one stop",
+  // The panel's note listens for a click on the one button it holds for a missing file (Open Manage folders), a stop
+  // of its own; shown over a clip it says what is not edited there (its caption) and holds no button.
+  "#photo-missing-note": "its click acts only on the button inside it, which Tab reaches",
 };
 
 function server(list, { faces = [], suggestions = {} } = {}) {

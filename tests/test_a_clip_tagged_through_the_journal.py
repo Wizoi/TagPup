@@ -241,9 +241,10 @@ class AClipInTheLibrary(ALibraryHoldingAClip):
         return found
 
     def test_the_page_is_told_what_a_save_may_change_of_a_clip_and_of_a_photo(self):
-        # The panel offers a clip its tags, title, name and Date Taken, never a turn; a photo all five (field_values.writes).
+        # The panel offers a clip its tags, title, name and Date Taken, never a turn or its caption; a photo all six
+        # (field_values.writes).
         ids = self.index(self.photo_path, self.clip_path)
-        photo, clip = ["tags", "title", "date", "rotate", "name"], ["tags", "title", "name", "date"]
+        photo, clip = ["tags", "title", "date", "rotate", "name", "caption"], ["tags", "title", "name", "date"]
         self.assertEqual({"scan pier.jpg": photo, "scan jetty.mp4": clip, "panel pier.jpg": photo, "panel jetty.mp4": clip},
                          self.records(ids))
 

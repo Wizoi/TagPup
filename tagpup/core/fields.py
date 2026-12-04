@@ -330,9 +330,10 @@ def captions_held(meta):
 #: tagpup.services.photos.preserve_names, which writes it before the first rename).
 PRESERVED_NAME = "XMP-xmpMM:PreservedFileName"
 
-#: What a journaled write may change of a photo, by name: its tags, its title, its Date Taken, its turn, its name
-#: (tagpup.files.field_values.writes, which a page's record carries as `writes`).
-PHOTO_WRITES = ("tags", "title", "date", "rotate", "name")
+#: What a journaled write may change of a photo, by name: its tags, its title, its Date Taken, its turn, its name, its
+#: caption (caption_of; DECISIONS 2026-12-04, THE CAPTION FIELD) (tagpup.files.field_values.writes, which a page's
+#: record carries as `writes`).
+PHOTO_WRITES = ("tags", "title", "date", "rotate", "name", "caption")
 
 #: What a journaled write may change of a clip (DECISIONS 2026-11-05, M7; on since DECISIONS 2026-11-07): its tags, its
 #: title, its name (DECISIONS 2026-11-08, A5: a rename moves no byte, and the name it had before its first is kept in

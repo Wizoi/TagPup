@@ -151,7 +151,7 @@ describe("leaving a video while it plays", () => {
   });
 });
 
-describe("a video's title, keywords, name and date are edited, and its turn is not offered", () => {
+describe("a video's title, keywords, name and date are edited, its caption is not, and its turn is not offered", () => {
   const writers = (ctx) => [...ctx.document.querySelectorAll("[data-writes]")];
   const inert = (ctx) => writers(ctx).filter((node) => node.hasAttribute("inert"));
   const note = (ctx) => el(ctx, "photo-missing-note");
@@ -164,8 +164,8 @@ describe("a video's title, keywords, name and date are edited, and its turn is n
   function assertClip(ctx, what) {
     for (const id of LIVE) assert.equal(held(ctx, id), false, `${what}: ${id} is live`);
     assert.deepEqual(turnsOffered(ctx), [false, false, false], `${what}: the rotate and mirror buttons are not offered`);
-    assert.equal(note(ctx).classList.contains("hidden"), true, `${what}: no sentence: every field it holds is edited`);
-    assert.equal(note(ctx).textContent, "", `${what}: and none left over`);
+    assert.equal(note(ctx).classList.contains("hidden"), false, `${what}: a sentence`);
+    assert.equal(note(ctx).textContent, "Not edited here: caption.", `${what}: naming the one field it holds and is not edited`);
   }
 
   function assertEditable(ctx, what) {
@@ -176,7 +176,7 @@ describe("a video's title, keywords, name and date are edited, and its turn is n
     assert.deepEqual(turnsOffered(ctx), [true, true, true], `${what}: the rotate and mirror buttons are offered`);
   }
 
-  test("a clip opened: its title, keywords, name, date and delete live, its turn not offered, and no sentence", async (t) => {
+  test("a clip opened: its title, keywords, name, date and delete live, its turn not offered, its caption named not edited", async (t) => {
     const ctx = await viewWithAVideo(t);
     await open(ctx, VIDEO);
     assertClip(ctx, "the clip");
@@ -200,7 +200,7 @@ describe("a video's title, keywords, name and date are edited, and its turn is n
       photoExtra: (id) => (id === VIDEO ? { media: "video", mtime: MTIME, writes: undefined } : {}),
     });
     await open(ctx, VIDEO);
-    assert.equal(note(ctx).textContent, "Not edited here: date, title and people and keywords.");
+    assert.equal(note(ctx).textContent, "Not edited here: date, title, caption and people and keywords.");
     assert.deepEqual(turnsOffered(ctx), [true, true, true], "nothing says it cannot be turned: shown, inert");
     assert.equal(held(ctx, "btn-rotate-left"), true);
   });

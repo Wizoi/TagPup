@@ -1086,7 +1086,7 @@ export function click(window, element, { shiftKey = false, ctrlKey = false, meta
 
 /** A photo record in the shape /api/folder/scan returns. */
 /** A record's `writes` as tagpup.services.photos.page_record gives it (field_values.writes): a photo's, and a clip's. */
-export const PHOTO_WRITES = ["tags", "title", "date", "rotate", "name"];
+export const PHOTO_WRITES = ["tags", "title", "date", "rotate", "name", "caption"];
 export const CLIP_WRITES = ["tags", "title", "name", "date"];
 
 export function photoRecord(overrides = {}) {
