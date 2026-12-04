@@ -181,11 +181,16 @@ class SettingARoot(unittest.TestCase):
         self.assertEqual([], roots_service.check(self.side.library))
 
     def test_the_outer_root_set_on_a_library_holding_an_inner_root_takes_only_the_rows_outside_it(self):
+        """And its way back: undone from History, or removed, the outer gives back only its own rows, the inner root's
+        left as they were; the inner's undo while the outer is set names the outer's change to undo first (its rows
+        would be left native inside the outer's place)."""
+        start = self.state()
         place = self.inner()["parkrun"]
         inner = self.set(name="parkrun", location=place)
         self.assertEqual(self.held_under(place), inner.changed)
         inner_rows = [p for p in self.side.raw_paths() if p.startswith("@parkrun/")]
         self.assertEqual(self.held_under(place), len(inner_rows))
+        with_inner, with_inner_paths = self.state(), self.side.raw_paths()
         outer = self.set()
         self.assertIsNone(outer.refused, outer.refused)
         self.assertEqual(self.under - self.held_under(place), outer.changed)
@@ -195,6 +200,24 @@ class SettingARoot(unittest.TestCase):
         self.assertEqual(sorted(self.side.outside), sorted(p for p in held if not p.startswith("@")))
         self.assertEqual(["parkrun", rl.NAME], sorted(each["name"] for each in self.side.library_roots()))
         self.assertEqual([], roots_service.check(self.side.library))
+
+        first = journal_service.undo(self.side.library, self.change_of(inner), apply=True)
+        self.assertIn("change %d (%s), applied after it" % (self.change_of(outer), roots_convert.SET % rl.NAME),
+                      first.refused)
+        undone = journal_service.undo(self.side.library, self.change_of(outer), apply=True)
+        self.assertIsNone(undone.refused, undone.refused)
+        self.assertEqual(with_inner, self.state(), "the outer's undo did not give back its rows alone")
+
+        self.assertEqual(self.under - self.held_under(place), self.set().changed)
+        removed = roots_service.remove_root(self.side.library, rl.NAME, apply=True)
+        self.assertIsNone(removed.refused, removed.refused)
+        self.assertEqual(self.under - self.held_under(place), removed.changed)
+        self.assertEqual(with_inner_paths, self.side.raw_paths(), "the outer's removal did not give back its rows alone")
+        self.assertEqual(["parkrun"], [each["name"] for each in self.side.library_roots()])
+
+        last = journal_service.undo(self.side.library, self.change_of(inner), apply=True)
+        self.assertIsNone(last.refused, last.refused)
+        self.assertEqual(start, self.state())
 
     def test_an_inner_root_over_rows_the_library_holds_under_its_outer_root_is_refused_with_their_count(self):
         """They would be shadowed (the deeper root wins) and moving rows from one root to another is not built: refused
