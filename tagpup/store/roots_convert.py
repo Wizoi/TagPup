@@ -35,6 +35,13 @@ and back to the same file (spelled by the root's share address, or not what to_r
 one; no photo row under the place of a library that holds photos (a wrong place); a row the conversion leaves wrong for
 the roots (roots_check), that was not wrong before. An empty library is the row's insert alone.
 
+**Previewed** (`preview`) before either: what it would convert, counted on a read-only connection and with no lock, and
+the refusals that need no rewrite (the name, the place, a root nested over it or around it, the rows it would shadow,
+an unfinished change, no photo under the place). A dry run of the whole change held the write lock across a rewrite of
+every path column, the derived rebuild and two roots checks, then rolled it back: 64.9 s on a copy of photo_index, every
+writer of the library waiting. The rest (a row that does not round-trip, two rows becoming one, a row left wrong) the
+change finds, once, in its own transaction.
+
 The machine's map is the caller's, written first (tagpup.services.roots.set_root): a map entry for a root no library has
 is harmless, where a root's row committed before the map placed it would refuse every request of the library.
 """
@@ -221,12 +228,24 @@ def _under(conn, roots, name):
     return counted
 
 
-def _own_rows(conn, roots, name):
-    """How many rows of the path columns are root `name`'s own (`@name`, `@name/...`), read now: what a removal leaves
-    naming it. _under under that root alone: a root wholly inside its place has rows of its own, which _under, under
-    all the library's roots, counts too."""
+def _own(conn, roots, name):
+    """{table.column: rows} of the path columns that are root `name`'s own (`@name`, `@name/...`), read now: what a
+    removal converts, and what it must leave naming it (none). _under under that root alone: a root wholly inside its
+    place has rows of its own, which _under, under all the library's roots, counts too."""
     alone = paths.Roots.of({name: roots.logical.get(name, "")}, {name: list(roots.locations[name])}, roots.map_file)
-    return sum(_under(conn, alone, name).values())
+    return _under(conn, alone, name)
+
+
+def _native_under(conn, place):
+    """{table.column: rows} of the path columns spelled natively at or under `place`, read now: what a set converts
+    (a row inside a deeper root's place is that root's row, `@inner/...`, and is not among them)."""
+    counted = {}
+    for table, _key, column in store_roots.PATH_COLUMNS:
+        equals, at = paths.sql_equals(column, place)
+        under, below = paths.sql_under(column, place)
+        counted["%s.%s" % (table, column)] = conn.execute(
+            "SELECT COUNT(*) FROM %s WHERE %s OR %s" % (table, equals, under), at + below).fetchone()[0]
+    return counted
 
 
 def _broken(conn, roots):
@@ -352,39 +371,86 @@ def _stands(conn, change_id, later_id, operation, shared):
 
 # ---- The change --------------------------------------------------------------------------------------------------------
 
-def _convert(conn, name, address, places, forward, ignored=(), settings=None):
-    """Set root `name` (`forward`) or remove it, on `conn`, in its transaction: (the report, the RowChanges written).
-    `places` are where this machine keeps the root (None: where its map does); `address` the share's (a removal's is
-    the library's); `settings` the settings rows to write instead of converting them (an undo's, as recorded). Nothing
-    is written when the report says it is refused."""
+def _prepare(conn, name, address, places, forward):
+    """The head of a set (`forward`) or removal on `conn`, read only: (the report, the library's Roots with the root
+    at `places`, the share's address), the report refused by what needs no rewrite -- a name the library has (or, removing,
+    has not), a place this machine does not keep, _early's, the rows a new root would shadow, and the rows a removal would
+    leave inside the place of a root set around it. What the change and its preview both ask first."""
     report = {"root": name, "refused": []}
+    holding = store_roots.logical(conn)
     if not forward:
-        if name not in store_roots.logical(conn):
+        if name not in holding:
             report["refused"].append("the library has no root called %s" % name)
-            return report, []
-        holding = store_roots.logical(conn)
+            return report, None, address
         address = holding[name]
     if places is None:
         held = machine.roots_of({name: address or ""})
         places = held.locations.get(name)
         if not places:
             report["refused"].append(held.what_to_add(name))
-            return report, []
+            return report, None, address
     roots = _roots_with(conn, name, address, places)
-    before_roots = roots if not forward else _roots_with(conn, name, None, None)
+    report["address"] = address or ""
     reasons = report["refused"] = _early(conn, name, forward, roots)
     if reasons:
+        return report, roots, address
+    if forward:
+        # Rows another of the library's roots holds inside the new root's place: the deeper root would take them, and the
+        # conversion does not move rows from one root to another. Only a root whose place holds the new one's has such
+        # rows: the roots check is read only then.
+        before_roots = _roots_with(conn, name, None, None)
+        outer = [other for other, found in before_roots.locations.items()
+                 if any(paths.is_under(mine, theirs) for mine in places for theirs in found)]
+        shadowed = sum(1 for kind, _row in _broken(conn, roots) - _broken(conn, before_roots)
+                       if kind == roots_check.SHADOWED) if outer else 0
+        if shadowed:
+            reasons.append("%d row(s) held under another of the library's roots lie inside the place of the root %s, "
+                           "which would take them (the deeper root wins): moving rows from one root to another is not "
+                           "built" % (shadowed, name))
+        return report, roots, address
+    # A root removed while another holds its place: its rows, native again, would lie inside that one's place.
+    outer = _around(holding, name, holding)
+    own = sum(_own(conn, roots, name).values()) if outer else 0
+    if own:
+        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)%s" % (own, "".join(
+            "; %s: remove it, or undo its set, first" % (AROUND % (other, name)) for other in outer)))
+    return report, roots, address
+
+
+def preview(db_path, name, places=None, address="", remove=False):
+    """What change() would do, with no lock taken and nothing written: the report of a dry run -- {"root", "refused",
+    "address", "converted": {table.column: rows}} -- counted on a read-only connection. Refused by what needs no
+    rewrite (_prepare) and, for a set into a library of photos, no photo row under the place; the refusals only the
+    rewrite finds are the change's. What a dialog's Check and the set's first step ask: the owner's press of the change
+    is what holds the write lock, once."""
+    name = paths.root_name(name)
+    forward = not remove
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        report, roots, address = _prepare(conn, name, address, places, forward)
+        if report["refused"]:
+            return report
+        report["converted"] = _native_under(conn, roots.locations[name][0]) if forward else _own(conn, roots, name)
+        photos = conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+        if forward and photos and not report["converted"]["photos.path"]:
+            report["refused"].append("none of the library's %d photo row(s) is under the root's place: a wrong place "
+                                     "would leave every row outside it" % photos)
+        return report
+    finally:
+        conn.close()
+
+
+def _convert(conn, name, address, places, forward, ignored=(), settings=None):
+    """Set root `name` (`forward`) or remove it, on `conn`, in its transaction: (the report, the RowChanges written).
+    `places` are where this machine keeps the root (None: where its map does); `address` the share's (a removal's is
+    the library's); `settings` the settings rows to write instead of converting them (an undo's, as recorded). Nothing
+    is written when the report says it is refused."""
+    report, roots, address = _prepare(conn, name, address, places, forward)
+    if report["refused"]:
         return report, []
+    reasons = report["refused"]
+    before_roots = roots if not forward else _roots_with(conn, name, None, None)
     broken_before, under_before = _broken(conn, before_roots), _under(conn, roots, name)
-    # Rows another of the library's roots holds inside the new root's place: the deeper root would take them, and the
-    # conversion does not move rows from one root to another. Told before anything is converted, so that a place holding
-    # only such rows is not told "none under the root's place".
-    shadowed = sum(1 for kind, _row in _broken(conn, roots) - broken_before if kind == roots_check.SHADOWED) if forward else 0
-    if shadowed:
-        reasons.append("%d row(s) held under another of the library's roots lie inside the place of the root %s, which "
-                       "would take them (the deeper root wins): moving rows from one root to another is not built"
-                       % (shadowed, name))
-        return report, []
     counts = collections.Counter()
     changes = _shift(conn, roots, name, forward, counts)
     changes += _settings(conn, roots, name, forward, ignored, counts) if settings is None else settings
@@ -408,16 +474,13 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
     after_roots = roots if forward else _roots_with(conn, name, None, None)
     wrong = len(_broken(conn, after_roots) - broken_before)
     if wrong:
-        # A root removed while another holds its place: its rows, native again, would lie inside that one's place.
-        outer = "".join("; %s: remove it, or undo its set, first" % (AROUND % (other, name))
-                        for other in (_around(holding, name, holding) if not forward else ()))
-        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)%s" % (wrong, outer))
+        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % wrong)
     under_after = _under(conn, roots, name)
-    left = 0 if forward else _own_rows(conn, roots, name)
+    left = 0 if forward else sum(_own(conn, roots, name).values())
     if left:
         reasons.append("%d row(s) would still name the root %s: they do not convert back to this machine's paths"
                        % (left, name))
-    report.update(address=address or "", converted={column: abs(under_after[column] - under_before[column]) for column in under_after},
+    report.update(converted={column: abs(under_after[column] - under_before[column]) for column in under_after},
                   rows={table: counts[table] for table in _tables() if counts[table]},
                   settings=sorted(change.key[0] for change in changes if change.table == "settings"))
     return report, changes

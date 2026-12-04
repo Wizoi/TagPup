@@ -5,7 +5,8 @@
 // root edits that map and nothing else: no photo file and no row changes. Setting a root, or removing one, rewrites the
 // library's rows under its place, as ONE change undone from History. Each is checked first -- a sample of the new place,
 // or what would be converted, by table, as the server counts it -- and only then confirmed, once: a second press while
-// the first is on its way does nothing. The root's rules are the server's: the page sends what was typed and shows the
+// the first is on its way does nothing. A check is asked only by a press (Check, Check this place, Remove...), one at a
+// time, and its answer is let go when the boxes were edited since it was asked (`checkOnce`). The root's rules are the server's: the page sends what was typed and shows the
 // server's sentence. Requests go through api.js; paths are the server's, shown as they come. A reply that comes after
 // the dialog closed, or after it opened again, is let go by its opening (`token`); a library change reloads the page.
 import { api } from './api.js';
@@ -15,7 +16,7 @@ import { samePath } from './paths.js';
 
 const TIMES = String.fromCharCode(0xd7);
 
-const dialog = { modal: null, body: null, status: null, open: false, token: 0, busy: false };
+const dialog = { modal: null, body: null, status: null, open: false, token: 0, busy: false, checking: null };
 
 /** Put `nodes`, a list, in place of what `container` held. */
 function show(container, nodes) {
@@ -34,6 +35,22 @@ function say(text) {
 /** True when a reply of opening `token` has nothing left to show. */
 function stale(token) {
     return token !== dialog.token || !dialog.open;
+}
+
+/**
+ * One check at a time: `run(current)` asks the server's dry run, and paints its answer only while `current()` -- false
+ * once the dialog closed or opened again, or `edits()` moved on (a box edited since: the answer is for what is no
+ * longer typed, and must not enable a change of what is). A press while a check is on its way does nothing.
+ */
+function checkOnce(run, edits = () => 0) {
+    if (dialog.checking) return Promise.resolve(null);
+    const mine = {};
+    const token = dialog.token;
+    const asked = edits();
+    dialog.checking = mine;
+    return run(() => !stale(token) && edits() === asked).finally(() => {
+        if (dialog.checking === mine) dialog.checking = null;
+    });
 }
 
 function post(path, body) {
@@ -160,9 +177,11 @@ function openPanel(entry, element) {
         placeholder: 'The full path of a folder on this computer, or of a share',
         'aria-label': 'The folder to move the root to' } });
     let poor = null;   // what the last check answered, for the place now typed: null, or whether it was poor
+    let edits = 0;
     const confirm = button('Move it here', 'btn-primary roots-confirm', () => confirmChange(ask, confirm, check,
         () => panel.classList.add('hidden')), true);
     function ready() {
+        edits += 1;
         poor = null;
         confirm.disabled = true;
         overrideLabel.classList.add('hidden');
@@ -179,9 +198,11 @@ function openPanel(entry, element) {
             lines(check, ['Name the folder first.'], 'validation-error');
             return Promise.resolve(null);
         }
+        if (dialog.checking) return Promise.resolve(null);
         ready();
         lines(check, ['Looking at a sample of what is there...'], 'roots-wait');
-        return ask(true).then(answer => {
+        return checkOnce((current) => ask(true).then(answer => {
+            if (!current()) return answer;
             if (!answer || answer.unchanged) {
                 lines(check, [answer ? answer.message : 'The server did not answer.'], answer ? '' : 'validation-error');
                 return answer;
@@ -199,9 +220,9 @@ function openPanel(entry, element) {
                 ? `If you go on: ${answer.writes_to} Nothing else changes: no photo file, no row.` : '']);
         }).catch(err => {
             console.error('Could not check the place:', err);
-            lines(check, ['Could not check it.'], 'validation-error');
+            if (current()) lines(check, ['Could not check it.'], 'validation-error');
             return null;
-        });
+        }), () => edits);
     }
     location.addEventListener('input', ready);
     location.addEventListener('keydown', (e) => {
@@ -227,6 +248,7 @@ function openPanel(entry, element) {
 
 /** The panel under a root for removing it: what the removal would convert back, then Remove it. */
 function openRemoval(entry, element) {
+    if (dialog.checking) return Promise.resolve(null);
     const panel = element.querySelector('.roots-panel');
     const check = buildElement('div', { className: 'roots-check', attrs: { role: 'status' } });
     const ask = (dryRun) => post('/api/roots/remove', { root: entry.name, dry_run: dryRun });
@@ -238,13 +260,12 @@ function openRemoval(entry, element) {
         check, buildElement('div', { className: 'roots-row' }, [confirm,
             button('Cancel', 'btn-secondary roots-cancel', () => { panel.classList.add('hidden'); show(panel, []); })])]);
     panel.classList.remove('hidden');
-    const token = dialog.token;
     lines(check, ['Counting what it would change...'], 'roots-wait');
-    return ask(true).then(answer => (stale(token) ? answer : checked(answer, check, confirm, convertedLines)))
+    return checkOnce((current) => ask(true).then(answer => (current() ? checked(answer, check, confirm, convertedLines) : answer))
         .catch(err => {
-            if (!stale(token)) lines(check, ['Could not check it: ' + err.message], 'validation-error');
+            if (current()) lines(check, ['Could not check it: ' + err.message], 'validation-error');
             return null;
-        });
+        }));
 }
 
 // ---- Set a root -----------------------------------------------------------------
@@ -258,7 +279,9 @@ function addForm() {
     const folder = input('roots-location roots-add-folder', "The root's folder", 'The full path of a folder on this computer, or of a share');
     const ask = (dryRun) => post('/api/roots/add', { root: name.value.trim(), location: folder.value.trim(), dry_run: dryRun });
     const confirm = button('Set the root', 'btn-primary roots-add-confirm', () => confirmChange(ask, confirm, check), true);
+    let edits = 0;
     const ready = () => {
+        edits += 1;
         confirm.disabled = true;
         show(check, []);
     };
@@ -267,14 +290,14 @@ function addForm() {
             lines(check, ['Name the root and its folder first.'], 'validation-error');
             return Promise.resolve(null);
         }
+        if (dialog.checking) return Promise.resolve(null);
         ready();
-        const token = dialog.token;
         lines(check, ['Counting what it would change...'], 'roots-wait');
-        return ask(true).then(answer => (stale(token) ? answer : checked(answer, check, confirm, convertedLines)))
+        return checkOnce((current) => ask(true).then(answer => (current() ? checked(answer, check, confirm, convertedLines) : answer))
             .catch(err => {
-                if (!stale(token)) lines(check, ['Could not check it: ' + err.message], 'validation-error');
+                if (current()) lines(check, ['Could not check it: ' + err.message], 'validation-error');
                 return null;
-            });
+            }), () => edits);
     };
     for (const box of [name, folder]) {
         box.addEventListener('input', ready);
@@ -430,5 +453,6 @@ export function closeRoots() {
     dialog.modal.classList.add('hidden');
     dialog.open = false;
     dialog.token += 1;
+    dialog.checking = null;   // a check on its way is let go: its answer paints nothing (`token`)
     releaseFocus(dialog.modal);
 }

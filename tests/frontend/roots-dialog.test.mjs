@@ -483,6 +483,45 @@ describe("setting a root and removing one, on both pages", () => {
     assert.ok(dialog.querySelector(".roots-empty"), "the roots are read again");
   });
 
+  test("a check's answer for what was typed before an edit enables nothing: the edited root is checked again", async (t) => {
+    const ctx = await tagpup(t);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/roots/add", () => held);
+    const dialog = await openFromGear(ctx);
+    fill(ctx, dialog, "pictures", PLACE);
+    click(ctx.window, dialog.querySelector(".roots-add-check"));
+    await flush(ctx.window, 2);
+    fill(ctx, dialog, "parkrun", PLACE);   // edited while the check of "pictures" is on its way
+    release(WOULD);
+    await flush(ctx.window, 6);
+    assert.ok(dialog.querySelector(".roots-add-confirm").disabled, "Set the root would send what was never checked");
+    assert.doesNotMatch(text(dialog.querySelector(".roots-add .roots-check")), /photos\.path/);
+  });
+
+  test("a check is asked once however often it is pressed, and closing the dialog lets it go", async (t) => {
+    const ctx = await tagpup(t, { roots: [entry()] });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/roots/remove", () => held);
+    ctx.server.first("/api/roots/add", () => held);
+    const dialog = await openFromGear(ctx);
+    click(ctx.window, dialog.querySelector(".roots-remove"));
+    click(ctx.window, dialog.querySelector(".roots-remove"));
+    fill(ctx, dialog, "parkrun", PLACE);
+    click(ctx.window, dialog.querySelector(".roots-add-check"));
+    await flush(ctx.window, 4);
+    assert.equal(ctx.posted("/api/roots/remove").length, 1, "a second press asked a second count");
+    assert.equal(ctx.posted("/api/roots/add").length, 0, "two counts at once");
+    click(ctx.window, dialog.querySelector(".roots-footer button"));
+    await flush(ctx.window);
+    release({ ...WOULD, ignored: undefined });
+    await openFromGear(ctx);
+    click(ctx.window, dialog.querySelector(".roots-remove"));
+    await flush(ctx.window, 6);
+    assert.equal(ctx.posted("/api/roots/remove").length, 2, "the closed dialog's check still held the next one back");
+  });
+
   test("a reply that comes after the dialog was closed and opened again paints nothing", async (t) => {
     const ctx = await tagpup(t, { roots: null });
     let release;

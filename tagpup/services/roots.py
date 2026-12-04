@@ -328,7 +328,8 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
     """Set root `name` on the library at `location`, a folder of this machine (docs/plans/set-roots-for-a-library.md):
     every path the library holds under it becomes the root's row, its place added to the folders sync walks, and each
     folder under it holding photos and no indexed photo ignored (settings.excluded_under, 2026-09-26), in ONE journaled
-    change, undone as one (tagpup.store.roots_convert). A dry run unless `apply`: details say what it would convert.
+    change, undone as one (tagpup.store.roots_convert). A dry run unless `apply`: details say what it would convert,
+    counted with no lock (roots_convert.preview); the change itself is made once, by the apply.
     `address` is the share's own address of the root, if it has one. `busy()` says what the caller's process runs.
 
     Refused, nothing written: a name or folder that is not one; a folder not there (a share that does not answer is
@@ -354,7 +355,7 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
     ignored = library_settings.excluded_under(library, [location], validation.folder_list(held[library_settings.ROOTS]),
                                               validation.folder_list(held[library_settings.IGNORED]))
     result.details["ignored"] = len(ignored)
-    report = roots_convert.change(library.path, name, places, address, ignored=ignored)
+    report = roots_convert.preview(library.path, name, places, address)
     if report["refused"] or not apply:
         return _converted(result, report)
     try:
@@ -371,7 +372,7 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
 def remove_root(library, name, apply=False, busy=None):
     """Remove root `name` from the library: every row of it made this machine's path again, its line of the folders
     sync walks made its place again (kept: the folder is walked still), the root's row deleted, in ONE journaled change undone as one (tagpup.store.roots_convert). A
-    dry run unless `apply`. The machine's map keeps the root (another library may hold it; an undo needs it).
+    dry run unless `apply`, counted with no lock (roots_convert.preview). The machine's map keeps the root (another library may hold it; an undo needs it).
     Refused, nothing written: a name the library has not, anything running in it, a row that would still name the
     root, and every refusal of the store's change. A Result: `changed` the photo rows converted back, re-read."""
     result = Result(details={"dry_run": not apply})
@@ -385,7 +386,8 @@ def remove_root(library, name, apply=False, busy=None):
         result.details["conflict"] = True
         result.refuse(busy_now)
         return result
-    _converted(result, roots_convert.change(library.path, name, remove=True, apply=apply))
+    _converted(result, roots_convert.change(library.path, name, remove=True, apply=True) if apply
+               else roots_convert.preview(library.path, name, remove=True))
     if apply and not result.refused:
         result.changed = result.details["converted"].get("photos.path", 0)
     return result

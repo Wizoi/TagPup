@@ -13,6 +13,7 @@ shaped like the owner's: `pictures` with a root inside it.
 import json
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -23,6 +24,7 @@ import roots_library as rl  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.files import shares  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.jobs import indexing as indexing_jobs  # noqa: E402
 from tagpup.store import roots_convert  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
@@ -161,6 +163,48 @@ class SettingARootFromEitherPage(unittest.TestCase):
         again = self.add("trips", trips)
         self.assertEqual(400, again.status_code)
         self.assertIn("row(s) held under another of the library's roots", again.get_json()["error"])
+
+    def test_a_check_holds_no_lock_and_another_writer_goes_on_during_it(self):
+        """Opening Remove... or pressing Check counts what the change would convert. A dry run of the whole change held
+        the library's write lock across its rewrite and rolled it back: 64.9 s on a copy of photo_index, every writer of
+        the library waiting and a CLI writer failing "database is locked". A change of the library's settings is made
+        while each check counts, and is through before the check ends."""
+        self.assertEqual(200, self.add().status_code)
+        real, through, writers = roots_convert._early, [], []
+
+        def another_writer():
+            changed = library_settings.change(self.side.library, {
+                library_settings.IGNORED: os.path.join(self.side.pictures, "Not these %d" % len(through))}, apply=True)
+            through.append(changed.refused)
+
+        def counting(*args, **kwargs):
+            writer = threading.Thread(target=another_writer, daemon=True)
+            writers.append(writer)
+            writer.start()
+            writer.join(5)
+            through.append("waited" if writer.is_alive() else "through")
+            return real(*args, **kwargs)
+        with mock.patch.object(roots_convert, "_early", counting):
+            removal = self.post("/api/roots/remove", {"root": "pictures", "dry_run": True})
+        self.assertEqual(200, self.post("/api/roots/remove", {"root": "pictures", "dry_run": False}).status_code)
+        with mock.patch.object(roots_convert, "_early", counting):
+            again = self.add(apply=False)
+        for writer in writers:   # a writer that waited for the check goes through once it ends
+            writer.join(30)
+        self.assertEqual((200, 200), (removal.status_code, again.status_code), (removal.get_json(), again.get_json()))
+        self.assertEqual([None, "through", None, "through"], through)
+
+    def test_a_checks_counts_are_what_the_change_converts_with_one_root_inside_another(self):
+        trips = os.path.join(self.side.pictures, "Trips")
+        for name, place in (("trips", trips), ("pictures", None)):
+            looked = self.add(name, place, apply=False).get_json()
+            made = self.add(name, place).get_json()
+            self.assertEqual(made["converted"], looked["converted"], name)
+            self.assertTrue(made["converted"]["photos.path"], name)
+        for name in ("pictures", "trips"):
+            looked = self.post("/api/roots/remove", {"root": name, "dry_run": True}).get_json()
+            made = self.post("/api/roots/remove", {"root": name, "dry_run": False}).get_json()
+            self.assertEqual(made["converted"], looked["converted"], name)
 
     def test_a_share_that_does_not_answer_is_503_with_the_sentence(self):
         with mock.patch.object(shares, "folder_state", lambda *args, **kwargs: "unanswered"):
