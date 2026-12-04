@@ -33,7 +33,10 @@ class AFolderWithRowsIsHeldWhateverIsIgnored(jl.Base):
     def setUp(self):
         super().setUp()
         settings_service.of(self.library)
-        self.assertTrue(settings_service.change(self.library, {settings_service.IGNORED: self.regatta}).ok)
+        # A library ignoring a folder it holds rows in, as one ignored before the rule (settings.ignores_refusal)
+        # refused it: photo_index holds 19 photos in 4 folders under its ignored folders (counted 2026-12-04).
+        with mock.patch.object(settings_service, "ignores_refusal", return_value=None):
+            self.assertTrue(settings_service.change(self.library, {settings_service.IGNORED: self.regatta}).ok)
         self.before = library_dump.dump(self.library.path)
 
     def test_split_holds_it_and_an_ignored_folder_without_rows_stays_not_held(self):

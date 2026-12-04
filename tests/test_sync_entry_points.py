@@ -131,11 +131,13 @@ class TheRoutes(Drifted, unittest.TestCase):
         listed = client.get("/library/api/sync/review")
         self.assertEqual(200, listed.status_code, listed.data)
         self.assertEqual({"library": "library", "count": 2, "photos": 2,
-                          "folders": [{"path": found, "photos": 1}, {"path": ignored, "photos": 1}]}, listed.get_json())
+                          "folders": [{"path": found, "photos": 1, "ignore_refused": None},
+                                      {"path": ignored, "photos": 1, "ignore_refused": None}]}, listed.get_json())
         reply = client.post("/library/api/sync/review/ignore", json={"folder": ignored})
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertEqual(1, reply.get_json()["changed"])
-        self.assertEqual([{"path": found, "photos": 1}], client.get("/library/api/sync/review").get_json()["folders"])
+        self.assertEqual([{"path": found, "photos": 1, "ignore_refused": None}],
+                         client.get("/library/api/sync/review").get_json()["folders"])
         reply = client.post("/library/api/sync/review/include", json={"folder": found})
         self.assertEqual((200, 1), (reply.status_code, reply.get_json()["queued"]), reply.data)
         runtime.index_queues.of(library).wait()

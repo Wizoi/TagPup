@@ -678,7 +678,8 @@ class TheJournalSpeaksOneForm(unittest.TestCase):
 
     def test_a_setting_changed_before_the_adoption_is_undone_after_it_as_rows(self):
         from tagpup.services import settings
-        sub = os.path.join(self.side.pictures, "Trips")
+        # A folder holding no row: an ignored folder hiding one the library holds is refused (settings.ignores_refusal).
+        sub = os.path.join(self.side.pictures, "Scans")
         changed = settings.change(self.side.library, {settings.IGNORED: sub})
         self.assertTrue(changed.changed, changed.message())
         recorded = self.side.rows("SELECT old, new FROM change_rows WHERE change_id = ? AND column_name = 'value'",
@@ -692,16 +693,18 @@ class TheJournalSpeaksOneForm(unittest.TestCase):
     def test_a_setting_of_folders_is_edited_native_and_recorded_as_rows(self):
         from tagpup.services import settings
         self.assertTrue(self.side.adopt().ok)
-        sub = os.path.join(self.side.pictures, "Trips")
-        result = settings.change(self.side.library, {settings.IGNORED: sub + "\n" + self.side.outside_folder})
+        # Folders holding no row, one under the root and one outside it: an ignored folder hiding one the library
+        # holds is refused (settings.ignores_refusal).
+        sub, outside = os.path.join(self.side.pictures, "Scans"), os.path.join(self.side.base, "Old scans")
+        result = settings.change(self.side.library, {settings.IGNORED: sub + "\n" + outside})
         self.assertTrue(result.changed, result.message())
-        self.assertEqual("@pictures/Trips\n" + self.side.outside_folder,
+        self.assertEqual("@pictures/Scans\n" + outside,
                          self.side.rows("SELECT value FROM settings WHERE key = 'library.ignored'")[0][0])
         recorded = self.side.rows("SELECT old, new FROM change_rows WHERE change_id = ? AND column_name = 'value'",
                                   (result.details["change"],))
-        self.assertEqual([("@pictures/Not these", "@pictures/Trips\n" + self.side.outside_folder)], recorded)
-        self.assertEqual(sub + "\n" + self.side.outside_folder, settings.of(self.side.library).values["library.ignored"])
-        again = settings.change(self.side.library, {settings.IGNORED: sub + "\n" + self.side.outside_folder})
+        self.assertEqual([("@pictures/Not these", "@pictures/Scans\n" + outside)], recorded)
+        self.assertEqual(sub + "\n" + outside, settings.of(self.side.library).values["library.ignored"])
+        again = settings.change(self.side.library, {settings.IGNORED: sub + "\n" + outside})
         self.assertEqual([], again.details["changed"], "the same folders, spelled native, are no change")
 
     def test_a_suggestions_paths_replay_in_row_form(self):

@@ -104,11 +104,13 @@ class MakingALibraryWithARoot(unittest.TestCase):
         self.assertEqual(self.photos, library_settings.of(library).values[library_settings.IGNORED])
         regatta = os.path.join(self.photos, "2025 Regatta")
 
-        # Manage folders, opened at the root: the folder ticked and added, the root taken off the ignored list.
+        # Manage folders, opened at the root: the folder ticked and added, the root taken off the ignored list and its
+        # other folder holding photos put on in its place (owner, 2026-12-04, #3690).
         added = library_actions.add(library, [regatta], lambda folders: Result(details={"queued": folders}))
         self.assertIsNone(added.refused, added.refused)
         self.assertEqual([self.photos], added.details["unignored"])
-        self.assertEqual("", library_settings.of(library).values[library_settings.IGNORED])
+        coast = os.path.join(self.photos, "2025 Coast")
+        self.assertEqual([coast], library_settings.of(library).ignored)
         self.assertEqual([("@%s/2025 Regatta" % NAME,)], self.rows("harbour_lib", "SELECT path FROM added_folders"))
         photo = os.path.join(regatta, "IMG_0001.jpg")
         conn = db.connect(db_path)

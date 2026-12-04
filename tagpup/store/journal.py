@@ -1056,16 +1056,21 @@ def record_faces(conn, operation, before):
     return record(conn, operation, changes, {"faces": len(changes), "note": PERSON_NOTES.get(operation, "")}) if changes else None
 
 
-def apply(db_path, operation, edits, summary=None):
+def apply(db_path, operation, edits, summary=None, refused=None):
     """Apply `edits` to the library at `db_path` as one change named `operation`, with
     `summary` (counts, never names) kept with it. Refusal, with nothing written, when a
-    row is not what the plan read. Returns what it wrote (Applied)."""
+    row is not what the plan read, or when `refused(conn)`, asked on the write's own connection under its lock before
+    anything is written, gives a sentence (a rule of the rows as they stand at the write: settings.change's ignored
+    folders). Returns what it wrote (Applied)."""
     schema.ensure(db_path)
     with db.lock_for(db_path):
         conn = db.connect(db_path)
         try:
             db.begin(conn, immediate=True)
             try:
+                why = refused(conn) if refused is not None else None
+                if why:
+                    raise Refusal([why])
                 try:
                     changes, skipped = _resolve(conn, edits)
                     change_id = _forward(conn, operation, changes, summary) if changes else None
