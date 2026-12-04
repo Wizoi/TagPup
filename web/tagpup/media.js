@@ -29,7 +29,7 @@
 import { api } from './common/api.js';
 import { videoRoute } from './common/file-addresses.js';
 import { clipActionsFollow, offerConvert } from './clip-convert.js';
-import { mainImage, mainVideo, panelContent } from './elements.js';
+import { mainImage, mainVideo, panelContent, videoUnindexedNote } from './elements.js';
 import { setStatus } from './status.js';
 import { state } from './state.js';
 
@@ -44,6 +44,7 @@ export function isVideo(photo) {
  * with no picture (the notice says why).
  */
 export function showMedia(photo, pictureUrl) {
+    videoUnindexedNote.classList.add('hidden');
     if (!isVideo(photo) || photo.missing) {
         stopVideo();
         mainImage.src = pictureUrl;
@@ -51,8 +52,12 @@ export function showMedia(photo, pictureUrl) {
     }
     if (photo.id === undefined) {
         // A folder's clip the index has not recorded: never its file as a picture (/api/photo-file refuses a video).
+        // The panel says why it does not play, in the picture's place (a broken image is no answer).
         stopVideo();
         mainImage.src = '';
+        mainImage.classList.add('hidden');
+        videoUnindexedNote.textContent = NOT_INDEXED;
+        videoUnindexedNote.classList.remove('hidden');
         setStatus('ready', NOT_INDEXED, { transient: false });
         return;
     }
@@ -111,7 +116,7 @@ export function resumeAfterWrite() {
 const FORMAT = 'This video’s format cannot be played in this browser (an HEVC video needs the HEVC extension).';
 const UNREAD = 'This video could not be read.';
 const GONE = 'This video’s file is not there.';
-const NOT_INDEXED = 'This video has not been indexed yet: it plays here once its folder is indexed.';
+const NOT_INDEXED = 'This video is in a folder that has not been indexed. Index the folder to play it here and to use Convert and Make smaller.';
 const AWAY = 'This video could not be read just now: the share or the server is not answering. Open it again in a moment.';
 
 /** `sentence` on the status line, while the video at `route` is still the one shown. */

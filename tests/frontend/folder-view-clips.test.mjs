@@ -100,6 +100,7 @@ describe("a folder's clip in the panel", () => {
     const src = ctx.document.getElementById("main-video").getAttribute("src") || "";
     assert.match(src, /\/api\/video-file\?id=41&/, "played by its id");
     assert.equal(ctx.document.getElementById("main-image").getAttribute("src"), "", "the image asks for nothing");
+    assert.equal(ctx.document.getElementById("video-unindexed-note").classList.contains("hidden"), true, "no note for a recorded clip");
   });
 
   test("a clip the index has not recorded says so and asks for nothing", async (t) => {
@@ -108,6 +109,11 @@ describe("a folder's clip in the panel", () => {
     assert.equal(ctx.document.getElementById("main-video").getAttribute("src"), null, "no video is asked for");
     assert.equal(ctx.document.getElementById("main-image").getAttribute("src"), "", "nor its file as a picture");
     assert.match(ctx.document.getElementById("status-text").textContent, /not been indexed/);
+    // The panel says it where the picture would be: no broken image, and what indexing the folder gives.
+    const note = ctx.document.getElementById("video-unindexed-note");
+    assert.equal(note.classList.contains("hidden"), false, "the note is shown");
+    assert.match(note.textContent, /Index the folder to play it here and to use Convert and Make smaller/);
+    assert.equal(ctx.document.getElementById("main-image").classList.contains("hidden"), true, "no broken image");
     const fileOfAClip = ctx.server.urls().filter((url) => /photo-file|video-file/.test(url) && url.includes("noon"));
     assert.deepEqual(fileOfAClip, []);
   });

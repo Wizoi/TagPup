@@ -2283,6 +2283,15 @@ body.just-looking #faces-strip {
     white-space: nowrap;
 }
 
+/* A video of a folder the index has not recorded: the sentence stands where the picture would be. */
+.video-unindexed-note {
+    margin: 0;
+    padding: 2.5rem 1.5rem;
+    max-width: 36rem;
+    text-align: center;
+    color: var(--text-muted, var(--text-color));
+}
+
 /* The image handles horizontal drags itself, so the browser must not claim them as
    a pan. Vertical scrolling is left alone. */
 #main-image {
