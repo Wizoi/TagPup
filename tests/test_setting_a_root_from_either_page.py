@@ -29,6 +29,7 @@ from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.jobs import indexing as indexing_jobs  # noqa: E402
 from tagpup.store import roots_convert  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
+from tagpup.web import roots_gate, roots_ingress  # noqa: E402
 
 WINDOWS = os.name == "nt"
 
@@ -142,6 +143,29 @@ class SettingARootFromEitherPage(unittest.TestCase):
             self.assertEqual(409, moved.status_code, moved.get_json())
             self.assertIn(named, moved.get_json()["error"])
         self.assertEqual((rows, mapped), (self.rows(), self.mapped()))
+
+    def test_undoing_a_set_or_a_removal_from_history_is_refused_while_an_index_runs_then_forgets_the_roots(self):
+        """Undo from History of the set, and of the removal, while an index of the library runs: refused with the run
+        named, the rehearsal too, and nothing written (never a RootsChanged stop part-way through the index). Once it
+        ends, the undo goes through, and what this process kept of the library's roots is let go."""
+        set_change = self.add().get_json()["change"]
+        removal = self.post("/api/roots/remove", {"root": "pictures", "dry_run": False}).get_json()["change"]
+        for change, app in ((removal, "tuner"), (set_change, "tagpup")):
+            rows, mapped = self.rows(), self.mapped()
+            self.runtime.index_queues.of(self.side.library)
+            with mock.patch.object(indexing_jobs.IndexQueue, "busy", lambda queue: True):
+                for apply in (False, True):
+                    reply = self.post("/api/history/%d/undo" % change, {"apply": apply}, app=app)
+                    self.assertFalse(reply.get_json()["success"], reply.get_json())
+                    self.assertIn("an index run is running or queued", reply.get_json()["error"])
+            self.assertEqual((rows, mapped), (self.rows(), self.mapped()), "a refused undo wrote")
+            with mock.patch.object(roots_gate, "forget", wraps=roots_gate.forget) as gate, \
+                    mock.patch.object(roots_ingress, "forget", wraps=roots_ingress.forget) as ingress:
+                undone = self.post("/api/history/%d/undo" % change, {"apply": True}, app=app)
+            self.assertEqual(200, undone.status_code, undone.get_json())
+            self.assertEqual((1, 1), (gate.call_count, ingress.call_count), "the roots kept here are let go")
+        self.assertEqual([], self.listed())
+        self.assertEqual(0, sum(1 for path in self.side.raw_paths("photos", "path") if path.startswith("@")))
 
     def test_a_crash_between_the_maps_write_and_the_change_leaves_a_harmless_map_entry(self):
         real = roots_convert.change

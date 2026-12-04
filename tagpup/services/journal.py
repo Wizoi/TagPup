@@ -25,6 +25,12 @@ A change of photo files (tagpup.services.file_changes) is undone file by file, a
 rows follow: a file that no longer holds what the change left is refused, named, and the
 rest are put back. Its rehearsal reads every file and writes none. Undoing one needs the
 library's ExifTool, which the caller names.
+
+The undo of a set or a removal of a root (ROOTS) rewrites the paths of the library's rows as the change did, so it is
+refused, the rehearsal too, while anything of the library runs, as the change itself is
+(tagpup.services.roots_location.not_now: `busy()` what the caller's process runs, then the library's job runs and
+batches, any process's); an applied one says so (details["roots_changed"]), and the caller lets go of what it kept of
+the library's roots (tagpup.web.history_routes).
 """
 import logging
 import re
@@ -38,6 +44,7 @@ from tagpup.services import (
     face_people,
     file_changes,
     retire_photo_vectors,
+    roots_location,
     sync,
     tagging,
     tags_from_faces,
@@ -126,6 +133,10 @@ UNDO_CHECKS = {
 }
 UNDO_CHECKS.update({operation: None for operation in bulk_edit.OPERATIONS.values()})
 UNDO_CHECKS.update({operation: None for operation in face_batch.DESCRIPTIONS.values()})
+
+#: How the operation of a change of the library's roots begins (roots_convert.SET, REMOVE): their undo is refused while
+#: anything of the library runs (_why_not).
+ROOTS = (roots_convert.SET % "", roots_convert.REMOVE % "")
 
 #: Kinds of change no code makes any more, which the live journals hold (counted read-only 2026-10-23: photo_index 3,247
 #: changes, kr-track 341, renton_parkrun 1,220): what their way back says of itself, as UNDO_CHECKS.
@@ -328,20 +339,27 @@ def _summed(counts):
     return total
 
 
-def _why_not(library, change_id):
-    """why_not, on a read-only connection of `library`'s own."""
+def _why_not(library, change_id, busy=None):
+    """why_not, on a read-only connection of `library`'s own; then, for a change of the library's roots (ROOTS), the
+    refusal of a change of its roots while anything of it runs (roots_location.not_now, `busy()` the caller's process):
+    (why, whether it is a change of the roots)."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        return why_not(conn, change_id)
+        why = why_not(conn, change_id)
+        described = journal.described(conn, change_id)
     finally:
         conn.close()
+    of_roots = described is not None and described[0].startswith(ROOTS)
+    if why is None and of_roots:
+        why = roots_location.not_now(library, busy=busy)
+    return why, of_roots
 
 
 def undo_rows(library, change_id):
     """Undo change `change_id`'s rows at once, with no rehearsal: what face_people.undo_unnaming does to name a removal's
     faces again. Refusal (tagpup.store.journal.Refusal), nothing written, when why_not says so, or the journal does in its
     write. Returns what it wrote (tagpup.store.journal.Undone)."""
-    why = _why_not(library, change_id)
+    why, _of_roots = _why_not(library, change_id)
     if why:
         raise journal.Refusal([why])
     return journal.undo(library.path, change_id)
@@ -359,16 +377,18 @@ def refusals(library, entries):
         conn.close()
 
 
-def rehearse(library, change_id, fields=None):
+def rehearse(library, change_id, fields=None, busy=None):
     """Undo change `change_id` and apply it again inside a transaction rolled back. A
     Result: `attempted` is the rows the undo would write; details["rehearsal"] says
     whether the round trip restored every row exactly. Refused, before a row is read,
-    when why_not says so. A change of photo files is rehearsed by reading them
-    (file_changes.rehearse_undo)."""
+    when why_not says so, and a change of the library's roots while anything of it runs (`busy()`: the caller's process;
+    _why_not). A change of photo files is rehearsed by reading them (file_changes.rehearse_undo)."""
     if file_changes.writes_files(library, change_id):
         return file_changes.rehearse_undo(library, change_id, fields, why_not)
     result = Result(details={"dry_run": True, "change": change_id})
-    why = _why_not(library, change_id)
+    why, of_roots = _why_not(library, change_id, busy)
+    if of_roots:
+        result.details["roots_changed"] = False
     if why:
         result.refuse(why)
         return result
@@ -380,11 +400,13 @@ def rehearse(library, change_id, fields=None):
     return result
 
 
-def undo(library, change_id, apply=False, fields=None):
+def undo(library, change_id, apply=False, fields=None, busy=None):
     """Undo change `change_id`: a rehearsal unless `apply`. Applied, a Result whose
     `changed` is the rows the undo wrote back; refused, naming the rows, the newer change
     or the schema in the way, with nothing written -- and when the rehearsal, which runs
-    first, finds the round trip does not restore every row exactly. A change of photo
+    first, finds the round trip does not restore every row exactly, and for a change of the library's roots while
+    anything of it runs (`busy()`: what the caller's process runs; rehearse). An applied undo of a change of the roots
+    says details["roots_changed"] True. A change of photo
     files puts back every file still holding what it left, `changed` counting them, and
     names the rest in its errors (file_changes.undo)."""
     if file_changes.writes_files(library, change_id):
@@ -392,7 +414,7 @@ def undo(library, change_id, apply=False, fields=None):
         if apply and not result.refused and result.changed:
             _unname_what_was_taken_off(library, change_id, result)
         return result
-    rehearsal = rehearse(library, change_id)
+    rehearsal = rehearse(library, change_id, busy=busy)
     if not apply or rehearsal.refused:
         return rehearsal
     rehearsed = rehearsal.details["rehearsal"]
@@ -408,6 +430,8 @@ def undo(library, change_id, apply=False, fields=None):
         result.refuse("Nothing was written: %s" % e)
         return result
     result.changed = undone.rows
+    if "roots_changed" in rehearsal.details:
+        result.details["roots_changed"] = True
     if not undone.settled:
         result.fail("the people and dates of the photos it touched",
                     "not rebuilt yet; they are, the next time the library is opened")
