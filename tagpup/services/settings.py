@@ -284,18 +284,20 @@ def _folders(text):
     return validation.folder_list(text)
 
 
-def excluded_under(library, new_roots, old_roots=(), ignored=(), adding=(), not_looked_at=None, left=None):
+def excluded_under(library, new_roots, old_roots=(), ignored=(), adding=(), not_looked_at=None, left=None,
+                   within=None):
     """The folders a change of roots excludes (owner, 2026-09-26: "any folders not added
     assume excluded"): each folder under one of `new_roots`, and under none of
     `old_roots`, that holds photos and no indexed photo now, and is not ignored already
     -- the folders sync would list to review (tagpup.services.sync.review). Only a folder
     that appears later is offered for review. One walk; reads no file. `adding` and `not_looked_at` are review's: the
-    folders an Add is about to record, taken as added (Unignoring), and a list told what the walk could not look at.
+    folders an Add is about to record, taken as added (Unignoring), a list told what the walk could not look at, and
+    `within`, one folder the walk is bounded to (review's).
     A folder whose Ignore would hide one the library holds (photos of its own above a folder held: ignore_refusal) is
     not among them, so the change ignoring them is never refused for it: it is left to review, told to `left` (a list)."""
     if not new_roots:
         return []
-    found = sync_service.review(library, list(new_roots), list(ignored), adding, not_looked_at)["folders"]
+    found = sync_service.review(library, list(new_roots), list(ignored), adding, not_looked_at, within)["folders"]
 
     def under(folder, roots):
         return any(paths.same(folder, root) or paths.is_under(folder, root) for root in roots)
@@ -315,8 +317,10 @@ class Unignoring:
     photos and no indexed photo), `folders` taken as added -- so the 2026-09-26 rule ("any folders not added assume
     excluded") holds after the first Add. An entry below a folder, or beside it, stays.
 
-    Made, it walks once, under the entries above one of `folders` as the settings hold them now, and only when there is
-    one; `apply` edits the list its change reads (edit_ignored), so an Add that landed meanwhile is built on, never
+    Made, it walks the entries above one of `folders` as the settings hold them now, each topmost one alone and only
+    the rows under it read (excluded_under's `within`: an Add under an ignored folder walked the whole library, on
+    photo_index its root and every folder outside it, and read its 60,390 rows, where the rows under any of its ignored
+    folders are 19 at most; counted 2026-12-04), and only when there is one; `apply` edits the list its change reads (edit_ignored), so an Add that landed meanwhile is built on, never
     written over. A folder the walk finds at or above one of `folders`, or another folder held (photos of its own on
     the way down to one), cannot be ignored without hiding it (excluded_under): it is `left` to review. A folder under
     an entry kept on the list is not put on again. `taken` (the entries taken off, or those
@@ -328,13 +332,12 @@ class Unignoring:
         held = read(library).ignored
         self._walked = [entry for entry in held if self._above(entry)]
         self._found, self._left, self._unseen = [], [], []
-        if self._walked:
-            unseen = []
-            self._found = excluded_under(library, self._walked, (), [entry for entry in held if not self._covers(entry)],
-                                         adding=self.folders, not_looked_at=unseen, left=self._left)
-            self._unseen = [folder for folder in unseen if any(
-                paths.same(folder, entry) or paths.is_under(folder, entry) or paths.is_under(entry, folder)
-                for entry in self._walked)]
+        kept = [entry for entry in held if not self._covers(entry)]
+        for entry in self._walked:
+            if any(paths.is_under(entry, other) for other in self._walked):
+                continue    # walked with the entry above it
+            self._found += excluded_under(library, [entry], (), kept, adding=self.folders, not_looked_at=self._unseen,
+                                          left=self._left, within=entry)
 
     def _covers(self, entry):
         return any(store_folders.is_ignored(folder, [entry]) for folder in self.folders)

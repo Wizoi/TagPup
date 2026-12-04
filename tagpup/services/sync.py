@@ -703,20 +703,24 @@ def look(library, folder, fields, roots=(), ignored=()):
         work={"edits": edits + moved_edits + removed_edits, "new_folders": new_folders, "removed": removing})
 
 
-def review(library, roots=(), ignored=(), adding=(), not_looked_at=None):
+def review(library, roots=(), ignored=(), adding=(), not_looked_at=None, within=None):
     """The folders to review: each folder under a root that holds photos and no indexed
     photo, and is not ignored, with how many photos it holds -- what sync lists and the
     page offers to include or ignore. One walk, and no file read: a file that moved there
     is told by its name, size and time alone. {"folders": [{"path", "photos"}], "photos"}.
     `adding`, folders an Add is about to record, are taken as added with their subfolders (store.folders.of); a list
     given as `not_looked_at` is told each folder the walk could not look at (one that did not answer, or would not
-    list)."""
+    list). With `within`, a folder (one of `roots`, or under one), only it is walked and only the rows under it read
+    (_scan's one folder): the same folders under it as the whole walk finds, but a file moved into it from outside it,
+    whose row is elsewhere, is taken as new there rather than paired with its row (settings.Unignoring: an Add under
+    an ignored folder asks of that folder alone, #3690's review)."""
     roots = [paths.stored(root) for root in roots]
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         library_folders = store_folders.of(conn, [paths.stored(f) for f in ignored],
                                            adding=[paths.stored(f) for f in adding])
-        by_key, on_disk, walked, _gone, unanswered, unlisted = _scan(conn, None, roots, library_folders)
+        by_key, on_disk, walked, _gone, unanswered, unlisted = _scan(
+            conn, paths.stored(within) if within else None, roots, library_folders)
         if not_looked_at is not None:
             not_looked_at.extend(unanswered + unlisted)
         missing, _unseen_ids = _unseen(by_key, on_disk, unanswered + unlisted)

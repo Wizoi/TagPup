@@ -34,6 +34,7 @@ from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import settings  # noqa: E402
 from tagpup.services import sync  # noqa: E402
 from tagpup.store import added_folders, db  # noqa: E402
+from tagpup.store import photos as store_photos  # noqa: E402
 
 
 def queued(folders):
@@ -177,6 +178,31 @@ class AnAddUnderARoot(unittest.TestCase):
         self.assertIn("did not answer", result.refused)
         self.assertEqual([], result.details["unignored"], "a refused Add claims nothing taken off")
         self.assertEqual(([self.photos], []), (self.ignored(), self.added()), "nothing written")
+
+    def test_the_add_walks_the_ignored_entry_alone_and_finds_what_the_whole_walk_finds_there(self):
+        # The library holds a folder outside the root (on photo_index, 2,574 top folders the whole walk listed).
+        elsewhere = os.path.join(self.home.root, "Other Photos")
+        rl.make_jpeg(os.path.join(elsewhere, "IMG_0004.jpg"))
+        library_actions.record_added(self.library, [elsewhere])
+        whole = sync.review(self.library, [self.photos], [], adding=[self.regatta])["folders"]
+        bounded = sync.review(self.library, [self.photos], [], adding=[self.regatta], within=self.photos)["folders"]
+        self.assertEqual(whole, bounded)
+        listed, read = [], []
+        stamps_under, stamps = sync.images.stamps_under, store_photos.stamps
+
+        def listing(folder, *args, **kwargs):
+            listed.append(folder)
+            return stamps_under(folder, *args, **kwargs)
+
+        def rows(conn, folder=None, *args, **kwargs):
+            read.append(folder)
+            return stamps(conn, folder, *args, **kwargs)
+        with mock.patch.object(sync.images, "stamps_under", side_effect=listing), \
+                mock.patch.object(sync.store_photos, "stamps", side_effect=rows):
+            result = self.add(self.regatta)
+        self.assertIsNone(result.refused, result.refused)
+        self.assertEqual(([self.photos], [self.photos]), (listed, read), "walked or read outside the ignored entry")
+        self.assertEqual([self.sailing, self.coast], self.ignored())
 
     def test_a_folder_under_no_ignored_entry_walks_nothing_and_changes_nothing(self):
         self.add(self.regatta)
