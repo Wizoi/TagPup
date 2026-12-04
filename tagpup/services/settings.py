@@ -36,6 +36,7 @@ from tagpup.ml import photo_models
 from tagpup.services import sync as sync_service
 from tagpup.store import db, journal, schema
 from tagpup.store import embeddings as store_embeddings
+from tagpup.store import folders as store_folders
 from tagpup.store import photos as store_photos
 from tagpup.store import settings as store_settings
 
@@ -277,20 +278,91 @@ def _folders(text):
     return validation.folder_list(text)
 
 
-def excluded_under(library, new_roots, old_roots=(), ignored=()):
+def excluded_under(library, new_roots, old_roots=(), ignored=(), adding=(), not_looked_at=None):
     """The folders a change of roots excludes (owner, 2026-09-26: "any folders not added
     assume excluded"): each folder under one of `new_roots`, and under none of
     `old_roots`, that holds photos and no indexed photo now, and is not ignored already
     -- the folders sync would list to review (tagpup.services.sync.review). Only a folder
-    that appears later is offered for review. One walk; reads no file."""
+    that appears later is offered for review. One walk; reads no file. `adding` and `not_looked_at` are review's: the
+    folders an Add is about to record, taken as added (Unignoring), and a list told what the walk could not look at."""
     if not new_roots:
         return []
-    found = sync_service.review(library, list(new_roots), list(ignored))["folders"]
+    found = sync_service.review(library, list(new_roots), list(ignored), adding, not_looked_at)["folders"]
 
     def under(folder, roots):
         return any(paths.same(folder, root) or paths.is_under(folder, root) for root in roots)
 
     return [entry["path"] for entry in found if under(entry["path"], new_roots) and not under(entry["path"], old_roots)]
+
+
+class Unignoring:
+    """An Add's edit of the library's ignored folders (tagpup.services.libraries.add; owner, 2026-11-19 and 2026-12-04,
+    #3690). Each entry that is one of `folders` is taken off; each above one is taken off and the folders under it a
+    root set there would ignore are put on in its place (excluded_under, the one rule: each topmost folder holding
+    photos and no indexed photo), `folders` taken as added -- so the 2026-09-26 rule ("any folders not added assume
+    excluded") holds after the first Add. An entry below a folder, or beside it, stays.
+
+    Made, it walks once, under the entries above one of `folders` as the settings hold them now, and only when there is
+    one; `apply` edits the list its change reads (edit_ignored), so an Add that landed meanwhile is built on, never
+    written over. A folder the walk finds at or above one of `folders` (photos of its own on the way down to one)
+    cannot be ignored without ignoring that folder: it is `left` to review. `taken` (the entries taken off, or those
+    a refused change would have), `put` and `left`, once applied."""
+
+    def __init__(self, library, folders):
+        self.library, self.folders = library, [paths.stored(folder) for folder in folders]
+        self.taken, self.put, self.left = [], [], []
+        held = read(library).ignored
+        self._walked = [entry for entry in held if self._above(entry)]
+        self._found, self._unseen = [], []
+        if self._walked:
+            unseen = []
+            self._found = excluded_under(library, self._walked, (), [entry for entry in held if not self._covers(entry)],
+                                         adding=self.folders, not_looked_at=unseen)
+            self._unseen = [folder for folder in unseen if any(
+                paths.same(folder, entry) or paths.is_under(folder, entry) or paths.is_under(entry, folder)
+                for entry in self._walked)]
+
+    def _covers(self, entry):
+        return any(store_folders.is_ignored(folder, [entry]) for folder in self.folders)
+
+    def _above(self, entry):
+        return any(paths.is_under(folder, entry) for folder in self.folders)
+
+    def apply(self):
+        """The change's Result; None when no entry was one of the folders or above one. Refused, nothing written, when
+        the walk could not look at every folder under an entry (a share that did not answer: the folders it did not see
+        would be left neither added nor ignored), or when an entry above one of the folders is on the list that was not
+        walked (put on since)."""
+        if self._unseen:
+            self.taken[:] = self._walked
+            return _refused("%s did not answer just now, so the folders beside the added one could not be kept ignored."
+                            % self._unseen[0])
+        stale = []
+
+        def edit(held):
+            self.taken[:] = [entry for entry in held if self._covers(entry)]
+            above = [entry for entry in self.taken if self._above(entry)]
+            stale[:] = [entry for entry in above if not any(paths.same(entry, walked) for walked in self._walked)]
+            if not self.taken or stale:
+                return None
+            kept = [entry for entry in held if entry not in self.taken]
+            found = [folder for folder in self._found
+                     if any(paths.same(folder, entry) or paths.is_under(folder, entry) for entry in above)]
+            self.left[:] = [folder for folder in found
+                            if any(paths.same(folder, added) or paths.is_under(added, folder) for added in self.folders)]
+            self.put[:] = [folder for folder in found if folder not in self.left
+                           and not any(paths.same(folder, entry) for entry in kept)]
+            return kept + self.put
+        changed = edit_ignored(self.library, edit)
+        if stale:
+            return _refused("%s was put on the ignored list meanwhile: add the folder again." % stale[0])
+        return changed if self.taken else None
+
+
+def _refused(sentence):
+    result = Result(attempted=1)
+    result.refuse(sentence)
+    return result
 
 
 def _with_excluded(library, held, roots_text, ignored_text=None):

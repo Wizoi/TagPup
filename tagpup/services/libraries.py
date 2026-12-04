@@ -483,21 +483,6 @@ def _addable(folders):
             and shares.folder_state(folder) == "there"]
 
 
-def _take_off_ignored(library, folders):
-    """Take each entry of the library's ignored folders that is one of `folders`, or a folder above one, off them, as
-    one journaled change of its settings (tagpup.services.settings.change: the History lists it and undoes it). An
-    entry below a folder, or beside it, stays. The entries are those the change reads (settings.edit_ignored): an Ignore
-    saved by the other app meanwhile is kept, or the change refused. (the entries taken off, as the settings held them;
-    the change's Result, or None when none was)."""
-    covering = []
-
-    def edit(held):
-        covering[:] = [entry for entry in held if any(store_folders.is_ignored(folder, [entry]) for folder in folders)]
-        return [entry for entry in held if entry not in covering] if covering else None
-    change = settings.edit_ignored(library, edit)
-    return (covering, change) if covering else ([], None)
-
-
 #: What a removal of a folder waits for while a live process runs it for the library, its row in job_runs any process's:
 #: a whole sync, which queues the folders of the new files it finds, and an index of another process's (the CLI's `index`
 #: or `sync --apply`; this process's are its queue's, asked folder by folder). A run's row names no folder (counts only),
@@ -562,10 +547,22 @@ def remove(library, folder, queue):
             library, folder, refused=lambda write: removal_refusal(library, folder, queue, write, alive))
 
 
-def _taken_off(entries):
-    many = len(entries) > 1
-    return "%s %s on the ignored list and %s been taken off." % (
+def _named(folders, most=3):
+    shown = folders[:most] + (["%d more" % (len(folders) - most)] if len(folders) > most else [])
+    return " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
+
+
+def _taken_off(unignoring):
+    """The Add's note of what its edit of the ignored list did (settings.Unignoring), as it did it."""
+    entries, many = unignoring.taken, len(unignoring.taken) > 1
+    note = "%s %s on the ignored list and %s been taken off." % (
         " and ".join(entries), "were" if many else "was", "have" if many else "has")
+    if unignoring.put:
+        note += " Ignored in %s place, the other folders holding photos: %s." % (
+            "their" if many else "its", _named(unignoring.put))
+    if unignoring.left:
+        note += " Left to review, as ignoring it would ignore the added folder: %s." % _named(unignoring.left)
+    return note
 
 
 @roots_service.canonical_args("folders")
@@ -578,31 +575,37 @@ def add(library, folders, queue):
     tens of thousands of unstamped rows for a large tree, which sync read again while the
     indexer read them too.
 
-    A folder on the library's ignored list, or under a folder on it, is taken off it first (_take_off_ignored; owner,
+    An ignored entry that is one of the folders, or above one, is taken off first (settings.Unignoring; owner,
     2026-11-19): an ignored folder is never the library's (tagpup.store.folders.holds), so one added and left on was
-    recorded and queued, and its index left every photo out, silently. Taken off before it is recorded: an add
-    interrupted between the two leaves the folder off the list and not added, which the next Add settles; the other
-    order left it added and ignored. A change the settings refuse (another changed them since they were read) refuses
-    the add, nothing recorded or queued.
+    recorded and queued, and its index left every photo out, silently. In place of an entry above one, its other
+    folders holding photos are ignored (owner, 2026-12-04, #3690: a library made with a root starts with the root on
+    the list, and its first Add offered every other folder for review). The walk that finds them is before the lock (a
+    removal does not wait for it); the edit, the record and the queue are under it, so a second Add in this process
+    reads the list the first left. Taken off before it is recorded: an add interrupted between the two leaves the
+    folder off the list and not added -- offered for review -- which the next Add settles; the other order left it added
+    and ignored. A change the settings refuse (another process changed them since they were read, a share that did not
+    answer the walk) refuses the add, nothing recorded or queued.
 
     A folder that is no full path or not on disk is not recorded, and is handed on for the
     queue to report. A Result: `changed`, the folders not added before; details, the
     queue's (`queued`, `already_queued`, `invalid`, `pending`), `added`, the same count,
-    `unignored`, the ignored entries taken off, and `note`, the sentence that says so when there were any;
-    refused as the queue refuses."""
+    `unignored`, the ignored entries taken off, `ignored_instead`, the folders put on in their place, and `note`, the
+    sentence that says so (and names any folder left to review) when there were any; refused as the queue refuses."""
     result = Result(attempted=len(folders))
     wanted = _addable(folders)
-    unignored, change = _take_off_ignored(library, wanted)
-    result.details["unignored"] = unignored
-    if change is not None and not change.ok:
-        result.refuse("Not added: %s is on the ignored list and could not be taken off it: %s"
-                      % (" and ".join(unignored), change.message()))
-        return result
-    if unignored:
-        result.details["note"] = _taken_off(unignored)
-    # Before the queue: its worker may start at once, and a Suggest asked for as soon as
-    # this returns must find the folder the library's. Recorded and queued as one step against a removal (remove).
+    unignoring = settings.Unignoring(library, wanted)
     with _folders_changing(library):
+        change = unignoring.apply()
+        if change is not None and not change.ok:
+            result.details.update(unignored=[], ignored_instead=[])
+            result.refuse("Not added: %s is on the ignored list and could not be taken off it: %s"
+                          % (" and ".join(unignoring.taken), change.message()))
+            return result
+        result.details.update(unignored=unignoring.taken, ignored_instead=unignoring.put)
+        if unignoring.taken:
+            result.details["note"] = _taken_off(unignoring)
+        # Before the queue: its worker may start at once, and a Suggest asked for as soon as
+        # this returns must find the folder the library's. Recorded and queued as one step against a removal (remove).
         made = _record(library, wanted)
         outcome = queue(folders)
     result.details.update(outcome.details)

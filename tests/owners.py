@@ -213,7 +213,7 @@ _SCENARIO_FILES = {
     "D11": "test_a_write_audit_kept_and_read_back",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
-        "test_roots_store test_setting_a_root"
+        "test_roots_store test_setting_a_root test_an_add_keeps_the_roots_other_folders_ignored"
     ),
     "F1": (
         "test_a_file_holds_what_exiftool_kept test_a_jpegs_bake_is_the_librarys_write test_a_photo_patched_in_place "
@@ -523,7 +523,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
-        "test_setting_a_root "
+        "test_setting_a_root test_an_add_keeps_the_roots_other_folders_ignored "
         "test_a_clip_is_matched_on_its_best_frame test_a_person_count_reads_only_their_photos "
         "test_a_share_that_drops_mid_walk test_a_share_that_wakes test_automatch_references "
         "test_automatch_writes_once test_background_tasks test_backups_are_kept_to_five test_bulk_scripts_back_up test_camera_words "

@@ -1,0 +1,152 @@
+"""An Add under a root keeps the root's other folders ignored (scenario D7; owner, DECISIONS 2026-12-04, #3690). The
+owner sets a root over folders of photos none of which is indexed: the root itself goes on the ignored list ("any folders
+not added assume excluded", 2026-09-26). Manage folders adds one folder under it: the root comes off the list and each of
+its other folders holding photos goes on in its place, so nothing is offered for review that was not offered before.
+
+How it fails, each a test: the next Add takes its own folder off alone; two Adds made at once under one root build on
+each other's list; an Add interrupted after the list is edited leaves its folder offered for review, which the next
+Add settles; a share that does not answer the walk refuses the Add, nothing written; a folder under no ignored entry
+walks nothing and changes nothing; photos in the root itself cannot be ignored without the added folder and are left to
+review, the note saying so. A home of the test's own; fictional folder names.
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_home  # noqa: E402
+import roots_library as rl  # noqa: E402
+
+from tagpup.core import paths  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.core.result import Result  # noqa: E402
+from tagpup.files import images  # noqa: E402
+from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import settings  # noqa: E402
+from tagpup.services import sync  # noqa: E402
+from tagpup.store import added_folders, db  # noqa: E402
+
+
+def queued(folders):
+    return Result(details={"queued": folders})
+
+
+class AnAddUnderARoot(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self)
+        self.db_path = self.home.library("harbour.db")
+        library_actions.create(self.db_path)
+        self.library = Library(self.db_path)
+        self.photos = os.path.join(self.home.root, "Harbour Photos")
+        self.regatta = os.path.join(self.photos, "2025 Regatta")
+        self.coast = os.path.join(self.photos, "2025 Coast")
+        self.sailing = os.path.join(self.photos, "2024 Sailing")
+        rl.make_jpeg(os.path.join(self.regatta, "IMG_0001.jpg"))
+        rl.make_jpeg(os.path.join(self.coast, "IMG_0002.jpg"))
+        rl.make_jpeg(os.path.join(self.sailing, "Day 1", "IMG_0003.jpg"))
+        settings.of(self.library)
+        set_root = settings.change(self.library, {settings.ROOTS: self.photos})
+        self.assertTrue(set_root.ok, set_root.message())
+        self.assertEqual([self.photos], self.ignored(), "a new root holding no indexed photo is ignored whole")
+
+    def ignored(self):
+        return sorted(settings.of(self.library).ignored, key=paths.key)
+
+    def added(self):
+        conn = db.connect(db.readonly_uri(self.db_path), uri=True)
+        try:
+            return sorted((folder for folder, _subfolders in added_folders.every(conn)), key=paths.key)
+        finally:
+            conn.close()
+
+    def to_review(self):
+        found = settings.of(self.library)
+        return [entry["path"] for entry in sync.review(self.library, found.roots, found.ignored)["folders"]]
+
+    def add(self, *folders):
+        return library_actions.add(self.library, list(folders), queued)
+
+    # ---- the owner's flow --------------------------------------------------------------------------------------------
+
+    def test_the_first_add_under_a_root_keeps_its_other_folders_ignored(self):
+        result = self.add(self.regatta)
+        self.assertIsNone(result.refused, result.refused)
+        self.assertEqual([self.photos], result.details["unignored"])
+        self.assertEqual([self.sailing, self.coast], sorted(result.details["ignored_instead"], key=paths.key))
+        self.assertEqual([self.sailing, self.coast], self.ignored())
+        self.assertEqual([self.regatta], self.added())
+        self.assertEqual([], self.to_review(), "nothing is offered for review that was not offered before the Add")
+        self.assertIn("Ignored in its place, the other folders holding photos: ", result.details["note"])
+        self.assertIn(self.coast, result.details["note"])
+
+    def test_the_next_add_takes_its_own_folder_off_alone(self):
+        self.add(self.regatta)
+        result = self.add(self.coast)
+        self.assertIsNone(result.refused, result.refused)
+        self.assertEqual(([self.coast], []), (result.details["unignored"], result.details["ignored_instead"]))
+        self.assertEqual([self.sailing], self.ignored())
+        self.assertEqual([self.coast, self.regatta], self.added())
+
+    # ---- how it fails ------------------------------------------------------------------------------------------------
+
+    def test_two_adds_made_at_once_under_one_root_build_on_each_others_list(self):
+        # Both walk before either edits: the second's edit reads the list the first left, and takes its folder off it.
+        first = settings.Unignoring(self.library, [self.regatta])
+        second = settings.Unignoring(self.library, [self.coast])
+        self.assertTrue(first.apply().ok)
+        changed = second.apply()
+        self.assertTrue(changed.ok, changed.message())
+        self.assertEqual(([self.coast], []), (second.taken, second.put))
+        self.assertEqual([self.sailing], self.ignored())
+
+    def test_an_add_interrupted_after_the_list_is_edited_is_settled_by_the_next_add(self):
+        with mock.patch.object(library_actions, "_record", side_effect=RuntimeError("the process ended here")):
+            with self.assertRaises(RuntimeError):
+                self.add(self.regatta)
+        self.assertEqual([self.sailing, self.coast], self.ignored())
+        self.assertEqual([], self.added())
+        # Its photos neither added nor ignored: offered for review under the topmost folder holding no indexed photo.
+        self.assertEqual([self.photos], self.to_review())
+        result = self.add(self.regatta)
+        self.assertEqual(([], 1), (result.details["unignored"], result.changed))
+        self.assertEqual([], self.to_review())
+
+    def test_a_share_that_does_not_answer_the_walk_refuses_the_add(self):
+        listed = images.stamps_under
+
+        def coast_unlisted(folder, unlisted=None, listed_to=None):
+            found = listed(folder, unlisted, listed_to)
+            unlisted.append(self.coast)
+            return {key: stamp for key, stamp in found.items() if not paths.is_under(stamp[0], self.coast)}
+        with mock.patch.object(sync.images, "stamps_under", side_effect=coast_unlisted):
+            result = self.add(self.regatta)
+        self.assertIn("Not added: %s is on the ignored list and could not be taken off it: " % self.photos,
+                      result.refused or "")
+        self.assertIn("did not answer", result.refused)
+        self.assertEqual([], result.details["unignored"], "a refused Add claims nothing taken off")
+        self.assertEqual(([self.photos], []), (self.ignored(), self.added()), "nothing written")
+
+    def test_a_folder_under_no_ignored_entry_walks_nothing_and_changes_nothing(self):
+        self.add(self.regatta)
+        elsewhere = os.path.join(self.home.root, "Other Photos")
+        rl.make_jpeg(os.path.join(elsewhere, "IMG_0004.jpg"))
+        with mock.patch.object(sync, "review", side_effect=AssertionError("walked")):
+            result = self.add(elsewhere)
+        self.assertIsNone(result.refused, result.refused)
+        self.assertEqual(([], [], 1), (result.details["unignored"], result.details["ignored_instead"], result.changed))
+        self.assertNotIn("note", result.details)
+        self.assertEqual([self.sailing, self.coast], self.ignored())
+
+    def test_photos_in_the_root_itself_are_left_to_review(self):
+        rl.make_jpeg(os.path.join(self.photos, "IMG_0009.jpg"))
+        result = self.add(self.regatta)
+        self.assertIsNone(result.refused, result.refused)
+        self.assertEqual([self.sailing, self.coast], self.ignored(), "the root is not put back: it holds the added one")
+        self.assertIn("Left to review, as ignoring it would ignore the added folder: %s." % self.photos,
+                      result.details["note"])
+        self.assertEqual([self.photos], self.to_review())
+
+
+if __name__ == "__main__":
+    unittest.main()

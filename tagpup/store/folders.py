@@ -110,9 +110,11 @@ class Folders:
         return list(found.values())
 
 
-def of(conn, ignored_folders=None, rows=None):
+def of(conn, ignored_folders=None, rows=None, adding=()):
     """Every folder of the library (Folders). `ignored_folders` are read from its settings
     unless given; `rows`, with_rows(conn), unless given (the watcher keeps them between
-    changes of the photos)."""
-    return Folders(with_rows(conn) if rows is None else rows, added_folders.every(conn),
+    changes of the photos); `adding`, folders an Add is about to record, taken as added with their subfolders
+    (tagpup.services.settings.Unignoring)."""
+    return Folders(with_rows(conn) if rows is None else rows,
+                   added_folders.every(conn) + [(folder, True) for folder in adding],
                    ignored(conn) if ignored_folders is None else ignored_folders)

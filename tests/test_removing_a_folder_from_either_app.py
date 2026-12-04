@@ -366,8 +366,8 @@ class TheOtherAppIgnoresAFolderAsAnAddReadsTheList(_Library):
                 return value
             return once
         queued = []
-        with mock.patch.object(store_settings, "read", stale(store_settings.read)), \
-                mock.patch.object(store_settings, "read_only", stale(store_settings.read_only)):
+        # The change's own read (store_settings.read): the Add's walk reads the list before it, read-only (#3690).
+        with mock.patch.object(store_settings, "read", stale(store_settings.read)):
             result = library_actions.add(self.library, [self.meet],
                                          lambda folders: queued.append(list(folders)) or Result())
         self.assertTrue(landed[1].ok, landed[1].message())
