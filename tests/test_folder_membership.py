@@ -113,7 +113,8 @@ class Membership(Libraries, unittest.TestCase):
         self.assertEqual({
             "library": "harbour", "folder": self.lighthouse, "photos": 3, "photos_held": 0, "photos_ignored": 0,
             "photos_not_held": 3, "folders_not_held": 1, "first_not_held": self.lighthouse,
-            "ignored": False, "root": None, "over_root": [], "root_said": None, "permanent_delete": False,
+            "ignored": False, "root": None, "over_root": [], "root_said": None, "root_warns": False,
+            "permanent_delete": False,
             "permanent_reason": None,
         }, found)
 

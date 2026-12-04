@@ -36,7 +36,7 @@ import logging
 import time
 
 from tagpup.core import paths, runs
-from tagpup.core.result import NotFound, Result
+from tagpup.core.result import CONFLICT, REFUSED, NotFound, Result
 from tagpup.store import file_journal, job_runs, root_rows
 from tagpup.store import roots as store_roots
 from tagpup.services import batches
@@ -256,14 +256,13 @@ def change_location(library, name, location, machine, apply=False, override=Fals
     # The map is one for every library that holds the root: a run in one of them is held up too.
     running_now = not_now(library, name, others, busy)
     if running_now:
-        result.details["conflict"] = True
-        result.refuse(running_now)
+        result.refuse(running_now, kind=CONFLICT)
         return result
     with runs_service.run(library, MOVE_JOB % name, library.name, now, raises=True) as run:
         if not run:
-            result.details["conflict"] = True
             result.refuse("Not changed: " + (BEHIND if run.why == "behind" else
-                                             "another change of %s is under way; try again in a moment." % name))
+                                             "another change of %s is under way; try again in a moment." % name),
+                          kind=CONFLICT)
             return result
         # The run's tag on its lines: "Logs for this run" of a move shows them (#2301).
         with runs.running(runs.job_tag(library.name, run.run_id)):
@@ -272,8 +271,7 @@ def change_location(library, name, location, machine, apply=False, override=Fals
             except ValueError as problem:
                 run.ends(failed=runs_service.Failure(runs_service.REFUSED, str(problem)),
                          counts={"what": "change of location of root %s refused" % name})
-                result.details["conflict"] = "changed since you looked" in str(problem)
-                result.refuse(str(problem))
+                result.refuse(str(problem), kind=CONFLICT if "changed since you looked" in str(problem) else REFUSED)
                 return result
             result.attempted = 1
             result.details["places"] = written["places"]

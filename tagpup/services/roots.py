@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from tagpup.core import paths, validation
-from tagpup.core.result import NotFound, Refused, Result
+from tagpup.core.result import CONFLICT, NotFound, Refused, Result
 from tagpup.files import shares
 from tagpup.services import roots_location
 from tagpup.store import db, roots_check, roots_convert
@@ -237,12 +237,13 @@ def placer(library):
     function of a native folder answering {"root": the root whose place is it or holds it, the deepest of several (the
     rule of paths.Roots.locate), else None; "over_root": [the library's roots whose place lies inside it]; "root_said":
     what the pages print of it -- "under pictures", "outside every root", "over the root parkrun", joined -- or None for
-    a library with no root}. The library's roots are read once (store.roots.roots_for), however many folders are asked:
+    a library with no root; "root_warns": whether the pages say it as a warning rather than a note: under no root, or
+    over another root's place}. The library's roots are read once (store.roots.roots_for), however many folders are asked:
     a page's list of hundreds of folders is one read. Nothing asks the disk. What Manage folders and the Add dialog show;
     a folder under no root may still be added (the owner's answer, 2026-12-03)."""
     roots = store_roots.roots_for(library)
     if roots.identity:
-        return lambda _folder: {"root": None, "over_root": [], "root_said": None}
+        return lambda _folder: {"root": None, "over_root": [], "root_said": None, "root_warns": False}
 
     def where(folder):
         found = roots.locate(folder)
@@ -250,7 +251,8 @@ def placer(library):
                       if any(paths.is_under(place, folder) for place in places))
         said = ["under %s" % found[0]] if found else ([] if over else ["outside every root"])
         said += ["over the root %s" % name for name in over]
-        return {"root": found[0] if found else None, "over_root": over, "root_said": ", ".join(said)}
+        return {"root": found[0] if found else None, "over_root": over, "root_said": ", ".join(said),
+                "root_warns": not found or bool(over)}
     return where
 
 
@@ -311,7 +313,6 @@ def placeable(name, location, machine):
         return result, {}
     clash = _clash(placed, name, location)
     if clash:
-        result.details["conflict"] = False
         result.refuse(clash)
     return result, placed
 
@@ -337,8 +338,7 @@ def set_root(library, name, location, machine, address="", apply=False, busy=Non
     name, location = result.details["root"], result.details["location"]
     busy_now = roots_location.not_now(library, busy=busy)
     if busy_now:
-        result.details["conflict"] = True
-        result.refuse(busy_now)
+        result.refuse(busy_now, kind=CONFLICT)
         return result
     places = list(placed.get(name, ())) or [location]
     # settings reaches sync, which reaches this module.
@@ -375,8 +375,7 @@ def remove_root(library, name, apply=False, busy=None):
         return result
     busy_now = roots_location.not_now(library, busy=busy)
     if busy_now:
-        result.details["conflict"] = True
-        result.refuse(busy_now)
+        result.refuse(busy_now, kind=CONFLICT)
         return result
     _converted(result, roots_convert.change(library.path, name, remove=True, apply=True) if apply
                else roots_convert.preview(library.path, name, remove=True))

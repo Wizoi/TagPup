@@ -23,11 +23,11 @@ const FOLDER = "\\\\harbour-nas\\photos\\2019\\Lighthouse Trip";
 const NOT_HELD = {
   library: "kr-track", folder: FOLDER, photos: 25, photos_held: 0, photos_not_held: 25,
   folders_not_held: 1, first_not_held: FOLDER, ignored: false, root: null, over_root: [],
-  root_said: "outside every root",
+  root_said: "outside every root", root_warns: true,
 };
 
 const HELD = { ...NOT_HELD, photos_held: 25, photos_not_held: 0, folders_not_held: 0, first_not_held: null,
-  root: "pictures", root_said: "under pictures" };
+  root: "pictures", root_said: "under pictures", root_warns: false };
 
 function server(membership, indexing = { status: "completed", percent: 100, message: "Ready" },
   scanned = [photoRecord({ filename: "IMG_0001.jpg" }), photoRecord({ filename: "IMG_0002.jpg" })]) {
@@ -93,13 +93,13 @@ describe("a folder the library does not hold", () => {
       closeAllApps();
       return [where.textContent, where.className];
     };
-    assert.deepEqual(await whereSaid({ root: "pictures", root_said: "under pictures" }),
+    assert.deepEqual(await whereSaid({ root: "pictures", root_said: "under pictures", root_warns: false }),
       ["This folder is under pictures.", "add-folder-note"]);
     assert.deepEqual(await whereSaid({ root: "pictures", over_root: ["parkrun"],
-      root_said: "under pictures, over the root parkrun" }),
+      root_said: "under pictures, over the root parkrun", root_warns: true }),
     ["This folder is under pictures, over the root parkrun.", "add-folder-warning"]);
     // A library with no root: nothing is said of roots.
-    const ctx = await open(t, { ...NOT_HELD, root_said: null });
+    const ctx = await open(t, { ...NOT_HELD, root_said: null, root_warns: false });
     assert.doesNotMatch(ctx.$("add-folder-facts").textContent, /root/);
   });
 

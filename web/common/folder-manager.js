@@ -78,7 +78,7 @@ function loadSubfolders(parent) {
             if (data.own_images > 0 || !data.folders.length) {
                 folders.push({ path: data.parent, name: `${baseName(data.parent) || data.parent}  (this folder itself)`,
                     images: data.own_images, indexed: data.own_indexed || 0,
-                    root: data.root, over_root: data.over_root, root_said: data.root_said });
+                    root_said: data.root_said, root_warns: data.root_warns });
             }
             folders.push(...data.folders);
             manager.add.folders = folders;
@@ -112,11 +112,10 @@ function addRow(folder) {
     if (!folder.images) meta = 'no images';
     else if (whole) meta += ' — already in the library';
     else if (folder.indexed) meta += `, ${folder.indexed} already in the library`;
-    // Which of the library's roots holds it, as the server says; none for a library with no root. A folder under none
-    // may still be added (the owner's answer, 2026-12-03): it is marked, not refused.
-    const plain = folder.root && !(folder.over_root || []).length;
+    // Which of the library's roots holds it, and whether that is a warning, as the server says; none for a library with
+    // no root. A folder under none may still be added (the owner's answer, 2026-12-03): it is marked, not refused.
     const where = folder.root_said ? [buildElement('span', {
-        className: 'folder-manager-root' + (plain ? '' : ' outside'), text: folder.root_said })] : [];
+        className: 'folder-manager-root' + (folder.root_warns ? ' outside' : ''), text: folder.root_said })] : [];
     return buildElement('label', { className: 'folder-manager-row' + (whole ? ' already-indexed' : '') }, [
         box,
         buildElement('span', { className: 'folder-manager-name', text: folder.name, title: folder.path }),

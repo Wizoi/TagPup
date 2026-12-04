@@ -16,7 +16,8 @@ import { samePath } from './paths.js';
 
 const TIMES = String.fromCharCode(0xd7);
 
-const dialog = { modal: null, body: null, status: null, open: false, token: 0, busy: false, checking: null };
+const dialog = { modal: null, body: null, status: null, open: false, token: 0, busy: false, checking: null,
+    seesOnlyItsOwn: '' };
 
 /** Put `nodes`, a list, in place of what `container` held. */
 function show(container, nodes) {
@@ -67,10 +68,12 @@ function button(text, className, onClick, disabled = false) {
     return made;
 }
 
-/** What the owner is told before a move: what the server cannot see of what runs, and what is kept. */
-export const BEFORE_MOVING = "Before you move a root: only this server's runs and the jobs the library records are seen; "
-    + 'stop any index, Suggest or sync you started from the command line first. Only the current and the previous '
-    + 'place are kept: moving again forgets the one before.';
+/** What the owner is told before a move: what the server cannot see of what runs (its own sentence, /api/roots'
+ * `sees_only_its_own`), and what is kept. */
+function beforeMoving() {
+    return `${dialog.seesOnlyItsOwn} Only the current and the previous place are kept: moving again forgets the one before.`
+        .trim();
+}
 
 /** What a sample of a place answered, as lines for a person: its summary, and what is wrong with it. */
 export function verifyLines(verify) {
@@ -233,7 +236,7 @@ function openPanel(entry, element) {
     });
     override.addEventListener('change', () => { confirm.disabled = !(poor === false || (poor && override.checked)); });
     show(panel, [
-        buildElement('p', { className: 'roots-note', text: BEFORE_MOVING }),
+        buildElement('p', { className: 'roots-note', text: beforeMoving() }),
         buildElement('p', { text: 'Move it to this folder on this computer:' }),
         buildElement('div', { className: 'roots-row' }, [location,
             button('Browse...', 'btn-secondary roots-browse', () => browseFolder(location, ready)),
@@ -379,6 +382,7 @@ function rootRow(entry) {
 }
 
 function renderRoots(data) {
+    dialog.seesOnlyItsOwn = data.sees_only_its_own || '';
     const problem = data.problem ? [buildElement('p', { className: 'validation-error', text: data.problem })] : [];
     if (!data.roots.length) {
         show(dialog.body, [...problem, buildElement('p', { className: 'roots-empty',

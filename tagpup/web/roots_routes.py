@@ -19,7 +19,8 @@ from tagpup import runtime as runtimes
 from tagpup.core import paths
 from tagpup.services import roots as roots_service
 from tagpup.services import roots_location
-from tagpup.web import face_routes, responses, roots_gate, roots_ingress, state
+from tagpup.core.result import Refused
+from tagpup.web import responses, roots_gate, roots_ingress, state
 from tagpup.web import libraries as web_libraries
 from tagpup.web import lifecycle as lifecycles
 
@@ -52,7 +53,7 @@ def _roots_answer(call):
     try:
         return call()
     except ValueError as e:
-        face_routes.refuse(400, str(e))
+        responses.abort_with(Refused(str(e)))
     except responses.ANSWERED as why:
         responses.abort_with(why)
 
@@ -64,14 +65,14 @@ def _body():
 def _root_named(body):
     name = body.get("root")
     if not isinstance(name, str) or not name:
-        face_routes.refuse(400, "Missing root: the name of one of the library's roots")
+        responses.abort_with(Refused("Missing root: the name of one of the library's roots"))
     return name
 
 
 def _changed(library, result, apply):
     """The reply to a change of the library's roots (a move, a set, a removal): 200, or refused with the service's
-    sentence -- 409 for a conflict (a run under way, the map moved since the page looked), 503 for a share that did not
-    answer, else 400 (responses.STATUS). Once the map or the roots changed, what this process kept of them is let go: the
+    sentence as its kind is answered (responses.STATUS: 409 for a run under way or the map moved since the page looked,
+    503 for a share that did not answer, else 400). Once the map or the roots changed, what this process kept of them is let go: the
     connections find the new map by themselves within a second, and every cache keyed by the library's generations is
     built again (tagpup.store.generations), TagPup's folder scans among them."""
     if apply and result.refused is None:
@@ -81,16 +82,19 @@ def _changed(library, result, apply):
               "error": result.refused, **{key: value for key, value in result.details.items() if key != "dry_run"}}
     if result.refused is None:
         return jsonify(answer), 200
-    return jsonify(answer), 409 if result.details.get("conflict") else responses.STATUS[result.refused_kind][0]
+    status, said = responses.STATUS[result.refused_kind]
+    return jsonify({**answer, **said}), status
 
 
 @routes.get("/api/roots")
 def roots_list():
-    """Each root of the library and where this machine keeps it, and what runs in it now (`busy`: what a change of a
-    root is refused beside, roots_location.under_way)."""
+    """Each root of the library and where this machine keeps it, what runs in it now (`busy`: what a change of a root is
+    refused beside, roots_location.under_way), and what the server cannot see of what runs (`sees_only_its_own`,
+    roots_location.SEES_ONLY_ITS_OWN), which the dialog prints before a move."""
     library = state.require()
     found = _roots_answer(lambda: roots_location.overview(library, runtimes.machine(), _others()))
     found["busy"] = roots_location.under_way(library, busy=lambda: _busy(library))
+    found["sees_only_its_own"] = roots_location.SEES_ONLY_ITS_OWN
     return jsonify(found)
 
 

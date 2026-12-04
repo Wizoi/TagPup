@@ -175,20 +175,20 @@ describe("adding folders", () => {
   test("each folder offered says which of the library's roots holds it; one under none is marked, and still ticked", async (t) => {
     const RUNNING = `${PICTURES}\\Running`;
     const SCANS = "D:\\Scans";
-    const placed = (root, said, over = []) => ({ root, over_root: over, root_said: said });
+    const placed = (root, said, warns, over = []) => ({ root, over_root: over, root_said: said, root_warns: warns });
     const AROUND = "under pictures, over the root cross-country, over the root parkrun";
     const replies = {
       [RUNNING]: { parent: RUNNING, own_images: 2, own_indexed: 0, has_subfolders: true,
-        ...placed("pictures", AROUND, ["cross-country", "parkrun"]),
+        ...placed("pictures", AROUND, true, ["cross-country", "parkrun"]),
         folders: [
           { path: `${RUNNING}\\Cross Country`, name: "Cross Country", images: 5, has_subfolders: true, indexed: 0,
-            ...placed("cross-country", "under cross-country") },
+            ...placed("cross-country", "under cross-country", false) },
           { path: `${RUNNING}\\Parkrun`, name: "Parkrun", images: 3, has_subfolders: false, indexed: 0,
-            ...placed("parkrun", "under parkrun") },
+            ...placed("parkrun", "under parkrun", false) },
         ] },
-      [SCANS]: { parent: SCANS, own_images: 0, own_indexed: 0, has_subfolders: true, ...placed(null, "outside every root"),
+      [SCANS]: { parent: SCANS, own_images: 0, own_indexed: 0, has_subfolders: true, ...placed(null, "outside every root", true),
         folders: [{ path: `${SCANS}\\Old Albums`, name: "Old Albums", images: 7, has_subfolders: false, indexed: 0,
-          ...placed(null, "outside every root") }] },
+          ...placed(null, "outside every root", true) }] },
     };
     const chosen = [RUNNING, SCANS];
     const server = serverFor()

@@ -38,9 +38,13 @@ function entry(overrides = {}) {
   };
 }
 
+// What /api/roots says the server cannot see of what runs (tagpup.services.roots_location.SEES_ONLY_ITS_OWN).
+const SEES_ONLY_ITS_OWN = "Only this server's runs and the jobs the library records are seen: before changing a "
+  + "root, stop any index, Suggest or sync you started from the command line.";
+
 function listing(roots, extra = {}) {
   return { library: LIBRARY, map: "C:/TagPup/machine_roots.json", problem: null, busy: [],
-           roots, ...extra };
+           sees_only_its_own: SEES_ONLY_ITS_OWN, roots, ...extra };
 }
 
 async function tuner(t, { roots = [entry()], server = new FakeServer(), extra = {} } = {}) {
@@ -185,7 +189,7 @@ describe("what the owner is told before a move (#467, #472)", () => {
     const dialog = await openFromGear(ctx);
     click(ctx.window, dialog.querySelector(".roots-move"));
     const note = text(dialog.querySelector(".roots-root .roots-note"));
-    assert.match(note, /only this server's runs and the jobs the library records are seen/);
+    assert.match(note, /Only this server's runs and the jobs the library records are seen/);
     assert.match(note, /stop any index, Suggest or sync you started from the command line/);
     assert.match(note, /Only the current and the previous place are kept/);
   });

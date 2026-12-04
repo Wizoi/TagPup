@@ -98,6 +98,10 @@ class AddingAFolderSaysItsRoot(unittest.TestCase):
         self.assertEqual(("cross-country", [], "under cross-country"), self.said(self.membership(self.season)))
         self.assertEqual(("pictures", OVER_BOTH, "under pictures, over the root cross-country, over the root parkrun"),
                          self.said(self.membership(self.running)))
+        # Said as a warning under no root or over another root's place, as a note under one alone: the server's choice.
+        self.assertEqual([True, False, True], [self.membership(folder)["root_warns"]
+                                               for folder in (self.scans, self.season, self.running)])
+        self.assertFalse(self.membership(self.scans, library="plain")["root_warns"], "no root, nothing to warn of")
 
     def test_a_library_with_no_root_says_nothing_of_roots(self):
         listed = self.subfolders(self.base, library="plain")
@@ -120,7 +124,7 @@ class AddingAFolderSaysItsRoot(unittest.TestCase):
             raise AssertionError("the share was asked")
         with mock.patch.object(shares, "folder_state", asked), mock.patch.object(shares, "there", asked), \
                 mock.patch.object(shares, "listing", asked), mock.patch.object(os, "stat", asked):
-            self.assertEqual({"root": None, "over_root": [], "root_said": "outside every root"},
+            self.assertEqual({"root": None, "over_root": [], "root_said": "outside every root", "root_warns": True},
                              where(r"\\nas\photos\Running"))
         # The pages' requests for it are answered at once with the share's sentence, as before.
         with mock.patch.object(shares, "folder_state", lambda *args, **kwargs: "unanswered"):
