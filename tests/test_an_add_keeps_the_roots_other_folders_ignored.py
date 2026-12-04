@@ -7,7 +7,8 @@ How it fails, each a test: the next Add takes its own folder off alone; two Adds
 each other's list; an Add interrupted after the list is edited leaves its folder offered for review, which the next
 Add settles; a share that does not answer the walk refuses the Add, nothing written; a folder under no ignored entry
 walks nothing and changes nothing; photos in the root itself cannot be ignored without the added folder and are left to
-review, the note saying so. A home of the test's own; fictional folder names.
+review, the note saying so -- and there Ignore of the root is refused, nothing written, and not offered, while Ignore of
+a folder beside the added one still works. A home of the test's own; fictional folder names.
 """
 import os
 import sys
@@ -18,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 import roots_library as rl  # noqa: E402
 
+from tagpup import runtime  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
@@ -146,6 +148,23 @@ class AnAddUnderARoot(unittest.TestCase):
         self.assertIn("Left to review, as ignoring it would ignore the added folder: %s." % self.photos,
                       result.details["note"])
         self.assertEqual([self.photos], self.to_review())
+
+    def test_ignore_of_a_folder_above_an_added_one_is_refused_and_not_offered(self):
+        rl.make_jpeg(os.path.join(self.photos, "IMG_0009.jpg"))
+        self.add(self.regatta)
+        harbour = os.path.join(self.photos, "2026 Harbour")
+        rl.make_jpeg(os.path.join(harbour, "IMG_0010.jpg"))
+        offered = {entry["path"]: entry["ignore_refused"] for entry in runtime.review(self.library)["folders"]}
+        self.assertEqual([self.photos, harbour], sorted(offered, key=paths.key))
+        self.assertIn(self.regatta, offered[self.photos] or "", "Folders to review offered Ignore of the root")
+        self.assertIsNone(offered[harbour])
+        refused = settings.ignore_folder(self.library, self.photos)
+        self.assertIn("would hide %s" % self.regatta, refused.refused or "")
+        self.assertIn("Remove it from the library first", refused.refused)
+        self.assertEqual([self.sailing, self.coast], self.ignored(), "nothing written")
+        ignored = settings.ignore_folder(self.library, harbour)
+        self.assertEqual((None, 1), (ignored.refused, ignored.changed))
+        self.assertEqual([self.sailing, self.coast, harbour], self.ignored())
 
 
 if __name__ == "__main__":

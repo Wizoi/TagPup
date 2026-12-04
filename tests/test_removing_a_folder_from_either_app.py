@@ -354,6 +354,8 @@ class TheOtherAppIgnoresAFolderAsAnAddReadsTheList(_Library):
 
     def test_the_other_apps_ignore_is_kept_and_the_add_refused(self):
         self.ignore(self.season)
+        # A folder the library holds nothing in: an Ignore of Other, which it holds, is refused (settings.ignore_refusal).
+        scans = os.path.join(self.pictures, "Scans")
         landed = []
 
         def stale(real):
@@ -362,7 +364,7 @@ class TheOtherAppIgnoresAFolderAsAnAddReadsTheList(_Library):
                 value = real(*args, **kwargs)
                 if not landed:
                     landed.append(True)
-                    landed.append(library_settings.ignore_folder(self.library, self.other))
+                    landed.append(library_settings.ignore_folder(self.library, scans))
                 return value
             return once
         queued = []
@@ -373,7 +375,7 @@ class TheOtherAppIgnoresAFolderAsAnAddReadsTheList(_Library):
         self.assertTrue(landed[1].ok, landed[1].message())
         self.assertFalse(result.ok, result.details)
         self.assertIn("is on the ignored list and could not be taken off it", result.message())
-        self.assertEqual([paths.stored(self.season), paths.stored(self.other)], ignored(self.library),
+        self.assertEqual([paths.stored(self.season), paths.stored(scans)], ignored(self.library),
                          "the other app's Ignore was dropped")
         self.assertEqual(([], None), (queued, result.details.get("added")), "the refused Add recorded or queued")
 

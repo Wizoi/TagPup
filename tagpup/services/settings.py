@@ -601,15 +601,45 @@ def change(library, values, acknowledged=(), apply=True):
 def ignore_folder(library, folder):
     """Add `folder` to the library's ignored folders, as a change of its settings, so it is
     in the library's history and can be undone: Ignore, on a folder sync lists to review.
-    Refused for a folder the rules do not take as one; `changed` 0 for one ignored
-    already."""
+    Refused for a folder the rules do not take as one, and for one whose Ignore would hide a folder the library holds
+    (ignore_refusal), nothing written; `changed` 0 for one ignored already."""
     problem = validation.problem("folder", folder)
     if problem:
-        result = Result(attempted=1)
-        result.refuse(problem)
-        return result
-    return edit_ignored(library, lambda ignored: None if any(paths.same(folder, other) for other in ignored)
-                        else ignored + [paths.stored(folder)])
+        return _refused(problem)
+    refusal = []
+
+    def edit(ignored):
+        if any(paths.same(folder, other) for other in ignored):
+            return None
+        # Asked as the change reads the list: an Add that recorded its folder before is seen.
+        refusal[:] = [why for why in [ignore_refusal(folder, held_folders(library))] if why]
+        return None if refusal else ignored + [paths.stored(folder)]
+    changed = edit_ignored(library, edit)
+    return _refused(refusal[0]) if refusal else changed
+
+
+def held_folders(library):
+    """Every folder of the library as it stands (tagpup.store.folders.of), read once: what ignore_refusal asks of."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        return store_folders.of(conn)
+    finally:
+        conn.close()
+
+
+def ignore_refusal(folder, held):
+    """Why `folder` may not be ignored -- the sentence -- or None: an ignored folder is never the library's
+    (store.folders.holds), so ignoring one that is, or is above, a folder the library holds (`held`, held_folders:
+    one with rows or one added, and not ignored already) would hide it, its next photos left out of the index silently
+    (#3690's review: Folders to review offers a folder holding photos of its own above an added one). The one answer
+    for the Ignore and for Folders to review's offer of it (tagpup.runtime.review)."""
+    hidden = [kept for kept in held.walked() if store_folders.is_ignored(kept, [folder]) and held.holds(kept)]
+    if not hidden:
+        return None
+    hidden.sort(key=paths.key)
+    return ("Not ignored: ignoring %s would hide %s%s, which the library holds. Remove it from the library first, "
+            "then ignore the folder." % (paths.stored(folder), hidden[0],
+                                        " and %d more folder(s)" % (len(hidden) - 1) if len(hidden) > 1 else ""))
 
 
 def edit_ignored(library, edit):

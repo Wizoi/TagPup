@@ -98,10 +98,11 @@ function folderRow(entry) {
         title: 'Index this folder and its subfolders; sync keeps it in step from then on',
         attrs: { type: 'button' },
     });
+    // The server says when an Ignore would hide a folder the library holds (`ignore_refused`, its sentence).
     const ignore = buildElement('button', {
         className: 'btn btn-secondary btn-sm review-ignore', text: 'Ignore',
-        title: "Never offer this folder, or any under it, again (the library's ignored folders)",
-        attrs: { type: 'button' },
+        title: entry.ignore_refused || "Never offer this folder, or any under it, again (the library's ignored folders)",
+        attrs: entry.ignore_refused ? { type: 'button', disabled: '' } : { type: 'button' },
     });
     const row = buildElement('li', { className: 'review-folder', data: { path: entry.path } }, [
         buildElement('span', { className: 'review-path', text: entry.path }),
@@ -109,7 +110,7 @@ function folderRow(entry) {
         include, ignore,
     ]);
     include.addEventListener('click', () => includeFolder(entry, row));
-    ignore.addEventListener('click', () => ignoreFolder(entry, row));
+    if (!entry.ignore_refused) ignore.addEventListener('click', () => ignoreFolder(entry, row));
     return row;
 }
 

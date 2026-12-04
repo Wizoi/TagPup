@@ -88,6 +88,20 @@ describe("TagTuner's folders to review", () => {
     assert.ok(dialog.querySelector(".review-empty"), "an empty list says so");
   });
 
+  test("an Ignore the server refuses is not offered, its sentence on the button", async (t) => {
+    const ctx = await tuner(t);
+    const refused = "Not ignored: ignoring D:/Pictures would hide D:/Pictures/Scans/2025, which the library holds.";
+    ctx.server.first("/api/sync/review", { library: LIBRARY, count: 1, photos: 1,
+                                           folders: [{ path: SCANS, photos: 1, ignore_refused: refused }] });
+    const dialog = await openFromGear(ctx);
+    const ignore = dialog.querySelector(`.review-folder[data-path="${SCANS}"] .review-ignore`);
+    assert.ok(ignore.disabled, "Ignore offered for a folder whose Ignore would hide one the library holds");
+    assert.equal(ignore.title, refused);
+    click(ctx.window, ignore);
+    await flush(ctx.window, 6);
+    assert.deepEqual(ctx.posted("/api/sync/review/ignore"), []);
+  });
+
   test("the notice opens the same dialog", async (t) => {
     const { window, notice, document } = await tuner(t);
     click(window, notice);

@@ -384,9 +384,14 @@ NAMING_SAYS = "Names are being given from tags; a sync waits until it finishes."
 
 def review(library):
     """The folders under the library's roots to review (tagpup.services.sync.review), from
-    its settings, read without stamping them."""
+    its settings, read without stamping them; each with `ignore_refused`, why its Ignore would be refused
+    (settings.ignore_refusal: it would hide a folder the library holds), or None."""
     settings = peek_settings(library)
-    return sync_service.review(library, settings.roots, settings.ignored)
+    found = sync_service.review(library, settings.roots, settings.ignored)
+    held = library_settings_service.held_folders(library)
+    for entry in found["folders"]:
+        entry["ignore_refused"] = library_settings_service.ignore_refusal(entry["path"], held)
+    return found
 
 
 def _frozen(settings):
