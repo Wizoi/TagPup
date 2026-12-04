@@ -148,10 +148,12 @@ class SettingARootFromEitherPage(unittest.TestCase):
         held = self.side.raw_paths("photos", "path")
         self.assertEqual((2, 4), (sum(1 for path in held if path.startswith("@trips/")),
                                   sum(1 for path in held if path.startswith("@pictures/"))))
-        # The inner removed while the outer holds its place: its rows would be left native inside the outer's place.
+        # The inner removed while the outer holds its place: its rows would be left native inside the outer's place,
+        # and the refusal names the outer and what to do about it.
         inner_gone = self.post("/api/roots/remove", {"root": "trips", "dry_run": False})
         self.assertEqual(400, inner_gone.status_code)
-        self.assertIn("would be left wrong", inner_gone.get_json()["error"])
+        self.assertIn("row(s) would be left wrong for the library's roots (roots check); the root pictures is set "
+                      "around the place of the root trips: remove it, or undo its set, first", inner_gone.get_json()["error"])
         # The outer first, then the inner; set again the other way round, the inner is refused as a count.
         for name in ("pictures", "trips"):
             self.assertEqual(200, self.post("/api/roots/remove", {"root": name, "dry_run": False}).status_code, name)

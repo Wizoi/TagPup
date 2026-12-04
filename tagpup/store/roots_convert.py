@@ -49,6 +49,8 @@ from tagpup.store import roots as store_roots
 #: The journal's names of the two changes, with the root's name.
 SET = "set root: %s"
 REMOVE = "remove root: %s"
+#: One root's place inside another's, as a refusal says it: (the outer, the inner).
+AROUND = "the root %s is set around the place of the root %s"
 
 #: How many rows of a table are read at once.
 CHUNK = 2000
@@ -268,22 +270,28 @@ def _later(conn, change_id, name):
             for later, operation in named.items()] + _later_around(conn, change_id, name)
 
 
+def _around(held, name, others):
+    """Those of `others`, roots the library holds ({name: address} `held`), whose place this machine keeps over root
+    `name`'s: while one is set, `name`'s rows made native again lie inside its place (the roots check's "left wrong").
+    The map read only when there is one to ask of."""
+    others = sorted({other for other in others if other != name and other in held})
+    if not others or name not in held:
+        return []
+    placed = machine.roots_of({each: held[each] for each in [name, *others]}).locations
+    return [other for other in others
+            if any(paths.is_under(mine, theirs) for mine in placed.get(name, ()) for theirs in placed.get(other, ()))]
+
+
 def _later_around(conn, change_id, name):
     """Each later set, applied and not undone, of another root the library holds whose place this machine keeps over
-    root `name`'s: undoing `name` first would leave its rows native inside that root's place (the roots check's "left
-    wrong"), so that set is undone first. The later changes by their id (the primary key); the map read only when one
-    is a set of such a root."""
-    held = store_roots.logical(conn)
+    root `name`'s (_around): undoing `name` first would leave its rows native inside that root's place, so that set is
+    undone first. The later changes by their id (the primary key)."""
     later = [(found, operation[len(SET % ""):]) for found, operation in conn.execute(
         "SELECT id, operation FROM changes WHERE id > ? AND undone IS NULL AND status IN ('applied', 'derived_pending')"
         " ORDER BY id", (change_id,)) if operation.startswith(SET % "")]
-    later = [(found, other) for found, other in later if other != name and other in held]
-    if not later or name not in held:
-        return []
-    placed = machine.roots_of({each: held[each] for each in {name} | {other for _found, other in later}}).locations
-    return ["change %d (%s), applied after it, set the root %s around the place of the root %s: undo it first"
-            % (found, SET % other, other, name) for found, other in later
-            if any(paths.is_under(mine, theirs) for mine in placed.get(name, ()) for theirs in placed.get(other, ()))]
+    outer = _around(store_roots.logical(conn), name, [other for _found, other in later])
+    return ["change %d (%s), applied after it, %s: undo it first" % (found, SET % other, AROUND % (other, name))
+            for found, other in later if other in outer]
 
 
 def _holds_root(name):
@@ -354,7 +362,8 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
         if name not in store_roots.logical(conn):
             report["refused"].append("the library has no root called %s" % name)
             return report, []
-        address = store_roots.logical(conn)[name]
+        holding = store_roots.logical(conn)
+        address = holding[name]
     if places is None:
         held = machine.roots_of({name: address or ""})
         places = held.locations.get(name)
@@ -399,7 +408,10 @@ def _convert(conn, name, address, places, forward, ignored=(), settings=None):
     after_roots = roots if forward else _roots_with(conn, name, None, None)
     wrong = len(_broken(conn, after_roots) - broken_before)
     if wrong:
-        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)" % wrong)
+        # A root removed while another holds its place: its rows, native again, would lie inside that one's place.
+        outer = "".join("; %s: remove it, or undo its set, first" % (AROUND % (other, name))
+                        for other in (_around(holding, name, holding) if not forward else ()))
+        reasons.append("%d row(s) would be left wrong for the library's roots (roots check)%s" % (wrong, outer))
     under_after = _under(conn, roots, name)
     left = 0 if forward else _own_rows(conn, roots, name)
     if left:
