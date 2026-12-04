@@ -8,7 +8,9 @@ each other's list; an Add interrupted after the list is edited leaves its folder
 Add settles; a share that does not answer the walk refuses the Add, nothing written; a folder under no ignored entry
 walks nothing and changes nothing; photos in the root itself cannot be ignored without the added folder and are left to
 review, the note saying so -- and there Ignore of the root is refused, nothing written, and not offered, while Ignore of
-a folder beside the added one still works. A home of the test's own; fictional folder names.
+a folder beside the added one still works. No writer of the list may hide an added folder: History's undo of the
+Add's change, the Settings dialog's edit of the list, and an Ignore whose folder an Add records under it between its
+read and its write are each refused, nothing written. A home of the test's own; fictional folder names.
 """
 import os
 import sys
@@ -24,6 +26,7 @@ from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import images  # noqa: E402
+from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import settings  # noqa: E402
 from tagpup.services import sync  # noqa: E402
@@ -165,6 +168,61 @@ class AnAddUnderARoot(unittest.TestCase):
         ignored = settings.ignore_folder(self.library, harbour)
         self.assertEqual((None, 1), (ignored.refused, ignored.changed))
         self.assertEqual([self.sailing, self.coast, harbour], self.ignored())
+
+    # ---- no writer of the list hides an added folder -------------------------------------------------------------
+
+    def last_change(self):
+        conn = db.connect(db.readonly_uri(self.db_path), uri=True)
+        try:
+            return conn.execute("SELECT MAX(id) FROM changes").fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_undoing_the_adds_change_in_history_is_refused(self):
+        self.add(self.regatta)
+        undone = journal_service.undo(self.library, self.last_change(), apply=True)
+        self.assertIn("would hide %s" % self.regatta, undone.refused or "", "the root put back above the added folder")
+        self.assertEqual([self.sailing, self.coast], self.ignored(), "nothing written")
+
+    def test_the_settings_dialogs_edit_of_the_list_is_refused(self):
+        self.add(self.regatta)
+        text = chr(10).join([self.sailing, self.coast, self.photos])
+        changed = settings.change(self.library, {settings.IGNORED: text})
+        self.assertIn("would hide %s" % self.regatta, changed.refused or "")
+        self.assertEqual([self.sailing, self.coast], self.ignored(), "nothing written")
+
+    def test_an_ignore_is_refused_at_its_write_when_an_add_records_a_folder_under_it_meanwhile(self):
+        self.add(self.regatta)
+        harbour = os.path.join(self.photos, "2026 Harbour")
+        day = os.path.join(harbour, "Day 1")
+        rl.make_jpeg(os.path.join(day, "IMG_0010.jpg"))
+        write = settings.journal.apply
+
+        def add_lands_first(*args, **kwargs):
+            library_actions.record_added(self.library, [day])
+            return write(*args, **kwargs)
+        with mock.patch.object(settings.journal, "apply", side_effect=add_lands_first):
+            refused = settings.ignore_folder(self.library, harbour)
+        self.assertIn("would hide %s" % day, refused.refused or "")
+        self.assertEqual([self.sailing, self.coast], self.ignored(), "nothing written")
+
+    def test_what_an_add_and_a_new_root_put_on_the_list_hides_nothing(self):
+        # By construction (each a topmost folder holding no indexed photo, one above a held folder left to review):
+        # every entry they put on passes the change's own check, the loose photos of a folder above one included.
+        rl.make_jpeg(os.path.join(self.photos, "IMG_0009.jpg"))
+        rl.make_jpeg(os.path.join(self.sailing, "IMG_0011.jpg"))
+        added = self.add(os.path.join(self.sailing, "Day 1"))
+        self.assertIsNone(added.refused, added.refused)
+        self.assertEqual([self.coast, self.regatta], self.ignored())
+        self.assertIn("Left to review", added.details["note"])
+        other = Library(self.home.library("other.db"))
+        library_actions.create(other.path)
+        settings.of(other)
+        library_actions.record_added(other, [self.regatta])
+        set_root = settings.change(other, {settings.ROOTS: self.photos})
+        self.assertTrue(set_root.ok, set_root.message())
+        self.assertEqual(sorted([self.sailing, self.coast], key=paths.key),
+                         sorted(settings.of(other).ignored, key=paths.key), "the root, above Regatta, left to review")
 
 
 if __name__ == "__main__":
