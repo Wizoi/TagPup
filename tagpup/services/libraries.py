@@ -476,6 +476,24 @@ def _record(library, wanted, subfolders=True):
         label="add %d folder(s)" % len(wanted))
 
 
+def _record_held(library, wanted):
+    """The Add's record (_record), refused in its own transaction when the ignored list hides one of `wanted` as it
+    stands at the write: an Ignore of a folder above it saved after the Add took its entries off the list (any process:
+    the write lock is SQLite's, taken first) would leave it recorded and never the library's (store.folders.holds), its
+    photos left out silently. (how many were not added before, the folders the list hides -- none recorded then)."""
+    if not wanted:
+        return 0, []
+
+    def record(conn):
+        db.begin(conn, immediate=True)
+        ignored = store_folders.ignored_test(store_folders.ignored(conn))
+        hidden = [folder for folder in wanted if ignored(folder)]
+        if hidden:
+            return 0, hidden
+        return sum(added_folders.record(conn, folder, True) for folder in wanted), []
+    return db.write_with_connection(library.path, record, label="add %d folder(s)" % len(wanted))
+
+
 def _addable(folders):
     """Each of `folders` that is a full path on disk, as stored: what record_added records."""
     return [paths.stored(folder) for folder in folders
@@ -584,7 +602,8 @@ def add(library, folders, queue):
     reads the list the first left. Taken off before it is recorded: an add interrupted between the two leaves the
     folder off the list and not added -- offered for review -- which the next Add settles; the other order left it added
     and ignored. A change the settings refuse (another process changed them since they were read, a share that did not
-    answer the walk) refuses the add, nothing recorded or queued.
+    answer the walk) refuses the add, nothing recorded or queued; so does an Ignore saved between the edit and the record
+    that hides one of the folders (_record_held, asked at the record's write).
 
     A folder that is no full path or not on disk is not recorded, and is handed on for the
     queue to report. A Result: `changed`, the folders not added before; details, the
@@ -606,7 +625,11 @@ def add(library, folders, queue):
             result.details["note"] = _taken_off(unignoring)
         # Before the queue: its worker may start at once, and a Suggest asked for as soon as
         # this returns must find the folder the library's. Recorded and queued as one step against a removal (remove).
-        made = _record(library, wanted)
+        made, hidden = _record_held(library, wanted)
+        if hidden:
+            result.refuse("Not added: %s was put on the ignored list meanwhile, by an Ignore saved since the Add took it "
+                          "off: add the folder again." % " and ".join(hidden))
+            return result
         outcome = queue(folders)
     result.details.update(outcome.details)
     result.details.update(added=made)

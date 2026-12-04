@@ -184,11 +184,17 @@ def undo_check(conn, change_id, _operation, _summary):
     back a face model (faces.model) the rule refuses (validation.FACE_MODELS, the switch's own rule), or delete the
     faces.model row it inserted (a library stamped before it was a setting: photo_index's switch, change 3244, kr-track's
     342, renton_parkrun's 1221; the row never goes missing, so no reader is taught a default for a library holding
-    settings without it). Asked by tagpup.services.journal.why_not (UNDO_CHECKS) on a read-only connection, before an
+    settings without it). Or ignores_refusal's sentence, when the ignored folders it puts back would hide a folder the
+    library holds now (an Add's change undone puts its root back above the folder added; #3690's review). Asked by
+    tagpup.services.journal.why_not (UNDO_CHECKS) on a read-only connection, before an
     undo writes; reads the journal's old value and inserted key by the change's rows' index, and counts no face."""
-    # One read of the journal for the face model and the five of the photo model.
-    old = journal.old_values(conn, [change_id], store_settings.TABLE, [(key,) for key in (FACE_MODEL,) + PHOTO_MODEL],
-                             "value").get(change_id, {})
+    # One read of the journal for the face model, the five of the photo model and the ignored folders.
+    old = journal.old_values(conn, [change_id], store_settings.TABLE,
+                             [(key,) for key in (FACE_MODEL, IGNORED) + PHOTO_MODEL], "value").get(change_id, {})
+    if old.get((IGNORED,)):
+        hides = ignores_refusal(conn, store_folders.ignored_in(conn, old[(IGNORED,)]))
+        if hides:
+            return hides
     model = old.get((FACE_MODEL,))
     if FACE_MODEL in journal.recorded_values(conn, [change_id], store_settings.TABLE, "insert", "key").get(change_id, ()):
         return NOT_FACENET
@@ -278,13 +284,15 @@ def _folders(text):
     return validation.folder_list(text)
 
 
-def excluded_under(library, new_roots, old_roots=(), ignored=(), adding=(), not_looked_at=None):
+def excluded_under(library, new_roots, old_roots=(), ignored=(), adding=(), not_looked_at=None, left=None):
     """The folders a change of roots excludes (owner, 2026-09-26: "any folders not added
     assume excluded"): each folder under one of `new_roots`, and under none of
     `old_roots`, that holds photos and no indexed photo now, and is not ignored already
     -- the folders sync would list to review (tagpup.services.sync.review). Only a folder
     that appears later is offered for review. One walk; reads no file. `adding` and `not_looked_at` are review's: the
-    folders an Add is about to record, taken as added (Unignoring), and a list told what the walk could not look at."""
+    folders an Add is about to record, taken as added (Unignoring), and a list told what the walk could not look at.
+    A folder whose Ignore would hide one the library holds (photos of its own above a folder held: ignore_refusal) is
+    not among them, so the change ignoring them is never refused for it: it is left to review, told to `left` (a list)."""
     if not new_roots:
         return []
     found = sync_service.review(library, list(new_roots), list(ignored), adding, not_looked_at)["folders"]
@@ -292,7 +300,12 @@ def excluded_under(library, new_roots, old_roots=(), ignored=(), adding=(), not_
     def under(folder, roots):
         return any(paths.same(folder, root) or paths.is_under(folder, root) for root in roots)
 
-    return [entry["path"] for entry in found if under(entry["path"], new_roots) and not under(entry["path"], old_roots)]
+    held = held_folders(library, ignored, adding)
+    excluded = []
+    for path in (entry["path"] for entry in found if under(entry["path"], new_roots)
+                 and not under(entry["path"], old_roots)):
+        (excluded if not held.hidden_by(path) else left if left is not None else []).append(path)
+    return excluded
 
 
 class Unignoring:
@@ -304,8 +317,9 @@ class Unignoring:
 
     Made, it walks once, under the entries above one of `folders` as the settings hold them now, and only when there is
     one; `apply` edits the list its change reads (edit_ignored), so an Add that landed meanwhile is built on, never
-    written over. A folder the walk finds at or above one of `folders` (photos of its own on the way down to one)
-    cannot be ignored without ignoring that folder: it is `left` to review. `taken` (the entries taken off, or those
+    written over. A folder the walk finds at or above one of `folders`, or another folder held (photos of its own on
+    the way down to one), cannot be ignored without hiding it (excluded_under): it is `left` to review. A folder under
+    an entry kept on the list is not put on again. `taken` (the entries taken off, or those
     a refused change would have), `put` and `left`, once applied."""
 
     def __init__(self, library, folders):
@@ -313,11 +327,11 @@ class Unignoring:
         self.taken, self.put, self.left = [], [], []
         held = read(library).ignored
         self._walked = [entry for entry in held if self._above(entry)]
-        self._found, self._unseen = [], []
+        self._found, self._left, self._unseen = [], [], []
         if self._walked:
             unseen = []
             self._found = excluded_under(library, self._walked, (), [entry for entry in held if not self._covers(entry)],
-                                         adding=self.folders, not_looked_at=unseen)
+                                         adding=self.folders, not_looked_at=unseen, left=self._left)
             self._unseen = [folder for folder in unseen if any(
                 paths.same(folder, entry) or paths.is_under(folder, entry) or paths.is_under(entry, folder)
                 for entry in self._walked)]
@@ -346,12 +360,10 @@ class Unignoring:
             if not self.taken or stale:
                 return None
             kept = [entry for entry in held if entry not in self.taken]
-            found = [folder for folder in self._found
-                     if any(paths.same(folder, entry) or paths.is_under(folder, entry) for entry in above)]
-            self.left[:] = [folder for folder in found
-                            if any(paths.same(folder, added) or paths.is_under(added, folder) for added in self.folders)]
-            self.put[:] = [folder for folder in found if folder not in self.left
-                           and not any(paths.same(folder, entry) for entry in kept)]
+            def under_one(folder, entries):
+                return any(paths.same(folder, entry) or paths.is_under(folder, entry) for entry in entries)
+            self.left[:] = [folder for folder in self._left if under_one(folder, above)]
+            self.put[:] = [folder for folder in self._found if under_one(folder, above) and not under_one(folder, kept)]
             return kept + self.put
         changed = edit_ignored(self.library, edit)
         if stale:
@@ -516,6 +528,9 @@ def change(library, values, acknowledged=(), apply=True):
     None for no change of it (edit_ignored). An edit is of what is written over, so a change made by another since is
     refused with the rest, never written over: a value computed from an earlier read was (#3234).
 
+    A change of the ignored folders that puts on one hiding a folder the library holds is refused at its write
+    (ignores_refusal), nothing written.
+
     A change of the roots (library.roots) adds, in the same change, every folder under a
     new root that holds photos and no indexed photo to the ignored folders
     (excluded_under; owner, 2026-09-26): details["ignored_added"]. Without `apply`, a dry
@@ -588,8 +603,11 @@ def change(library, values, acknowledged=(), apply=True):
     result.details["dry_run"] = not apply
     if not edits or not apply:
         return result
+    # Asked at the write, under its lock: an Add recording a folder under a new entry lands before it or after it.
+    hiding = (lambda conn: ignores_refusal(conn, store_folders.ignored_in(conn, wanted[IGNORED]))
+              if IGNORED in changed else None)
     try:
-        applied = journal.apply(library.path, CHANGE, edits, summary={"settings": sorted(changed)})
+        applied = journal.apply(library.path, CHANGE, edits, summary={"settings": sorted(changed)}, refused=hiding)
     except journal.Refusal as e:
         result.refuse("Nothing was written: %s" % e)
         return result
@@ -601,30 +619,37 @@ def change(library, values, acknowledged=(), apply=True):
 def ignore_folder(library, folder):
     """Add `folder` to the library's ignored folders, as a change of its settings, so it is
     in the library's history and can be undone: Ignore, on a folder sync lists to review.
-    Refused for a folder the rules do not take as one, and for one whose Ignore would hide a folder the library holds
-    (ignore_refusal), nothing written; `changed` 0 for one ignored already."""
+    Refused for a folder the rules do not take as one, and, by the change (ignores_refusal), for one whose Ignore
+    would hide a folder the library holds, nothing written; `changed` 0 for one ignored already."""
     problem = validation.problem("folder", folder)
     if problem:
         return _refused(problem)
-    refusal = []
-
-    def edit(ignored):
-        if any(paths.same(folder, other) for other in ignored):
-            return None
-        # Asked as the change reads the list: an Add that recorded its folder before is seen.
-        refusal[:] = [why for why in [ignore_refusal(folder, held_folders(library))] if why]
-        return None if refusal else ignored + [paths.stored(folder)]
-    changed = edit_ignored(library, edit)
-    return _refused(refusal[0]) if refusal else changed
+    return edit_ignored(library, lambda ignored: None if any(paths.same(folder, other) for other in ignored)
+                        else ignored + [paths.stored(folder)])
 
 
-def held_folders(library):
-    """Every folder of the library as it stands (tagpup.store.folders.of), read once: what ignore_refusal asks of."""
+def held_folders(library, ignored=None, adding=()):
+    """Every folder of the library as it stands (tagpup.store.folders.of), read once: what ignore_refusal asks of.
+    `ignored` and `adding` are store.folders.of's: the list as it is to stand, and folders an Add is about to record."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        return store_folders.of(conn)
+        return store_folders.of(conn, ignored, adding=adding)
     finally:
         conn.close()
+
+
+def ignores_refusal(conn, entries):
+    """ignore_refusal's sentence for the first of `entries` not on the list now that would hide a folder the library
+    holds, asked on `conn` (store.folders.of), or None: what a change of library.ignored is refused by at its write
+    (change), and an undo putting entries back before it writes (undo_check). Every writer of the list goes through one
+    of the two: the Ignore, the Settings dialog, a new root, an Add, History."""
+    held = store_folders.of(conn)
+    for entry in entries:
+        if not any(paths.same(entry, other) for other in held.ignored):
+            why = ignore_refusal(entry, held)
+            if why:
+                return why
+    return None
 
 
 def ignore_refusal(folder, held):
@@ -632,13 +657,12 @@ def ignore_refusal(folder, held):
     (store.folders.holds), so ignoring one that is, or is above, a folder the library holds (`held`, held_folders:
     one with rows or one added, and not ignored already) would hide it, its next photos left out of the index silently
     (#3690's review: Folders to review offers a folder holding photos of its own above an added one). The one answer
-    for the Ignore and for Folders to review's offer of it (tagpup.runtime.review)."""
+    for a change of the list (ignores_refusal) and for Folders to review's offer of an Ignore (tagpup.runtime.review)."""
     hidden = held.hidden_by(folder)
     if not hidden:
         return None
-    return ("Not ignored: ignoring %s would hide %s%s, which the library holds. Remove it from the library first, "
-            "then ignore the folder." % (paths.stored(folder), hidden[0],
-                                        " and %d more folder(s)" % (len(hidden) - 1) if len(hidden) > 1 else ""))
+    return ("ignoring %s would hide %s%s, which the library holds: remove it from the library first."
+            % (paths.stored(folder), hidden[0], " and %d more folder(s)" % (len(hidden) - 1) if len(hidden) > 1 else ""))
 
 
 def edit_ignored(library, edit):

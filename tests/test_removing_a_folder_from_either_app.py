@@ -105,7 +105,8 @@ class _Library(unittest.TestCase):
         return self.app.config["RUNTIME"].index_queues.of(self.library)
 
     def ignore(self, *folders):
-        """The owner's own Ignore: these are the library's ignored folders (a journaled change of its settings)."""
+        """The owner's own Ignore: these are the library's ignored folders (a journaled change of its settings). Each a
+        folder the library holds nothing in: an entry hiding one it holds is refused (settings.ignores_refusal)."""
         change = library_settings.change(self.library, {
             library_settings.IGNORED: validation.FOLDER_SEPARATOR.join(folders)})
         self.assertTrue(change.ok, change.message())
@@ -225,18 +226,23 @@ class RemovingAFolder:
     def test_add_takes_off_the_ignored_entry_that_covers_the_folder_and_says_so(self):
         """Add of a folder on the ignored list, or under a folder on it, takes that entry off, and the reply says so
         (owner, 2026-11-19): left on, the folder was recorded and queued and its index left every photo out, silently.
-        An entry below the folder added, or beside it, stays: adding Season leaves its ignored Meet 1 out."""
-        self.ignore(self.meet, self.other)
+        An entry below the folder added, or beside it, stays: adding Season leaves its ignored Meet 3 out. The entries
+        hold no photo the library holds (an Ignore of one it holds is refused)."""
+        meet3, trips = os.path.join(self.season, "Meet 3"), os.path.join(self.pictures, "Trips")
+        day = os.path.join(trips, "Day 1")
+        for photo in (os.path.join(meet3, "d.jpg"), os.path.join(day, "e.jpg")):
+            os.makedirs(os.path.dirname(photo))
+            with open(photo, "wb") as handle:
+                handle.write(b"jpeg")
+        self.ignore(meet3, trips)
         body = self.add(self.season)
         self.assertEqual([], body["unignored"], body)
         self.assertNotIn("note", body)
-        self.assertEqual([paths.stored(self.meet), paths.stored(self.other)], ignored(self.library))
-        self.ignore(self.season, self.other)
-        body = self.add(self.meet)
-        self.assertEqual([paths.stored(self.season)], body["unignored"], body)
-        self.assertEqual("%s was on the ignored list and has been taken off." % paths.stored(self.season),
-                         body["note"])
-        self.assertEqual([paths.stored(self.other)], ignored(self.library))
+        self.assertEqual([paths.stored(meet3), paths.stored(trips)], ignored(self.library))
+        body = self.add(day)
+        self.assertEqual([paths.stored(trips)], body["unignored"], body)
+        self.assertEqual("%s was on the ignored list and has been taken off." % paths.stored(trips), body["note"])
+        self.assertEqual([paths.stored(meet3)], ignored(self.library))
 
     def test_the_picker_says_why_a_folder_windows_will_not_list_is_not_listed(self):
         """The folder dialog (both apps) expands a folder the owner may not read."""
@@ -347,13 +353,18 @@ class FromTagTuner(RemovingAFolder, _Library):
 
 
 class TheOtherAppIgnoresAFolderAsAnAddReadsTheList(_Library):
-    """TagTuner's Ignore of Other is saved while TagPup's Add of Meet 1 reads the ignored folders to take Season off
+    """TagTuner's Ignore of Scans is saved while TagPup's Add of Trips/Day 1 reads the ignored folders to take Trips off
     them (#3234). The Add's change is of the list as that change reads it, so the Ignore is kept and the Add refused,
     saying why. It wrote the list it had read before, and the other app's Ignore was dropped, silently."""
     kind = "tagpup"
 
     def test_the_other_apps_ignore_is_kept_and_the_add_refused(self):
-        self.ignore(self.season)
+        trips = os.path.join(self.pictures, "Trips")
+        day = os.path.join(trips, "Day 1")
+        os.makedirs(day)
+        with open(os.path.join(day, "e.jpg"), "wb") as handle:
+            handle.write(b"jpeg")
+        self.ignore(trips)
         # A folder the library holds nothing in: an Ignore of Other, which it holds, is refused (settings.ignore_refusal).
         scans = os.path.join(self.pictures, "Scans")
         landed = []
@@ -370,12 +381,12 @@ class TheOtherAppIgnoresAFolderAsAnAddReadsTheList(_Library):
         queued = []
         # The change's own read (store_settings.read): the Add's walk reads the list before it, read-only (#3690).
         with mock.patch.object(store_settings, "read", stale(store_settings.read)):
-            result = library_actions.add(self.library, [self.meet],
+            result = library_actions.add(self.library, [day],
                                          lambda folders: queued.append(list(folders)) or Result())
         self.assertTrue(landed[1].ok, landed[1].message())
         self.assertFalse(result.ok, result.details)
         self.assertIn("is on the ignored list and could not be taken off it", result.message())
-        self.assertEqual([paths.stored(self.season), paths.stored(scans)], ignored(self.library),
+        self.assertEqual([paths.stored(trips), paths.stored(scans)], ignored(self.library),
                          "the other app's Ignore was dropped")
         self.assertEqual(([], None), (queued, result.details.get("added")), "the refused Add recorded or queued")
 
@@ -558,8 +569,9 @@ class AnIndexInTheCli(unittest.TestCase):
     def test_a_removed_folder_added_again_is_held_indexed_and_listed_and_its_history_undoes_it(self):
         """The owner removes Meet 1 (Season, added with its subfolders, still covers it: it is ignored), then adds it
         again in TagTuner: it comes off the ignored list as one change of the settings, its index (the CLI, as the
-        queue runs it) makes its rows and faces, Manage Folders lists it, and the History shows the change; undoing it
-        puts the ignore back (owner, 2026-11-19)."""
+        queue runs it) makes its rows and faces, Manage Folders lists it, and the History shows the change (owner,
+        2026-11-19). Undoing it is refused, nothing written: it would put Meet 1 back on the list while the library
+        holds it, its next photos left out silently (#3690's second review); Remove puts the ignore back."""
         self.photos(self.meet, 2)
         self.photos(self.meet2, 2)
         self.assertEqual(0, self.index(self.season).exit_code)
@@ -582,8 +594,11 @@ class AnIndexInTheCli(unittest.TestCase):
         settings_changes = [each for each in changes if each["operation"] == library_settings.CHANGE]
         self.assertEqual(2, len(settings_changes), "the ignore and the taking off, each a change in the History")
         undo = self.client.post("/library/api/history/%d/undo" % settings_changes[0]["id"], json={"apply": True})
-        self.assertEqual(200, undo.status_code, undo.get_json())
-        self.assertEqual([paths.stored(self.meet)], ignored(self.library), "the undo did not put the ignore back")
+        self.assertEqual(400, undo.status_code, undo.get_json())
+        self.assertIn("would hide %s" % paths.stored(self.meet), undo.get_json()["error"])
+        self.assertEqual([], ignored(self.library), "the refused undo wrote")
+        self.assertTrue(self.remove(self.meet)["ignored"])
+        self.assertEqual([paths.stored(self.meet)], ignored(self.library), "Remove did not put the ignore back")
 
 
 if __name__ == "__main__":

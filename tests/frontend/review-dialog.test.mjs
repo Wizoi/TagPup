@@ -90,7 +90,8 @@ describe("TagTuner's folders to review", () => {
 
   test("an Ignore the server refuses is not offered, its sentence on the button", async (t) => {
     const ctx = await tuner(t);
-    const refused = "Not ignored: ignoring D:/Pictures would hide D:/Pictures/Scans/2025, which the library holds.";
+    const refused = "ignoring D:/Pictures would hide D:/Pictures/Scans/2025, which the library holds: "
+        + "remove it from the library first.";
     ctx.server.first("/api/sync/review", { library: LIBRARY, count: 1, photos: 1,
                                            folders: [{ path: SCANS, photos: 1, ignore_refused: refused }] });
     const dialog = await openFromGear(ctx);

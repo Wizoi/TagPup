@@ -281,8 +281,9 @@ class SettingARoot(unittest.TestCase):
         removal = journal.apply(self.side.db_path, "sync", [journal.delete("photos", (gone_id,), {"path": gone_path})])
         renamed = journal.apply(self.side.db_path, "a change of a photo's path", [
             journal.update("photos", (renamed_id,), {"path": renamed_path}, {"path": renamed_path[:-4] + " (2).jpg"})])
+        # A folder holding no row: one hiding a folder the library holds is refused (settings.ignores_refusal).
         ignored = self.change_of(library_settings.change(self.side.library, {
-            library_settings.IGNORED: os.path.join(self.side.pictures, "Trips")}, apply=True))
+            library_settings.IGNORED: os.path.join(self.side.pictures, "Scans")}, apply=True))
         removed = self.change_of(roots_service.remove_root(self.side.library, rl.NAME, apply=True))
         because = "change %d (%s), applied after it" % (removed, roots_convert.REMOVE % rl.NAME)
         before = self.state()

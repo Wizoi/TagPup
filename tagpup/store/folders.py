@@ -25,7 +25,13 @@ def ignored(conn):
     """The library's ignored folders, as its settings hold them (the settings table is in every
     library's schema)."""
     row = conn.execute("SELECT value FROM settings WHERE key = ?", (IGNORED,)).fetchone()
-    return validation.folder_list(store_roots.folders_to_native(row[0], store_roots.roots_for(conn))) if row and row[0] else []
+    return ignored_in(conn, row[0] if row else None)
+
+
+def ignored_in(conn, text):
+    """The folders a value of library.ignored names, as the table holds it (one a line, a root's folders by its name),
+    each spelled on this machine: what the journal recorded of one, read as ignored reads the table's."""
+    return validation.folder_list(store_roots.folders_to_native(text, store_roots.roots_for(conn))) if text else []
 
 
 def is_ignored(folder, ignored_folders):

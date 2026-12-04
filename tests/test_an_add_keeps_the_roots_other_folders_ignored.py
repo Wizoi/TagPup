@@ -10,7 +10,9 @@ walks nothing and changes nothing; photos in the root itself cannot be ignored w
 review, the note saying so -- and there Ignore of the root is refused, nothing written, and not offered, while Ignore of
 a folder beside the added one still works. No writer of the list may hide an added folder: History's undo of the
 Add's change, the Settings dialog's edit of the list, and an Ignore whose folder an Add records under it between its
-read and its write are each refused, nothing written. A home of the test's own; fictional folder names.
+read and its write are each refused, nothing written; and an Add whose folder an Ignore puts under the list between
+the Add's edit of the list and its record is refused, nothing recorded. A home of the test's own; fictional folder
+names.
 """
 import os
 import sys
@@ -106,7 +108,7 @@ class AnAddUnderARoot(unittest.TestCase):
         self.assertEqual([self.sailing], self.ignored())
 
     def test_an_add_interrupted_after_the_list_is_edited_is_settled_by_the_next_add(self):
-        with mock.patch.object(library_actions, "_record", side_effect=RuntimeError("the process ended here")):
+        with mock.patch.object(library_actions, "_record_held", side_effect=RuntimeError("the process ended here")):
             with self.assertRaises(RuntimeError):
                 self.add(self.regatta)
         self.assertEqual([self.sailing, self.coast], self.ignored())
@@ -163,7 +165,7 @@ class AnAddUnderARoot(unittest.TestCase):
         self.assertIsNone(offered[harbour])
         refused = settings.ignore_folder(self.library, self.photos)
         self.assertIn("would hide %s" % self.regatta, refused.refused or "")
-        self.assertIn("Remove it from the library first", refused.refused)
+        self.assertIn("remove it from the library first", refused.refused)
         self.assertEqual([self.sailing, self.coast], self.ignored(), "nothing written")
         ignored = settings.ignore_folder(self.library, harbour)
         self.assertEqual((None, 1), (ignored.refused, ignored.changed))
@@ -205,6 +207,28 @@ class AnAddUnderARoot(unittest.TestCase):
             refused = settings.ignore_folder(self.library, harbour)
         self.assertIn("would hide %s" % day, refused.refused or "")
         self.assertEqual([self.sailing, self.coast], self.ignored(), "nothing written")
+
+    def test_an_add_is_refused_at_its_record_when_an_ignore_above_its_folder_lands_meanwhile(self):
+        # The other order: the Add takes the root off, then an Ignore of the root (nothing held under it yet) is saved
+        # before the Add records Regatta -- recorded, it would be under an ignored folder and never the library's.
+        edit = settings.Unignoring.apply
+
+        def ignore_lands_after(unignoring):
+            changed = edit(unignoring)
+            ignored = settings.ignore_folder(self.library, self.photos)
+            self.assertEqual((None, 1), (ignored.refused, ignored.changed), "nothing held under the root yet")
+            return changed
+        with mock.patch.object(settings.Unignoring, "apply", ignore_lands_after):
+            result = self.add(self.regatta)
+        self.assertIn("Not added: %s was put on the ignored list meanwhile" % self.regatta, result.refused or "")
+        self.assertEqual([], self.added(), "nothing recorded")
+        self.assertEqual([self.photos, self.sailing, self.coast], self.ignored())
+        again = self.add(self.regatta)
+        self.assertIsNone(again.refused, again.refused)
+        self.assertEqual([self.regatta], self.added())
+        self.assertEqual(([self.photos], []), (again.details["unignored"], again.details["ignored_instead"]),
+                         "the folders already on the list are not put on again")
+        self.assertEqual([self.sailing, self.coast], self.ignored())
 
     def test_what_an_add_and_a_new_root_put_on_the_list_hides_nothing(self):
         # By construction (each a topmost folder holding no indexed photo, one above a held folder left to review):
