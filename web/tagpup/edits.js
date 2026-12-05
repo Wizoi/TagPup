@@ -317,11 +317,15 @@ export function photoRenamed(photo, newPath) {
  * Photos were renamed, `renames` {old path: new path} (a save, a Convert, or Smart Rename's `updated_paths`): the page's
  * selection and suggestions move to the new names, each photo's its own however the renames chain or swap (renamedBy,
  * #3336). The records are the write's to move (cache.js recordsWritten, photosWritten: the kept scans' suggestions too).
+ * The title and caption boxes' photo moves too (state.titleShown, captionShown): the photo shown at its new name is the same
+ * photo shown again, so a title or a caption typed while the write was out is kept, not taken for another photo's and wiped.
  */
 export function photosRenamed(renames) {
     const now = renamedBy(renames);
     state.folderSuggestions = rekeyed(state.folderSuggestions, now);
     selectionRenamed(now);
+    if (state.titleShown.path) state.titleShown = { ...state.titleShown, path: now(state.titleShown.path) };
+    if (state.captionShown.path) state.captionShown = { ...state.captionShown, path: now(state.captionShown.path) };
 }
 
 /** After a write: redraw the panel for this photo, but only if it is still the one open; its faces follow the write's `reply`. */

@@ -60,7 +60,7 @@ export function resetCaption(photo) {
  */
 export function showCaption(photo, path) {
     const caption = (photo && photo.caption) || '';
-    const again = state.captionShown.path === path;
+    const again = samePath(state.captionShown.path, path);
     const typing = again && !sameCaption(inputPhotoCaption.value, state.captionShown.caption);
     if (!typing) inputPhotoCaption.value = caption;
     state.captionShown = { path, caption };

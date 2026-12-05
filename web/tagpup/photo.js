@@ -445,7 +445,7 @@ export function showPhoto(path) {
     detailDateTaken.textContent = takenSaid(takenOf(photo));
     showCamera(photo);
     // The same photo shown again -- a refresh -- keeps a title being typed.
-    const typing = state.titleShown.path === path && inputPhotoTitle.value !== state.titleShown.title;
+    const typing = samePath(state.titleShown.path, path) && inputPhotoTitle.value !== state.titleShown.title;
     if (!typing) inputPhotoTitle.value = photo.title || '';
     state.titleShown = { path, title: photo.title || '' };
     showCaption(photo, path);

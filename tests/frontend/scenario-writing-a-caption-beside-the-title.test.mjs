@@ -8,7 +8,8 @@
  * does not close over the text however fast it is pressed, and Ctrl+S writes it. An untitled photo's caption waits for a
  * title (#3732), the same save giving both, and a title is not cleared under a caption. Moving off with a caption typed
  * asks; a save refused as changed on disk keeps the text typed; a clip's box is inert; a refresh bringing a caption opens
- * the box without taking the title being typed. The saves' replies are the real entry point's (harness.mjs saved,
+ * the box without taking the title being typed, and a caption or a title typed while a save that renames the photo
+ * (Smart Rename) is out is kept, its box open, its Save offered. The saves' replies are the real entry point's (harness.mjs saved,
  * changedOnDisk: fixtures/save_replies.json).
  */
 import { test, describe, afterEach } from "node:test";
@@ -192,6 +193,31 @@ describe("Scenario V35: a caption beside the title", () => {
     await flush(ctx.window, 8);
     assert.equal(saveCalls(ctx.server).length, 0, "the card's title was cleared under its caption");
     assert.deepEqual(ctx.alerts, ["A caption needs a title: type the title first."]);
+  });
+
+  test("a caption and a title typed while a save that renames the photo is out are kept, the box open, Save offered", async (t) => {
+    const ctx = await page(t, [photoRecord({ filename: "2020 - 01 - Start.jpg", title: "Start" })]);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const renamed = saved({ new_path: `${FOLDER}\\2020 - 01 - Heat 2.jpg` });
+    ctx.server.on((url, body) => url.includes("/api/photos/write") && body && body.op === "set",
+      (url, body) => gate.then(() => renamed(url, body)));
+    await openPhoto(ctx, "2020 - 01 - Start.jpg");
+    await type(ctx, "input-photo-title", "Heat 2");
+    key(ctx, ctx.el("input-photo-title"), "Enter");
+    await flush(ctx.window, 4);
+    assert.equal(saveCalls(ctx.server).length, 1, "the title was not sent");
+    // While the save is out: a caption typed in its box, and the title typed on.
+    click(ctx.window, ctx.el("btn-edit-caption"));
+    await type(ctx, "input-photo-caption", "Lane 4, the fastest heat");
+    await type(ctx, "input-photo-title", "Heat 2, lane 4");
+    release();
+    await flush(ctx.window, 12);
+    assert.ok(ctx.document.querySelector('li[data-path$="2020 - 01 - Heat 2.jpg"]'), "the photo is not shown at its new name");
+    assert.equal(ctx.el("input-photo-caption").value, "Lane 4, the fastest heat", "the caption typed was wiped");
+    assert.ok(open(ctx), "the box of the caption typed was closed");
+    assert.equal(ctx.el("input-photo-title").value, "Heat 2, lane 4", "the title typed was wiped");
+    assert.ok(unsaved(ctx), "the caption typed is not offered to Save");
   });
 
   test("moving off a caption typed asks; Discard puts the photo's caption back", async (t) => {
