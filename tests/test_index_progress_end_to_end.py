@@ -509,7 +509,7 @@ class TheOwnerWatchesASyncsNewFoldersIndexedAndBaked(unittest.TestCase):
             return indexing.index_folder(library, each, stub, told, subfolders=False)
 
         synced = sync.sync(library, apply=True, roots=[pictures],
-                           queue=lambda new: queue.start(new, index, together=True))
+                           queue=lambda folders, new=False: queue.start(folders, index, together=True, new=new))
         self.assertTrue(synced.ok, synced.message())
         self.assertEqual(3, synced.details["queued"])
         self.addCleanup(queue.wait)

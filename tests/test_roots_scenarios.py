@@ -213,7 +213,7 @@ class TheOwnersFlows(Twins):
             rl.make_jpeg(os.path.join(side.pictures, "2024 Harbour", "Brand new.jpg"), (1, 2, 3))
             asked = []
 
-            def queue(folders_to_index):
+            def queue(folders_to_index, new=False):
                 asked.append(sorted(folders_to_index))
                 return Result(attempted=len(folders_to_index), changed=len(folders_to_index))
 

@@ -287,7 +287,7 @@ class NewFiles(SyncTestCase):
 
         asked = []
 
-        def queue(folders):
+        def queue(folders, new=False):
             asked.append(list(folders))
             return Result(attempted=len(folders), changed=len(folders))
 
@@ -313,7 +313,7 @@ class NewFiles(SyncTestCase):
         self.photo(sub, "IMG_0101.jpg")
         asked = []
 
-        def queue(folders):
+        def queue(folders, new=False):
             asked.extend(folders)
             return Result(attempted=len(folders), changed=len(folders))
 
@@ -355,7 +355,7 @@ class NewFiles(SyncTestCase):
         self.photo(self.meet, "IMG_0100.jpg")
         self.photo(self.trip, "IMG_0100.jpg")
 
-        def queue(folders):
+        def queue(folders, new=False):
             # The trip folder went away between the walk and the queue; the meet folder was queued.
             queued = Result(attempted=len(folders), changed=1)
             queued.details["invalid"] = [folder for folder in folders if paths_key(folder) == paths_key(self.trip)]
@@ -509,7 +509,7 @@ class MovedFiles(SyncTestCase):
                                            counts["moved_named"]))
         self.assertIn(old, self.rows(), "a dry run moved the row")
 
-        result = self.run_sync(apply=True, queue=lambda folders: self.fail("nothing is new: it moved"))
+        result = self.run_sync(apply=True, queue=lambda folders, new=False: self.fail("nothing is new: it moved"))
         self.assertTrue(result.ok, result.message())
         self.assertEqual({"from_files": 0, "relinked": 1, "removed": 0, "removed_faces": 0, "removed_named": 0},
                          result.details["changed"])
@@ -546,7 +546,7 @@ class MovedWithoutAnIdentity(SyncTestCase):
         self.assertEqual(0, self.reads.sessions, "a move matched by its stamp reads no file")
         counts = dry.details["counts"]
         self.assertEqual((1, 0, 0), (counts["moved"], counts["new"], counts["missing"]))
-        result = self.run_sync(apply=True, queue=lambda folders: self.fail("nothing is new: it moved"))
+        result = self.run_sync(apply=True, queue=lambda folders, new=False: self.fail("nothing is new: it moved"))
         self.assertTrue(result.ok, result.message())
         self.assertEqual(photo_id, self.rows()[new][0])
         self.assertNotIn(old, self.rows())
@@ -565,7 +565,7 @@ class MovedWithoutAnIdentity(SyncTestCase):
         self.photo(self.meet, "IMG_0200.jpg")   # new, beside the missing row
         asked = []
 
-        def queue(folders):
+        def queue(folders, new=False):
             asked.extend(folders)
             return Result(attempted=len(folders), changed=len(folders))
 
@@ -594,7 +594,7 @@ class MovedWithoutAnIdentity(SyncTestCase):
         self.photo(self.meet, "Invitational - 01.jpg", body=b"cc", **{preserved: "IMG_0001.CR3"})
         self.photo(self.trip, "Classic - 01.jpg", body=b"ddd", **{preserved: "IMG_0421.CR3"})
         beside = self.photo(self.trip, "Classic - 02.jpg", body=b"eeee", **{preserved: "IMG_0002.CR3"})
-        result = self.run_sync(apply=True, queue=lambda folders: Result(attempted=len(folders), changed=len(folders)))
+        result = self.run_sync(apply=True, queue=lambda folders, new=False: Result(attempted=len(folders), changed=len(folders)))
         self.assertTrue(result.ok, result.message())
         rows = self.rows()
         self.assertIn(dead_here, rows, "a row was re-pointed at another folder's file of the same camera name")
@@ -648,7 +648,7 @@ class MovedWithoutAnIdentity(SyncTestCase):
         os.rename(known, followed)
         self.truth["Harbour - 09.jpg"] = self.truth.pop("IMG_0003.jpg")
         arrived = self.arrived(self.trip, 5)
-        result = self.run_sync(apply=True, queue=lambda folders: Result(attempted=len(folders), changed=len(folders)))
+        result = self.run_sync(apply=True, queue=lambda folders, new=False: Result(attempted=len(folders), changed=len(folders)))
         self.assertTrue(result.ok, result.message())
         self.assertEqual(set(arrived) | {followed}, set(self.reads.read), "a row holding its identity reads every new file")
         self.assertEqual((1, 1), (result.details["counts"]["moved"], result.details["counts"]["missing"]))
@@ -705,7 +705,7 @@ class APictureToCheck(SyncTestCase):
     def queue(self):
         asked = []
 
-        def queue(folders):
+        def queue(folders, new=False):
             asked.append(list(folders))
             return Result(attempted=len(folders), changed=len(folders))
         return asked, queue
@@ -1048,7 +1048,7 @@ class MissingFiles(SyncTestCase):
         ids = self.rooted(self.photo(self.meet, "IMG_0001.jpg"), self.photo(self.trip, "IMG_0002.jpg"))
         os.rename(self.pictures, self.pictures + " (unplugged)")
         try:
-            result = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders: self.fail("nothing is new"))
+            result = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders, new=False: self.fail("nothing is new"))
         finally:
             os.rename(self.pictures + " (unplugged)", self.pictures)
         self.assertTrue(result.ok, result.message())
@@ -1066,7 +1066,7 @@ class MissingFiles(SyncTestCase):
         self.indexed(*away)
         os.rename(drive, drive + " (unplugged)")
         try:
-            result = self.run_sync(apply=True, queue=lambda folders: self.fail("nothing is new"))
+            result = self.run_sync(apply=True, queue=lambda folders, new=False: self.fail("nothing is new"))
         finally:
             os.rename(drive + " (unplugged)", drive)
         self.assertTrue(result.ok, result.message())
@@ -1133,7 +1133,7 @@ class MissingFiles(SyncTestCase):
 
     def test_a_file_renamed_in_its_folder_keeps_its_row_and_its_named_face(self):
         photo_id, _renamed = self.renamed_in_place()
-        result = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders: self.fail("it was renamed"))
+        result = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders, new=False: self.fail("it was renamed"))
         self.assertTrue(result.ok, result.message())
         counts = result.details["counts"]
         self.assertEqual((1, 0, 0, 1), (counts["moved"], counts["missing"], counts["to_remove"], counts["moved_named"]))
@@ -1145,7 +1145,7 @@ class MissingFiles(SyncTestCase):
 
     def test_two_files_of_one_stamp_beside_a_renamed_one_are_held_back_and_nothing_is_removed(self):
         photo_id, _renamed = self.renamed_in_place("Harbour finish (2).jpg")
-        result = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders: self.fail("held back"))
+        result = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders, new=False: self.fail("held back"))
         self.assertTrue(result.ok, result.message())
         counts = result.details["counts"]
         self.assertEqual((0, 1, 2, 1, 0), (counts["moved"], counts["ambiguous_rows"], counts["ambiguous_files"],
@@ -1158,7 +1158,7 @@ class MissingFiles(SyncTestCase):
         os.utime(renamed, (THEN + 5, THEN + 5))      # saved again after the rename, or another photo of that size
         asked = []
 
-        def queue(folders):
+        def queue(folders, new=False):
             asked.extend(folders)
             return Result(attempted=len(folders), changed=len(folders))
 
@@ -1208,13 +1208,13 @@ class MissingFiles(SyncTestCase):
             return found
 
         with mock.patch.object(shares, "listing", side_effect=listing):
-            result, walks = self.walks(queue=lambda folders: self.fail("nothing is new: it moved"))
+            result, walks = self.walks(queue=lambda folders, new=False: self.fail("nothing is new: it moved"))
         self.assertTrue(result.ok, result.message())
         self.assertIn(ids[moving], self.held_ids(), "the row of a file moved during the walk was removed")
         self.assertEqual((1, 0), (result.details["counts"]["missing"], result.details["counts"]["to_remove"]))
         self.assertEqual(0, result.details["changed"]["removed"])
         self.assertEqual(2, walks)
-        after = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders: self.fail("it moved"))
+        after = self.run_sync(apply=True, roots=[self.pictures], queue=lambda folders, new=False: self.fail("it moved"))
         self.assertEqual(1, after.details["counts"]["moved"])
         self.assertEqual([ids[moving]], [row[0] for path, row in self.rows().items()
                                          if 'Invitational' in path and path.endswith('IMG_0001.jpg')])
@@ -1320,7 +1320,7 @@ class Roots(SyncTestCase):
         super().setUp()
         self.indexed(self.photo(self.meet, "IMG_0001.jpg"), self.photo(self.trip, "IMG_0002.jpg"))
 
-    def queue(self, folders):
+    def queue(self, folders, new=False):
         self.fail("a folder to review was queued: %s" % folders)
 
     def test_a_new_folder_beside_the_indexed_ones_is_listed_to_review(self):
@@ -1359,7 +1359,7 @@ class Roots(SyncTestCase):
         photo_id = self.rows()[old][0]
         new = os.path.join(self.trip, "IMG_0001.jpg")
         os.rename(old, new)
-        result = self.run_sync(apply=True, folder=self.trip, queue=lambda folders: self.fail("it moved"),
+        result = self.run_sync(apply=True, folder=self.trip, queue=lambda folders, new=False: self.fail("it moved"),
                                roots=[self.pictures])
         self.assertEqual((1, 0), (result.details["counts"]["moved"], result.details["counts"]["new"]))
         self.assertEqual(photo_id, self.rows()[new][0])
@@ -1376,7 +1376,7 @@ class Roots(SyncTestCase):
         self.photo(os.path.join(depot, "extras"), "IMG_0602.jpg")
         asked = []
 
-        def queue(folders):
+        def queue(folders, new=False):
             asked.extend(folders)
             return Result(attempted=len(folders), changed=len(folders))
 

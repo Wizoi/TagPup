@@ -660,7 +660,7 @@ class Runtime:
         new files go on this runtime's index queue for the library (index_queues),
         unless not `index_new`; they are indexed one at a time, after the sync returns. A sync that found files with no
         row queues them as new work, ahead of the jobs that only re-check (IndexQueue.start's `new`); one that only
-        re-checks photos the index owes work does not (sync's own count, `new`: tagpup.services.sync.sync's `queue_new`).
+        re-checks photos the index owes work does not (sync's own count, `new`, handed to its queue).
 
         What the entry points call -- the CLI's `sync`, the route --
         and what a recurring job calls as sync(library, apply=True), handed this Runtime by the entry point that runs
@@ -674,7 +674,7 @@ class Runtime:
         if apply and naming_faces.writing(library):
             return sync_service.not_run(NAMING_SAYS, apply, waited=True)
         settings = library_settings(library) if apply else peek_settings(library)
-        queue = queue_new = None
+        queue = None
         if index_new:
             # A folder the library holds is indexed without its subfolders: they may be
             # folders to review, or ignored.
@@ -682,12 +682,8 @@ class Runtime:
             def queue(folders, new=False):
                 return self.index_queues.of(library).start(folders, index_folder(library, subfolders=False),
                                                            together=True, new=new)
-
-            def queue_new(folders):
-                return queue(folders, new=True)
         with fields(library, settings) as opened:
-            return sync_service.sync(library, folder, apply, opened, queue, roots=settings.roots, ignored=settings.ignored,
-                                     queue_new=queue_new)
+            return sync_service.sync(library, folder, apply, opened, queue, roots=settings.roots, ignored=settings.ignored)
 
     def add(self, library, folders):
         """Add `folders` to `library` as the person asked (tagpup.services.libraries.add: TagPup's Add, TagTuner's

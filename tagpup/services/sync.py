@@ -806,7 +806,7 @@ def could_not_look(result):
 
 
 @roots_service.canonical_args("folder")
-def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), ignored=(), queue_new=None):
+def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), ignored=()):
     """Bring `library` in step with its folders (or with `folder`), reading changed files
     through `fields` (field_values.opened; None, one of its own over the ExifTool on PATH); a dry run unless `apply`. A Result on the
     maintenance scaffold: `changed` is the rows the change changed (details["changed"]:
@@ -817,11 +817,11 @@ def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), i
     `roots` and `ignored` are the library's root folders and ignored folders (its
     settings): see look.
 
-    Applied, the folders holding new files are handed to `queue(folders)`, which returns
+    Applied, the folders holding new files are handed to `queue(folders, new)`, which returns
     the index queue's Result (tagpup.jobs.indexing.IndexQueue.start): details["queued"] is
-    the folders it queued; through `queue_new(folders)` instead, when one is given and the sync found files with no
-    row (its count `new`), so the index queue runs them ahead of the jobs that only re-check (IndexQueue.start's `new`;
-    docs/plans/new-work-first.md). Without a queue they are reported, not queued. Then the run is
+    the folders it queued; `new` says the sync found files with no row (its count `new`), so the index queue runs them
+    ahead of the jobs that only re-check (IndexQueue.start's `new`; docs/plans/new-work-first.md). Without a queue they
+    are reported, not queued. Then the run is
     recorded (tagpup.store.job_runs.record_sync) -- unless it was refused or its write failed, when
     nothing is queued or recorded, or it was of one folder and found and changed nothing (worth_recording); a record that cannot be written is one of
     details["warnings"], not a failure of the write. details["in_step"] says whether the
@@ -843,7 +843,7 @@ def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), i
             # until it ends, and another process changing the library's roots stops it, cleanly.
             with roots_service.pinned(library), (field_values.opened(None) if fields is None
                                                  else contextlib.nullcontext(fields)) as fields:
-                result = _sync(library, folder, apply, fields, _asking(queue, queue_new), roots, ignored, started)
+                result = _sync(library, folder, apply, fields, queue, roots, ignored, started)
         except (roots_service.RootsChanged, roots_service.Unplaced) as stop:
             result = _not_run(stop, apply)
         except Exception as e:
@@ -917,14 +917,6 @@ def not_run(why, apply, waited=False):
 
 #: Why a new files' folder the walk found was not queued: the queue found it gone, or its share away, when asked.
 GONE_BEFORE_QUEUED = "gone or away before it was queued"
-
-
-def _asking(queue, queue_new):
-    """The one queue _sync asks, `queue(folders, new)`: through `queue_new` when the folders hold files with no row and
-    there is one, else through `queue`; None without a queue."""
-    if queue is None:
-        return None
-    return lambda folders, new: (queue_new if new and queue_new is not None else queue)(folders)
 
 
 def _sync(library, folder, apply, fields, queue, roots, ignored, started):
