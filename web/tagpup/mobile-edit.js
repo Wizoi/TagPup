@@ -375,8 +375,9 @@ function save() {
             record.path = data.new_path;
             photoMoved(edit.id, data.new_path);
         }
-        // A draft kept by Back while the Save was out holds what was sent, or text typed after it: that is kept (#3754).
-        if (!moreTyped(sent, state.drafts.get(edit.id))) state.drafts.delete(edit.id);
+        // The sheet that sent it still open, what is typed is in it (Back keeps it again): its draft goes. A draft kept by
+        // Back while the Save was out holds what was sent, or text typed after it: that is kept (#3754).
+        if (state.edit === edit || !moreTyped(sent, state.drafts.get(edit.id))) state.drafts.delete(edit.id);
         photoWritten(edit.id, { title: record.title, taken: record.taken, path: record.path });
         if (state.edit === edit) {
             // What was typed on after Save is kept (#3754); a field as sent, or never typed in, is the file's now.

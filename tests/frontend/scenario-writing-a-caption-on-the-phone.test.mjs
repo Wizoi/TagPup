@@ -106,6 +106,13 @@ const boxOpen = (ctx) => !box(ctx).classList.contains("hidden") && el(ctx, "edit
 const boxSays = (ctx) => box(ctx).value.replace(/\r\n/g, "\n");
 const toggleOffered = (ctx) => !el(ctx, "edit-caption-toggle").classList.contains("hidden");
 
+/** Would the browser ask before the page goes (beforeunload)? */
+function leaving(ctx) {
+  const event = new ctx.window.Event("beforeunload", { cancelable: true });
+  ctx.window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 async function save(ctx) {
   click(ctx.window, el(ctx, "edit-save"));
   await settle(ctx);
@@ -342,6 +349,21 @@ describe("Scenario V36: writing a caption on the phone", () => {
     await save(ctx);
     assert.equal("caption" in lastSave(ctx.server), false);
     assert.deepEqual([ctx.held.title, ctx.held.caption], ["Harbour Day, morning tide", "Terns on the breakwater"]);
+  });
+
+  test("a draft put back and changed, then saved from its open sheet, is let go: leaving asks nothing", async (t) => {
+    const ctx = await phone(t);
+    await openSheet(ctx);
+    type(ctx, "edit-caption", "Gulls at dusk");
+    ctx.window.history.back();
+    await settle(ctx);
+    click(ctx.window, el(ctx, "photo-edit"));
+    await settle(ctx);
+    type(ctx, "edit-caption", "Gulls at dusk, the tide out");
+    await save(ctx);
+    assert.equal(said(ctx), "Saved.");
+    assert.equal(ctx.held.caption, "Gulls at dusk, the tide out");
+    assert.equal(leaving(ctx), false, "nothing unsaved: a reload asks nothing");
   });
 
   test("emptying the title and the caption together is saved", async (t) => {
