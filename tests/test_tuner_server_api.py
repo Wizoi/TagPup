@@ -31,7 +31,6 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup.store import db, taxonomy  # noqa: E402
 from tagpup.store import people as store_people  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.web import folder_routes  # noqa: E402
 
 FACE_DIM = 512
 
@@ -919,7 +918,7 @@ class TestQueueRunner(TestFolderQueue):
             seen.append(folder)
             return Result(changed=1)
 
-        with patch.object(folder_routes.runtimes, "index_folder", return_value=index):
+        with patch("tagpup.runtime.index_folder", return_value=index):
             self.post_start(folders, block_runner=False)
             self.wait_until_idle()
         self.assertEqual(seen, folders)
@@ -1352,7 +1351,7 @@ class TestFolderSpellingsReachingTheIndexer(TestFolderQueue):
             seen.append(self.get("/api/folder/index-active"))
             return Result(changed=1)
 
-        with patch.object(folder_routes.runtimes, "index_folder", return_value=look):
+        with patch("tagpup.runtime.index_folder", return_value=look):
             status, body = self.post_start([forward_slashes(f) for f in folders])
         self.assertEqual(status, 200, body)
         self.assertEqual(body["queued"], folders)

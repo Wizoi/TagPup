@@ -327,16 +327,16 @@ def folder_membership():
 @routes.post("/api/folder/add")
 def folder_add():
     """Add a folder to this library, as the person asked: "Add to <library>"
-    (tagpup.services.libraries.add). It is the library's at once -- Suggest may start --
-    and it is queued to be indexed, with its subfolders, behind any other."""
+    (tagpup.runtime.Runtime.add). It is the library's at once -- Suggest may start --
+    and it is queued to be indexed, with its subfolders, as new work: behind the new work asked before it and ahead of
+    any job that only re-checks (IndexQueue.start's `new`; docs/plans/new-work-first.md)."""
     library = state.require()
     body = request.get_json(silent=True) or {}
     folder = body.get("folder_path")
     refused = responses.folder_refused(folder)
     if refused:
         return refused
-    result = library_actions.add(library, [folder], lambda folders: state.runtime().index_queues.of(library).start(
-        folders, runtimes.index_folder(library)))
+    result = state.runtime().add(library, [folder])
     suggestion_jobs.dropped_by_add(library, [folder])
     if result.refused:
         return responses.refused(result)

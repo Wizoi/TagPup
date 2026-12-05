@@ -8,7 +8,6 @@ import os
 
 from flask import Blueprint, jsonify, request
 
-from tagpup import runtime as runtimes
 from tagpup.core import paths
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import libraries as library_actions
@@ -49,9 +48,8 @@ def folder_index_start():
         requested = [body.get("folder_path")] if body.get("folder_path") else []
     if not isinstance(requested, list):
         return responses.error(400, "folder_paths must be a list")
-    # Adding a folder, as TagPup's Add does (tagpup.services.libraries.add).
-    result = library_actions.add(library, requested, lambda folders: state.runtime().index_queues.of(library).start(
-        folders, runtimes.index_folder(library)))
+    # Adding a folder, as TagPup's Add does (tagpup.runtime.Runtime.add): new work, ahead of any re-check.
+    result = state.runtime().add(library, requested)
     suggestion_jobs.dropped_by_add(library, requested)
     if result.refused:
         return responses.refused(result)

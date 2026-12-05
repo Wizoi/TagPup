@@ -261,7 +261,8 @@ _SCENARIO_FILES = {
     "F10": "test_one_photo_whatever_its_spelling",
     "F11": (
         "test_an_index_is_one_run_under_its_sync test_index_progress_end_to_end test_new_faces_are_matched_after_an_index test_an_index_reads_the_next_photos_ahead "
-        "test_an_index_reads_a_bake test_a_machine_without_a_card test_new_photos_are_indexed_first"
+        "test_an_index_reads_a_bake test_a_machine_without_a_card test_new_photos_are_indexed_first "
+        "test_new_folders_are_indexed_before_a_recheck"
     ),
     "F12": "test_a_photos_fields_read_and_written",
     "F13": "test_every_file_write_leaves_its_audit_record",
@@ -620,7 +621,7 @@ _SIZES = {
         "test_mcp_config_resolves test_mcp_photo_against_file test_mcp_server test_metadata_extraction "
         "test_migrations test_minor_errors_in_a_journaled_write test_models_released_when_idle "
         "test_name_faces_routes test_new_faces_are_matched_after_an_index test_new_person_reads_the_pool_once "
-        "test_new_photos_are_indexed_first "
+        "test_new_photos_are_indexed_first test_new_folders_are_indexed_before_a_recheck "
         "test_newer_library_guard_in_a_long_lived_process test_no_person_row_without_an_id "
         "test_no_writes_to_damaged_photos test_one_answer_to_the_librarys_folders test_one_gpu_at_a_time "
         "test_queued_folders_in_the_folders_tab "

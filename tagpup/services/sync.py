@@ -817,9 +817,11 @@ def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), i
     `roots` and `ignored` are the library's root folders and ignored folders (its
     settings): see look.
 
-    Applied, the folders holding new files are handed to `queue(folders)`, which returns
+    Applied, the folders holding new files are handed to `queue(folders, new)`, which returns
     the index queue's Result (tagpup.jobs.indexing.IndexQueue.start): details["queued"] is
-    the folders it queued. Without a queue they are reported, not queued. Then the run is
+    the folders it queued; `new` says the sync found files with no row (its count `new`), so the index queue runs them
+    ahead of the jobs that only re-check (IndexQueue.start's `new`; docs/plans/new-work-first.md). Without a queue they
+    are reported, not queued. Then the run is
     recorded (tagpup.store.job_runs.record_sync) -- unless it was refused or its write failed, when
     nothing is queued or recorded, or it was of one folder and found and changed nothing (worth_recording); a record that cannot be written is one of
     details["warnings"], not a failure of the write. details["in_step"] says whether the
@@ -953,7 +955,7 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
     queued = 0
     if new_folders and queue is not None:
         try:
-            outcome = queue(new_folders)
+            outcome = queue(new_folders, new=planned.counts["new"] > 0)
             queued = outcome.changed
             for what, why in outcome.skipped:
                 result.skip(what, why)

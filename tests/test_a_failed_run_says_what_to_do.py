@@ -108,7 +108,7 @@ class _Libraries(unittest.TestCase):
         """An index queue of `library` that finds the share not answering: the sync's walk saw it, the queue does not."""
         queue = self.runtime.index_queues.of(library)
 
-        def queued(folders):
+        def queued(folders, new=False):
             with mock.patch.object(photo_actions, "folder_state", lambda folder: "unanswered"):
                 return queue.start(folders, lambda folders, report: None, together=True)
         return queued
@@ -135,7 +135,7 @@ class AFailedRunRecordsWhatHappened(_Libraries):
         lighthouse = self.library("lighthouse", new=("IMG_0002.jpg",))
         queue = self.runtime.index_queues.of(lighthouse)
 
-        def gone_first(folders):
+        def gone_first(folders, new=False):
             shutil.rmtree(self.folder_of("lighthouse"))             # moved away between the walk and the queue
             return queue.start(folders, lambda folders, report: None, together=True)
         run = self.nightly_sync(lighthouse, gone_first)
