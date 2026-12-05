@@ -938,7 +938,7 @@ body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
 /* The Title label and, at its end, the toggle of the caption's box. */
 .edit-title-line {
     display: flex;
-    align-items: flex-end;
+    align-items: baseline;
     justify-content: space-between;
 }
 
