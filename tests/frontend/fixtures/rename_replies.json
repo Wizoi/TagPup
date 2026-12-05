@@ -13,6 +13,7 @@
    "updated_photos": [
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 1.jpg",
      "lens": "",
      "media": "photo",
@@ -36,12 +37,14 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     },
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 2.jpg",
      "lens": "",
      "media": "photo",
@@ -65,12 +68,14 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     },
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 3.jpg",
      "lens": "",
      "media": "photo",
@@ -94,7 +99,8 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     }
@@ -113,6 +119,7 @@
    "updated_photos": [
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 1.jpg",
      "lens": "",
      "media": "photo",
@@ -136,12 +143,14 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     },
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 2.jpg",
      "lens": "",
      "media": "photo",
@@ -165,12 +174,14 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     },
     {
      "camera": "",
+     "caption": "",
      "filename": "Harbour - 1.jpg",
      "lens": "",
      "media": "photo",
@@ -194,12 +205,14 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     },
     {
      "camera": "",
+     "caption": "",
      "filename": "scan_01.jpg",
      "lens": "",
      "media": "photo",
@@ -220,7 +233,8 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     }
@@ -241,6 +255,7 @@
    "updated_photos": [
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 1.jpg",
      "lens": "",
      "media": "photo",
@@ -264,12 +279,14 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     },
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 2.jpg",
      "lens": "",
      "media": "photo",
@@ -293,12 +310,14 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     },
     {
      "camera": "",
+     "caption": "",
      "filename": "Regatta - 3.jpg",
      "lens": "",
      "media": "photo",
@@ -322,7 +341,8 @@
       "title",
       "date",
       "rotate",
-      "name"
+      "name",
+      "caption"
      ],
      "year": "2020"
     }

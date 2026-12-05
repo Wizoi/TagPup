@@ -267,6 +267,9 @@
                                         <button id="btn-save-title" class="btn btn-secondary btn-sm">Save</button>
                                         <button id="btn-suggest-title-wand" class="btn btn-secondary btn-sm wand-btn" title="No AI title suggested" disabled>🪄</button>
                                     </div>
+                                    <!-- The photo's caption (the record's `caption`, fields.caption_of): its box is not offered yet, and a
+                                         clip's is not edited (its `writes` leaves the caption out: web/tagpup/stale.js). -->
+                                    <div class="hidden" data-writes="caption"></div>
                                 </div>
                                 <div class="detail-item full-width">
                                     <div class="detail-label-row">

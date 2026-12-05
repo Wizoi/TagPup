@@ -15,7 +15,7 @@ export const CACHE_TTL_MS = 30 * 60 * 1000;
 // clip's Smart Rename button: an older record holds it inert; 6: a clip's `writes` naming "date", and its `taken` read
 // from its XMP date first: an older record holds a clip's date inert, or shows its QuickTime date; 7: `order`, the key a
 // folder's records are put in its order by, given by the server (inFolderOrder): an older record holds none).
-export const CACHE_VERSION = 7;
+export const CACHE_VERSION = 8;
 
 export function saveToLocalStorageCache() {
     if (!state.scannedFolder) return;

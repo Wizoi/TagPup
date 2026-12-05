@@ -11,6 +11,8 @@ shows the Description as its title, and the first save moves it into the title, 
 differs from the title is never written. A cleared title is cleared, and the next save is accepted (#2581: a photo
 titled only in its title fields was refused as changed on disk after its title was cleared). Undo puts the old title
 back and writes no caption; Smart Rename names a photo by its title; the page and the index show the same title.
+The page reads the caption by one rule (fields.caption_of; DECISIONS 2026-12-04, THE CAPTION FIELD): a titled photo's
+Description, its IPTC copy where XMP holds none, its line breaks kept, the same from the library's row as from the file.
 Each fails on the trunk before this change (the save wrote the Description fields and showed the Description first).
 The page's title is the file's by that one rule whatever order the row stores its captions in (#2582).
 Real ExifTool on JPEGs made here; rows as the indexer makes them (photo_rows.add_read); fictional names.
@@ -202,6 +204,42 @@ class ATitleAndACaption(S.Fresh):
         reply = self.post("/photo/smart-rename", {"path": path, "grouping": "Harbour Day"})
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertEqual("Harbour Day - 07 - Pier at noon.jpg", os.path.basename(reply.get_json()["new_path"]))
+
+
+    def test_the_page_reads_a_titled_photos_description_as_its_caption_alike_from_its_row_and_from_its_file(self):
+        """The caption a record carries (services.photos.page_record), from the row a library view and a folder scan of
+        a held folder build it of, and from the file a scan of a folder the library does not hold reads. The live
+        shapes: a Description held in IPTC alone (8,368 photo_index photos), one with a line break (5), one equal to the
+        title (26 / 51 / 585 of three libraries: still the caption; the title and the caption are two values), a
+        Description with no title (the title shown, so no caption), a title alone; counted 2026-12-04."""
+        title = {"XMP:Title": "Pier at noon", "IPTC:ObjectName": "Pier at noon"}
+        photos = {
+            "iptc.jpg": ({**title, "IPTC:Caption-Abstract": "The whole crew rowing out\nPast the harbour wall"},
+                         "The whole crew rowing out\nPast the harbour wall"),
+            "equal.jpg": ({**title, "XMP:Description": "Pier at noon", "IPTC:Caption-Abstract": "Pier at noon"},
+                          "Pier at noon"),
+            "both.jpg": ({**title, "XMP:Description": "  Oars stacked by the boathouse door  ",
+                          "IPTC:Caption-Abstract": "An older caption"}, "Oars stacked by the boathouse door"),
+            "shown.jpg": ({"XMP:Description": "Gulls over the slipway"}, ""),
+            "titled.jpg": (title, ""),
+        }
+        os.makedirs(self.elsewhere, exist_ok=True)
+        ids = {}
+        for seed, (name, (held, _caption)) in enumerate(sorted(photos.items()), start=71):
+            _path, ids[name] = self.made(name, seed, held)
+            S.damaged_photos.whole_jpeg(os.path.join(self.elsewhere, name), seed=seed)
+            S.write_into(os.path.join(self.elsewhere, name), Subject=["Trips/Coast"], **held)
+
+        def scanned(folder):
+            reply = self.api("/folder/scan", query_string={"path": folder})
+            self.assertEqual(200, reply.status_code, reply.data)
+            return {record["filename"]: record for record in reply.get_json()}
+
+        held_scan, read_scan = scanned(self.folder), scanned(self.elsewhere)
+        self.assertEqual({name: (caption,) * 3 for name, (_held, caption) in photos.items()},
+                         {name: (self.record(ids[name])["caption"], held_scan[name]["caption"], read_scan[name]["caption"])
+                          for name in photos}, "(the library view's, the held folder's scan, a scan of the files)")
+        self.assertEqual("Gulls over the slipway", read_scan["shown.jpg"]["title"], "its Description is the title shown")
 
 
 if __name__ == "__main__":
