@@ -3,8 +3,8 @@
  * docs/plans/photo-caption-field.md, cut 3; DECISIONS 2026-12-04, THE CAPTION FIELD).
  *
  * A photo holding a caption opens its box and shows it, and is not an edit -- its caption stored with CRLF either (#3720);
- * edited, its Save writes the caption typed naming the caption the page read exactly as its record holds it, and an undo
- * from History shows the caption back. A titled photo with none: the pencil opens the box, Enter is a new line, the pencil
+ * edited, its Save writes the caption typed, and the title typed with it, naming the caption the page read exactly as its
+ * record holds it, and an undo from History shows both back (the title showed the one saved, an unsaved edit). A titled photo with none: the pencil opens the box, Enter is a new line, the pencil
  * does not close over the text however fast it is pressed, and Ctrl+S writes it. An untitled photo's caption waits for a
  * title (#3732), the same save giving both, and a title is not cleared under a caption. Moving off with a caption typed
  * asks; a save refused as changed on disk keeps the text typed; a clip's box is inert; a refresh bringing a caption opens
@@ -101,13 +101,14 @@ describe("Scenario V35: a caption beside the title", () => {
     assert.ok(open(ctx));
 
     await type(ctx, "input-photo-caption", "Gulls over the slipway\nat high tide  ");
+    await type(ctx, "input-photo-title", "Harbour Night");
     assert.ok(unsaved(ctx));
     click(ctx.window, ctx.el("btn-save-caption"));
     await flush(ctx.window, 10);
     const sent = lastSave(ctx.server);
     assert.equal(sent.caption, "Gulls over the slipway\nat high tide");
     assert.equal(sent.base.caption, STORED, "the base is not the caption exactly as the record holds it");
-    assert.equal(sent.title, "Harbour Day");
+    assert.equal(sent.title, "Harbour Night", "the title typed with the caption is not its save's");
     assert.ok(!unsaved(ctx), "the caption saved is still an edit");
 
     // Undone from History: the folder is read again, holding the caption as it was, and the box shows it.
@@ -122,6 +123,7 @@ describe("Scenario V35: a caption beside the title", () => {
     click(ctx.window, undo());
     await flush(ctx.window, 12);
     assert.equal(lf(ctx.el("input-photo-caption").value), lf(STORED), "the undone caption is not shown");
+    assert.equal(ctx.el("input-photo-title").value, "Harbour Day", "the undone title is not shown");
     assert.ok(!unsaved(ctx), "the caption undone shows as an unsaved edit");
   });
 

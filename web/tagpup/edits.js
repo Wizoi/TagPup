@@ -431,7 +431,12 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
 
     photo.tags = tags;
     if (newTitle !== null) photo.title = newTitle;
-    // The caption the file shows now the record took from the reply (photo-write.js takeStamp).
+    // What the title and caption boxes hold is the photo's now, not text being typed: the photo shown again (an undo
+    // from History reads the folder again) shows what it holds then. The caption the record took from the reply
+    // (photo-write.js takeStamp).
+    if (samePath(state.activePhotoPath, photo.path) && inputPhotoTitle.value.trim() === String(photo.title || '').trim()) {
+        state.titleShown = { path: state.titleShown.path, title: inputPhotoTitle.value };
+    }
     captionWritten(photo);
     const addedPeople = added.filter(item => item.isPerson);
     if (addedPeople.length) {
