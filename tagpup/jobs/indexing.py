@@ -123,8 +123,9 @@ class IndexQueue:
 
         `new`: the folders hold files with no row -- a folder added, a sync's new files -- so the job waits ahead of
         every job that does not, behind the new ones asked before it; the run under way is never stopped (owner,
-        2026-12-05; docs/plans/new-work-first.md). A folder already waiting in a job that is not new moves ahead with
-        that job (a batch moves whole); one being indexed is queued once more as new when its run ends.
+        2026-12-05; docs/plans/new-work-first.md). A folder already waiting in a job that is not new moves ahead (out
+        of a batch alone, the rest of it keeping its place); one being indexed is queued once more as new when its run
+        ends.
 
         details: `queued`, `already_queued` and `invalid`, the folders; `pending`, how
         many wait now.
@@ -204,16 +205,27 @@ class IndexQueue:
             self._pending.insert(at, job)
 
     def _move_ahead(self, key):
-        """The job waiting that holds the folder `key`, asked for again as new: a job that is not new becomes new and
-        waits behind the new ones (_place); a new one keeps its place."""
+        """The job waiting that holds the folder `key`, asked for again as new: a job of that folder alone that is not
+        new becomes new and waits behind the new ones (_place); a batch that is not new (a whole sync's re-checks) gives
+        that folder up to a batch of its own, new, indexed as the batch's folders are (its `index`, its runs), and keeps
+        the rest where it waits -- promoted whole, an Add after it waited behind every folder of it. A new job keeps its
+        place."""
         with self._lock:
             at = next((i for i, job in enumerate(self._pending)
                        if any(paths.key(each) == key for each in _folders_of(job))), None)
             if at is None or self._pending[at]["new"]:
                 return
-            job = self._pending.pop(at)
-            job["new"] = True
-            self._place(job)
+            job = self._pending[at]
+            if len(_folders_of(job)) == 1:
+                self._pending.pop(at)
+                job["new"] = True
+                self._place(job)
+                return
+            asked = next(each for each in job["folders"] if paths.key(each) == key)
+            job["folders"] = [each for each in job["folders"] if paths.key(each) != key]
+            # Named by a folder it still holds: what now() and indexing() say of it.
+            job["folder"] = job["folders"][0]
+            self._place(dict(job, folder=asked, folders=[asked], new=True))
 
     def cancel(self, folders=(), everything=False):
         """Drop folders that have not started: those named, or `everything` waiting.

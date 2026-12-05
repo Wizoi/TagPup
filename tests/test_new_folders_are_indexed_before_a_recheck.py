@@ -5,8 +5,9 @@ What a person lives through:
 
 * a big re-check waits, and the owner adds a folder: the added one runs next, after the run under way, which is never
   stopped; two new ones run in the order asked; Activity (`now`) and the Folders tab (`active`) list them in that order;
-* a folder already waiting as a re-check, asked for again as new, moves ahead once; one asked for while it is indexed
-  runs once more as new when its run ends, ahead of the re-checks; a batch is one job, new when it was asked as new;
+* a folder already waiting as a re-check, asked for again as new, moves ahead once -- out of a re-check batch alone,
+  the rest of the batch keeping its place; one asked for while it is indexed runs once more as new when its run ends,
+  ahead of the re-checks; a batch is one job, new when it was asked as new;
 * a cancel of a waiting job leaves the rest in their order, and the CLI's `wait()` ends only once all have run;
 * the callers: an Add in either app is new; a sync that found files with no row is new, one that only re-checks
   photos it owes work is not; a folder to review included is new (its photos have no row: sync.review).
@@ -143,6 +144,26 @@ class TheSameFolderAskedTwice(_Queue):
         self.assertEqual([1, 2, 1], [job["folders"] for job in self.queue.now()["queued"]])
         self.queue.run_pending()
         self.assertEqual(["Old Regatta", ["Harbour Day", "Quay Party"], "Old Meet"], self.ran)
+
+    def test_a_folder_of_a_waiting_recheck_batch_asked_for_as_new_leaves_the_batch_alone(self):
+        # A whole sync left work owed in three folders (one batch); the watcher's sync of one finds a new file in it;
+        # then the owner adds a folder, and asks for the batch's first folder too.
+        self.start("Old Meet", "Old Regatta", "Old Fair", together=True)
+        self.start("Old Regatta", together=True, new=True)
+        self.start("Harbour Day", new=True)
+        self.assertEqual([("Old Regatta", 1), ("Harbour Day", 1), ("Old Meet", 2)],
+                         [(job["name"], job["folders"]) for job in self.queue.now()["queued"]],
+                         "the Add waits behind the one folder asked for, not behind the whole batch")
+        self.start("Old Meet", new=True)
+        self.assertEqual([("Old Regatta", 1), ("Harbour Day", 1), ("Old Meet", 1), ("Old Fair", 1)],
+                         [(job["name"], job["folders"]) for job in self.queue.now()["queued"]])
+        self.assertEqual(["Old Regatta", "Harbour Day", "Old Meet", "Old Fair"], self.waiting()[1])
+        self.assertEqual(("queued", "Old Fair"), (self.queue.indexing(self.folder("Old Fair"))["status"],
+                                                  os.path.basename(self.queue.indexing(self.folder("Old Fair"))["folder"])),
+                         "what is left of the batch is named by a folder it still holds")
+        self.queue.run_pending()
+        self.assertEqual([["Old Regatta"], "Harbour Day", ["Old Meet"], ["Old Fair"]], self.ran,
+                         "each folder indexed once, as the batch's index is handed folders")
 
 
 class TheCLIsWait(_Queue):
