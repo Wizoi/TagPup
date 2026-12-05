@@ -25,7 +25,8 @@ from tagpup.services import indexing, libraries, photos, tagging, tags  # noqa: 
 
 PIPE = 'A tag cannot contain "|": other programs read it as a break between levels. Use "/" instead.'
 EMPTY_LEVEL = 'A tag cannot have an empty level, as in "A//B" or "A/".'
-CAPTION = "A caption cannot contain a control character other than a tab or a line break."
+#: A save's title is held to the "title" kind: a caption's 2,000 bytes are not its rule (IPTC cuts a title at 64).
+TITLE = "A title cannot contain a control character other than a tab or a line break."
 BELL = chr(7)
 
 
@@ -103,11 +104,11 @@ class Tagging(PhotoCase):
         self.assertEqual(result.refused, PIPE)
         session.assert_not_called()
 
-    def test_a_caption_being_set(self):
+    def test_a_title_being_set(self):
         _session, et = self.exiftool()
         result = tagging.save_photo(self.lib.library, self.photo, "Relays" + BELL, ["Places/Harbour"],
                                     None, exiftool_fields.opened(self, "exiftool"), "{grouping} - {index} - {caption}", base=self.base)
-        self.assertEqual(result.refused, CAPTION)
+        self.assertEqual(result.refused, TITLE)
         et.set_tags.assert_not_called()
         et.execute.assert_not_called()
 
@@ -151,7 +152,13 @@ class Tagging(PhotoCase):
 
     def test_a_new_caption_breaking_the_rule_is_still_refused(self):
         self.reading_only_what_is_asked({"XMP:Subject": ["Places/Harbour"], "EXIF:ImageDescription": "Relays"})
-        self.assertEqual(self.save("Relays" + BELL).refused, CAPTION)
+        self.assertEqual(self.save("Relays" + BELL).refused, TITLE)
+
+    def test_a_title_longer_than_a_caption_may_be_is_saved(self):
+        # A title was held to the caption's 2,000 bytes, IPTC Caption-Abstract's; its own IPTC copy is cut at 64 by the
+        # write (fields.as_written) and XMP keeps it whole (89 photo_index titles are over 64 bytes, 2026-12-04).
+        self.reading_only_what_is_asked({"XMP:Subject": ["Places/Harbour"]})
+        self.assertIsNone(self.save("Relay " * 400).refused)
 
     def test_the_bulk_tags_write(self):
         session, _et = self.exiftool()

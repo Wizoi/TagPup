@@ -223,7 +223,7 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
     checked (tagpup.core.validation): one written by another program must not stop the
     photo being saved, least of all a save that removes it. A new one that may not be
     set refuses the save and nothing is written; the others go in in their one spelling,
-    as the tag tree holds them. The caption is held to its rules the same way.
+    as the tag tree holds them. The title is held to its rules the same way (validation kind "title").
 
     The write is a change of photo files (tagpup.services.file_changes), which can be
     undone: the photo's keyword, caption and date fields, before and after, committed
@@ -295,7 +295,7 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
     # One Fields and one read before the write: the tags the file holds, the plan's before, and the name Smart Rename
     # kept; one deadline from the read to the write's end (Fields.together).
     read = list(dict.fromkeys(SAVE_READ + BASE_READ + (DATE_READ if "date_taken" in base else ()) + tuple(wanted)
-                              + tuple(core_fields.caption_fields(""))))
+                              + core_fields.HELD_CAPTION_FIELDS))
     with fields.together():
         now = fields.read_one(photo_path, read)
         if _differs_from_base(now, base, photo_path):
@@ -304,7 +304,7 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
         held = set(_tags_held(now))
         problem = (validation.first_problem("tag", (t for t in tags if t not in held))
                    or (None if files_only else refuse_under_people(library, [t for t in tags if t not in held]))
-                   or _caption_problem(fields, photo_path, title))
+                   or _text_problem("title", title, now))
         if problem:
             result.refuse(problem)
             return result
@@ -408,18 +408,15 @@ def _rename_after_caption(library, photo_path, wanted, files_only):
     return paths.stored(done.done.get(photo_path, wanted)), done.skipped or [], None
 
 
-def _caption_problem(fields, photo_path, caption):
-    """Why `caption` cannot be set on the photo, or None. A caption the file holds
-    already is not being set: one another program wrote is kept, as a tag is. The file
-    is read for it only when the caption breaks a rule -- every field a caption is held
-    in, EXIF's too -- by a read of its own (through the save's `fields`), and the caption is compared as the reader trims the
-    file's."""
-    problem = validation.problem("caption", caption or "")
+def _text_problem(kind, text, now):
+    """Why `text` cannot be set on the photo as its `kind` ("title" or "caption", tagpup.core.validation), or None. A text
+    the file holds already is not being set: one another program wrote is kept, as a tag is. `now`, the save's read of the
+    file, holds every field a title or caption is held in (fields.HELD_CAPTION_FIELDS: EXIF's too), and the text is
+    compared as the reader trims the file's."""
+    problem = validation.problem(kind, text or "")
     if not problem:
         return None
-    held = fields.read([photo_path], core_fields.HELD_CAPTION_FIELDS).get(paths.key(photo_path))
-    held = core_fields.captions_held(held if isinstance(held, dict) else {})
-    return None if core_fields.trimmed(caption) in held else problem
+    return None if core_fields.trimmed(text) in core_fields.captions_held(now) else problem
 
 
 #: What a bulk write says of a photo whose file is gone (the page starts the reason with "missing, ").

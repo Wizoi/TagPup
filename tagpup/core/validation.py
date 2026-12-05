@@ -106,8 +106,16 @@ def face_detector(model):
 #: Orientation table knows, so a direction is accepted exactly when it has a row there.
 ROTATE_DIRECTIONS = tuple(ROTATED_ORIENTATION)
 
-#: The longest caption IPTC keeps: Caption-Abstract holds 2,000 bytes.
+#: The longest caption IPTC keeps: Caption-Abstract holds 2,000 bytes. A title has no such rule: IPTC's ObjectName keeps
+#: 64 and a write cuts it there (fields.as_written), XMP's keeps it whole (89 photo_index titles are longer, 2026-12-04).
 CAPTION_BYTES = 2000
+
+#: A line break and a "$" or "@" in one text, in either order: ExifTool, which writes a photo the own writer does not
+#: patch, can be given a line break only in a C string, and a C string gives each "$" and "@" a backslash
+#: (tagpup.files.exiftool_session.NOT_IN_CSTR), so such a caption failed at its write, after its plan was recorded.
+#: No live caption holds both (0 in the five libraries, counted 2026-12-04).
+LINE_BREAK_AND_MARK = "[%s%s][%ss%sS]*[$@]|[$@][%ss%sS]*[%s%s]" % (_char(0x0d), _char(0x0a), BS, BS, BS, BS,
+                                                                  _char(0x0d), _char(0x0a))
 
 #: What is blank: trimmed from around a value, and all a blank value holds. Python's
 #: str.strip() and JavaScript's String.trim() strip different characters -- Python the
@@ -159,6 +167,11 @@ def _no_controls(what):
             "message": "%s cannot contain a tab, a line break or another control character." % what}
 
 
+def _in_xml(what):
+    return {"rule": "forbid_pattern", "pattern": NOT_IN_XML,
+            "message": "%s cannot contain a control character other than a tab or a line break." % what}
+
+
 def _between(what, low, high):
     return {"rule": "range", "min": low, "max": high,
             "message": "%s must be between %s and %s." % (what, low, high)}
@@ -175,13 +188,17 @@ KINDS = {
         {"rule": "reserved", "names": sorted(vocabulary.NOT_A_PERSON),
          "message": "'{value}' is the name of one of TagTuner's lists, not a person's."},
     ] + _text_rules("A name", levels=False)},
-    # A photo's caption, which is its title too: written to XMP, IPTC and EXIF.
+    # A photo's caption, its Description (fields.caption_fields): written to XMP, IPTC and the EXIF copies it holds.
     "caption": {"rules": [
-        {"rule": "forbid_pattern", "pattern": NOT_IN_XML,
-         "message": "A caption cannot contain a control character other than a tab or a line break."},
+        _in_xml("A caption"),
         {"rule": "max_bytes", "max": CAPTION_BYTES,
          "message": "A caption cannot be longer than 2,000 bytes, the most IPTC keeps."},
+        {"rule": "forbid_pattern", "pattern": LINE_BREAK_AND_MARK,
+         "message": "A caption with a line break cannot also contain $ or @: ExifTool, which writes some photos, "
+                    "cannot be given it."},
     ]},
+    # A photo's title (fields.title_fields): written to XMP and IPTC, which cuts it at 64 bytes (fields.as_written).
+    "title": {"rules": [_in_xml("A title")]},
     # A new library's name, without ".db": its file name and its URL's first part.
     "library name": {"rules": [
         {"rule": "required", "message": "A library needs a name."},

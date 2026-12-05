@@ -1,5 +1,5 @@
 {
- "version": "98433f62c3e1",
+ "version": "a55f9078409c",
  "blank": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
  "kinds": {
   "tag": {
@@ -79,6 +79,20 @@
      "rule": "max_bytes",
      "max": 2000,
      "message": "A caption cannot be longer than 2,000 bytes, the most IPTC keeps."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x0d\\x0a][\\s\\S]*[$@]|[$@][\\s\\S]*[\\x0d\\x0a]",
+     "message": "A caption with a line break cannot also contain $ or @: ExifTool, which writes some photos, cannot be given it."
+    }
+   ]
+  },
+  "title": {
+   "rules": [
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ufffe\\uffff]",
+     "message": "A title cannot contain a control character other than a tab or a line break."
     }
    ]
   },
