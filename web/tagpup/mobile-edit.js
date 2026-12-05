@@ -293,10 +293,16 @@ function closeEdit() {
     byId('edit-sheet').classList.add('hidden');
 }
 
+/** What the title, caption and date fields hold now, by their ids. */
+const typedNow = () => Object.fromEntries(TYPED.map((id) => [id, byId(id).value]));
+
+/** Does `draft` (a kept typedNow) hold anything other than `sent`, the fields as a Save sent them? */
+const moreTyped = (sent, draft) => Boolean(draft) && TYPED.some((id) => draft[id] !== sent[id]);
+
 /** The title, caption and date typed and not saved, kept by the photo's id for its sheet's next opening. */
 function keepDraft() {
     if (!state.edit || !state.edit.record) return;    // still reading: nothing typed or read, a draft kept stays
-    if (editDirty()) state.drafts.set(state.edit.id, Object.fromEntries(TYPED.map((id) => [id, byId(id).value])));
+    if (editDirty()) state.drafts.set(state.edit.id, typedNow());
     else state.drafts.delete(state.edit.id);
 }
 
@@ -335,6 +341,7 @@ function save() {
     }
     edit.saving = true;
     say('Saving...');
+    const sent = typedNow();
     inTurn(state, 'writing', () => postOrSendAgain(record, fields, { request: { keepalive: true } })).then((data) => {
         record.title = fields.title;
         if (data.taken) record.taken = data.taken;
@@ -346,10 +353,14 @@ function save() {
             record.path = data.new_path;
             photoMoved(edit.id, data.new_path);
         }
-        state.drafts.delete(edit.id);
+        // A draft kept by Back while the Save was out holds what was sent, or text typed after it: that is kept (#3754).
+        if (!moreTyped(sent, state.drafts.get(edit.id))) state.drafts.delete(edit.id);
         photoWritten(edit.id, { title: record.title, taken: record.taken, path: record.path });
         if (state.edit === edit) {
+            const typed = typedNow();
             drawRecord(record, false);
+            for (const id of TYPED) if (typed[id] !== sent[id]) byId(id).value = typed[id];    // typed on after Save: kept (#3754)
+            if (byId('edit-caption').value.trim()) showCaption(true);
             say(data.readAgain ? SAVED_AGAIN : 'Saved.');
         }
     }, (err) => {

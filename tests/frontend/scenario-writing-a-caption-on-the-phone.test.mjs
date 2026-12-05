@@ -109,6 +109,16 @@ async function save(ctx) {
   await settle(ctx);
 }
 
+/** The next Save held: `release()` writes it as the fake server does and answers. */
+function holdSave(ctx) {
+  const hold = {};
+  ctx.server.first(SAVE, (url, body) => {
+    ctx.server.routes.shift();
+    return new Promise((resolve) => { hold.release = () => resolve(ctx.write(url, body)); });
+  });
+  return hold;
+}
+
 describe("Scenario V36: writing a caption on the phone", () => {
   test("a captioned photo opens the box showing its caption, CRLF and all no edit: Close asks nothing, Save sends nothing", async (t) => {
     const ctx = await phone(t);
@@ -224,6 +234,42 @@ describe("Scenario V36: writing a caption on the phone", () => {
     await save(other);
     assert.equal(said(other), `Not saved: ${SAVE_REPLIES.title_under_caption.error}`, "now doable on the phone: clear the caption too");
     assert.equal(other.held.title, "Harbour Day");
+  });
+
+  test("text typed while a Save is out is kept, a field left as sent shows the file's (#3754)", async (t) => {
+    const ctx = await phone(t);
+    await openSheet(ctx);
+    const hold = holdSave(ctx);
+    type(ctx, "edit-title", "Harbour Day, morning");
+    type(ctx, "edit-caption", "Gulls at dusk  ");
+    await save(ctx);
+    type(ctx, "edit-title", "Harbour Day, morning tide");      // typed on before "Saved."
+    type(ctx, "edit-date", "2024-06-05");
+    hold.release();
+    await settle(ctx);
+    assert.equal(said(ctx), "Saved.");
+    assert.deepEqual([ctx.held.title, ctx.held.caption], ["Harbour Day, morning", "Gulls at dusk"], "what was sent is written");
+    assert.equal(el(ctx, "edit-title").value, "Harbour Day, morning tide", "the title typed after Save is kept");
+    assert.equal(el(ctx, "edit-date").value, "2024-06-05", "the date typed after Save is kept");
+    assert.equal(box(ctx).value, "Gulls at dusk", "the caption left as sent shows the file's");
+    click(ctx.window, el(ctx, "edit-close"));
+    assert.equal(ctx.asked.length, 1, "Close asks: the text typed is not saved");
+
+    const later = await phone(t);
+    await openSheet(later);
+    const held = holdSave(later);
+    type(later, "edit-caption", "Gulls at dusk");
+    await save(later);
+    type(later, "edit-caption", "Gulls at dusk, the tide out");
+    later.window.history.back();                              // the sheet goes before the Save is answered
+    await settle(later);
+    held.release();
+    await settle(later);
+    click(later.window, el(later, "photo-edit"));
+    await settle(later);
+    assert.equal(later.held.caption, "Gulls at dusk");
+    assert.equal(box(later).value, "Gulls at dusk, the tide out", "the draft typed after Save is put back");
+    assert.ok(boxOpen(later));
   });
 
   test("emptying the title and the caption together is saved", async (t) => {
