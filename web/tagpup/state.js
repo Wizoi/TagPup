@@ -193,8 +193,9 @@ export const state = {
     // and the number of the request whose answer counts (a reply for a photo left since is dropped).
     smartRenameOne: { path: null, filled: '', asked: 0 },
     // The clip panel's Convert and Make smaller (clip-convert.js): `offer`, what the buttons offer for the clip shown
-    // ({route, clip, mode, replaces}, replaces null until its plan is asked), and `live`, the clips (by id) whose
-    // conversion the server has taken or is being asked: {photo, from, ticket, library, note, cancelling}.
+    // ({route, clip, mode, replaces}, replaces null until its plan is asked), and `live`, the clips (by clip-convert.js
+    // clipKey: an id, or the pathKey of one no library holds) whose conversion the server has taken or is being asked:
+    // {photo, from, ticket, library, note, cancelling}.
     clipConvert: { offer: null, live: {} },
 
     // Abort controller for scan fetches

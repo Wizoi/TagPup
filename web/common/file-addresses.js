@@ -17,11 +17,17 @@ export function photoFileUrl(photo, size = 0, { upright = false } = {}) {
 }
 
 /**
- * How a request about a clip names it: by its id when the index recorded it, by its path when no library holds it (a
- * folder's clip organized before it is indexed; DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH).
+ * How a request about a clip names it, `{ id }` or `{ path }`: by its id when the index recorded it, by its path when no
+ * library holds it (a folder's clip organized before it is indexed; DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED
+ * BY PATH). The one rule of a route's query (clipQuery) and of Convert's body (clip-convert.js).
  */
+export function clipNamed(photo) {
+    return photo.id !== undefined ? { id: photo.id } : { path: photo.path };
+}
+
 function clipQuery(photo) {
-    return photo.id !== undefined ? `id=${encodeURIComponent(photo.id)}` : `path=${encodeURIComponent(photo.path)}`;
+    const [[key, value]] = Object.entries(clipNamed(photo));
+    return `${key}=${encodeURIComponent(value)}`;
 }
 
 /** The route a clip is played from, by its id or its path (not prefixed with the library: api.url and api.fetch put it there). */

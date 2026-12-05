@@ -5,8 +5,8 @@
 //
 //  * a folder's clip the index has not recorded has no id: it is played by its path (file-addresses.js videoRoute; a
 //    phone-sync folder organized before it is indexed, DECISIONS 2026-12-04), its card a placeholder until the index
-//    records it (grid.js); its tags, title and Date Taken are refused at its save, and Convert and Make smaller, which
-//    work by id, are not offered (clip-convert.js);
+//    records it (grid.js); its tags, title and Date Taken are refused at its save, and Convert and Make smaller name it
+//    by its path (clip-convert.js);
 //  * the panel shows one of the two: a video hides the image and empties its src, so the zoom and the face boxes, which
 //    look for a picture, stand down; a photo stops the video and shows the image (stale.js says whether it is there);
 //  * the video stops whenever the panel is hidden -- Back, Escape, another view, a folder -- and when another photo is
@@ -60,7 +60,7 @@ export function showMedia(photo, pictureUrl) {
     if (mainVideo.dataset.route === route && !mainVideo.error) return;   // the same video again: it plays on (one that failed is asked again)
     mainVideo.dataset.route = route;
     mainVideo.dataset.plan = clipPlanRoute(photo);
-    // Its id (Convert's, clip-convert.js), or -- a clip no library holds -- its path: which clip a write's hold took.
+    // Its id, or -- a clip no library holds -- its path: which clip a write's hold took, and Convert's (clip-convert.js).
     if (photo.id !== undefined) {
         mainVideo.dataset.clip = String(photo.id);
         delete mainVideo.dataset.path;
@@ -135,17 +135,16 @@ function sayOf(route, sentence) {
 }
 
 /**
- * Ask the server what the clip shown from `route` (its id `clip`, none for one no library holds) needs before this browser
- * plays it, and say its sentence (or its refusal's: a share away, ffprobe unable to read it); `otherwise` when no sentence
- * comes back.
+ * Ask the server what the clip shown from `route` needs before this browser plays it, and say its sentence (or its
+ * refusal's: a share away, ffprobe unable to read it); `otherwise` when no sentence comes back.
  */
-function sayWhatItNeeds(route, clip, otherwise) {
+function sayWhatItNeeds(route, otherwise) {
     if (mainVideo.dataset.route !== route) return;
     api.fetch(mainVideo.dataset.plan).then(
         res => res.json().then(
             body => {
                 sayOf(route, (body && (res.ok ? body.sentence : body.error)) || otherwise);
-                if (res.ok) offerConvert(route, clip, body);
+                if (res.ok) offerConvert(route, body);
             },
             () => sayOf(route, otherwise)),
         () => sayOf(route, otherwise),
@@ -156,12 +155,11 @@ function sayWhatItNeeds(route, clip, otherwise) {
 function videoFailed() {
     const route = mainVideo.dataset.route;
     if (!route) return;                                  // stopped already: an error of the stream let go
-    const clip = mainVideo.dataset.clip;
     const code = mainVideo.error ? mainVideo.error.code : 0;
     const say = (sentence) => sayOf(route, sentence);
     api.fetch(route, { headers: { Range: 'bytes=0-0' } }).then(
         res => {
-            if (res.ok) return code === 3 || code === 4 ? sayWhatItNeeds(route, clip, code === 4 ? FORMAT : UNREAD) : say(UNREAD);   // a stream that broke (2) is no verdict on the format
+            if (res.ok) return code === 3 || code === 4 ? sayWhatItNeeds(route, code === 4 ? FORMAT : UNREAD) : say(UNREAD);   // a stream that broke (2) is no verdict on the format
             if (res.status === 404) return say(GONE);
             if (res.status === 409) return res.json().then(body => say(body.error || AWAY), () => say(AWAY));
             return say(AWAY);
@@ -174,7 +172,7 @@ function videoFailed() {
 function pictureMissing() {
     const route = mainVideo.dataset.route;
     if (!route || mainVideo.error || mainVideo.videoWidth > 0) return;
-    sayWhatItNeeds(route, mainVideo.dataset.clip, FORMAT);
+    sayWhatItNeeds(route, FORMAT);
 }
 
 /** The player's wiring: stopped whenever the panel is hidden, and a failure said on the status line. */
