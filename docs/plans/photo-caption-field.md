@@ -34,7 +34,7 @@ already searched by words (`photos.captions`, the word index); sort by caption r
   `caption_fields` AFTER `_caption_moved` (else the title's promotion clears the new caption), returns `base.caption`; a clip is
   refused before it is planned; the reply and `_told` set `record["caption"]`. One journaled change `save photo`, undo with no
   new code. A cleared caption writes the IPTC copy too (else `_read_copy` falls back to it and the caption returns: 8,375
-  live rows hold it in IPTC only). XMP-only when the value is not empty, as every keyword/title save (`XMP_ONLY`).
+  live rows hold it in IPTC only). XMP-only when the value is not empty, as every keyword/title save (`XMP_ONLY`). So the owner's answer (iii) "a page save writes XMP and IPTC" is met as: IPTC is in the plan, a patch leaves it as it was while XMP holds a value (DECISIONS 2026-11-03). A caption needs a title (the same save may give one): refused otherwise (B-7); the page shows that sentence and disables the caption box's save while the title is empty (cut 3).
 - **Words**: `rename.js` and `edits.js` say "caption" but mean the title (`names.caption_for_name = title_of`): reworded in the
   same branch. `photo.captions = [newTitle]` (edits.js, grid.js) is dropped for `photo.caption`.
 - Not in this feature: the library cards, the MCP. The phone page IS (owner, 2026-12-04): cut 4.
