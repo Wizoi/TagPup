@@ -58,3 +58,42 @@ a caption with a line break and `$`/`@` on an ExifTool-written file (TIFF/PNG) e
 ## The owner's choices (answered 2026-12-04, DECISIONS 2026-12-04)
 
 (i) Promote the shown text to the Title and write the new caption in one change. (ii) The box opens itself when the photo holds a caption. (iii) A page save writes XMP and IPTC; the EXIF copies follow only where the block already holds them. (iv) A cleared caption clears every copy. (v) **The phone page gets the caption box too** (against the recommendation): a fourth cut, planned with the phone viewer's owner before a worker is briefed; the hold is lifted.
+
+
+## Cut 4: the phone's caption box (planned 2026-12-04 with the Views owner; the owner chose it, DECISIONS 2026-12-04)
+
+Live (read-only, 2026-12-04): the phone opens the box on 9,030 captioned photos (photo_index 8,393, kr-track 51, mu_dance 585,
+MVYSO 1); 663 hold a caption equal to the title; 5 hold a line break, 1 a CRLF; longest 616 characters; no clip holds one.
+
+- **The control**: a "Caption" toggle (`aria-expanded`) on the Title label's line opens `<textarea id="edit-caption">` directly under
+  Title, above Date Taken (3 rows, growing to about 8, then scrolling inside; Enter is a new line, never a save). Closed by default;
+  it opens itself when `record.caption` is not empty or a kept draft holds one; the toggle will not close it over typed, unsaved text
+  (`wirePencil`'s waits). Hidden when `record.writes` lacks `"caption"` (a clip: the server's list, no branch of the phone's). The one
+  Save writes it.
+- **One place for each rule**: `sameCaption` (CRLF folded), `captionWithoutTitle` and the two sentences move out of
+  `web/tagpup/caption-box.js` into `web/common/photo-write.js` (Files', both pages' write module, already owns `base.caption`);
+  `caption-box.js`, `edits.js`, `grid.js` and the F16 test import them from there, no re-export left behind. The phone never imports
+  caption-box.js (it pulls the PC's elements.js and state.js). `showGroup`/`wirePencil` stay in `edit-toggles.js`; its PC-only
+  `wireEditToggles` (and its elements.js import) moves to the PC's wiring so the phone can import the toggle.
+- **Sent**: `fields.caption` only when `!sameCaption(box, record.caption)`, trimmed as the PC sends it; `base.caption` from `baseSent`
+  (no new write code). A caption typed on a photo showing its Description as its title is promoted by the server (choice (i)).
+- **Decided (main session, where the Views and Integration owners might differ)**: (1) the phone checks NOTHING before sending, as
+  for its title today: it sends and shows the server's 400 sentence ("Not saved: ..."), so the phone holds no rule copy beyond
+  `sameCaption`; no before-send note or disabled Save (parity is not worth about 40 lines). (2) The shared rules go into
+  `photo-write.js`, not a new `caption.js` module (one concept fewer). (3) `interactive-widget=resizes-content` in mobile.html's
+  viewport meta (it changes every phone screen) is decided only after a look on the owner's phone in a sandbox server shows the box
+  covered by the keyboard; the box sits under Title, not at the foot, to avoid it. (4) The cut also fixes #3754 (below): a field that
+  no longer holds what was sent is left as typed after a Save.
+- **Fails how**: stale base 409 (read again, sent once more by `postOrSendAgain`; refused again, the sheet's sentence shows and
+  `readRecord(true)` keeps the typed caption, the box open); a share not answering or no connection ("Not saved: ..." with the text
+  kept; Back keeps it as a draft); rapid taps (`edit.saving` makes Save one send; a double tap on the toggle cannot close it over
+  text); text typed while a Save is out (kept); text waiting when the sheet closes (`edit-caption` joins `TYPED`: `editDirty`,
+  `keepDraft`/`putDraftBack` which reopens the box, `beforeunload`, Close's confirm "Close without saving the title, caption and
+  date?"); a CRLF caption (the textarea gives LF; `sameCaption` says no edit, nothing sent, Close does not ask); #3753 closes
+  (emptying both saves; emptying the title alone shows the server's sentence, now doable on the phone).
+- **Tests**: one scenario file `tests/frontend/scenario-writing-a-caption-on-the-phone.test.mjs` on phone-page.mjs and the harness,
+  mapped in tests/owners.py to a new Views scenario V36; refusals taken from `SAVE_REPLIES` (the real route's). First fix #3752 (the
+  harness `saved()` invents `caption: ""`: leave caption undefined when neither the save nor `own.base` names it), or the "a title
+  save does not wipe the caption" case proves nothing.
+- **Size**: about 330-400 lines. Reviewed by the Views owner (the phone, edit-toggles.js, the scenario), the Files owner (the move of
+  the rules into photo-write.js and the F16 import), the Integration owner (the contract and scenario-list diff only).
