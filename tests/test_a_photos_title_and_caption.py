@@ -32,6 +32,8 @@ from tagpup.files import images  # noqa: E402
 
 TITLE_FIELDS = tuple(fields.title_fields(""))
 CAPTION_FIELDS = tuple(fields.caption_fields(""))
+#: The sentence a caption on a photo left with no title is refused with, as the page shows it (cut 3).
+NEEDS_TITLE = "A caption needs a title: type the title first."
 
 
 def title_held(title, iptc=""):
@@ -302,6 +304,24 @@ class ATitleAndACaption(S.Fresh):
         self.undo_since(earlier)
         self.assertEqual(("Harbour at dawn", ""), self.shown(photo_id))
         self.assertEqual("", self.held(path)["XMP:Title"])
+
+    def test_a_caption_on_a_photo_left_with_no_title_is_refused_unless_the_same_save_gives_one(self):
+        """A caption on a photo that would hold no title of its own after the save became its title as shown
+        (fields.title_of takes the Description), and the next save moved it into the title (_caption_moved): it is
+        refused, nothing written, with the sentence the page shows. The title the same save sends counts, and a caption
+        cleared is never refused (702 / 2,130 / 695 / 1,775 / 1,309 untitled photos in the five libraries, 2026-12-04)."""
+        path, photo_id = self.made("f.jpg", 95, {})
+        record = self.record(photo_id)
+        before, earlier = self.held(path), self.last_change()
+        refused = self.save(record, caption="Gulls over the slipway")
+        self.assertEqual((400, NEEDS_TITLE), (refused.status_code, page_writes.why(refused.get_json())),
+                         refused.data)
+        self.assertEqual((before, earlier), (self.held(path), self.last_change()), "nothing planned or written")
+        body, after = self.saved(self.save(record, caption="", tags=["Trips/Coast", "Trips/Lakes"]))
+        self.assertEqual(("", ""), (body["base"]["title"], body["base"]["caption"]), "a caption cleared is saved")
+        self.saved(self.save(record, path=body["new_path"], title="Pier at noon", caption="Gulls over the slipway",
+                             tags=["Trips/Coast", "Trips/Lakes"], **after))
+        self.assertEqual(("Pier at noon", "Gulls over the slipway"), self.shown(photo_id), "a title and a caption at once")
 
     def test_a_caption_another_program_changed_is_not_written_over(self):
         """A caption save names the caption its page read and is refused (409) when the file holds another: the stamp
