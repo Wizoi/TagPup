@@ -257,6 +257,13 @@ class IndexQueue:
         its folders already (the bake follows the last batch), so it is not waited for (#2355)."""
         return self._job_of(folder, overlapping=False)
 
+    def covering(self, folder):
+        """The job that writes `folder`'s own files -- it, or a folder above it -- running or waiting, a run that has
+        begun to bake included (the bake writes the folder's files, so `indexing`, which does not wait for it, is not
+        this): {"status": "running" or "queued", "message", "folder"}; None when none does. What a Convert of a clip of
+        the folder is refused for (tagpup.services.convert.start); a job of a folder below it does not touch the clip."""
+        return self._job_of(folder, overlapping=False, bake=True)
+
     def overlaps(self, folder):
         """The job whose folders overlap `folder` -- it, a folder above it, or a folder below it, any folder of a batch
         (`together`) -- running, its bake included, or waiting: {"status": "running" or "queued", "message", "folder"},
@@ -268,8 +275,8 @@ class IndexQueue:
         folders, not who covers them, so it does not answer this."""
         return self._job_of(folder, overlapping=True)
 
-    def _job_of(self, folder, overlapping):
-        """indexing's answer, or with `overlapping` overlaps'."""
+    def _job_of(self, folder, overlapping, bake=False):
+        """indexing's answer, or with `overlapping` overlaps', or with `bake` covering's."""
         key = paths.key(folder)
 
         def covers(each):
@@ -279,7 +286,7 @@ class IndexQueue:
             hit = next((each for each in self._current_folders if covers(each)), None)
             if hit is not None and self._progress is not None:
                 status = self._progress.status
-                if not overlapping and status.get("message", "").startswith(
+                if not overlapping and not bake and status.get("message", "").startswith(
                         (bake_after_index.FOLDER_SAID, bake_after_index.SAID)):
                     return None
                 return {"status": "running", "message": status.get("message", ""),

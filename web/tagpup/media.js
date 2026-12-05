@@ -30,7 +30,7 @@
 // clip. Zoom stands down because there is no picture. Its Convert and Make smaller follow the clip shown, Convert offered
 // from the plan read here (clip-convert.js).
 import { api } from './common/api.js';
-import { clipPlanRoute, videoRoute } from './common/file-addresses.js';
+import { clipNamed, clipPlanRoute, videoRoute } from './common/file-addresses.js';
 import { samePath } from './common/paths.js';
 import { clipActionsFollow, offerConvert } from './clip-convert.js';
 import { mainImage, mainVideo, panelContent } from './elements.js';
@@ -61,13 +61,11 @@ export function showMedia(photo, pictureUrl) {
     mainVideo.dataset.route = route;
     mainVideo.dataset.plan = clipPlanRoute(photo);
     // Its id, or -- a clip no library holds -- its path: which clip a write's hold took, and Convert's (clip-convert.js).
-    if (photo.id !== undefined) {
-        mainVideo.dataset.clip = String(photo.id);
-        delete mainVideo.dataset.path;
-    } else {
-        delete mainVideo.dataset.clip;
-        mainVideo.dataset.path = photo.path;
-    }
+    const named = clipNamed(photo);
+    delete mainVideo.dataset.clip;
+    delete mainVideo.dataset.path;
+    if ('id' in named) mainVideo.dataset.clip = String(named.id);
+    else mainVideo.dataset.path = named.path;
     mainVideo.src = api.url(route);
     clipActionsFollow();
 }
