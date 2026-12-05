@@ -259,15 +259,24 @@
                                     </div>
                                 </div>
                                 <div class="detail-item full-width">
-                                    <span class="detail-label">Title / Caption</span>
+                                    <!-- The title, and under the pencil the caption, the longer text (caption-box.js): closed until the pencil
+                                         opens it or the photo holds one; a clip's is not edited (its `writes` leave the caption out: stale.js). -->
+                                    <div class="detail-label-row">
+                                        <span class="detail-label">Title / Caption</span>
+                                        <button type="button" id="btn-edit-caption" data-writes="caption" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="caption-edit-group" title="Write a caption">&#9999;&#65039;</button>
+                                    </div>
                                     <div class="title-edit-container" data-writes="title">
                                         <input type="text" id="input-photo-title" placeholder="Set photo title..." aria-label="Title">
                                         <button id="btn-save-title" class="btn btn-secondary btn-sm">Save</button>
                                         <button id="btn-suggest-title-wand" class="btn btn-secondary btn-sm wand-btn" title="No AI title suggested" disabled>🪄</button>
                                     </div>
-                                    <!-- The photo's caption (the record's `caption`, fields.caption_of): its box is not offered yet, and a
-                                         clip's is not edited (its `writes` leaves the caption out: web/tagpup/stale.js). -->
-                                    <div class="hidden" data-writes="caption"></div>
+                                    <div class="caption-edit-group hidden" id="caption-edit-group" data-writes="caption">
+                                        <textarea id="input-photo-caption" rows="3" placeholder="Caption..." aria-label="Caption"></textarea>
+                                        <div class="caption-edit-row">
+                                            <span class="caption-note hidden" id="caption-note" role="status"></span>
+                                            <button type="button" id="btn-save-caption" class="btn btn-secondary btn-sm">Save</button>
+                                        </div>
+                                    </div>
                                 </div>
                                 <div class="detail-item full-width">
                                     <div class="detail-label-row">

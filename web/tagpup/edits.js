@@ -4,13 +4,16 @@ import { dialogOpen, holdFocus, releaseFocus } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { baseName, pathKey, rekeyed, renamedBy, samePath } from './common/paths.js';
 import { UNREADABLE_SAVE, inTurn, postOrSendAgain } from './common/photo-write.js';
-import { leafOf, photoAlreadyHas, tagProblem, titleProblem } from './common/vocabulary.js';
+import { captionProblem, leafOf, photoAlreadyHas, tagProblem, titleProblem } from './common/vocabulary.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { selectionRenamed } from './selected.js';
 import {
-    btnSaveDetails, inputAddPerson, inputAddTag, inputPhotoTitle, peopleDatalist, tagsDatalist
+    btnSaveDetails, inputAddPerson, inputAddTag, inputPhotoCaption, inputPhotoTitle, peopleDatalist, tagsDatalist
 } from './elements.js';
+import {
+    captionChanged, captionWithoutTitle, captionWritten, resetCaption, sameCaption, sayCaption, typedCaption
+} from './caption-box.js';
 import { setStatus } from './status.js';
 import { MOVE_WAIT_SHOWN_AFTER_MS, hideMoveWaiting, showMoveWaiting } from './move-waits.js';
 import { photosGone, recordsWritten } from './cache.js';
@@ -44,12 +47,14 @@ export function hasUnsavedEdits() {
     const photo = state.folderPhotos.find(p => samePath(p.path, state.activePhotoPath));
     if (!photo) return false;
     if (inputAddTag.value.trim() || inputAddPerson.value.trim()) return true;
-    return inputPhotoTitle.value.trim() !== String(photo.title || '').trim();
+    return inputPhotoTitle.value.trim() !== String(photo.title || '').trim() || captionChanged(photo);
 }
 
 export function updateSaveButton() {
+    sayCaption();
     if (!btnSaveDetails) return;
-    btnSaveDetails.disabled = Boolean(openPhotoWrite()) || !hasUnsavedEdits();
+    btnSaveDetails.disabled = Boolean(openPhotoWrite()) || !hasUnsavedEdits()
+        || Boolean(captionWithoutTitle(inputPhotoTitle.value, inputPhotoCaption.value));
 }
 
 /** Put the panel back to what the photo holds. */
@@ -58,22 +63,25 @@ export function discardDetailEdits() {
     inputAddPerson.value = '';
     const photo = state.activePhotoPath && state.folderPhotos.find(p => samePath(p.path, state.activePhotoPath));
     inputPhotoTitle.value = photo ? (photo.title || '') : '';
+    resetCaption(photo);
     updateSaveButton();
 }
 
 export function wireUnsavedEdits() {
-    [inputPhotoTitle, inputAddTag, inputAddPerson].forEach(input => {
+    [inputPhotoTitle, inputPhotoCaption, inputAddTag, inputAddPerson].forEach(input => {
         input.addEventListener('input', updateSaveButton);
     });
 
     // Escape is the way out of text you have decided against: the tag and person
-    // fields empty, the title goes back to what the photo has.
-    [inputAddTag, inputAddPerson, inputPhotoTitle].forEach(input => {
+    // fields empty, the title and the caption go back to what the photo has.
+    [inputAddTag, inputAddPerson, inputPhotoTitle, inputPhotoCaption].forEach(input => {
         input.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape') return;
+            const photo = state.folderPhotos.find(p => samePath(p.path, state.activePhotoPath));
             if (input === inputPhotoTitle) {
-                const photo = state.folderPhotos.find(p => samePath(p.path, state.activePhotoPath));
                 input.value = photo ? (photo.title || '') : '';
+            } else if (input === inputPhotoCaption) {
+                resetCaption(photo);
             } else {
                 input.value = '';
             }
@@ -140,12 +148,12 @@ export function pickedFromList(e, box, list) {
  * at once: a key typed while the save waits its turn or is out is the start of the next tag, where it used to be
  * added to the end of the one being saved and stay there (#2836). A second Enter finds the box empty and asks for nothing.
  */
-export function saveDetailEdits(fields = { title: true, tags: true, people: true }, intent = null) {
+export function saveDetailEdits(fields = { title: true, caption: true, tags: true, people: true }, intent = null) {
     // A retry names the photo and the text the failed save held (its entry's `intent`), not the panel as it is now.
     const path = intent ? intent.path : state.activePhotoPath;
     if (!path) return Promise.resolve(true);
     const taken = intent ? null : takeTyped(path, fields);
-    if (taken && !fields.title && !taken.tagText.trim() && !taken.personText.trim()) return Promise.resolve(true);
+    if (taken && !fields.title && !fields.caption && !taken.tagText.trim() && !taken.personText.trim()) return Promise.resolve(true);
     return queueWriteOf(path, async (entry) => {
         let written = false;
         try {
@@ -162,6 +170,7 @@ function takeTyped(path, fields) {
     const taken = {
         path,
         title: inputPhotoTitle.value.trim(),
+        caption: fields.caption ? typedCaption() : null,
         tagText: fields.tags ? inputAddTag.value : '',
         personText: fields.people ? inputAddPerson.value : '',
     };
@@ -325,8 +334,8 @@ export function redrawIfShowing(photo, reply) {
 }
 
 /**
- * Write what a save holds. `intent` is the text of a save that failed ({ path, title, tagText, personText }), written as it
- * was and not as the fields are now; `taken` is the text the save was asked with, in the same shape (takeTyped); without
+ * Write what a save holds. `intent` is the text of a save that failed ({ path, title, caption, tagText, personText }),
+ * written as it was and not as the fields are now; `taken` is the text the save was asked with, in the same shape (takeTyped); without
  * either it is read from the fields. It is kept on `entry` so a Retry can write it (findings #877). Once it is written, an
  * earlier failed save of the photo is settled (findings #881).
  */
@@ -347,10 +356,13 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
     const typedTitle = asked ? asked.title : inputPhotoTitle.value.trim();
     const tagText = asked ? asked.tagText : (fields.tags ? inputAddTag.value : '');
     const personText = asked ? asked.personText : (fields.people ? inputAddPerson.value : '');
-    if (entry) entry.intent = { path, title: typedTitle, tagText, personText };
+    const caption = asked ? asked.caption : (fields.caption ? typedCaption() : null);
+    if (entry) entry.intent = { path, title: typedTitle, caption, tagText, personText };
     const newTitle = fields.title && typedTitle !== String(photo.title || '').trim()
         ? typedTitle
         : null;
+    // The caption as typed, sent only when it says another thing than the photo's (a CRLF stored is the LF typed: #3720).
+    const newCaption = fields.caption && typeof caption === 'string' && !sameCaption(caption, photo.caption) ? caption : null;
 
     // Resolve everything before writing anything. A name whose placement was
     // not settled stops the whole save, so that nothing is half-written and the
@@ -360,8 +372,11 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
         ...splitTyped(personText).map(text => ({ text, isPerson: true })),
     ];
     // A tag that cannot be set stops the save the same way, and says why; so does a
-    // title, when it is the one being changed.
+    // title or a caption, when it is one being changed, and a caption the photo would hold with no title (#3732).
     const refused = (newTitle === null ? null : titleProblem(newTitle))
+        || (newCaption === null ? null : captionProblem(newCaption))
+        || (newTitle === null && newCaption === null ? null : captionWithoutTitle(
+            newTitle === null ? photo.title : newTitle, newCaption === null ? photo.caption : newCaption))
         || typed.map(item => tagProblem(item.text)).find(Boolean);
     if (refused) {
         setStatus('error', `Not saved: ${refused}`, { transient: false });
@@ -396,16 +411,17 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
         if (fields.people && inputAddPerson.value === personText) inputAddPerson.value = '';
     };
 
-    if (!added.length && newTitle === null) {
+    if (!added.length && newTitle === null && newCaption === null) {
         clearTyped();
         settleFailedSaves(path, entry);
         return true;
     }
 
     setStatus('busy', 'Saving...');
+    const changes = { title: newTitle === null ? photo.title : newTitle, tags, ...(newCaption === null ? {} : { caption: newCaption }) };
     let data;
     try {
-        data = await postOrSendAgain(photo, { title: newTitle === null ? photo.title : newTitle, tags }, onThisPage(entry));
+        data = await postOrSendAgain(photo, changes, onThisPage(entry));
     } catch (err) {
         console.error(err);
         setStatus('error', `Not saved: ${err.message}`, { transient: false });
@@ -414,10 +430,9 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
     }
 
     photo.tags = tags;
-    if (newTitle !== null) {
-        photo.title = newTitle;
-        photo.captions = newTitle ? [newTitle] : [];
-    }
+    if (newTitle !== null) photo.title = newTitle;
+    // The caption the file shows now the record took from the reply (photo-write.js takeStamp).
+    captionWritten(photo);
     const addedPeople = added.filter(item => item.isPerson);
     if (addedPeople.length) {
         if (!photo.people) photo.people = [];

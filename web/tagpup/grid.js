@@ -24,6 +24,7 @@ import { isVideo } from './media.js';
 import { createVGrid } from './vgrid.js';
 import { cardLabel, settleRoving, wireGridKeys } from './grid-keys.js';
 import { markStale } from './stale.js';
+import { captionWithoutTitle } from './caption-box.js';
 import {
     applyEditedRecords, libraryCardKey, libraryCount, libraryIdOfPath, libraryIndexOfKey, libraryRecordAt, viewCountSaid
 } from './library-source.js';
@@ -501,6 +502,13 @@ function buildThumbnailCard(photo) {
                 input.replaceWith(name);
                 return;
             }
+            // A title cleared under a caption would leave the caption shown as the title, and the next save clear it.
+            const refused = captionWithoutTitle(newTitle, photo.caption);
+            if (refused) {
+                alert(refused);
+                input.replaceWith(name);
+                return;
+            }
 
             // Saving: the grid may draw the card again from the photo, editor and all.
             input.dataset.saving = '1';
@@ -515,7 +523,6 @@ function buildThumbnailCard(photo) {
             .then(data => {
                 const oldPath = photo.path;
                 photo.title = newTitle;
-                photo.captions = newTitle ? [newTitle] : [];
 
                 if (data.new_path && data.new_path !== oldPath) {
                     photoRenamed(photo, data.new_path);

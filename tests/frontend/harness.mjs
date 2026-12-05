@@ -351,7 +351,7 @@ export const SAVE_REPLIES = JSON.parse(fs.readFileSync(path.join(HERE, "fixtures
 /**
  * The reply of a save that wrote, as the real entry point made it (SAVE_REPLIES.no_rename), a route's function of (url,
  * body): its photo's own part (`written[path]`) says the file holds now what this save sent -- its tags and title as the
- * `base`, `new_path` its path (not renamed), a stamp after the one it sent -- `own` over it (mtime, size, base, new_path,
+ * `base`, and its caption when it sent one (trimmed, as the server writes it), `new_path` its path (not renamed), a stamp after the one it sent -- `own` over it (mtime, size, base, new_path,
  * taken, rename_failed; `taken` is null unless `own` names it, as the server spells it); `top` over what it
  * says of the write (file_only, with_rows, the faces it changed, pictures_refused). A page that ignores `written` keeps
  * its own base and stamp, which a later save sends and its test reads.
@@ -362,8 +362,9 @@ export function saved(own = {}, top = {}) {
     const sent = savedPhoto(body);
     const tags = (sent.tags || []).slice();
     const stamp = sent.stamp ? { mtime: sent.stamp.mtime + 1, size: sent.stamp.size } : {};
-    const wrote = { ...real.written.PHOTO, new_path: sent.path, tags, base: { tags: tags.slice(), title: sent.title || "" },
-      ...stamp, ...own };
+    const caption = typeof sent.caption === "string" ? { caption: sent.caption.trim() } : {};
+    const wrote = { ...real.written.PHOTO, new_path: sent.path, tags,
+      base: { tags: tags.slice(), title: sent.title || "", ...caption }, ...stamp, ...own };
     return { ...real, ...top, written: { [sent.path]: wrote } };
   };
 }

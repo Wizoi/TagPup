@@ -131,6 +131,13 @@ SCENARIOS = {
             "one failed waits for Retry; one refused because a photo named by id was renamed elsewhere waits in the "
             "page while that photo is read again; a single save that failed waits for its Retry, closing the tab asking, "
             "the next photo opened, until it is written or dismissed; another library, a new page, offers Stay first or Discard them."),
+    "V35": ("views", "Somebody writes a photo's caption beside its title: a photo holding one opens its box and shows it, "
+            "and is no edit (stored with CRLF too); edited and saved it names the caption the page read, and an undo from "
+            "History shows it back; a titled photo's box opens by its pencil, Enter is a new line, the pencil does not close "
+            "over text typed however fast it is pressed, Ctrl+S writes it; an untitled photo's caption waits for a title the "
+            "same save may give, and a title (the panel's or a card's) is not cleared under a caption; moving off asks; a save "
+            "refused as changed on disk keeps the text; a clip's box is inert; a refresh bringing a caption opens the box "
+            "without taking the title being typed."),
     "V30": ("views", "On the phone page somebody moves between its screens by the bar of tabs at the foot: a page on a "
             "library opens on Library, one on none shows the list with no bar; each tab is one step of history however "
             "fast it is pressed and none for the tab shown, Back walks back through the tabs to the page's first step, "
@@ -331,6 +338,7 @@ _SCENARIO_FILES = {
            "scenario-queued-folders-in-the-folders-tab",
     "V33": "scenario-saving-while-the-index-writes",
     "V34": "scenario-tagging-a-folder-and-moving-on-without-losing-anything",
+    "V35": "scenario-writing-a-caption-beside-the-title",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
