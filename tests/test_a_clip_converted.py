@@ -1255,6 +1255,12 @@ class AClipNoLibraryHolds(AnOldClipInTheLibrary):
         self.assertEqual([], self.converted_files(), "nothing planned")
         self.assertTrue(os.path.exists(by_id))
 
+    def test_a_copy_whose_share_does_not_answer_is_reported_with_no_size_not_a_made_up_one(self):
+        # What the page leaves the size out for (clip-convert.js): a write reports what it knows.
+        target = clip_convert.target_of(self.phone_mov())
+        with mock.patch.object(convert.shares, "stamp_of", return_value=convert.shares.UNANSWERED):
+            self.assertIsNone(convert._size_recorded(self.vl.library, target))
+
     def test_a_job_of_a_folder_below_the_clips_does_not_refuse_it(self):
         below = os.path.join(self.phone, "Trip")
         os.makedirs(below)

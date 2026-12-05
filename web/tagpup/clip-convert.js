@@ -246,7 +246,9 @@ function converted(key, live, said) {
         console.error('Converted, but redrawing the page failed:', err);
     }
     draw();
-    const sizes = `${megabytes(said.size_before)} to ${megabytes(said.size_after)}`;
+    // No size after it when the share did not answer as the conversion ended (size_after null): not "to 1 MB" (#3742).
+    const sizes = said.size_after == null ? megabytes(said.size_before)
+        : `${megabytes(said.size_before)} to ${megabytes(said.size_after)}`;
     const verb = live.mode === 'shrink' ? 'Made smaller' : 'Converted';
     if (said.original_kept) {
         // The server's sentence is a fragment, as its other reasons are (no capital, no full stop): it is made one here.

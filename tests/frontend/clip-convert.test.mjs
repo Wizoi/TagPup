@@ -232,6 +232,16 @@ describe("the clip panel's Convert and Make smaller (MP4)", () => {
     assert.equal(el(ctx, "btn-clip-convert").disabled, false);
   });
 
+  test("a copy whose share did not answer for its size is said without one, not as 1 MB", async (t) => {
+    const ctx = await viewWithAClip(t, { plan: { action: "NOTHING", sentence: "", replaces: REPLACES } });
+    await open(ctx, CLIP);
+    await plays(ctx);
+    ctx.ends = [{ ...converted, size_after: null }];
+    el(ctx, "btn-clip-shrink").click();
+    assert.ok(await ctx.until(() => stripSaid(ctx).length > 0));
+    assert.deepEqual(stripSaid(ctx), ["Made smaller IMG_13.mp4: 120 MB"]);
+  });
+
   test("Make smaller says so in the strip, with the sizes; no photo count is ever said for a conversion", async (t) => {
     const ctx = await viewWithAClip(t, { plan: { action: "NOTHING", sentence: "", replaces: REPLACES } });
     await open(ctx, CLIP);
