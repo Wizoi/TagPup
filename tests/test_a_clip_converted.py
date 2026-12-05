@@ -10,6 +10,9 @@ disk, ffmpeg failing; two libraries holding the folder, the second asked to conv
 its MP4 by the name it kept (TwoLibrariesHoldingTheFolder); a clip tagged long ago in Windows, its Windows Tags carried
 into its copy's tags, one the tree lacks refused through the panel (AClipHoldingWindowsTags); a clip holding XMP
 other programs wrote, its packet carried whole into its copy, or refused when no patch reads it (AClipHoldingXmpOfOtherPrograms);
+a clip of a folder no library holds (a phone-sync folder organized before it is indexed) made smaller by its path, in
+History with no photo, its folder indexed after it or while it converts, killed and settled by its path, its folder in
+the index queue, one clip spelled two ways (AClipNoLibraryHolds);
 a dated clip (a camera's .mov, an iPhone's dated with its zone, an .mp4 or a .wmv dated in its XMP) its Date Taken in
 its copy's XMP and every QuickTime header, ffmpeg carrying none, through a cut-short run and two libraries alike; one
 no header holds, in its XMP alone (assert_dated).
@@ -1155,6 +1158,134 @@ class ThePanelButtons(AnOldClipInTheLibrary):
             waiter.join(60)
         self.assertEqual([(file_journal.CONVERT, "running", 0), ("bulk tags", "queued", 1)], line)
         self.assertTrue(bulk_began.is_set())
+
+
+class AClipNoLibraryHolds(AnOldClipInTheLibrary):
+    """Organize of a phone-sync folder before it is indexed (DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY
+    PATH): its clip has no row, and is converted by its path (POST /api/clip/convert {"path"}), the change the open
+    library's, its file recorded with no photo and settled by its path."""
+
+    held_up = ThePanelButtons.held_up
+
+    def setUp(self):
+        super().setUp()
+        self.phone = os.path.join(self.home.root, "Phone sync", "Camera")
+        os.makedirs(self.phone)
+
+    def phone_mov(self, name="PXL_20261204_101500000.mov", crf=0):
+        return make_mov(os.path.join(self.phone, name), crf)
+
+    def ask_by_path(self, path, mode="shrink", spelled=None):
+        stamp = photo_actions.file_stamp(path)
+        return self.post("clip/convert", {"path": spelled or path, "mode": mode,
+                                          "stamp": {"mtime": stamp[0], "size": stamp[1]}})
+
+    def rows_at(self, *wanted):
+        return {paths.key(path): photo_id for photo_id, path in self.vl.rows("SELECT id, path FROM photos")
+                if paths.key(path) in {paths.key(each) for each in wanted}}
+
+    def converted_files(self):
+        """(photo_id, state) of each file of the journal's conversions."""
+        return self.vl.rows("SELECT f.photo_id, f.state FROM change_files f JOIN changes c ON c.id = f.change_id"
+                            " WHERE c.operation = ?", file_journal.CONVERT)
+
+    def test_made_smaller_by_its_path_it_is_in_history_with_no_photo_and_the_index_finds_it_at_its_mp4(self):
+        source = self.phone_mov()
+        said = self.ended(self.ask_by_path(source))
+        target = clip_convert.target_of(source)
+        self.assertEqual((True, True, paths.key(target)), (said["success"], said["renamed"], paths.key(said["new_path"])))
+        self.assertLess(said["size_after"], said["size_before"])
+        self.assertEqual(said["size_after"], os.path.getsize(target), "the size of its copy, which has no row")
+        self.assertFalse(os.path.exists(source), "the .mov deleted for good")
+        self.assertEqual([], self.leftovers())
+        self.assertEqual({}, self.rows_at(source, target), "no row written of a folder the library does not hold")
+        self.assertEqual([(None, "done")], self.converted_files(), "the journal's file, with no photo")
+        listed = [entry for entry in self.client.get("/library/api/history").get_json()["changes"]
+                  if entry["operation"] == file_journal.CONVERT]
+        self.assertEqual([{"done": 1}], [entry["files"] for entry in listed], "History lists it")
+        self.assertIn("not undone", listed[0]["why_not"], "never undone: the original is deleted")
+        # Added and indexed afterwards: the index finds the MP4, holding the name the clip had.
+        (photo_id,) = self.index(target)
+        self.assertEqual({paths.key(target): photo_id}, self.rows_at(source, target))
+        self.assertEqual([os.path.basename(source)], fields.field_values(
+            self.held(target, fields.PRESERVED_NAME).get(fields.PRESERVED_NAME)))
+
+    def test_one_clip_spelled_two_ways_is_converted_once(self):
+        source = self.phone_mov()
+        held, go, entered = self.held_up()
+        with held:
+            first = self.ask_by_path(source)
+            self.assertTrue(entered.wait(60))
+            second = self.ask_by_path(source, spelled=source.replace(os.sep, "/").upper())
+            go.set()
+            said = self.ended(first)
+        self.assertEqual((409, True), (second.status_code, convert.ASKED_ALREADY in second.get_json()["error"]))
+        self.assertTrue(said["success"], said)
+
+    def test_while_its_folder_waits_to_be_indexed_it_is_refused_and_nothing_is_planned(self):
+        source = self.phone_mov()
+        asked = []
+
+        def overlaps(queue, folder):
+            asked.append(folder)
+            return {"status": "queued", "message": "", "folder": folder}
+        with mock.patch("tagpup.jobs.indexing.IndexQueue.overlaps", autospec=True, side_effect=overlaps):
+            reply = self.ask_by_path(source)
+        self.assertEqual((409, "The video was not converted: %s." % convert.INDEXED_NOW["queued"]),
+                         (reply.status_code, reply.get_json()["error"]))
+        self.assertEqual([paths.key(self.phone)], [paths.key(folder) for folder in asked], "its folder asked of the queue")
+        self.assertEqual([], self.converted_files(), "nothing planned")
+        self.assertTrue(os.path.exists(source))
+
+    def test_killed_at_each_step_it_is_finished_by_the_settle_by_its_path(self):
+        for n, step in enumerate(("renamed", "rows followed", "carried", "original deleted")):
+            with self.subTest(step):
+                source = self.phone_mov("PXL_2026120%d_101500000.mov" % n)
+                with mock.patch.object(convert, "_reached", side_effect=crash_at(step)):
+                    with self.assertRaises(Crash):
+                        self.convert(source, reason=convert.SMALLER)
+                self.settled()
+                self.assertFalse(os.path.exists(source), "the original deleted")
+                self.assertEqual(("h264", "aac"), tuple(getattr(video_frames.streams(TOOLS, clip_convert.target_of(source)), k)
+                                                        for k in ("video", "audio")))
+                self.assertEqual([], self.leftovers())
+        self.assertEqual([(None, "done")] * 4, self.converted_files())
+        self.assertEqual([(0,)], self.vl.rows("SELECT COUNT(*) FROM photos"), "no row written")
+
+    def indexed_at(self, moment, path_of):
+        """The clip converted by its path, its folder added and indexed as the conversion reaches `moment` (a step of
+        convert.STEPS): the index reads the file `path_of(source)` then. (the Result, the clip's path)."""
+        source = self.phone_mov()
+
+        def indexed(step):
+            if step == moment:
+                self.index(path_of(source))
+        with mock.patch.object(convert, "_reached", side_effect=indexed):
+            return self.convert(source, reason=convert.SMALLER), source
+
+    def test_its_folder_indexed_while_it_converts_its_new_row_follows_it_to_its_mp4(self):
+        # The original indexed as its copy is made: that row is moved to the MP4, as a held clip's is.
+        result, source = self.indexed_at("temp verified", lambda source: source)
+        self.assertEqual(1, result.changed, result.message())
+        target = clip_convert.target_of(source)
+        self.assertEqual([paths.key(target)], list(self.rows_at(source, target)), "the row at the MP4")
+        self.assertEqual([(None, "done")], self.converted_files(), "planned with no photo, finished")
+
+    def test_its_copy_indexed_once_in_place_is_followed_not_a_row_there(self):
+        result, source = self.indexed_at("renamed", clip_convert.target_of)
+        self.assertEqual(1, result.changed, result.message())
+        self.assertEqual([paths.key(clip_convert.target_of(source))], list(self.rows_at(source, clip_convert.target_of(source))))
+        self.assertFalse(os.path.exists(source), "the original deleted")
+
+    def test_a_clip_being_deleted_or_gone_is_refused_before_anything_is_planned(self):
+        source = self.phone_mov()
+        with recycle_bin._deleting(paths.key(source)):
+            deleting = self.ask_by_path(source)
+        stamp = photo_actions.file_stamp(source)
+        os.remove(source)
+        gone = self.post("clip/convert", {"path": source, "mode": "shrink", "stamp": {"mtime": stamp[0], "size": stamp[1]}})
+        self.assertEqual([409, 404], [deleting.status_code, gone.status_code])
+        self.assertEqual([], self.converted_files())
 
 
 if __name__ == "__main__":
