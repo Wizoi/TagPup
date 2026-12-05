@@ -9,7 +9,7 @@ One function for every caller (the one-time convert of the old formats, a clip's
 The panel's two buttons (start, POST /api/clip/convert): Convert, for a clip that does not play (OLD_FORMAT), and Make
 smaller (MP4), for one that does (SMALLER; a copy no smaller is removed, the clip left as it is). Each is a batch of one on
 a thread of the server (batches.claim), the request answered at once with its ticket; no bulk convert (owner 2026-11-12).
-Refused while the clip's folder waits or runs in the library's index queue (IndexQueue.overlaps).
+Refused while the clip's folder waits or runs in the library's index queue (IndexQueue.covering).
 
 A clip the library holds no row of (a folder no library holds, organized before it is indexed) is converted by its path
 as one that has a row is (DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH): its change is the library's,
@@ -159,7 +159,7 @@ XMP_UNREAD = ("its XMP is held in a way TagPup does not read (two XMP boxes, or 
               "be carried into its converted copy; nothing was converted")
 XMP_NOT_GIVEN = "its XMP could not be put into its converted copy (%s); the original is as it was"
 ASKED_ALREADY = "it is being converted already; wait for it to finish"
-#: Why a clip whose folder is in the library's index queue is not converted, by the job's status (IndexQueue.overlaps).
+#: Why a clip whose folder is in the library's index queue is not converted, by the job's status (IndexQueue.covering).
 INDEXED_NOW = {"running": "its folder is being indexed in this library just now; convert it once its index has finished",
                "queued": "its folder waits to be indexed in this library; convert it once its index has finished"}
 NO_SUCH = "This server has no conversion %d (it may have been long ago, or before the server restarted)."
@@ -279,7 +279,9 @@ def start(library, exiftool_path, find_ffmpeg, source, mode, stamp, indexing, do
     if photo_actions.changed_on_disk(source, stamp):
         result.refuse(CHANGED_ON_DISK_SENTENCE, CHANGED_ON_DISK)
         return result
-    busy = indexing.overlaps(os.path.dirname(source))
+    # A job that covers the clip's folder (it, or one above it; its bake too, which writes that folder's files) refuses;
+    # one of a folder below it does not touch the clip (#3739).
+    busy = indexing.covering(os.path.dirname(source))
     if busy:
         raise Conflict("The video was not converted: %s." % INDEXED_NOW[busy["status"]])
     asked = paths.key(source)

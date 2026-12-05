@@ -1222,20 +1222,49 @@ class AClipNoLibraryHolds(AnOldClipInTheLibrary):
         self.assertEqual((409, True), (second.status_code, convert.ASKED_ALREADY in second.get_json()["error"]))
         self.assertTrue(said["success"], said)
 
-    def test_while_its_folder_waits_to_be_indexed_it_is_refused_and_nothing_is_planned(self):
-        source = self.phone_mov()
-        asked = []
+    def queued(self, *folders):
+        """A real job of the library's index queue for `folders`, held running until the test lets it go: (the queue, the
+        Event that lets it go)."""
+        queue = self.client.application.config["RUNTIME"].index_queues.of(self.vl.library)
+        go = threading.Event()
+        self.addCleanup(queue.wait)
+        self.addCleanup(go.set)
+        queue.start(list(folders), lambda folder, report: go.wait(60) and Result(changed=0))
+        return queue, go
 
-        def overlaps(queue, folder):
-            asked.append(folder)
-            return {"status": "queued", "message": "", "folder": folder}
-        with mock.patch("tagpup.jobs.indexing.IndexQueue.overlaps", autospec=True, side_effect=overlaps):
-            reply = self.ask_by_path(source)
-        self.assertEqual((409, "The video was not converted: %s." % convert.INDEXED_NOW["queued"]),
-                         (reply.status_code, reply.get_json()["error"]))
-        self.assertEqual([paths.key(self.phone)], [paths.key(folder) for folder in asked], "its folder asked of the queue")
+    def asked(self, how, source, photo_id):
+        return self.ask_by_path(source, mode="convert") if how == "path" else self.ask(photo_id, "convert", source)
+
+    def test_while_its_folder_is_indexed_it_is_refused_and_nothing_is_planned(self):
+        # By its path (a folder the library does not hold) and by its id, each as the queue holds the folder: the job of
+        # the folder, or of the folder above it, running; or of the folder, waiting behind another.
+        elsewhere = os.path.join(self.home.root, "Elsewhere")
+        os.makedirs(elsewhere)
+        by_id, photo_id = self.clip("quay.wmv")
+        for how, source, folder in (("path", self.phone_mov(), self.phone), ("id", by_id, self.folder)):
+            for what, folders in (("the folder", [folder]), ("the folder above it", [os.path.dirname(folder)]),
+                                  ("the folder, waiting", [elsewhere, folder])):
+                with self.subTest("%s, %s" % (how, what)):
+                    queue, go = self.queued(*folders)
+                    reply = self.asked(how, source, photo_id)
+                    went = "queued" if "waiting" in what else "running"
+                    self.assertEqual((409, "The video was not converted: %s." % convert.INDEXED_NOW[went]),
+                                     (reply.status_code, reply.get_json()["error"]))
+                    go.set()
+                    queue.wait()
         self.assertEqual([], self.converted_files(), "nothing planned")
-        self.assertTrue(os.path.exists(source))
+        self.assertTrue(os.path.exists(by_id))
+
+    def test_a_job_of_a_folder_below_the_clips_does_not_refuse_it(self):
+        below = os.path.join(self.phone, "Trip")
+        os.makedirs(below)
+        source = self.phone_mov()
+        queue, go = self.queued(below)
+        self.assertIsNone(queue.covering(self.phone))
+        reply = self.ask_by_path(source)
+        self.assertEqual(200, reply.status_code, reply.get_json())
+        self.assertTrue(self.ended(reply)["success"])
+        go.set()
 
     def test_killed_at_each_step_it_is_finished_by_the_settle_by_its_path(self):
         for n, step in enumerate(("renamed", "rows followed", "carried", "original deleted")):
