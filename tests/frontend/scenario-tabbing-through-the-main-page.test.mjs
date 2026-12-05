@@ -139,7 +139,8 @@ describe("the main page by the keyboard", () => {
     const order = names(ctx);
     const at = order.indexOf("#btn-edit-date-taken");
     assert.ok(at > 0, `the Date Taken button is a stop: ${order}`);
-    assert.deepEqual(order.slice(at + 1, at + 5), ["#input-photo-title", "#btn-save-title", "#btn-edit-people", "#btn-edit-tags"]);
+    assert.deepEqual(order.slice(at + 1, at + 6),
+      ["#btn-edit-caption", "#input-photo-title", "#btn-save-title", "#btn-edit-people", "#btn-edit-tags"]);
     for (const name of ["#detail-folder", "#detail-file-name", "#btn-copy-path", "#main-image", "span.tag-pill", "span.suggestion-chip", "div.face-card"]) {
       assert.ok(order.includes(name), `${name} is a stop: ${order}`);
     }

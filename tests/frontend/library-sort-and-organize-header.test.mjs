@@ -157,16 +157,16 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     assert.equal(button(ctx).getAttribute("aria-expanded"), "true");
     const groups = [...menu(ctx).querySelectorAll("[role='group']")];
     assert.deepEqual(groups.map((g) => [...g.querySelectorAll("[role='menuitemradio']")].map((i) => i.textContent)),
-      [["Date Taken", "Caption", "File name", "File size"], ["Ascending", "Descending"]]);
+      [["Date Taken", "Title", "File name", "File size"], ["Ascending", "Descending"]]);
     assert.deepEqual(groups.map((g) => ctx.document.getElementById(g.getAttribute("aria-labelledby")).textContent), ["Sort by", "Order"]);
     assert.deepEqual(checked(ctx), ["File name", "Descending"]);
     assert.equal(ctx.document.activeElement, item(ctx, "File name"), "the focus on the field chosen");
   });
 
-  test("Caption keeps the direction; Ascending keeps the field; each reads the view again, the address keeps it, Back returns", async (t) => {
+  test("Title keeps the direction; Ascending keeps the field; each reads the view again, the address keeps it, Back returns", async (t) => {
     const ctx = await loadViewPage(t, { search: "?view=all&order=taken-desc" });
     click(ctx.window, button(ctx));
-    click(ctx.window, item(ctx, "Caption"));
+    click(ctx.window, item(ctx, "Title"));
     await ctx.settle();
     assert.ok(!isOpen(ctx));
     assert.equal(ctx.document.activeElement, button(ctx), "the focus back on the button");
@@ -178,10 +178,10 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     await ctx.settle();
     assert.equal(lastOrder(ctx), "caption");
     assert.equal(ctx.window.location.search, "?view=all&order=caption");
-    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Caption, ascending");
+    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Title, ascending");
     await ctx.popTo("?view=all&order=caption-desc");
     assert.equal(lastOrder(ctx), "caption-desc");
-    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Caption, descending");
+    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Title, descending");
   });
 
   test("the keys: ArrowDown opens on the field, arrows move through both sections, Enter chooses, Escape closes onto the button", async (t) => {
@@ -244,7 +244,7 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     click(ctx.window, button(ctx));
     click(ctx.window, item(ctx, "File name"));
     click(ctx.window, button(ctx));
-    click(ctx.window, item(ctx, "Caption"));
+    click(ctx.window, item(ctx, "Title"));
     await ctx.settle(20);
     await ctx.release("ids");
     await ctx.settle();
@@ -277,7 +277,7 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     title.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
     const asked = ctx.idsAsked.length;
     click(ctx.window, button(ctx));
-    click(ctx.window, item(ctx, "Caption"));
+    click(ctx.window, item(ctx, "Title"));
     await ctx.settle(60);
     const modal = ctx.document.querySelector(".unsaved-edits-modal");
     assert.ok(modal, "Save, Discard or Cancel");
@@ -292,8 +292,8 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
 
   test("a bookmark of the first review's orders opens in them; caption orders are the address's own", async (t) => {
     for (const [order, label] of [["taken", "Date Taken, ascending"], ["taken-desc", "Date Taken, descending"],
-      ["name", "File name, ascending"], ["name-desc", "File name, descending"], ["caption", "Caption, ascending"],
-      ["caption-desc", "Caption, descending"]]) {
+      ["name", "File name, ascending"], ["name-desc", "File name, descending"], ["caption", "Title, ascending"],
+      ["caption-desc", "Title, descending"]]) {
       const ctx = await loadViewPage(t, { search: `?view=all&order=${order}` });
       assert.equal(ctx.state.library.invalid, undefined, order);
       assert.equal(lastOrder(ctx), order === "taken" ? null : order);

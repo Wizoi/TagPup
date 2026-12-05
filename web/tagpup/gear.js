@@ -5,6 +5,7 @@
 // library (name-faces.js), adding and removing folders (web/common/folder-manager.js), the library's roots
 // (web/common/roots-dialog.js), and TagTuner on this library.
 import { openFolderManager } from './common/folder-manager.js';
+import { samePath } from './common/paths.js';
 import { wireGear } from './common/gear.js';
 import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
 import { wireTagEditor } from './common/tag-editor.js';
@@ -18,6 +19,7 @@ import { fetchKnownTagsAndPeople, loadTaxonomy } from './tags.js';
 import { scanFolder } from './folder.js';
 import { checkIndexingStatus } from './suggestions.js';
 import { browseWholeLibrary, libraryViewOfFolder, refreshLibraryView, syncLibraryMenu } from './library-view.js';
+import { refreshHeldCards } from './library-source.js';
 import { startNamingFacesInLibrary } from './name-faces.js';
 
 /**
@@ -66,11 +68,17 @@ export function wireTagPupGear() {
         'tag-editor': editor.open,
         'library-settings': openSettings,
         'name-faces': startNamingFacesInLibrary,
-        // An undo may have put back tags, captions and names: what the page shows is read again.
+        // An undo may have put back tags, titles, captions and names: what the page shows is read again -- the open folder,
+        // or in a library view its cards and its open photo, read from the library by id (photo.js reloadChangedPhoto),
+        // whose panel showed the title and caption undone as the photo's.
         'library-history': () => openHistory({
             undone: () => {
                 fetchKnownTagsAndPeople();
-                if (state.scannedFolder) scanFolder(true);
+                if (state.library) {
+                    refreshHeldCards();
+                    const open = state.activePhotoPath && state.folderPhotos.find(photo => samePath(photo.path, state.activePhotoPath));
+                    if (open) upper.reloadChangedPhoto(open);
+                } else if (state.scannedFolder) scanFolder(true);
             },
         }),
         'manage-folders': () => manageFolders(),

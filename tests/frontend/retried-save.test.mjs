@@ -154,7 +154,7 @@ describe("Retry of a failed save", () => {
     document.getElementById("btn-save-details").click();
     await settle(window, 60);
     assert.equal(saves(server).at(-1).body.title, "Sports day, the relay");
-    assert.deepEqual(saves(server).at(-1).body.base, { tags: [], title: "Sports day" },
+    assert.deepEqual(saves(server).at(-1).body.base, { tags: [], title: "Sports day", caption: "" },
       "the next save named the base read before the retried save wrote, not the one its reply gave");
     held.shift()();
     await settle(window, 40);

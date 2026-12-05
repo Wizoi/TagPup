@@ -1,4 +1,19 @@
 {
+ "caption_needs_title": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "error": "A caption needs a title: type the title first.",
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
+ },
  "captioned": {
   "attempted": 1,
   "change": 9,
@@ -246,6 +261,7 @@
   "with_rows": 1
  },
  "status": {
+  "caption_needs_title": 400,
   "captioned": 200,
   "changed_on_disk": 409,
   "dated": 200,
@@ -254,6 +270,22 @@
   "not_written": 200,
   "picture_changed": 200,
   "rename_failed": 200,
-  "rotated_picture_changed": 200
+  "rotated_picture_changed": 200,
+  "title_under_caption": 400
+ },
+ "title_under_caption": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "error": "A title cannot be cleared while the photo has a caption: clear the caption too, or give it a title.",
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
  }
 }

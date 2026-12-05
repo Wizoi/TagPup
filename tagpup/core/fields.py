@@ -307,17 +307,21 @@ def holds_title(meta):
     return bool(own_title(meta))
 
 
-def caption_of(meta):
-    """A photo's caption as the page shows it beside its title: its Description (DESCRIPTION_COPIES: XMP's, else IPTC's
-    Caption-Abstract), trimmed, its line breaks kept, when it holds a title of its own (holds_title); "" when it holds
-    no Description, or no title of its own, for then its Description IS the title shown (title_of). The one rule of
-    which text is the caption (DECISIONS 2026-11-06, THE TITLE AND THE CAPTION ARE TWO VALUES; 2026-12-04, THE CAPTION
-    FIELD). A Description equal to the title is still its caption: the two are two values, and a save of the title
-    alone never changes it (tagging._caption_moved clears a Description only on a photo holding no title)."""
-    if not holds_title(meta):
-        return ""
+def description_of(meta):
+    """The Description a photo holds (DESCRIPTION_COPIES: XMP's, else IPTC's Caption-Abstract), trimmed, its line breaks
+    kept; "" for none. Its caption when it holds a title of its own (caption_of), else the title it shows (title_of)."""
     found = _read_copy(meta, DESCRIPTION_COPIES)
     return found[0] if found else ""
+
+
+def caption_of(meta):
+    """A photo's caption as the page shows it beside its title: its Description (description_of), when it holds a title
+    of its own (holds_title); "" when it holds no Description, or no title of its own, for then its Description IS the
+    title shown (title_of). The one rule of which text is the caption (DECISIONS 2026-11-06, THE TITLE AND THE CAPTION
+    ARE TWO VALUES; 2026-12-04, THE CAPTION FIELD). A Description equal to the title is still its caption: the two are
+    two values, and a save of the title alone never changes it (tagging._caption_moved clears a Description only on a
+    photo holding no title)."""
+    return description_of(meta) if holds_title(meta) else ""
 
 
 def captions_held(meta):

@@ -33,7 +33,7 @@ describe("each shared helper is written once", () => {
   test("the shared modules export what the pages share", () => {
     const names = exportedNames().map((e) => e.name);
     for (const name of ["api", "pathKey", "samePath", "leafOf", "rootOf", "samePerson", "photoAlreadyHas",
-                        "tagProblem", "nameProblem", "textProblem", "rememberedLibrary", "rememberLibrary",
+                        "tagProblem", "nameProblem", "titleProblem", "captionProblem", "rememberedLibrary", "rememberLibrary",
                         "goToLibrary", "initDatabaseSelector", "enhanceSelect", "photoFileUrl", "videoRoute"]) {
       assert.ok(names.includes(name), `${name} is not exported by web/common/`);
     }

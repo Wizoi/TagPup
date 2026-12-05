@@ -704,6 +704,44 @@ button.detail-value.clickable {
     border-color: var(--accent);
 }
 
+/* The caption's box under the title (caption-box.js): a few lines, taller when dragged. */
+.caption-edit-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.caption-edit-group textarea {
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 8px 12px;
+    color: var(--text-primary);
+    outline: none;
+    font: inherit;
+    font-size: 13px;
+    resize: vertical;
+    min-height: 60px;
+}
+
+.caption-edit-group textarea:focus {
+    border-color: var(--accent);
+}
+
+.caption-edit-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.caption-note {
+    flex: 1;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
 /* Tags edit block */
 .tags-edit-wrapper {
     display: flex;

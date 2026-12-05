@@ -138,11 +138,11 @@ describe("a caption and tags on one photo", () => {
     assert.equal(ctx.posts("/api/taxonomy/create").length, 0, "a node was made in the tree of a library that does not hold the folder");
   });
 
-  test("a caption typed on a card", async (t) => {
+  test("a title typed on a card", async (t) => {
     const ctx = await looking(t);
     click(ctx.window, ctx.document.querySelector(".thumbnail-card .editable-title"));
     const input = ctx.document.querySelector(".thumbnail-filename-input");
-    assert.ok(input, "the card would not take a caption");
+    assert.ok(input, "the card would not take a title");
     input.value = "Beacon";
     ctx.key(input, "Enter");
     await flush(ctx.window, 10);

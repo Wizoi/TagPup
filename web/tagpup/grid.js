@@ -24,6 +24,7 @@ import { isVideo } from './media.js';
 import { createVGrid } from './vgrid.js';
 import { cardLabel, settleRoving, wireGridKeys } from './grid-keys.js';
 import { markStale } from './stale.js';
+import { captionWithoutTitle } from './caption-box.js';
 import {
     applyEditedRecords, libraryCardKey, libraryCount, libraryIdOfPath, libraryIndexOfKey, libraryRecordAt, viewCountSaid
 } from './library-source.js';
@@ -485,7 +486,7 @@ function buildThumbnailCard(photo) {
         input.className = 'thumbnail-filename-input';
         input.value = photo.title || '';
         input.placeholder = displayName;
-        input.title = "Type caption/title and press Enter to save";
+        input.title = "Type the title and press Enter to save";
 
         name.replaceWith(input);
         input.focus();
@@ -498,6 +499,13 @@ function buildThumbnailCard(photo) {
 
             const newTitle = input.value.trim();
             if (newTitle === (photo.title || '')) {
+                input.replaceWith(name);
+                return;
+            }
+            // A title cleared under a caption would leave the caption shown as the title, and the next save clear it.
+            const refused = captionWithoutTitle(newTitle, photo.caption, photo.caption);
+            if (refused) {
+                alert(refused);
                 input.replaceWith(name);
                 return;
             }
@@ -515,7 +523,6 @@ function buildThumbnailCard(photo) {
             .then(data => {
                 const oldPath = photo.path;
                 photo.title = newTitle;
-                photo.captions = newTitle ? [newTitle] : [];
 
                 if (data.new_path && data.new_path !== oldPath) {
                     photoRenamed(photo, data.new_path);

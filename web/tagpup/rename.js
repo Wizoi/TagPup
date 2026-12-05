@@ -25,7 +25,7 @@ import { takenSaid } from './format.js';
 /**
  * Why a Smart Rename grouping cannot be used, or null if it can: the server's rule
  * (the "grouping" kind of tagpup/core/validation.py), which Smart Rename refuses by.
- * " - " separates the parts of a photo's name, and editing a caption later finds
+ * " - " separates the parts of a photo's name, and editing a title later finds
  * the photo's number by splitting the name there.
  */
 export function groupingProblem(grouping) {

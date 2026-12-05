@@ -11,7 +11,7 @@ import { upper } from './hooks.js';
 import {
     btnAddPerson, btnAddTag, btnApplyAllSingleSugg, btnApplyTimeshift, btnBrowseFolder,
     btnBulkAddPeople, btnBulkAddTags, btnCarryForward, btnCreateDb, btnDeletePhoto, btnDeleteSelection,
-    btnFolderAutoApply, btnMirror, btnRefreshList, btnRotateLeft, btnRotateRight, btnSaveTitle,
+    btnFolderAutoApply, btnMirror, btnRefreshList, btnRotateLeft, btnRotateRight, btnSaveCaption, btnSaveTitle,
     btnSelectAllThumbnails, btnSelectNoneThumbnails, btnSuggestCancel, btnSuggestTags, btnSuggestTitleWand,
     btnUndo, bulkAddPeopleInput, bulkAddTagsInput, dbSelect, detailFileName, folderPathInput,
     folderViewHeader, inputAddPerson, inputAddTag, inputPhotoTitle, mainImage, photoSearch, thumbnailsGrid
@@ -47,7 +47,7 @@ import { landOnAnchor, libraryViewPainted, openInOrganize, wireMoves } from './l
 import {
     carryTagsForward, deleteActivePhoto, facesFollowReply, openLibraryPhoto, openPhotoInDefaultApp,
     renderPhotoFaces, renderPhotoFacesHere, renderTags, rotatePhoto,
-    reloadChangedPhoto, saveSingleAddPerson, saveSingleAddTag, saveSingleTitle, selectPhoto,
+    reloadChangedPhoto, saveSingleAddPerson, saveSingleAddTag, saveSingleCaption, saveSingleTitle, selectPhoto,
     updateCarryForwardState, wireZoom
 } from './photo.js';
 import { wireDateTakenModal } from './date-taken.js';
@@ -61,6 +61,7 @@ import { enableSwipeNavigation } from './common/swipe.js';
 import { wireFaceBoxes } from './face-boxes.js';
 import { holdForWrite, resumeAfterWrite, wireMedia } from './media.js';
 import { wireEditToggles } from './edit-toggles.js';
+import { wireCaptionBox } from './caption-box.js';
 import {
     bulkAddPeopleToSelection, bulkAddTagsToSelection, updateSelectedThumbnailsCount
 } from './selection.js';
@@ -135,6 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnDeletePhoto.addEventListener('click', deleteActivePhoto);
     
     btnSaveTitle.addEventListener('click', saveSingleTitle);
+    btnSaveCaption.addEventListener('click', saveSingleCaption);
     btnAddPerson.addEventListener('click', saveSingleAddPerson);
     btnAddTag.addEventListener('click', saveSingleAddTag);
     inputPhotoTitle.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSingleTitle(); });
@@ -194,6 +196,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Its Convert and Make smaller (MP4), beside its Delete (clip-convert.js).
     wireClipConvert();
     wireEditToggles();
+    wireCaptionBox();
 
     wireDateTakenModal();
 
