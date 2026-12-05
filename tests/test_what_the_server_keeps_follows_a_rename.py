@@ -31,7 +31,7 @@ import flask
 from tests import page_writes
 from tests.handler_harness import Library
 
-from tagpup.core import paths
+from tagpup.core import fields, paths
 from tagpup.core.result import Result
 from tagpup.services import photos as photo_actions
 from tagpup.web import tagpup_routes
@@ -148,7 +148,8 @@ class ASaveAfterATitle(Follows, unittest.TestCase):
                     handle.write(b" its title written")
             result = Result(attempted=1, changed=1)
             result.details.update(new_path=new, renamed=moved, tags=list(tags), flat=list(tags), hierarchical=list(tags),
-                                  dates={}, taken=None, base={"tags": list(tags), "title": title})
+                                  dates={}, texts=fields.title_fields(title), taken=None,
+                                  base={"tags": list(tags), "title": title})
             return result
         with mock.patch.object(tagpup_routes.tagging_actions, "save_photo", side_effect=saving):
             found = self.lib.folders().peek(self.folder)[paths.key(self.old)]   # the panel's record of the photo

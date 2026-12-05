@@ -1163,7 +1163,7 @@ def _write(library, op, changes, group=None, params=None):
 def _told(library, op, changes, result):
     """The server's records of the photos `result` wrote take what their files hold now: a tag write's (records_written,
     the photos written before a failure or a stop included), a save's followed to the name a caption gave it
-    (_followed_rename) with its title, a shift's each as read back after it (every map holding it: its folder's, an
+    (_followed_rename) with its title and caption, a shift's each as read back after it (every map holding it: its folder's, an
     ancestor's scan that walked into it). {path as asked: its stamp after the write} of each photo written (a tag
     write's and a shift's `written`: _stamps_after)."""
     if op == photo_writes.TAGS:
@@ -1182,18 +1182,17 @@ def _told(library, op, changes, result):
         return {asked.get(paths.key(path), path): stamp for path, stamp in stamps.items()}
     if not result.ok:
         return {}
-    ((asked, (_id, own)),) = changes.items()
+    ((asked, (_id, _own)),) = changes.items()
     photo_path = paths.stored(asked)
     new_path, renamed, tags = result.details["new_path"], result.details["renamed"], result.details["tags"]
     # The stamp the write recorded, taken after it; a rename, or a file not written, is looked at once.
     left = result.details.get("stamp") or photo_actions.file_stamp(new_path)
     for record in _followed_rename(library, [(photo_path, new_path, renamed)], stamps={paths.key(new_path): left}):
+        # Its title and caption as the file shows them now, by page_record's rule (#3719).
         raw_meta = photo_actions.record_written(
             library, record, new_path, tags, result.details["flat"], result.details["hierarchical"],
-            result.details["dates"])
+            result.details["dates"], result.details["texts"])
         record["tags"] = vocabulary.extract_tags(raw_meta)
-        record["captions"] = [own["title"]] if own["title"] else []
-        record["title"] = own["title"]
     return {asked: left}
 
 

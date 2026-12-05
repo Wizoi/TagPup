@@ -53,6 +53,7 @@ def page_record(path, meta, mtime=0.0, size=0):
     media = images.kind_of(path)
     year, taken = date_fields(raw_meta, path, media, meta["year"] if "year" in meta else _DERIVE)
     gear = photo_meta.gear(raw_meta)
+    title, caption = _texts(raw_meta)
     record = {
         "path": path,
         "filename": os.path.basename(path),
@@ -61,10 +62,10 @@ def page_record(path, meta, mtime=0.0, size=0):
         # The title by the one rule the save compares by (fields.title_of over what the file holds), never the
         # stored `captions`, whose order is the indexer's of the day: a row stored before the title came first showed
         # its Description while the save read its Title, and every save of it was refused as changed on disk (#2582).
-        "title": core_fields.title_of(raw_meta),
+        "title": title,
         # Its caption by the one rule (fields.caption_of over what the file holds): "" while its Description is the
         # title shown, so no text is shown twice.
-        "caption": core_fields.caption_of(raw_meta),
+        "caption": caption,
         "mtime": mtime,
         "size": size,
         "year": year,
@@ -85,6 +86,12 @@ def page_record(path, meta, mtime=0.0, size=0):
         record["unreadable"] = True
         record["read_error"] = meta["read_error"]
     return record
+
+
+def _texts(raw_meta):
+    """(title, caption) of a photo as the page shows them, from its raw metadata: fields.title_of and fields.caption_of,
+    the one rule of each; page_record's, and a record's kept after a save (rederive_texts)."""
+    return core_fields.title_of(raw_meta), core_fields.caption_of(raw_meta)
 
 
 def file_stamp(path):
@@ -253,10 +260,11 @@ def people_of(library, tags, photo_path):
                                       taxonomy.people_vocabulary(library.path))
 
 
-def record_written(library, record, path, tags, flat, hierarchical, dates_written=None):
+def record_written(library, record, path, tags, flat, hierarchical, dates_written=None, texts_written=None):
     """Bring a page record up to date with the keywords just written to its photo: its
-    tags, every keyword field of its raw metadata, and its people; and with `dates_written` ({field: value}, the save's
-    `details["dates"]`), the date fields it wrote (fields.record_dates).
+    tags, every keyword field of its raw metadata, and its people; with `dates_written` ({field: value}, the save's
+    `details["dates"]`), the date fields it wrote (fields.record_fields); with `texts_written` (the save's
+    `details["texts"]`), the title and caption fields it wrote, and its title and caption by page_record's rule.
 
     Every keyword field, not just the XMP pair: the page re-derives tags from the raw
     metadata, and a stale IPTC:Keywords brought a removed tag straight back.
@@ -265,8 +273,11 @@ def record_written(library, record, path, tags, flat, hierarchical, dates_writte
     record["tags"] = list(tags)
     record["people"] = people_of(library, tags, path)
     if dates_written:
-        core_fields.record_dates(raw_meta, dates_written)
+        core_fields.record_fields(raw_meta, dates_written)
         rederive_dates(record, path)
+    if texts_written is not None:
+        core_fields.record_fields(raw_meta, texts_written)
+        rederive_texts(record)
     return raw_meta
 
 
@@ -274,6 +285,13 @@ def rederive_dates(record, path):
     """The date-derived fields of a page record (its `year` and `taken`) by page_record's own rule from its raw metadata
     as patched: the one place a record kept after a save takes the dates the file holds now (#3320, #3321)."""
     record["year"], record["taken"] = date_fields(record["raw_metadata"], path, images.kind_of(paths.stored(path)))
+
+
+def rederive_texts(record):
+    """The title and caption of a page record by page_record's own rule (_texts) from its raw metadata as patched: the one
+    place a record kept after a save takes the title and caption the file shows now. A save writes the title fields
+    alone, and a title cleared over a Description shows that Description as the title (#3719)."""
+    record["title"], record["caption"] = _texts(record["raw_metadata"])
 
 
 def page_copy(photo_path, max_size=None, upright=True):

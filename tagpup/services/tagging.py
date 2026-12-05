@@ -258,7 +258,7 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
     words (web/common/photo-write.js UNREADABLE_SAVE).
 
     details: `new_path`, `renamed`, `tags` as written, `flat` and `hierarchical` as
-    written, `change`, `stamp`, the file's (mtime, size) as the write recorded it, after the write, when it wrote the
+    written, `texts`, the title and caption fields the write set ({field: value}), `change`, `stamp`, the file's (mtime, size) as the write recorded it, after the write, when it wrote the
     file and did not rename it (None: the caller looks), `dates`, the date fields the write set ({field: value}; a clip's XMP:CreateDate only where it
     held one, fields.held_dates), `taken`, the Date Taken saved as the library spells it (None when none was sent),
     `base`, the tags and title the file holds after the write (the page's next `base`); `file_only` and `with_rows`,
@@ -345,7 +345,9 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
         result.details.update(new_path=new_path, renamed=renamed, tags=tags, flat=flat,
                               hierarchical=hierarchical, change=written.details["change"],
                               dates=dates_written, taken=core_fields.date_taken_value(date_taken) if date_taken else None,
-                              base={"tags": _tags_held(after), "title": _held_title({**now, **after})})
+                              base={"tags": _tags_held(after), "title": _held_title({**now, **after})},
+                              texts={field: value for field, value in after.items()
+                                     if field in core_fields.HELD_CAPTION_FIELDS})
         touched = 1 if (written.changed or renamed) else 0
         result.details.update({file_only.FILE_ONLY: touched if files_only else 0,
                                file_only.WITH_ROWS: 0 if files_only else touched})

@@ -198,6 +198,33 @@ class ATitleAndACaption(S.Fresh):
                          {field: text for field, text in self.held(path).items() if text})
         self.assertEqual("Pier at noon", body["base"]["title"])
 
+    def scanned(self, folder=None):
+        """{file name: record} of a scan of `folder` (the library's), as the page opens it: the records the server keeps."""
+        reply = self.api("/folder/scan", query_string={"path": folder or self.folder})
+        self.assertEqual(200, reply.status_code, reply.data)
+        return {record["filename"]: record for record in reply.get_json()}
+
+    def test_the_record_kept_after_a_title_cleared_over_a_caption_shows_what_the_file_shows(self):
+        """#3719: the folder's record kept after a save took the title the page sent and kept its caption, while the
+        file, its own title cleared, shows its Description as the title and holds no caption. A folder the library does
+        not hold (Just look) is served from that record until a Refresh (no row changed: the map's stamp holds), so the
+        page showed title "" and caption "The whole crew rowing out", and a caption save from it would be refused."""
+        held = {"XMP:Title": "Pier at noon", "IPTC:ObjectName": "Pier at noon",
+                "XMP:Description": "The whole crew rowing out", "IPTC:Caption-Abstract": "The whole crew rowing out"}
+        path = os.path.join(self.elsewhere, "a.jpg")
+        S.damaged_photos.whole_jpeg(path, seed=81)
+        S.write_into(path, Subject=["Trips/Coast"], **held)
+        record = self.scanned(self.elsewhere)["a.jpg"]
+        self.assertEqual(("Pier at noon", "The whole crew rowing out"), (record["title"], record["caption"]))
+        body, _after = self.saved(self.save(record, title=""))
+        self.assertEqual("The whole crew rowing out", body["base"]["title"])
+        kept = self.scanned(self.elsewhere)["a.jpg"]
+        self.assertEqual(body["mtime"], kept["mtime"], "the record kept, not a scan made again")
+        read = self.api("/folder/scan", query_string={"path": self.elsewhere, "force": "true"}).get_json()
+        self.assertEqual([("The whole crew rowing out", "")] * 2,
+                         [(kept["title"], kept["caption"]), (read[0]["title"], read[0]["caption"])],
+                         "the record kept shows the Description as the title, and no caption, as a Refresh reads it")
+
     def test_smart_rename_names_a_photo_by_its_title(self):
         path, _photo_id = self.made("Regatta - 07.jpg", 66, {"XMP:Title": "Pier at noon",
                                                              "XMP:Description": "A long day on the water"})
