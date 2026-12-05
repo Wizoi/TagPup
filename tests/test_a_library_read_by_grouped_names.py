@@ -193,10 +193,11 @@ class ALibraryReadByGroupedNames(ALibraryHoldingAClip):
         corpus.clip(long_clip, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10", "-t",
                                 "1", "-pix_fmt", "yuv420p", "-metadata", "title=" + long_title], TOOLS.ffmpeg)
         with field_values.opened(EXIFTOOL) as reader:
-            self.assertIn("2,000 bytes", tagging._caption_problem(reader, long_clip, long_title + "x") or "",
-                          "a title over 2,000 bytes is refused")
-            self.assertIsNone(tagging._caption_problem(reader, long_clip, long_title.strip()),
-                              "unless the clip holds it already, in its QuickTime title")
+            now = reader.read_one(long_clip, list(fields.HELD_CAPTION_FIELDS))   # what a save reads of it, by field
+        self.assertIn("2,000 bytes", tagging._text_problem("caption", long_title + "x", now) or "",
+                      "a text over 2,000 bytes is refused as a caption")
+        self.assertIsNone(tagging._text_problem("caption", long_title.strip(), now),
+                          "unless the clip holds it already, in its QuickTime title")
 
     def test_a_save_its_undo_and_a_bulk_tag_on_an_old_row_leave_every_reader_as_a_fresh_read(self):
         self.lay(self.vl, self.old_reads(self.photo_path).values())
