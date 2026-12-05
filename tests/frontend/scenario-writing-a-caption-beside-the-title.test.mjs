@@ -4,7 +4,8 @@
  *
  * A photo holding a caption opens its box and shows it, and is not an edit -- its caption stored with CRLF either (#3720);
  * edited, its Save writes the caption typed, and the title typed with it, naming the caption the page read exactly as its
- * record holds it, and an undo from History shows both back (the title showed the one saved, an unsaved edit). A titled photo with none: the pencil opens the box, Enter is a new line, the pencil
+ * record holds it, and an undo from History shows both back (the title showed the one saved, an unsaved edit), in a
+ * library view too (its photo was not read again). A titled photo with none: the pencil opens the box, Enter is a new line, the pencil
  * does not close over the text however fast it is pressed, and Ctrl+S writes it. An untitled photo's caption waits for a
  * title (#3732), the same save giving both, and a title is not cleared under a caption. Moving off with a caption typed
  * asks; a save refused as changed on disk keeps the text typed; a clip's box is inert; a refresh bringing a caption opens
@@ -29,6 +30,29 @@ const titled = () => photoRecord({ filename: "b.jpg", title: "Start line" });
 const untitled = () => photoRecord({ filename: "c.jpg" });
 
 afterEach(() => closeAllApps());
+
+/** The History dialog answering one change, 12, a `save photo`, and its undo. */
+function historyOfOneSave(server) {
+  return server
+    .on("/api/history/12/undo", () => ({ success: true, dry_run: false, change: 12, attempted: 1, changed: 1, refused: null,
+                                       errors: [], differences: [] }))
+    .on("/api/history", { library: "photo_index", changes: [{ id: 12, operation: "save photo", status: "applied",
+      created: "2026-12-04 10:00:00", applied: "2026-12-04 10:00:01", undone: null, summary: {}, rows: {}, files: {},
+      undoable: true }] });
+}
+
+/** Change 12 undone from the gear's History. */
+async function undoFromHistory(ctx) {
+  click(ctx.window, ctx.el("btn-gear"));
+  await flush(ctx.window);
+  click(ctx.window, ctx.document.querySelector('[data-action="library-history"]'));
+  await flush(ctx.window, 6);
+  const undo = () => ctx.document.querySelector('.history-undo[data-change="12"]');
+  click(ctx.window, undo());
+  await flush(ctx.window, 6);
+  click(ctx.window, undo());
+  await flush(ctx.window, 12);
+}
 
 /** The page on a folder of `records` (`scan.records` may be changed later: the next scan answers it), alerts kept. */
 async function page(t, records, routes = () => {}) {
@@ -78,12 +102,7 @@ const note = (ctx) => (ctx.el("caption-note").classList.contains("hidden") ? "" 
 
 describe("Scenario V35: a caption beside the title", () => {
   test("a photo's caption opens its box and is no edit (CRLF too); edited and saved it names the caption read; undone, it shows again", async (t) => {
-    const ctx = await page(t, [captioned(), titled()], (server) => server
-      .on("/api/history/12/undo", () => ({ success: true, dry_run: false, change: 12, attempted: 1, changed: 1, refused: null,
-                                         errors: [], differences: [] }))
-      .on("/api/history", { library: "photo_index", changes: [{ id: 12, operation: "save photo", status: "applied",
-        created: "2026-12-04 10:00:00", applied: "2026-12-04 10:00:01", undone: null, summary: {}, rows: {}, files: {},
-        undoable: true }] }));
+    const ctx = await page(t, [captioned(), titled()], historyOfOneSave);
     ctx.server.on((url, body) => url.includes("/api/photos/write") && body && body.op === "set", saved());
     await openPhoto(ctx, "a.jpg");
     assert.ok(open(ctx), "the box of a photo holding a caption is closed");
@@ -114,17 +133,47 @@ describe("Scenario V35: a caption beside the title", () => {
 
     // Undone from History: the folder is read again, holding the caption as it was, and the box shows it.
     ctx.scan.records = [captioned(), titled()];
-    click(ctx.window, ctx.el("btn-gear"));
-    await flush(ctx.window);
-    click(ctx.window, ctx.document.querySelector('[data-action="library-history"]'));
-    await flush(ctx.window, 6);
-    const undo = () => ctx.document.querySelector('.history-undo[data-change="12"]');
-    click(ctx.window, undo());
-    await flush(ctx.window, 6);
-    click(ctx.window, undo());
-    await flush(ctx.window, 12);
+    await undoFromHistory(ctx);
     assert.equal(lf(ctx.el("input-photo-caption").value), lf(STORED), "the undone caption is not shown");
     assert.equal(ctx.el("input-photo-title").value, "Harbour Day", "the undone title is not shown");
+    assert.ok(!unsaved(ctx), "the caption undone shows as an unsaved edit");
+  });
+
+  test("in a library view, a caption saved and undone from History shows the photo's own again, no unsaved edit", async (t) => {
+    const library = { record: { ...captioned(), id: 41 } };
+    const server = historyOfOneSave(new FakeServer())
+      .on("/api/apps", { this: "tagpup", apps: {} })
+      .on("/api/taxonomy/tree", [])
+      .on("/api/people", [])
+      .on("/api/tags", [])
+      .on("/api/databases", { databases: ["photo_index"] })
+      .on("/api/folder/suggest-status", { status: "idle" })
+      .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
+      .on("/api/photo-faces", { faces: [], total: 0, unmatched: 0 })
+      .on("/api/library/ids", { total: 1, ids: [41], complete: true })
+      .on("/api/library/cards", () => ({ cards: [{ id: 41, name: "a.jpg", path: library.record.path, taken: null,
+        title: library.record.title, thumb: `/api/photo-thumb?id=41&v=${library.record.mtime}` }] }))
+      .on("/api/library/photo", () => ({ photo: { ...library.record } }))
+      .on((url, body) => url.includes("/api/photos/write") && body && body.op === "set", saved());
+    const ctx = await loadApp("tagpup", { t, url: "http://localhost:8090/photo_index/?view=all", server });
+    Object.assign(ctx, { server, el: (id) => ctx.document.getElementById(id) });
+    ctx.window.alert = () => {};
+    ctx.window.confirm = () => true;
+    for (let turn = 0; turn < 40 && !ctx.document.querySelector(".btn-thumbnail-detail"); turn += 1) await flush(ctx.window, 4);
+    click(ctx.window, ctx.document.querySelector(".btn-thumbnail-detail"));
+    for (let turn = 0; turn < 40 && !open(ctx); turn += 1) await flush(ctx.window, 4);
+    assert.equal(lf(ctx.el("input-photo-caption").value), lf(STORED), "the view's photo is not shown");
+
+    await type(ctx, "input-photo-caption", "Gulls at high tide");
+    click(ctx.window, ctx.el("btn-save-caption"));
+    await flush(ctx.window, 10);
+    assert.equal(lastSave(ctx.server).caption, "Gulls at high tide");
+    assert.ok(!unsaved(ctx), "the caption saved is still an edit");
+
+    // Undone: the library holds the photo as it was before the save, at a stamp of its own.
+    library.record = { ...captioned(), id: 41, mtime: 1600000300 };
+    await undoFromHistory(ctx);
+    assert.equal(lf(ctx.el("input-photo-caption").value), lf(STORED), "the undone caption is not shown");
     assert.ok(!unsaved(ctx), "the caption undone shows as an unsaved edit");
   });
 
