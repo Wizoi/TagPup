@@ -1,5 +1,5 @@
 /**
- * Scenario V35: somebody writes a photo's caption, the longer text beside its title (web/tagpup/caption-box.js;
+ * Scenario F16: somebody writes a photo's caption, the longer text beside its title (web/tagpup/caption-box.js;
  * docs/plans/photo-caption-field.md, cut 3; DECISIONS 2026-12-04, THE CAPTION FIELD).
  *
  * A photo holding a caption opens its box and shows it, and is not an edit -- its caption stored with CRLF either (#3720);
@@ -102,7 +102,7 @@ const lf = (text) => text.replace(/\r\n?/g, "\n");
 const unsaved = (ctx) => !ctx.el("btn-save-details").disabled;
 const note = (ctx) => (ctx.el("caption-note").classList.contains("hidden") ? "" : ctx.el("caption-note").textContent);
 
-describe("Scenario V35: a caption beside the title", () => {
+describe("Scenario F16: a caption beside the title", () => {
   test("a photo's caption opens its box and is no edit (CRLF too); edited and saved it names the caption read; undone, it shows again", async (t) => {
     const ctx = await page(t, [captioned(), titled()], historyOfOneSave);
     ctx.server.on((url, body) => url.includes("/api/photos/write") && body && body.op === "set", saved());
