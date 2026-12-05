@@ -1,6 +1,6 @@
 // TagPup's page: Sort by, in a library view's floating header (#714; docs/ARCHITECTURE.md, phase 9, the owner's second review).
 //
-// The button opens a small menu of two sections, as Windows Live Photo Gallery's does: the field -- Date Taken, Caption, File
+// The button opens a small menu of two sections, as Windows Live Photo Gallery's does: the field -- Date Taken, Title, File
 // name, File size -- and the direction -- Ascending, Descending; for File size, Smallest first, Largest first (the field's own
 // words, library-source.js directionLabel) -- each a group of radio items showing the current choice. A choice reads
 // the view again in that order (library-view.js openLibraryView: a new place in the history, so Back returns to the order before,
