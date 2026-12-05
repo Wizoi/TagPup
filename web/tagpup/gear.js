@@ -77,7 +77,7 @@ export function wireTagPupGear() {
                 if (state.library) {
                     refreshHeldCards();
                     const open = state.activePhotoPath && state.folderPhotos.find(photo => samePath(photo.path, state.activePhotoPath));
-                    if (open && open.id !== undefined) upper.reloadChangedPhoto(open);
+                    if (open) upper.reloadChangedPhoto(open);
                 } else if (state.scannedFolder) scanFolder(true);
             },
         }),
