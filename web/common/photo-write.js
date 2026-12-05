@@ -75,9 +75,8 @@ export function takeStamp(photo, stamp) {
         photo.size = stamp.size;
     }
     if (stamp.base && Array.isArray(stamp.base.tags)) {
-        const caption = typeof stamp.base.caption === 'string' ? stamp.base.caption : undefined;
-        photo.base = { tags: stamp.base.tags.slice(), title: stamp.base.title || '', ...(caption === undefined ? {} : { caption }) };
-        if (caption !== undefined) photo.caption = caption;
+        photo.base = { tags: stamp.base.tags.slice(), title: stamp.base.title || '', caption: stamp.base.caption };
+        photo.caption = stamp.base.caption;
     }
 }
 
