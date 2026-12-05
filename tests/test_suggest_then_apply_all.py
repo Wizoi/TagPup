@@ -325,7 +325,8 @@ class AHeldFolderOfPhotosAndClips(Base):
         self.assertEqual([], offered["dock_03.mp4"]["people"], "Wren, whom no one has named, is offered as no one")
         self.assertTrue(offered["dock_01.jpg"]["people"], "the photo beside them is offered its face's person")
         self.assertEqual(["dock_01.jpg"] + ["dock_02.mp4"] * 5 + ["dock_03.mp4"] * 5,
-                         [os.path.basename(path) for path in self.faces.detected], "the face model sees each frame")
+                         sorted(os.path.basename(path) for path in self.faces.detected),
+                         "the face model sees each frame (the clips run on threads: in no set order)")
         self.assertEqual([None] * 2, [error for (error,) in self.rows(
             "SELECT error FROM suggestions WHERE photo_id IN (?, ?) ORDER BY photo_id", self.clip_ids)],
             "the clips' rows, by id")
