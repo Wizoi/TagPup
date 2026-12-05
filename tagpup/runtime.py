@@ -57,6 +57,7 @@ from tagpup.jobs import naming_faces
 from tagpup.jobs import recurring, watching
 from tagpup.services import activity, file_changes, indexing, search
 from tagpup.services import job_runs as recorded_runs
+from tagpup.services import libraries as library_actions
 from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings_service
 from tagpup.services import suggester
@@ -687,6 +688,15 @@ class Runtime:
         with fields(library, settings) as opened:
             return sync_service.sync(library, folder, apply, opened, queue, roots=settings.roots, ignored=settings.ignored,
                                      queue_new=queue_new)
+
+    def add(self, library, folders):
+        """Add `folders` to `library` as the person asked (tagpup.services.libraries.add: TagPup's Add, TagTuner's
+        folder manager), each queued on this runtime's index queue with its subfolders as new work: a folder added is
+        new by definition, so its job waits ahead of any that only re-checks (IndexQueue.start's `new`;
+        docs/plans/new-work-first.md)."""
+        def queue(queued):
+            return self.index_queues.of(library).start(queued, index_folder(library), new=True)
+        return library_actions.add(library, folders, queue)
 
     def include(self, library, folder):
         """Index a folder to review, with its subfolders, on this runtime's index queue
