@@ -11,7 +11,9 @@
  * `writes` leave the caption out, has no toggle. The phone checks nothing before sending: a caption with no title, and a
  * title cleared under a caption, are refused by the server in its words (save_replies.json `caption_needs_title`,
  * `title_under_caption`), which the sheet shows, the text kept (#3753); emptying both is saved. Text typed while a Save is
- * out is kept (#3754).
+ * out is kept (#3754). Only what was typed is kept: a field left as it was read takes what the file holds when it is read
+ * again (a Save refused twice, Back and Edit, a Save answered after Back), so another program's caption or title is never
+ * sent back over it; a caption typed still wins.
  *
  * The fake server keeps the file as the real one does: a save naming another stamp, tags, title or caption read than the
  * file's is refused (409); its replies are the real entry point's (harness.mjs saved, changedOnDisk, SAVE_REPLIES). Every
@@ -270,6 +272,76 @@ describe("Scenario V36: writing a caption on the phone", () => {
     assert.equal(later.held.caption, "Gulls at dusk");
     assert.equal(box(later).value, "Gulls at dusk, the tide out", "the draft typed after Save is put back");
     assert.ok(boxOpen(later));
+  });
+
+  test("a Save refused twice: the caption left as read takes the PC's, the title typed is kept, and Save again keeps the PC's caption", async (t) => {
+    const ctx = await phone(t);
+    await openSheet(ctx);
+    Object.assign(ctx.held, { title: "Harbour Day (PC)", caption: "Terns on the breakwater" });    // another program, its stamp kept
+    type(ctx, "edit-title", "Harbour Day, morning");
+    await save(ctx);
+    assert.match(said(ctx), /^Not saved: this photo changed on the PC/);
+    assert.equal(el(ctx, "edit-title").value, "Harbour Day, morning", "the title typed is kept");
+    assert.equal(box(ctx).value, "Terns on the breakwater", "the caption not touched shows the PC's");
+    assert.ok(boxOpen(ctx));
+    await save(ctx);
+    assert.equal(said(ctx), "Saved.");
+    assert.equal("caption" in lastSave(ctx.server), false, "no caption sent over the PC's");
+    assert.deepEqual([ctx.held.title, ctx.held.caption], ["Harbour Day, morning", "Terns on the breakwater"]);
+  });
+
+  test("Back keeps only what was typed: a caption the PC changed meanwhile is shown at Edit, not the one read before", async (t) => {
+    const ctx = await phone(t);
+    await openSheet(ctx);
+    type(ctx, "edit-title", "Harbour Day, morning");
+    ctx.window.history.back();
+    await settle(ctx);
+    Object.assign(ctx.held, { caption: "Terns on the breakwater", mtime: ctx.held.mtime + 5 });
+    click(ctx.window, el(ctx, "photo-edit"));
+    await settle(ctx);
+    assert.equal(el(ctx, "edit-title").value, "Harbour Day, morning", "the title typed is back");
+    assert.equal(box(ctx).value, "Terns on the breakwater");
+    await save(ctx);
+    assert.equal(said(ctx), "Saved.");
+    assert.equal("caption" in lastSave(ctx.server), false);
+    assert.deepEqual([ctx.held.title, ctx.held.caption], ["Harbour Day, morning", "Terns on the breakwater"]);
+  });
+
+  test("a caption typed still wins over the PC's: Back, the PC changes it, Edit puts the typed one back and Save writes it", async (t) => {
+    const ctx = await phone(t);
+    await openSheet(ctx);
+    type(ctx, "edit-caption", "Gulls at dusk");
+    ctx.window.history.back();
+    await settle(ctx);
+    Object.assign(ctx.held, { caption: "Terns on the breakwater", mtime: ctx.held.mtime + 5 });
+    click(ctx.window, el(ctx, "photo-edit"));
+    await settle(ctx);
+    assert.equal(box(ctx).value, "Gulls at dusk");
+    await save(ctx);
+    assert.equal(said(ctx), "Saved.");
+    assert.equal(lastSave(ctx.server).base.caption, "Terns on the breakwater", "named against the caption read now");
+    assert.equal(ctx.held.caption, "Gulls at dusk");
+  });
+
+  test("a draft kept by Back while a Save is out keeps only what was typed after it: the PC's caption is not sent back", async (t) => {
+    const ctx = await phone(t);
+    await openSheet(ctx);
+    const hold = holdSave(ctx);
+    type(ctx, "edit-title", "Harbour Day, morning");
+    await save(ctx);
+    type(ctx, "edit-title", "Harbour Day, morning tide");
+    ctx.window.history.back();
+    await settle(ctx);
+    hold.release();
+    await settle(ctx);
+    Object.assign(ctx.held, { caption: "Terns on the breakwater", mtime: ctx.held.mtime + 5 });
+    click(ctx.window, el(ctx, "photo-edit"));
+    await settle(ctx);
+    assert.equal(el(ctx, "edit-title").value, "Harbour Day, morning tide");
+    assert.equal(box(ctx).value, "Terns on the breakwater");
+    await save(ctx);
+    assert.equal("caption" in lastSave(ctx.server), false);
+    assert.deepEqual([ctx.held.title, ctx.held.caption], ["Harbour Day, morning tide", "Terns on the breakwater"]);
   });
 
   test("emptying the title and the caption together is saved", async (t) => {
