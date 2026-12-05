@@ -13,7 +13,7 @@ Status: planned 2026-12-04 from the Media and Integration owners' sweeps. Nothin
 | Convert and Make smaller by path | `/api/clip/convert` takes `{path, mode, stamp}`; `_ready` no longer refuses NO_ROW; `_converting` keyed by path | Media | existing, rekeyed |
 | The change of a clip the library holds no row for | the journal, `photo_id` None, settled by path | Data (Files and Media review) | existing journal; first rows with no photo |
 | Follow a converted clip to its new name | `_followed`: no source row = nothing to move; a target row with no source row is followed | Files | existing, two arms |
-| Not while its folder is being indexed | `IndexQueue.overlaps` (refuse while the clip's folder waits or runs in this library's index queue) | Integration | existing |
+| Not while its folder is being indexed | `IndexQueue.covering` (refuse while a job on the clip's folder or above it, its bake included, waits or runs in this library's index queue; a job of a folder below does not refuse, #3739) | Integration | existing |
 
 It is not limited to "the folder being organized": a path anywhere on this machine's reachable shares, because the one rule above asks
 the share, not the page's state.

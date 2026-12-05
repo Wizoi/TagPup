@@ -527,13 +527,9 @@ def folder_rename_photos():
 def face_crop():
     """A face's crop (tagpup.services.photos.face_crop)."""
     library = state.require()
-    wanted = request.args.get("id")
-    if not wanted:
-        return responses.error(400, "Missing 'id' parameter")
-    try:
-        face_id = int(wanted)
-    except (ValueError, TypeError):
-        return responses.error(400, "Invalid 'id' parameter")
+    face_id, refusal = _id_asked()
+    if refusal is not None:
+        return refusal
     try:
         crop = photo_actions.face_crop(library, face_id)
     except responses.ANSWERED as why:
@@ -726,16 +722,24 @@ def library_bulk_edit():
                     "missing": resolved.missing, "excluded": resolved.excluded, **out.reply()})
 
 
-def _id_asked():
-    """(the photo id the request's `id` names, None), or (None, the 400 reply): what the routes that answer a photo's
-    picture or a video's bytes by id read."""
-    wanted = request.args.get("id")
-    if not wanted:
-        return None, responses.error(400, "Missing 'id' parameter")
+def _id_of(wanted):
+    """The whole number a request's `id` names, `wanted` as the request gave it (a query's text, a body's number): the
+    one parse of an `id` and its sentences, Refused (400) when it is missing or names no whole number (#3725)."""
+    if wanted is None or wanted == "":
+        raise Refused("Missing 'id' parameter")
     try:
-        return int(wanted), None
-    except (ValueError, TypeError):
-        return None, responses.error(400, "Invalid 'id' parameter")
+        return int(str(wanted))     # by its text: a body's 2.5 or true names no id
+    except ValueError:
+        raise Refused("Invalid 'id' parameter") from None
+
+
+def _id_asked():
+    """(the id the request's `id` names, None), or (None, the 400 reply): what the routes that answer a photo's
+    picture or a face's crop by id read (_id_of)."""
+    try:
+        return _id_of(request.args.get("id")), None
+    except Refused as why:
+        return None, responses.of(why)
 
 
 @routes.get("/api/photo-thumb")
@@ -771,25 +775,26 @@ def photo_thumb():
     return reply
 
 
-#: What /api/video-file and /api/clip/convert-plan answer a request naming its clip by neither or both of `id` and `path`.
+#: What /api/video-file, /api/clip/convert-plan and /api/clip/convert answer a request naming its clip by neither or
+#: both of `id` and `path`.
 ONE_OF_ID_OR_PATH = "Name the video by its 'id' or by its 'path': one of the two."
 
 
-def _clip_asked(library):
+def _clip_asked(library, body=None):
     """The Video (tagpup.services.photos) the request names by exactly one of `id`, a video of the library, and `path`,
     any clip this PC reaches, one of a folder no library holds included (DECISIONS 2026-12-04, A CLIP IS PLAYED AND
-    CONVERTED BY PATH; the path is the first place's spelling already, roots_ingress). Raises Refused (400) for neither
-    or both, and for an id that is no number; what photos.video and video_at raise otherwise."""
-    wanted_id, wanted_path = request.args.get("id"), request.args.get("path")
+    CONVERTED BY PATH; the path is the first place's spelling already, roots_ingress): in its query, or in `body`, its
+    JSON body. Raises Refused (400) for neither or both, and for an id that is no number (_id_of); what photos.video
+    and video_at raise otherwise."""
+    if body is None:
+        wanted_id, wanted_path = request.args.get("id"), request.args.get("path")
+    else:
+        wanted_id, wanted_path = body.get("id"), body.get("path")
     if bool(wanted_id) == bool(wanted_path):
         raise Refused(ONE_OF_ID_OR_PATH)
     if wanted_path:
         return photo_actions.video_at(wanted_path)
-    try:
-        photo_id = int(wanted_id)
-    except ValueError:
-        raise Refused("Invalid 'id' parameter") from None
-    return photo_actions.video(library, photo_id)
+    return photo_actions.video(library, _id_of(wanted_id))
 
 
 @routes.get("/api/video-file")
@@ -840,24 +845,28 @@ def clip_convert_plan():
 @routes.post("/api/clip/convert")
 def clip_convert_start():
     """The panel's Convert (`mode` "convert", a clip that does not play) and Make smaller (MP4) (`mode` "shrink", one that
-    does) of one clip, by its id: tagpup.services.convert.start, a batch of one on a thread of the server, answered at once
-    with its `ticket` (the Activity strip lists it, Cancel by it); /api/clip/converted?ticket= says how it ended. Body
-    {"id", "mode", "stamp": {"mtime", "size"}}. The panel's confirm is convert-plan's `replaces`."""
+    does) of one clip, named by its id or its path as /api/video-file's (_clip_asked: a clip of a folder no library holds
+    is converted by its path, its change this library's, DECISIONS 2026-12-04): tagpup.services.convert.start, a batch of
+    one on a thread of the server, answered at once with its `ticket` (the Activity strip lists it, Cancel by it);
+    /api/clip/converted?ticket= says how it ended. Body {"id" or "path", "mode", "stamp": {"mtime", "size"}}. Refused
+    409 while its folder waits or runs in this library's index queue. The panel's confirm is convert-plan's `replaces`."""
     library = state.require()
     body = request.get_json(silent=True) or {}
-    photo_id, mode = body.get("id"), body.get("mode")
-    if type(photo_id) is not int or mode not in clip_conversion.MODES:
-        return responses.error(400, 'id must be a whole number, and mode "convert" or "shrink".')
+    mode = body.get("mode")
+    if mode not in clip_conversion.MODES:
+        return responses.error(400, 'mode must be "convert" or "shrink".')
     stamp, why = _stamp_of(body.get("stamp"))
     if why or stamp is None:
         return responses.error(400, why or 'stamp must be {"mtime": number, "size": number}.')
     try:
-        result = clip_conversion.start(library, state.exiftool(library), config.locate_ffmpeg, photo_id, mode, stamp,
+        source = _clip_asked(library, body).path
+        result = clip_conversion.start(library, state.exiftool(library), config.locate_ffmpeg, source, mode, stamp,
+                                       state.runtime().index_queues.of(library),
                                        done=lambda source, how: _clip_converted(library, source, how))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
-        logger.error("Error starting the conversion of video %s: %s", photo_id, e, exc_info=True)
+        logger.error("Error starting a video's conversion: %s", e, exc_info=True)
         return responses.error(500, "The video could not be converted (%s); the server's log says why." % type(e).__name__)
     if result.refused:
         return responses.refused(result)

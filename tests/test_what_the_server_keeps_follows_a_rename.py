@@ -169,13 +169,13 @@ class AClipConverted(Follows, unittest.TestCase):
     def write(self, new):
         ended = {}
 
-        def starting(library, _exiftool, _ffmpeg, _photo_id, _mode, _stamp, done=None):
+        def starting(library, _exiftool, _ffmpeg, _source, _mode, _stamp, _indexing, done=None):
             ended["done"] = done
             result = Result(attempted=1)
             result.details.update(ticket=1, path=self.old)
             return result
         with mock.patch.object(tagpup_routes.clip_conversion, "start", side_effect=starting):
-            status, reply = self.lib.post("/api/clip/convert", {"id": 1, "mode": "convert",
+            status, reply = self.lib.post("/api/clip/convert", {"path": self.old, "mode": "convert",
                                                                  "stamp": {"mtime": OLD_STAMP[0], "size": OLD_STAMP[1]}})
         self.assertEqual(200, status, reply)
         # The request is long answered: the conversion's thread has no request, and no page's library to read.

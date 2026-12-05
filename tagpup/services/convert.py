@@ -9,9 +9,15 @@ One function for every caller (the one-time convert of the old formats, a clip's
 The panel's two buttons (start, POST /api/clip/convert): Convert, for a clip that does not play (OLD_FORMAT), and Make
 smaller (MP4), for one that does (SMALLER; a copy no smaller is removed, the clip left as it is). Each is a batch of one on
 a thread of the server (batches.claim), the request answered at once with its ticket; no bulk convert (owner 2026-11-12).
+Refused while the clip's folder waits or runs in the library's index queue (IndexQueue.covering).
+
+A clip the library holds no row of (a folder no library holds, organized before it is indexed) is converted by its path
+as one that has a row is (DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH): its change is the library's,
+its file recorded with no photo (`photo_id` None), settled by its path as every file of the journal is, and listed in
+History. A row the index makes of it meanwhile follows it to its MP4 (_followed); with none, no row is written.
 
 How one conversion goes, the original kept until its copy is in place and holds what it carried:
-1. Refused before ffmpeg runs, nothing planned: a clip away or gone, without a row, holding a Windows tag it cannot
+1. Refused before ffmpeg runs, nothing planned: a clip away or gone, holding a Windows tag it cannot
    carry (CANNOT_CARRY, _carryable), open in another program (HELD_OPEN, naming who when this PC can tell,
    lock_owners.explain; another failure of that open keeps its own sentence), whose length cannot be read, whose plan
    is not its reason's (NEEDS: a clip that plays is not converted, one that does not is not made smaller), or with no
@@ -114,7 +120,6 @@ STEPS = ("temp verified", "renamed", "rows followed", "carried", "original delet
 
 AWAY = "its folder could not be reached just now (a network share that did not answer); nothing was converted"
 GONE = "it is not there any more; nothing was converted"
-NO_ROW = "the library has no row for it; nothing was converted"
 NOT_A_CLIP = "it is not a video; nothing was converted"
 UNREADABLE = "its metadata could not be read (%s); nothing was converted"
 CANNOT_CARRY = ("it holds Windows Tags its tags cannot take, not in the tag tree or under a people root and no person "
@@ -154,6 +159,9 @@ XMP_UNREAD = ("its XMP is held in a way TagPup does not read (two XMP boxes, or 
               "be carried into its converted copy; nothing was converted")
 XMP_NOT_GIVEN = "its XMP could not be put into its converted copy (%s); the original is as it was"
 ASKED_ALREADY = "it is being converted already; wait for it to finish"
+#: Why a clip whose folder is in the library's index queue is not converted, by the job's status (IndexQueue.covering).
+INDEXED_NOW = {"running": "its folder is being indexed in this library just now; convert it once its index has finished",
+               "queued": "its folder waits to be indexed in this library; convert it once its index has finished"}
 NO_SUCH = "This server has no conversion %d (it may have been long ago, or before the server restarted)."
 
 
@@ -163,8 +171,9 @@ def _reached(step):
 
 
 class _Ready:
-    """What a conversion found of the clip before it planned (_ready): `before`, its fingerprint taken before it was read;
-    `packet`, the XMP packet it holds (bytes), None for none."""
+    """What a conversion found of the clip before it planned (_ready): `photo_id`, its row's id, None for a clip the
+    library holds no row of; `before`, its fingerprint taken before it was read; `packet`, the XMP packet it holds
+    (bytes), None for none."""
 
     def __init__(self, photo_id, stamp, before, streams, carry, target, packet):
         self.photo_id, self.stamp, self.streams, self.carry, self.target = photo_id, stamp, streams, carry, target
@@ -247,28 +256,35 @@ def convert_clip(library, fields, tools, source, reason=OLD_FORMAT, stop=None):
 
 
 _asked_lock = threading.Lock()
-_converting = set()   # (library key, photo id) of the conversions asked of this process and not yet ended
+_converting = set()   # paths.key of the clips whose conversions this process was asked for, not yet ended, in any library
 _asked = {}           # (library key, ticket): [its thread, what `done` made of how it ended, or None while under way]
 
 
-def start(library, exiftool_path, find_ffmpeg, photo_id, mode, stamp, done=None):
-    """Convert the clip `photo_id` of `library` as the panel's button `mode` asks (MODES), on a thread of its own as a
+def start(library, exiftool_path, find_ffmpeg, source, mode, stamp, indexing, done=None):
+    """Convert the clip at `source` in `library` -- the path of a Video, photo_actions.video's of a row's id or video_at's
+    of a clip the library holds no row of -- as the panel's button `mode` asks (MODES), on a thread of its own as a
     batch of one (batches.claim: listed on the Activity page's strip, cancelled by its ticket, waited for and stopped by an
     update's drain), so that the request returns at once and a closed tab loses nothing. `stamp`, (mtime, size), the clip
     as the page's record had it: a clip changed since (a second window, or the panel's own MP4 made already) is refused
-    CHANGED_ON_DISK. Raises Unavailable without ffmpeg, as photos.video does (NotFound, Conflict, Unavailable,
-    paths.RootsError), Conflict (ASKED_ALREADY) while this process converts it already, and batches.claim's Conflict when
-    too many batches wait. A Result: refused, or details `ticket` and `path` (the clip's). When it ends, `done(path, how)`
-    -- how: convert_clip's Result, or what it raised -- is run on the thread and what it returns kept for outcome()."""
+    CHANGED_ON_DISK. `indexing`, the library's index queue of this process (tagpup.jobs.indexing.IndexQueue): a clip whose
+    folder waits or runs in it is refused (INDEXED_NOW), the index left to finish first. Raises Unavailable without
+    ffmpeg, Conflict (INDEXED_NOW; ASKED_ALREADY while this process converts the file already, asked in any library,
+    however its path is spelled as paths.key reads it), and batches.claim's Conflict when too many batches wait. A
+    Result: refused, or details `ticket` and `path` (the clip's). When it ends, `done(path, how)` -- how: convert_clip's
+    Result, or what it raised -- is run on the thread and what it returns kept for outcome()."""
     tools = find_ffmpeg()
     if tools.problem:
         raise Unavailable(tools.problem)
-    source = photo_actions.video(library, photo_id).path
     result = Result(attempted=1)
     if photo_actions.changed_on_disk(source, stamp):
         result.refuse(CHANGED_ON_DISK_SENTENCE, CHANGED_ON_DISK)
         return result
-    asked = (library.key, photo_id)
+    # A job that covers the clip's folder (it, or one above it; its bake too, which writes that folder's files) refuses;
+    # one of a folder below it does not touch the clip (#3739).
+    busy = indexing.covering(os.path.dirname(source))
+    if busy:
+        raise Conflict("The video was not converted: %s." % INDEXED_NOW[busy["status"]])
+    asked = paths.key(source)
     with _asked_lock:
         if asked in _converting:
             raise Conflict("The video was not converted: %s." % ASKED_ALREADY)
@@ -336,11 +352,9 @@ def _ready(library, fields, tools, source, reason):
         return GONE
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        found = photos.rows_of(conn, [source]).get(paths.key(source))
+        found = photos.rows_of(conn, [source]).get(paths.key(source))   # None: a clip the library holds no row of
     finally:
         conn.close()
-    if found is None:
-        return NO_ROW
     # Whole, in the indexer's shape: its Date Taken is the row's (dates.date_taken of what the indexer records), but
     # for a date in its name, which is not carried: the copy has the clip's name and is dated by it again.
     try:
@@ -384,7 +398,7 @@ def _ready(library, fields, tools, source, reason):
     carry = {"tags": list(vocabulary.extract_tags(core_fields.keyword_fields(*core_fields.expand_tag_fields(tags + windows)))),
              "title": core_fields.own_title(held),
              "name": names.preserved_name(held) or os.path.basename(source), "date": dates.date_taken(whole, None, dates.VIDEO)}
-    return _Ready(found[0], stamp, before, streams, carry, clip_convert.target_of(source), packet)
+    return _Ready(found and found[0], stamp, before, streams, carry, clip_convert.target_of(source), packet)
 
 
 def _packet_carried(temp, packet):
@@ -543,12 +557,17 @@ def _onward(library, fields, row, forward, result, problem=None):
 
 def _size_recorded(library, target):
     """The size of the converted copy at `target` as its row records it (the carry's write, or _followed, read it last):
-    no look at its share, which may have stopped answering as the conversion ended."""
+    no look at its share, which may have stopped answering as the conversion ended. A copy the library holds no row of
+    (a folder no library holds) is looked at once, bounded: None when its share did not answer."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        return photos.stamps_of(conn, [target])[paths.key(target)][3]
+        found = photos.stamps_of(conn, [target]).get(paths.key(target))
     finally:
         conn.close()
+    if found is not None:
+        return found[3]
+    stamp = shares.stamp_of(target)
+    return stamp[1] if isinstance(stamp, tuple) else None
 
 
 def _short_of(library, fields, target, after):
@@ -653,7 +672,11 @@ def _removed_for_good(source):
 
 def _followed(library, fields, row, target):
     """The photo's row moved to `target` (a new name) and made to say what the copy holds, read whole, in one transaction;
-    its stamp the copy's, so its vectors and frames are computed again. False when another row is at `target`."""
+    its stamp the copy's, so its vectors and frames are computed again. False when another row is at `target`.
+    The row moved is the one at the original's path now: the change's photo's, or one the index made meanwhile of a
+    clip the library held no row of (its folder added and indexed while it converted). No row there: nothing moves,
+    and a row at `target` (the index made one of the copy) is the one made to say what it holds; with none, no row is
+    written."""
     stat = os.stat(target)   # unbounded: the conversion's own copy, just put in place under the lock
     try:
         _held, whole = fields.read_back(target, [], whole=True)
@@ -663,8 +686,10 @@ def _followed(library, fields, row, target):
 
     def work(conn):
         if row.new_path is not None:
-            here = photos.rows_of(conn, [target]).get(paths.key(target))
-            if here is None or here[0] != row.photo_id:
+            found = photos.rows_of(conn, [row.path, target])
+            here = found.get(paths.key(target))
+            # Its photo's row at `target` already: a settle after the transaction that moved it.
+            if paths.key(row.path) in found and (here is None or here[0] != row.photo_id):
                 _moved, skipped = photos.move_rows_in(conn, {row.path: target})
                 if skipped:
                     return False
