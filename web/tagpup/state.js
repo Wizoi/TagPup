@@ -156,7 +156,8 @@ export const state = {
     // any: "Save changes?" (edits.js) or the tag changes waiting (pending.js leaveThen). Up here for the same reason: restoring a cached folder at startup
     // reaches selectPhoto and showFolderView, which read both.
     detailSaveInFlight: null,
-    // A clip playing when a write began: its id and where it was, so it plays on when the writes are done (media.js holdForWrite).
+    // A clip playing when a write began: its id (or its path, one no library holds) and where it was, so it plays on when the
+    // writes are done (media.js holdForWrite).
     heldForWrite: null,
     leavePrompt: null,
     // The one move off the open photo waiting for its writes or the question, the last asked:

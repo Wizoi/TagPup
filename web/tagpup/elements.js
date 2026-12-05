@@ -96,7 +96,6 @@ export const btnApplyRename = document.getElementById('btn-apply-rename');
 
 export const mainImage = document.getElementById('main-image');
 export const mainVideo = document.getElementById('main-video');
-export const videoUnindexedNote = document.getElementById('video-unindexed-note');
 export const imageViewer = document.getElementById('image-viewer');
 export const faceLayer = document.getElementById('face-layer');
 export const btnRotateLeft = document.getElementById('btn-rotate-left');

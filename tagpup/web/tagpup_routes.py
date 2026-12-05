@@ -24,6 +24,7 @@ from tagpup import config
 from tagpup import runtime as runtimes
 from tagpup.core import dates, paths, renaming, vocabulary
 from tagpup.core.library import picker_name
+from tagpup.core.result import Refused
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import bulk_edit
 from tagpup.services import convert as clip_conversion
@@ -770,25 +771,43 @@ def photo_thumb():
     return reply
 
 
+#: What /api/video-file and /api/clip/convert-plan answer a request naming its clip by neither or both of `id` and `path`.
+ONE_OF_ID_OR_PATH = "Name the video by its 'id' or by its 'path': one of the two."
+
+
+def _clip_asked(library):
+    """The Video (tagpup.services.photos) the request names by exactly one of `id`, a video of the library, and `path`,
+    any clip this PC reaches, one of a folder no library holds included (DECISIONS 2026-12-04, A CLIP IS PLAYED AND
+    CONVERTED BY PATH; the path is the first place's spelling already, roots_ingress). Raises Refused (400) for neither
+    or both, and for an id that is no number; what photos.video and video_at raise otherwise."""
+    wanted_id, wanted_path = request.args.get("id"), request.args.get("path")
+    if bool(wanted_id) == bool(wanted_path):
+        raise Refused(ONE_OF_ID_OR_PATH)
+    if wanted_path:
+        return photo_actions.video_at(wanted_path)
+    try:
+        photo_id = int(wanted_id)
+    except ValueError:
+        raise Refused("Invalid 'id' parameter") from None
+    return photo_actions.video(library, photo_id)
+
+
 @routes.get("/api/video-file")
 def video_file():
-    """A video's bytes by its id, a range at a time as the browser asks (tagpup.services.photos.video, video_bytes;
+    """A video's bytes by its id or its path (_clip_asked), a range at a time as the browser asks (tagpup.services.photos.video, video_bytes;
     tagpup.web.responses.ranged): 206 with at most VIDEO_SPAN bytes of a range (no range is the first), 416 for a range
     that cannot be answered. The URL carries the file's modified time (`v`), so the browser may keep the pieces a day,
-    as a photo; Last-Modified is the file's. 404 for an id that is no video of the library or whose file is gone, 400 for a missing or non-numeric
-    one, 503 with Retry-After when the file cannot be reached just now (a share away), 409 "This video is being deleted."
+    as a photo; Last-Modified is the file's. 404 for an id that is no video of the library or whose file is gone, 400 for
+    neither or both of `id` and `path`, a non-numeric id, or a path that names no clip, 503 with Retry-After when the file cannot be reached just now (a share away), 409 "This video is being deleted."
     while a delete of its file is under way (tagpup.files.recycle_bin.being_deleted). A stream that cannot go on (the
     file changed, the share stopped answering, its delete began) ends short, and the browser asks again. To this PC only (403)."""
     library = state.require()
-    photo_id, refusal = _id_asked()
-    if refusal is not None:
-        return refusal
     try:
-        video = photo_actions.video(library, photo_id)
+        video = _clip_asked(library)
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
-        logger.error("Error reading video %s: %s", photo_id, e, exc_info=True)
+        logger.error("Error reading a video: %s", e, exc_info=True)
         return responses.error(500, "The video could not be read (%s); the server's log says why." % type(e).__name__)
     reply = responses.ranged(request.range, video.size, video.content_type,
                              lambda start, length: photo_actions.video_bytes(video, start, length),
@@ -801,21 +820,19 @@ def video_file():
 
 @routes.get("/api/clip/convert-plan")
 def clip_convert_plan():
-    """What a clip needs before a browser plays it (tagpup.services.photos.clip_plan, tagpup.files.convertible):
-    {"action": "NOTHING" | "REENCODE", "sentence"}, asked by the photo panel when the browser did not
-    play it (web/tagpup/media.js). Errors as /api/video-file's (404, 400, 409, 503 with Retry-After), and 503 with
+    """What a clip needs before a browser plays it (tagpup.services.photos.clip_plan, tagpup.files.convertible), named
+    by its id or its path as /api/video-file's (_clip_asked): {"action": "NOTHING" | "REENCODE", "sentence"}, asked by
+    the photo panel when the browser did not play it (web/tagpup/media.js). Errors as /api/video-file's (404, 400, 409,
+    503 with Retry-After), and 503 with
     ffprobe's sentence when it could not read the file just now, 400 with it when it cannot read it as a video. Reads
     the file's header through ffprobe, bounded; writes nothing. To this PC only (403)."""
     library = state.require()
-    photo_id, refusal = _id_asked()
-    if refusal is not None:
-        return refusal
     try:
-        return jsonify(photo_actions.clip_plan(library, photo_id, config.locate_ffmpeg))
+        return jsonify(photo_actions.clip_plan(_clip_asked(library), config.locate_ffmpeg))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
-        logger.error("Error asking what video %s needs to play: %s", photo_id, e, exc_info=True)
+        logger.error("Error asking what a video needs to play: %s", e, exc_info=True)
         return responses.error(500, "What the video needs to play could not be read (%s); the server's log says why."
                                % type(e).__name__)
 

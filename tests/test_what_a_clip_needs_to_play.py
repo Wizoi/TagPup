@@ -7,7 +7,8 @@ asks the server what it needs and says it ("... Convert to play"). The table is 
 Chrome 156): H.264 with AAC or PCM plays, in a .mov as in an .mp4, and is left alone; HEVC plays (the owner has its
 extension); an older format is re-encoded whatever it holds. How it fails: the share stops answering between the look at
 the clip and ffprobe's read (a sentence, nothing started), ffprobe hangs on a share gone silent (killed at the deadline,
-a 503 with a sentence, never a hang), a file ffprobe cannot read as a video (400, the file's), an id that is a photo.
+a 503 with a sentence, never a hang), a file ffprobe cannot read as a video (400, the file's), an id that is a photo;
+and a clip of a folder no library holds, asked by its path (DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH).
 
 The clips are made here by the machine's ffmpeg (tagpup.config.locate_ffmpeg) in a home of the test's own, recorded as
 the indexer records a read (ViewLibrary); skipped, saying so, on a machine without ffmpeg. Flask's test client, no port.
@@ -147,6 +148,19 @@ class AskingWhatAClipNeeds(unittest.TestCase):
         self.assertEqual(404, self.ask(self.photo).status_code)
         self.assertEqual(404, self.ask(99999).status_code)
         self.assertEqual(400, self.client.get("/library/api/clip/convert-plan").status_code)
+
+    def test_a_clip_of_a_folder_no_library_holds_is_asked_by_its_path(self):
+        """Organize of a phone-sync folder before it is indexed: the clip has no row, and its plan is asked by its path;
+        a path naming no clip, or a request naming its clip twice or not at all, starts no ffprobe."""
+        folder = os.path.join(self.home.root, "Phone sync")
+        os.makedirs(folder)
+        clip = make(folder, "regatta.wmv")
+        reply = self.client.get("/library/api/clip/convert-plan", query_string={"path": clip})
+        self.assertEqual((200, REENCODE), (reply.status_code, reply.get_json()["action"]))
+        with mock.patch.object(processes, "start", side_effect=AssertionError("ffprobe started")):
+            for query in ({"path": os.path.join(folder, "regatta.jpg")}, {"path": clip, "id": self.ids["regatta.wmv"]}, {}):
+                with self.subTest(query=sorted(query)):
+                    self.assertEqual(400, self.client.get("/library/api/clip/convert-plan", query_string=query).status_code)
 
     def test_a_file_ffprobe_cannot_read_as_a_video_is_refused_with_its_sentence(self):
         with open(self.vl.path_of(self.ids["harbour.mp4"]), "wb") as handle:

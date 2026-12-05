@@ -378,7 +378,8 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   retried across a server update), `batch-strip.js` (the strip of the batches of photo files), `paths.js`, `vocabulary.js`, `library.js`, `validate.js` (the rules
   `/api/rules` publishes), `dom.js` (elements built from text), `dialog.js`, `press.js` (a pill, chip, card or row the keyboard presses
   as a click: Tab reaches it, Enter or Space clicks it), `file-addresses.js` (the one spelling of a photo's file and a
-  clip's address, `/api/photo-file` and `/api/video-file`, versioned by the record's or card's `mtime`), `photo-write.js`
+  clip's address, `/api/photo-file` and `/api/video-file`, versioned by the record's or card's `mtime`; a clip named by
+  its id, or by its path when no library holds it, as `/api/clip/convert-plan` names it too), `photo-write.js`
   (both pages' write of one photo's title, tags and Date Taken through `/api/photos/write`, op `set`, named by its id,
   and the stamp and base of the file as read; and its one rule for a save refused as changed on disk, read again by id
   and sent once more with the page's base for the server to compare, `postOrSendAgain`), and the gear's tag editor,
