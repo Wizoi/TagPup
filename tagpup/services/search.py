@@ -380,6 +380,8 @@ class PhotoIndex:
     #: The reason it gives for a photo whose current vector's picture was never fingerprinted
     #: (photo_fingerprints.NO_FINGERPRINT): the bake after the index writes its file, and its row follows.
     NO_FINGERPRINT = photo_fingerprints.NO_FINGERPRINT
+    #: A photo's tier in an index run, from the reasons `owed` gives it (None: no row): photo_fingerprints.work_tier.
+    work_tier = staticmethod(photo_fingerprints.work_tier)
 
     def owed(self, on_disk, detector):
         """{paths.key: reasons} of the photos of `on_disk` ({key: (path, mtime, size)}: the files as they are) the index

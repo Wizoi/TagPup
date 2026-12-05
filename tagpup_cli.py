@@ -499,7 +499,11 @@ def index(ctx, directories, force_reembed: bool, reset: bool, skip_faces: bool, 
                 bake_only.setdefault(paths.key(os.path.dirname(on_disk[key][0])), os.path.dirname(on_disk[key][0]))
         current = photo_index.current(on_disk, {key: reasons for key, reasons in owed.items()
                                                 if reasons != (PhotoIndex.NO_FINGERPRINT,)})
-        images_to_process = [path for path in all_images if paths.key(path) not in current]
+        # New work first (photo_fingerprints.work_tier): a photo with no row, then one whose file changed, then the
+        # catch-up, each tier in the walk's order (a stable sort). The order alone: the same photos, one list, before the
+        # metadata is read and the photos are read ahead; the clips are split from it after, and still go last.
+        images_to_process = sorted((path for path in all_images if paths.key(path) not in current),
+                                   key=lambda path: PhotoIndex.work_tier(owed.get(paths.key(path))))
         if bake_only and not skip_faces:
             unbaked = sum(1 for reasons in owed.values() if reasons == (PhotoIndex.NO_FINGERPRINT,))
             console.print(BAKE_ONLY_LINE % (unbaked, len(bake_only)), markup=False, soft_wrap=True, highlight=False)
