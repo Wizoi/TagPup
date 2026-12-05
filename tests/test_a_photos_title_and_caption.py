@@ -208,11 +208,11 @@ class ATitleAndACaption(S.Fresh):
         self.assertEqual(200, reply.status_code, reply.data)
         return {record["filename"]: record for record in reply.get_json()}
 
-    def test_the_record_kept_after_a_title_cleared_over_a_caption_shows_what_the_file_shows(self):
+    def test_the_record_kept_after_a_title_and_caption_cleared_shows_what_the_file_shows(self):
         """#3719: the folder's record kept after a save took the title the page sent and kept its caption, while the
-        file, its own title cleared, shows its Description as the title and holds no caption. A folder the library does
-        not hold (Just look) is served from that record until a Refresh (no row changed: the map's stamp holds), so the
-        page showed title "" and caption "The whole crew rowing out", and a caption save from it would be refused."""
+        file holds neither. A folder the library does not hold (Just look) is served from that record until a Refresh
+        (no row changed: the map's stamp holds), so the page showed the caption cleared, and a caption save from it
+        would be refused as changed on disk."""
         held = {"XMP:Title": "Pier at noon", "IPTC:ObjectName": "Pier at noon",
                 "XMP:Description": "The whole crew rowing out", "IPTC:Caption-Abstract": "The whole crew rowing out"}
         path = os.path.join(self.elsewhere, "a.jpg")
@@ -220,14 +220,13 @@ class ATitleAndACaption(S.Fresh):
         S.write_into(path, Subject=["Trips/Coast"], **held)
         record = self.scanned(self.elsewhere)["a.jpg"]
         self.assertEqual(("Pier at noon", "The whole crew rowing out"), (record["title"], record["caption"]))
-        body, _after = self.saved(self.save(record, title=""))
-        self.assertEqual("The whole crew rowing out", body["base"]["title"])
+        body, _after = self.saved(self.save(record, title="", caption=""))
+        self.assertEqual(("", ""), (body["base"]["title"], body["base"]["caption"]))
         kept = self.scanned(self.elsewhere)["a.jpg"]
         self.assertEqual(body["mtime"], kept["mtime"], "the record kept, not a scan made again")
         read = self.api("/folder/scan", query_string={"path": self.elsewhere, "force": "true"}).get_json()
-        self.assertEqual([("The whole crew rowing out", "")] * 2,
-                         [(kept["title"], kept["caption"]), (read[0]["title"], read[0]["caption"])],
-                         "the record kept shows the Description as the title, and no caption, as a Refresh reads it")
+        self.assertEqual([("", "")] * 2, [(kept["title"], kept["caption"]), (read[0]["title"], read[0]["caption"])],
+                         "the record kept shows no title and no caption, as a Refresh reads it")
 
     def operation_of(self, change):
         conn = S.db.connect(S.db.readonly_uri(self.library.path), uri=True)

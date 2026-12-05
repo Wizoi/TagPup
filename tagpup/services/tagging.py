@@ -117,15 +117,17 @@ def _title_and_caption(path, now, wanted, caption=None):
 
 def _caption_written(now, after, caption):
     """The caption fields a save of `caption` writes, laid over the title's (`after`): written before _caption_moved,
-    the promotion of a Description shown as the title cleared the new caption. None when the file would show that
-    caption already (fields.caption_of of what it holds with `after` written); else XMP's and IPTC's copies, and EXIF's
+    the promotion of a Description shown as the title cleared the new caption. None when the file would hold that
+    Description already (fields.description_of of what it holds with `after` written: a caption cleared with the title
+    in one save, compared by caption_of, read "" against "" and left the Description to be shown as the title); else
+    XMP's and IPTC's copies, and EXIF's
     only where the file holds one (DECISIONS 2026-12-04, THE CAPTION FIELD). A caption cleared so clears every copy the
     file holds, IPTC's too, else the reader takes IPTC's (8,368 photo_index photos hold their Description in IPTC alone,
     counted 2026-12-04); one set leaves IPTC's as it was where the writer patches XMP alone (fields.XMP_ONLY). A
     Description the photo showed as its title is its title from this save: the page sends that text as the title
     (DECISIONS 2026-12-04). `now` holds the caption fields."""
     caption = core_fields.trimmed(caption)
-    if core_fields.caption_of({**now, **after}) == caption:
+    if core_fields.description_of({**now, **after}) == caption:
         return {}
     return {field: caption for field in core_fields.caption_fields(caption)
             if field.startswith(("XMP:", "IPTC:"))
