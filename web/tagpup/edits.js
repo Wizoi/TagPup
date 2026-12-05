@@ -4,7 +4,7 @@ import { dialogOpen, holdFocus, releaseFocus } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { baseName, pathKey, rekeyed, renamedBy, samePath } from './common/paths.js';
 import { UNREADABLE_SAVE, inTurn, postOrSendAgain } from './common/photo-write.js';
-import { leafOf, photoAlreadyHas, tagProblem, textProblem } from './common/vocabulary.js';
+import { leafOf, photoAlreadyHas, tagProblem, titleProblem } from './common/vocabulary.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { selectionRenamed } from './selected.js';
@@ -360,8 +360,8 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
         ...splitTyped(personText).map(text => ({ text, isPerson: true })),
     ];
     // A tag that cannot be set stops the save the same way, and says why; so does a
-    // caption, when it is the one being changed.
-    const refused = (newTitle === null ? null : textProblem(newTitle))
+    // title, when it is the one being changed.
+    const refused = (newTitle === null ? null : titleProblem(newTitle))
         || typed.map(item => tagProblem(item.text)).find(Boolean);
     if (refused) {
         setStatus('error', `Not saved: ${refused}`, { transient: false });

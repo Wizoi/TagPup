@@ -16,7 +16,7 @@ import {
   SAVE, saved, lastSave,
 } from "./harness.mjs";
 import { ruleProblem as problem, useRules, rulesVersion } from "../../web/common/validate.js";
-import { tagProblem, nameProblem, textProblem } from "../../web/common/vocabulary.js";
+import { tagProblem, nameProblem, titleProblem, captionProblem } from "../../web/common/vocabulary.js";
 
 const CASES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tests", "validation_cases.json"), "utf8"));
 
@@ -44,13 +44,18 @@ describe("web/common/validate.js", () => {
     useRules(PUBLISHED_RULES);
     assert.match(tagProblem("Places//Harbour"), /empty level/);
     assert.match(nameProblem("Excluded"), /one of TagTuner's lists/);
-    assert.match(textProblem("Relays\u0007"), /control character/);
-    assert.equal(textProblem("Harbour Day"), null);
-    assert.equal(textProblem("\u00e9".repeat(1000)), null, "2,000 bytes is the most, and allowed");
-    assert.match(textProblem("\u00e9".repeat(1000) + "x"), /longer than 2,000 bytes/);
+    assert.match(captionProblem("Relays\u0007"), /control character/);
+    assert.equal(captionProblem("Harbour Day"), null);
+    assert.equal(captionProblem("\u00e9".repeat(1000)), null, "2,000 bytes is the most, and allowed");
+    assert.match(captionProblem("\u00e9".repeat(1000) + "x"), /longer than 2,000 bytes/);
     // Beyond the first plane a character is four bytes, as Python counts it.
-    assert.match(textProblem("\ud83d\udc36".repeat(500) + "x"), /longer than 2,000 bytes/);
-    assert.equal(textProblem("\ud83d\udc36".repeat(500)), null);
+    assert.match(captionProblem("\ud83d\udc36".repeat(500) + "x"), /longer than 2,000 bytes/);
+    assert.equal(captionProblem("\ud83d\udc36".repeat(500)), null);
+    assert.match(captionProblem("Heat 2\nLane $4"), /line break cannot also contain \$ or @/);
+    // A title is held to its control characters alone: the server takes a long one, or one of two lines with a $ (#3731).
+    assert.match(titleProblem("Relays\u0007"), /control character/);
+    assert.equal(titleProblem("\u00e9".repeat(1001)), null);
+    assert.equal(titleProblem("Heat 2\nLane $4"), null);
   });
 
   test("a kind it has no rules for is an error, not an allowance", () => {
@@ -150,7 +155,7 @@ describe("a new library's name is held to the server's rule, reserved names too"
   });
 });
 
-describe("TagPup: a caption is checked before it is saved", () => {
+describe("TagPup: a title is checked before it is saved", () => {
   test("one holding a control character is not sent", async (t) => {
     const server = new FakeServer()
       .on("/api/tags", [])
@@ -174,8 +179,8 @@ describe("TagPup: a caption is checked before it is saved", () => {
     title.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await flush(ctx.window, 8);
 
-    assert.equal(lastSave(server), undefined, "the caption was sent");
+    assert.equal(lastSave(server), undefined, "the title was sent");
     assert.equal(alerts.length, 1);
-    assert.match(alerts[0], /A caption cannot contain a control character/);
+    assert.match(alerts[0], /A title cannot contain a control character/);
   });
 });

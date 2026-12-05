@@ -9,7 +9,7 @@
  * here: tests/frontend/tag-vocabulary.test.mjs fails on a raw `.split('/')` in the
  * pages outside them. The server's reading of a tag is tagpup/core/vocabulary.py's.
  *
- * And what may be set as a tag, a name or a caption, which is the server's to say
+ * And what may be set as a tag, a name, a title or a caption, which is the server's to say
  * (tagpup/core/validation.py): asked of web/common/validate.js, which applies the
  * rules the server publishes.
  */
@@ -279,7 +279,12 @@ export function nameProblem(name) {
     return ruleProblem('name', name);
 }
 
-/** The same for a photo's caption, which is its title too. */
-export function textProblem(text) {
+/** The same for a photo's title (its control characters alone: the server takes any length, #3731). */
+export function titleProblem(text) {
+    return ruleProblem('title', text);
+}
+
+/** The same for a photo's caption, the longer text beside its title (2,000 bytes, IPTC's most). */
+export function captionProblem(text) {
     return ruleProblem('caption', text);
 }
