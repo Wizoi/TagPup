@@ -6,6 +6,7 @@
 // write it (edits.js, which counts it among the panel's unsaved edits). The caption is the record's `caption`
 // (fields.caption_of): a photo with no title of its own has none, its Description being the title it shows, so a caption
 // needs a title, which the same save may give (tagging.CAPTION_NEEDS_TITLE); the box says so and its Save waits for one.
+// Nor is the title of a photo holding a caption cleared under it (tagging.TITLE_UNDER_CAPTION), in the panel or on a card.
 // A clip's box is inert: its `writes` leave the caption out (stale.js).
 import { samePath } from './common/paths.js';
 import { captionProblem } from './common/vocabulary.js';
@@ -15,6 +16,8 @@ import { showGroup, wirePencil } from './edit-toggles.js';
 
 /** The server's sentence of a caption on a photo left with no title (tagging.CAPTION_NEEDS_TITLE), said before it is sent. */
 export const CAPTION_NEEDS_TITLE = 'A caption needs a title: type the title first.';
+/** The server's sentence of a title cleared under the photo's caption (tagging.TITLE_UNDER_CAPTION), said before it is sent. */
+export const TITLE_UNDER_CAPTION = 'A title cannot be cleared while the photo has a caption: clear the caption too, or give it a title.';
 
 /** A text as a caption is compared: its line breaks as a textarea gives them, the blanks around it gone (#3720). */
 function comparable(text) {
@@ -36,14 +39,25 @@ export function captionChanged(photo) {
     return Boolean(photo) && !sameCaption(inputPhotoCaption.value, photo.caption);
 }
 
-/** CAPTION_NEEDS_TITLE when a photo would hold the caption `caption` and no `title`, else null. */
-export function captionWithoutTitle(title, caption) {
-    return comparable(caption) && !comparable(title) ? CAPTION_NEEDS_TITLE : null;
+/**
+ * Why a photo holding the caption `held` may not be left holding the caption `caption` and no `title`, or null: its
+ * caption kept with its title cleared is TITLE_UNDER_CAPTION, another caption with no title CAPTION_NEEDS_TITLE (the
+ * server's two refusals, tagging.save_photo). A caption cleared with the title is never refused.
+ */
+export function captionWithoutTitle(title, caption, held) {
+    if (!comparable(caption) || comparable(title)) return null;
+    return comparable(held) && sameCaption(caption, held) ? TITLE_UNDER_CAPTION : CAPTION_NEEDS_TITLE;
 }
 
 /** The open photo's record, or null. */
 function openPhoto() {
     return state.activePhotoPath ? state.folderPhotos.find(p => samePath(p.path, state.activePhotoPath)) || null : null;
+}
+
+/** captionWithoutTitle of the panel as it stands: the title and the caption typed, on the open photo. */
+export function panelCaptionWithoutTitle() {
+    const photo = openPhoto();
+    return captionWithoutTitle(inputPhotoTitle.value, typedCaption(), photo ? photo.caption : '');
 }
 
 /** The box put back to `photo`'s caption (Escape, Discard, no photo). */
@@ -81,7 +95,7 @@ export function captionWritten(photo) {
  */
 export function sayCaption() {
     const typed = typedCaption();
-    const problem = captionWithoutTitle(inputPhotoTitle.value, typed) || (typed ? captionProblem(typed) : null);
+    const problem = panelCaptionWithoutTitle() || (typed ? captionProblem(typed) : null);
     captionNote.textContent = problem || '';
     captionNote.classList.toggle('hidden', !problem);
     btnSaveCaption.disabled = Boolean(problem);

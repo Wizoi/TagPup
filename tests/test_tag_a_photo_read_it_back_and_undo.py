@@ -553,7 +553,9 @@ class ASaveFromThePage(S.Fresh):
         # rename failed, whose picture changed and was written again; one that saved a Date Taken (`dated`: its `taken`
         # and its `order`, the place the page moves it to); one that saved a caption (`captioned`: its base's caption); a turn; a save from a base the file no longer holds
         # (`changed_on_disk`, refused 409); a save of a read-only file ExifTool could not write (`not_written`); a save
-        # that puts a person on a photo whose one face is unnamed, which names it (`named_a_face`: its `named_faces`).
+        # that puts a person on a photo whose one face is unnamed, which names it (`named_a_face`: its `named_faces`); a
+        # caption on a photo left with no title (`caption_needs_title`) and a title cleared under a caption
+        # (`title_under_caption`), each refused 400 with the sentence the page says before it sends one.
         path, record = self.smart_renamed()
         refused = names.RenameFailed("The file is open in another program (held by Viewer)", [])
         replies = {}
@@ -590,6 +592,13 @@ class ASaveFromThePage(S.Fresh):
         replies["named_a_face"] = self.sent(self.record(faced_id), tags=["Trips/Coast", "Marlo Pennick"])
         self.assertEqual([{"id": face_id, "name": "Marlo Pennick"}], replies["named_a_face"].get_json().get("named_faces"),
                          replies["named_a_face"].data)
+        _untitled, untitled_id = self.make("IMG_0007.jpg", 13, ["Trips/Coast"])
+        untitled = self.record(untitled_id)
+        replies["caption_needs_title"] = self.sent(untitled, caption="Gulls over the slipway",
+                                                   base={"tags": untitled["tags"], "title": "", "caption": ""})
+        captioned_path, captioned_id = self.make("IMG_0008.jpg", 15, ["Trips/Coast"])
+        S.write_into(captioned_path, **{"XMP:Title": "Pier at noon", "XMP:Description": "The whole crew rowing out"})
+        replies["title_under_caption"] = self.sent(self.record(captioned_id), title="")
         found = {name: reply.get_json() for name, reply in replies.items()}
         for each in found.values():
             # The photo a save wrote is named in the page's test by the path it sends (harness.mjs savedAs).

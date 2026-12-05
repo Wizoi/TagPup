@@ -7,7 +7,8 @@
  * record holds it, and an undo from History shows both back (the title showed the one saved, an unsaved edit), in a
  * library view too (its photo was not read again). A titled photo with none: the pencil opens the box, Enter is a new line, the pencil
  * does not close over the text however fast it is pressed, and Ctrl+S writes it. An untitled photo's caption waits for a
- * title (#3732), the same save giving both, and a title is not cleared under a caption. Moving off with a caption typed
+ * title (#3732), the same save giving both, and a title is not cleared under a caption, in the panel or on a card, in
+ * the server's words (save_replies.json `caption_needs_title`, `title_under_caption`). Moving off with a caption typed
  * asks; a save refused as changed on disk keeps the text typed; a clip's box is inert; a refresh bringing a caption opens
  * the box without taking the title being typed, and a caption or a title typed while a save that renames the photo
  * (Smart Rename) is out is kept, its box open, its Save offered. The saves' replies are the real entry point's (harness.mjs saved,
@@ -15,15 +16,16 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import {
-  CLIP_WRITES, FakeServer, REPO_ROOT, changedOnDisk, click, closeAllApps, flush, lastSave, loadApp, openFolder, pageExports,
-  photoRecord, saveCalls, saved,
+  CLIP_WRITES, FakeServer, SAVE_REPLIES, changedOnDisk, click, closeAllApps, flush, lastSave, loadApp, openFolder,
+  pageExports, photoRecord, saveCalls, saved,
 } from "./harness.mjs";
 
 const FOLDER = "D:\\Library\\2020";
 const STORED = "Gulls over the slipway\r\nat low tide";   // as the file holds it: a CRLF (photo_index holds one so, #3720)
+// The server's sentences of its two refusals (tagging.CAPTION_NEEDS_TITLE, TITLE_UNDER_CAPTION), as its route says them.
+const NEEDS_TITLE = SAVE_REPLIES.caption_needs_title.error;
+const UNDER_CAPTION = SAVE_REPLIES.title_under_caption.error;
 
 const captioned = () => photoRecord({ filename: "a.jpg", title: "Harbour Day", caption: STORED });
 const titled = () => photoRecord({ filename: "b.jpg", title: "Start line" });
@@ -208,12 +210,12 @@ describe("Scenario V35: a caption beside the title", () => {
     await openPhoto(ctx, "c.jpg");
     click(ctx.window, ctx.el("btn-edit-caption"));
     await type(ctx, "input-photo-caption", "The finish, from the far end");
-    assert.equal(note(ctx), "A caption needs a title: type the title first.");
+    assert.equal(note(ctx), NEEDS_TITLE);
     assert.ok(ctx.el("btn-save-caption").disabled && ctx.el("btn-save-details").disabled);
     key(ctx, ctx.el("input-photo-caption"), "s", { ctrlKey: true });
     await flush(ctx.window, 8);
     assert.equal(saveCalls(ctx.server).length, 0, "a caption with no title was sent");
-    assert.deepEqual(ctx.alerts, ["A caption needs a title: type the title first."]);
+    assert.deepEqual(ctx.alerts, [NEEDS_TITLE]);
 
     await type(ctx, "input-photo-title", "Finish");
     assert.equal(note(ctx), "");
@@ -223,14 +225,23 @@ describe("Scenario V35: a caption beside the title", () => {
     assert.equal(saveCalls(ctx.server).length, 1);
     assert.deepEqual([lastSave(ctx.server).title, lastSave(ctx.server).caption], ["Finish", "The finish, from the far end"]);
 
-    // The title of a photo holding a caption, cleared: the caption would be shown as its title. Refused, nothing sent.
+    // The title of a photo holding a caption, cleared: the caption would be shown as its title. Refused, nothing sent;
+    // the caption cleared with it, the save goes.
     ctx.window.confirm = () => true;
     await openPhoto(ctx, "a.jpg");
     await type(ctx, "input-photo-title", "");
-    assert.equal(note(ctx), "A caption needs a title: type the title first.");
+    assert.equal(note(ctx), UNDER_CAPTION);
+    assert.ok(ctx.el("btn-save-details").disabled, "Save is offered for a title cleared under its caption");
     key(ctx, ctx.el("input-photo-title"), "Enter");
     await flush(ctx.window, 8);
     assert.equal(saveCalls(ctx.server).length, 1, "the title was cleared under its caption");
+    assert.equal(ctx.alerts.at(-1), UNDER_CAPTION);
+    await type(ctx, "input-photo-caption", "");
+    assert.equal(note(ctx), "");
+    click(ctx.window, ctx.el("btn-save-details"));
+    await flush(ctx.window, 10);
+    assert.deepEqual([saveCalls(ctx.server).length, lastSave(ctx.server).title, lastSave(ctx.server).caption], [2, "", ""],
+      "the title and the caption cleared together were not sent");
   });
 
   test("a card's title is not cleared under its caption either", async (t) => {
@@ -241,7 +252,7 @@ describe("Scenario V35: a caption beside the title", () => {
     key(ctx, input, "Enter");
     await flush(ctx.window, 8);
     assert.equal(saveCalls(ctx.server).length, 0, "the card's title was cleared under its caption");
-    assert.deepEqual(ctx.alerts, ["A caption needs a title: type the title first."]);
+    assert.deepEqual(ctx.alerts, [UNDER_CAPTION]);
   });
 
   test("a caption and a title typed while a save that renames the photo is out are kept, the box open, Save offered", async (t) => {
@@ -324,10 +335,11 @@ describe("Scenario V35: a caption beside the title", () => {
     assert.equal(ctx.document.activeElement, ctx.el("input-photo-title"));
   });
 
-  test("the page's sentence is the server's (tagging.CAPTION_NEEDS_TITLE)", () => {
-    const server = fs.readFileSync(path.join(REPO_ROOT, "tagpup", "services", "tagging.py"), "utf8");
-    const page = fs.readFileSync(path.join(REPO_ROOT, "web", "tagpup", "caption-box.js"), "utf8");
-    const said = /CAPTION_NEEDS_TITLE = "([^"]+)"/.exec(server)[1];
-    assert.ok(page.includes(`CAPTION_NEEDS_TITLE = '${said}'`), "the page says another sentence than the server");
+  test("the page's sentences are the server's refusals (tagging.CAPTION_NEEDS_TITLE, TITLE_UNDER_CAPTION)", async (t) => {
+    const ctx = await page(t, [titled()]);
+    const box = pageExports(ctx.window, "web/tagpup/caption-box.js");
+    assert.deepEqual([SAVE_REPLIES.status.caption_needs_title, SAVE_REPLIES.status.title_under_caption], [400, 400]);
+    assert.deepEqual([box.CAPTION_NEEDS_TITLE, box.TITLE_UNDER_CAPTION], [NEEDS_TITLE, UNDER_CAPTION],
+      "the page says another sentence than the server");
   });
 });

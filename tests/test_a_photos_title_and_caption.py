@@ -34,6 +34,8 @@ TITLE_FIELDS = tuple(fields.title_fields(""))
 CAPTION_FIELDS = tuple(fields.caption_fields(""))
 #: The sentence a caption on a photo left with no title is refused with, as the page shows it (cut 3).
 NEEDS_TITLE = "A caption needs a title: type the title first."
+#: The sentence a title cleared under a caption is refused with, as the page shows it.
+TITLE_UNDER_CAPTION = "A title cannot be cleared while the photo has a caption: clear the caption too, or give it a title."
 
 
 def title_held(title, iptc=""):
@@ -227,6 +229,28 @@ class ATitleAndACaption(S.Fresh):
         read = self.api("/folder/scan", query_string={"path": self.elsewhere, "force": "true"}).get_json()
         self.assertEqual([("", "")] * 2, [(kept["title"], kept["caption"]), (read[0]["title"], read[0]["caption"])],
                          "the record kept shows no title and no caption, as a Refresh reads it")
+
+    def test_a_title_cleared_under_a_caption_is_refused_unless_the_caption_is_cleared_with_it(self):
+        """A photo holding its own title and a caption, its title cleared alone (the phone's title box, a page that
+        lets it through): its Description became the title shown (fields.title_of), and the next save from a page still
+        holding title "" cleared it from every caption field (_caption_moved), the caption lost with no word. Refused,
+        nothing planned or written, with the sentence the page shows; the title and the caption cleared in one save
+        are not, and neither is a save that changes nothing of a photo showing its Description as its title (live:
+        8,393 photo_index photos show a caption, 51 kr-track, 585 mu_dance, 1 MVYSO, 2026-12-04)."""
+        held = {"XMP:Title": "Pier at noon", "IPTC:ObjectName": "Pier at noon",
+                "XMP:Description": "The whole crew rowing out", "IPTC:Caption-Abstract": "The whole crew rowing out"}
+        path, photo_id = self.made("g.jpg", 96, held)
+        record = self.record(photo_id)
+        before, earlier = self.held(path), self.last_change()
+        refused = self.save(record, title="")
+        self.assertEqual((400, TITLE_UNDER_CAPTION), (refused.status_code, page_writes.why(refused.get_json())),
+                         refused.data)
+        self.assertEqual((before, earlier), (self.held(path), self.last_change()), "nothing planned or written")
+        self.saved(self.save(record, title="", caption=""))
+        self.assertEqual(("", ""), self.shown(photo_id), "the title and the caption cleared in one save")
+        shown_as_title, shown_id = self.made("h.jpg", 97, {"XMP:Description": "Harbour at dawn"})
+        self.saved(self.save(self.record(shown_id), tags=["Trips/Coast", "Trips/Lakes"]))
+        self.assertEqual(("Harbour at dawn", ""), self.shown(shown_id), "a tag saved on a photo showing its Description")
 
     def operation_of(self, change):
         conn = S.db.connect(S.db.readonly_uri(self.library.path), uri=True)

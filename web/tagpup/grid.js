@@ -503,7 +503,7 @@ function buildThumbnailCard(photo) {
                 return;
             }
             // A title cleared under a caption would leave the caption shown as the title, and the next save clear it.
-            const refused = captionWithoutTitle(newTitle, photo.caption);
+            const refused = captionWithoutTitle(newTitle, photo.caption, photo.caption);
             if (refused) {
                 alert(refused);
                 input.replaceWith(name);

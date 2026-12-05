@@ -52,6 +52,11 @@ DATE_READ = tuple(dict.fromkeys(dates.DATE_TAKEN_FIELDS + dates.CLIP_XMP_DATE_FI
 #: Why a caption is refused on a photo that would hold no title of its own after the save: its Description would be
 #: the title shown (fields.title_of), and the next save would move it into the title (_caption_moved).
 CAPTION_NEEDS_TITLE = "A caption needs a title: type the title first."
+#: Why a save is refused that clears the title of a photo holding its own title and a caption and leaves the caption:
+#: its Description would be the title shown, and the next save would clear it from every caption field
+#: (_caption_moved), the caption lost with no word. Clearing both in one save is not refused.
+TITLE_UNDER_CAPTION = ("A title cannot be cleared while the photo has a caption: clear the caption too, or give it a "
+                       "title.")
 
 
 def _differs_from_base(now, base, path):
@@ -252,7 +257,9 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
     (images.CLIP_NOT_EDITED: a clip's caption is not written, fields.CLIP_WRITES), and a save of one names the caption
     its page read (`base["caption"]`). A caption that is not empty is refused (CAPTION_NEEDS_TITLE), nothing written, on
     a photo that would hold no title of its own after the save, the title this save sends counted: its Description would
-    be shown as its title, and the next save would move it there.
+    be shown as its title, and the next save would move it there. So is a save that clears the title of a photo holding
+    its own title and a caption and leaves it a Description (TITLE_UNDER_CAPTION): a photo showing its Description as
+    its title, holding no caption, is not refused, and neither is a save clearing the title and the caption together.
 
     `tags` is the photo's whole tag list. Only the ones the file does not hold yet are
     checked (tagpup.core.validation): one written by another program must not stop the
@@ -351,9 +358,14 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
         flat, hierarchical = core_fields.expand_tag_fields(tags)
         after = dict(core_fields.keyword_fields(flat, hierarchical))
         after.update(_title_and_caption(photo_path, now, wanted, caption))
-        if core_fields.trimmed(caption or "") and not core_fields.holds_title({**now, **after}):
-            result.refuse(CAPTION_NEEDS_TITLE)
-            return result
+        left = {**now, **after}
+        if not core_fields.holds_title(left) and core_fields.description_of(left):
+            if core_fields.trimmed(caption or ""):
+                result.refuse(CAPTION_NEEDS_TITLE)
+                return result
+            if core_fields.caption_of(now):
+                result.refuse(TITLE_UNDER_CAPTION)
+                return result
         asked = core_fields.date_taken_fields(date_taken, clip=images.is_clip(photo_path)) if date_taken else ()
         dates_written = {field: after[field] for field in asked if field in after}
         plan = lambda _path, _held: file_changes.Plan(after=after)   # noqa: E731

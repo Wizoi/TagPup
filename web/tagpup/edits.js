@@ -12,7 +12,8 @@ import {
     btnSaveDetails, inputAddPerson, inputAddTag, inputPhotoCaption, inputPhotoTitle, peopleDatalist, tagsDatalist
 } from './elements.js';
 import {
-    captionChanged, captionWithoutTitle, captionWritten, resetCaption, sameCaption, sayCaption, typedCaption
+    captionChanged, captionWithoutTitle, captionWritten, panelCaptionWithoutTitle, resetCaption, sameCaption, sayCaption,
+    typedCaption
 } from './caption-box.js';
 import { setStatus } from './status.js';
 import { MOVE_WAIT_SHOWN_AFTER_MS, hideMoveWaiting, showMoveWaiting } from './move-waits.js';
@@ -54,7 +55,7 @@ export function updateSaveButton() {
     sayCaption();
     if (!btnSaveDetails) return;
     btnSaveDetails.disabled = Boolean(openPhotoWrite()) || !hasUnsavedEdits()
-        || Boolean(captionWithoutTitle(inputPhotoTitle.value, inputPhotoCaption.value));
+        || Boolean(panelCaptionWithoutTitle());
 }
 
 /** Put the panel back to what the photo holds. */
@@ -376,11 +377,12 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
         ...splitTyped(personText).map(text => ({ text, isPerson: true })),
     ];
     // A tag that cannot be set stops the save the same way, and says why; so does a
-    // title or a caption, when it is one being changed, and a caption the photo would hold with no title (#3732).
+    // title or a caption, when it is one being changed, a caption the photo would hold with no title (#3732), and its
+    // caption kept with its title cleared.
     const refused = (newTitle === null ? null : titleProblem(newTitle))
         || (newCaption === null ? null : captionProblem(newCaption))
         || (newTitle === null && newCaption === null ? null : captionWithoutTitle(
-            newTitle === null ? photo.title : newTitle, newCaption === null ? photo.caption : newCaption))
+            newTitle === null ? photo.title : newTitle, newCaption === null ? photo.caption : newCaption, photo.caption))
         || typed.map(item => tagProblem(item.text)).find(Boolean);
     if (refused) {
         setStatus('error', `Not saved: ${refused}`, { transient: false });
