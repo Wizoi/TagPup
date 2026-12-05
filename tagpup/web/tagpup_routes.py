@@ -527,13 +527,9 @@ def folder_rename_photos():
 def face_crop():
     """A face's crop (tagpup.services.photos.face_crop)."""
     library = state.require()
-    wanted = request.args.get("id")
-    if not wanted:
-        return responses.error(400, "Missing 'id' parameter")
-    try:
-        face_id = int(wanted)
-    except (ValueError, TypeError):
-        return responses.error(400, "Invalid 'id' parameter")
+    face_id, refusal = _id_asked()
+    if refusal is not None:
+        return refusal
     try:
         crop = photo_actions.face_crop(library, face_id)
     except responses.ANSWERED as why:
@@ -726,16 +722,24 @@ def library_bulk_edit():
                     "missing": resolved.missing, "excluded": resolved.excluded, **out.reply()})
 
 
-def _id_asked():
-    """(the photo id the request's `id` names, None), or (None, the 400 reply): what the routes that answer a photo's
-    picture or a video's bytes by id read."""
-    wanted = request.args.get("id")
-    if not wanted:
-        return None, responses.error(400, "Missing 'id' parameter")
+def _id_of(wanted):
+    """The whole number a request's `id` names, `wanted` as the request gave it (a query's text, a body's number): the
+    one parse of an `id` and its sentences, Refused (400) when it is missing or names no whole number (#3725)."""
+    if wanted is None or wanted == "":
+        raise Refused("Missing 'id' parameter")
     try:
-        return int(wanted), None
-    except (ValueError, TypeError):
-        return None, responses.error(400, "Invalid 'id' parameter")
+        return int(str(wanted))     # by its text: a body's 2.5 or true names no id
+    except ValueError:
+        raise Refused("Invalid 'id' parameter") from None
+
+
+def _id_asked():
+    """(the id the request's `id` names, None), or (None, the 400 reply): what the routes that answer a photo's
+    picture or a face's crop by id read (_id_of)."""
+    try:
+        return _id_of(request.args.get("id")), None
+    except Refused as why:
+        return None, responses.of(why)
 
 
 @routes.get("/api/photo-thumb")
@@ -785,11 +789,7 @@ def _clip_asked(library):
         raise Refused(ONE_OF_ID_OR_PATH)
     if wanted_path:
         return photo_actions.video_at(wanted_path)
-    try:
-        photo_id = int(wanted_id)
-    except ValueError:
-        raise Refused("Invalid 'id' parameter") from None
-    return photo_actions.video(library, photo_id)
+    return photo_actions.video(library, _id_of(wanted_id))
 
 
 @routes.get("/api/video-file")

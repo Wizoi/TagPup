@@ -118,6 +118,13 @@ class WhatIsNotAVideo(Videos):
             with self.subTest(wanted=wanted):
                 self.assertEqual(400, self.ask(wanted).status_code)
 
+    def test_every_route_taking_an_id_says_the_same_of_one_that_is_not_a_number(self):
+        # One parse of `id` and one sentence (#3725): the player's, its plan's, a thumbnail's and a face's crop.
+        said = {route: self.client.get("/library/api/%s?id=surf" % route)
+                for route in ("video-file", "clip/convert-plan", "photo-thumb", "face-crop")}
+        self.assertEqual({route: (400, "Invalid 'id' parameter") for route in said},
+                         {route: (reply.status_code, reply.get_json()["error"]) for route, reply in said.items()})
+
 
 class WhileItPlays(Videos):
     def stream(self, asked):
