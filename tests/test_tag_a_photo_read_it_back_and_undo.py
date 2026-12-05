@@ -551,7 +551,7 @@ class ASaveFromThePage(S.Fresh):
     def test_the_replies_the_page_reads_are_written_for_its_test(self):
         # Each reply as the route made it, and its status (`status`, by name): a save that wrote (`no_rename`), whose
         # rename failed, whose picture changed and was written again; one that saved a Date Taken (`dated`: its `taken`
-        # and its `order`, the place the page moves it to); a turn; a save from a base the file no longer holds
+        # and its `order`, the place the page moves it to); one that saved a caption (`captioned`: its base's caption); a turn; a save from a base the file no longer holds
         # (`changed_on_disk`, refused 409); a save of a read-only file ExifTool could not write (`not_written`); a save
         # that puts a person on a photo whose one face is unnamed, which names it (`named_a_face`: its `named_faces`).
         path, record = self.smart_renamed()
@@ -575,6 +575,10 @@ class ASaveFromThePage(S.Fresh):
         self.addCleanup(os.chmod, locked, stat.S_IREAD | stat.S_IWRITE)
         replies["not_written"] = self.sent(held, title="A caption")
         replies["dated"] = self.sent(self.record(plain_id), date_taken="2019-03-02T09:15")
+        captioned = self.record(plain_id)
+        replies["captioned"] = self.sent(captioned, caption="Gulls over the slipway",
+                                         base={"tags": captioned["tags"], "title": captioned["title"],
+                                               "caption": captioned["caption"]})
         faced, faced_id = self.make("IMG_0006.jpg", 11, ["Trips/Coast"])
         conn = db.connect(self.library.path)
         try:

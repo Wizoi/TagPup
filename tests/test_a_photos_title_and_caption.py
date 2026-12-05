@@ -24,9 +24,11 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import page_writes  # noqa: E402
 import test_stale_record_precondition as S  # noqa: E402
 
 from tagpup.core import fields  # noqa: E402
+from tagpup.files import images  # noqa: E402
 
 TITLE_FIELDS = tuple(fields.title_fields(""))
 CAPTION_FIELDS = tuple(fields.caption_fields(""))
@@ -224,6 +226,113 @@ class ATitleAndACaption(S.Fresh):
         self.assertEqual([("The whole crew rowing out", "")] * 2,
                          [(kept["title"], kept["caption"]), (read[0]["title"], read[0]["caption"])],
                          "the record kept shows the Description as the title, and no caption, as a Refresh reads it")
+
+    def operation_of(self, change):
+        conn = S.db.connect(S.db.readonly_uri(self.library.path), uri=True)
+        try:
+            return conn.execute("SELECT operation FROM changes WHERE id = ?", (change,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def undo_since(self, earlier):
+        """Undo every change after `earlier`, the latest first, as History does."""
+        for change in range(self.last_change(), earlier, -1):
+            undone = self.client.post("/library/api/history/%d/undo" % change, json={"apply": True})
+            self.assertEqual(200, undone.status_code, undone.data)
+
+    def shown(self, photo_id):
+        record = self.record(photo_id)
+        return record["title"], record["caption"]
+
+    def test_a_caption_saved_over_one_held_in_iptc_alone_is_one_change_and_undo_puts_it_back(self):
+        """The owner types a caption on a titled photo whose Description is held in IPTC alone (8,368 photo_index photos,
+        one with a CRLF, counted 2026-12-04): one change "save photo", XMP's copy written (the writer leaves IPTC's as it
+        was while XMP holds a value, fields.XMP_ONLY), the record and the reply's base say the new caption, and undo puts
+        the old one back. The page sends the caption it read as stored, its CRLF kept, and the save is not refused."""
+        old = "Rowing out" + chr(13) + chr(10) + "Past the harbour wall"
+        title = {"XMP:Title": "Pier at noon", "IPTC:ObjectName": "Pier at noon"}
+        path, photo_id = self.made("a.jpg", 91, {**title, "IPTC:Caption-Abstract": old})
+        record = self.record(photo_id)
+        self.assertEqual(("Pier at noon", old), (record["title"], record["caption"]))
+        earlier = self.last_change()
+        new = "Gulls over the slipway" + chr(10) + "The crew waving"
+        body, _after = self.saved(self.save(record, caption=new))
+        self.assertEqual(("Pier at noon", new), (body["base"]["title"], body["base"]["caption"]))
+        self.assertEqual((earlier + 1, "save photo"), (self.last_change(), self.operation_of(self.last_change())))
+        self.assertEqual(new, self.held(path)["XMP:Description"])
+        self.assertEqual(("Pier at noon", new), self.shown(photo_id))
+        self.undo_since(earlier)
+        self.assertEqual(("Pier at noon", old), self.shown(photo_id))
+        self.assertEqual("", self.held(path)["XMP:Description"])
+
+    def test_a_caption_cleared_clears_every_copy_and_undo_puts_it_back(self):
+        """A cleared caption clears every copy the file holds (DECISIONS 2026-12-04): IPTC's, else the reader takes it and
+        the caption comes back, and the EXIF copies, Windows' Comment among them. The next save from the reply is
+        accepted, and undo of both shows the caption again."""
+        caption = "Oars stacked by the boathouse door"
+        title = {"XMP:Title": "Pier at noon", "IPTC:ObjectName": "Pier at noon"}
+        held = {**title, "XMP:Description": caption, "IPTC:Caption-Abstract": caption, "EXIF:ImageDescription": caption,
+                "EXIF:XPComment": "Taken from the end of the pier"}
+        path, photo_id = self.made("b.jpg", 92, held)
+        record = self.record(photo_id)
+        earlier = self.last_change()
+        body, after = self.saved(self.save(record, caption=""))
+        self.assertEqual({**title, **{field: "" for field in CAPTION_FIELDS}}, self.held(path))
+        self.assertEqual(("Pier at noon", ""), (body["base"]["title"], body["base"]["caption"]))
+        self.assertEqual(("Pier at noon", ""), self.shown(photo_id))
+        self.saved(self.save(record, path=body["new_path"], caption="", tags=["Trips/Coast", "Trips/Lakes"], **after))
+        self.undo_since(earlier)
+        self.assertEqual(("Pier at noon", caption), self.shown(photo_id))
+
+    def test_a_caption_typed_on_a_photo_showing_its_description_as_its_title_promotes_it_in_one_change(self):
+        """DECISIONS 2026-12-04: the Description the photo shows as its title becomes its Title (the page sends the title
+        it shows) and the caption typed is written, in one change. Written before the promotion (_caption_moved), the
+        caption was cleared with the text it moved. Undo shows the Description as the title again, with no caption."""
+        path, photo_id = self.made("c.jpg", 93, {"XMP:Description": "Harbour at dawn",
+                                                 "IPTC:Caption-Abstract": "Harbour at dawn"})
+        record = self.record(photo_id)
+        self.assertEqual(("Harbour at dawn", ""), (record["title"], record["caption"]))
+        earlier = self.last_change()
+        body, _after = self.saved(self.save(record, caption="Gulls over the slipway"))
+        self.assertEqual(("Harbour at dawn", "Gulls over the slipway"), (body["base"]["title"], body["base"]["caption"]))
+        self.assertEqual(("Harbour at dawn", "Gulls over the slipway"), self.shown(photo_id))
+        found = self.held(path)
+        self.assertEqual(("Harbour at dawn", "Gulls over the slipway"), (found["XMP:Title"], found["XMP:Description"]))
+        self.assertEqual(earlier + 1, self.last_change(), "the promotion and the caption are one change")
+        self.undo_since(earlier)
+        self.assertEqual(("Harbour at dawn", ""), self.shown(photo_id))
+        self.assertEqual("", self.held(path)["XMP:Title"])
+
+    def test_a_caption_another_program_changed_is_not_written_over(self):
+        """A caption save names the caption its page read and is refused (409) when the file holds another: the stamp
+        alone can be kept (a copy keeps its times). A save of a caption naming none is a 400, never a write over the
+        file's; a save that leaves the caption alone does not compare it."""
+        held = {"XMP:Title": "Pier at noon", "IPTC:ObjectName": "Pier at noon", "XMP:Description": "Oars stacked"}
+        path, photo_id = self.made("d.jpg", 94, held)
+        record = self.record(photo_id)
+        before = self.held(path)
+        stale = {**page_writes.base_of(record), "caption": "An older caption"}
+        refused = self.save(record, caption="Gulls over the slipway", base=stale)
+        self.assertEqual((409, True), (refused.status_code, refused.get_json().get("changed_on_disk")), refused.data)
+        unnamed = self.save(record, caption="Gulls over the slipway", base=page_writes.base_of(record))
+        self.assertEqual(400, unnamed.status_code, unnamed.data)
+        self.assertEqual(before, self.held(path), "nothing written")
+        self.saved(self.save(record, tags=["Trips/Coast", "Trips/Lakes"], base=stale))
+        self.assertEqual("Oars stacked", self.held(path)["XMP:Description"])
+
+    def test_a_clips_caption_is_refused_before_anything_is_read_or_recorded(self):
+        """A clip's caption is not written (fields.CLIP_WRITES): its save is refused with its sentence, nothing planned."""
+        os.makedirs(self.folder, exist_ok=True)
+        clip = os.path.join(self.folder, "e.mp4")
+        with open(clip, "wb") as handle:
+            handle.write(bytes(64))
+        earlier = self.last_change()
+        reply = self.post("/photos/write", {"op": "set", "changes": {clip: {
+            "id": None, "title": "", "tags": [], "caption": "Gulls over the slipway",
+            "base": {"tags": [], "title": "", "caption": ""}}}})
+        self.assertEqual(400, reply.status_code, reply.data)
+        self.assertIn(images.CLIP_NOT_EDITED, page_writes.why(reply.get_json()))
+        self.assertEqual(earlier, self.last_change())
 
     def test_smart_rename_names_a_photo_by_its_title(self):
         path, _photo_id = self.made("Regatta - 07.jpg", 66, {"XMP:Title": "Pier at noon",

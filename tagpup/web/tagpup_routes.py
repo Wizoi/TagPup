@@ -1007,17 +1007,20 @@ def _stamp_of(sent):
 
 
 def _base_of(sent):
-    """(the `base` a write names, {"tags": [str], "title": str}, None) or (None, why it cannot be read). A null one is
+    """(the `base` a write names, {"tags": [str], "title": str} and the "caption" and "date_taken" it carries, None) or
+    (None, why it cannot be read). A null one is
     refused as a shape: a page refuses a save from a photo it could not read before sending it, in its own words
     (web/common/photo-write.js UNREADABLE_SAVE)."""
     ok = (isinstance(sent, dict) and isinstance(sent.get("tags", []), list)
           and all(isinstance(tag, str) for tag in sent.get("tags", [])) and isinstance(sent.get("title", ""), str)
-          and isinstance(sent.get("date_taken", ""), str))
+          and isinstance(sent.get("date_taken", ""), str) and isinstance(sent.get("caption", ""), str))
     if not ok:
-        return None, 'base must be {"tags": [text], "title": text, "date_taken": text (a save of a date)}.'
+        return None, ('base must be {"tags": [text], "title": text, "caption": text (a save of a caption), '
+                      '"date_taken": text (a save of a date)}.')
     base = {"tags": sent.get("tags", []), "title": sent.get("title", "")}
-    if "date_taken" in sent:
-        base["date_taken"] = sent["date_taken"]
+    for key in ("caption", "date_taken"):
+        if key in sent:
+            base[key] = sent[key]
     return base, None
 
 
@@ -1245,7 +1248,7 @@ def _taken_reply(taken, stamp):
 CHANGE_KEYS = ("add", "remove")
 
 #: What one photo of a write's `set` may say, beside its `id` (tagpup.services.photo_writes).
-SET_KEYS = ("title", "tags", "date_taken", "stamp", "base")
+SET_KEYS = ("title", "tags", "date_taken", "stamp", "base", "caption")
 
 
 def _photo_id(sent):
@@ -1309,11 +1312,14 @@ def _shift_change(changes, params):
 
 
 def _set_change(changes):
-    """({path: (id or None, {"title", "tags", "date_taken", "stamp", "base"} as tagging.save_photo takes them)}, None) of
-    a `set`'s `changes`, ONE photo's, or (None, the sentence that refuses it). Its photo read as every op's are (_entries).
-    A set names the `base` its record read, always."""
+    """({path: (id or None, {"title", "tags", "date_taken", "stamp", "base", "caption"} as tagging.save_photo takes
+    them)}, None) of a `set`'s `changes`, ONE photo's, or (None, the sentence that refuses it). Its photo read as every
+    op's are (_entries). A set names the `base` its record read, always; a set of a caption (a text: none or null leaves
+    the caption alone) names the caption it read in it, else it would write over a caption another program changed,
+    and a base's caption is compared only for a set of a caption."""
     shape = ('Send changes as {path: {"id": photo id or null, "title": text, "tags": [tags], "date_taken": text, '
-             '"stamp": {"mtime": number, "size": number}, "base": {"tags": [tags], "title": text}}}, one photo.')
+             '"caption": text, "stamp": {"mtime": number, "size": number}, "base": {"tags": [tags], "title": text, '
+             '"caption": text (with a caption)}}}, one photo.')
     if isinstance(changes, dict) and len(changes) > 1:
         return None, shape
     found, why = _entries(changes, ("id", *SET_KEYS), shape)
@@ -1326,8 +1332,14 @@ def _set_change(changes):
     base, why_base = _base_of(change["base"])
     if why or why_base:
         return None, why or why_base
+    caption = change.get("caption")
+    if caption is None:
+        base.pop("caption", None)
+    elif not isinstance(caption, str) or "caption" not in base:
+        return None, shape
     return {path: (photo_id, {"title": change.get("title"), "tags": change.get("tags", []),
-                              "date_taken": change.get("date_taken"), "stamp": stamp, "base": base})}, None
+                              "date_taken": change.get("date_taken"), "stamp": stamp, "base": base,
+                              "caption": caption})}, None
 
 
 def _faces_unnamed(result):
