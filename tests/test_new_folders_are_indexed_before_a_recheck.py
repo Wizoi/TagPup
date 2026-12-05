@@ -123,14 +123,17 @@ class TheSameFolderAskedTwice(_Queue):
     def test_one_asked_for_as_new_while_it_is_indexed_runs_again_ahead_of_the_rechecks(self):
         self.start("Harbour Day", new=True)
         self.start("Old Meet")
+        listed = []
 
         def files_arrive():
             self.start("Harbour Day")             # the watcher's re-check first,
             self.start("Harbour Day", new=True)   # then its new files: the ask is new
             self.start("Harbour Day")             # and a re-check after does not undo that
+            listed.append(self.waiting()[1])
         self.during["Harbour Day"] = files_arrive
         self.queue.run_pending()
         self.assertEqual(["Harbour Day", "Harbour Day", "Old Meet"], self.ran)
+        self.assertEqual([["Harbour Day", "Old Meet"]], listed, "the Folders tab lists the run once more first")
 
     def test_a_batch_asked_as_new_is_one_job_ahead_and_a_folder_of_it_waiting_moves_with_it(self):
         self.start("Old Meet")
