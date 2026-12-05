@@ -305,6 +305,8 @@ Video = collections.namedtuple("Video", "path size mtime content_type")
 
 #: Why a video's bytes are not read while a delete of its file is under way (recycle_bin.being_deleted): a 409.
 BEING_DELETED = "This video is being deleted."
+#: Why a path that names no clip by its name (images.is_clip) is not served as one: a 400, and its file is not looked at.
+NOT_A_CLIP = "This file is not a video."
 
 
 def video(library, photo_id):
@@ -322,12 +324,24 @@ def video(library, photo_id):
             conn.close()
     if row is None or row[1] != "video":
         raise NotFound("There is no video %d in this library." % photo_id)
-    path = row[0]
+    return video_at(row[0], "The file of video %d is not there." % photo_id)
+
+
+def video_at(path, gone="This video's file is not there."):
+    """The Video of the clip at `path`: the one rule for which clip a path names and whether its bytes may be served,
+    whether the path is a library's row's (`video`) or the page's, for a clip of a folder no library holds (Organize of
+    a folder before it is indexed; DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH). Refused for a path that
+    names no clip by its name (images.is_clip, as the index gives a row its kind), its file not looked at; Conflict
+    (BEING_DELETED) while a delete of its file is under way (recycle_bin.being_deleted, by paths.key: however the path is
+    spelled); Unavailable when its share is away or the file refuses to be read (shares.reachable_stamp: one bounded
+    look, a 503); NotFound, saying `gone`, when its file is not there."""
+    if not path or not images.is_clip(path):
+        raise Refused(NOT_A_CLIP)
     if recycle_bin.being_deleted(path):
         raise Conflict(BEING_DELETED)
     stamp = shares.reachable_stamp(path, "video")
     if stamp is None:
-        raise NotFound("The file of video %d is not there." % photo_id)
+        raise NotFound(gone)
     return Video(path, stamp[1], stamp[0], images.content_type(path))
 
 
@@ -335,14 +349,13 @@ def video(library, photo_id):
 PLAN_SECONDS = 20
 
 
-def clip_plan(library, photo_id, find_ffmpeg):
-    """What the clip `photo_id` of `library` needs before a browser plays it, as /api/clip/convert-plan answers it:
-    {"action", "sentence"}, tagpup.files.convertible's plan of what ffprobe finds in it (video_frames.streams, one run
-    within PLAN_SECONDS; `find_ffmpeg` is tagpup.config.locate_ffmpeg). Raises as `video` does (NotFound, Conflict,
-    Unavailable, paths.RootsError); Unavailable with ffprobe's sentence when it could not be read just now (its share
-    away, the deadline passed, ffmpeg gone); Refused with it when ffprobe cannot read the file as a video. Reads the
-    file's header; writes nothing."""
-    found = video(library, photo_id)
+def clip_plan(found, find_ffmpeg):
+    """What the clip `found` (a Video: `video`, by a library's id, or `video_at`, by its path) needs before a browser
+    plays it, as /api/clip/convert-plan answers it: {"action", "sentence"}, tagpup.files.convertible's plan of what
+    ffprobe finds in it (video_frames.streams, one run within PLAN_SECONDS; `find_ffmpeg` is
+    tagpup.config.locate_ffmpeg). Raises Unavailable with ffprobe's sentence when it could not be read just now (its
+    share away, the deadline passed, ffmpeg gone); Refused with it when ffprobe cannot read the file as a video. Reads
+    the file's header; writes nothing."""
     tools = find_ffmpeg()
     if tools.problem:
         raise Unavailable(tools.problem)
