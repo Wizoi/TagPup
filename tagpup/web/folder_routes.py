@@ -49,9 +49,10 @@ def folder_index_start():
         requested = [body.get("folder_path")] if body.get("folder_path") else []
     if not isinstance(requested, list):
         return responses.error(400, "folder_paths must be a list")
-    # Adding a folder, as TagPup's Add does (tagpup.services.libraries.add).
+    # Adding a folder, as TagPup's Add does (tagpup.services.libraries.add): new work, its files have no row yet, so
+    # its job waits ahead of any that only re-checks (IndexQueue.start's `new`; docs/plans/new-work-first.md).
     result = library_actions.add(library, requested, lambda folders: state.runtime().index_queues.of(library).start(
-        folders, runtimes.index_folder(library)))
+        folders, runtimes.index_folder(library), new=True))
     suggestion_jobs.dropped_by_add(library, requested)
     if result.refused:
         return responses.refused(result)

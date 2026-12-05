@@ -806,7 +806,7 @@ def could_not_look(result):
 
 
 @roots_service.canonical_args("folder")
-def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), ignored=()):
+def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), ignored=(), queue_new=None):
     """Bring `library` in step with its folders (or with `folder`), reading changed files
     through `fields` (field_values.opened; None, one of its own over the ExifTool on PATH); a dry run unless `apply`. A Result on the
     maintenance scaffold: `changed` is the rows the change changed (details["changed"]:
@@ -819,7 +819,9 @@ def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), i
 
     Applied, the folders holding new files are handed to `queue(folders)`, which returns
     the index queue's Result (tagpup.jobs.indexing.IndexQueue.start): details["queued"] is
-    the folders it queued. Without a queue they are reported, not queued. Then the run is
+    the folders it queued; through `queue_new(folders)` instead, when one is given and the sync found files with no
+    row (its count `new`), so the index queue runs them ahead of the jobs that only re-check (IndexQueue.start's `new`;
+    docs/plans/new-work-first.md). Without a queue they are reported, not queued. Then the run is
     recorded (tagpup.store.job_runs.record_sync) -- unless it was refused or its write failed, when
     nothing is queued or recorded, or it was of one folder and found and changed nothing (worth_recording); a record that cannot be written is one of
     details["warnings"], not a failure of the write. details["in_step"] says whether the
@@ -841,7 +843,7 @@ def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), i
             # until it ends, and another process changing the library's roots stops it, cleanly.
             with roots_service.pinned(library), (field_values.opened(None) if fields is None
                                                  else contextlib.nullcontext(fields)) as fields:
-                result = _sync(library, folder, apply, fields, queue, roots, ignored, started)
+                result = _sync(library, folder, apply, fields, queue, queue_new, roots, ignored, started)
         except (roots_service.RootsChanged, roots_service.Unplaced) as stop:
             result = _not_run(stop, apply)
         except Exception as e:
@@ -917,7 +919,7 @@ def not_run(why, apply, waited=False):
 GONE_BEFORE_QUEUED = "gone or away before it was queued"
 
 
-def _sync(library, folder, apply, fields, queue, roots, ignored, started):
+def _sync(library, folder, apply, fields, queue, queue_new, roots, ignored, started):
     held = {}
 
     def plan(found_library):
@@ -953,7 +955,7 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
     queued = 0
     if new_folders and queue is not None:
         try:
-            outcome = queue(new_folders)
+            outcome = (queue_new if queue_new is not None and planned.counts["new"] else queue)(new_folders)
             queued = outcome.changed
             for what, why in outcome.skipped:
                 result.skip(what, why)
