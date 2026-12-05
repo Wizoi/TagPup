@@ -335,7 +335,7 @@ def video_at(path, gone="This video's file is not there."):
     (BEING_DELETED) while a delete of its file is under way (recycle_bin.being_deleted, by paths.key: however the path is
     spelled); Unavailable when its share is away or the file refuses to be read (shares.reachable_stamp: one bounded
     look, a 503); NotFound, saying `gone`, when its file is not there."""
-    if not path or not images.is_clip(path):
+    if not images.is_clip(path):
         raise Refused(NOT_A_CLIP)
     if recycle_bin.being_deleted(path):
         raise Conflict(BEING_DELETED)
