@@ -337,7 +337,7 @@ describe("Scenario F16: a caption beside the title", () => {
 
   test("the page's sentences are the server's refusals (tagging.CAPTION_NEEDS_TITLE, TITLE_UNDER_CAPTION)", async (t) => {
     const ctx = await page(t, [titled()]);
-    const box = pageExports(ctx.window, "web/tagpup/caption-box.js");
+    const box = pageExports(ctx.window, "web/common/photo-write.js");
     assert.deepEqual([SAVE_REPLIES.status.caption_needs_title, SAVE_REPLIES.status.title_under_caption], [400, 400]);
     assert.deepEqual([box.CAPTION_NEEDS_TITLE, box.TITLE_UNDER_CAPTION], [NEEDS_TITLE, UNDER_CAPTION],
       "the page says another sentence than the server");

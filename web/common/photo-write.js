@@ -1,8 +1,35 @@
 // Both pages' write of one photo's title, tags and Date Taken (POST /api/photos/write, op `set`), and the stamp and base it
 // names: the file as the page read it, which the server compares under its lock and refuses a write over when it
 // changed (docs/plans/phone-viewer.md, moved from web/tagpup/edits.js); and both pages' one rule for that refusal, read
-// again and sent once more (postOrSendAgain). What a page shows of a refusal is its own.
+// again and sent once more (postOrSendAgain). What a page shows of a refusal is its own; and both pages' rules of a
+// caption (docs/plans/photo-caption-field.md): when two say the same, and when one may not be left without a title.
 import { api } from './api.js';
+
+/** The server's sentence of a caption on a photo left with no title (tagging.CAPTION_NEEDS_TITLE). */
+export const CAPTION_NEEDS_TITLE = 'A caption needs a title: type the title first.';
+/** The server's sentence of a title cleared under the photo's caption (tagging.TITLE_UNDER_CAPTION). */
+export const TITLE_UNDER_CAPTION = 'A title cannot be cleared while the photo has a caption: clear the caption too, or give it a title.';
+
+/** A text as a caption is compared: its line breaks as a textarea gives them, the blanks around it gone (#3720). */
+function comparable(text) {
+    return String(text || '').replace(/\r\n?/g, '\n').trim();
+}
+
+/** Do two captions say the same? One stored with CRLF is the one a box shows with LF (#3720). Both pages' one rule. */
+export function sameCaption(a, b) {
+    return comparable(a) === comparable(b);
+}
+
+/**
+ * Why a photo holding the caption `held` may not be left holding the caption `caption` and no `title`, or null: its
+ * caption kept with its title cleared is TITLE_UNDER_CAPTION, another caption with no title CAPTION_NEEDS_TITLE (the
+ * server's two refusals, tagging.save_photo). A caption cleared with the title is never refused. The PC says it before
+ * a save is sent; the phone sends and shows the server's sentence.
+ */
+export function captionWithoutTitle(title, caption, held) {
+    if (!comparable(caption) || comparable(title)) return null;
+    return comparable(held) && sameCaption(caption, held) ? TITLE_UNDER_CAPTION : CAPTION_NEEDS_TITLE;
+}
 
 /**
  * The stamp of the file a record was built from -- its modified time and size -- which a write names: the server

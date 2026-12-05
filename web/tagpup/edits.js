@@ -3,7 +3,7 @@
 import { dialogOpen, holdFocus, releaseFocus } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { baseName, pathKey, rekeyed, renamedBy, samePath } from './common/paths.js';
-import { UNREADABLE_SAVE, inTurn, postOrSendAgain } from './common/photo-write.js';
+import { UNREADABLE_SAVE, captionWithoutTitle, inTurn, postOrSendAgain, sameCaption } from './common/photo-write.js';
 import { captionProblem, leafOf, photoAlreadyHas, tagProblem, titleProblem } from './common/vocabulary.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
@@ -12,7 +12,7 @@ import {
     btnSaveDetails, inputAddPerson, inputAddTag, inputPhotoCaption, inputPhotoTitle, peopleDatalist, tagsDatalist
 } from './elements.js';
 import {
-    captionChanged, captionWithoutTitle, captionWritten, panelCaptionWithoutTitle, resetCaption, sameCaption, sayCaption,
+    captionChanged, captionWritten, panelCaptionWithoutTitle, resetCaption, sayCaption,
     typedCaption
 } from './caption-box.js';
 import { setStatus } from './status.js';
