@@ -293,7 +293,7 @@ export function saidOfSave(reply, said, sentAgain = said) {
 }
 
 /**
- * A save renamed the photo's file (its caption is part of the name): everything the page keeps by the photo's path moves
+ * A save renamed the photo's file (its title is part of the name): everything the page keeps by the photo's path moves
  * to the new one -- the record, the selection and its suggestions (the server keeps those by the photo's id, so they
  * were never lost, only filed under a name the page no longer asks for; finding #2415). The one place a rename is taken.
  */
@@ -440,7 +440,7 @@ export async function writeDetailEdits(fields, { intent = null, taken = null, pa
         console.error('Saved, but redrawing the page failed:', err);
     }
     if (data.rename_failed) {
-        // The caption is saved, the file keeps its name: said, and kept on the line until the next thing happens.
+        // The title is saved, the file keeps its name: said, and kept on the line until the next thing happens.
         setStatus('error', `Saved the title, but could not rename the photo: ${data.rename_failed}${pictureCheckSaid(data)}`,
             { transient: false });
     } else {
@@ -460,7 +460,7 @@ function settleFailedSaves(path, entry) {
 }
 
 export function refreshAfterDetailSave(photo, path, newTitle, added, reply) {
-    // Every record of the photo the page holds or keeps takes the save, re-keyed when its caption renamed it.
+    // Every record of the photo the page holds or keeps takes the save, re-keyed when its title renamed it.
     recordsWritten([photo], { [path]: photo.path });
     // `path !== photo.path` asks whether the file's spelling changed (a rename, even of case only): exact on purpose.
     if (path !== photo.path && samePath(state.activePhotoPath, path)) {

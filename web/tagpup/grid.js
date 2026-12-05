@@ -485,7 +485,7 @@ function buildThumbnailCard(photo) {
         input.className = 'thumbnail-filename-input';
         input.value = photo.title || '';
         input.placeholder = displayName;
-        input.title = "Type caption/title and press Enter to save";
+        input.title = "Type the title and press Enter to save";
 
         name.replaceWith(input);
         input.focus();
