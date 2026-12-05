@@ -171,5 +171,22 @@ class TestTheTailnetName(unittest.TestCase):
         self.assertIsNone(self.refusal("localhost:8080", allowed=""))
 
 
+class TestAPageOfAnotherSiteCannotEmbedAFile(unittest.TestCase):
+    """A web page the owner opens can put `<img src="http://localhost:8080/api/photo-file?path=...">` or a <video> on the
+    same route in itself: no Origin header goes with it, so only Sec-Fetch-Site says whose page asked (#3724)."""
+
+    def test_a_file_asked_for_by_another_site_is_refused(self):
+        for route in ("/api/photo-file", "/api/video-file"):
+            self.assertTrue(security.cross_site(route, "cross-site"), route)
+
+    def test_our_own_pages_and_programs_still_get_files(self):
+        for route in ("/api/photo-file", "/api/video-file"):
+            for site in ("same-origin", "same-site", "none", None):
+                self.assertFalse(security.cross_site(route, site), (route, site))
+
+    def test_other_routes_are_not_this_checks(self):
+        self.assertFalse(security.cross_site("/api/photo-thumb", "cross-site"))
+
+
 if __name__ == "__main__":
     unittest.main()
