@@ -351,8 +351,9 @@ export const SAVE_REPLIES = JSON.parse(fs.readFileSync(path.join(HERE, "fixtures
 /**
  * The reply of a save that wrote, as the real entry point made it (SAVE_REPLIES.no_rename), a route's function of (url,
  * body): its photo's own part (`written[path]`) says the file holds now what this save sent -- its tags, title and
- * caption as the `base`, the caption it sent (trimmed, as the server writes it), else the one it named as read, else "",
- * as the server's base always carries one (tagging.save_photo; a test of a photo holding a caption saved without it
+ * caption as the `base`, the caption it sent (trimmed, as the server writes it), else the one it named as read; else
+ * none, though the server's base always carries the file's (tagging.save_photo): the fake does not know it, and inventing
+ * one ("") would look like a page wiping the caption (#3752), so a test of a photo holding a caption saved without it
  * names its caption in `own.base`), `new_path` its path (not renamed), a stamp after the one it sent -- `own` over it (mtime, size, base, new_path,
  * taken, rename_failed; `taken` is null unless `own` names it, as the server spells it); `top` over what it
  * says of the write (file_only, with_rows, the faces it changed, pictures_refused). A page that ignores `written` keeps
@@ -364,9 +365,9 @@ export function saved(own = {}, top = {}) {
     const sent = savedPhoto(body);
     const tags = (sent.tags || []).slice();
     const stamp = sent.stamp ? { mtime: sent.stamp.mtime + 1, size: sent.stamp.size } : {};
-    const caption = typeof sent.caption === "string" ? sent.caption.trim() : (sent.base && sent.base.caption) || "";
+    const caption = typeof sent.caption === "string" ? sent.caption.trim() : sent.base && sent.base.caption;
     const wrote = { ...real.written.PHOTO, new_path: sent.path, tags,
-      base: { tags: tags.slice(), title: sent.title || "", caption }, ...stamp, ...own };
+      base: { tags: tags.slice(), title: sent.title || "", ...(typeof caption === "string" ? { caption } : {}) }, ...stamp, ...own };
     return { ...real, ...top, written: { [sent.path]: wrote } };
   };
 }

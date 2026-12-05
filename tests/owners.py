@@ -170,6 +170,14 @@ SCENARIOS = {
             "with 0, then indexing with its count filling while the tab is on screen, then its count alone on the same "
             "row; a cancel takes it off, another library's queue never shows, and the filter and a click find it as any "
             "folder."),
+    "V36": ("views", "On the phone page somebody writes a photo's caption from the Edit sheet: a captioned photo opens "
+            "the box under the Caption toggle, a caption stored with CRLF no edit (Close asks nothing, Save sends "
+            "nothing); a caption typed is sent with the caption read as its base, a title saved alone leaves the caption "
+            "as the file holds it; a caption changed on the PC is refused twice, the text kept, its box open; Back keeps "
+            "a caption typed as a draft that Edit puts back with its box open, the toggle tapped twice does not close it "
+            "over the text, Close asks; a clip has no toggle; a caption with no title and a title cleared under a "
+            "caption show the server's sentences, nothing checked before sending; emptying both is saved; text typed "
+            "while a Save is out is kept."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -340,6 +348,7 @@ _SCENARIO_FILES = {
            "scenario-queued-folders-in-the-folders-tab",
     "V33": "scenario-saving-while-the-index-writes",
     "V34": "scenario-tagging-a-folder-and-moving-on-without-losing-anything",
+    "V36": "scenario-writing-a-caption-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

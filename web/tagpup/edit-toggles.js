@@ -4,8 +4,8 @@
 // Adding a person or a keyword to the photo is the less common act: the pills show what the photo holds, and the box that
 // takes a new one (with its button) is shown by the pencil beside the pills (owner, 2026-11-02). It stays open once opened,
 // from photo to photo, so a run of tagging is not a click each; the pencil closes it again, except while a typed name
-// waits to be added (that text is a change not saved: edits.js counts it).
-import { addPeopleGroup, addTagsGroup, btnEditPeople, btnEditTags, inputAddPerson, inputAddTag } from './elements.js';
+// waits to be added (that text is a change not saved: edits.js counts it). The pencils are wired by each page's main
+// (the phone's caption toggle too: mobile-edit.js), so this module reaches no page's elements.
 
 /** `group` shown (`open`) or hidden, its pencil `button` saying which. */
 export function showGroup(button, group, open) {
@@ -28,9 +28,4 @@ export function wirePencil(button, group, input, waits = () => Boolean(input.val
         showGroup(button, group, !closing);
         if (!closing) input.focus();
     });
-}
-
-export function wireEditToggles() {
-    wirePencil(btnEditPeople, addPeopleGroup, inputAddPerson);
-    wirePencil(btnEditTags, addTagsGroup, inputAddTag);
 }

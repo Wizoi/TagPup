@@ -24,7 +24,7 @@ import { isVideo } from './media.js';
 import { createVGrid } from './vgrid.js';
 import { cardLabel, settleRoving, wireGridKeys } from './grid-keys.js';
 import { markStale } from './stale.js';
-import { captionWithoutTitle } from './caption-box.js';
+import { captionWithoutTitle } from './common/photo-write.js';
 import {
     applyEditedRecords, libraryCardKey, libraryCount, libraryIdOfPath, libraryIndexOfKey, libraryRecordAt, viewCountSaid
 } from './library-source.js';

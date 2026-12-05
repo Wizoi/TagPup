@@ -141,7 +141,14 @@
                 <input type="text" id="edit-add" class="edit-input" placeholder="Add a tag or a person" aria-label="Add a tag or a person"
                     autocomplete="off" enterkeyhint="done">
                 <div id="edit-matches" class="edit-matches"></div>
-                <label class="edit-label">Title <input type="text" id="edit-title" class="edit-input" autocomplete="off"></label>
+                <!-- The title, and its caption under the toggle (mobile-edit.js): closed until tapped, open on a photo holding one. -->
+                <div class="edit-title-line">
+                    <label class="edit-label" for="edit-title">Title</label>
+                    <button type="button" id="edit-caption-toggle" class="edit-toggle" aria-expanded="false"
+                        aria-controls="edit-caption">Caption</button>
+                </div>
+                <input type="text" id="edit-title" class="edit-input" autocomplete="off">
+                <textarea id="edit-caption" class="edit-input edit-caption hidden" rows="3" aria-label="Caption"></textarea>
                 <div id="edit-when" class="edit-when">
                     <label class="edit-label">Date Taken <input type="date" id="edit-date" class="edit-input"></label>
                     <input type="time" id="edit-time" class="edit-input" step="1" aria-label="Time taken">

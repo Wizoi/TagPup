@@ -9,8 +9,8 @@ import { wireRootsBanner } from './common/roots-banner.js';
 import { loadRules } from './common/validate.js';
 import { upper } from './hooks.js';
 import {
-    btnAddPerson, btnAddTag, btnApplyAllSingleSugg, btnApplyTimeshift, btnBrowseFolder,
-    btnBulkAddPeople, btnBulkAddTags, btnCarryForward, btnCreateDb, btnDeletePhoto, btnDeleteSelection,
+    addPeopleGroup, addTagsGroup, btnAddPerson, btnAddTag, btnApplyAllSingleSugg, btnApplyTimeshift, btnBrowseFolder,
+    btnBulkAddPeople, btnBulkAddTags, btnCarryForward, btnCreateDb, btnDeletePhoto, btnDeleteSelection, btnEditPeople, btnEditTags,
     btnFolderAutoApply, btnMirror, btnRefreshList, btnRotateLeft, btnRotateRight, btnSaveCaption, btnSaveTitle,
     btnSelectAllThumbnails, btnSelectNoneThumbnails, btnSuggestCancel, btnSuggestTags, btnSuggestTitleWand,
     btnUndo, bulkAddPeopleInput, bulkAddTagsInput, dbSelect, detailFileName, folderPathInput,
@@ -60,7 +60,7 @@ import { stepPhoto, wireKeyboard } from './navigation.js';
 import { enableSwipeNavigation } from './common/swipe.js';
 import { wireFaceBoxes } from './face-boxes.js';
 import { holdForWrite, resumeAfterWrite, wireMedia } from './media.js';
-import { wireEditToggles } from './edit-toggles.js';
+import { wirePencil } from './edit-toggles.js';
 import { wireCaptionBox } from './caption-box.js';
 import {
     bulkAddPeopleToSelection, bulkAddTagsToSelection, updateSelectedThumbnailsCount
@@ -195,7 +195,9 @@ document.addEventListener('DOMContentLoaded', () => {
     wireMedia();
     // Its Convert and Make smaller (MP4), beside its Delete (clip-convert.js).
     wireClipConvert();
-    wireEditToggles();
+    // The pencils that show the add boxes of the photo's people and keywords (edit-toggles.js).
+    wirePencil(btnEditPeople, addPeopleGroup, inputAddPerson);
+    wirePencil(btnEditTags, addTagsGroup, inputAddTag);
     wireCaptionBox();
 
     wireDateTakenModal();
