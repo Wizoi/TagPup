@@ -5,7 +5,9 @@
  * is a grey card with the play mark, asking for nothing, until the folder is scanned again after the index records it.
  * A folder's card is selected by its path, a clip's too (a folder view's selection is by path, not by id, whatever
  * picture the card shows). Opening a recorded clip plays it from /api/video-file by its id, as a library view's does;
- * opening one not recorded says so and asks for nothing. A folder's counts say its photos and its videos apart, and Smart
+ * opening one not recorded -- a phone-sync folder organized before it is indexed -- plays it by its path, what it needs
+ * asked by its path too, with no Convert or Make smaller (they work by id; DECISIONS 2026-12-04). Two clips opened in
+ * quick succession: the second takes the player, and the first's late answers say nothing. A folder's counts say its photos and its videos apart, and Smart
  * Rename's and Apply All's confirmations count what they will do, its photos and its videos (#2565; Suggest offers a clip
  * its tags, DECISIONS 2026-11-13). Fictional names only.
  */
@@ -27,9 +29,9 @@ const SCAN = [
   record("noon.mov", { media: "video" }),
 ];
 
-async function folderWithClips(t) {
+async function folderWithClips(t, more = []) {
   const server = new FakeServer()
-    .on("/api/folder/scan", SCAN.map((each) => ({ ...each })))
+    .on("/api/folder/scan", [...SCAN, ...more].map((each) => ({ ...each })))
     .on("/api/taxonomy/tree", [])
     .on("/api/people", [])
     .on("/api/tags", [])
@@ -100,22 +102,83 @@ describe("a folder's clip in the panel", () => {
     const src = ctx.document.getElementById("main-video").getAttribute("src") || "";
     assert.match(src, /\/api\/video-file\?id=41&/, "played by its id");
     assert.equal(ctx.document.getElementById("main-image").getAttribute("src"), "", "the image asks for nothing");
-    assert.equal(ctx.document.getElementById("video-unindexed-note").classList.contains("hidden"), true, "no note for a recorded clip");
   });
 
-  test("a clip the index has not recorded says so and asks for nothing", async (t) => {
+  const player = (ctx) => ctx.document.getElementById("main-video");
+  const byPath = (name) => `/api/video-file?path=${encodeURIComponent(`${FOLDER}\\${name}`)}&v=1000`;
+  const hidden = (ctx, id) => ctx.document.getElementById(id).classList.contains("hidden");
+  const fail = (ctx, code) => {
+    Object.defineProperty(player(ctx), "error", { value: { code }, configurable: true });
+    player(ctx).dispatchEvent(new ctx.window.Event("error"));
+  };
+  const PLAN = "This video's picture is mpeg4, a format browsers do not play: it plays here once it is converted (Convert to play).";
+
+  test("a clip the index has not recorded plays from /api/video-file by its path, with no Make smaller", async (t) => {
     const ctx = await folderWithClips(t);
     await open(ctx, "noon.mov");
-    assert.equal(ctx.document.getElementById("main-video").getAttribute("src"), null, "no video is asked for");
-    assert.equal(ctx.document.getElementById("main-image").getAttribute("src"), "", "nor its file as a picture");
-    assert.match(ctx.document.getElementById("status-text").textContent, /not been indexed/);
-    // The panel says it where the picture would be: no broken image, and what indexing the folder gives.
-    const note = ctx.document.getElementById("video-unindexed-note");
-    assert.equal(note.classList.contains("hidden"), false, "the note is shown");
-    assert.match(note.textContent, /Index the folder to play it here and to use Convert and Make smaller/);
-    assert.equal(ctx.document.getElementById("main-image").classList.contains("hidden"), true, "no broken image");
-    const fileOfAClip = ctx.server.urls().filter((url) => /photo-file|video-file/.test(url) && url.includes("noon"));
-    assert.deepEqual(fileOfAClip, []);
+    const src = player(ctx).getAttribute("src") || "";
+    assert.ok(src.endsWith(byPath("noon.mov")), `played by its path (${src})`);
+    assert.equal(hidden(ctx, "main-video"), false, "the player is shown");
+    assert.equal(ctx.document.getElementById("main-image").getAttribute("src"), "", "never its file as a picture");
+    assert.equal(hidden(ctx, "main-image"), true, "no broken image");
+    assert.deepEqual(ctx.server.urls().filter((url) => url.includes("photo-file") && url.includes("noon")), []);
+    Object.defineProperty(player(ctx), "videoWidth", { value: 160, configurable: true });
+    player(ctx).dispatchEvent(new ctx.window.Event("loadeddata"));
+    await wait(ctx, 20);
+    assert.equal(hidden(ctx, "btn-clip-shrink"), true, "Make smaller works by id: not offered");
+  });
+
+  test("one that does not play is asked what it needs by its path: its sentence said, no Convert offered", async (t) => {
+    const ctx = await folderWithClips(t);
+    ctx.server.first("/api/video-file", {}, { status: 206 }).first("/api/clip/convert-plan", { action: "REENCODE", sentence: PLAN });
+    await open(ctx, "noon.mov");
+    fail(ctx, 4);
+    await wait(ctx);
+    assert.equal(ctx.document.getElementById("status-text").textContent, PLAN);
+    const plans = ctx.server.urls().filter((url) => url.includes("/api/clip/convert-plan"));
+    assert.equal(plans.length, 1);
+    assert.ok(plans[0].endsWith(`/api/clip/convert-plan?path=${encodeURIComponent(`${FOLDER}\\noon.mov`)}`), plans[0]);
+    assert.equal(hidden(ctx, "btn-clip-convert"), true, "Convert works by id: not offered");
+  });
+
+  test("two clips opened in quick succession: the second plays, the first's late answer says nothing", async (t) => {
+    const ctx = await folderWithClips(t);
+    let answer;
+    ctx.server.first("/api/video-file", () => new Promise((resolve) => { answer = resolve; }), { status: 206 });
+    await open(ctx, "noon.mov");
+    assert.ok((player(ctx).getAttribute("src") || "").endsWith(byPath("noon.mov")), "the first is asked for");
+    fail(ctx, 4);                       // it fails, and the server, asked which it was, is slow to say
+    await open(ctx, "dusk.mp4");
+    assert.match(player(ctx).getAttribute("src") || "", /\/api\/video-file\?id=41&/, "the second takes the player");
+    answer({});
+    await wait(ctx);
+    assert.doesNotMatch(ctx.document.getElementById("status-text").textContent, /video|mpeg4/, "nothing said of the first");
+    assert.equal(ctx.server.urls().filter((url) => url.includes("/api/clip/convert-plan")).length, 0);
+  });
+
+  test("a write while a clip no library holds plays: it plays on after it, and another such clip is not taken for it", async (t) => {
+    const ctx = await folderWithClips(t, [record("tide.mov", { media: "video" })]);
+    const media = pageExports(ctx.window, "web/tagpup/media.js");
+    const playing = (at) => {
+      Object.defineProperty(player(ctx), "paused", { value: false, configurable: true });
+      Object.defineProperty(player(ctx), "readyState", { value: 1, configurable: true });
+      Object.defineProperty(player(ctx), "currentTime", { value: at, writable: true, configurable: true });
+      player(ctx).play = () => Promise.resolve();
+    };
+    await open(ctx, "noon.mov");
+    playing(12);
+    media.holdForWrite();
+    await open(ctx, "tide.mov");
+    playing(0);
+    media.resumeAfterWrite();
+    assert.equal(player(ctx).currentTime, 0, "another clip with no id is not sought to where the first was");
+    await open(ctx, "noon.mov");
+    playing(3);
+    media.holdForWrite();
+    player(ctx).currentTime = 0;        // the browser let go of the stream
+    media.resumeAfterWrite();
+    assert.equal(player(ctx).currentTime, 3, "the clip held plays on from where it was");
+    assert.ok((player(ctx).getAttribute("src") || "").endsWith(byPath("noon.mov")));
   });
 });
 

@@ -1,6 +1,7 @@
 // TagPup's page: the clip panel's Convert and Make smaller (MP4), beside its Delete: one clip, by its id, converted to an
 // MP4 as a batch of one on a thread of the server (POST /api/clip/convert, tagpup.services.convert), answered at once with
 // a ticket, how it ended read at /api/clip/converted?ticket=.
+//  * Both work by the clip's id: a folder's clip no library holds, played by its path (media.js), is offered neither.
 //  * Convert is offered for a clip the browser does not play whose plan says REENCODE: the plan media.js asked when the
 //    clip failed (GET /api/clip/convert-plan), never asked a second time. Make smaller is offered for a clip that plays
 //    with a picture (videoWidth above 0): nothing is asked of such a clip until the button is clicked, when its plan is
@@ -16,6 +17,7 @@
 import { api } from './common/api.js';
 import { cancelByTicket } from './common/batch-cancel.js';
 import { showEnded } from './common/batch-strip.js';
+import { clipPlanRoute } from './common/file-addresses.js';
 import { baseName, samePath } from './common/paths.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
@@ -66,7 +68,7 @@ export function clipActionsFollow() {
 
 /** media.js read the plan of the clip shown from `route` (it did not play): REENCODE offers Convert, with its `replaces`. */
 export function offerConvert(route, clip, plan) {
-    if (!plan || plan.action !== 'REENCODE' || mainVideo.dataset.route !== route) return;
+    if (!clip || !plan || plan.action !== 'REENCODE' || mainVideo.dataset.route !== route) return;
     state.clipConvert.offer = { route, clip: String(clip), mode: 'convert', replaces: plan.replaces || '' };
     draw();
 }
@@ -74,7 +76,7 @@ export function offerConvert(route, clip, plan) {
 /** The clip shown plays with a picture: Make smaller is offered, its plan asked when it is clicked. */
 function offerShrink() {
     const route = mainVideo.dataset.route;
-    if (!route || mainVideo.error || !(mainVideo.videoWidth > 0)) return;
+    if (!route || !mainVideo.dataset.clip || mainVideo.error || !(mainVideo.videoWidth > 0)) return;
     state.clipConvert.offer = { route, clip: mainVideo.dataset.clip, mode: 'shrink', replaces: null };
     draw();
 }
@@ -118,7 +120,7 @@ export async function convertShownClip() {
     if (replaces === null) {
         let plan;
         try {
-            plan = await api.json(`/api/clip/convert-plan?id=${encodeURIComponent(key)}`);
+            plan = await api.json(clipPlanRoute(photo));
         } catch (err) {
             endWith(key, live, `Not converted: what ${name} needs could not be read (${err.message}).`);
             return false;

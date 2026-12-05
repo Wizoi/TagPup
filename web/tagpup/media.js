@@ -1,15 +1,18 @@
 // TagPup's page: a video in the photo panel. A library view's card and photo carry `media` ('photo' or 'video', from the
 // library's row: GET /api/library/cards and /api/library/photo), and so does a folder's (GET /api/folder/scan); a record
-// without it is a photo. A video is played by the browser from GET /api/video-file by its id, which answers ranges, so
-// seeking asks for the part it needs.
+// without it is a photo. A video is played by the browser from GET /api/video-file by its id (or its path, below), which
+// answers ranges, so seeking asks for the part it needs.
 //
-//  * a folder's clip the index has not recorded has no id: nothing is asked, and the status line says it plays once
-//    the folder is indexed (its card is a placeholder until then: grid.js);
+//  * a folder's clip the index has not recorded has no id: it is played by its path (file-addresses.js videoRoute; a
+//    phone-sync folder organized before it is indexed, DECISIONS 2026-12-04), its card a placeholder until the index
+//    records it (grid.js); its tags, title and Date Taken are refused at its save, and Convert and Make smaller, which
+//    work by id, are not offered (clip-convert.js);
 //  * the panel shows one of the two: a video hides the image and empties its src, so the zoom and the face boxes, which
 //    look for a picture, stand down; a photo stops the video and shows the image (stale.js says whether it is there);
 //  * the video stops whenever the panel is hidden -- Back, Escape, another view, a folder -- and when another photo is
 //    shown. Stopped is no src at all: the browser lets go of the stream, and the server of the file;
-//  * the same video shown again (a refresh of the panel, a save) keeps playing where it is;
+//  * the same video shown again (a refresh of the panel, a save) keeps playing where it is; another selected before the
+//    first has loaded takes the player, and the first's stream is let go (its src replaced);
 //  * a video the browser cannot play says why on the status line: its file is gone, the share or the server is not
 //    answering, the server refused it in a sentence of its own (409: its file is being deleted, from this page or
 //    another), or what it needs to play, the server's sentence (GET /api/clip/convert-plan, tagpup.files.convertible:
@@ -27,9 +30,10 @@
 // clip. Zoom stands down because there is no picture. Its Convert and Make smaller follow the clip shown, Convert offered
 // from the plan read here (clip-convert.js).
 import { api } from './common/api.js';
-import { videoRoute } from './common/file-addresses.js';
+import { clipPlanRoute, videoRoute } from './common/file-addresses.js';
+import { samePath } from './common/paths.js';
 import { clipActionsFollow, offerConvert } from './clip-convert.js';
-import { mainImage, mainVideo, panelContent, videoUnindexedNote } from './elements.js';
+import { mainImage, mainVideo, panelContent } from './elements.js';
 import { setStatus } from './status.js';
 import { state } from './state.js';
 
@@ -44,21 +48,9 @@ export function isVideo(photo) {
  * with no picture (the notice says why).
  */
 export function showMedia(photo, pictureUrl) {
-    videoUnindexedNote.classList.add('hidden');
     if (!isVideo(photo) || photo.missing) {
         stopVideo();
         mainImage.src = pictureUrl;
-        return;
-    }
-    if (photo.id === undefined) {
-        // A folder's clip the index has not recorded: never its file as a picture (/api/photo-file refuses a video).
-        // The panel says why it does not play, in the picture's place (a broken image is no answer).
-        stopVideo();
-        mainImage.src = '';
-        mainImage.classList.add('hidden');
-        videoUnindexedNote.textContent = NOT_INDEXED;
-        videoUnindexedNote.classList.remove('hidden');
-        setStatus('ready', NOT_INDEXED, { transient: false });
         return;
     }
     mainImage.src = '';
@@ -67,7 +59,15 @@ export function showMedia(photo, pictureUrl) {
     const route = videoRoute(photo);
     if (mainVideo.dataset.route === route && !mainVideo.error) return;   // the same video again: it plays on (one that failed is asked again)
     mainVideo.dataset.route = route;
-    mainVideo.dataset.clip = String(photo.id);
+    mainVideo.dataset.plan = clipPlanRoute(photo);
+    // Its id (Convert's, clip-convert.js), or -- a clip no library holds -- its path: which clip a write's hold took.
+    if (photo.id !== undefined) {
+        mainVideo.dataset.clip = String(photo.id);
+        delete mainVideo.dataset.path;
+    } else {
+        delete mainVideo.dataset.clip;
+        mainVideo.dataset.path = photo.path;
+    }
     mainVideo.src = api.url(route);
     clipActionsFollow();
 }
@@ -79,11 +79,22 @@ export function stopVideo() {
     mainVideo.pause();
     mainVideo.removeAttribute('src');
     delete mainVideo.dataset.route;
+    delete mainVideo.dataset.plan;
     delete mainVideo.dataset.clip;
+    delete mainVideo.dataset.path;
     mainVideo.load();
     clipActionsFollow();
 }
 
+/** The clip in the player, as a write's hold remembers it: its id, or -- one no library holds -- its path. */
+function clipInPlayer() {
+    return { clip: mainVideo.dataset.clip, path: mainVideo.dataset.path };
+}
+
+/** Are `a` and `b` (clipInPlayer) one clip? By id, or by path however it is spelled (samePath). */
+function sameClip(a, b) {
+    return a.clip !== undefined || b.clip !== undefined ? a.clip === b.clip : samePath(a.path, b.path);
+}
 
 /**
  * A write to a photo file is about to start: a clip playing lets go of its file (the server reads it a range at a time, and a
@@ -92,7 +103,7 @@ export function stopVideo() {
  */
 export function holdForWrite() {
     if (state.heldForWrite || !mainVideo.getAttribute('src') || mainVideo.paused || mainVideo.ended) return;
-    state.heldForWrite = { clip: mainVideo.dataset.clip, time: mainVideo.currentTime };
+    state.heldForWrite = { ...clipInPlayer(), time: mainVideo.currentTime };
     mainVideo.pause();
     mainVideo.removeAttribute('src');
     mainVideo.load();
@@ -102,7 +113,7 @@ export function holdForWrite() {
 export function resumeAfterWrite() {
     const held = state.heldForWrite;
     state.heldForWrite = null;
-    if (!held || mainVideo.dataset.clip !== held.clip || mainVideo.classList.contains('hidden')) return;
+    if (!held || !sameClip(held, clipInPlayer()) || mainVideo.classList.contains('hidden')) return;
     const start = () => {
         mainVideo.currentTime = held.time;
         mainVideo.play().catch(() => {});   // the browser may refuse a play it did not see asked for: the clip then waits, paused
@@ -116,7 +127,6 @@ export function resumeAfterWrite() {
 const FORMAT = 'This video’s format cannot be played in this browser (an HEVC video needs the HEVC extension).';
 const UNREAD = 'This video could not be read.';
 const GONE = 'This video’s file is not there.';
-const NOT_INDEXED = 'This video is in a folder that has not been indexed. Index the folder to play it here and to use Convert and Make smaller.';
 const AWAY = 'This video could not be read just now: the share or the server is not answering. Open it again in a moment.';
 
 /** `sentence` on the status line, while the video at `route` is still the one shown. */
@@ -125,12 +135,13 @@ function sayOf(route, sentence) {
 }
 
 /**
- * Ask the server what clip `clip`, shown from `route`, needs before this browser plays it, and say its sentence (or its
- * refusal's: a share away, ffprobe unable to read it); `otherwise` when no sentence comes back.
+ * Ask the server what the clip shown from `route` (its id `clip`, none for one no library holds) needs before this browser
+ * plays it, and say its sentence (or its refusal's: a share away, ffprobe unable to read it); `otherwise` when no sentence
+ * comes back.
  */
 function sayWhatItNeeds(route, clip, otherwise) {
     if (mainVideo.dataset.route !== route) return;
-    api.fetch(`/api/clip/convert-plan?id=${encodeURIComponent(clip)}`).then(
+    api.fetch(mainVideo.dataset.plan).then(
         res => res.json().then(
             body => {
                 sayOf(route, (body && (res.ok ? body.sentence : body.error)) || otherwise);
