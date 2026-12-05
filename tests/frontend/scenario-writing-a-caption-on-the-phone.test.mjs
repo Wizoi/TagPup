@@ -376,4 +376,25 @@ describe("Scenario V36: writing a caption on the phone", () => {
     assert.deepEqual([lastSave(ctx.server).title, lastSave(ctx.server).caption], ["", ""]);
     assert.deepEqual([ctx.held.title, ctx.held.caption], ["", ""]);
   });
+  test("a draft Back kept while a Save was out holds only what the Save did not write (#3754)", async (t) => {
+    const ctx = await phone(t);
+    await openSheet(ctx);
+    const hold = holdSave(ctx);
+    type(ctx, "edit-caption", "Gulls at dusk");
+    await save(ctx);
+    type(ctx, "edit-title", "Harbour Day, morning");     // typed after the Save was tapped, before the reply
+    ctx.window.history.back();                            // Back: a draft of both
+    await settle(ctx);
+    hold.release();
+    await settle(ctx);
+    assert.equal(ctx.held.caption, "Gulls at dusk", "the Save wrote the caption");
+    Object.assign(ctx.held, { caption: "Terns on the breakwater", mtime: ctx.held.mtime + 5 });   // the PC changes it
+    click(ctx.window, el(ctx, "photo-edit"));
+    await settle(ctx);
+    assert.equal(box(ctx).value, "Terns on the breakwater", "the caption the Save wrote is not put back over the PC's");
+    assert.equal(el(ctx, "edit-title").value, "Harbour Day, morning", "the title typed after the Save is put back");
+    await save(ctx);
+    assert.equal(ctx.held.caption, "Terns on the breakwater", "the PC's caption is not written over");
+    assert.equal(typeof lastSave(ctx.server).caption, "undefined", "no caption is sent");
+  });
 });

@@ -318,9 +318,6 @@ function closeEdit() {
     byId('edit-sheet').classList.add('hidden');
 }
 
-/** Does `draft` (a kept typedNow) hold anything other than `sent`, the fields a Save sent (by id)? */
-const moreTyped = (sent, draft) => Boolean(draft) && Object.keys(typedOver(draft, sent)).length > 0;
-
 /** The title, caption and date typed and not saved -- the fields typed only -- kept by the photo's id for its sheet's next opening. */
 function keepDraft() {
     if (!state.edit || !state.edit.record) return;    // still reading: nothing typed or read, a draft kept stays
@@ -376,8 +373,12 @@ function save() {
             photoMoved(edit.id, data.new_path);
         }
         // The sheet that sent it still open, what is typed is in it (Back keeps it again): its draft goes. A draft kept by
-        // Back while the Save was out holds what was sent, or text typed after it: that is kept (#3754).
-        if (state.edit === edit || !moreTyped(sent, state.drafts.get(edit.id))) state.drafts.delete(edit.id);
+        // Back while the Save was out keeps only what was typed over what the Save wrote (#3754): a field it wrote is the
+        // file's now, and put back later it would be sent over what another program has written since.
+        const kept = state.drafts.get(edit.id);
+        const left = kept ? typedOver(kept, sent) : {};
+        if (state.edit === edit || !Object.keys(left).length) state.drafts.delete(edit.id);
+        else state.drafts.set(edit.id, left);
         photoWritten(edit.id, { title: record.title, taken: record.taken, path: record.path });
         if (state.edit === edit) {
             // What was typed on after Save is kept (#3754); a field as sent, or never typed in, is the file's now.
