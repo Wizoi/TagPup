@@ -43,13 +43,14 @@ function megabytes(bytes) {
 }
 
 /** The key a clip's offer and live ticket are kept under: its id, or -- one no library holds -- its path's pathKey. */
-function clipKey(id, path) {
+function clipKey(photo) {
+    const { id, path } = clipNamed(photo);
     return id !== undefined ? String(id) : (path ? pathKey(path) : null);
 }
 
 /** The clip shown in the panel (clipKey of what media.js put on the player), or null. */
 function shownClip() {
-    return mainVideo.dataset.route ? clipKey(mainVideo.dataset.clip, mainVideo.dataset.path) : null;
+    return mainVideo.dataset.route ? clipKey({ id: mainVideo.dataset.clip, path: mainVideo.dataset.path }) : null;
 }
 
 /** The buttons, the line and the Cancel, as the clip shown and its live ticket say. */
@@ -113,7 +114,7 @@ export async function convertShownClip() {
     if (!route || !offer || offer.route !== route) return false;
     const key = offer.clip;
     if (state.clipConvert.live[key]) return false;
-    const photo = state.folderPhotos.find(p => clipKey(p.id, p.path) === key);
+    const photo = state.folderPhotos.find(p => clipKey(p) === key);
     if (!photo) return false;
     if (hasUnsavedEdits()) {
         setStatus('error', SAVE_CLIP_FIRST, { transient: false });
