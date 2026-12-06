@@ -21,7 +21,8 @@ the rows, and a removal of photo_index's root would have recorded 43 MB of raw_m
 settings as the change found them. A set's undo is refused, besides, while a later change not undone recorded a photo's
 path under the root (a photo indexed or deleted under it since): undone after it, that change's own undo would write a
 row of a root the library no longer has. The same holds the other way (journal.LATER_OWN, `_stands`): a removal refuses
-the undo of an earlier change not undone that recorded a value of the root in any journaled column it respells or a
+the undo of an earlier change not undone that recorded a value of the root in any journaled column it respells (not
+the JSON columns of an earlier set or removal, which record their names alone, #3681) or a
 folder setting's line of it (a sync's removal of a photo under it, a rename, a photo read again, a suggestion, a folder
 ignored), shared with it or not, until the removal is undone; a set or a
 removal does not refuse an earlier change for the photo and suggestion rows they share (SPELLED), nor for a folder

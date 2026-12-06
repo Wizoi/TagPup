@@ -1230,6 +1230,8 @@ def _unfiled(conn, writes):
 #: operation's name: way(conn, change_id, recorded, again)}, which writes the way back (again: the change once more, for
 #: the rehearsal's round trip) in the caller's transaction, `recorded` the change's rows as recorded (RowChanges), and
 #: raises Refusal. Their rows still stand for the journal's account (refusal: a later change of one of them refuses).
+#: A kind in it may record a column by its name alone, old and new NULL (roots_convert._as_recorded: the metadata text
+#: of every photo it converts); no reader but its own way back may take such a NULL for a value (#3681).
 #: Filled by tagpup.store.roots_convert, which this module imports at its end so that every process that can undo a
 #: change has them.
 OWN_UNDO = {}
