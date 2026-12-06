@@ -6,8 +6,8 @@ read back, not at the undo. A write the library refuses (segment_edits.new_file'
 wrote nothing not kept: never handed to ExifTool's write.
 
 The index's bake of a folder of JPEGs starts none either (the run no longer starts one before its first folder); a
-folder holding a PNG, whose read is ExifTool's until P1, fails once at that read with the start's own error, never as
-an unreadable line a photo.
+folder holding a PNG, whose read and write are ExifTool's until P1, is refused once before it is planned
+(Fields.ready_to_write, NOT_STARTED_TO_WRITE: no ExifTool starts), the run ended, never an unreadable line a photo.
 
 ExifToolSession is patched to raise while each scenario runs, so any start fails the test; the photos are made, and read
 back, by real ExifTool outside that window (tests/corpus.py, the oracle). Fails on the code before cut 2a (b30e76e8):
@@ -130,7 +130,7 @@ class TheIndexsBakeWithNoExifTool(unittest.TestCase):
             return bake_after_index.bake_folders(self.library, exiftool_fields.opened(self, EXIFTOOL),
                                                  index_bake.DETECTOR, folders, {})
 
-    def test_a_folder_of_jpegs_is_baked_with_none_and_a_folder_holding_a_png_fails_once_at_its_read(self):
+    def test_a_folder_of_jpegs_is_baked_with_none_and_one_holding_a_png_is_refused_before_it_is_planned(self):
         a, b = self.picture("a.jpg", (200, 40, 40)), self.picture("b.jpg", (40, 200, 40))
         self.indexed_not_baked()
         starts = []
