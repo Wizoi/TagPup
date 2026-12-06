@@ -12,7 +12,10 @@ added to library.ignored (those under the new root holding no indexed photo: tag
 under the library's write lock, the derived tables rebuilt (derived.rebuild_all) and the rows held to the roots
 (roots_check) before the commit; each ONE change of the journal, SET or REMOVE with the root's name, whose rows of the
 journaled tables (photos, suggestions, settings) are ordinary RowChanges, so a later change of one of them refuses its
-undo (journal.refusal). The other tables (change_files, added_folders) are converted by their structure both ways.
+undo (journal.refusal). They are recorded with each converted row's key and paths, and the JSON columns it respelled
+(JSON_COLUMNS) by their name alone, their text neither old nor new (_as_recorded): its way back computes them again from
+the rows, and a removal of photo_index's root would have recorded 43 MB of raw_metadata twice. The other tables
+(change_files, added_folders) are converted by their structure both ways.
 
 **Its undo is its own** (journal.OWN_UNDO, `_way_back`): the other direction run on the rows as they are now, and the
 settings as the change found them. A set's undo is refused, besides, while a later change not undone recorded a photo's
@@ -330,7 +333,8 @@ def _holds_root(name):
 def _recorded_of(conn, change_id, name):
     """Did change `change_id` record a value of root `name`, before or after: a photo's path, the SourceFile in its
     raw_metadata, a path in a suggestion (every journaled column _shift respells), a folder setting's line? Its rows of
-    those columns by idx_change_rows_change, the first found ends the read."""
+    those columns by idx_change_rows_change, the first found ends the read. A set or a removal recorded its JSON columns'
+    text as NULL (_as_recorded): its paths and its settings name the root, and its way back puts back no other value."""
     holds = _holds_root(name)
     for table, column, key_text, old, new in conn.execute(
             "SELECT table_name, column_name, row_key, old, new FROM change_rows WHERE change_id = ? AND (%s)"
@@ -414,6 +418,21 @@ def _prepare(conn, name, address, places, forward):
         reasons.append("%d row(s) would be left wrong for the library's roots (roots check)%s" % (own, "".join(
             "; %s: remove it, or undo its set, first" % (AROUND % (other, name)) for other in outer)))
     return report, roots, address
+
+
+def _as_recorded(changes):
+    """`changes`, a set's or a removal's RowChanges as written, as the journal keeps them: each JSON column a row's
+    conversion respelled (JSON_COLUMNS) named, with NULL old and new. The row's key and column stand in the journal's
+    account still (journal.refusal: a later change of the row, or a write of its photo's file into a FOLLOWED column,
+    refuses the undo); the way back (_way_back) computes the text again from the rows and reads only the settings
+    recorded, so no reader takes the text, and photo_index holds 43 MB of raw_metadata under its root."""
+    blank = {(table, column) for table, _key, column, _to_row_form, _to_native_form in JSON_COLUMNS}
+    kept = []
+    for each in changes:
+        columns = [column for column in each.new or () if (each.table, column) in blank]
+        kept.append(journal.RowChange(each.action, each.table, each.key, dict(each.old, **dict.fromkeys(columns)),
+                                      dict(each.new, **dict.fromkeys(columns))) if columns else each)
+    return kept
 
 
 def preview(db_path, name, places=None, address="", remove=False):
@@ -502,7 +521,8 @@ def change(db_path, name, places=None, address="", remove=False, ignored=(), app
                     conn.rollback()
                     return report
                 summary = {"root": name, "address": report["address"], "converted": report["converted"]}
-                report["change"] = journal.record(conn, (REMOVE if remove else SET) % name, _changes, summary)
+                report["change"] = journal.record(conn, (REMOVE if remove else SET) % name, _as_recorded(_changes),
+                                                  summary)
                 journal._reached("forward written")
                 conn.commit()
                 return report

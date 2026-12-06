@@ -10,8 +10,10 @@ holding one folder share a root of one name and are refused a second name at its
 rows, or of a photo under the root since, refuses the undo until it is undone first. Roots nest as the owner's map has
 them (one outer root, two inside it; the deeper root wins): the outer root set over rows under a place only the map keeps
 takes them all; set on a library holding an inner root, it takes only the rows outside it; an inner root set over rows the
-library holds under its outer root is refused with their count (moving rows between roots is not built). Fictional
-names; a home of the test's own; rows as the indexer stores them (tests/roots_library.py).
+library holds under its outer root is refused with their count (moving rows between roots is not built). The journal
+keeps each converted row's key and paths, never the text of its metadata (photo_index: 43 MB of it under its root): a set
+or a removal recorded before, holding the text, undoes as one recorded now does. Fictional names; a home of the test's
+own; rows as the indexer stores them (tests/roots_library.py).
 """
 import json
 import os
@@ -64,6 +66,12 @@ class SettingARoot(unittest.TestCase):
     def change_of(self, result):
         self.assertIsNone(result.refused, result.refused)
         return result.details["change"]
+
+    def recorded(self, change):
+        """{(table, column): (rows, bytes of their old and new values)} of what change `change` recorded."""
+        return {(table, column): (rows, size) for table, column, rows, size in self.side.rows(
+            "SELECT table_name, column_name, COUNT(*), SUM(COALESCE(LENGTH(old), 0) + COALESCE(LENGTH(new), 0))"
+            " FROM change_rows WHERE change_id = ? GROUP BY table_name, column_name", (change,))}
 
     # ---- the owner's flow --------------------------------------------------------------------------------------------
 
@@ -118,6 +126,51 @@ class SettingARoot(unittest.TestCase):
         self.assertIsNone(undone.refused, undone.refused)
         self.assertEqual(set_rows, sorted(self.side.raw_paths()))
         self.assertEqual(rl.ADDRESS, self.side.library_roots()[0]["address"], "the share's address the set gave it")
+
+    def test_a_set_and_a_removal_record_each_converted_row_by_its_paths_not_its_metadata_text(self):
+        """photo_index holds 60,086 photos under its root, 43 MB of raw_metadata: a removal that recorded each one's text
+        old and new would add about 100 MB to the journal. The owner sets the root, removes it, clicks Undo on the set
+        (refused while the removal stands, nothing written), then undoes both in order. Each change recorded every
+        converted row by its key -- its paths with their values, the metadata and the suggestion it respelled by their
+        column and no text -- and the library is as it was."""
+        before = self.state()
+        first = self.change_of(self.set())
+        removed = self.change_of(roots_service.remove_root(self.side.library, rl.NAME, apply=True))
+        for change in (first, removed):
+            with self.subTest(change=change):
+                held = self.recorded(change)
+                self.assertEqual((self.under, 0), held[("photos", "raw_metadata")], "a converted photo's text recorded")
+                self.assertEqual((1, 0), held[("suggestions", "raw")], "a suggestion's text recorded")
+                self.assertEqual(self.under, held[("photos", "path")][0])
+                self.assertGreater(held[("photos", "path")][1], 0, "the paths are recorded with their values")
+        both = self.state()
+        because = "change %d (%s), applied after it" % (removed, roots_convert.REMOVE % rl.NAME)
+        self.assertIn(because, journal_service.undo(self.side.library, first, apply=True).refused)
+        self.assertEqual(both, self.state(), "a refused undo wrote")
+        for change in (removed, first):
+            rehearsed = journal_service.undo(self.side.library, change, apply=False)
+            self.assertTrue(rehearsed.details["rehearsal"]["exact"], rehearsed.details["rehearsal"])
+            self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
+        self.assertEqual(before, self.state())
+
+    def test_a_set_and_a_removal_recorded_with_their_metadata_text_still_undo(self):
+        """A set and a removal recorded before the journal left the text out (each photo's raw_metadata old and new):
+        undone from History, each goes through and the library is as it was. Nothing rewrites the rows they hold."""
+        before = self.state()
+        with mock.patch.object(roots_convert, "_as_recorded", side_effect=list):
+            first = self.change_of(self.set())
+            set_rows = sorted(self.side.raw_paths())
+            removed = self.change_of(roots_service.remove_root(self.side.library, rl.NAME, apply=True))
+        for change in (first, removed):
+            self.assertGreater(self.recorded(change)[("photos", "raw_metadata")][1], 0, "recorded as before")
+        for change in (removed, first):
+            rehearsed = journal_service.undo(self.side.library, change, apply=False)
+            self.assertTrue(rehearsed.details["rehearsal"]["exact"], rehearsed.details["rehearsal"])
+            self.assertIsNone(journal_service.undo(self.side.library, change, apply=True).refused)
+            if change == removed:
+                # The root's row is inserted again, at the time of the undo: its paths are the set's.
+                self.assertEqual(set_rows, sorted(self.side.raw_paths()))
+        self.assertEqual(before, self.state())
 
     # ---- how it fails ------------------------------------------------------------------------------------------------
 
