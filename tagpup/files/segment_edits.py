@@ -258,7 +258,7 @@ def _edited(kind, segment, header, wanted, grow=False, also=None):
             return None
         if not grow:
             raise _NotAPatch("The photo has no %s segment for the change: making one is a rewrite." % kind)
-        blank = {"iptc": containers.IPTC_HEAD, "exif": exif_block.blank()}.get(kind) or xmp_packet.blank()
+        blank = {"iptc": containers.IPTC_HEAD, "exif": exif_block.blank(wanted)}.get(kind) or xmp_packet.blank()
         return _body_edited(kind, blank, wanted, grow, made=True)
     body = header[segment.offset + 4 + len(_EDITORS[kind][1]):segment.end]
     if grow and kind == "xmp" and not body.strip(b"\0"):

@@ -100,8 +100,8 @@ P, R = "patch", "rewrite"
 #: {item: (its operations, the path a journaled write of each takes today, {operation: the other path})}; an
 #: outside write is a rewrite (a JPEG's the library's, a PNG's or a TIFF's ExifTool's) or refused (a clip's, S2.1's one
 #: case of it). A JPEG's rewrite makes the segment a write needs: an XMP one (camera), an EXIF one (no_exif's turn,
-#: rdf_root's keyword: its EXIF:XPKeywords), an Exif IFD (no_taken's DateTimeOriginal), an EXIF segment and its Exif
-#: IFD both (no_exif's Date Taken), each holding the fields written alone (landed).
+#: rdf_root's keyword: its EXIF:XPKeywords), an EXIF segment and its Exif IFD both (no_exif's Date Taken), each holding
+#: the fields written alone (landed); no_taken's Date Taken moves its Exif IFD's table to where it can grow.
 WRITES = {
     "camera": (PHOTO, R, dict.fromkeys(("Date Taken shifted", "turned right", "mirrored"), P)),
     "tagged": (PHOTO, P, dict.fromkeys(BAKES, R)),

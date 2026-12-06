@@ -1051,8 +1051,10 @@ def maker_note_no_orientation(path, exiftool, _ffmpeg=None):
 
 @_item(".jpg")
 def no_taken(path, exiftool, _ffmpeg=None):
-    """`camera` without DateTimeOriginal (nor CreateDate): 60 / 0 / 3 / 0."""
+    """`camera` without DateTimeOriginal (nor CreateDate), its Exif IFD holding an exposure time: 60 / 0 / 3 / 0, each an
+    Exif IFD (an EXIF segment with none: 0 / 0 / 0 / 0, every JPEG read 2026-12-06)."""
     held = {tag: value for tag, value in CAMERA.items() if tag not in ("EXIF:DateTimeOriginal", "EXIF:CreateDate")}
+    held["EXIF:ExposureTime"] = "1/250"
     return _camera_made(path, exiftool, held)
 
 
