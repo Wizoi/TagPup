@@ -577,7 +577,7 @@ class AShareThatStopsAnsweringInAPatch(FilesCase):
         change = result.details["change"]
         self.assertEqual((0, ["writing"]), (result.changed, self.states(change)))
         self.assertEqual([a, b, c], result.details["not_answered"])
-        self.assertIn("stopped answering as it was written", str(result.errors[0][1]))
+        self.assertIn("file did not answer as it was written", str(result.errors[0][1]))
         self.assertEqual(untouched, {path: os.stat(path).st_mtime_ns for path in (b, c)})
         # The share answers again: the torn patch is put back by its bytes and written again; the change ends applied.
         self.assertEqual(1, self.settle())
