@@ -111,7 +111,7 @@ class Job:
     #: run)? An update need not wait for such a run: it is busy only once asked to stop (Runner.busy).
     stops: bool = False
     #: Does its call log its own first line under the run's tag (the sync job's: tagpup.services.sync.sync, "Sync of the
-    #: whole library began.")? The runner's "Running the job ..." is then DEBUG, kept out of the log file: two lines
+    #: whole library began."; the snapshots' and the picture review's, #3646)? The runner's "Running the job ..." is then DEBUG, kept out of the log file: two lines
     #: saying one fact were all a stuck sync's log held (#3629).
     says_its_start: bool = False
 
@@ -162,7 +162,7 @@ class Registry:
 JOBS = Registry()
 
 
-@JOBS.job("snapshots", DAILY, reason=SAFETY)
+@JOBS.job("snapshots", DAILY, reason=SAFETY, says_its_start=True)
 def _snapshots(library, run):
     """A daily snapshot of the library, and from it the weekly and the monthly when theirs
     are due (tagpup.services.snapshots)."""
@@ -196,7 +196,7 @@ def _sync(library, run):
 PICTURE_REVIEW = "picture review"
 
 
-@JOBS.job(PICTURE_REVIEW, DAILY, reason=SAFETY, stops=True)
+@JOBS.job(PICTURE_REVIEW, DAILY, reason=SAFETY, stops=True, says_its_start=True)
 def _picture_review(library, run):
     """Each photo or clip file a write changed since it was last reviewed, read through: a JPEG's picture against the
     CRC its write read, any other decoded or its boxes walked (tagpup.services.picture_scrub). Reads, never writes a

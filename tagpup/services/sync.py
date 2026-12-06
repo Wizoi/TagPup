@@ -184,9 +184,8 @@ class _Walked:
     a file."""
 
     def __init__(self, phase, clock=time.monotonic):
-        self.phase, self.folders, self.files, self._clock = phase, 0, 0, clock
-        self._began = self._logged = clock()
-        self._logged_at = 0
+        self.phase, self.folders, self.files = phase, 0, 0
+        self._paced = runs.Paced(LOG_SECONDS, LOG_FOLDERS, clock)
         self._tell(None)
 
     def _tell(self, folder):
@@ -199,17 +198,15 @@ class _Walked:
         self.folders += 1
         self.files += photos
         self._tell(folder)
-        now = self._clock()
-        if self.folders - self._logged_at >= LOG_FOLDERS and now - self._logged >= LOG_SECONDS:
-            self._logged, self._logged_at = now, self.folders
+        if self._paced.due(self.folders):
             logger.info("Sync, %s: %d folder(s) and %d photo file(s) so far, at %s.", self.phase, self.folders,
                         self.files, folder)
 
     def ended(self):
         """The walk is over: said, when it was long enough to say how far it had got, and the phase after it begins."""
-        if self._logged_at:
+        if self._paced.said:
             logger.info("Sync, %s: %d folder(s) and %d photo file(s) in %d s.", self.phase, self.folders, self.files,
-                        self._clock() - self._began)
+                        self._paced.took())
         self.phase = AFTER_THE_WALK
         self._tell(None)
 
@@ -228,18 +225,14 @@ class _Read:
     afresh, so a share that drops waits one deadline for each batch, and tells after each."""
 
     def __init__(self, clock=time.monotonic):
-        self._clock = clock
-        self._began = self._logged = clock()
-        self._said = False
+        self._paced = runs.Paced(LOG_SECONDS, clock=clock)
 
     def __call__(self, done, of):
         recorded_runs.tell(_RUN_PHASES[AFTER_THE_WALK], {"done": done, "of": of})
-        now = self._clock()
-        if done < of and now - self._logged >= LOG_SECONDS:
-            self._logged, self._said = now, True
+        if done < of and self._paced.due(done):
             logger.info("Sync, %s: %d of %d file(s) read so far.", AFTER_THE_WALK, done, of)
-        elif done >= of and self._said:
-            logger.info("Sync, %s: %d file(s) read in %d s.", AFTER_THE_WALK, of, now - self._began)
+        elif done >= of and self._paced.said:
+            logger.info("Sync, %s: %d file(s) read in %d s.", AFTER_THE_WALK, of, self._paced.took())
 
 
 def walk_roots(folders):

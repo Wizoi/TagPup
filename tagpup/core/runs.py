@@ -21,6 +21,10 @@ which kind of log to write in data/logs, one file for its run (tagpup.logs.run_l
 A tag names what the Activity page already shows of the run: the library's name, and the
 job run's id, the sync's start or the index's start, so the page can ask for its lines
 without the log naming anything else.
+
+A long step of a run -- a sync's walk and its read after, an index's phases, the daily picture review -- logs a line
+as it begins, how far it has got as it goes, and a line as it ends (Paced says when the next is due), so the owner who
+opens a run's log while it runs, or after it was killed, reads where it got to (#3646).
 """
 import contextlib
 import contextvars
@@ -41,6 +45,11 @@ _UNSAFE = re.compile(r"[^\w.-]")
 
 #: A whole tag, as a log line or a request spells it.
 TAG = re.compile(r"^(job|sync|index):[\w.-]+:[\w.-]+$")
+
+#: How often a long step of a run logs how far it has got, at most (Paced): the owner reading its log finds where it is
+#: within a minute, and an index of photo_index's 60,390 photos at under 2 a second (eight hours) adds a few hundred
+#: lines, not one a photo.
+LOG_EVERY = 60
 
 _current = contextvars.ContextVar("tagpup_runs", default=())
 _counter = itertools.count(1)
@@ -144,3 +153,29 @@ def child_environment(env, log_to=None):
     if log_to:
         env[LOG_TO] = log_to
     return env
+
+
+class Paced:
+    """When a long step's next progress line is due in its run's log: once `seconds` of `clock` have passed since the
+    last (LOG_EVERY when None, read as it is made) and `count` more of its work is done (folders, photos), whichever is
+    the rarer -- never a line an item. `said`: a progress line was due at least once (an end line then says how long it
+    took: took()). One a step, made as it begins: two runs at once, or two steps, never share one."""
+
+    def __init__(self, seconds=None, count=0, clock=time.monotonic):
+        self._seconds = LOG_EVERY if seconds is None else seconds
+        self._count, self._clock = count, clock
+        self._began = self._at = clock()
+        self._done = 0
+        self.said = False
+
+    def due(self, done=0):
+        """Is a progress line due, `done` of the step's work done? When it is, the next is counted from here."""
+        now = self._clock()
+        if done - self._done < self._count or now - self._at < self._seconds:
+            return False
+        self._at, self._done, self.said = now, done, True
+        return True
+
+    def took(self):
+        """The seconds since the step began."""
+        return self._clock() - self._began

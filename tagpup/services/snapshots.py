@@ -8,12 +8,18 @@ would lose -- by id, operation and time, never a value. Applied, it first snapsh
 library as it is (`before-restore`), so the restore can itself be undone by restoring
 that. Photo files written since the snapshot keep what was written: a restore puts back
 the library, not the files, and sync (phase 8) brings the rows in step with them.
+
+Taking them logs a line as it begins and one as it ends, with what it took and how long (#3646): the copy is one step
+of the backup API, minutes for a library of gigabytes, with nothing to say between.
 """
+import logging
 import time
 
 from tagpup.core import dates
 from tagpup.core.result import NotFound, Result
 from tagpup.store import schema, snapshots
+
+logger = logging.getLogger(__name__)
 
 
 def take(library, now=None, force=False):
@@ -22,6 +28,7 @@ def take(library, now=None, force=False):
     once their replacements passed, ["bytes"] what every snapshot of the library takes
     now, ["seconds"] how long it took."""
     started = time.perf_counter()
+    logger.info("Snapshots of %s: taking %s.", library.name, "a daily now" if force else "what is due")
     result = Result()
     done = snapshots.take(library.path, now=now, force=force)
     result.attempted = result.changed = len(done["taken"])
@@ -30,6 +37,9 @@ def take(library, now=None, force=False):
     result.details = {"taken": [s.kind for s in done["taken"]], "removed": done["removed"],
                       "partials": done["partials"], "bytes": snapshots.disk(library.path),
                       "seconds": round(time.perf_counter() - started, 1)}
+    logger.info("Snapshots of %s: %s in %.1f s; %d old one(s) removed, %d partial copy(ies) cleared; %d MB held in all.",
+                library.name, ", ".join(result.details["taken"]) + " taken" if done["taken"] else "none due",
+                result.details["seconds"], done["removed"], done["partials"], result.details["bytes"] // (1 << 20))
     return result
 
 
