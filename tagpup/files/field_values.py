@@ -119,6 +119,13 @@ WRITE_OPTIONS = ("-m",)
 #: bytes to patch.
 PATCH_IN_PLACE = True
 
+
+def _the_librarys(photo_path):
+    """Whether a write of `photo_path` is the library's own, no ExifTool started (J3c): a JPEG, by its name, while
+    PATCH_IN_PLACE is on; a PNG's or a TIFF's is ExifTool's. The one statement of it: `Fields.ready_to_write` starts no
+    ExifTool for a change of such files alone, and `_write` writes each so."""
+    return PATCH_IN_PLACE and images.content_type(photo_path) == "image/jpeg"
+
 #: Seconds the picture check may take to read the photo and its new file (shares.bounded): a share that does not answer
 #: in it is away, and the write fails as a stalled share's does, the photo as it was.
 CHECK_SECONDS = 30.0
@@ -443,7 +450,7 @@ class Fields:
         write is refused whole, never planned and failed file by file, nor a patch written that nothing reads back. The
         ExifTool it starts is the change's. A write of JPEGs alone (by their names) starts none: each is the library's to
         write and to read back, a refusal included (write; docs/plans/own-metadata-library.md, J3c)."""
-        if PATCH_IN_PLACE and all(images.content_type(path) == "image/jpeg" for path in photo_paths):
+        if all(_the_librarys(path) for path in photo_paths):
             return
         try:
             self._session()
@@ -769,7 +776,7 @@ def _write(et, photo_path, values, saving=None, scratch_written=None, minting=Fa
     if not values:
         return ()
     scratch = exiftool_session.scratch_of(photo_path)
-    library = PATCH_IN_PLACE and not by_exiftool and images.content_type(photo_path) == "image/jpeg"
+    library = not by_exiftool and _the_librarys(photo_path)
     # A new file beside the photo is the one sign another process's rewrite is under way: its os.replace would land over
     # a patched file (the tag lost), so a patch is made only when none is there, and the rewrite settles that one.
     if PATCH_IN_PLACE and saving is not None and shares.stamp_of(scratch) is None:

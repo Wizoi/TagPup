@@ -558,12 +558,12 @@ def new_file(layout, header, values):
             for segment in _segments(layout, kind):
                 if kind == "xmp":
                     body, joined = _xmp_rewritten(layout, header, segment, by_kind[kind])
-                    bodies += [(each, b"") for each in layout.of_kind("xmp-extension") if joined]
+                    bodies += [("xmp-extension", each, b"") for each in layout.of_kind("xmp-extension") if joined]
                 else:
                     body = _edited(kind, segment, header, by_kind[kind], grow=True,
                                    also=_ifd0_packet(segment, header, xmp, True) if kind == "exif" else None)
                 if body is not None:
-                    bodies.append((segment, _xmp_segments(body) if kind == "xmp" else _segment_of(kind, body)))
+                    bodies.append((kind, segment, _xmp_segments(body) if kind == "xmp" else _segment_of(kind, body)))
         return _laid_out(layout, header, bodies), ()
     except _NotAPatch as why:
         log.info("Not the library's rewrite: %s", why)
@@ -598,13 +598,13 @@ def _xmp_segments(packet):
 
 
 def _laid_out(layout, header, bodies):
-    """`header` laid again: each segment of `layout` as it is, or as `bodies` ([(its segment, None for one made; its
-    new bytes)]) makes it, the bytes before and between them kept (the SOI first), an EXIF segment made laid before the
-    first that is no APP0, another made before the first that is no APP0-APP12; the MPF's offsets moved by the change
-    in length after it (_mpf_moved)."""
-    made = {segment.offset: whole for segment, whole in bodies if segment is not None}
-    new = [(_BEFORE_NEW_EXIF if whole[4:4 + len(containers.EXIF_HEAD)] == containers.EXIF_HEAD else _BEFORE_NEW, whole)
-           for segment, whole in bodies if segment is None]
+    """`header` laid again: each segment of `layout` as it is, or as `bodies` ([(its kind, its segment, None for one
+    made; its new bytes)]) makes it, the bytes before and between them kept (the SOI first), an EXIF segment made laid
+    before the first that is no APP0, another made before the first that is no APP0-APP12; the MPF's offsets moved by
+    the change in length after it (_mpf_moved)."""
+    made = {segment.offset: whole for _kind, segment, whole in bodies if segment is not None}
+    new = [(_BEFORE_NEW_EXIF if kind == "exif" else _BEFORE_NEW, whole) for kind, segment, whole in bodies
+           if segment is None]
     pieces, at = [], 0      # (its segment, None for one made; its bytes now; their length before)
     for segment in layout.segments:
         kept = header[at:segment.offset]
