@@ -964,8 +964,13 @@ class AnIndexReadsABake(unittest.TestCase):
         flat, hierarchical = fields.expand_tag_fields(["Places/Harbour", "Family/Rowan Thackeray"])
         after = dict(fields.keyword_fields(flat, hierarchical))
         after.update(fields.caption_fields("Boats at the harbour wall"))
-        after.update({"XMP:Title": "Harbour wall", "XMP:Rating": 4, "EXIF:GPSLatitude": 51.5, "EXIF:GPSLatitudeRef": "N",
-                      "EXIF:GPSLongitude": 1.25, "EXIF:GPSLongitudeRef": "W"})
+        after.update({"XMP:Title": "Harbour wall"})
+        # The photo holds a position and a rating as another program wrote them: TagPup writes neither (the own writer
+        # refuses them), so the fixture is made by ExifTool, after the bake it must keep and before the write that
+        # must not lose them.
+        with ExifToolSession(executable=EXIFTOOL) as et:
+            et.set_tags([path], tags={"XMP:Rating": 4, "EXIF:GPSLatitude": 51.5, "EXIF:GPSLatitudeRef": "N", "EXIF:GPSLongitude": 1.25,
+                                      "EXIF:GPSLongitudeRef": "W"}, params=["-overwrite_original"])
         # The write reads the fields before it writes them; EXIF's GPS fields no product reader asks of the own reader
         # (the index asks Composite's), so ExifTool reads them here.
         with mock.patch.object(field_values, "_own_row", return_value=None):
