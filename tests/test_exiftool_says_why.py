@@ -11,8 +11,9 @@ Real ExifTool: a file named as ExifTool names its temporary file, in the way of 
 write, is what makes it refuse. AFailedWrite's is written as each test begins: it may be another
 write's under way, and stays (file_changes.removed_scratch, rule 3; DECISIONS 2026-10-29), the
 owner told to try again later; one an interrupted write left long ago is removed and the photo
-written (#2180). The scratch file is ExifTool's rewrite's, and no patch in place is made while one is there
-(field_values.write): the save falls to the rewrite, which settles it.
+written (#2180). No patch in place is made while a scratch file is there (field_values.write): the save falls to the
+library's rewrite (a JPEG's write is the library's alone, J3c), which refuses in ExifTool's words for it
+(exiftool_session.ScratchInTheWay, TEMPORARY_SENTENCE), or settles one left long ago.
 """
 import logging
 import os
@@ -76,8 +77,7 @@ class AFailedWrite(unittest.TestCase):
         self.assertEqual(200, status, reply)
         self.assertFalse(reply["success"], reply)
         (error,) = reply["errors"]
-        self.assertIn("' already exists", error["why"])
-        self.assertNotIn("non-zero exit status", error["why"])
+        self.assertEqual(str(exiftool_session.ScratchInTheWay()).split(".")[0], error["why"].split(".")[0])
         # Written this moment, it may be another write's under way: not one to delete (rule 3).
         self.assertIn("try again after 5 minutes", error["why"])
         self.assertNotIn("delete that file", error["why"])

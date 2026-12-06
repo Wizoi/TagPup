@@ -6,20 +6,21 @@ refuses to write such a photo ("[minor] Different 'rdf:about' attributes not han
 it calls minor does not stop it (`-m`). A bake of such photos counted them Failed and wrote nothing; only a write that
 set an identity was made again with `-m`, carrying the keyword fields in a second try (#1355). Now every write is made
 with `-m`, once: the bake, the keywords and the identity in one command, the keywords and the other description's
-field kept. A packet that is not XMP at all (no closing tag) is refused, and the file is left as it was: a JPEG's bake
-is the library's alone (J3c), which refuses it with its sentence before ExifTool is asked. Real ExifTool, on JPEGs whose
-XMP segment is put in by hand, as the photos hold it.
+field kept. A packet that is not XMP at all (no closing tag) is refused, and the file is left as it was: a JPEG's write
+is the library's alone (J3c), which refuses it with its sentence (field_values.JPEG_NOT_WRITTEN) before ExifTool is
+asked. Real ExifTool, on JPEGs whose XMP segment is put in by hand, as the photos hold it.
 
 One command (#271): the values set and the cleared fields (`-FIELD=`) were two commands, and a crash between them left a
 file holding neither what the plan read nor what it was to hold, which settling calls a conflict and never finishes; a
 DocumentID went in a command of its own too (#282). The clears still happen, in the one command that sets the rest.
-A JPEG write of the fields the library's editors write is the library's own rewrite (J3a), no ExifTool command: the
-one-command claims are ExifTool's rewrite's, asked for by `by_exiftool`, a bake's among them: the library refuses a
-packet naming two rdf:about values (xmp_packet), so a bake of one is ExifTool's here alone, until cut 2 deletes ExifTool's
-JPEG write.
+A JPEG's write is the library's own (J3a, J3c), no ExifTool command: the one-command claims are ExifTool's rewrite's,
+asked for by name (`by_exiftool`, the shadow comparison's oracle side), an identity's and a bake's among them. The
+library refuses a packet naming two rdf:about values (xmp_packet; no live photo holds one), so a write of one is
+ExifTool's here alone, until cut 2b deletes ExifTool's JPEG write.
 """
 import hashlib
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -121,7 +122,7 @@ class APhotoWhoseXmpExifToolObjectsTo(unittest.TestCase):
         with ExifToolSession(executable=EXIFTOOL) as et:
             minted = identity.mint_document_id()
             with mock.patch.object(et, "execute", wraps=et.execute) as execute:
-                field_values._write(et, photo, {identity.DOCUMENT_ID_FIELD: minted})
+                field_values._write(et, photo, {identity.DOCUMENT_ID_FIELD: minted}, by_exiftool=True)
             held = field_values._read_one(et, photo, [identity.DOCUMENT_ID_FIELD, "XMP:Subject"])
         self.assertEqual(1, len(writes(execute)), "a mint was %s" % writes(execute))
         self.assertEqual(([minted], ["Places/Harbour"]), (held[identity.DOCUMENT_ID_FIELD], held["XMP:Subject"]))
@@ -140,7 +141,7 @@ class APhotoWhoseXmpExifToolObjectsTo(unittest.TestCase):
         before = digest(photo)
         with field_values.opened(EXIFTOOL) as et:
             with mock.patch.object(ExifToolSession, "execute", side_effect=AssertionError("ExifTool was asked")), \
-                    self.assertRaisesRegex(Refused, "could not be written into it, so nothing was written"):
+                    self.assertRaisesRegex(Refused, re.escape(field_values.JPEG_NOT_WRITTEN % "")):
                 et.write(photo, a_bake())
         self.assertEqual(before, digest(photo))
         self.assertEqual(["a.jpg"], os.listdir(os.path.dirname(photo)), "a file was left beside the photo")
@@ -159,7 +160,8 @@ class AMintThatFails(unittest.TestCase):
                 with mock.patch.object(et, "set_tags", side_effect=error) as set_tags, \
                         mock.patch.object(et, "execute", wraps=et.execute) as execute, \
                         self.assertRaises(type(error)):
-                    field_values._write(et, photo, {identity.DOCUMENT_ID_FIELD: identity.mint_document_id()})
+                    field_values._write(et, photo, {identity.DOCUMENT_ID_FIELD: identity.mint_document_id()},
+                                        by_exiftool=True)
             self.assertEqual(1, set_tags.call_count, "a mint that failed was made again")
             self.assertEqual([], writes(execute), "a second command wrote the file")
             self.assertEqual(before, digest(photo))

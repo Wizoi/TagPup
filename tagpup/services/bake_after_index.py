@@ -242,8 +242,6 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
         owe_first(library, folders, handed)
     # One deadline for the run (Fields.together): a share away ends it at that folder, the rest baked by the next index.
     with fields.together():
-        if folders and write:
-            fields.ready_to_write()   # an ExifTool that will not start fails the run once, not as an unreadable line per photo
         for number, folder in enumerate(folders, 1):
             if stop is not None and stop():
                 break
@@ -267,7 +265,7 @@ def bake_folders(library, fields, detector, folders, handed, stop=None, each=Non
                     logger.warning("The bake's progress lines stop here, its writes go on: %s: %s", type(error).__name__, error)
             if clips != CLIPS_ALL:   # the clips' one-off reads no photo: its clips' pass looks for itself (stalled)
                 to_bake, stored, unfingerprinted, id_alone, to_record = _planned(
-                    library, fields, detector, folder, handed, baked, walk, mint_current)
+                    library, fields, detector, folder, handed, baked, walk, mint_current, write)
                 if not write:
                     baked.planned += len(to_bake)
                     baked.to_mint_alone += len(id_alone)
@@ -338,14 +336,18 @@ def owe_first(library, folders, handed):
                                  label="the fingerprints the index recorded of the photos its bake is to write")
 
 
-def _planned(library, fields, detector, folder, handed, baked, walk, mint_current=False):
+def _planned(library, fields, detector, folder, handed, baked, walk, mint_current=False, write=False):
     """({paths.key(path): (path, values)} of the photos of `folder` to write -- to bake, or holding their bake and to be
     given their identity alone --, the folder as the library stores it, {paths.key(path): (photo id, _Decode)} of those
     planned that have no fingerprint row, current or to bake, the keys of those to be given their identity alone, and
     {paths.key(path): (path, the DocumentID its file holds)} of those holding their bake and an identity their row does
     not record, under `mint_current` only: their row to be given it), counting into `baked` the photos current, to
     record, not answered and that cannot be planned. A photo's identity is minted here (_minted), once, after its second
-    plan; with `mint_current`, one holding its bake and no id is decoded for it."""
+    plan; with `mint_current`, one holding its bake and no id is decoded for it. `write`: a folder holding a photo
+    ExifTool reads and writes (a PNG, a TIFF: 42 in 5 folders of the libraries, counted 2026-12-01) raises
+    Refused(field_values.NOT_STARTED_TO_WRITE) before a photo of it is planned when no ExifTool will start, ending the
+    run once (Fields.ready_to_write), never each such photo read as unreadable and its start tried again; a folder of
+    JPEGs starts none (J3c)."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         keys = baking.keys(conn, detector)
@@ -354,6 +356,8 @@ def _planned(library, fields, detector, folder, handed, baked, walk, mint_curren
         group = [(photo_id, path) for photo_id, path in inspection.under(conn, folder, store_photos.BAKED_KINDS)
                  if paths.key(os.path.dirname(path)) == paths.key(folder)]
         fingerprinted = photo_fingerprints.fingerprinted(conn, [photo_id for photo_id, _path in group])
+        if write and group:
+            fields.ready_to_write([path for _id, path in group])
         read = baking.FolderRead(fields, [path for _id, path in group], also=(DOCUMENT_ID,))
         rows = store_photos.rows_of(conn, [path for _id, path in group]) if mint_current else {}
         to_bake, unfingerprinted, id_alone, to_record = {}, {}, set(), {}

@@ -12,7 +12,10 @@ the original's: no difference). One whose IPTC block lacks its version datasets 
 the own writer's patch of the XMP leaves stale and ExifTool's rewrite gives versions and drops the empty caption (no
 difference: what the file holds reads the same). A copy the own writer leaves out of order, which ExifTool reads with
 every tag the same but warns of (a warning the original lacks), is a difference; so is a caption the own writer puts in
-the wrong field, or a keyword it drops; so is a side whose second write of the same values changes the file. A photo gone from its folder part way through the run is counted gone and the run goes on; a second
+the wrong field, or a keyword it drops; so is a side whose second write of the same values changes the file. A photo
+with no EXIF segment agrees: the tags ExifTool gives the IFD0 it makes and the library's EXIF, holding the fields
+written alone, does not, are known (metadata_check.MADE; DECISIONS 2026-12-01), and one the original held is compared
+as any tag (J3c cut 2a). A photo gone from its folder part way through the run is counted gone and the run goes on; a second
 run while one holds the sandbox is refused, the first's sandbox untouched; a run interrupted (Ctrl+C) stops, says so
 (exit status 2) and leaves no sandbox, and a sandbox a killed run left is removed by the next; a disk without room for
 the copies stops the run before the first; a difference is exit status 1, counts only unless --reveal. Nothing of the
@@ -95,6 +98,7 @@ class TheTwoWritersComparedOnCopies(FilesCase):
     def test_simple_photos_agree_and_nothing_of_the_library_is_written(self):
         made = [self.photo("a.jpg"), self.photo("b.jpg", tags=("Beach", "People/Rowan Thackeray")),
                 self.make("c.jpg", tags=())]
+        write_outside(made[2], {"EXIF:Make": "TestCam"})       # an EXIF segment: one it lacks is the next test's
         held = {path: read(path) for path in made}
         library = read(self.library.path)
         found = self.check()
@@ -158,6 +162,39 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         found = self.check()
         self.assert_agreed(found, 1)
         self.assertEqual({"rewrite, own patch": 1}, found["how"]["keyword added"])
+
+    def test_a_photo_with_no_exif_agrees_but_for_the_tags_exiftool_gives_the_ifd0_it_makes(self):
+        # A photo another program saved with no EXIF segment (3 live, renton_parkrun, J3a census): a keyword, a person, a
+        # caption, a turn or a mirror gives it one on both sides (EXIF:XPKeywords, XPComment, Orientation). ExifTool's
+        # IFD0 holds the tags the EXIF standard requires of it beside them; the library's the fields written alone
+        # (exif_block.blank; DECISIONS 2026-12-01), which ExifTool's validation then warns of: the check knows it (MADE,
+        # MADE_SAYS), and counts no difference.
+        self.make("c.jpg", tags=())
+        real, reads = field_values.Oracle.whole, []
+
+        def whole(*args):
+            reads.append(real(*args))
+            return reads[-1]
+        with mock.patch.object(field_values.Oracle, "whole", whole):
+            found = self.check()
+        self.assert_agreed(found, 1)
+        # Each of IFD0's four was ExifTool's alone, and the own copy's validation said it lacked one, so the check knew it.
+        sides = {os.path.basename(key).lower(): read for key, read in reads[1].items()}
+        theirs, own = sides["exiftool.jpg"], sides["own.jpg"]
+        self.assertEqual(({"ResolutionUnit", "XResolution", "YResolution", "YCbCrPositioning"}, set()),
+                         ({tag.rsplit(":", 1)[-1] for tag in theirs if tag in metadata_check.MADE},
+                          {tag for tag in own if tag in metadata_check.MADE}))
+        self.assertTrue(any(str(value).startswith(metadata_check.MADE_SAYS) for value in own.values()), own)
+
+    def test_a_made_tag_the_original_holds_is_compared_as_any_tag(self):
+        # Only an IFD the library made holds the fields written alone: one the photo held keeps what it held, and a
+        # side that dropped it differs.
+        original = {"EXIF:IFD0:XResolution": 72}
+        theirs, own = dict(original), {}
+        self.assertEqual(["EXIF:IFD0:XResolution"], metadata_check._tags_differing(original, theirs, own, set()))
+        said = {"ExifTool:Warning": metadata_check.MADE_SAYS + "IFD0 tag 0x011a XResolution"}
+        self.assertEqual(["ExifTool:Warning", "EXIF:IFD0:XResolution"],
+                         metadata_check._tags_differing(original, theirs, dict(own, **said), set()))
 
     def test_a_packet_whose_root_is_rdf_rdf_is_patched_by_the_library_and_agrees(self):
         a = self.photo("a.jpg", tags=("Beach",))
@@ -446,6 +483,7 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         # IFD0 are out of order"): ExifTool's write lays the block out again and says no more of it, the own writer's
         # patch of the XMP leaves the block and its warning as they were.
         a = self.photo("a.jpg")
+        write_outside(a, {"EXIF:Orientation#": 1})     # a turn edits its entry: the IFD0 out of order takes no new one
         held = read(a)
         exif = containers.read(io.BytesIO(held)).of_kind("exif")[0]
         tiff = exif.offset + 4 + len(b"Exif\0\0")

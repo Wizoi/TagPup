@@ -8,16 +8,15 @@ just-look photo's, AsTheAppWrites) -- read back, written again and undone; then 
 held open, one marked read-only and one on a share that does not answer. Every expectation is ExifTool's independent
 read of the copy (field_values.oracle, outside the counted window), a sentence or a path the item names, or TagPup's
 own rule (fields.as_patched, the segments a write's fields are held in: fields.EDITED_AS); no answer of ExifTool's is
-typed here but the words it refuses a write with where TagPup says none of its own (REFUSED): the sentence the owner
-reads.
+typed here.
 
 Set aside, by design: what no write may change (metadata_check.SET_ASIDE, KNOWN), and a target the write leaves `stale`
 (segment_edits.stale_of; fields.XMP_ONLY: a keyword or caption patched into the XMP alone), judged as fields.as_patched
 says, as held. So the suite does not fail where an undo of a caption cleared leaves its copies outside XMP empty
 (IPTC:Caption-Abstract, EXIF:ImageDescription and EXIF:XPComment: DECISIONS 2026-11-03 and 2026-11-05 (1)).
 
-The backend is observed, never chosen: ANSWERS says who answers each (format, call) today (a JPEG's rewrite: the
-library's since J3a, a bake's since J3c, but for the items REWRITTEN_BY_EXIFTOOL names), and every call of Fields
+The backend is observed, never chosen: ANSWERS says who answers each (format, call) today (a JPEG's every write: the
+library's alone since J3c, a refusal included: NOT_WRITTEN), and every call of Fields
 here counts the commands ExifTool is sent while it runs (ExifToolSession.execute, a replayed one too; a start's own
 -ver is no command): OWN, none; EXIFTOOL, at least one. A stage that moves a format flips its line in the merge that
 moves it: the suite then fails where a caller was forgotten (commands seen) or anything falls back to ExifTool (none
@@ -84,17 +83,6 @@ ANSWERS = {
     ("clip", "read"): EXIFTOOL, ("clip", "write"): OWN,
 }
 FORMATS = {".jpg": "jpeg", ".png": "png", ".tif": "tiff"}
-#: {item: (why, the operations it names, None for every one)}: the JPEG items whose rewrite is still ExifTool's
-#: (field_values._write; docs/plans/own-metadata-library.md): what segment_edits.new_file refuses but for a bake, which
-#: it writes into every item here (J3c). A photo with no XMP segment is given one (camera), and an extension holding a
-#: property written is joined into the packet (extension_holds_subject; EXTENSION_JOINED).
-NEW_ENTRY = ("an Exif IFD entry its EXIF lacks (DateTimeOriginal), data after the IFD's table: exif_block moves IFD0's "
-             "table alone")
-REWRITTEN_BY_EXIFTOOL = {
-    "rdf_root": ("no EXIF segment, which the library's rewrite of a keyword (EXIF:XPKeywords) does not make; its patch "
-                 "leaves that copy stale", ("keyword added",)),
-    "no_taken": (NEW_ENTRY, None),
-}
 #: The (item, operation) writes whose photo's extended XMP holds a property written at another value: the library's
 #: rewrite joins the extension into the packet, edits the whole and splits it anew (segment_edits._xmp_rewritten), so
 #: its extension segments are the write's. A re-bake over a bake that spans one (extended_xmp holds a bake of 40).
@@ -110,7 +98,11 @@ CLIP = ("keyword added", "last keyword taken off", "person added", "title set", 
 P, R = "patch", "rewrite"
 
 #: {item: (its operations, the path a journaled write of each takes today, {operation: the other path})}; an
-#: outside write is ExifTool's rewrite (a JPEG's, a PNG's, a TIFF's) or refused (a clip's, S2.1's one case of it).
+#: outside write is a rewrite (a JPEG's the library's, a PNG's or a TIFF's ExifTool's) or refused (a clip's, S2.1's one
+#: case of it). A JPEG's rewrite makes the segment a write needs: an XMP one (camera), an EXIF one (no_exif's turn,
+#: rdf_root's keyword: its EXIF:XPKeywords), an EXIF segment and its Exif IFD both (no_exif's Date Taken), each holding
+#: the fields written alone (landed); no_taken's Date Taken moves its Exif IFD's table to where it can grow, and
+#: exif_opaque_note's (a MakerNote that is no IFD beside) past the block's old end, no byte inside the block taken.
 WRITES = {
     "camera": (PHOTO, R, dict.fromkeys(("Date Taken shifted", "turned right", "mirrored"), P)),
     "tagged": (PHOTO, P, dict.fromkeys(BAKES, R)),
@@ -133,6 +125,10 @@ WRITES = {
     "maker_note": (("Date Taken shifted", "turned right"), P, {}),
     "maker_note_no_orientation": (("turned right",), R, {}),
     "no_taken": (("Date Taken set",), R, {}),
+    **{name: (("Date Taken shifted", "Date Taken set", "turned right", "keyword added"), R, {"Date Taken shifted": P})
+       for name in ("exif_ifd_padded", "exif_ifd_date_after")},
+    "exif_opaque_note": (("Date Taken set", "Date Taken shifted", "turned right", "keyword added"), R,
+                         {"Date Taken shifted": P, "turned right": P}),
     "no_orientation": (("turned right", "mirrored", "caption set"), R, {"caption set": P}),
     "ifd0_xmp": (("keyword added", "Date Taken shifted", "turned right", "last keyword taken off"), P, {}),
     "ifd0_xmp_padded_after": (("keyword added", "Date Taken shifted", "turned right"), R,
@@ -140,6 +136,7 @@ WRITES = {
     "nul_xmp": (("keyword added",), R, {}),
     "no_wrapper": (("keyword added",), R, {}),
     "rdf_root": (("keyword added", "a bake of 1", "a bake of 40"), P, dict.fromkeys(("a bake of 1", "a bake of 40"), R)),
+    "no_exif": (("turned right", "Date Taken set", "keyword added"), R, {}),
     "no_wrapper_extended": (("keyword added", "a bake of 40"), R, {}),
     "other_appn": (("keyword added", "Date Taken shifted"), P, {}),
     "thumb_turn": (("turned right", "mirrored"), P, {}),
@@ -183,11 +180,9 @@ GROUPED = list(fields.METADATA_FIELDS)
 #: What a file that is not a photo is refused with by name (#46), and the clip patch's open that failed.
 NOT_A_PHOTO = "Not a photo or a video ExifTool can read"
 NOT_OPENED = "it could not be read or opened for its write"
-#: {item: the words ExifTool refuses a write of it with, as exiftool_session.ExifToolFailed says them}: the sentence the
-#: owner reads (field_values.NO_PICTURE is not reached: ExifTool refuses a JPEG with no scan first).
-REFUSED = {"no_picture": "ExifTool: Error: Corrupted JPEG image",
-           "zeros": "ExifTool: Error: Not a valid JPG",
-           "text_named_jpg": "ExifTool: Error: Not a valid JPG (looks more like a TXT)"}
+#: What the library refuses a write of a file named .jpg with that has no picture or is no JPEG (no_picture, zeros,
+#: text_named_jpg): the sentence the owner reads, no ExifTool started (J3c).
+NOT_WRITTEN = field_values.JPEG_NOT_WRITTEN % in_place.NOT_REWRITTEN
 #: The items whose EXIF's IFD0 holds an XMP packet (ApplicationNotes, exif_block.PACKET) that S2 writes: the library's
 #: write gives it the APP1 packet's changes (segment_edits._ifd0_packet), which ExifTool's own write does not (it leaves
 #: that packet as it was: its read then answers the dates and orientation written as not written). The oracle's whole
@@ -202,6 +197,12 @@ ALSO = {"tiff": ("StripOffsets",), "mpf": ("MPImageStart",), "extension_holds_su
 #: What a bake's write makes beside its fields, set aside from "a tag outside it": past 64 KB, the extended packet's GUID
 #: (ExifTool's digest of the part it split off).
 BAKE_ALSO = ("XMP-xmpNote",)
+#: What ExifTool's validation says of an IFD the library's rewrite made (exif_block: an EXIF segment the photo lacked,
+#: an Exif IFD its EXIF lacked), by the IFD's family 1 group: that it lacks a tag the EXIF standard requires of it
+#: (IFD0's YCbCrPositioning; the Exif IFD's ExifVersion, ComponentsConfiguration, ColorSpace, ExifImageWidth and
+#: ExifImageHeight, as ExifTool 13 names them), which ExifTool's own rewrite gives an IFD it makes and the library's
+#: does not: the IFD holds the fields written alone.
+MADE_SAYS = "Missing required JPEG %s tag "
 #: The group of MWG's regions flattened (the oracle reads no structure): of a write naming them, landed compares them
 #: with the structure written, flattened, and of its undo with the original's; set aside from "a tag outside it".
 REGIONS_GROUP = "XMP-mwg-rs"
@@ -496,23 +497,30 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         fields.as_patched says (a bake's regions, given: `regions`, flattened as the oracle reads them), every other tag
         as `was` (the original's), and, written by the own patch (`how`) or the library's rewrite (`own`),
         nothing said of it that was not said of the file it patched (`start`, the oracle's read of it: `was` when
-        None): its -validate's warnings among them. ExifTool's rewrite is the oracle's own writer: what its validation says of an IFD it made is its own,
-        and so are the tags it gives an IFD it made, in this write or the one before (`rewritten`)."""
+        None): its -validate's warnings among them. ExifTool's rewrite (a PNG's, a TIFF's) is the oracle's own writer:
+        what its validation says of an IFD it made is its own, and so are the tags it gives an IFD it made, in this write
+        or the one before (`rewritten`). The library's rewrite of a JPEG gives an EXIF segment or an Exif IFD it makes
+        the fields written alone: no tag of it is set aside, and of what the validation says of it only that the IFD
+        lacks the tags the EXIF standard requires of it (MADE_SAYS)."""
         row = self.whole([copy])[paths.key(copy)]
         wanted = fields.as_patched(before, after, stale)
         plain = [field for field in after if not fields.is_struct(field)]
-        if how == R or rewritten:
+        held = {tag.split(":")[1] for tag in was if tag.startswith("EXIF:")}
+        made = {tag.split(":")[1] for tag in row if tag.startswith("EXIF:")} - held
+        if made and not held:
+            made.add("IFD0")        # an EXIF segment made: its IFD0, holding no more than the Exif IFD's pointer
+        if (how == R or rewritten) and not own:
             # An IFD the file held none of, made by ExifTool's rewrite, holds the tags ExifTool requires of it.
-            held = {tag.split(":")[1] for tag in was if tag.startswith("EXIF:")}
-            also = tuple(also) + tuple({tag.split(":")[1] for tag in row if tag.startswith("EXIF:")} - held)
+            also = tuple(also) + tuple(made)
         self.assertEqual({}, {field: (oracle_value(row, field), wanted[field]) for field in plain
                               if not lands(field, oracle_value(row, field), wanted[field])}, "the targets")
         if regions is not None:
             self.assertEqual(regions, regions_of(row), "the regions as the oracle reads them")
         self.assertEqual({}, changed(other_tags(was, after, also), other_tags(row, after, also)), "a tag outside it")
         if how == P or own:
-            self.assertEqual(set(), said(row) - said(start or was), "ExifTool says of the written copy what it did "
-                                                                     "not say of the file it wrote")
+            self.assertEqual(set(), {(kind, text) for kind, text in said(row) - said(start or was)
+                                     if not any(text.startswith(MADE_SAYS % ifd) for ifd in made)},
+                             "ExifTool says of the written copy what it did not say of the file it wrote")
             inner = self.ifd0_packet_read(copy)
             if inner is not None:
                 # Both packets hold what was written: the APP1 one as `row` answers it, the IFD0 one read alone.
@@ -546,35 +554,32 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         data = bytes_of(copy)
         (how, stale, error), commands = self.counted(lambda: metadata_check.written(self.app, copy, after, own))
         self.assertEqual((path_today, None), (how, error), "the path the write took")
-        call = how if format_of(copy) == "jpeg" else "write"
-        _why, ops = REWRITTEN_BY_EXIFTOOL.get(name, (None, ()))
-
-        def own_of(how, values):
-            """Whether a JPEG's write of `values` taking `how` is the library's own, a patch or its rewrite."""
-            return format_of(copy) == "jpeg" and not (how == R and (
-                ops is None or op in ops or not set(values) <= set(fields.EDITED_AS)))
-        by_exiftool = call == R and not own_of(how, after)
-        self.assert_answered(copy, call, commands, EXIFTOOL if by_exiftool else None)
+        jpeg = format_of(copy) == "jpeg"      # the library's own write, a patch or its rewrite (J3c)
+        call = how if jpeg else "write"
+        self.assert_answered(copy, call, commands)
         # S2.1: the targets as the oracle reads them, every other tag as before, and nothing else of the file changed.
         row, wanted = self.landed(copy, was, before, after, stale, also, how,
-                                  regions=None if regions is None else flattened(regions), own=own_of(how, after))
+                                  regions=None if regions is None else flattened(regions), own=jpeg)
         plain = [field for field in after if not fields.is_struct(field)]
         now = bytes_of(copy)
-        if format_of(copy) == "jpeg":
+        if jpeg:
             self.assertEqual(metadata_check.outside(data), metadata_check.outside(now), "the picture or a segment "
                              "outside EXIF, XMP and IPTC changed")
-            if how == P or not by_exiftool:
-                kinds = {kind for field in after if field not in stale for kind, _name in fields.EDITED_AS[field]}
-                if "xmp" in kinds and (not segments_outside(data, {"exif", "xmp", "iptc"})
-                                       or (name, op) in EXTENSION_JOINED):
-                    # The extension segments a packet split into are its own, and one joined into it (EXTENSION_JOINED);
-                    # an extension the photo held is kept.
-                    kinds.add("xmp-extension")
-                if "xmp" in kinds and name in IFD0_PACKET_ITEMS:
-                    # The XMP packet an EXIF holds is given the write's XMP changes (segment_edits._ifd0_packet).
-                    kinds.add("exif")
-                self.assertEqual(segments_outside(data, kinds), segments_outside(now, kinds),
-                                 "the own %s changed a segment none of its fields is held in" % how)
+            laid = containers.read(io.BytesIO(now)).segments
+            if not containers.read(io.BytesIO(data)).of_kind("exif") and any(each.kind == "exif" for each in laid):
+                self.assertEqual("exif", next(each.kind for each in laid if each.marker != 0xE0),
+                                 "the EXIF segment made is not laid where ExifTool lays one: after the APP0, first")
+            kinds = {kind for field in after if field not in stale for kind, _name in fields.EDITED_AS[field]}
+            if "xmp" in kinds and (not segments_outside(data, {"exif", "xmp", "iptc"})
+                                   or (name, op) in EXTENSION_JOINED):
+                # The extension segments a packet split into are its own, and one joined into it (EXTENSION_JOINED);
+                # an extension the photo held is kept.
+                kinds.add("xmp-extension")
+            if "xmp" in kinds and name in IFD0_PACKET_ITEMS:
+                # The XMP packet an EXIF holds is given the write's XMP changes (segment_edits._ifd0_packet).
+                kinds.add("exif")
+            self.assertEqual(segments_outside(data, kinds), segments_outside(now, kinds),
+                             "the own %s changed a segment none of its fields is held in" % how)
         back, commands = self.counted(lambda: self.fields.read_back(copy, list(after)))
         self.assert_answered(copy, "read", commands)
         self.assertEqual({}, {field: (back.get(field), oracle_value(row, field)) for field in plain
@@ -593,7 +598,7 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
         how_back, stale_back, error = metadata_check.written(self.app, copy, undo, own)
         self.assertIsNone(error)
         self.landed(copy, was, wanted, undo, stale_back, also, how_back, row, rewritten=how == R,
-                    regions=None if regions is None else regions_of(was), own=own_of(how_back, undo))
+                    regions=None if regions is None else regions_of(was), own=jpeg)
         xmp = [field for field in after if str(field).startswith("XMP")]
         if how == P == how_back and set(after) - set(stale) <= set(xmp) and all(before.get(field) for field in xmp):
             self.assertEqual(data, bytes_of(copy), "an XMP-only patch undone gives the original bytes back")
@@ -618,11 +623,11 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
             for own in (False, True):
                 copy = self.copy("cut_short")
                 self.assertEqual((R, None), metadata_check.written(self.app, copy, after, own)[::2])
-                self.landed(copy, row, before, after, (), (), R)
+                # The library's rewrite, which gives the photo the EXIF segment it lacks for EXIF:XPKeywords.
+                self.landed(copy, row, before, after, (), (), R, own=True)
                 # DECISIONS 2026-10-15: a picture that stops short takes a write of its fields, its bytes as they were.
                 self.assertEqual(metadata_check.outside(bytes_of(cut)), metadata_check.outside(bytes_of(copy)))
-            # ExifTool refuses a JPEG with no scan in its own words before field_values' NO_PICTURE is reached.
-            self.refused(none, REFUSED["no_picture"])
+            self.refused(none, NOT_WRITTEN)
         with self.subTest("S3.2 not a photo"):
             for path in (zeros, text):
                 found = self.fields.read([path], GROUPED)[paths.key(path)]
@@ -630,7 +635,7 @@ class AFilesFieldsReadAndWritten(test_file_journal.FilesCase):
                 (record,) = self.fields.whole([path])
                 self.assertEqual((os.stat(path).st_mtime, os.stat(path).st_size, True, None),
                                  (record["mtime"], record["size"], bool(record.get("read_error")), record.get("unread")))
-                self.refused(path, REFUSED[os.path.splitext(os.path.basename(path))[0]])
+                self.refused(path, NOT_WRITTEN)
             self.assertIn(NOT_A_PHOTO, str(self.fields.read([text], GROUPED)[paths.key(text)]))
         with self.subTest("S3.3 one bad file in a batch"):
             tagged, camera = self.copy("tagged"), self.copy("camera")

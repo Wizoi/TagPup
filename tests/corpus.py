@@ -84,7 +84,9 @@ FIXTURES = os.path.join(WORKSPACE_DIR, "tests", "fixtures")
 MAKERS = (os.path.abspath(__file__), os.path.join(WORKSPACE_DIR, "tests", "damaged_photos.py"),
           os.path.join(WORKSPACE_DIR, "tests", "baked_files.py"),
           os.path.join(WORKSPACE_DIR, "tagpup", "files", "exiftool_session.py"),
-          os.path.join(FIXTURES, "xmp_in_ifd0.json"), os.path.join(FIXTURES, "clip_headers.json"))
+          os.path.join(FIXTURES, "xmp_in_ifd0.json"), os.path.join(FIXTURES, "clip_headers.json"),
+          os.path.join(FIXTURES, "exif_ifd_followed_by_data.json"),
+          os.path.join(FIXTURES, "exif_opaque_maker_note.json"))
 
 _own = None
 _generation = None
@@ -443,6 +445,39 @@ def second_app13(data):
 #: its values fictional.
 with open(os.path.join(FIXTURES, "xmp_in_ifd0.json"), encoding="utf-8") as _f:
     XMP_IN_IFD0 = json.load(_f)
+
+
+#: The EXIF blocks of two photo_index JPEGs whose Exif IFD a Date Taken outgrows (2,904 / 0 / 1 / 0 JPEGs hold one),
+#: captured, their texts fictional: the Padding after the table, or DateTimeOriginal's value.
+with open(os.path.join(FIXTURES, "exif_ifd_followed_by_data.json"), encoding="utf-8") as _f:
+    EXIF_IFD_FOLLOWED = json.load(_f)["layouts"]
+#: The EXIF blocks of two photo_index scans whose MakerNote is no IFD (25 / 0 / 0 / 0 of them hold no CreateDate),
+#: captured, their texts and the note's body fictional: a date moves the Exif IFD's table past the block's old end.
+with open(os.path.join(FIXTURES, "exif_opaque_maker_note.json"), encoding="utf-8") as _f:
+    EXIF_OPAQUE_NOTE = json.load(_f)["layouts"]
+
+
+def captured_exif(held):
+    """The EXIF segment's body ('Exif\\0\\0' and its TIFF) of a captured layout `held` (a value of EXIF_IFD_FOLLOWED or
+    EXIF_OPAQUE_NOTE)."""
+    from tagpup.files import containers
+
+    bytes_of = bytearray(held["tiff_size"])
+    for at, hexed in held["tiff"]:
+        bytes_of[at:at + len(hexed) // 2] = bytes.fromhex(hexed)
+    return containers.EXIF_HEAD + bytes(bytes_of)
+
+
+def photo_with_captured_exif(path, held):
+    """A JPEG holding the captured EXIF block `held` (captured_exif), after the APP0 of a picture PIL makes."""
+    from PIL import Image
+
+    picture = io.BytesIO()
+    Image.new("RGB", (16, 12), (70, 90, 110)).save(picture, "JPEG")
+    picture = picture.getvalue()
+    jfif = 4 + int.from_bytes(picture[4:6], "big")
+    with open(path, "wb") as handle:
+        handle.write(picture[:jfif] + segment(0xE1, captured_exif(held)) + picture[jfif:])
 
 
 def photo_with_xmp_in_ifd0(path, tag=0x02BC):
@@ -1051,8 +1086,10 @@ def maker_note_no_orientation(path, exiftool, _ffmpeg=None):
 
 @_item(".jpg")
 def no_taken(path, exiftool, _ffmpeg=None):
-    """`camera` without DateTimeOriginal (nor CreateDate): 60 / 0 / 3 / 0."""
+    """`camera` without DateTimeOriginal (nor CreateDate), its Exif IFD holding an exposure time: 60 / 0 / 3 / 0, each an
+    Exif IFD (an EXIF segment with none: 0 / 0 / 0 / 0, every JPEG read 2026-12-06)."""
     held = {tag: value for tag, value in CAMERA.items() if tag not in ("EXIF:DateTimeOriginal", "EXIF:CreateDate")}
+    held["EXIF:ExposureTime"] = "1/250"
     return _camera_made(path, exiftool, held)
 
 
@@ -1067,6 +1104,28 @@ def no_orientation(path, exiftool, _ffmpeg=None):
         _camera_made(target, exiftool, held)
         _written(target, {"XMP:Title": TITLE}, exiftool)
     return made(path, ["no_orientation", held, TITLE], build, exiftool, keep=True)
+
+
+@_item(".jpg")
+def exif_ifd_padded(path, _exiftool=None, _ffmpeg=None):
+    """The captured EXIF whose Exif IFD the Padding Windows writes follows (photo_with_captured_exif)."""
+    return made(path, ["laid", "exif_ifd_padded"],
+                lambda target: photo_with_captured_exif(target, EXIF_IFD_FOLLOWED["padding_after"]))
+
+
+@_item(".jpg")
+def exif_ifd_date_after(path, _exiftool=None, _ffmpeg=None):
+    """The captured EXIF whose Exif IFD its DateTimeOriginal's value follows (photo_with_captured_exif)."""
+    return made(path, ["laid", "exif_ifd_date_after"],
+                lambda target: photo_with_captured_exif(target, EXIF_IFD_FOLLOWED["date_after"]))
+
+
+@_item(".jpg")
+def exif_opaque_note(path, _exiftool=None, _ffmpeg=None):
+    """The captured EXIF of a scan whose MakerNote is no IFD, its Exif IFD holding no CreateDate (photo_with_captured_exif):
+    a date moves the table past the block's old end, no byte inside the block taken beside the note."""
+    return made(path, ["laid", "exif_opaque_note"],
+                lambda target: photo_with_captured_exif(target, EXIF_OPAQUE_NOTE["scanner"]))
 
 
 @_item(".jpg")
@@ -1398,6 +1457,29 @@ def rdf_root(path, exiftool=None, _ffmpeg=None):
              "'http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n" + descriptions + "</rdf:RDF>").encode("utf-8")
             + xmp_packet.padding(xmp_packet.RESERVE) + b"<?xpacket end='w'?>")
     return _before_picture(path, "rdf_root", _xmp_of(held))
+
+
+@_item(".jpg")
+def no_exif(path, exiftool=None, _ffmpeg=None):
+    """PIL's JPEG (its JFIF APP0), then an XMP packet holding a keyword and an sRGB ICC profile (APP2), no EXIF segment:
+    laid as the photos another program saved with no EXIF are (APP0, APP1 XMP, APP2 ICC). 0 / 0 / 3 / 0 (the JPEG headers
+    of kr-track, renton_parkrun and mu_dance counted 2026-12-01, photo_index's by J3a's census; the 3 all laid so). A
+    turn, a Date Taken or a keyword copy outside XMP gives it an EXIF segment, laid
+    after its APP0 as ExifTool lays one (exif_block.blank), and a Date Taken the Exif IFD that holds it."""
+    def build(target):
+        import damaged_photos
+        from PIL import ImageCms
+        data = damaged_photos.whole_jpeg(target, seed=SEED, size=NOISE)
+        icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        # Its header's date (bytes 24-36) fixed, and its profile ID (84-100) zeros, "not computed": littleCMS stamps the
+        # time the profile is made, and a recipe is its bytes.
+        icc = icc[:24] + struct.pack(">6H", 2026, 1, 1, 0, 0, 0) + icc[36:84] + bytes(16) + icc[100:]
+        held = packet('xmlns:dc="http://purl.org/dc/elements/1.1/"',
+                      "<dc:subject><rdf:Bag><rdf:li>Trips/Dune</rdf:li></rdf:Bag></dc:subject>")
+        at = 4 + int.from_bytes(data[4:6], "big")       # after the APP0 PIL writes first
+        with open(target, "wb") as handle:
+            handle.write(data[:at] + _xmp_of(held) + segment(0xE2, b"ICC_PROFILE\0\1\1" + icc) + data[at:])
+    return made(path, ["laid", "no_exif"], build)
 
 
 #: The x:xmpmeta and rdf:RDF start tags ExifTool lays, and their end tags.

@@ -232,7 +232,8 @@ _SCENARIO_FILES = {
         "test_roots_store test_setting_a_root test_an_add_keeps_the_roots_other_folders_ignored"
     ),
     "F1": (
-        "test_a_file_holds_what_exiftool_kept test_a_jpegs_bake_is_the_librarys_write test_a_photo_patched_in_place "
+        "test_a_file_holds_what_exiftool_kept test_a_jpegs_bake_is_the_librarys_write test_a_jpeg_written_with_no_exiftool "
+        "test_a_photo_patched_in_place "
         "test_a_rename_stopped_part_way test_smart_rename_one_photo smart-rename-one-photo "
         "test_file_changes_one_at_a_time test_file_journal test_rotate_crash_settles_with_the_boxes test_rotate_is_journaled test_rotate_keeps_the_photo "
         "test_tag_a_photo_read_it_back_and_undo test_time_shift shifting-a-folders-date-taken test_xmp_packet_edits_what_it_owns "
@@ -588,7 +589,7 @@ _SIZES = {
         "test_a_delete_cut_short test_a_delete_when_the_recycle_bin_is_full "
         "test_a_face_gets_one_nearest_person_everywhere test_a_face_in_the_background_is_one_answer "
         "test_a_failed_run_says_what_to_do test_a_file_holds_what_exiftool_kept test_a_folders_refresh_syncs_it "
-        "test_a_jpegs_bake_is_the_librarys_write "
+        "test_a_jpegs_bake_is_the_librarys_write test_a_jpeg_written_with_no_exiftool "
         "test_a_library_from_a_newer_tagpup test_a_library_indexes_and_suggests_with_its_face_model "
         "test_a_library_read_by_grouped_names "
         "test_a_library_that_cannot_be_migrated_is_still_served test_a_librarys_settings_are_its_own "

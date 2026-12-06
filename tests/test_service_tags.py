@@ -5,7 +5,6 @@ files in test_tag_writes_keep_the_index_true.py and, through the routes, test_ta
 It is stood in for here: what is checked is what each edit does to the tree, the faces
 and the people lists, and what it asks to have rewritten.
 """
-import contextlib
 import json
 import os
 import sys
@@ -13,11 +12,12 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
 import exiftool_fields  # noqa: E402
-import fake_exiftool  # noqa: E402
 import photo_rows  # noqa: E402
 from service_fixture import TempLibrary  # noqa: E402
 from face_rows import people_of  # noqa: E402
+from test_file_journal import EXIFTOOL, keywords_of, requires_exiftool  # noqa: E402
 
 from tagpup.core import vocabulary  # noqa: E402
 from tagpup.core.result import NotFound, Refused, Result  # noqa: E402
@@ -347,60 +347,47 @@ class RenamingAPerson(TreeCase):
         self.assertEqual(self.rename(self.people_rowan, "Rowan Thackeray").changed, 0)
 
 
+@requires_exiftool
 class AnIndexBehindItsFiles(unittest.TestCase):
     """docs/findings.md, #44. The photos to change come from the index; the rewrite
     reads each file and skips one whose file no longer carries the tag. That photo was
-    counted as one that could not be rewritten. Here the rewrite is the real one, and
-        only the files are stood in for."""
+    counted as one that could not be rewritten. Here the rewrite is the real one, of real
+    JPEGs (corpus copies), read back by ExifTool."""
 
     def setUp(self):
         self.lib = TempLibrary(self)
-        fake_exiftool.writes_no_file(self)
-        self.carries = self.lib.photo("a.jpg")
-        self.stale = self.lib.photo("b.jpg")
+        # b's file lost the tag to another program; its row still says it has it.
+        self.carries = corpus.jpeg(os.path.join(self.lib.photos, "a.jpg"),
+                                   {"XMP:Subject": ["Activity/Rowing", "Places/Harbour"]}, EXIFTOOL)
+        self.stale = corpus.jpeg(os.path.join(self.lib.photos, "b.jpg"), {"XMP:Subject": ["Places/Harbour"]}, EXIFTOOL)
         for path in (self.carries, self.stale):
-            self.lib.add_row(path, tags=["Activity/Rowing"])
+            self.lib.add_row(path, tags=["Activity/Rowing", "Places/Harbour"])
         tags.create(self.lib.library, "Activity/Rowing")
         self.node = taxonomy.find(self.lib.library.path, "Activity/Rowing")["id"]
-        # b's file lost the tag to another program; its row still says it has it.
-        files = {self.carries: ["Activity/Rowing"], self.stale: []}
 
-        class Files:
-            """ExifTool over `files`: each photo's keywords, read and written."""
-
-            def get_tags(self, photo_paths, tags=None, params=None):
-                return [{"SourceFile": p, "XMP:Subject": list(files[p])} for p in photo_paths]
-
-            def set_tags(self, photo_paths, tags=None, params=None):
-                if "XMP:Subject" in tags:
-                    files[photo_paths[0]] = list(tags["XMP:Subject"])
-
-            def execute(self, *args):
-                if "-XMP:Subject=" in args:
-                    files[args[-1]] = []
-
-        @contextlib.contextmanager
-        def session(**_options):
-            yield Files()
-
-        patcher = mock.patch("tagpup.files.exiftool_session.ExifToolSession", session)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+    def assertFilesHold(self, carries):
+        """The photo that carried the tag holds `carries` with the other keyword; the stale one is left as it was."""
+        self.assertEqual((sorted(carries + ["Places/Harbour"]), ["Places/Harbour"]),
+                         (keywords_of(self.carries), keywords_of(self.stale)))
 
     def test_a_delete_takes_the_tag_out_of_the_tree(self):
-        result = tags.delete(self.lib.library, self.node, "remove", None, exiftool_fields.opened(self, "exiftool"))
+        result = tags.delete(self.lib.library, self.node, "remove", None, exiftool_fields.opened(self, EXIFTOOL))
         self.assertTrue(result.ok, result.message())
         self.assertIsNone(taxonomy.find(self.lib.library.path, "Activity/Rowing"))
-        self.assertEqual(self.lib.rows("SELECT tags FROM photos WHERE path = ?", (self.stale,)), [("[]",)])
+        self.assertEqual(self.lib.rows("SELECT tags FROM photos WHERE path = ?", (self.stale,)), [('["Places/Harbour"]',)])
+        self.assertFilesHold([])
 
     def test_a_merge_is_applied(self):
-        result = tags.merge(self.lib.library, "Activity/Rowing", "Activity/Sculling", exiftool_fields.opened(self, "exiftool"), apply=True)
+        result = tags.merge(self.lib.library, "Activity/Rowing", "Activity/Sculling", exiftool_fields.opened(self, EXIFTOOL),
+                            apply=True)
         self.assertTrue(result.details["applied"], result.message())
         self.assertNotIn("error", result.details)
+        self.assertFilesHold(["Activity/Sculling"])
 
     def test_a_rename_warns_of_nothing(self):
-        result = tags.rename(self.lib.library, self.node, "Sculling", exiftool_fields.opened(self, "exiftool"))
+        result = tags.rename(self.lib.library, self.node, "Sculling", exiftool_fields.opened(self, EXIFTOOL))
         self.assertTrue(result.ok, result.message())
+        self.assertFilesHold(["Activity/Sculling"])
 
 
 class TheTreeView(TreeCase):

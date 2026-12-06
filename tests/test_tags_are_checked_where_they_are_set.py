@@ -8,63 +8,56 @@ writes nothing.
 
 Only what is being set is checked. A photo already holding a bad tag from another
 program still saves, and can lose it.
+
+The photo is a real JPEG holding the keywords each test names, a copy of one made once (tests/corpus.py), and what a
+write left in it is read back by ExifTool, the oracle: a JPEG's write is the library's own (docs/plans/
+own-metadata-library.md, J3c), so a stand-in ExifTool would see nothing of it.
 """
 import os
 import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WORKSPACE_DIR)
 sys.path.insert(0, os.path.join(WORKSPACE_DIR, "scripts"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import corpus  # noqa: E402
 from face_rows import add_face  # noqa: E402
 from handler_harness import Library  # noqa: E402
 import page_writes  # noqa: E402
 import tuner_client  # noqa: E402
+from test_file_journal import EXIFTOOL, field_of  # noqa: E402
 
 from tagpup.store import db as tagpup_db  # noqa: E402
 
 PIPE = 'A tag cannot contain "|": other programs read it as a break between levels. Use "/" instead.'
 
 
-def fake_exiftool(holds):
-    """An ExifTool session whose file holds `holds`, and which records every write and
-    keeps it, as a file would: a journaled write reads back what it wrote, and one that
-    left the file as it was is not a change (docs/findings.md, #276)."""
-    held = {"XMP:Subject": list(holds)}
-    et = MagicMock()
-    et.get_tags.side_effect = lambda paths, tags=None, params=None: [dict(held)]
-
-    def set_tags(paths, tags=None, params=None):
-        held.update(tags or {})
-        for param in params or []:
-            if param.startswith("-") and param.endswith("="):
-                held.pop(param[1:-1], None)
-
-    def execute(*args):
-        for arg in args:
-            if arg.startswith("-") and arg.endswith("="):
-                held.pop(arg[1:-1], None)
-        return ""
-
-    et.set_tags.side_effect = set_tags
-    et.execute.side_effect = execute
-    session = MagicMock()
-    session.return_value.__enter__.return_value = et
-    session.return_value.__exit__.return_value = False
-    return session, et
+def subjects_of(path):
+    """The photo's XMP:Subject as ExifTool reads it, in its order."""
+    held = field_of(path, "XMP:Subject")
+    return [] if held is None else held if isinstance(held, list) else [held]
 
 
+def bytes_of(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+@unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
 class TagPupCase(unittest.TestCase):
     def setUp(self):
         self.lib = Library(self, "rules")
         self.db_path = self.lib.db_path
         self.lib.hold(self.lib.root)
         self.photo = os.path.join(self.lib.root, "IMG_0100.jpg")
-        with open(self.photo, "wb") as f:
-            f.write(b"not really a jpeg")
+
+    def holding(self, holds):
+        """The photo, its keywords `holds` as another program wrote them; returns its bytes."""
+        corpus.jpeg(self.photo, {"XMP:Subject": list(holds)} if holds else {"EXIF:Make": "TestCam"}, EXIFTOOL)
+        return bytes_of(self.photo)
 
     def call(self, path, body):
         """Ask one route as the page would; return (status, what it sent: the JSON of a request that succeeded, or the
@@ -73,8 +66,8 @@ class TagPupCase(unittest.TestCase):
         return status, reply if reply.get("success") else page_writes.why(reply)
 
     def save(self, holds, title, tags):
-        """The photo's save as its panel makes it (page_writes.save), and the answer (call). The photo is a stand-in
-        whose tags only the stand-in ExifTool knows (fake_exiftool): the panel's record read `holds` and no title."""
+        """The photo's save as its panel makes it (page_writes.save), and the answer (call): the panel's record read
+        `holds` and no title, as the photo holds (holding)."""
         return self.call(page_writes.ROUTE, page_writes.save(self.lib.db_path, self.photo, title=title, tags=tags,
                                                              base={"tags": holds, "title": ""}))
 
@@ -92,35 +85,31 @@ class TagPupCase(unittest.TestCase):
 
 class TagPupRefuses(TagPupCase):
     def test_saving_a_photo_with_a_new_bad_tag_writes_nothing(self):
-        session, et = fake_exiftool(["Places/Harbour"])
-        with patch("tagpup.files.exiftool_session.ExifToolSession", session):
-            status, reply = self.save(["Places/Harbour"], "Harbour at dusk", ["Places/Harbour", "People|Rowan Thackeray"])
+        before = self.holding(["Places/Harbour"])
+        status, reply = self.save(["Places/Harbour"], "Harbour at dusk", ["Places/Harbour", "People|Rowan Thackeray"])
         self.assertEqual((status, reply), (400, PIPE))
-        et.set_tags.assert_not_called()
-        et.execute.assert_not_called()
+        self.assertEqual(before, bytes_of(self.photo), "the refused save wrote the photo")
 
     def test_a_bad_tag_the_photo_already_holds_does_not_stop_a_save(self):
         # From another program. Refusing it would leave the photo unsaveable.
-        session, et = fake_exiftool(["Legacy|Keyword"])
-        with patch("tagpup.files.exiftool_session.ExifToolSession", session), \
-                patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
+        self.holding(["Legacy|Keyword"])
+        with patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
             status, reply = self.save(["Legacy|Keyword"], "Harbour at dusk", ["Legacy|Keyword", "Places/Harbour"])
         self.assertWrote(status, reply)
-        et.set_tags.assert_called()
+        self.assertEqual(["Legacy|Keyword", "Places/Harbour"], subjects_of(self.photo))
 
     def test_adding_a_bad_tag_to_many_photos_writes_nothing(self):
-        session, et = fake_exiftool([])
-        with patch("tagpup.files.exiftool_session.ExifToolSession", session):
-            status, reply = self.tag({"add": ["Places//Harbour"]})
+        before = self.holding([])
+        status, reply = self.tag({"add": ["Places//Harbour"]})
         self.assertEqual(status, 400)
         self.assertIn("empty level", reply)
-        session.assert_not_called()
+        self.assertEqual(before, bytes_of(self.photo), "the refused tagging wrote the photo")
 
     def test_removing_a_bad_tag_is_still_allowed(self):
-        session, et = fake_exiftool(["Legacy|Keyword"])
-        with patch("tagpup.files.exiftool_session.ExifToolSession", session):
-            status, reply = self.tag({"remove": ["Legacy|Keyword"]})
+        self.holding(["Legacy|Keyword", "Places/Harbour"])
+        status, reply = self.tag({"remove": ["Legacy|Keyword"]})
         self.assertWrote(status, reply)
+        self.assertEqual(["Places/Harbour"], subjects_of(self.photo))
 
     def test_creating_a_bad_tag_creates_nothing(self):
         status, reply = self.call("/api/taxonomy/create", {"name": "People/Rowan\tThackeray"})
@@ -140,42 +129,30 @@ class TagPupRefuses(TagPupCase):
                          ["Activity", "Activity/Hiking"])
 
 
-def subjects_written(et):
-    """Every XMP:Subject value the session was asked to write."""
-    written = []
-    for call in et.set_tags.call_args_list:
-        tags = call.kwargs.get("tags") or (call.args[1] if len(call.args) > 1 else {})
-        written.extend(tags.get("XMP:Subject") or [])
-    return written
-
-
 class ANewTagIsWrittenInItsOneSpelling(TagPupCase):
     """As the tag tree spells it. A typed "People / Rowan" was written with its spaces,
     beside the tree's People/Rowan -- two tags where there should be one."""
 
     def test_a_photo_save(self):
-        session, et = fake_exiftool(["Places/Harbour"])
-        with patch("tagpup.files.exiftool_session.ExifToolSession", session), \
-                patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
+        self.holding(["Places/Harbour"])
+        with patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
             status, reply = self.save(["Places/Harbour"], "", ["Places/Harbour", "People / Rowan Thackeray"])
         self.assertWrote(status, reply)
-        self.assertEqual(subjects_written(et), ["Places/Harbour", "People/Rowan Thackeray"])
+        self.assertEqual(["Places/Harbour", "People/Rowan Thackeray"], subjects_of(self.photo))
 
     def test_a_tag_the_photo_already_holds_is_left_as_it_is(self):
         # Rewriting what another program wrote is not this save's business.
-        session, et = fake_exiftool(["Legacy / Keyword"])
-        with patch("tagpup.files.exiftool_session.ExifToolSession", session), \
-                patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
-            status, reply = self.save(["Legacy / Keyword"], "", ["Legacy / Keyword"])
+        self.holding(["Legacy / Keyword"])
+        with patch("tagpup.files.metadata.title_filename", side_effect=lambda p, *rest: p):
+            status, reply = self.save(["Legacy / Keyword"], "Harbour at dusk", ["Legacy / Keyword", "Places/Harbour"])
         self.assertWrote(status, reply)
-        self.assertEqual(subjects_written(et), ["Legacy / Keyword"])
+        self.assertEqual(["Legacy / Keyword", "Places/Harbour"], subjects_of(self.photo))
 
     def test_adding_to_many_photos(self):
-        session, et = fake_exiftool([])
-        with patch("tagpup.files.exiftool_session.ExifToolSession", session):
-            status, reply = self.tag({"add": [" Places / Harbour "]})
+        self.holding([])
+        status, reply = self.tag({"add": [" Places / Harbour "]})
         self.assertWrote(status, reply)
-        self.assertEqual(subjects_written(et), ["Places/Harbour"])
+        self.assertEqual(["Places/Harbour"], subjects_of(self.photo))
 
 
 class TunerCase(unittest.TestCase):
