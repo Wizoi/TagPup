@@ -578,13 +578,17 @@ only when asked by name (`by_exiftool`, metadata-check's oracle side). `Fields.r
 JPEGs alone; a change, a settle and an undo pass their files; the index's bake asks before it plans a folder holding a
 PNG or a TIFF (42 in 5 folders), a refusal ending the run once, not before its first folder (a folder of JPEGs starts
 none). `exif_block` makes what a write needs: an EXIF
-segment a photo lacks (`blank()`, laid after the APP0 as ExifTool lays one: 0 / 0 / 3 / 0, all APP0, XMP, ICC; corpus
-`no_exif`) and an Exif IFD for a date (IFD0's ExifOffset added as any new entry, the IFD laid in the slack or the grown
-end; corpus `no_taken`), each holding the fields written alone: ExifTool's own rewrite gives an IFD it makes the tags
-the standard requires (IFD0's resolution and YCbCrPositioning; the Exif IFD's ExifVersion, ColorSpace, image size...),
-so its validation warns of them and metadata-check counts them a difference (a finding of the branch). A packet naming
-two rdf:about values, which ExifTool wrote with `-m`, is now refused (0 live, section 3). Whether the made Exif IFD
-stays waits on the census of a date set on a photo whose EXIF holds none.
+segment a photo lacks (`blank(names)`, laid after the APP0 as ExifTool lays one: 0 / 0 / 3 / 0, all APP0, XMP, ICC;
+corpus `no_exif`), holding an empty Exif IFD when the write holds a date, and the fields written alone: ExifTool's own
+rewrite gives an IFD it makes the tags the standard requires (IFD0's resolution and YCbCrPositioning; the Exif IFD's
+ExifVersion, ColorSpace, image size...), so its validation warns of them and metadata-check counts them a difference
+(a finding of the branch). A packet naming two rdf:about values, which ExifTool wrote with `-m`, is now refused (0 live,
+section 3). The census of every JPEG (2026-12-06) decided the rest: an EXIF segment holding no Exif IFD is 0 in the
+four libraries, so no Exif IFD is made in a block another program wrote (a date of one is refused with a sentence);
+2,904 (2,903 / 0 / 1 / 0) hold DateTimeOriginal and no CreateDate in an Exif IFD that data follows (the Padding Windows
+writes, or DateTimeOriginal's value), so the Exif IFD's table moves as IFD0's does (J3a-2), IFD0's ExifOffset the one
+pointer changed (corpus `exif_ifd_padded` and `exif_ifd_date_after`, two captured layouts; `no_taken` an Exif IFD
+holding no date, as its 60 / 0 / 3 / 0 are).
 
 **P1. PNG and TIFF** (Files; about 700 added lines; 43 rows). `containers.Png` (chunks) and `containers.Tiff` (IFD0, the
 Exif IFD, XMP in tag 700); reads of every field section 3 names; writes beside (bounded, as J3a's), compared (IDAT,
