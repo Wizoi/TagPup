@@ -186,7 +186,7 @@ class Outcome:
     refused: str = None
     #: Of `changed`, the files deleted for good, confirmed (a delete's Edit.for_good): the page says so, never "Recycle Bin".
     for_good: int = 0
-    #: The write's own sentence when it stopped before its end -- asked to (Cancel, an update) or ExifTool stopped answering
+    #: The write's own sentence when it stopped before its end -- asked to (Cancel, an update) or a photo's file did not answer
     #: (file_changes: details "stopped" or "cancelled") -- else None; the page says it in place of an error a photo.
     stopped: str = None
 

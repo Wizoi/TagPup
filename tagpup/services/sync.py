@@ -215,7 +215,7 @@ class _Walked:
 
 
 class _Read:
-    """How far the read after a walk has got (relink_photos.claims_of's `told`): a moved or renamed folder's new files
+    """How far a read after a walk has got (`told` of relink_photos.claims_of and refresh_rows.reread, #3632): a moved or renamed folder's new files
     are read one at a time on the share -- 13,448 of photo_index's for one missing row, about 0.07 s each (2026-11-30)
     -- minutes in which a run that said nothing more than its walk was called stuck (activity.STUCK_AFTER, #3628). Told
     after each few files (relink_photos.TOLD_EVERY), it tells the run recorded on this thread the files read of those to
@@ -638,7 +638,8 @@ def look(library, folder, fields, roots=(), ignored=()):
         for path in changed:
             tags, _people, captions, raw, mtime, size, _doc = store_photos.row_as_recorded(conn, path)
             found[path] = {"mtime": mtime, "size": size, "tags": tags, "captions": captions, "raw_metadata": raw}
-        records, to_write, differing, unreadable, identities = refresh_rows.reread(conn, changed, fields)
+        records, to_write, differing, unreadable, identities = refresh_rows.reread(
+            conn, changed, fields, _Read())
     finally:
         conn.close()
 

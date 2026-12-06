@@ -24,13 +24,14 @@ from tagpup.store import taxonomy as store_taxonomy
 BATCH = 200
 
 
-def read_files(conn, photo_paths, fields):
+def read_files(conn, photo_paths, fields, told=None):
     """{path: what its file holds}, read the way the indexer reads, of the library open
     on `conn`. Files are only read: no DocumentID is minted.
 
     With the ExifTool the apps use: without one named, this looked on PATH, and where
     ExifTool is not there every file read as unreadable and nothing was refreshed. The
     library's people are read once for the run; they were read again for every photo.
+    `told(done, of)`, when given, is called after each batch: the files read so far of those to read (#3632).
     """
     known = store_taxonomy.people_vocabulary(conn=conn)
     records = {}
@@ -42,6 +43,8 @@ def read_files(conn, photo_paths, fields):
             # keywords, and would take off everyone identified by face.
             record["people"] = people_in_photo(record["tags"], store_faces.face_refs(record["path"], conn=conn), known)
             records[record["path"]] = record
+        if told is not None:
+            told(min(start + BATCH, len(photo_paths)), len(photo_paths))
     return records
 
 
@@ -66,15 +69,15 @@ def differences(conn, path, record, stored=None):
     return changed, json.loads(captions or "[]"), (mtime, size)
 
 
-def reread(conn, stale, fields):
+def reread(conn, stale, fields, told=None):
     """What the files of the rows named in `stale` (paths as stored) hold, against their
     rows, on `conn`: (records, {path: what its file holds}; to_write, the paths whose row
     differs; differing, a Counter of the fields that differ; unreadable, the paths whose file
     could not be read; identities, {path: the row's document_id} of those to write). Reads
-    the files; writes nothing. Sync's (tagpup.services.sync) one reading of changed rows."""
+    the files; writes nothing. `told(done, of)` says how far the read has got (read_files). Sync's (tagpup.services.sync) one reading of changed rows."""
     records, to_write, differing, unreadable, identities = {}, [], Counter(), [], {}
     if stale:
-        records = read_files(conn, sorted(stale), fields)
+        records = read_files(conn, sorted(stale), fields, told)
     for path in sorted(stale):
         record = records.get(path)
         if record is None or not record.get("raw_metadata"):
