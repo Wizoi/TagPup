@@ -90,6 +90,16 @@ class TaggingAPhoto(ReadFilesCase):
     def row_stamp(self, path):
         return self.rows("SELECT mtime, size FROM photos WHERE path = ?", (path,))[0]
 
+    def undated(self, name):
+        """A photo holding Beach and no Date Taken, its row as the indexer leaves it after reading it; its EXIF holds an
+        Exif IFD (ExifVersion alone), as every live EXIF segment does (57,421 of photo_index's 57,421, 2026-12-06): the
+        library makes none in a block another program wrote."""
+        values = {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"]}
+        path = corpus.jpeg(os.path.join(self.folder, name), {**values, "EXIF:XPKeywords": "Beach",
+                                                             "EXIF:ExifVersion": "0232"}, EXIFTOOL)
+        db.write_with_connection(self.library.path, lambda conn: photo_rows.add_read(conn, path, values))
+        return path
+
     def assert_row_describes_file(self, path):
         stat = os.stat(path)
         self.assertTrue(store_photos.describes(*self.row_stamp(path), (stat.st_mtime, stat.st_size)),
@@ -315,7 +325,7 @@ class TaggingAPhoto(ReadFilesCase):
         self.assertEqual(["Beach"], keywords_of(a))
 
     def test_one_save_is_one_change_one_session_a_row_as_the_indexer_makes_it_and_undone(self):
-        a = self.make_read("a.jpg")
+        a = self.undated("a.jpg")
         db.write_with_connection(self.library.path, lambda conn: face_rows.add_face(conn, a, name="Rowan Thackeray",
                                                                                  name_source="manual"))
         real = exiftool_session.ExifToolSession
@@ -336,9 +346,9 @@ class TaggingAPhoto(ReadFilesCase):
 
         self.assertEqual((True, 1), (result.ok, result.changed), result.message())
         self.assertEqual("2019:06:15 10:30:00", str(field_of(a, "EXIF:DateTimeOriginal")))
-        # One change, and no ExifTool started: the library writes a JPEG's save (its rewrite makes the Exif IFD this
-        # photo lacks for DateTimeOriginal: tagpup.files.exif_block), and the read before and the read back are its own
-        # (J2, J3c).
+        # One change, and no ExifTool started: the library writes a JPEG's save (its rewrite gives the Exif IFD the
+        # entries DateTimeOriginal and CreateDate: tagpup.files.exif_block), and the read before and the read back are
+        # its own (J2, J3c).
         self.assertEqual((0, 0, 0), (len(sessions), len(reads), len(writes)), "sessions, reads, writes of one save")
         conn = db.connect(db.readonly_uri(self.library.path), uri=True)
         try:
@@ -384,7 +394,7 @@ class TaggingAPhoto(ReadFilesCase):
         self.assertEqual(["Beach"], self.indexed(a))
 
     def test_a_save_takes_a_date_refuses_a_tag_it_may_not_set_and_answers_a_write_that_fails(self):
-        a = self.make_read("a.jpg")
+        a = self.undated("a.jpg")
         base = page_writes.base(self.library, a)
         refused = tagging.save_photo(self.library, a, "Start", ["Beach", "Places|Harbour"], None, exiftool_fields.opened(self, EXIFTOOL), "", base=base)
         self.assertIn('"|"', refused.refused)
@@ -402,7 +412,7 @@ class TaggingAPhoto(ReadFilesCase):
     def test_a_save_stopped_once_its_file_is_done_leaves_the_row_whole_as_the_indexer_makes_it(self):
         """#1368: a save's row is recorded once, whole and stamped, in the transaction that marks its file done. It was
         recorded a second time after the write, so a save stopped in between left a row of the fields written alone."""
-        a = self.make_read("a.jpg")
+        a = self.undated("a.jpg")
 
         def stopped(step):
             if step == "file recorded":
