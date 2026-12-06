@@ -27,15 +27,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import exiftool_fields  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
-from test_file_journal import EXIFTOOL, Crash, FilesCase, crash_at, keywords_of, requires_exiftool  # noqa: E402
+from test_file_journal import EXIFTOOL, Crash, FilesCase, crash_at, keywords_of, requires_exiftool, write_outside  # noqa: E402
+import photo_rows  # noqa: E402
 
 from tagpup import runtime  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
 from tagpup.core import processes  # noqa: E402
-from tagpup.files import exiftool_session, field_values, names  # noqa: E402
+from tagpup.files import exiftool_session, names  # noqa: E402
 from tagpup.services import batches, file_changes, tagging  # noqa: E402
-from tagpup.store import file_journal, schema  # noqa: E402
+from tagpup.store import db, file_journal, schema  # noqa: E402
 from tagpup.web import lifecycle  # noqa: E402
 
 GONE = "%s:4000000:1" % socket.gethostname()      # a process of this machine that has ended
@@ -59,7 +60,7 @@ class CutOff(FilesCase):
             saved = kept.copy()
             kept.clear()
             self.addCleanup(kept.update, saved)
-        self.photos = [self.make("photo %02d.jpg" % n) for n in range(PHOTOS)]
+        self.photos = [self.photo(n) for n in range(PHOTOS)]
         self.other = self.make("not in the change.jpg")
         self.before_the_cut()
         # Killed as the third file is written, before its row: two done, one written, nine never reached.
@@ -70,6 +71,10 @@ class CutOff(FilesCase):
         self.execute("UPDATE changes SET owner = ? WHERE id = ?", (GONE, self.change))
         self.assertEqual(["done"] * 2 + ["writing"] + ["planned"] * 9, self.states(self.change))
         self.stamps = {path: os.stat(path).st_mtime_ns for path in self.photos[:3]}
+
+    def photo(self, n):
+        """The n-th photo of the change: a JPEG holding Beach, its row as the indexer leaves it."""
+        return self.make("photo %02d.jpg" % n)
 
     def before_the_cut(self):
         """What the owner did before the long change: nothing."""
@@ -263,7 +268,7 @@ def settle_threads():
 
 
 @requires_exiftool
-class OnAThreadInTheServer(CutOff):
+class OnAThread(CutOff):
     """What the server's first request does (runtime.library_settings) with the server's settle on a thread."""
 
     def setUp(self):
@@ -323,6 +328,44 @@ class OnAThreadInTheServer(CutOff):
 
     def save(self, path):
         return tagging.change_tags(self.library, [path], ["Lighthouse"], [], exiftool_fields.opened(self, EXIFTOOL))
+
+    def on_the_thread(self):
+        """open_in_the_server, its settle thread seen to start and waited for: the thread."""
+        ran = []
+        settle_in_turn = file_changes._settle_in_turn
+
+        def seen(*args):
+            ran.append(threading.current_thread())
+            settle_in_turn(*args)
+        with mock.patch.object(file_changes, "_settle_in_turn", side_effect=seen):
+            self.open_in_the_server()
+            self.join_settles()
+        self.assertEqual(1, len(ran), "no settle ran on a thread of its own")
+        self.assertTrue(ran[0].name.startswith("SettleThread"), ran[0].name)
+        self.assertFalse(ran[0].is_alive())
+        return ran[0]
+
+    def assert_put_off_with_its_photos_refused(self, states):
+        self.assertEqual([("planned", None)], self.rows("SELECT status, owner FROM changes WHERE id = ?", (self.change,)))
+        self.assertEqual(states, self.states(self.change))
+        # Its photos are refused until the next start, and this process's next write does not take it up.
+        refused = self.save(self.photos[11])
+        self.assertFalse(refused.ok)
+        self.assertIn(file_changes.UNSETTLED, str(refused.errors))
+        self.assertEqual(["Beach"], keywords_of(self.photos[11]))
+        self.assertEqual(0, file_changes.settle(self.library, exiftool_fields.opened(self, EXIFTOOL)))
+        # The next start finishes it.
+        self.stamps.update({path: os.stat(path).st_mtime_ns for path, state in zip(self.photos, states) if state == "done"})
+        self.next_start()
+        self.writers.clear()
+        self.open_in_the_server()
+        self.join_settles()
+        self.assert_settled()
+
+
+@requires_exiftool
+class OnAThreadInTheServer(OnAThread):
+    """The settle on its thread: its turn, its cancel, its line, what it does when a write fails or a file is away."""
 
     def test_the_open_returns_at_once_its_photos_are_refused_until_the_settle_reaches_them_then_saved(self):
         go = self.bulk_ahead()
@@ -423,39 +466,6 @@ class OnAThreadInTheServer(CutOff):
         order = [name for index, name in enumerate(self.writers) if index == 0 or self.writers[index - 1] != name]
         self.assertEqual(2, len(order), self.writers)
 
-    def on_the_thread(self):
-        """open_in_the_server, its settle thread seen to start and waited for: the thread."""
-        ran = []
-        settle_in_turn = file_changes._settle_in_turn
-
-        def seen(*args):
-            ran.append(threading.current_thread())
-            settle_in_turn(*args)
-        with mock.patch.object(file_changes, "_settle_in_turn", side_effect=seen):
-            self.open_in_the_server()
-            self.join_settles()
-        self.assertEqual(1, len(ran), "no settle ran on a thread of its own")
-        self.assertTrue(ran[0].name.startswith("SettleThread"), ran[0].name)
-        self.assertFalse(ran[0].is_alive())
-        return ran[0]
-
-    def assert_put_off_with_its_photos_refused(self, states):
-        self.assertEqual([("planned", None)], self.rows("SELECT status, owner FROM changes WHERE id = ?", (self.change,)))
-        self.assertEqual(states, self.states(self.change))
-        # Its photos are refused until the next start, and this process's next write does not take it up.
-        refused = self.save(self.photos[11])
-        self.assertFalse(refused.ok)
-        self.assertIn(file_changes.UNSETTLED, str(refused.errors))
-        self.assertEqual(["Beach"], keywords_of(self.photos[11]))
-        self.assertEqual(0, file_changes.settle(self.library, exiftool_fields.opened(self, EXIFTOOL)))
-        # The next start finishes it.
-        self.stamps.update({path: os.stat(path).st_mtime_ns for path, state in zip(self.photos, states) if state == "done"})
-        self.next_start()
-        self.writers.clear()
-        self.open_in_the_server()
-        self.join_settles()
-        self.assert_settled()
-
     def test_an_error_on_the_thread_part_way_puts_the_change_off_with_its_photos_still_refused(self):
         # ExifTool fails reading the first chunk back: two files settled, the rest never reached.
         with mock.patch.object(file_changes, "_read_back", side_effect=RuntimeError("the disk said no")), \
@@ -491,18 +501,6 @@ class OnAThreadInTheServer(CutOff):
         with mock.patch.object(file_changes, "file_states", side_effect=states):
             self.on_the_thread()
         self.assert_put_off_with_its_photos_refused(["done"] * 11 + ["planned"])
-
-    def test_exiftool_that_will_not_start_on_the_thread_puts_the_change_off_with_no_file_marked(self):
-        """A change of files only ExifTool writes (a PNG's or a TIFF's until P1: 43 of the libraries' photos,
-        2026-12-06; stood in here by JPEGs with the library's writer off, field_values.PATCH_IN_PLACE), and ExifTool will
-        not start: the settle is left before its first write, put off with its photos refused, no file marked. Fails on
-        the code before, where it read the files with no ExifTool and each rewrite's failed start marked its file a
-        conflict; and with file_changes._finish's ready_to_write left out."""
-        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=FileNotFoundError(NOT_STARTED)), \
-                mock.patch.object(field_values, "PATCH_IN_PLACE", False):
-            self.on_the_thread()
-        self.assertEqual([], self.writers)
-        self.assert_put_off_with_its_photos_refused(["done"] * 2 + ["writing"] + ["planned"] * 9)
 
     def test_a_change_of_jpegs_is_settled_on_the_thread_with_no_exiftool_to_start(self):
         """A JPEG's write and its read back are the library's alone (docs/plans/own-metadata-library.md, J3c cut 2a):
@@ -637,6 +635,34 @@ class AnOlderChangeOfItsPhotos(CutOff):
         # Settled whole, no conflict: the last photo holds both edits.
         self.assertEqual(("applied", ["done"] * PHOTOS), (self.status(self.change), self.states(self.change)))
         self.assertEqual(["Beach", "Gull", "Harbour"], keywords_of(self.photos[11]))
+
+
+@requires_exiftool
+class APngInAChangeOnAThread(OnAThread):
+    """The change's last photo a PNG, whose write is ExifTool's until P1 (field_values._the_librarys): 43 of the
+    libraries' photos (photo_index 25 PNG and 17 TIFF, renton_parkrun 1 PNG; 2026-12-06)."""
+
+    def photo(self, n):
+        if n < PHOTOS - 1:
+            return super().photo(n)
+        from PIL import Image
+
+        path = os.path.join(self.folder, "photo %02d.png" % n)
+        Image.new("RGB", (16, 12), (90, 110, 130)).save(path, "PNG")
+        values = {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"]}
+        write_outside(path, values)
+        db.write_with_connection(self.library.path, lambda conn: photo_rows.add_read(conn, path, values))
+        return path
+
+    def test_exiftool_that_will_not_start_on_the_thread_puts_the_change_off_with_no_file_marked(self):
+        """A change holding a file only ExifTool writes, and ExifTool will not start: the settle is left before its
+        first write, put off with its photos refused, no file marked. Fails on the code before, where it read the files
+        with no ExifTool and each rewrite's failed start marked its file a conflict; and with file_changes._finish's
+        ready_to_write left out."""
+        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=FileNotFoundError(NOT_STARTED)):
+            self.on_the_thread()
+        self.assertEqual([], self.writers)
+        self.assert_put_off_with_its_photos_refused(["done"] * 2 + ["writing"] + ["planned"] * 9)
 
 
 if __name__ == "__main__":

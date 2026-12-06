@@ -172,10 +172,14 @@ class AnExifToolThatWillNotStart(T.Bulk):
         patcher = mock.patch.object(exiftool_session, "ExifToolSession", WillNotStart)
         patcher.start()
         self.addCleanup(patcher.stop)
-        # A change only ExifTool can carry: a JPEG the own writer patches starts none (Fields.ready_to_write).
-        rewrite = mock.patch.object(field_values, "PATCH_IN_PLACE", False)
-        rewrite.start()
-        self.addCleanup(rewrite.stop)
+        # A change only ExifTool can carry holds a PNG (ExifTool's to write until P1): a JPEG's write starts none
+        # (Fields.ready_to_write).
+        from PIL import Image
+
+        png = self.vl.photo("2024 A", "harbour.png", real=True, size=(16, 16))
+        Image.new("RGB", (16, 16), (90, 110, 130)).save(self.path(png), "PNG")
+        self.files.keep_tags(self.path(png), [])
+        self.ids.append(png)
 
     def test_syncs_pairing_read_raises_rather_than_pairing_nothing(self):
         # Pairing nothing would leave a whole sync to remove the rows a DocumentID could have relinked.
@@ -202,7 +206,7 @@ class AnExifToolThatWillNotStart(T.Bulk):
         # refuses the whole change first, one sentence (the trunk before L0b: the start's exception, a 500).
         before, journaled = [self.tags(photo_id) for photo_id in self.ids], self.changes("%")
         done = self.tags_edit(add=["Trips/Coast"])
-        self.assertEqual((0, self.PHOTOS), (done["changed"], done["error_count"]))
+        self.assertEqual((0, len(self.ids)), (done["changed"], done["error_count"]))
         self.assertEqual({field_values.NOT_STARTED_TO_WRITE}, {error["why"] for error in done["errors"]})
         self.assertEqual(journaled, self.changes("%"), "nothing journaled")
         self.assertEqual([], self.vl.rows("SELECT id FROM change_files"))
