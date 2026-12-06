@@ -462,10 +462,10 @@ def captured_exif(held):
     EXIF_OPAQUE_NOTE)."""
     from tagpup.files import containers
 
-    tiff = bytearray(held["tiff_size"])
+    bytes_of = bytearray(held["tiff_size"])
     for at, hexed in held["tiff"]:
-        tiff[at:at + len(hexed) // 2] = bytes.fromhex(hexed)
-    return containers.EXIF_HEAD + bytes(tiff)
+        bytes_of[at:at + len(hexed) // 2] = bytes.fromhex(hexed)
+    return containers.EXIF_HEAD + bytes(bytes_of)
 
 
 def photo_with_captured_exif(path, held):
