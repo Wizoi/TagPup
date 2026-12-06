@@ -340,7 +340,7 @@ describe("only one bulk edit at a time", () => {
     assert.match(status(ctx), /^Stopped as asked after 25 of 60 photos/);
   });
 
-  test("a batch ExifTool stopped answering in: the reply's own sentence is the strip's, as a stop's, not an error a photo", async (t) => {
+  test("a batch a photo's file did not answer in: the reply's own sentence is the strip's, as a stop's, not an error a photo", async (t) => {
     const ctx = await view(t, 400);
     click(ctx.window, ctx.cardById(2).querySelector(".thumbnail-checkbox"));
     ctx.bulk.edit = served.share_stopped_reply;
@@ -348,7 +348,7 @@ describe("only one bulk edit at a time", () => {
     assert.equal(sentence(ctx), served.share_stopped_reply.stopped);
     assert.ok(served.share_stopped_reply.stopped.startsWith(served.share_stopped_reply.errors[0].why), "the whole sentence, not cut");
     assert.equal(strip(ctx).querySelector("details"), null);
-    assert.match(status(ctx), /^ExifTool stopped answering after 10 of/);
+    assert.match(status(ctx), /^The photo's file did not answer after 10 of/);
   });
 
   test("a folder opened while a view's edit is written: its bulk controls are off with the sentence until the edit ends", async (t) => {

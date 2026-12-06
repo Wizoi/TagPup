@@ -366,7 +366,7 @@ class TheIndexWritesTheBake(unittest.TestCase):
             result = file_changes.write_fields(self.library, baking.INDEX_OPERATION, exiftool_fields.opened(self, EXIFTOOL), photos, [found],
                                                lambda _path, _held: file_changes.Plan(after={found: ["0"]}))
         said = " ".join(result.refused.split())
-        self.assertIn("ExifTool stopped answering after 1 of 3 photos: 1 file(s) were written; the rest", said)
+        self.assertIn("The photo's file did not answer after 1 of 3 photos: 1 file(s) were written; the rest", said)
         self.assertNotIn("History", said)
         self.assertNotIn("undone", said)
         self.assertNoBakeListed()

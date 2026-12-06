@@ -401,7 +401,7 @@ class AWriteThroughTheOneEntryPoint(unittest.TestCase):
         with self.a_share_that_stops_answering_at(self.photos[1]):
             status, reply = self.lib.post(ROUTE, self.shift_op(dict(zip(self.photos, self.ids))))
         self.assertEqual(400, status, reply)
-        self.assertIn("ExifTool stopped answering after 1 of 3 photos", reply["error"])
+        self.assertIn("The photo's file did not answer after 1 of 3 photos", reply["error"])
         self.assertEqual((1, [self.photos[1]]), (reply["changed"], [error["path"] for error in reply["errors"]]))
         self.assertEqual([self.photos[0]], list(reply["written"]), "what landed, not what was asked")
         self.assertNotIn("taken", reply["written"][self.photos[0]],

@@ -107,7 +107,7 @@ test("a share that stops answering part-way: the photo that landed takes its sta
     ["IMG_1000.jpg", "2020:06:01 10:00:00", 1], ["IMG_1001.jpg", "2020:06:01 10:00:00", HARBOUR[1].mtime],
     ["IMG_1002.jpg", "2020:06:01 10:00:00", HARBOUR[2].mtime]], "the written one takes its stamp, and no date not read");
   assert.deepEqual(ctx.order(), ["IMG_1000.jpg", "IMG_1001.jpg", "IMG_1002.jpg"]);
-  assert.match(ctx.said(), /^Time shift applied to 1 of 3 photo\(s\); 2 could not be written: ExifTool stopped answering after 1 of 3/);
+  assert.match(ctx.said(), /^Time shift applied to 1 of 3 photo\(s\); 2 could not be written: The photo's file did not answer after 1 of 3/);
   assert.deepEqual(ctx.alerts, []);
 });
 

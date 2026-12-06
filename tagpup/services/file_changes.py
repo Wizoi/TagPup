@@ -777,27 +777,33 @@ def _kept_as(internal, change_id, left=0):
     return ", recorded as change %s in History, which can be undone" % change_id
 
 
+#: What a forward write that stopped at a photo says of it, spelled once (_share_stopped). Not "ExifTool": the library's own
+#: patch and rewrite of a JPEG start none, and stop the write the same way (#3616).
+_NO_ANSWER = "the photo's file did not answer"
+
+
 def _share_stopped(library, internal, change_id, result, stopped, stalled):
-    """A forward write ExifTool stopped answering for part-way at the file of `stalled` (_Stalled), ended as a Ctrl+C ends
+    """A forward write whose share stopped answering part-way at the file of `stalled` (_Stalled), ended as a Ctrl+C ends
     one (_settle_stopped): the files not reached are taken out, the change is applied with what was written, and the write
     is refused saying so. The file whose write was under way, if it was, cannot be read now: it stays `writing`, the change
     unfinished, for the next settle to decide by what it holds (as a crash leaves it); it is not read again: the write's
-    Fields is dead (Fields.together) and would only say so. What stopped answering is ExifTool: a share
-    gone away, a drive that stopped, or ExifTool itself exiting (exiftool_session); the sentences say no more than that."""
+    Fields is dead (Fields.together) and would only say so. What did not answer is the photo's file (ExifTool's command
+    for it, or the library's own patch or rewrite of it): a share gone away, a drive that stopped; the sentences say no
+    more than that (_NO_ANSWER)."""
     _settle_stopped(library, change_id, result=result)
     left = sum(1 for row in file_journal.files_of(library.path, change_id) if row.state == "writing")
     if left:
         file_journal.release(library.path, change_id)
     # The photo it stopped on is the write's error too: a caller that reports errors and not a refusal (a save) says it.
-    result.fail(stalled.path, "%s: ExifTool stopped answering %s it was written, and nothing after it was; check that the "
-                              "share or drive is there" % (stalled.named(), "as" if left else "before"))
+    result.fail(stalled.path, "%s: %s %s it was written, and nothing after it was; check that the "
+                              "share or drive is there" % (stalled.named(), _NO_ANSWER, "as" if left else "before"))
     if not result.changed and not left:
-        result.refuse("ExifTool stopped answering before anything was written; check that the share or drive is there, "
-                      "then run it again.")
+        result.refuse("%s before anything was written; check that the share or drive is there, then run it again."
+                      % _NO_ANSWER.capitalize())
         return
-    result.refuse("ExifTool stopped answering after %d of %d photos: %d file(s) were written%s; the rest were not "
+    result.refuse("%s after %d of %d photos: %d file(s) were written%s; the rest were not "
                   "written. Check that the share or drive is there, then run it again."
-                  % (stopped["after"], stopped["of"], result.changed, _kept_as(internal, change_id, left)))
+                  % (_NO_ANSWER.capitalize(), stopped["after"], stopped["of"], result.changed, _kept_as(internal, change_id, left)))
 
 
 def _stopped_before_writing(result):
