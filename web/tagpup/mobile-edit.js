@@ -1,6 +1,7 @@
 /**
  * The phone's Edit sheet over the Photo screen (docs/plans/phone-viewer.md, Screens 5): the photo's people and keywords
- * as chips, an add box listing the library's tags that match what is typed, its title and its Date Taken, one Save.
+ * as chips, an add box listing the library's tags that match what is typed, its title, its caption and its Date Taken,
+ * one Save.
  *
  * It edits the photo as /api/library/photo reads it when the sheet opens (the file's stamp and what it holds), not the
  * Grid's card. A chip's x waits five seconds behind an Undo before anything is sent; leaving the photo (a swipe, Back,
@@ -16,7 +17,15 @@
  * the file's tags and title are as the sheet read them (indexing wrote its own fields: photo-write.js postOrSendAgain, the
  * PC's rule too; not a Save with a Date Taken, which that comparison does not hold). Refused still, the sheet says so and
  * reads the photo again, the text typed kept. Each write of the page waits for the one before it (state.writing).
- * A title or date typed and left by Back or another screen is kept (state.drafts) and put back when the photo's sheet
+ * The caption (docs/plans/photo-caption-field.md, cut 4) is under a toggle on the Title's line, closed unless the photo
+ * holds one or a draft does, and not closed by it over a caption typed and not saved; a photo whose `writes` leave it out
+ * (a clip) has no toggle. It is sent only when it says another than the photo's (sameCaption: a CRLF stored is the LF the
+ * box gives), with the caption read as its base; whether a caption may be left without a title is the server's to say,
+ * its sentence shown.
+ * Only what was typed is kept: a field that says other than the record it was drawn from (edit.drawn). One left as it was
+ * takes what the file holds when the photo is read again (a Save refused, Back and Edit, a Save answered after Back), so
+ * the next Save never sends back over another program's title or caption the one read before it.
+ * A title, caption or date typed and left by Back or another screen is kept (state.drafts) and put back when the photo's sheet
  * opens again; only Close lets it go, and asks first. The page going while one is kept asks first too. The sheet is a
  * step of the history (mobile-screens.js), its one record of being open: Back closes it, the text kept and a removal
  * still behind its Undo, and a second Back leaves the photo; Close is a Back that lets the text go.
@@ -26,18 +35,19 @@
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { inTurn, postOrSendAgain, readMoved, takeWritten } from './common/photo-write.js';
+import { inTurn, postOrSendAgain, readMoved, sameCaption, takeWritten } from './common/photo-write.js';
 import { baseName, pathKey } from './common/paths.js';
 import { leafOf, photoAlreadyHas, sortedTags } from './common/vocabulary.js';
 import { TAKEN_DIGITS } from './format.js';
 import { state } from './mobile-state.js';
 import { chipSaid, isPerson, photoShown, photoWritten, readVocabulary, recordLanded } from './mobile-photo.js';
 import { closeSheetStep, openSheetStep, whenSheet } from './mobile-screens.js';
+import { showGroup, wirePencil } from './edit-toggles.js';
 
 const byId = (id) => document.getElementById(id);
 const UNDO_MS = 5000;
 const MATCHES = 8;
-const TYPED = ['edit-title', 'edit-date', 'edit-time'];
+const TYPED = ['edit-title', 'edit-caption', 'edit-date', 'edit-time'];
 // What the sheet says of a Save sent once more after its file was read again (postOrSendAgain).
 const SAVED_AGAIN = 'Saved, after reading the photo again: indexing, or another program, had written to its file.';
 
@@ -199,25 +209,58 @@ const fullTime = (time) => (time.length === 5 ? `${time}:00` : time);    // a ti
 const typedWhen = () => `${byId('edit-date').value}T${fullTime(byId('edit-time').value)}`;
 const keptWhen = (record) => { const when = whenOf(record.taken); return `${when.date}T${when.time}`; };
 
-/** Do the title or the date say anything the photo does not hold? */
+/** Does the caption's box say another caption than `record`'s? */
+const captionTyped = (record) => !sameCaption(byId('edit-caption').value, record.caption);
+
+/** The caption's box open (`open`) or closed, its toggle saying which. */
+const showCaption = (open) => showGroup(byId('edit-caption-toggle'), byId('edit-caption'), open);
+
+/** Do the title, the caption or the date say anything the photo does not hold? */
 export function editDirty() {
     const record = state.edit && state.edit.record;
-    return Boolean(record) && (byId('edit-title').value !== (record.title || '') || typedWhen() !== keptWhen(record));
+    return Boolean(record) && (byId('edit-title').value !== (record.title || '') || captionTyped(record)
+        || typedWhen() !== keptWhen(record));
 }
 
-/** The fields as `record` holds them; with `keepTyped`, the title and date typed are left as they are. */
-function drawRecord(record, keepTyped) {
+/** The fields as `record` holds them, by their ids. */
+function fieldsOf(record) {
+    const when = whenOf(record.taken);
+    return { 'edit-title': record.title || '', 'edit-caption': record.caption || '', 'edit-date': when.date, 'edit-time': when.time };
+}
+
+/** Do field `id`'s two texts say the same? Two captions as sameCaption says (a CRLF stored is the LF the box gives). */
+const sameField = (id, a, b) => (id === 'edit-caption' ? sameCaption(a, b) : a === b);
+
+/** The fields of `typed` (by id) that say other than `against`, the fields they were typed over: what the owner typed. */
+const typedOver = (typed, against) => Object.fromEntries(Object.entries(typed).filter(([id, value]) => !sameField(id, value, against[id])));
+
+/**
+ * The fields as `record` holds them, those of `typed` (by id: the text typed, kept) over them, the sheet's record of what
+ * it drew (edit.drawn) its; with no `typed` (the photo first read), every field the record's and the sentence cleared.
+ */
+function drawRecord(record, typed = null) {
     drawChips();
     drawMatches();
     // Read again with the text kept, the sentence saying why (changed on the PC) stays over the read that went well.
     if (record.missing) say('This file is not where the library last saw it: moved or deleted on the PC.');
-    else if (!keepTyped) say('');
-    if (keepTyped) return;
-    byId('edit-title').value = record.title || '';
-    const when = whenOf(record.taken);
-    byId('edit-date').value = when.date;
-    byId('edit-time').value = when.time;
+    else if (!typed) say('');
+    // The caption's toggle is the server's to offer: a clip's `writes` leave it out.
+    const captions = (record.writes || []).includes('caption');
+    byId('edit-caption-toggle').classList.toggle('hidden', !captions);
+    if (!captions) showCaption(false);
+    const fields = { ...fieldsOf(record), ...(typed || {}) };
+    for (const id of TYPED) byId(id).value = fields[id];
+    state.edit.drawn = fieldsOf(record);
+    // Open over a caption, or one typed (emptied too); text kept never closes it.
+    const open = Boolean(byId('edit-caption').value.trim()) || Boolean(typed && 'edit-caption' in typed);
+    if (open || !typed) showCaption(open);
 }
+
+/** What the title, caption and date fields say now, by their ids. */
+const fieldsNow = () => Object.fromEntries(TYPED.map((id) => [id, byId(id).value]));
+
+/** What the sheet's fields say that its record does not: the text typed, by field id. */
+const typedNow = () => typedOver(fieldsNow(), state.edit.drawn);
 
 /** Read the sheet's photo as its file is now: the record the facts under the sheet hold too (recordLanded). */
 function readRecord(keepTyped = false) {
@@ -226,8 +269,9 @@ function readRecord(keepTyped = false) {
         .then((res) => api.answered(res, 'Could not read this photo.'))
         .then((body) => {
             if (state.edit !== edit || !body || !body.photo) return;
+            const typed = keepTyped ? typedNow() : null;
             edit.record = recordLanded(edit.id, body.photo);
-            drawRecord(edit.record, keepTyped);
+            drawRecord(edit.record, typed);
             if (!keepTyped) putDraftBack(edit);
         })
         .catch((err) => {
@@ -235,12 +279,13 @@ function readRecord(keepTyped = false) {
         });
 }
 
-/** The title and date typed on this photo before and left unsaved, back in their fields, and said so. */
+/** The title, caption and date typed on this photo before and left unsaved, back in their fields, and said so. */
 function putDraftBack(edit) {
     const draft = state.drafts.get(edit.id);
     if (!draft) return;
-    for (const id of TYPED) byId(id).value = draft[id];
-    if (editDirty()) say('Not saved yet: the title and date typed before are back. Save them, or Close to let them go.');
+    for (const [id, value] of Object.entries(draft)) byId(id).value = value;
+    if ('edit-caption' in draft) showCaption(true);
+    if (editDirty()) say('Not saved yet: the title, caption and date typed before are back. Save them, or Close to let them go.');
     else state.drafts.delete(edit.id);    // the file holds them now
 }
 
@@ -254,13 +299,16 @@ function showEdit() {
     const id = photoShown();
     if (id === null) return;
     // `letGo`: Close tapped, its Back on the way: the sheet shuts as it lands, without keeping what was typed.
-    state.edit = { id, record: null, saving: false, letGo: false };
+    // `drawn`: the fields as the record last drawn holds them, which text typed is told from (drawRecord).
+    state.edit = { id, record: null, drawn: null, saving: false, letGo: false };
     byId('edit-sheet').classList.remove('hidden');
     for (const id of ['edit-people', 'edit-keywords', 'edit-matches']) replaceContent(byId(id));
-    for (const id of ['edit-add', 'edit-title', 'edit-date', 'edit-time']) byId(id).value = '';
+    for (const id of ['edit-add', ...TYPED]) byId(id).value = '';
+    showCaption(false);
+    byId('edit-caption-toggle').classList.add('hidden');    // offered once the photo is read (drawRecord)
     say('Reading this photo...');
     readVocabulary().then(() => {
-        if (state.edit && state.edit.record) drawRecord(state.edit.record, true);
+        if (state.edit && state.edit.record) drawRecord(state.edit.record, typedNow());
     }, () => {});    // asked again at the next open
     readRecord();
 }
@@ -270,10 +318,10 @@ function closeEdit() {
     byId('edit-sheet').classList.add('hidden');
 }
 
-/** The title and date typed and not saved, kept by the photo's id for its sheet's next opening. */
+/** The title, caption and date typed and not saved -- the fields typed only -- kept by the photo's id for its sheet's next opening. */
 function keepDraft() {
     if (!state.edit || !state.edit.record) return;    // still reading: nothing typed or read, a draft kept stays
-    if (editDirty()) state.drafts.set(state.edit.id, Object.fromEntries(TYPED.map((id) => [id, byId(id).value])));
+    if (editDirty()) state.drafts.set(state.edit.id, typedNow());
     else state.drafts.delete(state.edit.id);
 }
 
@@ -298,12 +346,13 @@ function sheetStep(open) {
     }
 }
 
-/** The one Save: the title and the Date Taken, named by the stamp of the file as it was read. */
+/** The one Save: the title, the caption and the Date Taken, named by the stamp of the file as it was read. */
 function save() {
     const edit = state.edit;
     if (!edit || !edit.record || edit.saving || !editDirty()) return;
     const record = edit.record;
     const fields = { title: byId('edit-title').value };
+    if (captionTyped(record)) fields.caption = byId('edit-caption').value.trim();    // its base the caption read (baseSent)
     if (typedWhen() !== keptWhen(record)) fields.date_taken = typedWhen();
     if (fields.date_taken && !(byId('edit-date').value && byId('edit-time').value)) {
         say('Give the date and the time it was taken.');
@@ -311,6 +360,7 @@ function save() {
     }
     edit.saving = true;
     say('Saving...');
+    const sent = fieldsNow();
     inTurn(state, 'writing', () => postOrSendAgain(record, fields, { request: { keepalive: true } })).then((data) => {
         record.title = fields.title;
         if (data.taken) record.taken = data.taken;
@@ -322,10 +372,17 @@ function save() {
             record.path = data.new_path;
             photoMoved(edit.id, data.new_path);
         }
-        state.drafts.delete(edit.id);
+        // The sheet that sent it still open, what is typed is in it (Back keeps it again): its draft goes. A draft kept by
+        // Back while the Save was out keeps only what was typed over what the Save wrote (#3754): a field it wrote is the
+        // file's now, and put back later it would be sent over what another program has written since.
+        const kept = state.drafts.get(edit.id);
+        const left = kept ? typedOver(kept, sent) : {};
+        if (state.edit === edit || !Object.keys(left).length) state.drafts.delete(edit.id);
+        else state.drafts.set(edit.id, left);
         photoWritten(edit.id, { title: record.title, taken: record.taken, path: record.path });
         if (state.edit === edit) {
-            drawRecord(record, false);
+            // What was typed on after Save is kept (#3754); a field as sent, or never typed in, is the file's now.
+            drawRecord(record, typedOver(fieldsNow(), sent));
             say(data.readAgain ? SAVED_AGAIN : 'Saved.');
         }
     }, (err) => {
@@ -344,12 +401,14 @@ export function wireEdit() {
     byId('edit-close').addEventListener('click', () => {
         const edit = state.edit;
         if (!edit || edit.letGo) return;    // a second tap before the first one's Back lands
-        if (editDirty() && !window.confirm('Close without saving the title and date?')) return;
+        if (editDirty() && !window.confirm('Close without saving the title, caption and date?')) return;
         edit.letGo = true;
         state.drafts.delete(edit.id);
         closeSheetStep();
     });
     byId('edit-add').addEventListener('input', drawMatches);
+    wirePencil(byId('edit-caption-toggle'), byId('edit-caption'), byId('edit-caption'),
+        () => Boolean(state.edit && state.edit.record) && captionTyped(state.edit.record));
     byId('edit-matches').addEventListener('click', (event) => {
         const match = event.target.closest('.edit-match');
         if (match && state.edit && state.edit.record) addTag(match.dataset.tag);
@@ -367,7 +426,7 @@ export function wireEdit() {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') sendWaiting();
     });
-    // Another library or a reload with a title or date typed and not saved: the browser asks first, as Close does.
+    // Another library or a reload with a title, caption or date typed and not saved: the browser asks first, as Close does.
     window.addEventListener('beforeunload', (event) => {
         if (!editDirty() && !state.drafts.size) return;
         event.preventDefault();

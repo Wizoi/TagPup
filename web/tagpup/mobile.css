@@ -935,6 +935,36 @@ body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
     color: var(--text-secondary);
 }
 
+/* The Title label and, at its end, the toggle of the caption's box. */
+.edit-title-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.edit-toggle {
+    padding: 0 0.75rem;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+    background: none;
+    border: 0;
+}
+
+.edit-toggle[aria-expanded="true"] {
+    color: var(--text-primary);
+}
+
+/* The caption: three lines, growing with its text to about eight, then scrolling inside. Enter is a new line. */
+.edit-caption {
+    display: block;
+    min-height: calc(3lh + 1rem);
+    max-height: calc(8lh + 1rem);
+    padding: 0.5rem 0.75rem;
+    field-sizing: content;
+    resize: none;
+    overflow-y: auto;
+}
+
 .edit-problem {
     margin: 0;
     color: var(--danger);

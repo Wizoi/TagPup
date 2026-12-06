@@ -1,6 +1,9 @@
-// TagPup's page: the clip panel's Convert and Make smaller (MP4), beside its Delete: one clip, by its id, converted to an
-// MP4 as a batch of one on a thread of the server (POST /api/clip/convert, tagpup.services.convert), answered at once with
-// a ticket, how it ended read at /api/clip/converted?ticket=.
+// TagPup's page: the clip panel's Convert and Make smaller (MP4), beside its Delete: one clip converted to an MP4 as a
+// batch of one on a thread of the server (POST /api/clip/convert, tagpup.services.convert), answered at once with a
+// ticket, how it ended read at /api/clip/converted?ticket=.
+//  * The clip is named by its id, or -- a folder's clip no library holds, played by its path (media.js) -- by its path
+//    (file-addresses.js clipNamed; DECISIONS 2026-12-04). Its offer and live ticket are kept under its key (clipKey): its
+//    id, or its path's pathKey, so one clip spelled two ways is one.
 //  * Convert is offered for a clip the browser does not play whose plan says REENCODE: the plan media.js asked when the
 //    clip failed (GET /api/clip/convert-plan), never asked a second time. Make smaller is offered for a clip that plays
 //    with a picture (videoWidth above 0): nothing is asked of such a clip until the button is clicked, when its plan is
@@ -16,7 +19,8 @@
 import { api } from './common/api.js';
 import { cancelByTicket } from './common/batch-cancel.js';
 import { showEnded } from './common/batch-strip.js';
-import { baseName, samePath } from './common/paths.js';
+import { clipNamed, clipPlanRoute } from './common/file-addresses.js';
+import { baseName, pathKey, samePath } from './common/paths.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { btnClipConvert, btnClipConvertCancel, btnClipShrink, clipConvertNote, mainVideo } from './elements.js';
@@ -38,9 +42,15 @@ function megabytes(bytes) {
     return `${Math.max(1, Math.round((Number(bytes) || 0) / (1024 * 1024))).toLocaleString()} MB`;
 }
 
-/** The clip shown in the panel (its id, as media.js put it on the player), or null. */
+/** The key a clip's offer and live ticket are kept under: its id, or -- one no library holds -- its path's pathKey. */
+function clipKey(photo) {
+    const { id, path } = clipNamed(photo);
+    return id !== undefined ? String(id) : (path ? pathKey(path) : null);
+}
+
+/** The clip shown in the panel (clipKey of what media.js put on the player), or null. */
 function shownClip() {
-    return mainVideo.dataset.route ? mainVideo.dataset.clip : null;
+    return mainVideo.dataset.route ? clipKey({ id: mainVideo.dataset.clip, path: mainVideo.dataset.path }) : null;
 }
 
 /** The buttons, the line and the Cancel, as the clip shown and its live ticket say. */
@@ -65,17 +75,19 @@ export function clipActionsFollow() {
 }
 
 /** media.js read the plan of the clip shown from `route` (it did not play): REENCODE offers Convert, with its `replaces`. */
-export function offerConvert(route, clip, plan) {
-    if (!plan || plan.action !== 'REENCODE' || mainVideo.dataset.route !== route) return;
-    state.clipConvert.offer = { route, clip: String(clip), mode: 'convert', replaces: plan.replaces || '' };
+export function offerConvert(route, plan) {
+    const clip = shownClip();
+    if (!clip || !plan || plan.action !== 'REENCODE' || mainVideo.dataset.route !== route) return;
+    state.clipConvert.offer = { route, clip, mode: 'convert', replaces: plan.replaces || '' };
     draw();
 }
 
 /** The clip shown plays with a picture: Make smaller is offered, its plan asked when it is clicked. */
 function offerShrink() {
     const route = mainVideo.dataset.route;
-    if (!route || mainVideo.error || !(mainVideo.videoWidth > 0)) return;
-    state.clipConvert.offer = { route, clip: mainVideo.dataset.clip, mode: 'shrink', replaces: null };
+    const clip = shownClip();
+    if (!route || !clip || mainVideo.error || !(mainVideo.videoWidth > 0)) return;
+    state.clipConvert.offer = { route, clip, mode: 'shrink', replaces: null };
     draw();
 }
 
@@ -102,7 +114,7 @@ export async function convertShownClip() {
     if (!route || !offer || offer.route !== route) return false;
     const key = offer.clip;
     if (state.clipConvert.live[key]) return false;
-    const photo = state.folderPhotos.find(p => p.id !== undefined && String(p.id) === key);
+    const photo = state.folderPhotos.find(p => clipKey(p) === key);
     if (!photo) return false;
     if (hasUnsavedEdits()) {
         setStatus('error', SAVE_CLIP_FIRST, { transient: false });
@@ -118,7 +130,7 @@ export async function convertShownClip() {
     if (replaces === null) {
         let plan;
         try {
-            plan = await api.json(`/api/clip/convert-plan?id=${encodeURIComponent(key)}`);
+            plan = await api.json(clipPlanRoute(photo));
         } catch (err) {
             endWith(key, live, `Not converted: what ${name} needs could not be read (${err.message}).`);
             return false;
@@ -150,7 +162,7 @@ export async function convertShownClip() {
             res = await api.fetch('/api/clip/convert', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: photo.id, mode, stamp: live.stamp }),
+                body: JSON.stringify({ ...clipNamed(photo), mode, stamp: live.stamp }),
             });
             data = await res.json();
         } catch (err) {
@@ -235,7 +247,9 @@ function converted(key, live, said) {
         console.error('Converted, but redrawing the page failed:', err);
     }
     draw();
-    const sizes = `${megabytes(said.size_before)} to ${megabytes(said.size_after)}`;
+    // No size after it when the share did not answer as the conversion ended (size_after null): not "to 1 MB" (#3742).
+    const sizes = said.size_after == null ? megabytes(said.size_before)
+        : `${megabytes(said.size_before)} to ${megabytes(said.size_after)}`;
     const verb = live.mode === 'shrink' ? 'Made smaller' : 'Converted';
     if (said.original_kept) {
         // The server's sentence is a fragment, as its other reasons are (no capital, no full stop): it is made one here.

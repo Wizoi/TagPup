@@ -18,6 +18,8 @@
     <link rel="stylesheet" href="common/dark-select.css">
     <link rel="stylesheet" href="common/library-picker.css">
     <link rel="stylesheet" href="common/folder-manager.css">
+    <link rel="stylesheet" href="common/new-library.css">
+    <link rel="stylesheet" href="common/roots-dialog.css">
     <link rel="stylesheet" href="common/dialog.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,7 +41,7 @@
             </div>
             <div class="header-actions" style="margin-left: auto; margin-right: 20px; display: flex; align-items: center; gap: 15px;">
                 <div class="db-selector-container" style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 13px; color: var(--text-muted);">Dog Park:</span>
+                    <span class="db-selector-label">Dog Park:</span>
                     <select id="db-select" class="btn btn-secondary" style="padding: 4px 8px; font-size: 13px; border-radius: 6px; cursor: pointer; height: 32px; background: var(--bg-card); color: var(--text-color); border: 1px solid var(--border-color);"></select>
                     <button id="btn-change-db" class="btn btn-secondary btn-sm hidden" title="Switch to a different dog park; the folder you have open will be closed" style="padding: 4px 10px; font-size: 12px; height: 32px; cursor: pointer;">Change</button>
                     <button id="btn-create-db" class="btn btn-secondary btn-sm" title="Create a new dog park" style="padding: 4px 8px; font-size: 13px; height: 32px; display: flex; align-items: center; justify-content: center; width: 32px; cursor: pointer;">➕</button>
@@ -55,6 +57,7 @@
                         <button type="button" role="menuitem" data-action="browse-library" title="Show every photo of this dog park in the grid, by date taken, from its index">Browse the whole library</button>
                         <button type="button" role="menuitem" data-action="library-of-folder" aria-disabled="true" title="Open a folder first">Library view of this folder</button>
                         <button type="button" role="menuitem" data-action="manage-folders" title="Add folders to this dog park and index them, or remove one from it (its photo files stay)">Manage folders...</button>
+                        <button type="button" role="menuitem" data-action="library-roots" title="The folders this dog park holds its photos under, by name, and where this computer keeps each: set one, move one, remove one">Roots...</button>
                         <a role="menuitem" href="/activity/" target="_blank" rel="noopener" title="What runs and what ran in every library: indexing, jobs, syncs, snapshots, logs">Activity...</a>
                         <a role="menuitem" data-app="tuner" target="_blank" rel="noopener" aria-disabled="true">Open in TagTuner</a>
                     </div>
@@ -256,11 +259,23 @@
                                     </div>
                                 </div>
                                 <div class="detail-item full-width">
-                                    <span class="detail-label">Title / Caption</span>
+                                    <!-- The title, and under the pencil the caption, the longer text (caption-box.js): closed until the pencil
+                                         opens it or the photo holds one; a clip's is not edited (its `writes` leave the caption out: stale.js). -->
+                                    <div class="detail-label-row">
+                                        <span class="detail-label">Title / Caption</span>
+                                        <button type="button" id="btn-edit-caption" data-writes="caption" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="caption-edit-group" title="Write a caption">&#9999;&#65039;</button>
+                                    </div>
                                     <div class="title-edit-container" data-writes="title">
-                                        <input type="text" id="input-photo-title" placeholder="Set photo title/caption...">
+                                        <input type="text" id="input-photo-title" placeholder="Set photo title..." aria-label="Title">
                                         <button id="btn-save-title" class="btn btn-secondary btn-sm">Save</button>
                                         <button id="btn-suggest-title-wand" class="btn btn-secondary btn-sm wand-btn" title="No AI title suggested" disabled>🪄</button>
+                                    </div>
+                                    <div class="caption-edit-group hidden" id="caption-edit-group" data-writes="caption">
+                                        <textarea id="input-photo-caption" rows="3" placeholder="Caption..." aria-label="Caption"></textarea>
+                                        <div class="caption-edit-row">
+                                            <span class="caption-note hidden" id="caption-note" role="status"></span>
+                                            <button type="button" id="btn-save-caption" class="btn btn-secondary btn-sm">Save</button>
+                                        </div>
                                     </div>
                                 </div>
                                 <div class="detail-item full-width">
@@ -376,7 +391,7 @@
                                             <div role="group" aria-labelledby="sort-menu-field">
                                                 <div id="sort-menu-field" class="radio-menu-heading" role="presentation">Sort by</div>
                                                 <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="taken">Date Taken</button>
-                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="caption">Caption</button>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="caption">Title</button>
                                                 <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="name">File name</button>
                                                 <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="size">File size</button>
                                             </div>

@@ -32,6 +32,9 @@ indexed before migration 34): the bake after the index decodes it, writes its fi
 the write (tagpup.services.baking.follower), or, its file holding a current bake already, the row is taken from the
 decode with no write (`adopt`). Every write of a file's bake records the row, so a photo whose file was baked by this
 library is never owed for this reason (owner, 2026-10-28: every photo baked, with no command).
+
+The order the index works the photos of one run is `work_tier`'s, from the same reasons (owner, 2026-12-05,
+docs/plans/new-work-first.md): what is new first, then what changed, then the background's catch-up.
 """
 import collections
 
@@ -116,6 +119,21 @@ def owed(conn, photo_key, detector, on_disk, folder=None):
         if reasons:
             found[photo_id] = Owed(disk[0], reasons)
     return found
+
+
+#: The tiers of the work an index run does, first to last (work_tier; owner, 2026-12-05, docs/plans/new-work-first.md):
+#: NEW, a photo with no row (a new file, a new folder's); CHANGED, one whose file changed (STALE); CATCH_UP, the
+#: background's catch-up (NO_VECTOR, UNEXAMINED, NO_FINGERPRINT).
+NEW, CHANGED, CATCH_UP = 1, 2, 3
+
+
+def work_tier(reasons):
+    """The tier of a photo an index run works (NEW, CHANGED or CATCH_UP, which sort in that order), from its `owed`
+    reasons: None for a photo with no row. A run sorts its photos by it, stably, so the walk's order holds within a
+    tier (tagpup_cli.py's index); it changes the order alone, never which photos are worked."""
+    if reasons is None:
+        return NEW
+    return CHANGED if STALE in reasons else CATCH_UP
 
 
 def get(conn, photo_id):

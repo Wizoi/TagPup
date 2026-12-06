@@ -12,8 +12,8 @@
 //
 // Any other photo offers the edits its record's `writes` names (tagpup.files.field_values.writes, the one statement of
 // what a save may change): each control's `data-writes` names the field it changes, and a control whose field is not
-// named is inert, with a sentence naming what is not edited. A photo's record names all five; a clip's its tags, title,
-// name and date (fields.CLIP_WRITES), so its turn is not offered (the rotate buttons are hidden). The delete (`data-deletes`) is no write of a field: a
+// named is inert, with a sentence naming what is not edited. A photo's record names all six; a clip's its tags, title,
+// name and date (fields.CLIP_WRITES), so its turn is not offered and its caption not edited (the rotate buttons are hidden). The delete (`data-deletes`) is no write of a field: a
 // clip is deleted as a photo is (recycle_bin, up to its MOST_CLIP_BYTES, a larger one for good once confirmed), and the
 // button is inert only while the file is missing.
 //
@@ -44,7 +44,7 @@ export function markStale(card, photo) {
 
 // What the sentence calls each field a control's `data-writes` names, in the order it names them.
 // The turn is not among them: a record that leaves it out has its rotate controls hidden (applyPhotoStale), not explained.
-const FIELD_WORDS = { date: 'date', title: 'title', tags: 'people and keywords' };
+const FIELD_WORDS = { date: 'date', title: 'title', caption: 'caption', tags: 'people and keywords' };
 
 // The reply says a file is gone, not whether its folder is too: one sentence for both (the next full sync drops a photo
 // whose folder is there; one whose folder is gone stays, as an unplugged drive's does: DECISIONS 2026-10-28).

@@ -313,7 +313,7 @@ class AShareThatStopsAnsweringMidWrite(T.Bulk):
         self.stall_at(k)
         done = self.tags_edit(add=["Trips/Coast"])
         self.assertEqual((k - 1, self.PHOTOS - k + 1), (done["changed"], done["error_count"]))
-        self.assertIn("ExifTool stopped answering after %d of %d photos" % (k - 1, self.PHOTOS), done["errors"][0]["why"])
+        self.assertIn("The photo's file did not answer after %d of %d photos" % (k - 1, self.PHOTOS), done["errors"][0]["why"])
         self.assertEqual([("done", k - 1)], self.change_files(), "a conflict, or a file not reached left in the change")
         ((change_id, _op, status),) = self.changes("bulk tags%")
         self.assertEqual("applied", status)
@@ -441,24 +441,39 @@ class AShareThatStopsAnsweringMidWrite(T.Bulk):
         self.files.on_write, self.files.on_read = write, read
         saved = tagging.save_photo(self.library, path, "", ["Trips/Coast"], None, exiftool_fields.opened(self, "exiftool"), "", base=base)
         self.assertFalse(saved.ok)
-        self.assertIn("ExifTool stopped answering as it was written", str(saved.errors[0][1]))
-        self.assertIn("ExifTool stopped answering after 0 of 1 photos", saved.refused or "")
+        self.assertIn("the photo's file did not answer as it was written", str(saved.errors[0][1]))
+        self.assertIn("The photo's file did not answer after 0 of 1 photos", saved.refused or "")
         self.assertEqual(["write"], waited, "the commands that waited out a deadline")
         self.assertEqual([("writing", 1)], self.change_files())
+
+    def test_a_photo_the_librarys_own_patch_got_no_answer_for_is_not_said_to_be_exiftool(self):
+        """#3616: the library's own patch and rewrite of a JPEG start no ExifTool, and a share that does not answer them
+        stops the write as one that does not answer ExifTool does (_Stalled): the sentences say the photo's file did not
+        answer, never that ExifTool did. Break: _share_stopped's sentences naming ExifTool."""
+        def write(_path, _n):
+            raise field_values.NotAnswered(field_values.PATCH_NOT_ANSWERED % in_place.SECONDS)
+        path = self.path(self.ids[0])
+        base = page_writes.base(self.library, path, "exiftool")
+        self.files.on_write = write
+        saved = tagging.save_photo(self.library, path, "", ["Trips/Coast"], None, exiftool_fields.opened(self, "exiftool"), "", base=base)
+        self.assertFalse(saved.ok)
+        said = [str(saved.errors[0][1]), saved.refused or ""]
+        self.assertEqual([], [sentence for sentence in said if "ExifTool" in sentence], said)
+        self.assertIn("file did not answer after 0 of 1 photos", saved.refused or "")
 
     def test_the_photo_a_stall_came_before_the_write_of_is_said_not_begun(self):
         self.stall_at(2)
         two = [self.path(photo_id) for photo_id in self.ids[:2]]
         result = tagging.change_tags(self.library, two, ["Trips/Coast"], [], exiftool_fields.opened(self, "exiftool"), stop_at_first_error=False)
         self.assertEqual(1, result.changed)
-        self.assertEqual(["ExifTool stopped answering before it was written"],
+        self.assertEqual(["the photo's file did not answer before it was written"],
                          [str(why).split(": ", 1)[1].split(",")[0] for _path, why in result.errors])
 
     def test_a_stall_at_the_first_file_writes_nothing_and_leaves_no_change_to_undo(self):
         self.stall_at(1)
         done = self.tags_edit(add=["Trips/Coast"])
         self.assertEqual((0, self.PHOTOS, 0), (done["changed"], done["error_count"], self.files.writes))
-        self.assertIn("ExifTool stopped answering before anything was written", done["errors"][0]["why"])
+        self.assertIn("The photo's file did not answer before anything was written", done["errors"][0]["why"])
         self.assertEqual([], self.change_files())
         self.assertEqual([], self.changes("bulk tags%"))
         self.assertEqual(0, self.coast())

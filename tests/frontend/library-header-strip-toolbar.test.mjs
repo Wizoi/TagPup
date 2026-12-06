@@ -623,3 +623,26 @@ describe("#704, #705: the question's paths and pace for photos that go through t
     assert.match(share, /It takes at least about 4 minutes \(copies from a share take as long as the share does\)/, "3,000 at 15 a second, and 10 GB at 200 MB a second");
   });
 });
+
+// #3667: two folders' results said at once ran across the header and pushed Undo out of the window. jsdom does not lay a page
+// out, so the rule that lets the status pill shrink and cuts its sentence with an ellipsis is read from the stylesheet.
+describe("#3667: the header's status line is cut, not run out of the window", () => {
+  const css = () => fs.readFileSync(new URL("../../web/tagpup/style.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (selector) => {
+    const found = css().split("}").map((block) => block.split("{")).find(([head]) => head.trim() === selector);
+    assert.ok(found, `${selector} has a rule`);
+    return found[1];
+  };
+  test("the status pill may shrink and its sentence is one line with an ellipsis", () => {
+    assert.doesNotMatch(rule(".header-status"), /flex-shrink:\s*0\b/);
+    assert.match(rule(".header-status"), /min-width:\s*0\b/);
+    const text = rule(".status-text");
+    assert.match(text, /overflow:\s*hidden/);
+    assert.match(text, /text-overflow:\s*ellipsis/);
+    assert.match(text, /white-space:\s*nowrap/);
+  });
+  test("the Dog Park label stays on one line", () => {
+    assert.match(rule(".db-selector-label"), /white-space:\s*nowrap/);
+    assert.ok(fs.readFileSync(new URL("../../web/tagpup/index.html", import.meta.url), "utf8").includes('class="db-selector-label"'));
+  });
+});

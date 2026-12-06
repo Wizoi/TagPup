@@ -4,8 +4,8 @@ docs/PLAN_OWN_METADATA.md, M4 step 4c).
 
 Photos of the shapes the writers part on agree: simple ones, where a keyword, person or caption added is the own
 writer's patch of the XMP alone and ExifTool's rewrite (a disagreement, counted by its direction, never a difference);
-one with two APP13 segments as Photoshop splits one (the library patches it, ExifTool rewrites); one whose packet holds
-tiff:Orientation and whose EXIF holds an IFD1
+one with two APP13 segments as Photoshop splits one (the library patches it, ExifTool rewrites); one whose packet's root is rdf:RDF
+with no x:xmpmeta (the library patches it, its root kept, ExifTool rewrites); one whose packet holds tiff:Orientation and whose EXIF holds an IFD1
 Orientation; one another program wrote last, holding an IPTCDigest (the XMP toolkit differs by design, KNOWN; the
 digest does not); one whose IFD0 is out of order, which ExifTool's write heals and the own patch leaves (the warning was
 the original's: no difference). One whose IPTC block lacks its version datasets and holds an empty caption, which
@@ -63,7 +63,7 @@ from click.testing import CliRunner  # noqa: E402
 
 from tagpup.core import byte_lock  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
-from tagpup.files import containers, field_values, in_place, segment_edits, shares  # noqa: E402
+from tagpup.files import containers, field_values, in_place, segment_edits, shares, xmp_packet  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import metadata_check  # noqa: E402
 from tagpup_cli import cli  # noqa: E402
@@ -136,7 +136,7 @@ class TheTwoWritersComparedOnCopies(FilesCase):
 
         def rewrite(*args):
             made = real_rewrite(*args)
-            if made is not None:
+            if not isinstance(made, containers.Refusal):
                 by["library"].append(side[0])
             return made
 
@@ -195,6 +195,30 @@ class TheTwoWritersComparedOnCopies(FilesCase):
         said = {"ExifTool:Warning": metadata_check.MADE_SAYS + "IFD0 tag 0x011a XResolution"}
         self.assertEqual(["ExifTool:Warning", "EXIF:IFD0:XResolution"],
                          metadata_check._tags_differing(original, theirs, dict(own, **said), set()))
+
+    def test_a_packet_whose_root_is_rdf_rdf_is_patched_by_the_library_and_agrees(self):
+        a = self.photo("a.jpg", tags=("Beach",))
+        held = read(a)
+        xmp = containers.read(io.BytesIO(held)).of_kind("xmp")[0]
+        segment = held[xmp.offset:xmp.end]
+        # Its packet's root made rdf:RDF, no x:xmpmeta round it, as 225 live photo_index packets are: the own reader reads
+        # it (J2) and the editor edits it, its root kept, as ExifTool's write keeps a root it found so (J3c cut 1,
+        # XMP_NO_XMPMETA; the editor refused it before).
+        start = segment.index(b"<x:xmpmeta")
+        opening = segment[start:segment.index(b">", start) + 1]
+        segment = segment.replace(opening, b" " * len(opening)).replace(b"</x:xmpmeta>", b" " * len(b"</x:xmpmeta>"))
+        with open(a, "wb") as handle:
+            handle.write(held[:xmp.offset] + segment + held[xmp.end:])
+        self.assertEqual({"dc:description": "Boats at dusk", "dc:subject": ["Beach"]},
+                         xmp_packet.read(segment[4 + len(containers.XMP_HEAD):]))
+        self.assertEqual("Beach", field_of(a, "XMP:Subject"))
+        found = self.check()
+        self.assert_agreed(found, 1)
+        # The caption cleared: the own writer patches the packet where ExifTool's side rewrites it; the copies read the
+        # same (no difference).
+        self.assertEqual({"rewrite, own patch": 1}, found["how"]["caption cleared"])
+        self.assertIn("caption cleared: 1 written, 0 agreed on patch or rewrite, 0 held it already (ExifTool rewrite, own "
+                      "patch 1)", "\n".join(metadata_check.lines(found)))
 
     def test_a_photo_whose_thumbnail_holds_an_orientation_turns_alike(self):
         from PIL import Image

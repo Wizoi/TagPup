@@ -122,6 +122,12 @@ export const detailCamera = document.getElementById('detail-camera');
 export const detailCameraItem = document.getElementById('detail-camera-item');
 export const inputPhotoTitle = document.getElementById('input-photo-title');
 export const btnSaveTitle = document.getElementById('btn-save-title');
+// The caption's box under its pencil, its note and its Save (caption-box.js).
+export const btnEditCaption = document.getElementById('btn-edit-caption');
+export const captionGroup = document.getElementById('caption-edit-group');
+export const inputPhotoCaption = document.getElementById('input-photo-caption');
+export const captionNote = document.getElementById('caption-note');
+export const btnSaveCaption = document.getElementById('btn-save-caption');
 export const btnSaveDetails = document.getElementById('btn-save-details');
 export const writeQueueBox = document.getElementById('write-queue');
 

@@ -25,6 +25,7 @@ from tagpup import config as tagpup_config
 from tagpup.core import library as libraries
 from tagpup.core import validation
 from tagpup.core.library import Library
+from tagpup import runtime
 from tagpup.services import libraries as library_actions
 from tagpup.web import lifecycle, responses
 
@@ -190,18 +191,23 @@ def list_libraries():
 
 @picker.post("/api/databases/create")
 def create_library():
-    """Make the library named, unless it is there already. Its name is the service's
-    to check (tagpup.services.libraries.create)."""
+    """Make the library named, unless it is there already, with the root `root` ({"name", "folder"}) when one is
+    given: this machine's map is written for it, so this PC only asks (tagpup.web.security.THIS_PC_ONLY). Its name
+    and its root are the service's to check (tagpup.services.libraries.create)."""
     body = request.get_json(silent=True) or {}
     db_name = body.get("db_name")
     if not db_name or not isinstance(db_name, str):
         return responses.error(400, validation.problem("library name", ""))
+    root = body.get("root")
+    if root is not None and not isinstance(root, dict):
+        return responses.error(400, "A root is a name and a folder of this PC.")
     db_name = libraries.file_name_for(db_name)
     db_path = tagpup_config.library_path(libraries.for_mode(db_name, test_mode()))
-    try:
-        result = library_actions.create(db_path)
-    except Exception as e:
-        return responses.error(500, "Error creating database: %s" % e)
+    result = library_actions.create(db_path, root=None if root is None else (root.get("name"), root.get("folder")),
+                                    machine=runtime.machine())
     if result.refused:
-        return responses.error(400, result.refused)
-    return jsonify({"success": True, "db_name": os.path.splitext(db_name)[0]})
+        return responses.refused(result)
+    made = {"success": True, "db_name": os.path.splitext(db_name)[0]}
+    if root is not None:
+        made.update(root=result.details["root"], folder=result.details["folder"])
+    return jsonify(made)

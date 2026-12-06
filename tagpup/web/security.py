@@ -42,8 +42,13 @@ THIS_PC_ONLY = (
     ("/activity", _ACTIVITY),
     ("/api/activity", _ACTIVITY),
     ("/api/roots", "Roots are shown and changed from this PC only"),
+    ("/api/databases/create", "A library is made from this PC only: its root is this machine's"),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
 )
+
+#: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
+#: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724).
+FILE_READS = ("/api/photo-file", "/api/video-file")
 
 
 def from_this_pc(remote):
@@ -93,6 +98,13 @@ def refusal(host, origin=None):
     return None
 
 
+def cross_site(path, fetch_site):
+    """Is this a request for a file's bytes (FILE_READS) that a page of another site made? A browser says so in
+    Sec-Fetch-Site: 'cross-site'. Our own pages ask 'same-origin'; a request that says nothing (a program, an old
+    browser) is not a page's embed and passes."""
+    return fetch_site == "cross-site" and any(path == route or path.startswith(route + "/") for route in FILE_READS)
+
+
 def guard():
     """Refuse the request, 403, unless it is local, and one for what is this PC's alone (this_pc_only) from any other
     address, whatever its method (OPTIONS and HEAD too). Registered as the first before_request hook on every app
@@ -100,6 +112,8 @@ def guard():
     problem = refusal(request.headers.get("Host", ""), request.headers.get("Origin"))
     if problem:
         abort(403, description=problem)
+    if cross_site(request.path, request.headers.get("Sec-Fetch-Site")):
+        return responses.error(403, "A file is not served to a page of another site")
     sentence = this_pc_only(request.path)
     if sentence is not None and not from_this_pc(request.remote_addr):
         return responses.error(403, sentence)

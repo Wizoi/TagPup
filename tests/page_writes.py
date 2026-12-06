@@ -5,7 +5,7 @@ tagpup.web.tagpup_routes.photos_write), built as the pages build it, for a test 
                               each photo named by its path (and its row's "id" when the entry gives one).
     record(library, path)     the page's record of a photo, as opening its folder gives it (photos.scan_folder).
     set_from(record, ...)     one photo's save from that record (web/common/photo-write.js postPhotoMetadata): its title,
-                              tags and Date Taken, the record's id and stamp, and the base it read.
+                              tags, Date Taken and caption, the record's id and stamp, and the base it read.
     save(library, path, ...)  the two together: the record read now, the save made from it.
     base_of(record)           the base a page keeps of its record (photo-write.js baseOf): the tags and title it read.
     base(library, path)       the base of the photo at `path` as the page has it now: what a save names (a test that
@@ -52,10 +52,11 @@ def record(library, path, exiftool=EXIFTOOL):
         return photos.scan_folder(library, os.path.dirname(path), fields)[paths.key(path)]
 
 
-def set_from(found, title=None, tags=None, date_taken=None, path=None, **named):
+def set_from(found, title=None, tags=None, date_taken=None, path=None, caption=None, **named):
     """The body of one photo's save from its page record `found`: `title` and `tags` as typed (the record's when not
-    given), `date_taken` when one is asked, the record's id and stamp, and the base it read. `path`, the one the page
-    names (the record's); `named`, a "stamp", "base" or "id" the test names instead of the record's (a stale record)."""
+    given), `date_taken` and `caption` when one is asked, the record's id and stamp, and the base it read. `path`, the
+    one the page names (the record's); `named`, a "stamp", "base" or "id" the test names instead of the record's (a
+    stale record)."""
     own = {"id": found.get("id"), "title": (found.get("title") or "") if title is None else title,
            "tags": list(found.get("tags") or []) if tags is None else list(tags),
            "stamp": {"mtime": found["mtime"], "size": found["size"]},
@@ -64,6 +65,10 @@ def set_from(found, title=None, tags=None, date_taken=None, path=None, **named):
         own["date_taken"] = date_taken
         if "base" not in named:    # a save of a date names the date the page read (photo-write.js baseSent)
             own["base"] = {**own["base"], "date_taken": found.get("taken") or ""}
+    if caption is not None:
+        own["caption"] = caption
+        if "base" not in named:    # a save of a caption names the caption the page read (DECISIONS 2026-12-04)
+            own["base"] = {**own["base"], "caption": found.get("caption") or ""}
     return {"op": "set", "changes": {path or found["path"]: own}}
 
 

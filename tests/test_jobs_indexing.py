@@ -115,6 +115,27 @@ class TheWorker(QueueTest):
             release.set()
         self.wait_until_idle()
 
+    def test_a_run_baking_its_folder_is_not_waited_for_by_suggest_but_covers_the_folder_for_a_convert(self):
+        folder = self.folders(1)[0]
+        baking, release = threading.Event(), threading.Event()
+
+        def index(folder, report):
+            report("Bake folder x", 99)
+            baking.set()
+            release.wait(10)
+            return Result(changed=1)
+
+        self.queue.start([folder], index)
+        self.assertTrue(baking.wait(10))
+        try:
+            self.assertIsNone(self.queue.indexing(folder), "a bake is not waited for (#2355)")
+            self.assertEqual("running", self.queue.covering(folder)["status"], "it writes the folder's files")
+            self.assertIsNotNone(self.queue.covering(os.path.join(folder, "Trip")), "a folder below it too")
+            self.assertIsNone(self.queue.covering(os.path.dirname(folder)), "not the folder above the job's")
+        finally:
+            release.set()
+        self.wait_until_idle()
+
     def test_it_stops_when_the_queue_empties_and_a_later_start_starts_another(self):
         first, second = self.folders(2)
         self.queue.start([first], lambda f, r: Result(changed=1))

@@ -611,12 +611,11 @@ class ARowTheIndexNeverRead(BeforeAMove):
 
 
 class WhatTheOwnerIsToldBeforeAMove(BeforeAMove):
-    def test_the_refusal_names_what_tagtuner_cannot_see(self):                                # #467
+    def test_the_refusal_names_what_the_server_cannot_see(self):                              # #467
         result = self.move(self.copy, apply=True, busy=lambda: ["an index run is running or queued"])
         self.assertIn("an index run is running or queued", result.refused)
-        self.assertIn("TagTuner sees only its own runs", result.refused)
-        self.assertIn("stop Suggest in TagPup", result.refused)
-        self.assertIn("a sync", result.refused)
+        self.assertIn("Only this server's runs and the jobs the library records are seen", result.refused)
+        self.assertIn("Suggest or sync you started from the command line", result.refused)
 
 
 class AWriteStoppedHalfWay(BeforeAMove):

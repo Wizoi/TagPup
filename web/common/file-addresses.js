@@ -16,7 +16,26 @@ export function photoFileUrl(photo, size = 0, { upright = false } = {}) {
         + `&v=${encodeURIComponent(photo.mtime || 0)}`);
 }
 
-/** The route a clip is played from, by its id (not prefixed with the library: api.url and api.fetch put it there). */
+/**
+ * How a request about a clip names it, `{ id }` or `{ path }`: by its id when the index recorded it, by its path when no
+ * library holds it (a folder's clip organized before it is indexed; DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED
+ * BY PATH). The one rule of a route's query (clipQuery) and of Convert's body (clip-convert.js).
+ */
+export function clipNamed(photo) {
+    return photo.id !== undefined ? { id: photo.id } : { path: photo.path };
+}
+
+function clipQuery(photo) {
+    const [[key, value]] = Object.entries(clipNamed(photo));
+    return `${key}=${encodeURIComponent(value)}`;
+}
+
+/** The route a clip is played from, by its id or its path (not prefixed with the library: api.url and api.fetch put it there). */
 export function videoRoute(photo) {
-    return `/api/video-file?id=${encodeURIComponent(photo.id)}&v=${encodeURIComponent(photo.mtime || 0)}`;
+    return `/api/video-file?${clipQuery(photo)}&v=${encodeURIComponent(photo.mtime || 0)}`;
+}
+
+/** The route that says what a clip needs before this browser plays it (/api/clip/convert-plan), naming it as videoRoute does. */
+export function clipPlanRoute(photo) {
+    return `/api/clip/convert-plan?${clipQuery(photo)}`;
 }

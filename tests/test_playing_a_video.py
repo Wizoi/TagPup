@@ -3,7 +3,9 @@
 and the record say which photos are videos (`media`).
 
 What the owner lives through: a video played, sought back and forth quickly, closed half way, renamed by TagPup while it
-plays, on a share that stops answering, and in two libraries whose ids collide. Flask's test client in a home of its own,
+plays, on a share that stops answering, and in two libraries whose ids collide; and a phone's clip in a folder no library
+holds, played by its path while the folder is organized before it is indexed (DECISIONS 2026-12-04, A CLIP IS PLAYED AND
+CONVERTED BY PATH). Flask's test client in a home of its own,
 no port; the bounded reads on a "share" make their own threads (tagpup.files.shares.bounded), which the test does not.
 
 No writer stores a video's row yet (M4a): a row is made as the indexer records a read (tests/photo_rows.py, through
@@ -21,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
-from tagpup.files import in_place, lock_owners, shares  # noqa: E402
+from tagpup.files import in_place, lock_owners, recycle_bin, shares  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 
 #: The bytes of the fixture's video: no two neighbouring pieces alike, so a piece from the wrong place is seen.
@@ -115,6 +117,15 @@ class WhatIsNotAVideo(Videos):
         for wanted in ("surf", ""):
             with self.subTest(wanted=wanted):
                 self.assertEqual(400, self.ask(wanted).status_code)
+
+    def test_every_route_taking_an_id_says_the_same_of_one_that_is_not_a_number(self):
+        # One parse of `id` and one sentence (#3725): the player's, its plan's, a thumbnail's, a face's crop and Convert's.
+        said = {route: self.client.get("/library/api/%s?id=surf" % route)
+                for route in ("video-file", "clip/convert-plan", "photo-thumb", "face-crop")}
+        said["clip/convert"] = self.client.post("/library/api/clip/convert", json={
+            "id": "surf", "mode": "convert", "stamp": {"mtime": 1, "size": 1}})
+        self.assertEqual({route: (400, "Invalid 'id' parameter") for route in said},
+                         {route: (reply.status_code, reply.get_json()["error"]) for route, reply in said.items()})
 
 
 class WhileItPlays(Videos):
@@ -236,6 +247,68 @@ class TwoLibraries(Videos):
         self.assertEqual(self.video, ids[-1], "the same id in both libraries")
         self.assertEqual(404, self.ask(library="other").status_code)
         self.assertEqual((206, CONTENT[:SPAN]), (self.ask(asked="bytes=0-").status_code, self.ask(asked="bytes=0-").data))
+
+
+class AClipNoLibraryHolds(Videos):
+    """Organize of a phone-sync folder before it is indexed: its clip has no row in any library, and plays by its path
+    (tagpup.services.photos.video_at, the one rule a library's clip is served by too)."""
+
+    def setUp(self):
+        super().setUp()
+        folder = os.path.join(self.home.root, "Phone sync", "Camera")
+        os.makedirs(folder)
+        self.clip = os.path.join(folder, "PXL_20261204_101500000.mp4")
+        with open(self.clip, "wb") as handle:
+            handle.write(CONTENT)
+
+    def by_path(self, path, asked=None, **query):
+        return self.client.get("/library/api/video-file", query_string={"path": path, **query},
+                               headers={"Range": asked} if asked else {})
+
+    def test_its_ranges_are_answered_by_its_path_however_it_is_spelled(self):
+        reply = self.by_path(self.clip, "bytes=100-249")
+        self.assertEqual((206, CONTENT[100:250], "bytes 100-249/1000", "video/mp4"),
+                         (reply.status_code, reply.data, reply.headers["Content-Range"], reply.mimetype))
+        self.assertEqual(int(os.stat(self.clip).st_mtime), reply.last_modified.timestamp())
+        other = self.clip.replace(os.sep, "/").upper()   # the same file, as another page or a typed path spells it
+        self.assertEqual((206, CONTENT[:SPAN]), (self.by_path(other, "bytes=0-").status_code,
+                                                 self.by_path(other, "bytes=0-").data))
+
+    def test_neither_or_both_of_id_and_path_is_400(self):
+        neither = self.client.get("/library/api/video-file")
+        both = self.by_path(self.clip, id=self.video)
+        for reply in (neither, both):
+            self.assertEqual(400, reply.status_code)
+            self.assertIn("one of the two", reply.get_json()["error"])
+
+    def test_a_file_that_is_no_clip_is_refused_and_never_looked_at(self):
+        photo = os.path.join(os.path.dirname(self.clip), "PXL_20261204_101600000.jpg")
+        note = os.path.join(os.path.dirname(self.clip), "notes.txt")
+        for path in (photo, note):
+            with open(path, "wb") as handle:
+                handle.write(b"not a clip")
+        with mock.patch.object(shares, "stamp_of", side_effect=AssertionError("a file that is no clip was looked at")):
+            for path in (photo, note, os.path.dirname(self.clip)):
+                with self.subTest(path=os.path.basename(path)):
+                    reply = self.by_path(path)
+                    self.assertEqual((400, photo_actions.NOT_A_CLIP), (reply.status_code, reply.get_json()["error"]))
+
+    def test_a_clip_being_deleted_is_409_however_its_path_is_spelled_and_gone_is_404(self):
+        with recycle_bin._deleting(self.clip.replace(os.sep, "/").lower()):
+            reply = self.by_path(self.clip)
+        self.assertEqual((409, photo_actions.BEING_DELETED), (reply.status_code, reply.get_json()["error"]))
+        os.remove(self.clip)
+        gone = self.by_path(self.clip)
+        self.assertEqual(404, gone.status_code)
+        self.assertIn("is not there", gone.get_json()["error"])
+
+    def test_a_share_that_does_not_answer_is_503_at_once_never_a_hang(self):
+        with mock.patch.object(shares, "stamp_of", return_value=shares.UNANSWERED):
+            started = time.monotonic()
+            reply = self.by_path(self.clip, "bytes=0-")
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual((503, "2"), (reply.status_code, reply.headers["Retry-After"]))
+        self.assertIn("away", reply.get_json()["error"])
 
 
 class TheCardsSayWhichAreVideos(Videos):

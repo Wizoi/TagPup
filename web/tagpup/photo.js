@@ -43,6 +43,7 @@ import { fetchLibraryRecord, forgetPhoto, libraryIdOfPath, refetchCards } from '
 import { backToView, notePhoto, rememberView } from './view-left.js';
 import { showSmartRenameParts } from './rename-one.js';
 import { showPhotoPath } from './photo-path.js';
+import { showCaption } from './caption-box.js';
 import { bulkBusy, busySentence, lockBulkControls } from './bulk-run.js';
 
 // ---- Detected faces ----------------------------------------------------
@@ -444,9 +445,10 @@ export function showPhoto(path) {
     detailDateTaken.textContent = takenSaid(takenOf(photo));
     showCamera(photo);
     // The same photo shown again -- a refresh -- keeps a title being typed.
-    const typing = state.titleShown.path === path && inputPhotoTitle.value !== state.titleShown.title;
+    const typing = samePath(state.titleShown.path, path) && inputPhotoTitle.value !== state.titleShown.title;
     if (!typing) inputPhotoTitle.value = photo.title || '';
     state.titleShown = { path, title: photo.title || '' };
+    showCaption(photo, path);
     showSmartRenameParts(path);
     updateSaveButton();
 
@@ -704,6 +706,11 @@ function takeOffPill(pill, tag, addBox) {
 // were three near-copies of it, and the header's Save would have been a fourth.
 export function saveSingleTitle() {
     return saveDetailEdits({ title: true });
+}
+
+/** The caption's Save: the caption, and the title typed with it (a caption needs one, and the same save may give it). */
+export function saveSingleCaption() {
+    return saveDetailEdits({ title: true, caption: true });
 }
 
 export function saveSingleAddPerson() {

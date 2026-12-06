@@ -36,7 +36,11 @@ from tagpup.services import indexing, libraries, photos, tagging, tags  # noqa: 
 
 PIPE = 'A tag cannot contain "|": other programs read it as a break between levels. Use "/" instead.'
 EMPTY_LEVEL = 'A tag cannot have an empty level, as in "A//B" or "A/".'
-CAPTION = "A caption cannot contain a control character other than a tab or a line break."
+#: A save's title is held to the "title" kind: a caption's 2,000 bytes are not its rule (IPTC cuts a title at 64).
+TITLE = "A title cannot contain a control character other than a tab or a line break."
+#: A caption's own rule: ExifTool, which writes a photo the own writer does not patch, cannot be given both.
+LINE_BREAK_AND_MARK = ("A caption with a line break cannot also contain $ or @: ExifTool, which writes some photos, "
+                       "cannot be given it.")
 BELL = chr(7)
 
 
@@ -99,11 +103,11 @@ class Tagging(unittest.TestCase):
         self.assertEqual(result.refused, PIPE)
         self.assertEqual(before, bytes_of(self.photo))
 
-    def test_a_caption_being_set(self):
+    def test_a_title_being_set(self):
         before = self.holding()
         result = tagging.save_photo(self.lib.library, self.photo, "Relays" + BELL, ["Places/Harbour"],
                                     None, exiftool_fields.opened(self, EXIFTOOL), "{grouping} - {index} - {caption}", base=self.base)
-        self.assertEqual(result.refused, CAPTION)
+        self.assertEqual(result.refused, TITLE)
         self.assertEqual(before, bytes_of(self.photo))
 
     def save(self, caption):
@@ -137,7 +141,24 @@ class Tagging(unittest.TestCase):
 
     def test_a_new_caption_breaking_the_rule_is_still_refused(self):
         before = self.holding({"XMP:Subject": ["Places/Harbour"], "EXIF:ImageDescription": "Relays"})
-        self.assertEqual(self.save("Relays" + BELL).refused, CAPTION)
+        self.assertEqual(self.save("Relays" + BELL).refused, TITLE)
+        self.assertEqual(before, bytes_of(self.photo))
+
+    def test_a_title_longer_than_a_caption_may_be_is_saved(self):
+        # A title was held to the caption's 2,000 bytes, IPTC Caption-Abstract's; its own IPTC copy is cut at 64 by the
+        # write (fields.as_written) and XMP keeps it whole (89 photo_index titles are over 64 bytes, 2026-12-04).
+        self.holding()
+        result = self.save("Relay " * 400)
+        self.assertIsNone(result.refused)
+        self.assertTrue(result.ok, result.message())
+
+    def test_a_caption_with_a_line_break_and_a_dollar_is_refused_before_anything_is_planned(self):
+        # It failed at ExifTool's write (exiftool_session._argument), after the change was recorded (a TIFF, a PNG).
+        before = self.holding()
+        result = tagging.save_photo(self.lib.library, self.photo, "", ["Places/Harbour"], None,
+                                    exiftool_fields.opened(self, EXIFTOOL), "", base={**self.base, "caption": ""},
+                                    caption="Entry fee $5" + chr(10) + "Paid at the gate")
+        self.assertEqual(result.refused, LINE_BREAK_AND_MARK)
         self.assertEqual(before, bytes_of(self.photo))
 
     def test_the_bulk_tags_write(self):

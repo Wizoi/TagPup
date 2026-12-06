@@ -171,7 +171,7 @@ class RepliesForTheStrip(T.Bulk):
         self.assertEqual(400, found["cancelled_before_it_began"]["status"])
         self.assertEqual(404, found["cancel_of_a_batch_that_is_gone"]["status"])
         self.assertIn("Stopped as asked after 25 of 60 photos", found["stopped_reply"]["errors"][0]["why"])
-        self.assertIn("ExifTool stopped answering after 10 of", found["share_stopped_reply"]["errors"][0]["why"])
+        self.assertIn("The photo's file did not answer after 10 of", found["share_stopped_reply"]["errors"][0]["why"])
         self.assertEqual([False], [row["here"] for row in found["another_program"]])
         self.assertEqual(409, found["queue_full"]["status"])
         self.assertEqual(400, found["over_the_cap"]["status"])

@@ -1,4 +1,51 @@
 {
+ "caption_needs_title": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "error": "A caption needs a title: type the title first.",
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
+ },
+ "captioned": {
+  "attempted": 1,
+  "change": 9,
+  "changed": 1,
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": true,
+  "with_rows": 1,
+  "written": {
+   "PHOTO": {
+    "base": {
+     "caption": "Gulls over the slipway",
+     "tags": [
+      "Trips/Coast"
+     ],
+     "title": "A caption"
+    },
+    "mtime": 1,
+    "new_path": "IMG_0002.jpg",
+    "rename_failed": null,
+    "size": 1,
+    "tags": [
+     "Trips/Coast"
+    ],
+    "taken": null
+   }
+  }
+ },
  "changed_on_disk": {
   "attempted": 1,
   "change": null,
@@ -30,6 +77,7 @@
   "written": {
    "PHOTO": {
     "base": {
+     "caption": "",
      "tags": [
       "Trips/Coast"
      ],
@@ -49,7 +97,7 @@
  },
  "named_a_face": {
   "attempted": 1,
-  "change": 9,
+  "change": 10,
   "changed": 1,
   "error_count": 0,
   "errors": [],
@@ -68,6 +116,7 @@
   "written": {
    "PHOTO": {
     "base": {
+     "caption": "",
      "tags": [
       "Trips/Coast",
       "Marlo Pennick"
@@ -101,6 +150,7 @@
   "written": {
    "PHOTO": {
     "base": {
+     "caption": "",
      "tags": [
       "Trips/Coast"
      ],
@@ -153,6 +203,7 @@
   "written": {
    "PHOTO": {
     "base": {
+     "caption": "",
      "tags": [
       "Trips/Coast"
      ],
@@ -184,6 +235,7 @@
   "written": {
    "PHOTO": {
     "base": {
+     "caption": "",
      "tags": [
       "Trips/Coast"
      ],
@@ -209,6 +261,8 @@
   "with_rows": 1
  },
  "status": {
+  "caption_needs_title": 400,
+  "captioned": 200,
   "changed_on_disk": 409,
   "dated": 200,
   "named_a_face": 200,
@@ -216,6 +270,22 @@
   "not_written": 200,
   "picture_changed": 200,
   "rename_failed": 200,
-  "rotated_picture_changed": 200
+  "rotated_picture_changed": 200,
+  "title_under_caption": 400
+ },
+ "title_under_caption": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "error": "A title cannot be cleared while the photo has a caption: clear the caption too, or give it a title.",
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
  }
 }

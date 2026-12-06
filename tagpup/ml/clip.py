@@ -84,6 +84,21 @@ def tokenizer_of(model_name):
     return HubTokenizer(files[0], files[1], text.get("context_length", 64), **arguments)
 
 
+@contextlib.contextmanager
+def cache_only():
+    """Hugging Face's Hub is not asked inside: a file in its cache is read as it is, one that is not raises. A model
+    whose files are all cached is loaded without a request (a cached load asked the Hub four times, each answered with
+    a warning that no token was set, which the indexer's progress line showed as its status; #3708); the caller
+    tries again outside this when it raised, so a first download and a half-filled cache still work."""
+    from huggingface_hub import constants
+    was = constants.HF_HUB_OFFLINE
+    constants.HF_HUB_OFFLINE = True
+    try:
+        yield
+    finally:
+        constants.HF_HUB_OFFLINE = was
+
+
 class ClipModel:
     """One CLIP model, loaded the first time it is used. Thread-safe: the suggestion
     runs embed from a pool."""
@@ -145,19 +160,13 @@ class ClipModel:
 
             logger.info(f"Loading CLIP model {self.model_name} (pretrained on {self.pretrained}) on {self.device.upper()}...")
             try:
-                # First: a tokenizer whose files are missing fails before gigabytes of weights are loaded.
-                tokenizer = tokenizer_of(self.model_name)
-                kwargs = {}
-                if self.force_image_size is not None:
-                    kwargs["force_image_size"] = self.force_image_size
-                if self.device == "cuda":
-                    kwargs["precision"] = "fp16"
-                model, _, preprocess = open_clip.create_model_and_transforms(
-                    self.model_name,
-                    pretrained=self.pretrained,
-                    device=self.device,
-                    **kwargs
-                )
+                try:
+                    with cache_only():
+                        tokenizer, model, preprocess = self._made()
+                except Exception as e:
+                    logger.info("CLIP model %s is not all in the Hugging Face cache (%s: %s): asking the Hub.",
+                                self.model_name, type(e).__name__, e)
+                    tokenizer, model, preprocess = self._made()
                 model.eval()
 
                 self.preprocess = preprocess
@@ -169,6 +178,19 @@ class ClipModel:
                              exc_info=True)
                 raise RuntimeError("The photo model %s (weights %s) could not be loaded: %s" % (
                     self.model_name, self.pretrained, e)) from e
+
+    def _made(self):
+        """(tokenizer, model, preprocess), from the Hugging Face cache or the Hub as the caller allows."""
+        # First: a tokenizer whose files are missing fails before gigabytes of weights are loaded.
+        tokenizer = tokenizer_of(self.model_name)
+        kwargs = {}
+        if self.force_image_size is not None:
+            kwargs["force_image_size"] = self.force_image_size
+        if self.device == "cuda":
+            kwargs["precision"] = "fp16"
+        model, _, preprocess = open_clip.create_model_and_transforms(
+            self.model_name, pretrained=self.pretrained, device=self.device, **kwargs)
+        return tokenizer, model, preprocess
 
     @contextlib.contextmanager
     def _running(self):

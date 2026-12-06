@@ -184,9 +184,8 @@ class _Walked:
     a file."""
 
     def __init__(self, phase, clock=time.monotonic):
-        self.phase, self.folders, self.files, self._clock = phase, 0, 0, clock
-        self._began = self._logged = clock()
-        self._logged_at = 0
+        self.phase, self.folders, self.files = phase, 0, 0
+        self._paced = runs.Paced(LOG_SECONDS, LOG_FOLDERS, clock)
         self._tell(None)
 
     def _tell(self, folder):
@@ -199,23 +198,21 @@ class _Walked:
         self.folders += 1
         self.files += photos
         self._tell(folder)
-        now = self._clock()
-        if self.folders - self._logged_at >= LOG_FOLDERS and now - self._logged >= LOG_SECONDS:
-            self._logged, self._logged_at = now, self.folders
+        if self._paced.due(self.folders):
             logger.info("Sync, %s: %d folder(s) and %d photo file(s) so far, at %s.", self.phase, self.folders,
                         self.files, folder)
 
     def ended(self):
         """The walk is over: said, when it was long enough to say how far it had got, and the phase after it begins."""
-        if self._logged_at:
+        if self._paced.said:
             logger.info("Sync, %s: %d folder(s) and %d photo file(s) in %d s.", self.phase, self.folders, self.files,
-                        self._clock() - self._began)
+                        self._paced.took())
         self.phase = AFTER_THE_WALK
         self._tell(None)
 
 
 class _Read:
-    """How far the read after a walk has got (relink_photos.claims_of's `told`): a moved or renamed folder's new files
+    """How far a read after a walk has got (`told` of relink_photos.claims_of and refresh_rows.reread, #3632): a moved or renamed folder's new files
     are read one at a time on the share -- 13,448 of photo_index's for one missing row, about 0.07 s each (2026-11-30)
     -- minutes in which a run that said nothing more than its walk was called stuck (activity.STUCK_AFTER, #3628). Told
     after each few files (relink_photos.TOLD_EVERY), it tells the run recorded on this thread the files read of those to
@@ -223,21 +220,19 @@ class _Read:
     LOG_SECONDS seconds, never a line a file, and once more at the end when it said one. A file that does not answer
     tells nothing until its read's bound ends it (in_place.SECONDS, 30 s, for a JPEG's header; ExifTool's
     DEFAULT_TIMEOUT, 300 s, for any other): the read is then NotAnswered, every later file NotAnswered unopened, and the
-    run goes on and tells again, so a read that hangs does not itself reach activity.STUCK_AFTER (300 s)."""
+    run goes on and tells again, so a read that hangs does not itself reach activity.STUCK_AFTER (300 s). That is one
+    deadline for relink's read, which runs inside fields.together(); refresh_rows.reread opens each batch of files
+    afresh, so a share that drops waits one deadline for each batch, and tells after each."""
 
     def __init__(self, clock=time.monotonic):
-        self._clock = clock
-        self._began = self._logged = clock()
-        self._said = False
+        self._paced = runs.Paced(LOG_SECONDS, clock=clock)
 
     def __call__(self, done, of):
         recorded_runs.tell(_RUN_PHASES[AFTER_THE_WALK], {"done": done, "of": of})
-        now = self._clock()
-        if done < of and now - self._logged >= LOG_SECONDS:
-            self._logged, self._said = now, True
+        if done < of and self._paced.due(done):
             logger.info("Sync, %s: %d of %d file(s) read so far.", AFTER_THE_WALK, done, of)
-        elif done >= of and self._said:
-            logger.info("Sync, %s: %d file(s) read in %d s.", AFTER_THE_WALK, of, now - self._began)
+        elif done >= of and self._paced.said:
+            logger.info("Sync, %s: %d file(s) read in %d s.", AFTER_THE_WALK, of, self._paced.took())
 
 
 def walk_roots(folders):
@@ -638,7 +633,8 @@ def look(library, folder, fields, roots=(), ignored=()):
         for path in changed:
             tags, _people, captions, raw, mtime, size, _doc = store_photos.row_as_recorded(conn, path)
             found[path] = {"mtime": mtime, "size": size, "tags": tags, "captions": captions, "raw_metadata": raw}
-        records, to_write, differing, unreadable, identities = refresh_rows.reread(conn, changed, fields)
+        records, to_write, differing, unreadable, identities = refresh_rows.reread(
+            conn, changed, fields, _Read())
     finally:
         conn.close()
 
@@ -703,16 +699,26 @@ def look(library, folder, fields, roots=(), ignored=()):
         work={"edits": edits + moved_edits + removed_edits, "new_folders": new_folders, "removed": removing})
 
 
-def review(library, roots=(), ignored=()):
+def review(library, roots=(), ignored=(), adding=(), not_looked_at=None, within=None):
     """The folders to review: each folder under a root that holds photos and no indexed
     photo, and is not ignored, with how many photos it holds -- what sync lists and the
     page offers to include or ignore. One walk, and no file read: a file that moved there
-    is told by its name, size and time alone. {"folders": [{"path", "photos"}], "photos"}."""
+    is told by its name, size and time alone. {"folders": [{"path", "photos"}], "photos"}.
+    `adding`, folders an Add is about to record, are taken as added with their subfolders (store.folders.of); a list
+    given as `not_looked_at` is told each folder the walk could not look at (one that did not answer, or would not
+    list). With `within`, a folder (one of `roots`, or under one), only it is walked and only the rows under it read
+    (_scan's one folder): the same folders under it as the whole walk finds, but a file moved into it from outside it,
+    whose row is elsewhere, is taken as new there rather than paired with its row (settings.Unignoring: an Add under
+    an ignored folder asks of that folder alone, #3690's review)."""
     roots = [paths.stored(root) for root in roots]
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        library_folders = store_folders.of(conn, [paths.stored(f) for f in ignored])
-        by_key, on_disk, walked, _gone, unanswered, unlisted = _scan(conn, None, roots, library_folders)
+        library_folders = store_folders.of(conn, [paths.stored(f) for f in ignored],
+                                           adding=[paths.stored(f) for f in adding])
+        by_key, on_disk, walked, _gone, unanswered, unlisted = _scan(
+            conn, paths.stored(within) if within else None, roots, library_folders)
+        if not_looked_at is not None:
+            not_looked_at.extend(unanswered + unlisted)
         missing, _unseen_ids = _unseen(by_key, on_disk, unanswered + unlisted)
         new = {key: stamp for key, stamp in on_disk.items() if key not in by_key}
         ambiguous_files = set()
@@ -807,9 +813,11 @@ def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), i
     `roots` and `ignored` are the library's root folders and ignored folders (its
     settings): see look.
 
-    Applied, the folders holding new files are handed to `queue(folders)`, which returns
+    Applied, the folders holding new files are handed to `queue(folders, new)`, which returns
     the index queue's Result (tagpup.jobs.indexing.IndexQueue.start): details["queued"] is
-    the folders it queued. Without a queue they are reported, not queued. Then the run is
+    the folders it queued; `new` says the sync found files with no row (its count `new`), so the index queue runs them
+    ahead of the jobs that only re-check (IndexQueue.start's `new`; docs/plans/new-work-first.md). Without a queue they
+    are reported, not queued. Then the run is
     recorded (tagpup.store.job_runs.record_sync) -- unless it was refused or its write failed, when
     nothing is queued or recorded, or it was of one folder and found and changed nothing (worth_recording); a record that cannot be written is one of
     details["warnings"], not a failure of the write. details["in_step"] says whether the
@@ -943,7 +951,7 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
     queued = 0
     if new_folders and queue is not None:
         try:
-            outcome = queue(new_folders)
+            outcome = queue(new_folders, new=planned.counts["new"] > 0)
             queued = outcome.changed
             for what, why in outcome.skipped:
                 result.skip(what, why)

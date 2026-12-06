@@ -184,7 +184,7 @@ export async function runBulk({ op, selection, params, desc, picked, folder }) {
     const wider = body.total > picked && selection && selection.source
         ? ` TagPup took ${body.total.toLocaleString()} but ${itemsOf(picked, desc.kinds)} ${picked === 1 ? 'was' : 'were'} selected: `
             + `${(body.total - picked).toLocaleString()} more came into this view since it was read.` : '';
-    // A batch that stopped before its end (as asked, or ExifTool stopped answering) answers with its own sentence: N of M, and
+    // A batch that stopped before its end (as asked, or a photo's file did not answer) answers with its own sentence: N of M, and
     // the change in History, in place of the same error on each photo it left.
     const stopped = body.stopped;
     const ended = stopped || endedSentence(doneWords(desc, body.changed || 0, body.for_good || 0), body) + wider;

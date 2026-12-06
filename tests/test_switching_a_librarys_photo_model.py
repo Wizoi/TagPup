@@ -401,5 +401,46 @@ class SigLIP2sTokenizer(unittest.TestCase):
         self.assertIsInstance(tokenizer, open_clip.tokenizer.SimpleTokenizer)
 
 
+class ACachedModelIsLoadedWithoutAskingTheHub(unittest.TestCase):
+    """(t) A cached model loads from the Hugging Face cache without a request (each request came back with a no-token
+    warning that the indexer's status line showed; #3708), and a first download or half-filled cache still asks."""
+
+    def load(self, made):
+        """Load a ClipModel whose parts come from `made(offline)`, which is told whether the Hub could be asked."""
+        from huggingface_hub import constants
+        from tagpup.ml import clip
+        model = clip.ClipModel(OLD[0], OLD[1], False, None, None, device="cpu")
+        fake = mock.Mock()
+        with mock.patch.object(clip, "refuse_in_tests"), \
+                mock.patch.object(clip.ClipModel, "_made", lambda self: made(constants.HF_HUB_OFFLINE, fake)):
+            model.load()
+        self.assertFalse(constants.HF_HUB_OFFLINE, "the Hub is let be asked again after the load")
+        return model
+
+    def test_every_file_cached_asks_the_hub_nothing(self):
+        asked = []
+        self.load(lambda offline, fake: asked.append(offline) or ("words", fake, "prep"))
+        self.assertEqual([True], asked)
+
+    def test_a_file_missing_from_the_cache_asks_the_hub_for_the_load_again(self):
+        asked = []
+
+        def made(offline, fake):
+            asked.append(offline)
+            if offline:
+                raise OSError("not in the cache")
+            return "words", fake, "prep"
+        model = self.load(made)
+        self.assertEqual([True, False], asked)
+        self.assertTrue(model.loaded())
+
+    def test_no_cache_and_no_network_is_one_sentence(self):
+        def made(offline, fake):
+            raise OSError("offline")
+        with self.assertLogs("tagpup_cli.embedder", "ERROR"), self.assertRaises(RuntimeError) as raised:
+            self.load(made)
+        self.assertIn("could not be loaded: offline", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

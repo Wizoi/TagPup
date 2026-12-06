@@ -1,8 +1,11 @@
 /**
- * TagTuner's Roots, from the gear (web/tuner/roots.js; docs/ARCHITECTURE.md, "Roots and machines").
+ * The Roots dialog, from the gear of both pages (web/common/roots-dialog.js; docs/ARCHITECTURE.md, "Roots and machines";
+ * docs/plans/set-roots-for-a-library.md).
  *
  * A row for each root of the library with where this computer keeps it and which place writes go to;
- * Change location (a place named or browsed to, checked first, then confirmed -- once). Plain
+ * Change location (a place named or browsed to, checked first, then confirmed -- once); Remove (what it converts back,
+ * then confirmed -- once); and setting a root, the empty state's form (a name and a folder, what it converts, then
+ * confirmed -- once), the server's sentence shown for each refusal and nothing of a dialog closed meanwhile. Plain
  * sentences for each refusal. The Verify buttons and Change back are gone (2026-10-11). And a library whose root this
  * computer does not place shows a banner, from any request the server answers 409 for that reason.
  */
@@ -35,9 +38,13 @@ function entry(overrides = {}) {
   };
 }
 
+// What /api/roots says the server cannot see of what runs (tagpup.services.roots_location.SEES_ONLY_ITS_OWN).
+const SEES_ONLY_ITS_OWN = "Only this server's runs and the jobs the library records are seen: before changing a "
+  + "root, stop any index, Suggest or sync you started from the command line.";
+
 function listing(roots, extra = {}) {
   return { library: LIBRARY, map: "C:/TagPup/machine_roots.json", problem: null, busy: [],
-           roots, ...extra };
+           sees_only_its_own: SEES_ONLY_ITS_OWN, roots, ...extra };
 }
 
 async function tuner(t, { roots = [entry()], server = new FakeServer(), extra = {} } = {}) {
@@ -52,6 +59,15 @@ async function tuner(t, { roots = [entry()], server = new FakeServer(), extra = 
     .on("/api/sync", { library: LIBRARY, last_in_step: null, last_run: null });
   if (roots) server.on("/api/roots", listing(roots, extra));
   const ctx = await loadApp("tagtuner", { t, url: `http://localhost:8080/${LIBRARY}/`, server });
+  await flush(ctx.window, 6);
+  ctx.server = server;
+  ctx.posted = (path) => server.calls.filter((c) => c.url.includes(path) && c.method === "POST").map((c) => c.body);
+  return ctx;
+}
+
+async function tagpup(t, { roots = [], server = new FakeServer(), extra = {} } = {}) {
+  if (roots) server.on("/api/roots", listing(roots, extra));
+  const ctx = await loadApp("tagpup", { t, url: `http://localhost:8080/${LIBRARY}/`, server });
   await flush(ctx.window, 6);
   ctx.server = server;
   ctx.posted = (path) => server.calls.filter((c) => c.url.includes(path) && c.method === "POST").map((c) => c.body);
@@ -125,7 +141,7 @@ describe("the Roots dialog", () => {
   });
 
   test("the dialog gives way on a narrow window", async () => {
-    const css = readFileSync(new URL("../../web/tuner/style.css", import.meta.url), "utf8");
+    const css = readFileSync(new URL("../../web/common/roots-dialog.css", import.meta.url), "utf8");
     assert.match(css, /@media \(max-width: 600px\) \{[^@]*\.roots-title \{ flex-wrap: wrap/);
   });
 
@@ -143,12 +159,13 @@ describe("the Roots dialog", () => {
     assert.equal(text(row.querySelector(".roots-shared")), "kr-track also uses this root: moving it moves it for them too.");
   });
 
-  test("a library with no roots says so", async (t) => {
+  test("a library with no roots says so, and offers the form that sets one", async (t) => {
     const ctx = await tuner(t, { roots: [] });
     const dialog = await openFromGear(ctx);
-    assert.equal(text(dialog.querySelector(".roots-empty")),
-      "This library has no roots; nothing to change here.");
+    assert.match(text(dialog.querySelector(".roots-empty")), /has no root: it holds each photo by its path/);
     assert.equal(dialog.querySelectorAll(".roots-root").length, 0);
+    assert.ok(dialog.querySelector(".roots-add .roots-add-name"));
+    assert.equal(dialog.querySelector(".roots-add").closest("details"), null, "the empty state is the form, not a fold");
   });
 
   test("a root this computer does not place offers Change location", async (t) => {
@@ -167,13 +184,13 @@ describe("the Roots dialog", () => {
 });
 
 describe("what the owner is told before a move (#467, #472)", () => {
-  test("the panel says what TagTuner cannot see, and that only two places are kept", async (t) => {
+  test("the panel says what the server cannot see, and that only two places are kept", async (t) => {
     const ctx = await tuner(t);
     const dialog = await openFromGear(ctx);
     click(ctx.window, dialog.querySelector(".roots-move"));
-    const note = text(dialog.querySelector(".roots-note"));
-    assert.match(note, /TagTuner sees only its own runs/);
-    assert.match(note, /Stop Suggest in TagPup, any index you started from the command line, and a sync/);
+    const note = text(dialog.querySelector(".roots-root .roots-note"));
+    assert.match(note, /Only this server's runs and the jobs the library records are seen/);
+    assert.match(note, /stop any index, Suggest or sync you started from the command line/);
     assert.match(note, /Only the current and the previous place are kept/);
   });
 
@@ -355,6 +372,174 @@ describe("Change location", () => {
     await flush(ctx.window, 6);
     assert.match(text(dialog.querySelector(".roots-check")), /already; nothing to change/);
     assert.ok(dialog.querySelector(".roots-confirm").disabled);
+  });
+});
+
+describe("setting a root and removing one, on both pages", () => {
+  const PLACE = "D:/Photos/Pictures";
+  const WOULD = { success: true, dry_run: true, changed: 0, root: "pictures", location: PLACE, ignored: 2,
+    converted: { "photos.path": 20, "change_files.path": 3, "added_folders.path": 0 }, rows: { photos: 20 }, settings: [] };
+
+  /** The add form, its boxes filled. */
+  function fill(ctx, dialog, name, folder) {
+    for (const [selector, value] of [[".roots-add-name", name], [".roots-add-folder", folder]]) {
+      const box = dialog.querySelector(selector);
+      box.value = value;
+      box.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+    }
+  }
+
+  for (const [app, load] of [["tagpup", tagpup], ["tagtuner", tuner]]) {
+    test(`${app}: the empty state sets a root -- checked first with the server's counts, then set once, the roots read again`, async (t) => {
+      const ctx = await load(t, { roots: [] });
+      let applied = 0;
+      ctx.server.routes.unshift({ match: "/api/roots/add", status: 200, headers: {}, body: () => {
+        const asked = ctx.server.calls[ctx.server.calls.length - 1].body;
+        if (asked.dry_run) return WOULD;
+        applied += 1;
+        ctx.server.first("/api/roots", listing([entry()]));
+        return { ...WOULD, dry_run: false, changed: 20, change: 7 };
+      } });
+      const dialog = await openFromGear(ctx);
+      const confirm = dialog.querySelector(".roots-add-confirm");
+      assert.ok(confirm.disabled, "nothing to set before a check");
+      fill(ctx, dialog, "pictures", PLACE);
+      click(ctx.window, dialog.querySelector(".roots-add-check"));
+      await flush(ctx.window, 6);
+      assert.deepEqual(ctx.posted("/api/roots/add"), [{ root: "pictures", location: PLACE, dry_run: true }]);
+      const shown = text(dialog.querySelector(".roots-add .roots-check"));
+      assert.match(shown, /photos\.path 20, change_files\.path 3\./);
+      assert.doesNotMatch(shown, /added_folders/, "a column it does not change is not listed");
+      assert.match(shown, /ignored until added: 2/);
+      click(ctx.window, confirm);
+      click(ctx.window, confirm);
+      click(ctx.window, confirm);
+      await flush(ctx.window, 8);
+      assert.equal(applied, 1, "a double click set it more than once");
+      assert.ok(dialog.querySelector('.roots-root[data-root="pictures"]'), "the roots are read again");
+    });
+  }
+
+  test("a refused set is the server's sentence, and it can be pressed again", async (t) => {
+    const ctx = await tagpup(t);
+    const why = "Not changed: the index job is running. Wait for it to finish or cancel it, then try again.";
+    let applies = 0;
+    ctx.server.routes.unshift({ match: "/api/roots/add", status: 200, headers: {}, body: () => {
+      const asked = ctx.server.calls[ctx.server.calls.length - 1].body;
+      if (asked.dry_run) return WOULD;
+      applies += 1;
+      return { success: false, error: why };
+    } });
+    const dialog = await openFromGear(ctx);
+    fill(ctx, dialog, "pictures", PLACE);
+    click(ctx.window, dialog.querySelector(".roots-add-check"));
+    await flush(ctx.window, 6);
+    click(ctx.window, dialog.querySelector(".roots-add-confirm"));
+    await flush(ctx.window, 6);
+    assert.equal(text(dialog.querySelector(".roots-add .roots-check")), why);
+    assert.equal(dialog.querySelector(".roots-add-confirm").disabled, false);
+    click(ctx.window, dialog.querySelector(".roots-add-confirm"));
+    await flush(ctx.window, 6);
+    assert.equal(applies, 2);
+  });
+
+  test("a refused check -- a share that does not answer -- is its sentence, nothing to confirm; the page has no rule of its own", async (t) => {
+    const ctx = await tagpup(t);
+    const away = "The network share D: did not answer: try again when it is on.";
+    ctx.server.first("/api/roots/add", { success: false, error: away }, { status: 503 });
+    const dialog = await openFromGear(ctx);
+    fill(ctx, dialog, "Not A Name!", PLACE);
+    click(ctx.window, dialog.querySelector(".roots-add-check"));
+    await flush(ctx.window, 6);
+    assert.equal(ctx.posted("/api/roots/add").length, 1, "what was typed is the server's to judge");
+    assert.match(text(dialog.querySelector(".roots-add .roots-check")), /did not answer/);
+    assert.ok(dialog.querySelector(".roots-add-confirm").disabled);
+  });
+
+  test("with roots, setting another is folded beneath them", async (t) => {
+    const ctx = await tagpup(t, { roots: [entry()] });
+    const dialog = await openFromGear(ctx);
+    const fold = dialog.querySelector("details.roots-another");
+    assert.ok(fold && !fold.hasAttribute("open"));
+    assert.ok(fold.querySelector(".roots-add-name"));
+  });
+
+  test("Remove counts what it converts back first, then removes once", async (t) => {
+    const ctx = await tagpup(t, { roots: [entry()] });
+    let removed = 0;
+    ctx.server.routes.unshift({ match: "/api/roots/remove", status: 200, headers: {}, body: () => {
+      const asked = ctx.server.calls[ctx.server.calls.length - 1].body;
+      if (asked.dry_run) return { ...WOULD, ignored: undefined };
+      removed += 1;
+      ctx.server.first("/api/roots", listing([]));
+      return { ...WOULD, dry_run: false, changed: 20 };
+    } });
+    const dialog = await openFromGear(ctx);
+    click(ctx.window, dialog.querySelector(".roots-remove"));
+    await flush(ctx.window, 6);
+    assert.deepEqual(ctx.posted("/api/roots/remove"), [{ root: "pictures", dry_run: true }]);
+    assert.match(text(dialog.querySelector(".roots-root .roots-check")), /photos\.path 20/);
+    const confirm = dialog.querySelector(".roots-remove-confirm");
+    click(ctx.window, confirm);
+    click(ctx.window, confirm);
+    await flush(ctx.window, 8);
+    assert.equal(removed, 1);
+    assert.ok(dialog.querySelector(".roots-empty"), "the roots are read again");
+  });
+
+  test("a check's answer for what was typed before an edit enables nothing: the edited root is checked again", async (t) => {
+    const ctx = await tagpup(t);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/roots/add", () => held);
+    const dialog = await openFromGear(ctx);
+    fill(ctx, dialog, "pictures", PLACE);
+    click(ctx.window, dialog.querySelector(".roots-add-check"));
+    await flush(ctx.window, 2);
+    fill(ctx, dialog, "parkrun", PLACE);   // edited while the check of "pictures" is on its way
+    release(WOULD);
+    await flush(ctx.window, 6);
+    assert.ok(dialog.querySelector(".roots-add-confirm").disabled, "Set the root would send what was never checked");
+    assert.doesNotMatch(text(dialog.querySelector(".roots-add .roots-check")), /photos\.path/);
+  });
+
+  test("a check is asked once however often it is pressed, and closing the dialog lets it go", async (t) => {
+    const ctx = await tagpup(t, { roots: [entry()] });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/roots/remove", () => held);
+    ctx.server.first("/api/roots/add", () => held);
+    const dialog = await openFromGear(ctx);
+    click(ctx.window, dialog.querySelector(".roots-remove"));
+    click(ctx.window, dialog.querySelector(".roots-remove"));
+    fill(ctx, dialog, "parkrun", PLACE);
+    click(ctx.window, dialog.querySelector(".roots-add-check"));
+    await flush(ctx.window, 4);
+    assert.equal(ctx.posted("/api/roots/remove").length, 1, "a second press asked a second count");
+    assert.equal(ctx.posted("/api/roots/add").length, 0, "two counts at once");
+    click(ctx.window, dialog.querySelector(".roots-footer button"));
+    await flush(ctx.window);
+    release({ ...WOULD, ignored: undefined });
+    await openFromGear(ctx);
+    click(ctx.window, dialog.querySelector(".roots-remove"));
+    await flush(ctx.window, 6);
+    assert.equal(ctx.posted("/api/roots/remove").length, 2, "the closed dialog's check still held the next one back");
+  });
+
+  test("a reply that comes after the dialog was closed and opened again paints nothing", async (t) => {
+    const ctx = await tagpup(t, { roots: null });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let asked = 0;
+    ctx.server.on("/api/roots", () => (asked++ === 0 ? held : listing([])));
+    const dialog = await openFromGear(ctx);
+    click(ctx.window, dialog.querySelector(".roots-footer button"));
+    await flush(ctx.window);
+    await openFromGear(ctx);
+    assert.ok(dialog.querySelector(".roots-empty"));
+    release(listing([entry({ name: "harbour" })]));
+    await flush(ctx.window, 6);
+    assert.equal(dialog.querySelector('.roots-root[data-root="harbour"]'), null, "the first opening's reply was painted");
   });
 });
 

@@ -154,6 +154,7 @@ describe("Retry of a failed save", () => {
     document.getElementById("btn-save-details").click();
     await settle(window, 60);
     assert.equal(saves(server).at(-1).body.title, "Sports day, the relay");
+    // The retried save sent no caption, so the fake's reply names none (harness saved(), #3752): the base is its tags and title.
     assert.deepEqual(saves(server).at(-1).body.base, { tags: [], title: "Sports day" },
       "the next save named the base read before the retried save wrote, not the one its reply gave");
     held.shift()();

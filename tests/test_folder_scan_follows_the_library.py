@@ -159,6 +159,57 @@ class AFolderOfPhotosAndAClip(unittest.TestCase):
         self.assertEqual(clip_id, reopened["dusk.mp4"]["id"])
 
 
+class ASmartRenameAfterTheLibraryMoved(unittest.TestCase):
+    """Smart Rename numbers the photos by Date Taken whether or not the folder's kept scan is still good. A write from
+    anywhere (the tags Start Photo Analysis saves, the index) moves the library, FolderCache.get then hands nothing back,
+    and the route once fell back to each file's time: 93 photos numbered by when they were last written, not taken."""
+
+    def setUp(self):
+        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.client = self.app.test_client()
+        self.db_path = self.home.library("library.db")
+        fake_exiftool.standing_in(self)
+        self.folder = os.path.join(self.home.root, "Photos", "Regatta")
+        os.makedirs(self.folder)
+        # By file time first, second, third; by Date Taken third, second, first.
+        self.made = [("a.jpg", "2020:06:01 10:20:00", 1600000000), ("b.jpg", "2020:06:01 10:10:00", 1600000100),
+                     ("c.jpg", "2020:06:01 10:00:00", 1600000200)]
+        self.photos = [os.path.join(self.folder, name) for name, _taken, _mtime in self.made]
+        for path, (_name, _taken, mtime) in zip(self.photos, self.made):
+            Image.new("RGB", (8, 8)).save(path, "JPEG")
+            os.utime(path, (mtime, mtime))
+
+        def hold(conn):
+            photo_rows.hold(conn, self.folder)
+            for path, (_name, taken, _mtime) in zip(self.photos, self.made):
+                photo_rows.add_read(conn, path, {"EXIF:DateTimeOriginal": taken})
+        db.write_with_connection(self.db_path, hold)
+
+    def test_a_folder_opened_before_the_library_moved_is_numbered_by_date_taken(self):
+        self.assertEqual(200, self.client.get("/library/api/folder/scan", query_string={"path": self.folder}).status_code)
+        db.write_with_connection(self.db_path, lambda conn: photo_rows.add_read(
+            conn, self.photos[0], {"EXIF:DateTimeOriginal": "2020:06:01 10:20:00", "XMP:Subject": ["Boats/Dinghy"]}))
+        reply = self.client.post("/library/api/folder/rename-photos", json={
+            "folder_path": self.folder, "grouping": "Regatta", "photo_paths": self.photos})
+        self.assertEqual(200, reply.status_code, reply.data)
+        named = {os.path.basename(old): os.path.basename(new) for old, new in reply.get_json()["updated_paths"].items()}
+        self.assertEqual({"c.jpg": "Regatta - 1.jpg", "b.jpg": "Regatta - 2.jpg", "a.jpg": "Regatta - 3.jpg"}, named)
+
+    def test_photos_taken_in_the_same_second_are_numbered_by_file_name_whatever_order_they_are_sent_in(self):
+        # A burst: a and b share their second, c is later. Sent c, b, a (the order they were clicked in).
+        def same_second(conn):
+            for path, taken in zip(self.photos, ("2020:06:01 10:00:00", "2020:06:01 10:00:00", "2020:06:01 10:05:00")):
+                photo_rows.add_read(conn, path, {"EXIF:DateTimeOriginal": taken})
+        db.write_with_connection(self.db_path, same_second)
+        reply = self.client.post("/library/api/folder/rename-photos", json={
+            "folder_path": self.folder, "grouping": "Regatta", "photo_paths": list(reversed(self.photos))})
+        self.assertEqual(200, reply.status_code, reply.data)
+        named = {os.path.basename(old): os.path.basename(new) for old, new in reply.get_json()["updated_paths"].items()}
+        self.assertEqual({"a.jpg": "Regatta - 1.jpg", "b.jpg": "Regatta - 2.jpg", "c.jpg": "Regatta - 3.jpg"}, named)
+        shown = [os.path.basename(record["path"]) for record in reply.get_json()["updated_photos"]]
+        self.assertEqual(["Regatta - 1.jpg", "Regatta - 2.jpg", "Regatta - 3.jpg"], shown, "the folder is shown in another order")
+
+
 #: The replies of a folder's scan the page tests read (tests/frontend/harness.mjs orderOf, scanned).
 SCAN_REPLIES = page_fixtures.path_of("scan_replies.json")
 

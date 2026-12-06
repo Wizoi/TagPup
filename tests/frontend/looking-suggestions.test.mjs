@@ -18,7 +18,7 @@ const photos = () => [photoRecord({ path: A, filename: "IMG_0001.jpg" }), photoR
 
 const NOT_HELD = {
   library: "kr-track", folder: FOLDER, photos: 2, photos_held: 0, photos_not_held: 2,
-  folders_not_held: 1, first_not_held: FOLDER, has_roots: true, under_roots: false, ignored: false,
+  folders_not_held: 1, first_not_held: FOLDER, ignored: false,
 };
 const HELD = { ...NOT_HELD, photos_held: 2, photos_not_held: 0, folders_not_held: 0, first_not_held: null };
 const offer = { tags: [{ tag: "Trips/Lighthouse", score: 0.9 }], people: [], title: null };

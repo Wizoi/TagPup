@@ -156,7 +156,8 @@ export const state = {
     // any: "Save changes?" (edits.js) or the tag changes waiting (pending.js leaveThen). Up here for the same reason: restoring a cached folder at startup
     // reaches selectPhoto and showFolderView, which read both.
     detailSaveInFlight: null,
-    // A clip playing when a write began: its id and where it was, so it plays on when the writes are done (media.js holdForWrite).
+    // A clip playing when a write began: its id (or its path, one no library holds) and where it was, so it plays on when the
+    // writes are done (media.js holdForWrite).
     heldForWrite: null,
     leavePrompt: null,
     // The one move off the open photo waiting for its writes or the question, the last asked:
@@ -188,12 +189,15 @@ export const state = {
     // the same photo again; if the field no longer holds what was put there, somebody
     // is typing, and the refresh must not write over it. Up here for the same reason.
     titleShown: { path: null, title: '' },
+    // The same of the caption's box (caption-box.js showCaption).
+    captionShown: { path: null, caption: '' },
     // The grouping box beside the open photo's name (rename-one.js): the photo it was filled for, what was put in it,
     // and the number of the request whose answer counts (a reply for a photo left since is dropped).
     smartRenameOne: { path: null, filled: '', asked: 0 },
     // The clip panel's Convert and Make smaller (clip-convert.js): `offer`, what the buttons offer for the clip shown
-    // ({route, clip, mode, replaces}, replaces null until its plan is asked), and `live`, the clips (by id) whose
-    // conversion the server has taken or is being asked: {photo, from, ticket, library, note, cancelling}.
+    // ({route, clip, mode, replaces}, replaces null until its plan is asked), and `live`, the clips (by clip-convert.js
+    // clipKey: an id, or the pathKey of one no library holds) whose conversion the server has taken or is being asked:
+    // {photo, from, ticket, library, note, cancelling}.
     clipConvert: { offer: null, live: {} },
 
     // Abort controller for scan fetches

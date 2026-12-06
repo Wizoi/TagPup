@@ -16,8 +16,6 @@ import logging
 
 from flask import Blueprint, abort, jsonify, request
 
-from tagpup import config as tagpup_config
-from tagpup import runtime as runtimes
 from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import naming_faces
 from tagpup.services import face_assignment, face_people
@@ -25,12 +23,8 @@ from tagpup.services import faces as faces_service
 from tagpup.services import identify as identify_service
 from tagpup.services import people as people_service
 from tagpup.services import photos as photo_actions
-from tagpup.services import roots as roots_service
-from tagpup.services import roots_location
 from tagpup.services import tags as tags_service
-from tagpup.web import desktop, face_routes, responses, roots_gate, roots_ingress, state
-from tagpup.web import lifecycle as lifecycles
-from tagpup.web import libraries as web_libraries
+from tagpup.web import desktop, face_routes, responses, state
 
 logger = logging.getLogger(__name__)
 
@@ -494,80 +488,3 @@ def browse_folder():
     return jsonify({"path": desktop.ask_for_folder()})
 
 
-# ---- Roots: where this machine keeps each root of the library ----------------------------------
-#
-# The library's rows say `@pictures/2024/a.jpg`; this machine's map (machine_roots.json) says where
-# `pictures` is. These routes show each root and move a root: the map is edited, never
-# a row (tagpup.services.roots_location; docs/ARCHITECTURE.md, "Roots and machines"). They answer this
-# PC only, as the Activity page does (tagpup.web.security.THIS_PC_ONLY).
-
-def _machine():
-    """This machine's map, handed to the services (they do not import tagpup.config)."""
-    return roots_service.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
-                                 tagpup_config.machine_roots_path, tagpup_config.set_location)
-
-
-def _busy(library, name=None):
-    """What runs for `library` in this process (tagpup.web.lifecycle.running_for) and, for root `name`, in each other
-    library of the home that holds it too: the machine's map is one for them all."""
-    said = lifecycles.running_for(library)
-    if name:
-        for other in roots_location.sharing(library, name, runtimes.home_libraries(web_libraries.test_mode())):
-            said += ["%s (in %s, which uses this root too)" % (each, other.name) for each in lifecycles.running_for(other)]
-    return said
-
-
-def _roots_answer(call):
-    """`call()`, its refusals as the page reads them: a map that cannot be used (config.MachineMapError) or a root it does
-    not place (paths.RootsError) 400 -- this dialog is where they are put right, so no banner is raised -- and what the
-    service refused as every route answers it (tagpup.web.responses.of)."""
-    try:
-        return call()
-    except ValueError as e:
-        _refuse(400, str(e))
-    except responses.ANSWERED as why:
-        responses.abort_with(why)
-
-
-def _root_named(body):
-    name = body.get("root")
-    if not isinstance(name, str) or not name:
-        _refuse(400, "Missing root: the name of one of the library's roots")
-    return name
-
-
-@routes.get("/api/roots")
-def roots_list():
-    """Each root of the library and where this machine keeps it."""
-    library = state.require()
-    found = _roots_answer(lambda: roots_location.overview(library, _machine(), runtimes.home_libraries(web_libraries.test_mode())))
-    found["busy"] = _busy(library)
-    return jsonify(found)
-
-
-def _moved(library, name):
-    body = request.get_json(silent=True) or {}
-    machine = _machine()
-    apply = body.get("dry_run") is False
-    result = _roots_answer(lambda: roots_location.change_location(
-        library, name, body.get("location"), machine, apply=apply, override=body.get("override") is True,
-        expected=body.get("from") or None, busy=lambda: _busy(library, name),
-        others=runtimes.home_libraries(web_libraries.test_mode())))
-    if result.changed:
-        # The map moved: what this process kept of the old places is let go -- the connections
-        # find the new map by themselves within a second, and every cache keyed by the library's
-        # generations is built again (tagpup.store.generations), TagPup's folder scans among them.
-        roots_gate.forget(library)
-        roots_ingress.forget(library)
-    answer = {"success": result.refused is None, "dry_run": not apply, "changed": result.changed,
-              "error": result.refused, **{key: value for key, value in result.details.items() if key != "dry_run"}}
-    return jsonify(answer), (200 if result.refused is None else 409 if result.details.get("conflict") else 400)
-
-
-@routes.post("/api/roots/change-location")
-def roots_change_location():
-    """Move a root to `location` on this machine. A dry run unless `dry_run` is false: the sample
-    of what the new place holds, and why it would be refused. `from` is the place the page saw."""
-    library = state.require()
-    name = _root_named(request.get_json(silent=True) or {})
-    return _moved(library, name)

@@ -12,7 +12,8 @@ lifted by undoing that one first: undone in that order, both are.
 The kinds: a stamp of the settings, a change of the settings, a switch of face model, a face pass (by its
 writer: a kind the live journals hold, its command deleted), a migration's record (a synthetic additive step, tests/migration_names.py), a sync and a refresh of a row re-read from its
 file, a sync removing the row of a photo whose file another program deleted (with its named face), Save on a photo, Smart Rename, a photo's name kept
-before its first rename (Smart Rename's first change, alone), the sweep of a caption repeating its photo's title, a rotation (of the photo the later pass gave a face and its crop) and a bake of a
+before its first rename (Smart Rename's first change, alone), the sweep of a caption repeating its photo's title, a rotation (of the photo the later pass gave a face and its crop), the setting of a root at the photos'
+folder (its rows converted, its undo its own), its removal (a later kind only: set first, then removed) and a bake of a
 folder's photos (real ExifTool, changes of photo files; by its writer, as the face pass). The refresh's writer is
 deleted (DECISIONS 2026-10-28, THE MCP SERVER ONLY READS; kr-track holds one, change 2): it is recorded as that writer
 recorded it, a row re-read through refresh_rows.reread and edits_for on the maintenance scaffold. Every kind UNDO_CHECKS
@@ -43,6 +44,7 @@ import page_writes  # noqa: E402
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 import face_rows  # noqa: E402
+import roots_library  # noqa: E402
 from face_rows import FACENET, before_the_face_model, person_of  # noqa: E402
 from test_file_journal import Crash, crash_at  # noqa: E402
 import baked_files  # noqa: E402
@@ -58,6 +60,7 @@ from tagpup.services import baking, file_changes, maintenance, refresh_rows, syn
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db, embeddings, file_journal, generations, inspection, journal, schema  # noqa: E402
 from tagpup.files import shares  # noqa: E402
@@ -191,6 +194,28 @@ def a_smart_rename(case, library):
     return renamed.details.get("change") if renamed.changed else None
 
 
+def a_set_root(case, library):
+    """The root `quay` set at the folder of the seven photos (Manage roots, docs/plans/set-roots-for-a-library.md): every
+    photo's row made the root's, one change; the map placing it in the test's own home, one for every copy."""
+    done = roots_service.set_root(library, "quay", case.folder, roots_library.machine(), apply=True)
+    return done.details.get("change") if done.changed else None
+
+
+def a_remove_root(case, library):
+    """The root `quay` removed (Manage roots): set first (a_set_root) where the library has none, as the owner sets one
+    before removing it; the removal's change. Its rows made native again, as a set changes only their spelling; an
+    earlier change that recorded a row of the root is refused until the removal is undone."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        held = "quay" in store_roots.logical(conn)
+    finally:
+        conn.close()
+    if not held and a_set_root(case, library) is None:
+        return None
+    removed = roots_service.remove_root(library, "quay", apply=True)
+    return removed.details.get("change") if removed.changed else None
+
+
 def a_bake(case, library):
     """A folder's bake as the deleted `bake-photos --apply` recorded it, a kind the live journals hold
     (tagpup.services.journal.RETIRED): each photo is given its photo vector first, stamped as its file is now, as the
@@ -250,7 +275,10 @@ WRITERS = {
     "clear duplicates": a_clear_duplicates,
     "rotate": a_rotate,
     "bake": a_bake,
+    "set root": a_set_root,
 }
+#: The kinds made only as a later kind: the removal of a root needs a root set first, a second change of its own.
+LATER_ONLY = {"remove root": a_remove_root}
 #: The changes the library holds when it is built: earlier kinds only (name -> the case's attribute holding the id).
 BUILT = {"stamp": "stamp_change", "pass": "pass_change", "switch": "switch_change"}
 
@@ -285,6 +313,16 @@ EXPECTED_REFUSED = {
     ("bake", "clear duplicates"): "applied after it, wrote the same photo files: undo it first",
     ("original names", "clear duplicates"): "applied after it, wrote the same photo files: undo it first",
     ("clear duplicates", "original names"): "applied after it, wrote the same photo files: undo it first",
+    # A set root, after a later change of the rows it converted (owner 2026-12-03: refused, no rewriting of later
+    # values): a sync's, a refresh's, or a rename of their files. A later change only of their spelling is not one (the
+    # other way round, every earlier kind is undone after a set root).
+    ("set root", "sync"): "applied after it, changed the same rows: undo it first",
+    ("set root", "sync removal"): "applied after it, changed the same rows: undo it first",
+    ("set root", "refresh"): "applied after it, changed the same rows: undo it first",
+    ("set root", "smart rename"): sentence(journal.FILE_RENAMED_SINCE),
+    # A removal of the root after its set: the set recorded rows of the root, which its undo after the removal would
+    # put back with no root to name (the removal first, then the set).
+    ("set root", "remove root"): "applied after it, removed the root quay of rows it recorded: undo it first",
 }
 #: (earlier, later) whose refusal undoing the later change first does not lift: the later write's undo stamps the sync's
 #: row again (History refusing it too, with the same sentence; #1951, decided).
@@ -438,8 +476,8 @@ class UndoAfterEveryLaterKind(unittest.TestCase):
     def test_an_earlier_change_is_undone_after_every_later_kind_as_history_offers_it(self):
         outcomes, n, ordered = {}, 0, 0
         earlier = list(BUILT) + list(WRITERS)
-        later = list(WRITERS)
-        self.assertEqual(sorted(earlier), sorted(row for rows in OPERATIONS.values() for row in rows),
+        later = list(WRITERS) + list(LATER_ONLY)
+        self.assertEqual(sorted(earlier + list(LATER_ONLY)), sorted(row for rows in OPERATIONS.values() for row in rows),
                          "a row of the matrix is not of exactly one kind (tests/undo_kinds.py)")
         for a in earlier:
             with entered(a):
@@ -470,7 +508,7 @@ class UndoAfterEveryLaterKind(unittest.TestCase):
                             library = self.copy(after_a, "a%d_%s" % (n, b.replace(" ", "_")))
                         if a != "migration":
                             context.enter_context(entered(b))
-                        made = WRITERS[b](self, library)
+                        made = {**WRITERS, **LATER_ONLY}[b](self, library)
                         if made is None:
                             outcomes[(a, b)] = None
                             continue
@@ -504,15 +542,17 @@ class UndoAfterEveryLaterKind(unittest.TestCase):
         self.assertTrue(set(EXPECTED_REFUSED) <= made, "a pair the promise names was not made")
         self.assertEqual(set(), {pair for pair, refused in outcomes.items() if refused is None},
                          "a later kind's writer made nothing after an earlier kind")
-        # Every later kind after every earlier one, the diagonal not generated: 15 earlier by 12 later, less 12 (the
+        # Every later kind after every earlier one, the diagonal not generated: 16 earlier by 14 later, less 13 (the
         # retirings' kinds and Suggest's step left with retire-faces and retire-vectors, 2026-10-25; a rotation came in,
         # 2026-10-27; the switch back went, 2026-10-28; a sync's removal came in, 2026-10-30, #2160; a kept name and the
-        # sweep of repeated captions came in, #2748).
-        self.assertEqual(len(earlier) * len(later) - len(later), len(made), "the pairs a library can hold were not made")
-        self.assertEqual(168, len(made))
-        self.assertEqual(10, ordered, "the pairs undone in order: a bake and the rename, the save, the kept name or the "
+        # sweep of repeated captions came in, #2748; a set root came in, 2026-12-03; its removal, a later kind only, too).
+        self.assertEqual(len(earlier) * len(later) - len(set(earlier) & set(later)), len(made),
+                         "the pairs a library can hold were not made")
+        self.assertEqual(211, len(made))
+        self.assertEqual(15, ordered, "the pairs undone in order: a bake and the rename, the save, the kept name or the "
                                       "sweep after it, each of them and the bake after it, the kept name and the sweep "
-                                      "of one photo either way round")
+                                      "of one photo either way round, a set root and the sync, its removal, the refresh, "
+                                      "the rename or the root's removal after it")
         # Measured about 90 s alone with the sync's removal, before the kept name and the sweep came in; the suite's
         # tier timing reports it, so no wall-clock assertion.
 

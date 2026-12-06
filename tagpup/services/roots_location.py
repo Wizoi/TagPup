@@ -19,8 +19,9 @@ connection that sits idle finds the new map within a second.
 is not an absolute folder here; a folder that is not there (or whose drive or share is not); one
 that would put the root inside, or over, another root of the library, where it was not; a result
 that is poor -- more than 5% of the rows looked at are missing, or the place cannot be reached --
-unless the request says `override`; and any index, Suggest or sync of the library running or
-queued (`busy`, which the caller says, and the library's own running jobs, which are read here):
+unless the request says `override`; and any index, Suggest, sync or batch of photo files of the library running or
+queued (`busy`, which the caller says, and the library's own running jobs and batches, any process's, which are read
+here: not_now, the one refusal of every change of the library's roots):
 a run that holds the map as it was is pinned to it (tagpup.store.roots.pinned), but a person
 moving files under it is told, not left to find out. Two requests at once: the claim of the
 change in `job_runs` lets one in and tells the other; a second Confirm after the first, or a tab
@@ -35,9 +36,10 @@ import logging
 import time
 
 from tagpup.core import paths, runs
-from tagpup.core.result import NotFound, Result
+from tagpup.core.result import CONFLICT, REFUSED, NotFound, Result
 from tagpup.store import file_journal, job_runs, root_rows
 from tagpup.store import roots as store_roots
+from tagpup.services import batches
 from tagpup.services import job_runs as runs_service
 from tagpup.services import roots_sample
 
@@ -50,9 +52,10 @@ MOVE_JOB = "change location of root %s"
 BEHIND = ("This library is older than this version of TagPup: open it with TagPup or the CLI once so that it "
           "updates, then try again.")
 
-#: What TagTuner can and cannot see of what runs, said wherever a move is refused or offered.
-SEES_ONLY_ITS_OWN = ("TagTuner sees only its own runs: before moving a root, stop Suggest in "
-                     "TagPup, any index you started from the command line, and a sync.")
+#: What the server cannot see of what runs, said wherever a change of a root is refused or offered: its own runs,
+#: and the jobs the library records, are seen; a run of another program is not.
+SEES_ONLY_ITS_OWN = ("Only this server's runs and the jobs the library records are seen: before changing a root, "
+                     "stop any index, Suggest or sync you started from the command line.")
 
 def _library_roots(library):
     try:
@@ -114,11 +117,34 @@ def _places(machine, name):
     return list(machine.roots().get(name, ()))
 
 
+def under_way(library, name=None, others=(), busy=None):
+    """The sentences for what runs in the library, or is queued: `busy()` what the caller knows of (its process's
+    queue), then the library's own job runs and batches of photo files, any process's (_running_here); with root `name`,
+    the runs of each library among `others` that holds it too (the map is one for them all). [] when nothing: what the
+    dialog says before a change (tagpup.web.roots_routes) and not_now refuses by."""
+    said = list(busy() if busy is not None else []) + _running_here(library)
+    for other in (sharing(library, name, others) if name else []):
+        said += ["in %s, which uses this root too, %s" % (other.name, each) for each in _running_here(other)]
+    return said
+
+
+def not_now(library, name=None, others=(), busy=None):
+    """The one refusal of a change of the library's roots while anything of it runs (under_way) -- a move of one
+    (change_location), a set or a removal (tagpup.services.roots.set_root, remove_root) and the undo of either
+    (tagpup.services.journal.rehearse) -- or None: a run holds its paths as the roots were, and would stop at its next
+    write (tagpup.store.roots.RootsChanged) rather than be told before."""
+    said = under_way(library, name, others, busy)
+    return ("Not changed: %s. Wait for it to finish or cancel it, then try again. %s" % (
+        "; ".join(said), SEES_ONLY_ITS_OWN)) if said else None
+
+
 def _running_here(library):
-    """The sentences for what is running in the library according to its own job runs -- any
-    process's -- and not ended: a sync, a scheduled job, an index (of which two processes can each have one, beside a
-    newer one that ended), each job once. A run whose process has ended is not counted (it is abandoned when the next one
-    claims)."""
+    """The sentences for what is running in the library according to its own records -- any process's -- and not ended:
+    its job runs (a sync, a scheduled job, an index, of which two processes can each have one beside a newer one that
+    ended), each job once, and its batches of photo files (tagpup.services.batches.listing: this process's, running,
+    waiting or stopping, and another's running change), each by its photos, operation and state. A run whose process has
+    ended is not counted (it is abandoned when the next one claims; its change is settled at the next open). Never
+    raises for a library whose journal cannot be read (listing logs it)."""
     said = []
     for run in job_runs.under_way(library.path):
         if run.job.startswith(MOVE_JOB % ""):
@@ -128,6 +154,8 @@ def _running_here(library):
         sentence = "the %s job is running" % run.job
         if sentence not in said:
             said.append(sentence)
+    said += ["a %s of %s photos (%s) is %s" % (batches.WORD, "{:,}".format(row["photos"]), row["operation"], row["state"])
+             for row in batches.listing(library)]
     return said
 
 
@@ -225,20 +253,16 @@ def change_location(library, name, location, machine, apply=False, override=Fals
     if not apply:
         return result
 
-    running = list(busy() if busy is not None else []) + _running_here(library)
     # The map is one for every library that holds the root: a run in one of them is held up too.
-    for other in sharing(library, name, others):
-        running += ["in %s, which uses this root too, %s" % (other.name, said) for said in _running_here(other)]
-    if running:
-        result.details["conflict"] = True
-        result.refuse("Not changed: %s. Wait for it to finish or cancel it, then try again. %s" % (
-            "; ".join(running), SEES_ONLY_ITS_OWN))
+    running_now = not_now(library, name, others, busy)
+    if running_now:
+        result.refuse(running_now, kind=CONFLICT)
         return result
     with runs_service.run(library, MOVE_JOB % name, library.name, now, raises=True) as run:
         if not run:
-            result.details["conflict"] = True
             result.refuse("Not changed: " + (BEHIND if run.why == "behind" else
-                                             "another change of %s is under way; try again in a moment." % name))
+                                             "another change of %s is under way; try again in a moment." % name),
+                          kind=CONFLICT)
             return result
         # The run's tag on its lines: "Logs for this run" of a move shows them (#2301).
         with runs.running(runs.job_tag(library.name, run.run_id)):
@@ -247,8 +271,7 @@ def change_location(library, name, location, machine, apply=False, override=Fals
             except ValueError as problem:
                 run.ends(failed=runs_service.Failure(runs_service.REFUSED, str(problem)),
                          counts={"what": "change of location of root %s refused" % name})
-                result.details["conflict"] = "changed since you looked" in str(problem)
-                result.refuse(str(problem))
+                result.refuse(str(problem), kind=CONFLICT if "changed since you looked" in str(problem) else REFUSED)
                 return result
             result.attempted = 1
             result.details["places"] = written["places"]

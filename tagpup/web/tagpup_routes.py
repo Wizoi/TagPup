@@ -24,6 +24,7 @@ from tagpup import config
 from tagpup import runtime as runtimes
 from tagpup.core import dates, paths, renaming, vocabulary
 from tagpup.core.library import picker_name
+from tagpup.core.result import Refused
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import bulk_edit
 from tagpup.services import convert as clip_conversion
@@ -244,7 +245,14 @@ def _sorted(photos):
     """A folder's records in the order the page shows them, each a copy carrying its `order` (photos.taken_order), the
     key the page sorts by: given in the reply, never kept in the FolderCache, whose records a write patches."""
     return [{**record, "order": order} for order, record in
-            sorted(((photo_actions.taken_order(record), record) for record in photos.values()), key=lambda pair: pair[0])]
+            sorted(((photo_actions.taken_order(record), record) for record in photos.values()),
+                   key=lambda pair: (pair[0], _name_of(pair[1].get("path"))))]
+
+
+def _name_of(photo_path):
+    """The tie-break of photos taken in the same second: their file names, which a camera numbers in the order it took
+    them. A folder is shown and Smart Rename numbers it in the one order, whichever order the photos arrived in."""
+    return os.path.basename(photo_path or "").casefold()
 
 
 # ---- The folder ---------------------------------------------------------------------------
@@ -319,24 +327,23 @@ def folder_membership():
     refused = None if library_actions.on_a_network_drive(folder) else responses.folder_refused(folder)
     if refused:
         return refused
-    settings = runtimes.peek_settings(library)
     # Bounded, and one walk of a folder at a time (findings #568): a page asks it of a library view's folder too.
-    return jsonify(library_actions.membership_checked(library, folder, settings.roots, settings.ignored))
+    return jsonify(library_actions.membership_checked(library, folder, runtimes.peek_settings(library).ignored))
 
 
 @routes.post("/api/folder/add")
 def folder_add():
     """Add a folder to this library, as the person asked: "Add to <library>"
-    (tagpup.services.libraries.add). It is the library's at once -- Suggest may start --
-    and it is queued to be indexed, with its subfolders, behind any other."""
+    (tagpup.runtime.Runtime.add). It is the library's at once -- Suggest may start --
+    and it is queued to be indexed, with its subfolders, as new work: behind the new work asked before it and ahead of
+    any job that only re-checks (IndexQueue.start's `new`; docs/plans/new-work-first.md)."""
     library = state.require()
     body = request.get_json(silent=True) or {}
     folder = body.get("folder_path")
     refused = responses.folder_refused(folder)
     if refused:
         return refused
-    result = library_actions.add(library, [folder], lambda folders: state.runtime().index_queues.of(library).start(
-        folders, runtimes.index_folder(library)))
+    result = state.runtime().add(library, [folder])
     suggestion_jobs.dropped_by_add(library, [folder])
     if result.refused:
         return responses.refused(result)
@@ -459,13 +466,14 @@ def folder_rename_photos():
         return refused
     if not photo_paths:
         return responses.error(400, "No photos selected for renaming")
-    cache = folders.of(library)
     try:
-        # In the order they were taken, by the Date Taken in the folder's cached scan; a
-        # photo the cache does not know sorts by its file time, after every date. The
-        # cache is keyed by paths.key: looking it up by the path itself never matched,
-        # so every photo sorted by its file time instead.
-        known = cache.get(folder) or {}
+        # In the order they were taken, by the Date Taken in the folder's scan; a photo the
+        # scan does not know sorts by its file time, after every date. The scan is the kept
+        # one while the library has not moved and read again when it has (_folder_photos):
+        # a kept scan gone stale answered nothing here, and every photo sorted by its file
+        # time (#3769). The map is keyed by paths.key: looking it up by the path itself
+        # never matched either.
+        known = _folder_photos(library, folder)
 
         def taken(photo_path):
             record = known.get(paths.key(photo_path))
@@ -476,7 +484,7 @@ def folder_rename_photos():
 
         with state.fields(library) as fields:
             result = photo_actions.smart_rename(
-                library, sorted(photo_paths, key=taken), grouping, state.rename_format(library), fields)
+                library, sorted(photo_paths, key=lambda p: (taken(p), _name_of(p))), grouping, state.rename_format(library), fields)
         if result.refused:
             return responses.refused(result)
         # What the server keeps follows every photo the rename wrote, and every file it moved aside, whatever stopped
@@ -527,13 +535,9 @@ def folder_rename_photos():
 def face_crop():
     """A face's crop (tagpup.services.photos.face_crop)."""
     library = state.require()
-    wanted = request.args.get("id")
-    if not wanted:
-        return responses.error(400, "Missing 'id' parameter")
-    try:
-        face_id = int(wanted)
-    except (ValueError, TypeError):
-        return responses.error(400, "Invalid 'id' parameter")
+    face_id, refusal = _id_asked()
+    if refusal is not None:
+        return refusal
     try:
         crop = photo_actions.face_crop(library, face_id)
     except responses.ANSWERED as why:
@@ -726,16 +730,24 @@ def library_bulk_edit():
                     "missing": resolved.missing, "excluded": resolved.excluded, **out.reply()})
 
 
-def _id_asked():
-    """(the photo id the request's `id` names, None), or (None, the 400 reply): what the routes that answer a photo's
-    picture or a video's bytes by id read."""
-    wanted = request.args.get("id")
-    if not wanted:
-        return None, responses.error(400, "Missing 'id' parameter")
+def _id_of(wanted):
+    """The whole number a request's `id` names, `wanted` as the request gave it (a query's text, a body's number): the
+    one parse of an `id` and its sentences, Refused (400) when it is missing or names no whole number (#3725)."""
+    if wanted is None or wanted == "":
+        raise Refused("Missing 'id' parameter")
     try:
-        return int(wanted), None
-    except (ValueError, TypeError):
-        return None, responses.error(400, "Invalid 'id' parameter")
+        return int(str(wanted))     # by its text: a body's 2.5 or true names no id
+    except ValueError:
+        raise Refused("Invalid 'id' parameter") from None
+
+
+def _id_asked():
+    """(the id the request's `id` names, None), or (None, the 400 reply): what the routes that answer a photo's
+    picture or a face's crop by id read (_id_of)."""
+    try:
+        return _id_of(request.args.get("id")), None
+    except Refused as why:
+        return None, responses.of(why)
 
 
 @routes.get("/api/photo-thumb")
@@ -771,25 +783,44 @@ def photo_thumb():
     return reply
 
 
+#: What /api/video-file, /api/clip/convert-plan and /api/clip/convert answer a request naming its clip by neither or
+#: both of `id` and `path`.
+ONE_OF_ID_OR_PATH = "Name the video by its 'id' or by its 'path': one of the two."
+
+
+def _clip_asked(library, body=None):
+    """The Video (tagpup.services.photos) the request names by exactly one of `id`, a video of the library, and `path`,
+    any clip this PC reaches, one of a folder no library holds included (DECISIONS 2026-12-04, A CLIP IS PLAYED AND
+    CONVERTED BY PATH; the path is the first place's spelling already, roots_ingress): in its query, or in `body`, its
+    JSON body. Raises Refused (400) for neither or both, and for an id that is no number (_id_of); what photos.video
+    and video_at raise otherwise."""
+    if body is None:
+        wanted_id, wanted_path = request.args.get("id"), request.args.get("path")
+    else:
+        wanted_id, wanted_path = body.get("id"), body.get("path")
+    if bool(wanted_id) == bool(wanted_path):
+        raise Refused(ONE_OF_ID_OR_PATH)
+    if wanted_path:
+        return photo_actions.video_at(wanted_path)
+    return photo_actions.video(library, _id_of(wanted_id))
+
+
 @routes.get("/api/video-file")
 def video_file():
-    """A video's bytes by its id, a range at a time as the browser asks (tagpup.services.photos.video, video_bytes;
+    """A video's bytes by its id or its path (_clip_asked), a range at a time as the browser asks (tagpup.services.photos.video, video_bytes;
     tagpup.web.responses.ranged): 206 with at most VIDEO_SPAN bytes of a range (no range is the first), 416 for a range
     that cannot be answered. The URL carries the file's modified time (`v`), so the browser may keep the pieces a day,
-    as a photo; Last-Modified is the file's. 404 for an id that is no video of the library or whose file is gone, 400 for a missing or non-numeric
-    one, 503 with Retry-After when the file cannot be reached just now (a share away), 409 "This video is being deleted."
+    as a photo; Last-Modified is the file's. 404 for an id that is no video of the library or whose file is gone, 400 for
+    neither or both of `id` and `path`, a non-numeric id, or a path that names no clip, 503 with Retry-After when the file cannot be reached just now (a share away), 409 "This video is being deleted."
     while a delete of its file is under way (tagpup.files.recycle_bin.being_deleted). A stream that cannot go on (the
     file changed, the share stopped answering, its delete began) ends short, and the browser asks again. To this PC only (403)."""
     library = state.require()
-    photo_id, refusal = _id_asked()
-    if refusal is not None:
-        return refusal
     try:
-        video = photo_actions.video(library, photo_id)
+        video = _clip_asked(library)
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
-        logger.error("Error reading video %s: %s", photo_id, e, exc_info=True)
+        logger.error("Error reading a video: %s", e, exc_info=True)
         return responses.error(500, "The video could not be read (%s); the server's log says why." % type(e).__name__)
     reply = responses.ranged(request.range, video.size, video.content_type,
                              lambda start, length: photo_actions.video_bytes(video, start, length),
@@ -802,21 +833,19 @@ def video_file():
 
 @routes.get("/api/clip/convert-plan")
 def clip_convert_plan():
-    """What a clip needs before a browser plays it (tagpup.services.photos.clip_plan, tagpup.files.convertible):
-    {"action": "NOTHING" | "REENCODE", "sentence"}, asked by the photo panel when the browser did not
-    play it (web/tagpup/media.js). Errors as /api/video-file's (404, 400, 409, 503 with Retry-After), and 503 with
+    """What a clip needs before a browser plays it (tagpup.services.photos.clip_plan, tagpup.files.convertible), named
+    by its id or its path as /api/video-file's (_clip_asked): {"action": "NOTHING" | "REENCODE", "sentence"}, asked by
+    the photo panel when the browser did not play it (web/tagpup/media.js). Errors as /api/video-file's (404, 400, 409,
+    503 with Retry-After), and 503 with
     ffprobe's sentence when it could not read the file just now, 400 with it when it cannot read it as a video. Reads
     the file's header through ffprobe, bounded; writes nothing. To this PC only (403)."""
     library = state.require()
-    photo_id, refusal = _id_asked()
-    if refusal is not None:
-        return refusal
     try:
-        return jsonify(photo_actions.clip_plan(library, photo_id, config.locate_ffmpeg))
+        return jsonify(photo_actions.clip_plan(_clip_asked(library), config.locate_ffmpeg))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
-        logger.error("Error asking what video %s needs to play: %s", photo_id, e, exc_info=True)
+        logger.error("Error asking what a video needs to play: %s", e, exc_info=True)
         return responses.error(500, "What the video needs to play could not be read (%s); the server's log says why."
                                % type(e).__name__)
 
@@ -824,24 +853,28 @@ def clip_convert_plan():
 @routes.post("/api/clip/convert")
 def clip_convert_start():
     """The panel's Convert (`mode` "convert", a clip that does not play) and Make smaller (MP4) (`mode` "shrink", one that
-    does) of one clip, by its id: tagpup.services.convert.start, a batch of one on a thread of the server, answered at once
-    with its `ticket` (the Activity strip lists it, Cancel by it); /api/clip/converted?ticket= says how it ended. Body
-    {"id", "mode", "stamp": {"mtime", "size"}}. The panel's confirm is convert-plan's `replaces`."""
+    does) of one clip, named by its id or its path as /api/video-file's (_clip_asked: a clip of a folder no library holds
+    is converted by its path, its change this library's, DECISIONS 2026-12-04): tagpup.services.convert.start, a batch of
+    one on a thread of the server, answered at once with its `ticket` (the Activity strip lists it, Cancel by it);
+    /api/clip/converted?ticket= says how it ended. Body {"id" or "path", "mode", "stamp": {"mtime", "size"}}. Refused
+    409 while its folder waits or runs in this library's index queue. The panel's confirm is convert-plan's `replaces`."""
     library = state.require()
     body = request.get_json(silent=True) or {}
-    photo_id, mode = body.get("id"), body.get("mode")
-    if type(photo_id) is not int or mode not in clip_conversion.MODES:
-        return responses.error(400, 'id must be a whole number, and mode "convert" or "shrink".')
+    mode = body.get("mode")
+    if mode not in clip_conversion.MODES:
+        return responses.error(400, 'mode must be "convert" or "shrink".')
     stamp, why = _stamp_of(body.get("stamp"))
     if why or stamp is None:
         return responses.error(400, why or 'stamp must be {"mtime": number, "size": number}.')
     try:
-        result = clip_conversion.start(library, state.exiftool(library), config.locate_ffmpeg, photo_id, mode, stamp,
+        source = _clip_asked(library, body).path
+        result = clip_conversion.start(library, state.exiftool(library), config.locate_ffmpeg, source, mode, stamp,
+                                       state.runtime().index_queues.of(library),
                                        done=lambda source, how: _clip_converted(library, source, how))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
-        logger.error("Error starting the conversion of video %s: %s", photo_id, e, exc_info=True)
+        logger.error("Error starting a video's conversion: %s", e, exc_info=True)
         return responses.error(500, "The video could not be converted (%s); the server's log says why." % type(e).__name__)
     if result.refused:
         return responses.refused(result)
@@ -1008,17 +1041,20 @@ def _stamp_of(sent):
 
 
 def _base_of(sent):
-    """(the `base` a write names, {"tags": [str], "title": str}, None) or (None, why it cannot be read). A null one is
+    """(the `base` a write names, {"tags": [str], "title": str} and the "caption" and "date_taken" it carries, None) or
+    (None, why it cannot be read). A null one is
     refused as a shape: a page refuses a save from a photo it could not read before sending it, in its own words
     (web/common/photo-write.js UNREADABLE_SAVE)."""
     ok = (isinstance(sent, dict) and isinstance(sent.get("tags", []), list)
           and all(isinstance(tag, str) for tag in sent.get("tags", [])) and isinstance(sent.get("title", ""), str)
-          and isinstance(sent.get("date_taken", ""), str))
+          and isinstance(sent.get("date_taken", ""), str) and isinstance(sent.get("caption", ""), str))
     if not ok:
-        return None, 'base must be {"tags": [text], "title": text, "date_taken": text (a save of a date)}.'
+        return None, ('base must be {"tags": [text], "title": text, "caption": text (a save of a caption), '
+                      '"date_taken": text (a save of a date)}.')
     base = {"tags": sent.get("tags", []), "title": sent.get("title", "")}
-    if "date_taken" in sent:
-        base["date_taken"] = sent["date_taken"]
+    for key in ("caption", "date_taken"):
+        if key in sent:
+            base[key] = sent[key]
     return base, None
 
 
@@ -1164,7 +1200,7 @@ def _write(library, op, changes, group=None, params=None):
 def _told(library, op, changes, result):
     """The server's records of the photos `result` wrote take what their files hold now: a tag write's (records_written,
     the photos written before a failure or a stop included), a save's followed to the name a caption gave it
-    (_followed_rename) with its title, a shift's each as read back after it (every map holding it: its folder's, an
+    (_followed_rename) with its title and caption, a shift's each as read back after it (every map holding it: its folder's, an
     ancestor's scan that walked into it). {path as asked: its stamp after the write} of each photo written (a tag
     write's and a shift's `written`: _stamps_after)."""
     if op == photo_writes.TAGS:
@@ -1183,18 +1219,17 @@ def _told(library, op, changes, result):
         return {asked.get(paths.key(path), path): stamp for path, stamp in stamps.items()}
     if not result.ok:
         return {}
-    ((asked, (_id, own)),) = changes.items()
+    ((asked, (_id, _own)),) = changes.items()
     photo_path = paths.stored(asked)
     new_path, renamed, tags = result.details["new_path"], result.details["renamed"], result.details["tags"]
     # The stamp the write recorded, taken after it; a rename, or a file not written, is looked at once.
     left = result.details.get("stamp") or photo_actions.file_stamp(new_path)
     for record in _followed_rename(library, [(photo_path, new_path, renamed)], stamps={paths.key(new_path): left}):
+        # Its title and caption as the file shows them now, by page_record's rule (#3719).
         raw_meta = photo_actions.record_written(
             library, record, new_path, tags, result.details["flat"], result.details["hierarchical"],
-            result.details["dates"])
+            result.details["dates"], result.details["texts"])
         record["tags"] = vocabulary.extract_tags(raw_meta)
-        record["captions"] = [own["title"]] if own["title"] else []
-        record["title"] = own["title"]
     return {asked: left}
 
 
@@ -1247,7 +1282,7 @@ def _taken_reply(taken, stamp):
 CHANGE_KEYS = ("add", "remove")
 
 #: What one photo of a write's `set` may say, beside its `id` (tagpup.services.photo_writes).
-SET_KEYS = ("title", "tags", "date_taken", "stamp", "base")
+SET_KEYS = ("title", "tags", "date_taken", "stamp", "base", "caption")
 
 
 def _photo_id(sent):
@@ -1311,11 +1346,14 @@ def _shift_change(changes, params):
 
 
 def _set_change(changes):
-    """({path: (id or None, {"title", "tags", "date_taken", "stamp", "base"} as tagging.save_photo takes them)}, None) of
-    a `set`'s `changes`, ONE photo's, or (None, the sentence that refuses it). Its photo read as every op's are (_entries).
-    A set names the `base` its record read, always."""
+    """({path: (id or None, {"title", "tags", "date_taken", "stamp", "base", "caption"} as tagging.save_photo takes
+    them)}, None) of a `set`'s `changes`, ONE photo's, or (None, the sentence that refuses it). Its photo read as every
+    op's are (_entries). A set names the `base` its record read, always; a set of a caption (a text: none or null leaves
+    the caption alone) names the caption it read in it, else it would write over a caption another program changed,
+    and a base's caption is compared only for a set of a caption."""
     shape = ('Send changes as {path: {"id": photo id or null, "title": text, "tags": [tags], "date_taken": text, '
-             '"stamp": {"mtime": number, "size": number}, "base": {"tags": [tags], "title": text}}}, one photo.')
+             '"caption": text, "stamp": {"mtime": number, "size": number}, "base": {"tags": [tags], "title": text, '
+             '"caption": text (with a caption)}}}, one photo.')
     if isinstance(changes, dict) and len(changes) > 1:
         return None, shape
     found, why = _entries(changes, ("id", *SET_KEYS), shape)
@@ -1328,8 +1366,14 @@ def _set_change(changes):
     base, why_base = _base_of(change["base"])
     if why or why_base:
         return None, why or why_base
+    caption = change.get("caption")
+    if caption is None:
+        base.pop("caption", None)
+    elif not isinstance(caption, str) or "caption" not in base:
+        return None, shape
     return {path: (photo_id, {"title": change.get("title"), "tags": change.get("tags", []),
-                              "date_taken": change.get("date_taken"), "stamp": stamp, "base": base})}, None
+                              "date_taken": change.get("date_taken"), "stamp": stamp, "base": base,
+                              "caption": caption})}, None
 
 
 def _faces_unnamed(result):

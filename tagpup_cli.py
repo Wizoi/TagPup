@@ -499,7 +499,11 @@ def index(ctx, directories, force_reembed: bool, reset: bool, skip_faces: bool, 
                 bake_only.setdefault(paths.key(os.path.dirname(on_disk[key][0])), os.path.dirname(on_disk[key][0]))
         current = photo_index.current(on_disk, {key: reasons for key, reasons in owed.items()
                                                 if reasons != (PhotoIndex.NO_FINGERPRINT,)})
-        images_to_process = [path for path in all_images if paths.key(path) not in current]
+        # New work first (photo_fingerprints.work_tier): a photo with no row, then one whose file changed, then the
+        # catch-up, each tier in the walk's order (a stable sort). The order alone: the same photos, one list, before the
+        # metadata is read and the photos are read ahead; the clips are split from it after, and still go last.
+        images_to_process = sorted((path for path in all_images if paths.key(path) not in current),
+                                   key=lambda path: PhotoIndex.work_tier(owed.get(paths.key(path))))
         if bake_only and not skip_faces:
             unbaked = sum(1 for reasons in owed.values() if reasons == (PhotoIndex.NO_FINGERPRINT,))
             console.print(BAKE_ONLY_LINE % (unbaked, len(bake_only)), markup=False, soft_wrap=True, highlight=False)
@@ -1188,10 +1192,16 @@ class _Pipe:
         return getattr(self._stream, name)
 
 
+#: The index's phases in its run's log, told each fact said (indexing.PhaseLog, #3646).
+_PHASES_LOGGED = indexing_service.PhaseLog()
+
+
 def _say(fact, person=None):
     """Say `fact` (tagpup.core.progress_line) to the server that asked for facts; run by hand, say `person`, the words a
     person reads, or nothing when a bar or the log already tells them. Best effort: a line that cannot be said
-    (_Pipe, and a console by hand that refuses it) silences the index; the work goes on."""
+    (_Pipe, and a console by hand that refuses it) silences the index; the work goes on. A phase's first line, how far
+    it got now and then, and its last are logged whether or not anyone is told (_PHASES_LOGGED): the run's log."""
+    _PHASES_LOGGED.heard(fact)
     if _NOT_SAYING:
         return
     try:
@@ -1592,13 +1602,6 @@ def tags_from_faces(ctx, apply_, guesses, folder):
         raise SystemExit(1)
 
 
-def _machine():
-    """This machine's map of the roots (machine_roots.json in the TagPup home), handed to the
-    service: tagpup.services does not import tagpup.config."""
-    return library_roots.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
-                                 tagpup_config.machine_roots_path)
-
-
 @cli.group("roots", invoke_without_command=True)
 @click.pass_context
 def roots_command(ctx):
@@ -1609,7 +1612,7 @@ def roots_command(ctx):
         return
     library = _existing_library(ctx)
     try:
-        found = library_roots.listing(library, _machine())
+        found = library_roots.listing(library, runtimes.machine())
     except ValueError as e:
         raise click.ClickException(str(e)) from e
     if not found["roots"]:

@@ -12,7 +12,10 @@ refused for it meanwhile); two
 libraries in one data folder (each reviews its own); a share slow to wake (waited for once, every file
 reviewed); a big first day (stopped at the hour's budget, resumed the next
 day); a file renamed since its write (not reached, said once with its path); a file another program changed, its
-picture as long or not (changed since its write, decoded, never damaged on the CRC alone); a clip read through and its boxes walked, one cut short found.
+picture as long or not (changed since its write, decoded, never damaged on the CRC alone); a clip read through and its boxes walked, one cut short found;
+the owner opening Logs for a review (#3646: up to an hour, its log held its notable files and its end line alone):
+under its run, a line as it begins with what is owed, how far it has got at most every runs.LOG_EVERY seconds (0 here),
+and its end with its counts, its start said once. Failed on the old code: no first line and no progress line.
 A photo tagged by a patch in place (most saves: its write reads no picture) is checked against the CRC the audit last
 trusted for its path (a rewrite's, or a whole review's): 25 bytes flipped after the patch are found; damaged before
 its first review, it is only decoded, and a decode does not see 25 flips.
@@ -37,6 +40,8 @@ import photo_rows  # noqa: E402
 import test_a_clip_tagged_through_the_journal as clips  # noqa: E402
 from test_file_journal import EXIFTOOL, Crash, FilesCase, requires_exiftool  # noqa: E402
 
+from tagpup import logs  # noqa: E402
+from tagpup.core import runs  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.files import containers, field_values, shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
@@ -348,6 +353,32 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         first = self.review(budget=3, clock=lambda: next(ticks))
         self.assertEqual((4, 2, 2), counts(first, "owed", "reviewed", "left"))
         self.assertEqual((2, 2, 0), counts(self.review(), "owed", "reviewed", "left"))
+
+    def test_the_owner_opens_the_log_of_a_review_and_reads_its_start_how_far_it_got_and_its_end(self):
+        made = [self.make("%s.jpg" % name, seed=n) for n, name in enumerate(("a", "b", "c"))]
+        self.assertTrue(self.add(made).ok)
+        root = logging.getLogger()
+        level = root.level
+        path = logs.to_file(logs.SERVER_PROGRAM)
+        [handler] = [each for each in root.handlers if getattr(each, "baseFilename", None) == path]
+        self.addCleanup(lambda: (root.removeHandler(handler), handler.close(), root.setLevel(level)))
+        with mock.patch.object(runs, "LOG_EVERY", 0):
+            ran = recurring.run_claimed(recurring.JOBS.get(recurring.PICTURE_REVIEW), self.library, self.library.name,
+                                        lambda now: picture_scrub.review(self.library))
+        self.assertTrue(ran.result.ok, ran.result.message())
+        handler.flush()
+        tag = runs.job_tag(self.library.name, ran.run_id)
+        said = [record["message"] for record in reversed(logs.read(logs.SERVER_LOG, limit=1000, run=tag)["records"])]
+        name = self.library.name
+        self.assertEqual(["The picture review of %s began: 3 file(s) owed a review." % name,
+                          "The picture review of %s: 1 of 3 looked at so far (1 whole, 0 damaged, 0 changed since their "
+                          "write, 0 not reached)." % name,
+                          "The picture review of %s: 2 of 3 looked at so far (2 whole, 0 damaged, 0 changed since their "
+                          "write, 0 not reached)." % name,
+                          "The picture review of %s: 3 owed; 3 reviewed (3 whole, 0 damaged, 0 changed since their write); "
+                          "0 not reached, left owed; 0 left for the next run." % name],
+                         [line for line in said if line.startswith("The picture review of")], said)
+        self.assertFalse([line for line in said if line.startswith("Running the job")], "its start is said once")
 
     def test_a_file_renamed_since_its_write_is_not_reached_and_said_once_with_its_path(self):
         a = self.make("a.jpg")

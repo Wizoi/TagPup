@@ -25,7 +25,13 @@ def ignored(conn):
     """The library's ignored folders, as its settings hold them (the settings table is in every
     library's schema)."""
     row = conn.execute("SELECT value FROM settings WHERE key = ?", (IGNORED,)).fetchone()
-    return validation.folder_list(store_roots.folders_to_native(row[0], store_roots.roots_for(conn))) if row and row[0] else []
+    return ignored_in(conn, row[0] if row else None)
+
+
+def ignored_in(conn, text):
+    """The folders a value of library.ignored names, as the table holds it (one a line, a root's folders by its name),
+    each spelled on this machine: what the journal recorded of one, read as ignored reads the table's."""
+    return validation.folder_list(store_roots.folders_to_native(text, store_roots.roots_for(conn))) if text else []
 
 
 def is_ignored(folder, ignored_folders):
@@ -39,8 +45,13 @@ def ignored_test(ignored_folders):
 
     def test(folder):
         mine = paths.key(folder)
-        return bool(mine) and any(mine == other or paths.keyed_under(mine, other) for other in keys)
+        return any(_keyed_at_or_under(mine, other) for other in keys)
     return test
+
+
+def _keyed_at_or_under(mine, other):
+    """Is the folder keyed `mine` the one keyed `other`, or under it? The rule of ignored_test, on keys."""
+    return bool(mine) and (mine == other or paths.keyed_under(mine, other))
 
 
 def has_rows(conn, folder):
@@ -81,6 +92,7 @@ class Folders:
         self.rows = {paths.key(folder): (folder, count) for folder, count in rows}
         self.added = [(paths.stored(folder), bool(subfolders)) for folder, subfolders in added]
         self.ignored = [paths.stored(folder) for folder in ignored_folders]
+        self._keyed = None
 
     def holds(self, folder):
         """Is `folder` the library's (the module's holds, from what was read)?"""
@@ -100,6 +112,15 @@ class Folders:
         and each added, but an ignored one. Not reduced to the topmost: the caller does."""
         return [folder for folder, _count in self.rows.values()] + self._added_kept()
 
+    def hidden_by(self, folder):
+        """The folders the library holds (walked, and holds) that are `folder` or under it, sorted: what an Ignore of
+        `folder` would hide (is_ignored's rule). The folders keyed once, for asking of many."""
+        if self._keyed is None:
+            self._keyed = [(paths.key(kept), kept) for kept in self.walked()]
+        mine = paths.key(folder)
+        return sorted((kept for key, kept in self._keyed if _keyed_at_or_under(key, mine) and self.holds(kept)),
+                      key=paths.key)
+
     def listed(self):
         """[(folder, photos directly in it)] of the folders Remove Folder offers and the
         picker counts: those holding rows and those added (0 when nothing is read yet),
@@ -110,9 +131,11 @@ class Folders:
         return list(found.values())
 
 
-def of(conn, ignored_folders=None, rows=None):
+def of(conn, ignored_folders=None, rows=None, adding=()):
     """Every folder of the library (Folders). `ignored_folders` are read from its settings
     unless given; `rows`, with_rows(conn), unless given (the watcher keeps them between
-    changes of the photos)."""
-    return Folders(with_rows(conn) if rows is None else rows, added_folders.every(conn),
+    changes of the photos); `adding`, folders an Add is about to record, taken as added with their subfolders
+    (tagpup.services.settings.Unignoring)."""
+    return Folders(with_rows(conn) if rows is None else rows,
+                   added_folders.every(conn) + [(folder, True) for folder in adding],
                    ignored(conn) if ignored_folders is None else ignored_folders)

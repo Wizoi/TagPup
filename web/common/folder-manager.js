@@ -3,7 +3,8 @@
  * -- browse to a parent, tick its subfolders, queue them to be indexed (/api/folder/index-start) -- or remove a folder
  * the library holds (/api/folder/remove). Both are the server's (tagpup.web.folder_routes); this is the one dialog both
  * pages open, each passing what it does after: `queued(reply)` once folders are queued, `removed(folder, reply)` once
- * one is removed. It never touches the library's roots (TagTuner's Roots dialog does).
+ * one is removed. It never touches the library's roots (the Roots dialog does, web/common/roots-dialog.js), but each
+ * folder offered says which root holds it, or that none does, as the server answers (`root_said`).
  *
  * Removal lists the folders the library holds, not the disk's: the usual reason to remove one is that it is gone from
  * disk, and a dialog of the disk's folders could not pick it (#47). Whether each is on disk is asked of the rows shown
@@ -12,7 +13,7 @@
  * The server refuses to remove a folder being indexed, and the dialog shows its sentence.
  *
  * A reply that comes after the dialog closed, or after it opened again, is let go by its opening (`token`), as
- * web/tuner/roots.js does; the page is still told what was written. A second press while a write is on its way does
+ * the Roots dialog does; the page is still told what was written. A second press while a write is on its way does
  * nothing (`busy`). A library change reloads both pages, so the dialog never outlives its library.
  */
 import { api } from './api.js';
@@ -76,7 +77,8 @@ function loadSubfolders(parent) {
             // The parent itself, when it holds images directly or has no subfolders: a leaf is the whole answer.
             if (data.own_images > 0 || !data.folders.length) {
                 folders.push({ path: data.parent, name: `${baseName(data.parent) || data.parent}  (this folder itself)`,
-                    images: data.own_images, indexed: data.own_indexed || 0 });
+                    images: data.own_images, indexed: data.own_indexed || 0,
+                    root_said: data.root_said, root_warns: data.root_warns });
             }
             folders.push(...data.folders);
             manager.add.folders = folders;
@@ -110,10 +112,15 @@ function addRow(folder) {
     if (!folder.images) meta = 'no images';
     else if (whole) meta += ' — already in the library';
     else if (folder.indexed) meta += `, ${folder.indexed} already in the library`;
+    // Which of the library's roots holds it, and whether that is a warning, as the server says; none for a library with
+    // no root. A folder under none may still be added (the owner's answer, 2026-12-03): it is marked, not refused.
+    const where = folder.root_said ? [buildElement('span', {
+        className: 'folder-manager-root' + (folder.root_warns ? ' outside' : ''), text: folder.root_said })] : [];
     return buildElement('label', { className: 'folder-manager-row' + (whole ? ' already-indexed' : '') }, [
         box,
         buildElement('span', { className: 'folder-manager-name', text: folder.name, title: folder.path }),
         buildElement('span', { className: 'folder-manager-meta', text: meta }),
+        ...where,
     ]);
 }
 
@@ -359,10 +366,11 @@ function buildDialog() {
 }
 
 /**
- * Open the dialog on the page's library: its folders read now, nothing browsed yet. `queued(reply)` is called once
- * folders are queued, `removed(folder, reply)` once one is removed -- each after the write, even if the dialog closed.
+ * Open the dialog on the page's library: its folders read now, nothing browsed yet, or `parent`'s subfolders listed (a
+ * library made with its root opens at the root). `queued(reply)` is called once folders are queued, `removed(folder,
+ * reply)` once one is removed -- each after the write, even if the dialog closed.
  */
-export function openFolderManager({ queued, removed, welcome } = {}) {
+export function openFolderManager({ queued, removed, welcome, parent } = {}) {
     if (!manager.modal) buildDialog();
     manager.queued = queued || null;
     manager.removed = removed || null;
@@ -380,6 +388,7 @@ export function openFolderManager({ queued, removed, welcome } = {}) {
     showRemoveSelection();
     manager.modal.classList.remove('hidden');
     holdFocus(manager.modal, { cancel: closeFolderManager, focus: manager.add.browse });
+    if (parent) loadSubfolders(parent);
     return loadIndexed();
 }
 

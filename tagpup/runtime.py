@@ -57,12 +57,22 @@ from tagpup.jobs import naming_faces
 from tagpup.jobs import recurring, watching
 from tagpup.services import activity, file_changes, indexing, search
 from tagpup.services import job_runs as recorded_runs
+from tagpup.services import libraries as library_actions
+from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings_service
 from tagpup.services import suggester
 from tagpup.services import sync as sync_service
 from tagpup.store import embeddings as store_embeddings
 
 logger = logging.getLogger(__name__)
+
+
+def machine():
+    """This machine's map of the roots (machine_roots.json in the TagPup home), as the services take it
+    (tagpup.services.roots.Machine; they do not import tagpup.config): the one constructor, for TagTuner's Roots, the
+    CLI's `roots` and a library made with its root (tagpup.web.libraries)."""
+    return roots_service.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
+                                 tagpup_config.machine_roots_path, tagpup_config.set_location)
 
 
 def library_settings(library):
@@ -375,9 +385,14 @@ NAMING_SAYS = "Names are being given from tags; a sync waits until it finishes."
 
 def review(library):
     """The folders under the library's roots to review (tagpup.services.sync.review), from
-    its settings, read without stamping them."""
+    its settings, read without stamping them; each with `ignore_refused`, why its Ignore would be refused
+    (settings.ignore_refusal: it would hide a folder the library holds), or None."""
     settings = peek_settings(library)
-    return sync_service.review(library, settings.roots, settings.ignored)
+    found = sync_service.review(library, settings.roots, settings.ignored)
+    held = library_settings_service.held_folders(library)
+    for entry in found["folders"]:
+        entry["ignore_refused"] = library_settings_service.ignore_refusal(entry["path"], held)
+    return found
 
 
 def _frozen(settings):
@@ -643,7 +658,9 @@ class Runtime:
         a dry run unless `apply`, with the ExifTool the library names. A dry run reads the
         library's settings without stamping them, and writes nothing. Applied, the folders of
         new files go on this runtime's index queue for the library (index_queues),
-        unless not `index_new`; they are indexed one at a time, after the sync returns.
+        unless not `index_new`; they are indexed one at a time, after the sync returns. A sync that found files with no
+        row queues them as new work, ahead of the jobs that only re-check (IndexQueue.start's `new`); one that only
+        re-checks photos the index owes work does not (sync's own count, `new`, handed to its queue).
 
         What the entry points call -- the CLI's `sync`, the route --
         and what a recurring job calls as sync(library, apply=True), handed this Runtime by the entry point that runs
@@ -662,19 +679,29 @@ class Runtime:
             # A folder the library holds is indexed without its subfolders: they may be
             # folders to review, or ignored.
             # One job, one run of the indexer, for every folder of new files.
-            def queue(folders):
+            def queue(folders, new=False):
                 return self.index_queues.of(library).start(folders, index_folder(library, subfolders=False),
-                                                           together=True)
+                                                           together=True, new=new)
         with fields(library, settings) as opened:
             return sync_service.sync(library, folder, apply, opened, queue, roots=settings.roots, ignored=settings.ignored)
 
+    def add(self, library, folders):
+        """Add `folders` to `library` as the person asked (tagpup.services.libraries.add: TagPup's Add, TagTuner's
+        folder manager), each queued on this runtime's index queue with its subfolders as new work: a folder added is
+        new by definition, so its job waits ahead of any that only re-checks (IndexQueue.start's `new`;
+        docs/plans/new-work-first.md)."""
+        def queue(queued):
+            return self.index_queues.of(library).start(queued, index_folder(library), new=True)
+        return library_actions.add(library, folders, queue)
+
     def include(self, library, folder):
         """Index a folder to review, with its subfolders, on this runtime's index queue
-        (tagpup.services.sync.include)."""
+        (tagpup.services.sync.include), as new work: a folder to review holds photos and no indexed photo
+        (tagpup.services.sync.review), so its job waits ahead of any that only re-checks (IndexQueue.start's `new`)."""
         settings = library_settings(library)
 
         def queue(folders):
-            return self.index_queues.of(library).start(folders, index_folder(library))
+            return self.index_queues.of(library).start(folders, index_folder(library), new=True)
         return sync_service.include(library, folder, settings.roots, queue, settings.ignored)
 
     def settings_changed(self, library):

@@ -307,6 +307,23 @@ def holds_title(meta):
     return bool(own_title(meta))
 
 
+def description_of(meta):
+    """The Description a photo holds (DESCRIPTION_COPIES: XMP's, else IPTC's Caption-Abstract), trimmed, its line breaks
+    kept; "" for none. Its caption when it holds a title of its own (caption_of), else the title it shows (title_of)."""
+    found = _read_copy(meta, DESCRIPTION_COPIES)
+    return found[0] if found else ""
+
+
+def caption_of(meta):
+    """A photo's caption as the page shows it beside its title: its Description (description_of), when it holds a title
+    of its own (holds_title); "" when it holds no Description, or no title of its own, for then its Description IS the
+    title shown (title_of). The one rule of which text is the caption (DECISIONS 2026-11-06, THE TITLE AND THE CAPTION
+    ARE TWO VALUES; 2026-12-04, THE CAPTION FIELD). A Description equal to the title is still its caption: the two are
+    two values, and a save of the title alone never changes it (tagging._caption_moved clears a Description only on a
+    photo holding no title)."""
+    return description_of(meta) if holds_title(meta) else ""
+
+
 def captions_held(meta):
     """Every caption a file holds, in any field a caption is held in (HELD_CAPTION_FIELDS),
     each distinct text once, trimmed as the reader trims it."""
@@ -317,9 +334,10 @@ def captions_held(meta):
 #: tagpup.services.photos.preserve_names, which writes it before the first rename).
 PRESERVED_NAME = "XMP-xmpMM:PreservedFileName"
 
-#: What a journaled write may change of a photo, by name: its tags, its title, its Date Taken, its turn, its name
-#: (tagpup.files.field_values.writes, which a page's record carries as `writes`).
-PHOTO_WRITES = ("tags", "title", "date", "rotate", "name")
+#: What a journaled write may change of a photo, by name: its tags, its title, its Date Taken, its turn, its name, its
+#: caption (caption_of; DECISIONS 2026-12-04, THE CAPTION FIELD) (tagpup.files.field_values.writes, which a page's
+#: record carries as `writes`).
+PHOTO_WRITES = ("tags", "title", "date", "rotate", "name", "caption")
 
 #: What a journaled write may change of a clip (DECISIONS 2026-11-05, M7; on since DECISIONS 2026-11-07): its tags, its
 #: title, its name (DECISIONS 2026-11-08, A5: a rename moves no byte, and the name it had before its first is kept in
@@ -454,14 +472,15 @@ assert _WHERE_HELD in dates.CLIP_XMP_DATE_FIELDS
 def held_dates(values, held):
     """`values` ({field: value} a write sets) without _WHERE_HELD when `held` (what the file holds, or a row's
     raw_metadata) holds none: decided once, by a save from what the file holds (tagpup.services.tagging); the page's
-    record is told what that save wrote (record_dates), not left to decide it again."""
+    record is told what that save wrote (record_fields), not left to decide it again."""
     return {field: value for field, value in values.items()
             if field != _WHERE_HELD or field_values(held.get(field))}
 
 
-def record_dates(raw_meta, written):
-    """Make `raw_meta` say what a Date Taken write just put in the file -- `written`, {field: value} the save reports it
-    wrote -- the fields the scan reads, as record_keyword_fields does for keywords. Returns it."""
+def record_fields(raw_meta, written):
+    """Make `raw_meta` say what a save just put in the file -- `written`, {field: value} the save reports it wrote: its
+    Date Taken, its title and caption -- the fields the scan reads, as record_keyword_fields does for keywords. Returns
+    it."""
     for field, value in written.items():
         if scan_reads(field):
             raw_meta[field] = value

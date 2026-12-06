@@ -19,7 +19,8 @@ from tagpup.core.result import Result
 from tagpup.files import images, recycle_bin, shares
 from tagpup.services import job_runs, settings
 from tagpup.services import roots as roots_service
-from tagpup.store import added_folders, db, file_journal, photos, schema, taxonomy
+from tagpup.store import added_folders, db, file_journal, photos, roots_convert, schema, taxonomy
+from tagpup.store import roots as store_roots
 from tagpup.store import job_runs as run_rows
 from tagpup.store import folders as store_folders
 
@@ -126,33 +127,108 @@ thread."""
     return thread
 
 
-def create(db_path):
+def create(db_path, root=None, machine=None):
     """Make the library at `db_path`: its folder, its tables, and its first nodes. A
     library already there is brought up to date and its tree left alone.
 
+    With `root`, (a name, a folder of this machine), the library is made holding that root
+    (docs/plans/set-roots-for-a-library.md): what would refuse the root is asked first
+    (roots.placeable; nothing written on its refusal), then this machine's map is written
+    (`machine`, tagpup.services.roots.Machine), then the library is made, then ONE journaled
+    change sets the root on it (roots.set_root, on a library of no rows: nothing converted).
+    Interrupted after the map, the map keeps a root no library has, which is harmless (the other
+    order would refuse every request of the library); after the library is made, the next create
+    with the root sets it. A library there already is given the root when it holds no photo under
+    its place (the store's dry run, _not_given), and refused when it does: setting a root converts
+    rows, its Roots' to do with the dry run shown. One holding the root already is answered as made,
+    changed 0 (a second tab, a retry after a reply lost), when this machine's map places the root at
+    that folder; when the map places it nowhere it is refused, the map untouched: writing the map at
+    the folder typed would open every row of the library there unchecked, and moving a root is Roots'
+    Change location, which looks at the photos first.
+    The lock is held while the library is looked for, the map written and the library made, never
+    across set_root's walk of the root.
+
     Refused, and nothing made, when its name -- the file's, without ".db" or a test
-    prefix -- may not name a library (tagpup.core.validation). changed: 1 when the
-    library was made, 0 when it was there already."""
+    prefix -- may not name a library (tagpup.core.validation), and for every refusal of
+    the root's; the library made, when the root's change is refused, the sentence says the
+    library was made without it. changed: 1 when the library was made, 0 when it was there
+    already; details: `root` and `folder` as set, `change` the journal's change of it."""
     result = Result(attempted=1)
     problem = validation.problem("library name", picker_name(os.path.basename(db_path)))
     if problem:
         result.refuse(problem)
         return result
-    existed = os.path.exists(db_path)
-    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    if root is not None:
+        checked, _placed = roots_service.placeable(root[0], root[1], machine)
+        if checked.refused:
+            return checked
+        root = (checked.details["root"], checked.details["location"])
+        result.details.update(root=root[0], folder=root[1])
+    # Two creates of one library at once (two tabs): one makes it, the other finds it made.
+    with db.lock_for(db_path):
+        existed = os.path.exists(db_path)
+        if existed and root is not None:
+            refusal = _not_given(db_path, root, machine)
+            if refusal:
+                result.refuse(refusal)
+                return result
+        if root is not None:
+            try:
+                machine.add(*root)
+            except ValueError as problem:   # config.MachineMapError: the map changed since it was read
+                result.refuse("The library was not made: %s" % problem)
+                return result
+        os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        try:
+            bring_up_to_date(db_path)
+        except NewerLibrary as e:
+            result.refuse(str(e))   # a library of that name is there, from a newer TagPup: not touched
+            return result
+        taxonomy.seed(db_path)
+        if not existed:
+            # A new library holds the defaults from the start (tagpup.services.settings): it
+            # was made with nothing else, whatever an old config.ini beside it says.
+            settings.stamp(Library(db_path), None)
+    result.changed = 0 if existed else 1
+    if root is None or _holds(db_path, root[0]):
+        return result
+    made = roots_service.set_root(Library(db_path), root[0], root[1], machine, apply=True)
+    if made.refused and not _holds(db_path, root[0]):   # held: another create set it meanwhile
+        result.refuse(("The root was not set: %s" if existed else "The library was made, but not its root: %s")
+                      % made.refused, made.refused_kind)
+        return result
+    result.details["change"] = made.details.get("change")
+    return result
+
+
+def _holds(db_path, name):
+    """Does the library at `db_path` hold root `name`?"""
+    return any(each["name"] == name for each in store_roots.listing(db_path))
+
+
+def _not_given(db_path, root, machine):
+    """Why a library there already is not given `root` by a create, or None: one made by a newer TagPup, the store's
+    refusal of the root (its dry run, which walks nothing: roots_convert.change), or photos under its place. One holding
+    the root already: None when this machine's map places it at that folder (the map as it is now, under the create's
+    lock), else refused (a map placing it at another folder refused it before: roots.placeable)."""
     try:
         bring_up_to_date(db_path)
     except NewerLibrary as e:
-        result.refuse(str(e))   # a library of that name is there, from a newer TagPup: not touched
-        return result
-    taxonomy.seed(db_path)
-    if not existed:
-        # A new library holds the defaults from the start (tagpup.services.settings): it
-        # was made with nothing else, whatever an old config.ini beside it says.
-        settings.stamp(Library(db_path), None)
-    result.changed = 0 if existed else 1
-    return result
-
+        return str(e)
+    if _holds(db_path, root[0]):
+        if any(paths.same(root[1], place) for place in machine.roots().get(root[0], ())):
+            return None
+        return ("A library called %s holds the root %s already, and this PC does not keep that root anywhere: open the "
+                "library and say where it is with Roots' Change location, which looks at its photos there first."
+                % (picker_name(os.path.basename(db_path)), root[0]))
+    report = roots_convert.change(db_path, root[0], [root[1]])
+    if report["refused"]:
+        return "The root was not set: %s." % "; ".join(report["refused"])
+    under = report["converted"].get("photos.path", 0)
+    if under:
+        return ("A library called %s is there already and holds %d photo(s) under %s: open it and set its root there, "
+                "where what it converts is shown first." % (picker_name(os.path.basename(db_path)), under, root[1]))
+    return None
 
 
 # ---- Does a library hold a folder -------------------------------------------------------
@@ -238,7 +314,7 @@ def ignored_photos(ignored):
     return test
 
 
-def membership(library, folder, roots=(), ignored=()):
+def membership(library, folder, ignored=()):
     """What `library` holds of `folder`, for the page to say before anything is done in it:
     {"library" (its name, as the address bar has it), "folder" (as stored), "photos" (on
     disk under it, at any depth), "photos_held" (the library's rows under it),
@@ -249,9 +325,9 @@ def membership(library, folder, roots=(), ignored=()):
     "permanent_delete" (the place has no Recycle Bin: since #694 a photo deleted there is not deleted for good but goes
     through this PC's Recycle Bin, tagpup.files.recycle_bin.delete_file; the name is kept) and "permanent_reason" (why, as a phrase:
     "on a network share", "on a removable drive", "on a substituted (SUBST) drive", "on a drive without a
-    Recycle Bin"; None otherwise; tagpup.files.recycle_bin.no_bin_reason), "has_roots",
-    "under_roots" (the folder is one of `roots` or under one), "ignored" (likewise, of
-    `ignored`)}. One walk of the folder, no file read. Only `library` is opened: the page
+    Recycle Bin"; None otherwise; tagpup.files.recycle_bin.no_bin_reason), "ignored" (the folder is one of `ignored` or
+    under one), and "root", "over_root", "root_said", "root_warns": which of the library's roots holds it (tagpup.services.roots.placer;
+    the page prints `root_said` as it comes, as a warning when `root_warns`)}. One walk of the folder, no file read. Only `library` is opened: the page
     asking is in one library, which does not open, read or name another (2026-10-02)."""
     folder = paths.stored(folder)
     reason = recycle_bin.no_bin_reason(folder)
@@ -268,9 +344,8 @@ def membership(library, folder, roots=(), ignored=()):
         "photos_not_held": sum(1 for p in on_disk if paths.key(os.path.dirname(p)) in unheld_keys),
         "folders_not_held": len(unheld),
         "first_not_held": unheld[0] if unheld else None,
-        "has_roots": bool(roots),
-        "under_roots": _under_any(folder, roots),
         "ignored": _under_any(folder, ignored),
+        **roots_service.placer(library)(folder),
         "permanent_delete": reason is not None,
         "permanent_reason": reason,
     }
@@ -303,7 +378,7 @@ def could_not_check(folder, why):
     return {"folder": paths.stored(folder), "could_not_check": True, "why": why}
 
 
-def membership_checked(library, folder, roots=(), ignored=(), deadline=None):
+def membership_checked(library, folder, ignored=(), deadline=None):
     """membership, for a page's request (phase 9c, findings #568): the walk is made on a thread of its own and waited for
     `deadline` seconds, and a second request for the same folder while one walk is under way is answered by it -- never a
     second walk of one folder, however often the view is opened. A folder on a network share (a UNC path or a mapped
@@ -328,7 +403,7 @@ def membership_checked(library, folder, roots=(), ignored=(), deadline=None):
     if mine:
         def run():
             try:
-                walk.answer = membership(library, folder, roots, ignored)
+                walk.answer = membership(library, folder, ignored)
             except BaseException as problem:   # handed to whoever waits, not lost on this thread
                 walk.error = problem
             finally:
@@ -400,26 +475,29 @@ def _record(library, wanted, subfolders=True):
         label="add %d folder(s)" % len(wanted))
 
 
+def _record_held(library, wanted):
+    """The Add's record (_record), refused in its own transaction when the ignored list hides one of `wanted` as it
+    stands at the write: an Ignore of a folder above it saved after the Add took its entries off the list (any process:
+    the write lock is SQLite's, taken first) would leave it recorded and never the library's (store.folders.holds), its
+    photos left out silently. (how many were not added before, the folders the list hides -- none recorded then)."""
+    if not wanted:
+        return 0, []
+
+    def record(conn):
+        db.begin(conn, immediate=True)
+        ignored = store_folders.ignored_test(store_folders.ignored(conn))
+        hidden = [folder for folder in wanted if ignored(folder)]
+        if hidden:
+            return 0, hidden
+        return sum(added_folders.record(conn, folder, True) for folder in wanted), []
+    return db.write_with_connection(library.path, record, label="add %d folder(s)" % len(wanted))
+
+
 def _addable(folders):
     """Each of `folders` that is a full path on disk, as stored: what record_added records."""
     return [paths.stored(folder) for folder in folders
             if isinstance(folder, str) and not validation.problem("folder", folder)
             and shares.folder_state(folder) == "there"]
-
-
-def _take_off_ignored(library, folders):
-    """Take each entry of the library's ignored folders that is one of `folders`, or a folder above one, off them, as
-    one journaled change of its settings (tagpup.services.settings.change: the History lists it and undoes it). An
-    entry below a folder, or beside it, stays. The entries are those the change reads (settings.edit_ignored): an Ignore
-    saved by the other app meanwhile is kept, or the change refused. (the entries taken off, as the settings held them;
-    the change's Result, or None when none was)."""
-    covering = []
-
-    def edit(held):
-        covering[:] = [entry for entry in held if any(store_folders.is_ignored(folder, [entry]) for folder in folders)]
-        return [entry for entry in held if entry not in covering] if covering else None
-    change = settings.edit_ignored(library, edit)
-    return (covering, change) if covering else ([], None)
 
 
 #: What a removal of a folder waits for while a live process runs it for the library, its row in job_runs any process's:
@@ -486,10 +564,24 @@ def remove(library, folder, queue):
             library, folder, refused=lambda write: removal_refusal(library, folder, queue, write, alive))
 
 
-def _taken_off(entries):
-    many = len(entries) > 1
-    return "%s %s on the ignored list and %s been taken off." % (
+def _named(folders, most=3):
+    shown = folders[:most] + (["%d more" % (len(folders) - most)] if len(folders) > most else [])
+    return " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
+
+
+def _taken_off(unignoring):
+    """The Add's note of what its edit of the ignored list did (settings.Unignoring), as it did it."""
+    entries, many = unignoring.taken, len(unignoring.taken) > 1
+    note = "%s %s on the ignored list and %s been taken off." % (
         " and ".join(entries), "were" if many else "was", "have" if many else "has")
+    if unignoring.put:
+        note += " Ignored in %s place, the other folders holding photos: %s." % (
+            "their" if many else "its", _named(unignoring.put))
+    if unignoring.left:
+        note += " Left to review, as ignoring it would ignore the added folder: %s." % _named(unignoring.left)
+    if unignoring.unlisted:
+        note += " Left to review (could not be listed): %s." % _named(unignoring.unlisted)
+    return note
 
 
 @roots_service.canonical_args("folders")
@@ -502,32 +594,43 @@ def add(library, folders, queue):
     tens of thousands of unstamped rows for a large tree, which sync read again while the
     indexer read them too.
 
-    A folder on the library's ignored list, or under a folder on it, is taken off it first (_take_off_ignored; owner,
+    An ignored entry that is one of the folders, or above one, is taken off first (settings.Unignoring; owner,
     2026-11-19): an ignored folder is never the library's (tagpup.store.folders.holds), so one added and left on was
-    recorded and queued, and its index left every photo out, silently. Taken off before it is recorded: an add
-    interrupted between the two leaves the folder off the list and not added, which the next Add settles; the other
-    order left it added and ignored. A change the settings refuse (another changed them since they were read) refuses
-    the add, nothing recorded or queued.
+    recorded and queued, and its index left every photo out, silently. In place of an entry above one, its other
+    folders holding photos are ignored (owner, 2026-12-04, #3690: a library made with a root starts with the root on
+    the list, and its first Add offered every other folder for review). The walk that finds them is before the lock (a
+    removal does not wait for it); the edit, the record and the queue are under it, so a second Add in this process
+    reads the list the first left. Taken off before it is recorded: an add interrupted between the two leaves the
+    folder off the list and not added -- offered for review -- which the next Add settles; the other order left it added
+    and ignored. A change the settings refuse (another process changed them since they were read, a share that did not
+    answer the walk) refuses the add, nothing recorded or queued; so does an Ignore saved between the edit and the record
+    that hides one of the folders (_record_held, asked at the record's write).
 
     A folder that is no full path or not on disk is not recorded, and is handed on for the
     queue to report. A Result: `changed`, the folders not added before; details, the
     queue's (`queued`, `already_queued`, `invalid`, `pending`), `added`, the same count,
-    `unignored`, the ignored entries taken off, and `note`, the sentence that says so when there were any;
-    refused as the queue refuses."""
+    `unignored`, the ignored entries taken off, `ignored_instead`, the folders put on in their place, and `note`, the
+    sentence that says so (and names any folder left to review) when there were any; refused as the queue refuses."""
     result = Result(attempted=len(folders))
     wanted = _addable(folders)
-    unignored, change = _take_off_ignored(library, wanted)
-    result.details["unignored"] = unignored
-    if change is not None and not change.ok:
-        result.refuse("Not added: %s is on the ignored list and could not be taken off it: %s"
-                      % (" and ".join(unignored), change.message()))
-        return result
-    if unignored:
-        result.details["note"] = _taken_off(unignored)
-    # Before the queue: its worker may start at once, and a Suggest asked for as soon as
-    # this returns must find the folder the library's. Recorded and queued as one step against a removal (remove).
+    unignoring = settings.Unignoring(library, wanted)
     with _folders_changing(library):
-        made = _record(library, wanted)
+        change = unignoring.apply()
+        if change is not None and not change.ok:
+            result.details.update(unignored=[], ignored_instead=[])
+            result.refuse("Not added: %s is on the ignored list and could not be taken off it: %s"
+                          % (" and ".join(unignoring.taken), change.message()))
+            return result
+        result.details.update(unignored=unignoring.taken, ignored_instead=unignoring.put)
+        if unignoring.taken:
+            result.details["note"] = _taken_off(unignoring)
+        # Before the queue: its worker may start at once, and a Suggest asked for as soon as
+        # this returns must find the folder the library's. Recorded and queued as one step against a removal (remove).
+        made, hidden = _record_held(library, wanted)
+        if hidden:
+            result.refuse("Not added: %s was put on the ignored list meanwhile, by an Ignore saved since the Add took it "
+                          "off: add the folder again." % " and ".join(hidden))
+            return result
         outcome = queue(folders)
     result.details.update(outcome.details)
     result.details.update(added=made)

@@ -49,11 +49,25 @@ BASE_READ = tuple(dict.fromkeys(core_fields.TAG_SOURCE_FIELDS + core_fields.CAPT
 DATE_READ = tuple(dict.fromkeys(dates.DATE_TAKEN_FIELDS + dates.CLIP_XMP_DATE_FIELDS + dates.CLIP_DATE_FIELDS))
 
 
+#: Why a caption is refused on a photo that would hold no title of its own after the save: its Description would be
+#: the title shown (fields.title_of), and the next save would move it into the title (_caption_moved).
+CAPTION_NEEDS_TITLE = "A caption needs a title: type the title first."
+#: Why a save is refused that clears the title of a photo holding its own title and a caption and leaves the caption:
+#: its Description would be the title shown, and the next save would clear it from every caption field
+#: (_caption_moved), the caption lost with no word. Clearing both in one save is not refused.
+TITLE_UNDER_CAPTION = ("A title cannot be cleared while the photo has a caption: clear the caption too, or give it a "
+                       "title.")
+
+
 def _differs_from_base(now, base, path):
-    """Does the file hold other tags, another title or another Date Taken than the page read (`base`, {"tags", "title"},
-    and "date_taken" where the page sends a date: a save of a date)? The tags as a SET of keyword paths, the title
-    trimmed, the date as the index stores it (dates.date_taken, the form of a row's `taken`; none and "" are the same):
-    what a save writes over. `now` holds BASE_READ, and DATE_READ for a base with a date; `path` says photo or clip (a clip's date is read as the index reads it)."""
+    """Does the file hold other tags, another title, another caption or another Date Taken than the page read (`base`,
+    {"tags", "title"}, "caption" where the page sends a caption and "date_taken" where it sends a date)? The tags as a
+    SET of keyword paths, the title and the caption trimmed as the reader trims them (fields.caption_of: its line breaks
+    as stored), the date as the index stores it (dates.date_taken, the form of a row's `taken`; none and "" are the
+    same): what a save writes over. `now` holds BASE_READ, and DATE_READ for a base with a date; `path` says photo or
+    clip (a clip's date is read as the index reads it)."""
+    if "caption" in base and core_fields.caption_of(now) != core_fields.trimmed(base["caption"] or ""):
+        return True
     if "date_taken" in base:
         held = dates.date_taken(now, path, dates.VIDEO if images.is_clip(path) else None)
         if (held or "").strip() != (base["date_taken"] or "").strip():
@@ -91,6 +105,38 @@ def _caption_moved(path, now):
     if not shown or core_fields.holds_title(now) or images.is_clip(path):
         return {}
     return {field: "" for field in core_fields.caption_fields("") if _holds_text(now, field, shown)}
+
+
+def _title_and_caption(path, now, wanted, caption=None):
+    """The title and caption fields a save writes, of `wanted` (fields.title_fields of the title saved, and the date
+    fields a save of a date asks): the title where _title_written puts it, the dates where the file holds them
+    (fields.held_dates), the caption fields holding the text the photo showed as its title cleared (_caption_moved),
+    and then, a save of a `caption`, the caption (_caption_written). The one rule of a save (save_photo).
+    `now` holds BASE_READ and the caption fields."""
+    after = core_fields.held_dates(_title_written(path, now, wanted), now)
+    after.update(_caption_moved(path, now))
+    if caption is not None:
+        after.update(_caption_written(now, after, caption))
+    return after
+
+
+def _caption_written(now, after, caption):
+    """The caption fields a save of `caption` writes, laid over the title's (`after`): written before _caption_moved,
+    the promotion of a Description shown as the title cleared the new caption. None when the file would hold that
+    Description already (fields.description_of of what it holds with `after` written: a caption cleared with the title
+    in one save, compared by caption_of, read "" against "" and left the Description to be shown as the title); else
+    XMP's and IPTC's copies, and EXIF's
+    only where the file holds one (DECISIONS 2026-12-04, THE CAPTION FIELD). A caption cleared so clears every copy the
+    file holds, IPTC's too, else the reader takes IPTC's (8,368 photo_index photos hold their Description in IPTC alone,
+    counted 2026-12-04); one set leaves IPTC's as it was where the writer patches XMP alone (fields.XMP_ONLY). A
+    Description the photo showed as its title is its title from this save: the page sends that text as the title
+    (DECISIONS 2026-12-04). `now` holds the caption fields."""
+    caption = core_fields.trimmed(caption)
+    if core_fields.description_of({**now, **after}) == caption:
+        return {}
+    return {field: caption for field in core_fields.caption_fields(caption)
+            if field.startswith(("XMP:", "IPTC:"))
+            or any(core_fields.trimmed(held) for held in core_fields.field_values(now.get(field)))}
 
 
 def _holds_text(now, field, text):
@@ -200,19 +246,26 @@ def clear_duplicate_captions(library, fields, apply=False, on_planned=None, on_c
 
 @file_changes.exclusively()
 @roots_service.canonical_args("photo_path")
-def save_photo(library, photo_path, title, tags, date_taken, fields, rename_format, stamp=None, *, base):
-    """Save one photo's title, tags and Date Taken -- the photo panel -- and rename it
+def save_photo(library, photo_path, title, tags, date_taken, fields, rename_format, stamp=None, *, base, caption=None):
+    """Save one photo's title, tags, Date Taken and caption -- the photo panel -- and rename it
     after its new title if Smart Rename named it.
 
-    The title is written to the title fields alone (fields.title_fields); no caption field is written but those that
-    hold the Description a photo with no title showed as its title, which the save clears (_caption_moved; DECISIONS
-    2026-11-06).
+    The title is written to the title fields alone (fields.title_fields); the caption fields holding the Description a
+    photo with no title showed as its title are cleared (_caption_moved; DECISIONS 2026-11-06). `caption`, None for a
+    save that leaves the caption alone, is then written to the caption fields (_caption_written; DECISIONS 2026-12-04,
+    THE CAPTION FIELD), held to the validation kind "caption"; a clip's is refused before anything is read
+    (images.CLIP_NOT_EDITED: a clip's caption is not written, fields.CLIP_WRITES), and a save of one names the caption
+    its page read (`base["caption"]`). A caption that is not empty is refused (CAPTION_NEEDS_TITLE), nothing written, on
+    a photo that would hold no title of its own after the save, the title this save sends counted: its Description would
+    be shown as its title, and the next save would move it there. So is a save that clears the title of a photo holding
+    its own title and a caption and leaves it a Description (TITLE_UNDER_CAPTION): a photo showing its Description as
+    its title, holding no caption, is not refused, and neither is a save clearing the title and the caption together.
 
     `tags` is the photo's whole tag list. Only the ones the file does not hold yet are
     checked (tagpup.core.validation): one written by another program must not stop the
     photo being saved, least of all a save that removes it. A new one that may not be
     set refuses the save and nothing is written; the others go in in their one spelling,
-    as the tag tree holds them. The caption is held to its rules the same way.
+    as the tag tree holds them. The title is held to its rules the same way (validation kind "title").
 
     The write is a change of photo files (tagpup.services.file_changes), which can be
     undone: the photo's keyword, caption and date fields, before and after, committed
@@ -247,14 +300,16 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
     words (web/common/photo-write.js UNREADABLE_SAVE).
 
     details: `new_path`, `renamed`, `tags` as written, `flat` and `hierarchical` as
-    written, `change`, `stamp`, the file's (mtime, size) as the write recorded it, after the write, when it wrote the
+    written, `texts`, the title and caption fields the write set ({field: value}), `change`, `stamp`, the file's (mtime, size) as the write recorded it, after the write, when it wrote the
     file and did not rename it (None: the caller looks), `dates`, the date fields the write set ({field: value}; a clip's XMP:CreateDate only where it
     held one, fields.held_dates), `taken`, the Date Taken saved as the library spells it (None when none was sent),
-    `base`, the tags and title the file holds after the write (the page's next `base`); `file_only` and `with_rows`,
+    `base`, the tags, title and caption the file holds after the write (the page's next `base`); `file_only` and `with_rows`,
     how many files (0 or 1) were written each way; `pictures_refused` when the write
     changed the picture's bytes and was made again (file_changes); `named_faces` ([{"id", "name"}]) when the tags written named
     a face (the one-face rule, as the row was recorded), and what follow_people says.
     """
+    if caption is not None and "caption" not in base:
+        raise ValueError("A save of a caption names the caption its page read (base['caption']).")
     result = Result(attempted=1)
     _held, loose = libraries.split(library, [photo_path])
     files_only = bool(loose)
@@ -267,7 +322,8 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
     # The read is the write's (write_fields asks again with all of it, _caption_moved clearing no caption of a clip): the
     # fields it writes and the ones its tags come from. A file of a folder the library does not hold names none, as
     # file_only asks.
-    clip_read = None if files_only else _save_read(core_fields.keyword_fields([], []), wanted)
+    clip_read = None if files_only else _save_read(core_fields.keyword_fields([], []), wanted,
+                                                   () if caption is None else core_fields.caption_fields(""))
     if not file_changes.leave_out_clips(Result(), [photo_path], read=clip_read):
         result.refuse(images.CLIP_NOT_EDITED)
         return result
@@ -284,7 +340,7 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
     # One Fields and one read before the write: the tags the file holds, the plan's before, and the name Smart Rename
     # kept; one deadline from the read to the write's end (Fields.together).
     read = list(dict.fromkeys(SAVE_READ + BASE_READ + (DATE_READ if "date_taken" in base else ()) + tuple(wanted)
-                              + tuple(core_fields.caption_fields(""))))
+                              + core_fields.HELD_CAPTION_FIELDS))
     with fields.together():
         now = fields.read_one(photo_path, read)
         if _differs_from_base(now, base, photo_path):
@@ -293,17 +349,25 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
         held = set(_tags_held(now))
         problem = (validation.first_problem("tag", (t for t in tags if t not in held))
                    or (None if files_only else refuse_under_people(library, [t for t in tags if t not in held]))
-                   or _caption_problem(fields, photo_path, title))
+                   or _text_problem("title", title, now)
+                   or (None if caption is None else _text_problem("caption", caption, now)))
         if problem:
             result.refuse(problem)
             return result
         tags = [t if t in held else vocabulary.normalize(t) for t in tags]
         flat, hierarchical = core_fields.expand_tag_fields(tags)
         after = dict(core_fields.keyword_fields(flat, hierarchical))
-        after.update(core_fields.held_dates(_title_written(photo_path, now, wanted), now))
+        after.update(_title_and_caption(photo_path, now, wanted, caption))
+        left = {**now, **after}
+        if not core_fields.holds_title(left) and core_fields.description_of(left):
+            if core_fields.trimmed(caption or ""):
+                result.refuse(CAPTION_NEEDS_TITLE)
+                return result
+            if core_fields.caption_of(now):
+                result.refuse(TITLE_UNDER_CAPTION)
+                return result
         asked = core_fields.date_taken_fields(date_taken, clip=images.is_clip(photo_path)) if date_taken else ()
         dates_written = {field: after[field] for field in asked if field in after}
-        after.update(_caption_moved(photo_path, now))
         plan = lambda _path, _held: file_changes.Plan(after=after)   # noqa: E731
         if files_only:
             written = file_only.write_fields(fields, [photo_path], list(after), plan, held={paths.key(photo_path): now})
@@ -335,7 +399,10 @@ def save_photo(library, photo_path, title, tags, date_taken, fields, rename_form
         result.details.update(new_path=new_path, renamed=renamed, tags=tags, flat=flat,
                               hierarchical=hierarchical, change=written.details["change"],
                               dates=dates_written, taken=core_fields.date_taken_value(date_taken) if date_taken else None,
-                              base={"tags": _tags_held(after), "title": _held_title({**now, **after})})
+                              base={"tags": _tags_held(after), "title": _held_title({**now, **after}),
+                                    "caption": core_fields.caption_of({**now, **after})},
+                              texts={field: value for field, value in after.items()
+                                     if field in core_fields.HELD_CAPTION_FIELDS})
         touched = 1 if (written.changed or renamed) else 0
         result.details.update({file_only.FILE_ONLY: touched if files_only else 0,
                                file_only.WITH_ROWS: 0 if files_only else touched})
@@ -398,18 +465,15 @@ def _rename_after_caption(library, photo_path, wanted, files_only):
     return paths.stored(done.done.get(photo_path, wanted)), done.skipped or [], None
 
 
-def _caption_problem(fields, photo_path, caption):
-    """Why `caption` cannot be set on the photo, or None. A caption the file holds
-    already is not being set: one another program wrote is kept, as a tag is. The file
-    is read for it only when the caption breaks a rule -- every field a caption is held
-    in, EXIF's too -- by a read of its own (through the save's `fields`), and the caption is compared as the reader trims the
-    file's."""
-    problem = validation.problem("caption", caption or "")
+def _text_problem(kind, text, now):
+    """Why `text` cannot be set on the photo as its `kind` ("title" or "caption", tagpup.core.validation), or None. A text
+    the file holds already is not being set: one another program wrote is kept, as a tag is. `now`, the save's read of the
+    file, holds every field a title or caption is held in (fields.HELD_CAPTION_FIELDS: EXIF's too), and the text is
+    compared as the reader trims the file's."""
+    problem = validation.problem(kind, text or "")
     if not problem:
         return None
-    held = fields.read([photo_path], core_fields.HELD_CAPTION_FIELDS).get(paths.key(photo_path))
-    held = core_fields.captions_held(held if isinstance(held, dict) else {})
-    return None if core_fields.trimmed(caption) in held else problem
+    return None if core_fields.trimmed(text) in core_fields.captions_held(now) else problem
 
 
 #: What a bulk write says of a photo whose file is gone (the page starts the reason with "missing, ").

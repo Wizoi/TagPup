@@ -140,6 +140,9 @@ class TheRunsTagTheirLines(LinesTest):
         runner_log = logging.getLogger(recurring.__name__)
         runner_log.addHandler(self.lines)
         self.addCleanup(runner_log.removeHandler, self.lines)
+        # The level is this test's own, not whatever a test before it left the root at (#3645).
+        self.addCleanup(runner_log.setLevel, runner_log.level)
+        runner_log.setLevel(logging.INFO)
         outcome = recurring.Runner(lambda: [self.library], registry=registry).run("quiet", self.library)[0]
         self.assertTrue(self.lines.lines)
         self.assertIn("[run job:harbour:%d] - Running the job quiet for harbour" % outcome.run_id, self.lines.lines[0])

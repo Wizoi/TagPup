@@ -92,7 +92,8 @@ class IndexQueue:
         #: its scheduling alone -- which records none.
         self._recorded_in = recorded_in
         self._lock = threading.RLock()
-        #: {"folder", "index"}, in the order they were asked for.
+        #: {"folder", "index", "new", ...}, in the order they will run (_place): the new ones (files with no row) first,
+        #: then the rest, each group in the order asked. The worker takes the first; active() and now() list them so.
         self._pending = []
         self._runner = None
         #: Folder key -> where that folder has got.
@@ -103,12 +104,12 @@ class IndexQueue:
         self._current_folders = []
         self._progress = None
         #: Folder key -> the start that was skipped because that folder was being indexed:
-        #: {"folder", "index", "together", "parents"}. Files that arrived after the run
+        #: {"folder", "index", "together", "parents", "new"} (new when any ask of it was). Files that arrived after the run
         #: looked at the folder are not in it; the run's end queues the folder once more,
         #: unless a cancel dropped it meanwhile.
         self._missed = {}
 
-    def start(self, folders, index, together=False):
+    def start(self, folders, index, together=False, new=False):
         """Queue folders to be indexed by `index(folder, report)`, which returns
         a Result and calls `report(message, percent)` as it goes, and start the worker
         unless it is running. `together`: the folders queued are one job, and `index` is
@@ -120,14 +121,20 @@ class IndexQueue:
         watcher's sync queues the folder of what arrived during an index, #1565). One that
         is not a folder is reported, not queued. Refused when none is a folder.
 
+        `new`: the folders hold files with no row -- a folder added, a sync's new files -- so the job waits ahead of
+        every job that does not, behind the new ones asked before it; the run under way is never stopped (owner,
+        2026-12-05; docs/plans/new-work-first.md). A folder already waiting in a job that is not new moves ahead (out
+        of a batch alone, the rest of it keeping its place); one being indexed is queued once more as new when its run
+        ends.
+
         details: `queued`, `already_queued` and `invalid`, the folders; `pending`, how
         many wait now.
         """
         # The runs this start is part of -- a sync queueing its new files' folders: the run
         # of the indexer that indexes them carries their tags before its own.
-        return self._enqueue(folders, index, together, runs.held())
+        return self._enqueue(folders, index, together, runs.held(), new=new)
 
-    def _enqueue(self, folders, index, together, parents, message=None, looked=False):
+    def _enqueue(self, folders, index, together, parents, message=None, looked=False, new=False):
         """start's work, for `parents` (the runs the job is part of); `message`, what the
         job's status says while it waits and as it starts, when it is not the usual. `looked`: the
         folders were read by the run that just ended, so they are not asked of the disk again
@@ -156,21 +163,24 @@ class IndexQueue:
                 for folder, key in valid:
                     if key in waiting or self._statuses.get(key, {}).get("status") == "running":
                         if key not in waiting:
+                            asked = self._missed.get(key)
                             self._missed[key] = {"folder": folder, "index": index, "together": together,
-                                                 "parents": parents}
+                                                 "parents": parents, "new": new or bool(asked and asked["new"])}
+                        elif new:
+                            self._move_ahead(key)
                         already.append(folder)
                         result.skip(folder, "already waiting or being indexed")
                         continue
                     if not together:
-                        self._pending.append({"folder": folder, "index": index, "parents": parents,
-                                              "message": message})
+                        self._place({"folder": folder, "index": index, "parents": parents, "message": message,
+                                     "new": new})
                     waiting.add(key)
                     self._statuses[key] = {"status": "queued", "percent": 0,
                                            "message": message or "Waiting to be indexed...", "folder": folder}
                     queued.append(folder)
                 if together and queued:
-                    self._pending.append({"folder": queued[0], "folders": list(queued), "index": index,
-                                          "parents": parents, "message": message})
+                    self._place({"folder": queued[0], "folders": list(queued), "index": index,
+                                 "parents": parents, "message": message, "new": new})
                 self._ensure_runner()
             pending = len(self._pending)
 
@@ -183,6 +193,39 @@ class IndexQueue:
         result.changed = len(queued)
         result.details.update(queued=queued, already_queued=already, invalid=invalid, pending=pending)
         return result
+
+    def _place(self, job):
+        """Put `job` in the waiting list where it is to run: a new one behind the new ones waiting and ahead of every
+        other, any other last. So the list is the order of the runs, which run_pending takes from the front and active()
+        and now() show."""
+        with self._lock:
+            at = len(self._pending)
+            if job["new"]:
+                at = next((i for i, each in enumerate(self._pending) if not each["new"]), at)
+            self._pending.insert(at, job)
+
+    def _move_ahead(self, key):
+        """The job waiting that holds the folder `key`, asked for again as new: a job of that folder alone that is not
+        new becomes new and waits behind the new ones (_place); a batch that is not new (a whole sync's re-checks) gives
+        that folder up to a batch of its own, new, indexed as the batch's folders are (its `index`, its runs), and keeps
+        the rest where it waits -- promoted whole, an Add after it waited behind every folder of it. A new job keeps its
+        place."""
+        with self._lock:
+            at = next((i for i, job in enumerate(self._pending)
+                       if any(paths.key(each) == key for each in _folders_of(job))), None)
+            if at is None or self._pending[at]["new"]:
+                return
+            job = self._pending[at]
+            if len(_folders_of(job)) == 1:
+                self._pending.pop(at)
+                job["new"] = True
+                self._place(job)
+                return
+            asked = next(each for each in job["folders"] if paths.key(each) == key)
+            job["folders"] = [each for each in job["folders"] if paths.key(each) != key]
+            # Named by a folder it still holds: what now() and indexing() say of it.
+            job["folder"] = job["folders"][0]
+            self._place(dict(job, folder=asked, folders=[asked], new=True))
 
     def cancel(self, folders=(), everything=False):
         """Drop folders that have not started: those named, or `everything` waiting.
@@ -257,6 +300,13 @@ class IndexQueue:
         its folders already (the bake follows the last batch), so it is not waited for (#2355)."""
         return self._job_of(folder, overlapping=False)
 
+    def covering(self, folder):
+        """The job that writes `folder`'s own files -- it, or a folder above it -- running or waiting, a run that has
+        begun to bake included (the bake writes the folder's files, so `indexing`, which does not wait for it, is not
+        this): {"status": "running" or "queued", "message", "folder"}; None when none does. What a Convert of a clip of
+        the folder is refused for (tagpup.services.convert.start); a job of a folder below it does not touch the clip."""
+        return self._job_of(folder, overlapping=False, bake=True)
+
     def overlaps(self, folder):
         """The job whose folders overlap `folder` -- it, a folder above it, or a folder below it, any folder of a batch
         (`together`) -- running, its bake included, or waiting: {"status": "running" or "queued", "message", "folder"},
@@ -268,8 +318,8 @@ class IndexQueue:
         folders, not who covers them, so it does not answer this."""
         return self._job_of(folder, overlapping=True)
 
-    def _job_of(self, folder, overlapping):
-        """indexing's answer, or with `overlapping` overlaps'."""
+    def _job_of(self, folder, overlapping, bake=False):
+        """indexing's answer, or with `overlapping` overlaps', or with `bake` covering's."""
         key = paths.key(folder)
 
         def covers(each):
@@ -279,7 +329,7 @@ class IndexQueue:
             hit = next((each for each in self._current_folders if covers(each)), None)
             if hit is not None and self._progress is not None:
                 status = self._progress.status
-                if not overlapping and status.get("message", "").startswith(
+                if not overlapping and not bake and status.get("message", "").startswith(
                         (bake_after_index.FOLDER_SAID, bake_after_index.SAID)):
                     return None
                 return {"status": "running", "message": status.get("message", ""),
@@ -320,10 +370,12 @@ class IndexQueue:
         # the two reads was neither running nor waiting, and the queue said it was idle.
         with self._lock:
             current = [(each, self._statuses[paths.key(each)]) for each in self._current_folders]
-            waiting = [each for job in self._pending for each in _folders_of(job)]
-            # Asked for again while it was indexed: queued from that moment, not only once the run's row is written
-            # (_queue_what_was_missed), or a page following the queue saw it idle while the rerun was about to start.
-            waiting += [ask["folder"] for ask in self._missed.values()]
+            # In the order they will run: the waiting jobs are (_place). One asked for again while it was indexed is
+            # listed from that moment, not only once the run's row is written (_queue_what_was_missed), or a page following
+            # the queue saw it idle while the rerun was about to start; that run's end queues it at the end of its group.
+            jobs = [(job["new"], _folders_of(job)) for job in self._pending]
+            jobs += [(ask["new"], [ask["folder"]]) for ask in self._missed.values()]
+            waiting = [each for new in (True, False) for is_new, folders in jobs if is_new == new for each in folders]
         # A run whose index has said how it ended is not running, though its folders are the run's until its row is.
         running = [{"folder": each, "name": os.path.basename(each), "percent": status.get("percent", 0),
                     "message": status.get("message", "")}
@@ -431,7 +483,8 @@ class IndexQueue:
         during it, so the chain ends when the arrivals do.
 
         Taken and queued in one hold of the (re-entrant) lock, so a cancel cannot fall
-        between them and miss the folder. The re-run is part of the runs that asked for it."""
+        between them and miss the folder. The re-run is part of the runs that asked for it, and new when an ask of it
+        was (a batch when any of its folders' was): it waits at the end of its group, as a start does."""
         with self._lock:
             missed = [self._missed.pop(paths.key(each), None) for each in _folders_of(job)]
             missed = [each for each in missed if each]
@@ -440,10 +493,12 @@ class IndexQueue:
             batch = [each for each in missed if each["together"]]
             for ask in missed:
                 if not ask["together"]:
-                    self._enqueue([ask["folder"]], ask["index"], False, ask["parents"], AGAIN, looked=True)
+                    self._enqueue([ask["folder"]], ask["index"], False, ask["parents"], AGAIN, looked=True,
+                                  new=ask["new"])
             if batch:
                 parents = tuple(dict.fromkeys(tag for each in batch for tag in each["parents"]))
-                self._enqueue([each["folder"] for each in batch], batch[0]["index"], True, parents, AGAIN, looked=True)
+                self._enqueue([each["folder"] for each in batch], batch[0]["index"], True, parents, AGAIN, looked=True,
+                              new=any(each["new"] for each in batch))
 
     def _ensure_runner(self):
         """Start the worker, unless one is already working through the queue."""

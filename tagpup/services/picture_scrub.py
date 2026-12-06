@@ -35,7 +35,9 @@ budget spent (BUDGET_SECONDS) -- has kept what it reviewed and leaves the rest o
 read and its append loses that path's review alone. Two reviews of a library never run at once: review's one caller
 is the job, whose claim (job_runs.claim: one run of a job and library, in this process or another) refuses the
 second. It reports, and never writes a
-photo: a damaged file is a WARNING in the run's log with its path, and the doctor's count (store.checks).
+photo: a damaged file is a WARNING in the run's log with its path, and the doctor's count (store.checks). The run's log
+says as it begins how many files are owed, how far it has got at most every runs.LOG_EVERY seconds (runs.Paced: about
+sixty lines in its hour; a run killed part way leaves its last), and its counts at its end (#3646).
 """
 import contextlib
 import ctypes
@@ -44,6 +46,7 @@ import logging
 import time
 import zlib
 
+from tagpup.core import runs
 from tagpup.core.result import Result, Unavailable
 from tagpup.files import containers, images, shares
 from tagpup.services import settings as library_settings
@@ -92,12 +95,19 @@ def _review_held(library, result, stopping, budget, clock):
         owed = write_audit.owed(library)
     counts["owed"] = len(owed)
     started = clock()
+    logger.info("The picture review of %s began: %d file(s) owed a review.", library.name, len(owed))
+    # On the machine's clock, not `clock`: the budget's, whose every look a test counts.
+    paced = runs.Paced()
 
     def spent():
         return stopping() or clock() - started >= budget
 
     walk = shares.Walk(patient=True, stop=spent)
     for n, each in enumerate(owed):
+        if n and paced.due(n):
+            logger.info("The picture review of %s: %d of %d looked at so far (%d whole, %d damaged, %d changed since "
+                        "their write, %d not reached).", library.name, n, len(owed), counts["ok"], counts["damaged"],
+                        counts["changed_since"], counts["not_reached"])
         try:
             if spent():
                 raise _Stopped()

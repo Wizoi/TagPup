@@ -200,7 +200,7 @@ describe("the face icon", () => {
     const ctx = await openPhoto(t, {
       extra: (server) => server.on("/api/folder/membership", {
         library: "kr-track", folder, photos: 1, photos_held: 0, photos_not_held: 1, folders_not_held: 1,
-        first_not_held: folder, has_roots: true, under_roots: false, ignored: false,
+        first_not_held: folder, ignored: false,
       }),
     });
     click(ctx.window, ctx.$("btn-just-look"));

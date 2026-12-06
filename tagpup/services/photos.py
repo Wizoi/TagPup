@@ -53,6 +53,7 @@ def page_record(path, meta, mtime=0.0, size=0):
     media = images.kind_of(path)
     year, taken = date_fields(raw_meta, path, media, meta["year"] if "year" in meta else _DERIVE)
     gear = photo_meta.gear(raw_meta)
+    title, caption = _texts(raw_meta)
     record = {
         "path": path,
         "filename": os.path.basename(path),
@@ -61,7 +62,10 @@ def page_record(path, meta, mtime=0.0, size=0):
         # The title by the one rule the save compares by (fields.title_of over what the file holds), never the
         # stored `captions`, whose order is the indexer's of the day: a row stored before the title came first showed
         # its Description while the save read its Title, and every save of it was refused as changed on disk (#2582).
-        "title": core_fields.title_of(raw_meta),
+        "title": title,
+        # Its caption by the one rule (fields.caption_of over what the file holds): "" while its Description is the
+        # title shown, so no text is shown twice.
+        "caption": caption,
         "mtime": mtime,
         "size": size,
         "year": year,
@@ -82,6 +86,12 @@ def page_record(path, meta, mtime=0.0, size=0):
         record["unreadable"] = True
         record["read_error"] = meta["read_error"]
     return record
+
+
+def _texts(raw_meta):
+    """(title, caption) of a photo as the page shows them, from its raw metadata: fields.title_of and fields.caption_of,
+    the one rule of each; page_record's, and a record's kept after a save (rederive_texts)."""
+    return core_fields.title_of(raw_meta), core_fields.caption_of(raw_meta)
 
 
 def file_stamp(path):
@@ -250,10 +260,11 @@ def people_of(library, tags, photo_path):
                                       taxonomy.people_vocabulary(library.path))
 
 
-def record_written(library, record, path, tags, flat, hierarchical, dates_written=None):
+def record_written(library, record, path, tags, flat, hierarchical, dates_written=None, texts_written=None):
     """Bring a page record up to date with the keywords just written to its photo: its
-    tags, every keyword field of its raw metadata, and its people; and with `dates_written` ({field: value}, the save's
-    `details["dates"]`), the date fields it wrote (fields.record_dates).
+    tags, every keyword field of its raw metadata, and its people; with `dates_written` ({field: value}, the save's
+    `details["dates"]`), the date fields it wrote (fields.record_fields); with `texts_written` (the save's
+    `details["texts"]`), the title and caption fields it wrote, and its title and caption by page_record's rule.
 
     Every keyword field, not just the XMP pair: the page re-derives tags from the raw
     metadata, and a stale IPTC:Keywords brought a removed tag straight back.
@@ -262,8 +273,11 @@ def record_written(library, record, path, tags, flat, hierarchical, dates_writte
     record["tags"] = list(tags)
     record["people"] = people_of(library, tags, path)
     if dates_written:
-        core_fields.record_dates(raw_meta, dates_written)
+        core_fields.record_fields(raw_meta, dates_written)
         rederive_dates(record, path)
+    if texts_written is not None:
+        core_fields.record_fields(raw_meta, texts_written)
+        rederive_texts(record)
     return raw_meta
 
 
@@ -271,6 +285,13 @@ def rederive_dates(record, path):
     """The date-derived fields of a page record (its `year` and `taken`) by page_record's own rule from its raw metadata
     as patched: the one place a record kept after a save takes the dates the file holds now (#3320, #3321)."""
     record["year"], record["taken"] = date_fields(record["raw_metadata"], path, images.kind_of(paths.stored(path)))
+
+
+def rederive_texts(record):
+    """The title and caption of a page record by page_record's own rule (_texts) from its raw metadata as patched: the one
+    place a record kept after a save takes the title and caption the file shows now. A save writes the title fields
+    alone, and a title cleared over a Description shows that Description as the title (#3719)."""
+    record["title"], record["caption"] = _texts(record["raw_metadata"])
 
 
 def page_copy(photo_path, max_size=None, upright=True):
@@ -305,6 +326,8 @@ Video = collections.namedtuple("Video", "path size mtime content_type")
 
 #: Why a video's bytes are not read while a delete of its file is under way (recycle_bin.being_deleted): a 409.
 BEING_DELETED = "This video is being deleted."
+#: Why a path that names no clip by its name (images.is_clip) is not served as one: a 400, and its file is not looked at.
+NOT_A_CLIP = "This file is not a video."
 
 
 def video(library, photo_id):
@@ -322,12 +345,24 @@ def video(library, photo_id):
             conn.close()
     if row is None or row[1] != "video":
         raise NotFound("There is no video %d in this library." % photo_id)
-    path = row[0]
+    return video_at(row[0], "The file of video %d is not there." % photo_id)
+
+
+def video_at(path, gone="This video's file is not there."):
+    """The Video of the clip at `path`: the one rule for which clip a path names and whether its bytes may be served,
+    whether the path is a library's row's (`video`) or the page's, for a clip of a folder no library holds (Organize of
+    a folder before it is indexed; DECISIONS 2026-12-04, A CLIP IS PLAYED AND CONVERTED BY PATH). Refused for a path that
+    names no clip by its name (images.is_clip, as the index gives a row its kind), its file not looked at; Conflict
+    (BEING_DELETED) while a delete of its file is under way (recycle_bin.being_deleted, by paths.key: however the path is
+    spelled); Unavailable when its share is away or the file refuses to be read (shares.reachable_stamp: one bounded
+    look, a 503); NotFound, saying `gone`, when its file is not there."""
+    if not images.is_clip(path):
+        raise Refused(NOT_A_CLIP)
     if recycle_bin.being_deleted(path):
         raise Conflict(BEING_DELETED)
     stamp = shares.reachable_stamp(path, "video")
     if stamp is None:
-        raise NotFound("The file of video %d is not there." % photo_id)
+        raise NotFound(gone)
     return Video(path, stamp[1], stamp[0], images.content_type(path))
 
 
@@ -335,14 +370,13 @@ def video(library, photo_id):
 PLAN_SECONDS = 20
 
 
-def clip_plan(library, photo_id, find_ffmpeg):
-    """What the clip `photo_id` of `library` needs before a browser plays it, as /api/clip/convert-plan answers it:
-    {"action", "sentence"}, tagpup.files.convertible's plan of what ffprobe finds in it (video_frames.streams, one run
-    within PLAN_SECONDS; `find_ffmpeg` is tagpup.config.locate_ffmpeg). Raises as `video` does (NotFound, Conflict,
-    Unavailable, paths.RootsError); Unavailable with ffprobe's sentence when it could not be read just now (its share
-    away, the deadline passed, ffmpeg gone); Refused with it when ffprobe cannot read the file as a video. Reads the
-    file's header; writes nothing."""
-    found = video(library, photo_id)
+def clip_plan(found, find_ffmpeg):
+    """What the clip `found` (a Video: `video`, by a library's id, or `video_at`, by its path) needs before a browser
+    plays it, as /api/clip/convert-plan answers it: {"action", "sentence"}, tagpup.files.convertible's plan of what
+    ffprobe finds in it (video_frames.streams, one run within PLAN_SECONDS; `find_ffmpeg` is
+    tagpup.config.locate_ffmpeg). Raises Unavailable with ffprobe's sentence when it could not be read just now (its
+    share away, the deadline passed, ffmpeg gone); Refused with it when ffprobe cannot read the file as a video. Reads
+    the file's header; writes nothing."""
     tools = find_ffmpeg()
     if tools.problem:
         raise Unavailable(tools.problem)

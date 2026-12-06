@@ -40,7 +40,7 @@ from test_a_file_holds_what_exiftool_kept import flip_a_picture_byte  # noqa: E4
 
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import exiftool_session, field_values, images, in_place  # noqa: E402
+from tagpup.files import containers, exiftool_session, field_values, images, in_place  # noqa: E402
 from tagpup.files.exiftool_session import ExifToolSession  # noqa: E402
 from tagpup.services import file_only  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -609,7 +609,7 @@ class AWriteWhosePictureChanged(Base):
 
         def rewrite(photo_path, scratch, *args, **kwargs):
             done = real_rewrite(photo_path, scratch, *args, **kwargs)
-            if done is not None and done[2]:
+            if not isinstance(done, containers.Refusal) and done[2]:     # a new file written
                 made.append(photo_path)
                 if len(made) <= times:
                     flip_a_picture_byte(scratch)

@@ -74,6 +74,14 @@ SCENARIOS = {
     "F13": ("files", "Every photo file a write marks done or undone leaves one audit record: a patch's header before and after, a rewrite's picture checksum from the picture check, the stamps the write's reply carries; a kill between the file and its row leaves none, and the next start's settle records it, its bytes not seen; a write that fails leaves none; a full disk writes the photo and says the record was not kept; a long save keeps its records a chunk at a time."),
     "F14": ("files", "Once a day each file a write changed since its last review is read through: a picture damaged after its write at a 64-byte stride found damaged once, said with its path and counted by the doctor until a later write's review finds it whole; one reviewed whole not read again until a newer write; a run stopped or killed part way keeps what it reviewed; a share slow to wake is waited for once and every file reviewed; a share asleep or a file busy or renamed is not reached and stays owed; two runs at once, the second refused by the job's claim; an update stops it at its next file; each library reviews its own; a big first day stops at its hour; a file another program changed, its picture as long or not, is changed and decoded, never damaged on its CRC, and tagged by a patch after is decoded, never held to the CRC from before; a clip read through, its boxes walked."),
     "F15": ("files", "A library read before reads were by grouped names alone, and one read since, read alike: an old row (each field grouped and again bare, as the rows read before 2026-11-29 held them) and a new read of the same photo and clip give the page and the gear search the same date, title, captions, tags, DocumentID, camera and lens, and so does a library of both (an index stopped part way); a clip's title and camera in QuickTime alone and a photo's camera in XMP alone are read by name; Smart Rename and the caption check read a clip's QuickTime title by field; a bulk tag, a save and its undo on an old row leave every reader as a fresh read."),
+    "F16": ("files", "Somebody writes a photo's caption beside its title: a photo holding one opens its box and shows it, "
+            "and is no edit (stored with CRLF too); edited and saved it names the caption the page read, and an undo from "
+            "History shows it back, in a folder or a library view; a titled photo's box opens by its pencil, Enter is a new "
+            "line, the pencil does not close over text typed however fast it is pressed, Ctrl+S writes it; an untitled "
+            "photo's caption waits for a title the same save may give, and a title (the panel's or a card's) is not cleared "
+            "under a caption, in the server's words, the two cleared together going; a caption or a title typed while a save "
+            "that renames the photo is out is kept; moving off asks; a save refused as changed on disk keeps the text; a "
+            "clip's box is inert; a refresh bringing a caption opens the box without taking the title being typed."),
     "C1": ("media", "A clip in a folder is indexed as a row of kind video, dated by its XMP dates first, then its QuickTime ones, its vector made of its frames after the photos; the owed scan never queues it again, the folder view lists it beside its photos, and the photos beside it are indexed as before; sync follows a clip moved or renamed and reads again one whose copy went on; a clip cut short is a row never decoded, tried again by every index; an index stopped part-way makes the rest next time; two libraries holding one folder of clips keep their own rows."),
     "C2": ("media", "A clip's tags and title are written in place into its XMP, never by ExifTool's rewrite: a selection of photos and clips tagged writes both, a clip the patch cannot place is refused before anything is written, a cleared title frees its QuickTime title and its undo gives it back, a tag save undone from History puts its XMP back; a clip's Windows Tags moved into its XMP free its Windows Xtra in the same patch, a second move and a clip with no Windows Tags write nothing, and its undo gives the Xtra back; the one-time move over a library (a dry run reads and writes nothing, nor settles a change left half done; --apply refused while the app runs, --limit, Ctrl+C and a re-run continuing, a clip open in a player refused while the others go, a share away left for the next run, a tag not in the tree left as it is, the tags a clip holds kept); a write cut short is settled by its bytes at the next start (written again, cut back, recorded, or a conflict), two writes of one clip run one after the other, and the player streams it at its new size; a turn naming a clip, or a time shift over its folder, leaves its file as it was with a sentence, the photos beside it written."),
     "C3": ("media", "A clip of a folder the library holds is Smart Renamed with the photos (a day's selection, its button, a Save after its title), the name it had kept first in its XMP, undone from History; a clip the patch cannot place keeps its name with a sentence while the photos beside it are renamed, a rename stopped part-way and run again renames with the names kept, a second library finds it by the name it kept, and a clip of a folder the library does not hold keeps its name."),
@@ -162,6 +170,14 @@ SCENARIOS = {
             "with 0, then indexing with its count filling while the tab is on screen, then its count alone on the same "
             "row; a cancel takes it off, another library's queue never shows, and the filter and a click find it as any "
             "folder."),
+    "V36": ("views", "On the phone page somebody writes a photo's caption from the Edit sheet: a captioned photo opens "
+            "the box under the Caption toggle, a caption stored with CRLF no edit (Close asks nothing, Save sends "
+            "nothing); a caption typed is sent with the caption read as its base, a title saved alone leaves the caption "
+            "as the file holds it; a caption changed on the PC is refused twice, the text kept, its box open; Back keeps "
+            "a caption typed as a draft that Edit puts back with its box open, the toggle tapped twice does not close it "
+            "over the text, Close asks; a clip has no toggle; a caption with no title and a title cleared under a "
+            "caption show the server's sentences, nothing checked before sending; emptying both is saved; text typed "
+            "while a Save is out is kept."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -193,7 +209,10 @@ SCENARIOS = {
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
 _SCENARIO_FILES = {
     "D1": "test_a_library_from_a_newer_tagpup test_newer_library_guard_in_a_long_lived_process",
-    "D2": "test_journal test_maintenance test_undo_after_every_later_kind test_a_chunked_tag_write_is_one_line_of_history",
+    "D2": (
+        "test_journal test_maintenance test_undo_after_every_later_kind test_a_chunked_tag_write_is_one_line_of_history "
+        "test_setting_a_root"
+    ),
     # test_a_photo_written_by_its_own_editors runs F1 too (the own writer's saves); its crash settles are D3's.
     "D3": (
         "test_journal test_a_crash_part_way_is_settled_at_the_next_start test_a_photo_written_by_its_own_editors "
@@ -209,8 +228,8 @@ _SCENARIO_FILES = {
     "D10": "test_removing_a_folder_from_either_app",
     "D11": "test_a_write_audit_kept_and_read_back",
     "D7": (
-        "test_library_roots test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
-        "test_roots_store"
+        "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
+        "test_roots_store test_setting_a_root test_an_add_keeps_the_roots_other_folders_ignored"
     ),
     "F1": (
         "test_a_file_holds_what_exiftool_kept test_a_jpegs_bake_is_the_librarys_write test_a_jpeg_written_with_no_exiftool "
@@ -243,12 +262,14 @@ _SCENARIO_FILES = {
     "F10": "test_one_photo_whatever_its_spelling",
     "F11": (
         "test_an_index_is_one_run_under_its_sync test_index_progress_end_to_end test_new_faces_are_matched_after_an_index test_an_index_reads_the_next_photos_ahead "
-        "test_an_index_reads_a_bake test_a_machine_without_a_card"
+        "test_an_index_reads_a_bake test_a_machine_without_a_card test_new_photos_are_indexed_first "
+        "test_new_folders_are_indexed_before_a_recheck"
     ),
     "F12": "test_a_photos_fields_read_and_written",
     "F13": "test_every_file_write_leaves_its_audit_record",
     "F14": "test_a_daily_review_of_what_writes_changed",
     "F15": "test_a_library_read_by_grouped_names",
+    "F16": "scenario-writing-a-caption-beside-the-title",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
         "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "
@@ -267,7 +288,7 @@ _SCENARIO_FILES = {
     "I3": "test_install_app test_install_hands_over test_launcher_hands_over",
     "I4": "test_server_migrates_at_start",
     "I5": "test_pages_against_the_real_server",
-    "I6": "test_roots_scenarios",
+    "I6": "test_roots_scenarios test_setting_a_root_from_either_page test_adding_a_folder_says_its_root",
     "I7": "test_mcp_server test_one_library_three_programs",
     "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
     "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
@@ -329,6 +350,7 @@ _SCENARIO_FILES = {
            "scenario-queued-folders-in-the-folders-tab",
     "V33": "scenario-saving-while-the-index-writes",
     "V34": "scenario-tagging-a-folder-and-moving-on-without-losing-anything",
+    "V36": "scenario-writing-a-caption-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -521,6 +543,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
+        "test_setting_a_root test_an_add_keeps_the_roots_other_folders_ignored "
         "test_a_clip_is_matched_on_its_best_frame test_a_person_count_reads_only_their_photos "
         "test_a_share_that_drops_mid_walk test_a_share_that_wakes test_automatch_references "
         "test_automatch_writes_once test_background_tasks test_backups_are_kept_to_five test_bulk_scripts_back_up test_camera_words "
@@ -551,6 +574,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_making_a_library_with_a_root test_setting_a_root_from_either_page test_adding_a_folder_says_its_root "
         "test_a_write_audit_kept_and_read_back test_every_file_write_leaves_its_audit_record "
         "test_a_daily_review_of_what_writes_changed "
         "test_a_photos_fields_read_and_written test_a_bake_is_planned_from_the_library test_coverage_map test_a_bake_is_used_only_whole "
@@ -598,6 +622,7 @@ _SIZES = {
         "test_mcp_config_resolves test_mcp_photo_against_file test_mcp_server test_metadata_extraction "
         "test_migrations test_minor_errors_in_a_journaled_write test_models_released_when_idle "
         "test_name_faces_routes test_new_faces_are_matched_after_an_index test_new_person_reads_the_pool_once "
+        "test_new_photos_are_indexed_first test_new_folders_are_indexed_before_a_recheck "
         "test_newer_library_guard_in_a_long_lived_process test_no_person_row_without_an_id "
         "test_no_writes_to_damaged_photos test_one_answer_to_the_librarys_folders test_one_gpu_at_a_time "
         "test_queued_folders_in_the_folders_tab "

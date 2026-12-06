@@ -2,14 +2,16 @@
 // was the Manage Tags button, the settings of TagPup's own features (Suggest's words,
 // Smart Rename's format: web/common/settings-dialog.js), the library's history of
 // changes, each undoable (web/common/history-dialog.js), Name faces from tags in the whole
-// library (name-faces.js), adding and removing folders (web/common/folder-manager.js), and
-// TagTuner on this library.
+// library (name-faces.js), adding and removing folders (web/common/folder-manager.js), the library's roots
+// (web/common/roots-dialog.js), and TagTuner on this library.
 import { openFolderManager } from './common/folder-manager.js';
+import { samePath } from './common/paths.js';
 import { wireGear } from './common/gear.js';
 import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
 import { wireTagEditor } from './common/tag-editor.js';
 import { openSettings } from './common/settings-dialog.js';
 import { openHistory } from './common/history-dialog.js';
+import { openRoots } from './common/roots-dialog.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { statusDot, statusText } from './elements.js';
@@ -17,6 +19,7 @@ import { fetchKnownTagsAndPeople, loadTaxonomy } from './tags.js';
 import { scanFolder } from './folder.js';
 import { checkIndexingStatus } from './suggestions.js';
 import { browseWholeLibrary, libraryViewOfFolder, refreshLibraryView, syncLibraryMenu } from './library-view.js';
+import { refreshHeldCards } from './library-source.js';
 import { startNamingFacesInLibrary } from './name-faces.js';
 
 /**
@@ -47,8 +50,8 @@ export function wireTagPupGear() {
     // Folders queued: their indexes are followed to their end, whichever folder or view is open (suggestions.js), and the
     // open folder is asked again whether it is the library's (membership.js). A folder removed: the navigator's counts and
     // the view that is open are read again.
-    const manageFolders = (welcome) => openFolderManager({
-        welcome,
+    const manageFolders = (welcome, parent) => openFolderManager({
+        welcome, parent,
         queued: (data) => {
             checkIndexingStatus(data.queued || []);
             if (state.scannedFolder) upper.checkFolderMembership(state.scannedFolder);
@@ -65,16 +68,24 @@ export function wireTagPupGear() {
         'tag-editor': editor.open,
         'library-settings': openSettings,
         'name-faces': startNamingFacesInLibrary,
-        // An undo may have put back tags, captions and names: what the page shows is read again.
+        // An undo may have put back tags, titles, captions and names: what the page shows is read again -- the open folder,
+        // or in a library view its cards and its open photo, read from the library by id (photo.js reloadChangedPhoto),
+        // whose panel showed the title and caption undone as the photo's.
         'library-history': () => openHistory({
             undone: () => {
                 fetchKnownTagsAndPeople();
-                if (state.scannedFolder) scanFolder(true);
+                if (state.library) {
+                    refreshHeldCards();
+                    const open = state.activePhotoPath && state.folderPhotos.find(photo => samePath(photo.path, state.activePhotoPath));
+                    if (open) upper.reloadChangedPhoto(open);
+                } else if (state.scannedFolder) scanFolder(true);
             },
         }),
         'manage-folders': () => manageFolders(),
+        'library-roots': openRoots,
     });
-    // A library made a moment ago opens on Manage folders, once (library.js).
-    if (takeNewLibraryWelcome()) manageFolders(NEW_LIBRARY_LINE);
+    // A library made a moment ago opens on Manage folders, at its root, once (library.js).
+    const welcome = takeNewLibraryWelcome();
+    if (welcome) manageFolders(NEW_LIBRARY_LINE, welcome.folder);
     return gear;
 }

@@ -1,0 +1,78 @@
+/* Roots (web/common/roots-dialog.js), both pages: its frame is its own, as New library's is; a row per root, with its
+   place, what writes go to, and the buttons; the form that sets a root. */
+
+.roots-modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: rgba(9, 13, 22, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.roots-modal.hidden { display: none !important; }
+
+.roots-content {
+    width: 640px;
+    max-width: 94vw;
+    max-height: 92vh;
+    overflow-y: auto;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    color: var(--text-primary);
+}
+
+.roots-content .modal-header,
+.roots-footer { padding: 14px 20px; }
+
+.roots-content .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.roots-content .close-btn {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.roots-body { padding: 8px 20px; }
+.roots-footer { border-top: 1px solid var(--border-color); }
+.roots-add input, .roots-location {
+    padding: 6px 8px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+}
+.roots-note, .roots-empty, .roots-status { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+.roots-about { margin: 0 1.5rem; opacity: 0.8; }
+.roots-list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.roots-root { padding: 0.8rem 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.roots-title { display: flex; align-items: baseline; gap: 0.5rem; }
+.roots-address { opacity: 0.6; overflow-wrap: anywhere; flex: 1; }
+.roots-rows { opacity: 0.7; white-space: nowrap; }
+.roots-root p { margin: 0.25rem 0; overflow-wrap: anywhere; }
+.roots-more { margin: 0.25rem 0; opacity: 0.85; }
+.roots-more summary { cursor: pointer; color: var(--text-secondary); }
+.roots-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.4rem 0; }
+.roots-location { flex: 1; min-width: 14rem; }
+.roots-wait { opacity: 0.7; }
+.roots-override { display: block; margin: 0.4rem 0; }
+.roots-footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+@media (max-width: 600px) {
+    .roots-title { flex-wrap: wrap; }
+    .roots-address { flex-basis: 100%; order: 3; }
+    .roots-list { max-height: none; }
+    .roots-location { min-width: 0; flex-basis: 100%; }
+}

@@ -288,6 +288,15 @@ def sql_in(conn, column, folder):
     return paths.sql_in(column, folder, roots_for(conn))
 
 
+def sql_at_or_under(column, folder, roots):
+    """(clause, params) of the rows whose `column` is `folder` or inside it, by the `roots` given rather than the
+    connection's: for the change of a library's roots (tagpup.store.roots_convert), whose connection holds the new
+    roots only once it commits."""
+    equals, at = paths.sql_equals(column, folder, roots)
+    under, below = paths.sql_under(column, folder, roots)
+    return "(%s OR %s)" % (equals, under), at + below
+
+
 def natives(conn, rows, *columns, raw=()):
     """`rows`, as read, with the path at each index in `columns` made native, and the
     raw_metadata at each index in `raw` read as this machine would have it: the rows
@@ -338,7 +347,7 @@ def native_one(conn, row, *columns, raw=()):
 _SOURCE_FILE = re.compile(r'("SourceFile"\s*:\s*)("(?:[^"\\]|\\.)*")')
 
 
-def _of_root(value, only):
+def of_root(value, only):
     """Is `value` a row of root `only` -- `@only` or `@only/...`, the name in any case? Always
     true when no root is asked for. A test of the row's own form, never of the text around it."""
     if not isinstance(value, str) or not value.startswith(paths.ROOT_MARK):
@@ -366,7 +375,7 @@ def source_to_row(value, roots):
 def source_from_row(value, roots, only=None):
     """source_to_row, the other way: a row (of root `only`, if one is named) as ExifTool's
     spelling of the path."""
-    if _of_root(value, only):
+    if of_root(value, only):
         return paths.exiftool_spelling(paths.from_row(value, roots))
     return value
 
@@ -441,7 +450,7 @@ def suggested_to_row(text, roots):
 def suggested_to_native(text, roots, only=None):
     """suggestions.raw with its paths native: with `only`, just those that are rows of that
     root."""
-    return _suggested(text, roots, lambda value, each: paths.from_row(value, each) if _of_root(value, only) else value)
+    return _suggested(text, roots, lambda value, each: paths.from_row(value, each) if of_root(value, only) else value)
 
 
 # ---- Folder lists: the settings library.roots and library.ignored ------------------------------

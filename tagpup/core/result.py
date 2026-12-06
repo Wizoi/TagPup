@@ -20,6 +20,9 @@ SHARE_AWAY = "share_away"
 #: The file is no longer the one the page built its record from (the stamp the page sent differs from the file's): a
 #: web route answers 409, and the page reads the file again.
 CHANGED_ON_DISK = "changed_on_disk"
+#: Refused for what is under way or changed since the caller looked (a run of the library, another change claimed first,
+#: a map moved since the page read it): a web route answers 409, and the request may be made again later.
+CONFLICT = "conflict"
 
 
 @dataclass
@@ -33,7 +36,7 @@ class Result:
     #: Why the request was refused before anything was written -- a tag that may not be
     #: set, say. A web route answers it with 400, where an error is a 500.
     refused: Optional[str] = None
-    #: What kind of refusal it is (REFUSED, SHARE_AWAY, CHANGED_ON_DISK), which the web route's status is read from
+    #: What kind of refusal it is (REFUSED, SHARE_AWAY, CHANGED_ON_DISK, CONFLICT), which the web route's status is read from
     #: (tagpup.web.responses.STATUS). A step that hands up a refusal whose source can refuse with a kind (shares.folder_refusal, tagging.save_photo) hands the kind up with it; the others' sources only refuse as REFUSED.
     refused_kind: str = REFUSED
     #: Anything else the caller needs back, by name.

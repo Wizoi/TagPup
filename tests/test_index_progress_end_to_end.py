@@ -43,6 +43,13 @@ faces it made matched, its folder baked, exit status 0 -- saying nothing more; t
 Failed on the old code: the first person's line after the closed pipe ("Took the graphics card.") raised OSError 22 and
 the run ended (status 120: its traceback could not be written either) before the matching and the bake (the
 fact's own print alone was guarded).
+
+The owner opens Logs for a long index (#3646): the run's own log said nothing from its start to its end, its progress
+going to the server's pipe alone. Through the queue, the real CLI's log holds, under its run's tag, each phase's first
+line, how far it got, and its last with its counts -- reading the metadata, making the vectors, matching the new faces
+(runs.LOG_EVERY 0 in the child: every fact is a line due). An eight-hour index of photo_index's 60,390 photos adds a few
+hundred lines at most, and one killed part way leaves its last line within a hundredth of where it stopped. Failed on
+the old code: no such line.
 """
 import itertools
 import os
@@ -63,6 +70,7 @@ from PIL import Image  # noqa: E402
 
 import tagpup_cli  # noqa: E402
 from tagpup import runtime as runtimes  # noqa: E402
+from tagpup import logs  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 from tagpup.core import progress_line  # noqa: E402
@@ -509,7 +517,7 @@ class TheOwnerWatchesASyncsNewFoldersIndexedAndBaked(unittest.TestCase):
             return indexing.index_folder(library, each, stub, told, subfolders=False)
 
         synced = sync.sync(library, apply=True, roots=[pictures],
-                           queue=lambda new: queue.start(new, index, together=True))
+                           queue=lambda folders, new=False: queue.start(folders, index, together=True, new=new))
         self.assertTrue(synced.ok, synced.message())
         self.assertEqual(3, synced.details["queued"])
         self.addCleanup(queue.wait)
@@ -536,6 +544,88 @@ class TheOwnerWatchesASyncsNewFoldersIndexedAndBaked(unittest.TestCase):
         self.assertFalse([message for message, _p in heard if progress_line.PREFIX.strip() in message
                           or "1 of 0" in message], heard)
         self.assertEqual([50, 66, 83], [percent for message, percent in heard if message.startswith("Bake folder")])
+
+
+@unittest.skipIf(EXIFTOOL is None, "ExifTool not installed")
+class TheOwnerOpensTheLogOfALongIndex(unittest.TestCase):
+    def test_its_run_s_log_holds_each_phase_s_start_how_far_it_got_and_its_end(self):
+        home = own_home.for_test(self, "index_log_")
+        shim = os.path.join(home.root, "shim")
+        os.makedirs(shim)
+        with open(os.path.join(shim, "sitecustomize.py"), "w", encoding="utf-8") as handle:
+            handle.write(SITECUSTOMIZE % {"root": ROOT} + "from tagpup.core import runs\nruns.LOG_EVERY = 0\n")
+        folder = os.path.join(home.root, "Regatta")
+        os.makedirs(folder)
+        for name in ("one.jpg", "two.jpg", "three.jpg"):
+            Image.new("RGB", (64, 64), "navy").save(os.path.join(folder, name), "JPEG")
+        library_actions.create(home.library("harbour.db"))
+        library = Library(home.library("harbour.db"))
+        queue = indexing_jobs.IndexQueue(library.name, library)
+        saved = os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = shim
+        try:
+            self.assertTrue(queue.start([folder], lambda folders, report: indexing.index_folder(
+                library, folders, ROOT, report), together=True).ok)
+            queue.wait()
+        finally:
+            if saved is None:
+                os.environ.pop("PYTHONPATH", None)
+            else:
+                os.environ["PYTHONPATH"] = saved
+        self.assertEqual("completed", queue.status(folder)["status"], queue.status(folder))
+        [run] = [each for each in runs_service.tree(library) if each.job == runs_service.INDEX]
+        tag = run.changed["run"]
+        read = logs.read(logs.run_log(indexing.INDEXER_LOG, tag), limit=1000, run=tag)
+        self.assertIsNotNone(read, "the run wrote its own log")
+        said = [record["message"] for record in reversed(read["records"]) if record["message"].startswith("Index, ")]
+        metadata, vectors, faces = (indexing.PHASE_SAID[phase] for phase in ("metadata", "embeddings", "faces"))
+        expected = ["Index, %s: began, 3 photo(s) to do." % metadata,
+                    "Index, %s: 3 of 3 photo(s) done in " % metadata,
+                    "Index, %s: began, 3 photo(s) to do." % vectors,
+                    "Index, %s: 1 of 3 photo(s) so far." % vectors,
+                    "Index, %s: 2 of 3 photo(s) so far." % vectors,
+                    "Index, %s: 3 of 3 photo(s) done in " % vectors,
+                    "Index, %s: began." % faces,
+                    "Index, %s: ended in " % faces]
+        self.assertEqual(len(expected), len(said), said)
+        self.assertEqual([], [(line, start) for line, start in zip(said, expected) if not line.startswith(start)], said)
+        self.assertTrue(said[-1].endswith(" s, 0 new face(s) with a likely name."), said)
+        self.assertFalse([line for line in said if paths.key(home.root) in line.lower()], "counts only, never a path")
+
+    def test_an_eight_hour_index_adds_a_few_hundred_lines_and_one_killed_leaves_where_it_got(self):
+        """The CLI's facts for photo_index's 60,390 photos, as it says them (metadata a batch of 500 at a time, 20 s each;
+        each photo's vector at 2 a second, a fact at each whole percent and every job_runs.PROGRESS_EVERY seconds), on a
+        clock that moves as they would: a phase logs at most PHASE_LINES lines between its first and its last."""
+        photos, now = 60390, [0.0]
+        phases = indexing.PhaseLog(clock=lambda: now[0])
+        with self.assertLogs(indexing.logger, "INFO") as said:
+            phases.heard(indexing.phase_fact("metadata", 0, photos))
+            for done in range(500, photos + 500, 500):
+                now[0] += 20
+                phases.heard(indexing.phase_fact("metadata", min(done, photos), photos))
+            phases.heard(indexing.phase_fact("embeddings", 0, photos))
+            told = {"percent": 0, "at": now[0]}
+            for done in range(1, photos + 1):
+                now[0] += 0.5
+                percent = done * 100 // photos
+                if percent != told["percent"] or now[0] - told["at"] >= runs_service.PROGRESS_EVERY:
+                    told.update(percent=percent, at=now[0])
+                    phases.heard(indexing.phase_fact("embeddings", done, photos))
+        lines = [line for line in said.output if "Index, " in line]
+        self.assertLessEqual(len(lines), 2 * (indexing.PHASE_LINES + 2), len(lines))
+        self.assertGreaterEqual(len(lines), 100, "it says how far it got as it goes")
+        self.assertIn("60390 of 60390 photo(s) done in 30195 s.", lines[-1])
+        # Killed half way through the vectors: its last line is within a hundredth of where it stopped.
+        now[0] = 0.0
+        phases = indexing.PhaseLog(clock=lambda: now[0])
+        with self.assertLogs(indexing.logger, "INFO") as said:
+            phases.heard(indexing.phase_fact("embeddings", 0, photos))
+            for done in range(1, 30001):
+                now[0] += 0.5
+                if done % 60 == 0:
+                    phases.heard(indexing.phase_fact("embeddings", done, photos))
+        last = int(said.output[-1].split(": ")[-1].split(" of ")[0])
+        self.assertLessEqual(30000 - last, photos // 100 + 60, said.output[-1])
 
 
 if __name__ == "__main__":
