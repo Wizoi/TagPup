@@ -7,10 +7,11 @@ file's would call a file written before a crash a conflict, record it done holdi
 refused it), plan the same caption again on every edit, and count a write that changed nothing as a change.
 
 Real ExifTool, on JPEGs made here, in a home of the test's own; rows as the indexer stores them (photo_rows.add_read); a crash
-is a BaseException at a step of the write (file_changes.STEPS). A keyword cut or turned to "?" is IPTC's, a copy only
-ExifTool's rewrite writes since the own writer patches a keyword save into XMP alone (fields.XMP_ONLY, 4d): a test of
-the cut forces the rewrite (`rewritten`, field_values.PATCH_IN_PLACE off), as a save gets it when the own writer
-refuses the photo or its change does not fit; a caption read as a number or a boolean is the patch's as well.
+is a BaseException at a step of the write (file_changes.STEPS). A keyword cut is IPTC's, a copy only the library's
+rewrite writes since its patch writes a keyword save into XMP alone (fields.XMP_ONLY, 4d): a test of the cut forces
+the rewrite (`rewritten`, the patch declined), as a save gets it when its change does not fit the photo's segments. A
+keyword turned to "?" is ExifTool's write of a PNG (until P1; `png_read`): the library writes IPTC's copy of a JPEG
+whole. A caption read as a number or a boolean is the patch's.
 
 Lifted: test_a_number_compares_as_read (#264), test_a_boolean_compares_as_read (#264 #278), test_settling_compares_as_read
 (#277), test_a_write_records_what_the_file_holds (#273), test_a_crash_reads_back_what_it_wrote (#273 #286),
@@ -29,8 +30,9 @@ canonical serialised form ExifTool writes as given, so the text a read gives is 
 float of 17 digits exactly); a dict in a plan is refused (it was planned as "clear the regions"), and so is ExifTool's
 write in a session that does not know TagPup's namespace (ABakeIsWritten). A JPEG's bake is the library's since J3c: an
 XMP segment of NUL bytes is given a packet and the bake, and a region field MWG does not define is laid as given; the
-tests of ExifTool's bake write ask for it (`by_exiftool`) until cut 2 deletes it.
+tests of ExifTool's bake write (a PNG's or a TIFF's, until P1) ask for it by name (`by_exiftool`).
 """
+import contextlib
 import errno
 import io
 import json
@@ -62,9 +64,10 @@ L_STROKE = chr(0x141)
 
 
 def rewritten():
-    """Every write ExifTool's rewrite, as a save is that the own writer refuses (a photo with no XMP yet, an XMP packet in
-    its IFD0, #3108) or whose change does not fit its segments: the only writer of IPTC's copy of a keyword added."""
-    return mock.patch.object(field_values, "PATCH_IN_PLACE", False)
+    """Every JPEG write the library's rewrite beside the photo (in_place.rewrite_jpeg of segment_edits.new_file), as a
+    save is whose change does not fit the photo's segments: its patch in place declines. The only writer of IPTC's copy
+    of a keyword added (the patch writes a keyword save into XMP alone)."""
+    return mock.patch.object(in_place, "patch_jpeg", return_value=None)
 
 
 class ReadFilesCase(FilesCase):
@@ -79,6 +82,18 @@ class ReadFilesCase(FilesCase):
             conn.commit()
         finally:
             conn.close()
+        return path
+
+    def png_read(self, name, tags=("Beach",)):
+        """A PNG holding `tags`, written by ExifTool as another program writes a file, and its row as the indexer
+        leaves it: a photo whose write is ExifTool's until P1 (field_values._the_librarys)."""
+        from PIL import Image
+
+        path = os.path.join(self.folder, name)
+        Image.new("RGB", (16, 12), (90, 110, 130)).save(path, "PNG")
+        values = {"XMP:Subject": list(tags), "IPTC:Keywords": list(tags)}
+        write_outside(path, values)
+        db.write_with_connection(self.library.path, lambda conn: photo_rows.add_read(conn, path, values))
         return path
 
     def undated(self, name):
@@ -157,19 +172,21 @@ class WhatTheFileKept(KeptCase):
         self.assertEqual(["Written Elsewhere"], keywords_of(first))
 
     def test_a_crash_after_the_write_settles_done_whatever_the_file_kept(self):
-        # (what is written, what a read of the file gives for it in the journal, and in which field, whether it is the
-        # rewrite's: a keyword's IPTC copy is; a caption read as a number or a boolean is the own writer's patch)
+        # (what is written, what a read of the file gives for it in the journal, and in which field, its writer: a
+        # keyword's IPTC copy cut is the library's rewrite of a JPEG; a letter IPTC's Latin set lacks, ExifTool's write
+        # of a PNG; a caption read as a number or a boolean, the patch)
         cases = {
-            "a long keyword": (lambda a: self.add([a], [LONG]), "IPTC:Keywords", LONG[:64], True),
+            "a long keyword": (lambda a: self.add([a], [LONG]), "IPTC:Keywords", LONG[:64], "rewrite"),
             "a letter IPTC cannot hold": (lambda a: self.add([a], ["Places/" + L_STROKE + "odz"]), "IPTC:Keywords",
-                                          "Places/?odz", True),
-            "a number": (lambda a: self.caption([a], "1.50"), "XMP:Title", "1.5", False),
-            "a boolean": (lambda a: self.caption([a], "true"), "XMP:Title", "True", False),
+                                          "Places/?odz", "png"),
+            "a number": (lambda a: self.caption([a], "1.50"), "XMP:Title", "1.5", "patch"),
+            "a boolean": (lambda a: self.caption([a], "true"), "XMP:Title", "True", "patch"),
         }
-        for label, (write, field, kept, rewrite) in cases.items():
+        for label, (write, field, kept, how) in cases.items():
             with self.subTest(label):
-                a = self.make_read(label.replace(" ", "_") + ".jpg")
-                with mock.patch.object(field_values, "PATCH_IN_PLACE", not rewrite), \
+                name = label.replace(" ", "_")
+                a = self.png_read(name + ".png") if how == "png" else self.make_read(name + ".jpg")
+                with rewritten() if how == "rewrite" else contextlib.nullcontext(), \
                         mock.patch.object(file_changes, "_reached", side_effect=crash_at("file written")):
                     with self.assertRaises(Crash):
                         write(a)
@@ -547,10 +564,14 @@ def flip_a_picture_byte(path):
         handle.write(bytes([byte ^ 0x01]))
 
 
-class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
-    """ExifTool writes the new file of a photo beside it; the write compares its picture with the photo's and only then
-    moves it over the photo (tagpup.files.field_values._landed; #2377, DECISIONS 2026-11-03). A new file whose picture
-    changed is removed, the photo untouched, and the write made once more; twice is the photo's error.
+class APhotoIsRewrittenByTheLibraryBesideItself(KeptCase):
+    """The library's rewrite (in_place.rewrite_jpeg of segment_edits.new_file, J3a) writes the new file of a photo beside
+    it, at ExifTool's scratch name; the write compares its picture with the photo's and only then moves it over the photo
+    (tagpup.files.field_values._landed; #2377, DECISIONS 2026-11-03). A new file whose picture changed is removed, the
+    photo untouched, and the write made once more; twice is the photo's error. ExifTool is never started for it (setUp
+    refuses its command). And what only the library's rewrite meets: its share stopping part way through the new file, a
+    second write of the photo at once (its scratch file there already), another program writing the photo while the new
+    file was made (CHANGED_MEANWHILE).
 
     Mutations, each run and each failing the tests named: _landed putting the new file over the photo before comparing
     -> test_a_picture_changed_once, test_a_picture_changed_twice, test_the_new_file_is_moved and test_a_move_that_fails;
@@ -560,19 +581,18 @@ class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
     A move that fails removes the write's own new file and names no path: on the branch's first cut, which left it and
     raised the OS's error, test_a_move_that_fails and test_a_read_only_photo fail.
 
-    Every write here is ExifTool's rewrite (`rewritten`): a save's whenever the own writer refuses the photo or its change
-    does not fit; the own writer's patch never writes a new file beside the photo (test_a_photo_patched_in_place).
+    Every write here is the library's rewrite (`rewritten`): a save's whenever its change does not fit the photo's
+    segments; the patch in place never writes a new file beside the photo (test_a_photo_patched_in_place). On the code
+    before J3a every test here fails (the save was ExifTool's rewrite, _command refused here); the picture check without
+    the rewrite's `held` fails test_a_photo_another_program_wrote (that program's write lost under the new file).
     """
-
-    def forced(self):
-        """The writer these scenarios go through: ExifTool's rewrite."""
-        return rewritten()
 
     def setUp(self):
         super().setUp()
-        forced = self.forced()
-        forced.start()
-        self.addCleanup(forced.stop)
+        for forced in (rewritten(), mock.patch.object(field_values, "_command",
+                                                      side_effect=AssertionError("ExifTool's rewrite was run"))):
+            forced.start()
+            self.addCleanup(forced.stop)
         self.a = self.make_read("a.jpg")
         self.scratch = exiftool_session.scratch_of(self.a)
         self.before = bytes_of(self.a)
@@ -624,17 +644,16 @@ class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
         """The mint of a photo's identity (the index's bake, bake_after_index) is a write like a save's, through the
         journal's Fields.write: a new file whose picture changed is removed and the write made once more (#2476's
         decision), not swallowed with the photo left without one this time."""
-        real, made, again = field_values._command, [], []
+        made, again = [], []
 
-        def command(et, source, target, params, clear):
-            real(et, source, target, params, clear)
-            made.append(target)
+        def scratch_written():
+            made.append(self.scratch)
             if len(made) == 1:
-                flip_a_picture_byte(target)
+                flip_a_picture_byte(self.scratch)
 
         minted, written = identity.mint_document_id(), exiftool_fields.opened(self, EXIFTOOL)
-        with mock.patch.object(field_values, "_command", side_effect=command):
-            written.write(self.a, {identity.DOCUMENT_ID_FIELD: minted}, again=lambda: again.append(self.a))
+        written.write(self.a, {identity.DOCUMENT_ID_FIELD: minted}, again=lambda: again.append(self.a),
+                      scratch_written=scratch_written)
         held = fields.read_document_id(written.read_one(self.a, [identity.DOCUMENT_ID_FIELD], whole=False))
         self.assertEqual((2, [self.a], minted), (len(made), again, held))
         self.assertEqual(picture_of(self.before), picture_of(bytes_of(self.a)))
@@ -685,7 +704,7 @@ class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
         self.assertEqual((1, []), (result.changed, result.errors))
         self.assertEqual(["Beach", "Harbour"], keywords_of(self.a))
         self.assertIn((self.scratch, self.a), moved)
-        self.assertEqual(ids, [os.stat(self.a).st_ino], "the photo is the very file ExifTool wrote beside it")
+        self.assertEqual(ids, [os.stat(self.a).st_ino], "the photo is the very file written beside it")
 
     def test_a_move_that_fails_leaves_the_photo_as_it_was_and_removes_its_new_file(self):
         real_replace = os.replace
@@ -709,7 +728,7 @@ class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
         self.assertEqual([], self.states(result.details["change"]))
 
     def test_a_read_only_photo_is_an_error_naming_no_path_and_the_next_write_fails_the_same(self):
-        """A photo marked read-only (copied off a disc) in a folder that is not: ExifTool writes its new file beside it,
+        """A photo marked read-only (copied off a disc) in a folder that is not: its new file is written beside it,
         and the move over the photo is refused. The error names no path (a photo is named by its id); the new file is
         removed, so the next write is not told a write may be under way, but fails the same way; made writable, it takes
         the tag."""
@@ -731,29 +750,6 @@ class APhotoIsWrittenBesideItselfAndMovedOverIt(KeptCase):
         self.assertEqual((1, []), (done.changed, done.errors))
         self.assertEqual(["Beach", "Harbour"], keywords_of(self.a))
 
-
-
-class APhotoIsRewrittenByTheLibraryBesideItself(APhotoIsWrittenBesideItselfAndMovedOverIt):
-    """The same scenarios through the library's own rewrite (in_place.rewrite_jpeg of segment_edits.new_file, J3a): a
-    save the patch does not fit. Its new file is written beside the photo at the same scratch name, checked and moved
-    as ExifTool's is; ExifTool is never started for it. And what only a rewrite of the library's own meets: its share
-    stopping part way through the new file, a second write of the photo at once (its scratch file there already),
-    another program writing the photo while the new file was made (CHANGED_MEANWHILE).
-
-    On the code before J3a every test here fails (the save was ExifTool's rewrite, _command refused here); the picture
-    check without the rewrite's `held` fails test_a_photo_another_program_wrote (that program's write lost under the
-    new file)."""
-
-    test_an_identity_minted_into_a_new_file_whose_picture_changed_is_minted_once_more = None   # the bake's: ExifTool's
-
-    def forced(self):
-        return mock.patch.object(in_place, "patch_jpeg", return_value=None)
-
-    def setUp(self):
-        super().setUp()
-        refused = mock.patch.object(field_values, "_command", side_effect=AssertionError("ExifTool's rewrite was run"))
-        refused.start()
-        self.addCleanup(refused.stop)
 
     def hung(self):
         """A tag added while the photo's share stops answering part way through its new file: the write is NotAnswered
@@ -799,8 +795,7 @@ class APhotoIsRewrittenByTheLibraryBesideItself(APhotoIsWrittenBesideItselfAndMo
         # The index's mint (bake_after_index) into a photo whose XMP lacks room: DocumentID is in EDITED_AS, so the
         # library's rewrite writes it, ExifTool never started (setUp refuses its command).
         minted, written = identity.mint_document_id(), exiftool_fields.opened(self, EXIFTOOL)
-        with self.forced():
-            written.write(self.a, {identity.DOCUMENT_ID_FIELD: minted})
+        written.write(self.a, {identity.DOCUMENT_ID_FIELD: minted})
         held = fields.read_document_id(written.read_one(self.a, [identity.DOCUMENT_ID_FIELD], whole=False))
         self.assertEqual(minted, held)
         self.assertEqual(picture_of(self.before), picture_of(bytes_of(self.a)))

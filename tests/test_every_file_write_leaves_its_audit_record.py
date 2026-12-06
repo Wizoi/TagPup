@@ -4,7 +4,7 @@ write-audit-and-picture-scrub.md, cut 1). Real ExifTool, real JPEGs, the journal
 
 What the owner lives through: a tag saved, patched in place by the own writer: its record holds the header the patch
 read and the one it wrote, its picture untouched and not read, its stamps the ones the save's reply carries (a share's
-too: the write's own stat, never looked at again); a save ExifTool rewrites: its record holds the CRC32 of the picture
+too: the write's own stat, never looked at again); a save the library rewrites: its record holds the CRC32 of the picture
 the picture check read; an undo is a record of its own; the server killed between a file and its row: no record, and
 the next start's settle records it, its bytes not seen, its stamp before the journal's; a write that fails leaves none;
 a full disk writes the photo all the same and says at WARNING that its record was not kept; a long save keeps its
@@ -23,9 +23,9 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_file_journal import Crash, FilesCase, crash_at, keywords_of, requires_exiftool  # noqa: E402
+from test_a_file_holds_what_exiftool_kept import rewritten  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import field_values  # noqa: E402
 from tagpup.services import file_changes  # noqa: E402
 from tagpup.store import write_audit  # noqa: E402
 
@@ -67,10 +67,10 @@ class EveryWriteLeavesARecord(FilesCase):
         self.assertEqual(result.details["stamps"][paths.key(a)], found.after)
         self.assertEqual(stamp(a), found.after)
 
-    def test_a_save_exiftool_rewrites_is_recorded_with_its_pictures_checksum_from_the_picture_check(self):
+    def test_a_save_the_library_rewrites_is_recorded_with_its_pictures_checksum_from_the_picture_check(self):
         a = self.make("a.jpg")
         before = contents(a)
-        with mock.patch.object(field_values, "PATCH_IN_PLACE", False):
+        with rewritten():
             self.add([a])
         (found,) = self.records()
         self.assertEqual((write_audit.REWRITE, write_audit.SEEN, write_audit.CHECKED),

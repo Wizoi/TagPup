@@ -39,11 +39,12 @@ import exiftool_fields  # noqa: E402
 import photo_rows  # noqa: E402
 import test_a_clip_tagged_through_the_journal as clips  # noqa: E402
 from test_file_journal import EXIFTOOL, Crash, FilesCase, requires_exiftool  # noqa: E402
+from test_a_file_holds_what_exiftool_kept import rewritten  # noqa: E402
 
 from tagpup import logs  # noqa: E402
 from tagpup.core import runs  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import containers, field_values, shares  # noqa: E402
+from tagpup.files import containers, shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import job_runs, picture_scrub, tagging  # noqa: E402
 from tagpup.store import checks, db, write_audit  # noqa: E402
@@ -87,8 +88,8 @@ class AReviewOfWhatAWriteChanged(FilesCase):
         return path
 
     def rewrite(self, photo_paths, tags=("Harbour",)):
-        """A save ExifTool rewrites: its record holds the picture's CRC32."""
-        with mock.patch.object(field_values, "PATCH_IN_PLACE", False):
+        """A save the library rewrites (its patch declined): its record holds the picture's CRC32."""
+        with rewritten():
             self.assertTrue(self.add(photo_paths, tags).ok)
 
     def review(self, **kwargs):

@@ -231,7 +231,7 @@ class XmpIsTheCopyRead(FilesCase):
     def test_a_keyword_left_only_in_iptc_is_no_tag_and_a_rename_does_not_bring_it_back(self):
         # What a save that patches XMP alone leaves when it takes a keyword off: IPTC still holds it. By either writer
         # of the rename: the own writer's patch writes XMP alone, IPTC keeping what it held, the old name with it
-        # (fields.XMP_ONLY; DECISIONS 2026-11-03); ExifTool's rewrite writes every copy from XMP's.
+        # (fields.XMP_ONLY; DECISIONS 2026-11-03); the library's rewrite writes every copy from XMP's.
         for patched in (True, False):
             with self.subTest(patched=patched), contextlib.nullcontext() if patched else rewritten():
                 a = self.made("patched.jpg" if patched else "rewritten.jpg", {
