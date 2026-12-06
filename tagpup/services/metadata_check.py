@@ -12,9 +12,9 @@ not a home. Free space is checked before each photo (MARGIN, and COPIES of its s
 
 Each of OPERATIONS is planned as the app plans it (tagging's, photos' and fields' planners) from the fields the copy holds,
 skipped when the copy holds the plan already, and written twice, each time on a fresh copy in a folder of its own,
-through the one writer (field_values.write): once by ExifTool's rewrite (given no `saving`, as a write the own writer
-refuses falls to it), once as a journaled write is (given a `saving` that saves nothing: the own writer's patch when
-it fits, else the same rewrite). Then compared, a difference each:
+through the one writer (field_values.write): once by ExifTool's rewrite, asked for by name (`by_exiftool`: no JPEG
+write of the library's falls to it since J3c), once as a journaled write is (given a `saving` that saves nothing: the
+own writer's patch when it fits, else the library's rewrite, else refused). Then compared, a difference each:
 - every segment but the EXIF, XMP and IPTC ones, in order, and the picture (its first scan to its end): the copy's own;
 - the fields written, as each side reads back (fields.reads_same of fields.as_patched: a copy the own writer left stale
   holds what it held), and ExifTool's whole read of the two, tag for tag (field_values.oracle: every copy of a tag, each by its

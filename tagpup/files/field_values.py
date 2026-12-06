@@ -164,8 +164,8 @@ JPEG_NOT_WRITTEN = "TagPup could not write these fields into it, so nothing was 
 
 class Seen:
     """What a journaled write saw of the bytes of the file it wrote, for its audit record (tagpup.store.write_audit),
-    filled by write() when given one, from nothing but what the write reads anyway: `method`, REWRITE (ExifTool's new
-    file moved over the photo), PATCH (the own writer's patch of a JPEG's header) or CLIP_PATCH; `spans`, [(at, old
+    filled by write() when given one, from nothing but what the write reads anyway: `method`, REWRITE (a new file, the
+    library's or ExifTool's, moved over the photo), PATCH (the own writer's patch of a JPEG's header) or CLIP_PATCH; `spans`, [(at, old
     bytes, new bytes)]: a JPEG's header (its start to its first scan) before and after, a clip's patched ranges, none
     for a TIFF or PNG (written unchecked); `picture_crc`, the CRC32 of a rewritten JPEG's picture (its first scan to its
     end) as the picture check read it, the photo's and the new file's being the same, or None: a patch leaves the
@@ -489,14 +489,14 @@ class Fields:
     def read_back(self, photo_path, wanted, *, whole=False):
         """What a write just made of the file (before it is done), or what a settle finds of one: read_one's answer,
         after the write path's own check of the bytes it wrote (in_place.held). A JPEG's is the own reader's, whichever
-        wrote it (the own patch or ExifTool's rewrite); ExifTool's of every other format until it moves
+        wrote it (the own patch or a rewrite); ExifTool's of every other format until it moves
         (docs/plans/own-metadata-library.md, Q10: the oracle confirms it in the suite)."""
         return self.read_one(photo_path, wanted, whole=whole)
 
     def write(self, photo_path, values, *, saving=None, scratch_written=None, again=None, minting=False, seen=None,
               by_exiftool=False):
-        """`values` into the file (write: the own patch where it fits, given `saving`, else ExifTool's rewrite beside the
-        photo, its picture checked, then moved); `minting`, the index's bake's write, which alone may give a clip its
+        """`values` into the file (write: a JPEG's the own patch where it fits, given `saving`, else the library's rewrite
+        beside the photo, its picture checked, then moved; a PNG's or a TIFF's ExifTool's rewrite); `minting`, the index's bake's write, which alone may give a clip its
         identity (clip_refused). `again()`, given, is called before a second write when the first's new
         file's picture differed, and that one is made (written_once_more). Returns the fields left holding what they
         held. A clip is never ExifTool's to write (_write): its write starts no session. `seen`, a Seen, is filled with
@@ -1128,7 +1128,8 @@ def _same_picture(photo_path, scratch, seen=None, held=None):
 
 
 def _landed(photo_path, scratch, seen=None, held=None):
-    """Move the new file ExifTool wrote at `scratch` over the photo, once its picture is the photo's (_same_picture),
+    """Move the new file a rewrite wrote at `scratch` (the library's or ExifTool's) over the photo, once its picture is
+    the photo's (_same_picture),
     with os.replace: a move of a file beside it on its volume, never a copy. A picture that differs: the new file is
     removed and PictureChanged raised. The look is bounded (CHECK_SECONDS): a share that does not answer raises
     NotAnswered, the photo as it was and the new file left beside it for the scratch rules (file_changes.removed_scratch).

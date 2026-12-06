@@ -50,17 +50,18 @@ editors) are the evidence those scenario tests cite.
    - One writer of a photo's fields, `field_values.write`; the identity the index's bake mints is written through it, by `write_fields`
      (a clip's too, its `minting` the one write that may name a clip's DocumentID, `field_values.clip_refused`).
      It writes a file one of three ways: a journaled write of a JPEG whose fields fit is patched in place
-     (`in_place.patch_jpeg`, called from nowhere else; `PATCH_IN_PLACE`, True); a JPEG write of the fields
-     `fields.EDITED_AS` names that does not fit, or is given no `saving`, is the library's rewrite beside the photo
-     (`in_place.rewrite_jpeg` of `segment_edits.new_file`, J3a, through `field_values._rewritten`); every other write
-     is ExifTool's rewrite.
+     (`in_place.patch_jpeg`, called from nowhere else; `PATCH_IN_PLACE`, True, turned off only by `tests/fake_exiftool.py`);
+     any other JPEG write -- one that does not fit, or is given no `saving` -- is the library's rewrite beside the
+     photo (`in_place.rewrite_jpeg` of `segment_edits.new_file`, J3a, through `field_values._rewritten`), and one the
+     library refuses is `Refused(JPEG_NOT_WRITTEN)` with its sentence, nothing written and no ExifTool started (J3c).
+     ExifTool's rewrite (`_exiftool_written`) writes a PNG's and a TIFF's fields (until P1) and a JPEG's only when asked
+     by name, the shadow comparison's oracle side (`Fields.write(by_exiftool=True)`).
      A patch's new segments are made by `segment_edits`, the own writer (the one caller of the three block editors,
      `tests/test_the_block_editors_have_one_caller.py`; on since 4d, 2026-11-16, ExifTool's header-copy patch deleted).
-     `file_only` (no `saving`) is never patched, the library's rewrite where `new_file` takes it; the bake fields
-     do not reach the own writer (not in `fields.EDITED_AS`, so `segment_edits` refuses): they are ExifTool's rewrite,
-     as is the shadow comparison's ExifTool side (`Fields.write(by_exiftool=True)`), an identity minted beside
-     the bake's fields with them; one minted alone (`XMP-xmpMM:DocumentID` is in `EDITED_AS`) is patched where
-     the XMP has room, and is the library's rewrite where it lacks room (as any other save the patch does not fit). A clip is patched by `clip_patch`
+     `file_only` (no `saving`) is never patched, the library's rewrite where `new_file` takes it; a JPEG's bake
+     (its regions and TagPup's namespace, `xmp_packet`, J3c) and an identity minted with it are the library's as any
+     save's fields; one minted alone (`XMP-xmpMM:DocumentID` is in `EDITED_AS`) is patched where the XMP has room,
+     and is the library's rewrite where it lacks room (as any other save the patch does not fit). A clip is patched by `clip_patch`
      (a clip patch is outside `field_values.write`; Media's Convert reaches Files' packet only through
      `field_values.packet_held` / `packet_given`, `PACKET_UNREAD`, `NotAnswered`: contract row 77).
      It writes every photo beside itself and moves the new file over it only once its picture is the photo's
