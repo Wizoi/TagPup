@@ -18,8 +18,13 @@ baseline taken before the library had any, restored into a library that a later 
 the kept test: tagpup.store.snapshots.restore not moving the generations past where they stood
 (`if before and` -> `if False and`) fails test_the_monthly_from_before_roots_is_restored_under_a_running_index.
 Findings: review of phase 8a (1, 2, 3, 4, 8), none numbered in findings.md.
+
+The owner opens Logs for the snapshots job's run (#3646: the job's start was its only line, the copy minutes long on a
+library of gigabytes): a line as it begins and one as it ends, with what it took, how long and what it holds now, its
+start said once. Failed on the old code: the runner's start line alone.
 """
 import hashlib
+import logging
 import os
 import sys
 import threading
@@ -37,6 +42,8 @@ import photo_rows  # noqa: E402
 import roots_library as rl  # noqa: E402
 import tagpup_cli  # noqa: E402
 
+from tagpup import logs  # noqa: E402
+from tagpup.core import runs  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import NotFound  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
@@ -346,6 +353,24 @@ class TheJobAndTheCommands(Base):
         run = [r for r in job_runs.runs(self.library.path) if r.job == "snapshots"][0]
         self.assertEqual(("done", 3, snapshots.disk(self.library.path)),
                          (run.outcome, run.changed["changed"], run.changed["bytes"]))
+
+    def test_the_owner_opens_the_log_of_the_job_s_run_and_reads_its_start_and_its_end(self):
+        root = logging.getLogger()
+        level = root.level
+        path = logs.to_file(logs.SERVER_PROGRAM)
+        [handler] = [each for each in root.handlers if getattr(each, "baseFilename", None) == path]
+        self.addCleanup(lambda: (root.removeHandler(handler), handler.close(), root.setLevel(level)))
+        runner = recurring.Runner(lambda: [self.library], clock=lambda: NOON)
+        [ran] = runner.run("snapshots", self.library, force=True)
+        self.assertTrue(ran.ran and ran.result.ok, (ran.why, ran.error))
+        handler.flush()
+        tag = runs.job_tag("harbour", ran.run_id)
+        said = [record["message"] for record in reversed(logs.read(logs.SERVER_LOG, limit=1000, run=tag)["records"])]
+        self.assertEqual(2, len(said), said)
+        self.assertEqual("Snapshots of harbour: taking a daily now.", said[0])
+        self.assertTrue(said[1].startswith("Snapshots of harbour: daily, weekly, monthly taken in "), said)
+        self.assertTrue(said[1].endswith("; 0 old one(s) removed, 0 partial copy(ies) cleared; %d MB held in all."
+                                         % (snapshots.disk(self.library.path) // (1 << 20))), said)
 
     def test_no_snapshot_holds_a_run_still_running_and_a_restore_leaves_none(self):
         # The snapshots job's own run is `running` while it copies the library, and was in the copy: restored, the job
