@@ -195,6 +195,20 @@ class ASmartRenameAfterTheLibraryMoved(unittest.TestCase):
         named = {os.path.basename(old): os.path.basename(new) for old, new in reply.get_json()["updated_paths"].items()}
         self.assertEqual({"c.jpg": "Regatta - 1.jpg", "b.jpg": "Regatta - 2.jpg", "a.jpg": "Regatta - 3.jpg"}, named)
 
+    def test_photos_taken_in_the_same_second_are_numbered_by_file_name_whatever_order_they_are_sent_in(self):
+        # A burst: a and b share their second, c is later. Sent c, b, a (the order they were clicked in).
+        def same_second(conn):
+            for path, taken in zip(self.photos, ("2020:06:01 10:00:00", "2020:06:01 10:00:00", "2020:06:01 10:05:00")):
+                photo_rows.add_read(conn, path, {"EXIF:DateTimeOriginal": taken})
+        db.write_with_connection(self.db_path, same_second)
+        reply = self.client.post("/library/api/folder/rename-photos", json={
+            "folder_path": self.folder, "grouping": "Regatta", "photo_paths": list(reversed(self.photos))})
+        self.assertEqual(200, reply.status_code, reply.data)
+        named = {os.path.basename(old): os.path.basename(new) for old, new in reply.get_json()["updated_paths"].items()}
+        self.assertEqual({"a.jpg": "Regatta - 1.jpg", "b.jpg": "Regatta - 2.jpg", "c.jpg": "Regatta - 3.jpg"}, named)
+        shown = [os.path.basename(record["path"]) for record in reply.get_json()["updated_photos"]]
+        self.assertEqual(["Regatta - 1.jpg", "Regatta - 2.jpg", "Regatta - 3.jpg"], shown, "the folder is shown in another order")
+
 
 #: The replies of a folder's scan the page tests read (tests/frontend/harness.mjs orderOf, scanned).
 SCAN_REPLIES = page_fixtures.path_of("scan_replies.json")

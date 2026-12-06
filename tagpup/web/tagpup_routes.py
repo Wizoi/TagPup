@@ -245,7 +245,14 @@ def _sorted(photos):
     """A folder's records in the order the page shows them, each a copy carrying its `order` (photos.taken_order), the
     key the page sorts by: given in the reply, never kept in the FolderCache, whose records a write patches."""
     return [{**record, "order": order} for order, record in
-            sorted(((photo_actions.taken_order(record), record) for record in photos.values()), key=lambda pair: pair[0])]
+            sorted(((photo_actions.taken_order(record), record) for record in photos.values()),
+                   key=lambda pair: (pair[0], _name_of(pair[1].get("path"))))]
+
+
+def _name_of(photo_path):
+    """The tie-break of photos taken in the same second: their file names, which a camera numbers in the order it took
+    them. A folder is shown and Smart Rename numbers it in the one order, whichever order the photos arrived in."""
+    return os.path.basename(photo_path or "").casefold()
 
 
 # ---- The folder ---------------------------------------------------------------------------
@@ -477,7 +484,7 @@ def folder_rename_photos():
 
         with state.fields(library) as fields:
             result = photo_actions.smart_rename(
-                library, sorted(photo_paths, key=taken), grouping, state.rename_format(library), fields)
+                library, sorted(photo_paths, key=lambda p: (taken(p), _name_of(p))), grouping, state.rename_format(library), fields)
         if result.refused:
             return responses.refused(result)
         # What the server keeps follows every photo the rename wrote, and every file it moved aside, whatever stopped
