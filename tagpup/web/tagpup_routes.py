@@ -459,13 +459,14 @@ def folder_rename_photos():
         return refused
     if not photo_paths:
         return responses.error(400, "No photos selected for renaming")
-    cache = folders.of(library)
     try:
-        # In the order they were taken, by the Date Taken in the folder's cached scan; a
-        # photo the cache does not know sorts by its file time, after every date. The
-        # cache is keyed by paths.key: looking it up by the path itself never matched,
-        # so every photo sorted by its file time instead.
-        known = cache.get(folder) or {}
+        # In the order they were taken, by the Date Taken in the folder's scan; a photo the
+        # scan does not know sorts by its file time, after every date. The scan is the kept
+        # one while the library has not moved and read again when it has (_folder_photos):
+        # a kept scan gone stale answered nothing here, and every photo sorted by its file
+        # time (#3769). The map is keyed by paths.key: looking it up by the path itself
+        # never matched either.
+        known = _folder_photos(library, folder)
 
         def taken(photo_path):
             record = known.get(paths.key(photo_path))
