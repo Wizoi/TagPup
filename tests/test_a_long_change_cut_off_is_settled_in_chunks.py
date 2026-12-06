@@ -33,12 +33,14 @@ from tagpup import runtime  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
 from tagpup.core import processes  # noqa: E402
-from tagpup.files import exiftool_session, in_place, names  # noqa: E402
+from tagpup.files import exiftool_session, field_values, names  # noqa: E402
 from tagpup.services import batches, file_changes, tagging  # noqa: E402
 from tagpup.store import file_journal, schema  # noqa: E402
 from tagpup.web import lifecycle  # noqa: E402
 
 GONE = "%s:4000000:1" % socket.gethostname()      # a process of this machine that has ended
+#: What an ExifTool that cannot be started raises: its program missing, or refused by the machine.
+NOT_STARTED = "[WinError 2] The system cannot find the file specified"
 PHOTOS = 12
 
 
@@ -491,16 +493,32 @@ class OnAThreadInTheServer(CutOff):
         self.assert_put_off_with_its_photos_refused(["done"] * 11 + ["planned"])
 
     def test_exiftool_that_will_not_start_on_the_thread_puts_the_change_off_with_no_file_marked(self):
-        """A file whose patch is refused (stood in here) is rewritten through ExifTool (until J3a), and ExifTool will not
-        start: the settle is left before its first write, put off with its photos refused, no file marked. Fails on the
-        code before, where it read the JPEGs with no ExifTool and each rewrite's failed start marked its file a conflict."""
-        def will_not_start(*args, **kwargs):
-            raise FileNotFoundError("[WinError 2] The system cannot find the file specified")
-        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=will_not_start), \
-                mock.patch.object(in_place, "patch_jpeg", return_value=None):
+        """A change of files only ExifTool writes (a PNG's or a TIFF's until P1: 43 of the libraries' photos,
+        2026-12-06; stood in here by JPEGs with the library's writer off, field_values.PATCH_IN_PLACE), and ExifTool will
+        not start: the settle is left before its first write, put off with its photos refused, no file marked. Fails on
+        the code before, where it read the files with no ExifTool and each rewrite's failed start marked its file a
+        conflict; and with file_changes._finish's ready_to_write left out."""
+        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=FileNotFoundError(NOT_STARTED)), \
+                mock.patch.object(field_values, "PATCH_IN_PLACE", False):
             self.on_the_thread()
         self.assertEqual([], self.writers)
         self.assert_put_off_with_its_photos_refused(["done"] * 2 + ["writing"] + ["planned"] * 9)
+
+    def test_a_change_of_jpegs_is_settled_on_the_thread_with_no_exiftool_to_start(self):
+        """A JPEG's write and its read back are the library's alone (docs/plans/own-metadata-library.md, J3c cut 2a):
+        with ExifTool that will not start, the settle starts none and finishes the change, each file it marks done
+        written once (the nine never reached; the one cut off as it was written is settled by its bytes), none written
+        before the cut written again. Fails on the code before cut 2a, where a JPEG's settle started ExifTool first."""
+        starts = []
+
+        def will_not_start(*args, **kwargs):
+            starts.append(args)
+            raise FileNotFoundError(NOT_STARTED)
+        with mock.patch.object(exiftool_session, "ExifToolSession", side_effect=will_not_start):
+            self.on_the_thread()
+        self.assertEqual([], starts, "ExifTool was started for a JPEG's settle")
+        self.assertEqual(["SettleThread files"] * 9, self.writers)
+        self.assert_settled()
 
     def test_a_line_that_is_full_puts_the_change_off_with_its_photos_still_refused(self):
         with mock.patch.object(batches, "MOST_WAITING", -1), self.assertLogs(file_changes.logger, "ERROR") as said:
