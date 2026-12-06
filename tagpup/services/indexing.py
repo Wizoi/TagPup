@@ -143,7 +143,8 @@ class PhaseLog:
     every runs.LOG_EVERY seconds and every hundredth of its photos (runs.Paced: PHASE_LINES a phase at most, whatever its
     size), and its last line with its counts and seconds; the faces phase ends at the CLI's new_faces fact. The phases
     phase_fact says, not the bake's, which logs each folder itself (bake_after_index). A run
-    killed part way leaves its last progress line, a minute old at most. A phase begins at a fact with nothing done, or
+    killed part way leaves its last progress line, at most a minute and a hundredth of the phase old (#3766).
+    A phase begins at a fact with nothing done, or
     of another phase: each index the process runs (a test's CliRunner runs several) begins its own. Counts only, never
     a path."""
 
