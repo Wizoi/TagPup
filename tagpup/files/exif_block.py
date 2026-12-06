@@ -10,10 +10,11 @@ the values of the other tags, the other IFDs, the MakerNote, IFD1 and its thumbn
 byte order, all keep their bytes and offsets. A value of the same length or shorter is written where it was (the rest
 zeroed); a longer one goes after the last byte any IFD points at, into the slack, and its old bytes are zeroed. A new
 tag takes a new entry, 12 bytes, in tag order: where the 12 bytes after the IFD's table are bytes nothing points at and
-that are zeros (or the slack). IFD0's table followed by data moves whole to where a new value would go, its old bytes
-zeroed and the TIFF header's offset of IFD0 the one pointer changed (`_table`): nothing else points at a table, its
-entries point at their values from wherever it lies, and its next-IFD offset (IFD1, the thumbnail) moves with it. The
-Exif IFD followed by data is refused (a new DateTimeOriginal: no live instance, 2026-11-30): IFD0 points at it. A block
+that are zeros (or the slack). IFD0's table or the Exif IFD's followed by data moves whole to where a new value would
+go, its old bytes zeroed and the one pointer at it changed (`_table`): the TIFF header's offset of IFD0, IFD0's ExifOffset
+entry (EXIF_IFD_POINTER) of the Exif IFD. Nothing else points at a table; its entries point at their values, counted
+from the TIFF header, from wherever it lies (an Interoperability IFD's, a MakerNote's among them: none of their bytes
+moves), and its next-IFD offset (IFD1, the thumbnail) moves with it. A block
 with no Exif IFD given a date is refused (NO_EXIF_IFD: 0 in the four libraries, counted 2026-12-06). A photo with no
 EXIF segment is given `blank(names)`, edited (segment_edits._edited), an Exif IFD of no entries in it when the write
 holds a date; it adds none of the tags ExifTool adds to an IFD it makes (XResolution, ExifVersion, ...): the block holds
@@ -81,9 +82,10 @@ _READ_TYPES = {"text": (2,), "date": (2,), "digits": (2,), "ucs2": (1, 2), "shor
 _WRITE_TYPE = {"text": 2, "date": 2, "digits": 2, "ucs2": 1, "short": 3, "packet": 1}
 _IFD_NAMES = {"ifd0": "IFD0", "exif": "Exif"}
 LIMIT = containers.MOST_BODY
-#: The IFD0 entry that points at the Exif IFD (ExifOffset, LONG), which `blank` lays.
+#: The IFD0 entry that points at the Exif IFD (ExifOffset, LONG): the one entry an edit changes that is no field of
+#: FIELDS, when the Exif IFD's table moves (_table), by the name _POINTER; `blank` lays one.
 EXIF_IFD_POINTER = 0x8769
-#: Where each name an edit places lies: FIELDS', and the Exif IFD's pointer an edit making that IFD gives IFD0.
+#: Where each name an edit places lies: FIELDS', and IFD0's pointer at the Exif IFD.
 _POINTER = "ExifOffset"
 _PLACED = {**{name: (where, tag) for name, (where, tag, _kind) in FIELDS.items()}, _POINTER: ("ifd0", EXIF_IFD_POINTER)}
 #: Why a date is not written to a block that holds no Exif IFD: 0 of the four libraries' JPEGs (every one read,
@@ -343,10 +345,12 @@ def _wanted(name, value, order):
 
 class _Room:
     """Where new bytes go: after the last byte any IFD points at, from an even offset, when the slack is zeros to the
-    block's end; at the block's end when other bytes lie after it. `end` is how far the block must reach."""
+    block's end; at the block's end when other bytes lie after it. `end` is how far the block must reach; `given` the
+    spans this edit has taken, which a table growing in place may not cover (_table)."""
 
     def __init__(self, block):
         self.block = block
+        self.given = []
         layout = block.layout
         self.next = layout.used if layout.slack or layout.used == layout.size else layout.size
         self.next += self.next & 1
@@ -357,6 +361,7 @@ class _Room:
             raise _Refused(self.block.free)
         self.next = max(self.next, end + (end & 1))
         self.end = max(self.end, end)
+        self.given.append((start, end, None))
 
     def take(self, size):
         at = self.next
@@ -366,11 +371,16 @@ class _Room:
 
 def _table(block, room, ifd, names, changes, writes, zeroed):
     """(the entries of the IFD `ifd` holding `changes` ({name: (type, count, bytes) or None}), the offset its table is
-    laid at): the old bytes it no longer uses go into `zeroed`, the TIFF header's new offset of a moved IFD0 into `writes`.
-    Values and the table's bytes come second (`_values`). IFD0's table that a new entry outgrows and data follows moves
-    to the room (the module): a turn of a photo whose IFD0 holds no Orientation, 21,605 of the libraries' JPEGs, every one
-    of them its IFD0's values laid after its table (counted 2026-11-30)."""
+    laid at): the old bytes it no longer uses go into `zeroed`. Values and the table's bytes come second (`_values`). A
+    table that a new entry outgrows and data follows moves to the room (the module), the one pointer at it changed: the
+    TIFF header's offset of IFD0 into `writes`; IFD0's ExifOffset of the Exif IFD into `changes` (_POINTER), an entry
+    of IFD0's table, which edit() lays after the Exif IFD's. IFD0's: a turn of a photo whose IFD0 holds no Orientation,
+    21,605 of the libraries' JPEGs, every one of them its IFD0's values laid after its table (counted 2026-11-30). The
+    Exif IFD's: a date saved on a photo whose Exif IFD holds DateTimeOriginal and no CreateDate, 2,904 (2,903 / 0 / 1 /
+    0), every one of them a value after its table, the Padding (0xEA1C) Windows writes or DateTimeOriginal's own
+    (counted 2026-12-06). The Padding is a value of a tag TagPup does not own: it stays, as every such value does."""
     order, layout = block.layout.order, block.layout
+    where = _PLACED[names[0]][0]
     entries = list(ifd.entries)
     for name in names:
         tag = _PLACED[name][1]
@@ -380,20 +390,19 @@ def _table(block, room, ifd, names, changes, writes, zeroed):
         elif at is None:
             tags = [entry[0] for entry in ifd.entries]
             if tags != sorted(tags):
-                raise _Refused("The %s IFD's entries are not in tag order: a new one has no place." % _IFD_NAMES[
-                    _PLACED[name][0]])
+                raise _Refused("The %s IFD's entries are not in tag order: a new one has no place." % _IFD_NAMES[where])
             entries.insert(sum(1 for entry in entries if entry[0] < tag), (tag, None, None, None, None))
     end = ifd.offset + 2 + 12 * len(entries) + 4
     if end > ifd.end:
         # The 12 bytes must be bytes nothing points at and that hold zeros (the slack, or a cleared entry's room).
-        if _overlaps(ifd.end, end, [span for span in layout.spans if span[2] != ("ifd", ifd.offset)]) or any(
-                block.tiff[ifd.end:end]):
-            if _PLACED[names[0]][0] != "ifd0":
-                raise _Refused("A new tag needs a new entry in the %s IFD, and data follows its table." % _IFD_NAMES[
-                    _PLACED[names[0]][0]])
+        others = [span for span in layout.spans if span[2] != ("ifd", ifd.offset)] + room.given
+        if _overlaps(ifd.end, end, others) or any(block.tiff[ifd.end:end]):
             at = room.take(end - ifd.offset)
             zeroed.append((ifd.offset, ifd.end))
-            writes.append((4, struct.pack(order + "I", at)))
+            if where == "ifd0":
+                writes.append((4, struct.pack(order + "I", at)))
+            else:
+                changes[_POINTER] = (4, 1, struct.pack(order + "I", at))
             return entries, at
         room.taken(ifd.end, end)
     elif end < ifd.end:
@@ -451,16 +460,16 @@ def _changed_at(old, new):
 
 def _kept(before, after, names, moved):
     """Raise unless `after` (a _Block) keeps every IFD, every entry and every value of `before` but the owned ones
-    `names`, at their offsets -- an IFD0 table `moved` ({its old offset: its new}) where it was laid, each IFD named as
-    it was, and the TIFF header's offset of it --, and every byte it changed is an edited table's, an owned value's,
-    that offset, or zero."""
+    `names` (FIELDS', and IFD0's pointer at the Exif IFD, _POINTER, where that table moved), at their offsets -- a table
+    `moved` ({its old offset: its new}) where it was laid, each IFD named as it was, and the TIFF header's offset of
+    IFD0 --, and every byte it changed is an edited table's, an owned value's, that offset, or zero."""
     old, new = before.layout, after.layout
     if [moved.get(ifd.offset, ifd.offset) for ifd in old.ifds] != [ifd.offset for ifd in new.ifds] or {
             name: moved.get(ifd.offset, ifd.offset) for name, ifd in old.named.items()} != {
             name: ifd.offset for name, ifd in new.named.items()}:
         raise _Refused("The edited block's IFDs are not where they were.")
-    edited = {old.named[FIELDS[name][0]].offset for name in names}
-    tags = {FIELDS[name][1] for name in FIELDS}
+    edited = {old.named[_PLACED[name][0]].offset for name in names}
+    tags = {FIELDS[name][1] for name in FIELDS} | ({EXIF_IFD_POINTER} if _POINTER in names else set())
     for was, now in zip(old.ifds, new.ifds):
         keep = (lambda entries: [e for e in entries if e[0] not in tags]) if was.offset in edited else list
         if keep(was.entries) != keep(now.entries) or was.next != now.next:
@@ -472,7 +481,7 @@ def _kept(before, after, names, moved):
     laid = {moved.get(at, at) for at in edited}
     ours = [(start, end) for start, end, owner in new.spans
             if owner in {("ifd", at) for at in laid} | {(at, tag) for at in laid for tag in tags}]
-    ours += [(4, 8)] if moved else []
+    ours += [(4, 8)] if old.named["ifd0"].offset in moved else []
     for at in _changed_at(before.tiff, after.tiff):
         if after.tiff[at] and not any(start <= at < end for start, end in ours):
             raise _Refused("The edited block changed bytes it does not own.")
@@ -496,7 +505,8 @@ def edit(body, changes, grow=False, limit=LIMIT):
         if not moved:
             return containers.Edited(body, False)
         room, writes, zeroed, tables = _Room(before), [], [], []
-        for where in _IFD_NAMES:
+        # The Exif IFD's table first: where it moves, IFD0's pointer at it is one more change of IFD0's (_table).
+        for where in ("exif", "ifd0"):
             names = [name for name in moved if _PLACED[name][0] == where]
             if names:
                 ifd = before.layout.named.get(where)
@@ -520,8 +530,7 @@ def edit(body, changes, grow=False, limit=LIMIT):
         expected.update({name: value for name, (value, _new) in wanted.items()})
         if {name: after.held(name) for name in FIELDS} != expected:
             raise _Fault("The edited EXIF block does not read back as written.")
-        _kept(before, after, [name for name in moved if name in FIELDS],
-              {ifd.offset: at for ifd, _names, _entries, at in tables if at != ifd.offset})
+        _kept(before, after, list(moved), {ifd.offset: at for ifd, _names, _entries, at in tables if at != ifd.offset})
         return containers.Edited(result, len(result) != len(body))
     except _Refused as why:
         return containers.Refusal(str(why), fault=isinstance(why, _Fault))

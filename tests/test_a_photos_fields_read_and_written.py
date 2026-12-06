@@ -124,6 +124,8 @@ WRITES = {
     "maker_note": (("Date Taken shifted", "turned right"), P, {}),
     "maker_note_no_orientation": (("turned right",), R, {}),
     "no_taken": (("Date Taken set",), R, {}),
+    **{name: (("Date Taken shifted", "Date Taken set", "turned right", "keyword added"), R, {"Date Taken shifted": P})
+       for name in ("exif_ifd_padded", "exif_ifd_date_after")},
     "no_orientation": (("turned right", "mirrored", "caption set"), R, {"caption set": P}),
     "ifd0_xmp": (("keyword added", "Date Taken shifted", "turned right", "last keyword taken off"), P, {}),
     "ifd0_xmp_padded_after": (("keyword added", "Date Taken shifted", "turned right"), R,

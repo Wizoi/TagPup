@@ -84,7 +84,8 @@ FIXTURES = os.path.join(WORKSPACE_DIR, "tests", "fixtures")
 MAKERS = (os.path.abspath(__file__), os.path.join(WORKSPACE_DIR, "tests", "damaged_photos.py"),
           os.path.join(WORKSPACE_DIR, "tests", "baked_files.py"),
           os.path.join(WORKSPACE_DIR, "tagpup", "files", "exiftool_session.py"),
-          os.path.join(FIXTURES, "xmp_in_ifd0.json"), os.path.join(FIXTURES, "clip_headers.json"))
+          os.path.join(FIXTURES, "xmp_in_ifd0.json"), os.path.join(FIXTURES, "clip_headers.json"),
+          os.path.join(FIXTURES, "exif_ifd_followed_by_data.json"))
 
 _own = None
 _generation = None
@@ -443,6 +444,30 @@ def second_app13(data):
 #: its values fictional.
 with open(os.path.join(FIXTURES, "xmp_in_ifd0.json"), encoding="utf-8") as _f:
     XMP_IN_IFD0 = json.load(_f)
+
+
+#: The EXIF blocks of two photo_index JPEGs whose Exif IFD a Date Taken outgrows (2,904 / 0 / 1 / 0 JPEGs hold one),
+#: captured, their texts fictional: the Padding after the table, or DateTimeOriginal's value.
+with open(os.path.join(FIXTURES, "exif_ifd_followed_by_data.json"), encoding="utf-8") as _f:
+    EXIF_IFD_FOLLOWED = json.load(_f)["layouts"]
+
+
+def photo_with_captured_exif(path, layout):
+    """A JPEG holding the captured EXIF block `layout` (a key of EXIF_IFD_FOLLOWED), after the APP0 of a picture PIL
+    makes."""
+    from PIL import Image
+    from tagpup.files import containers
+
+    held = EXIF_IFD_FOLLOWED[layout]
+    tiff = bytearray(held["tiff_size"])
+    for at, hexed in held["tiff"]:
+        tiff[at:at + len(hexed) // 2] = bytes.fromhex(hexed)
+    picture = io.BytesIO()
+    Image.new("RGB", (16, 12), (70, 90, 110)).save(picture, "JPEG")
+    picture = picture.getvalue()
+    jfif = 4 + int.from_bytes(picture[4:6], "big")
+    with open(path, "wb") as handle:
+        handle.write(picture[:jfif] + segment(0xE1, containers.EXIF_HEAD + bytes(tiff)) + picture[jfif:])
 
 
 def photo_with_xmp_in_ifd0(path, tag=0x02BC):
@@ -1069,6 +1094,18 @@ def no_orientation(path, exiftool, _ffmpeg=None):
         _camera_made(target, exiftool, held)
         _written(target, {"XMP:Title": TITLE}, exiftool)
     return made(path, ["no_orientation", held, TITLE], build, exiftool, keep=True)
+
+
+@_item(".jpg")
+def exif_ifd_padded(path, _exiftool=None, _ffmpeg=None):
+    """The captured EXIF whose Exif IFD the Padding Windows writes follows (photo_with_captured_exif)."""
+    return made(path, ["laid", "exif_ifd_padded"], lambda target: photo_with_captured_exif(target, "padding_after"))
+
+
+@_item(".jpg")
+def exif_ifd_date_after(path, _exiftool=None, _ffmpeg=None):
+    """The captured EXIF whose Exif IFD its DateTimeOriginal's value follows (photo_with_captured_exif)."""
+    return made(path, ["laid", "exif_ifd_date_after"], lambda target: photo_with_captured_exif(target, "date_after"))
 
 
 @_item(".jpg")

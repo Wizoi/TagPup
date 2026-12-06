@@ -379,12 +379,17 @@ the fields' values; `edit(body, changes, grow=False, limit=65533)` answers `cont
 `DoesNotFit(needed)` (this module's) or `containers.Refusal(reason)`. A value of the same length or shorter is written where it was, the rest
 zeroed; a longer one goes after `used` at an even offset, its old bytes zeroed; a cleared field loses its entry (the
 table shrinks, its last 12 bytes zeroed). The block keeps its length; `grow` only adds bytes at its end, after
-everything. A new IFD0 entry where data follows IFD0's table (J3a-2) moves the table whole to where a new value goes
-(into the slack, else the block's end under `grow`), its old bytes zeroed and the TIFF header's offset of IFD0 the one
-pointer changed: nothing else points at a table, its entries point at their values from wherever it lies, and its
-next-IFD offset (IFD1 and the thumbnail) moves with it; every other IFD, value, MakerNote and thumbnail keeps its bytes
-and offset. Of the 21,605 JPEGs of the four libraries whose IFD0 holds no Orientation (16,967 / 2,092 / 1,249 / 1,297,
-the J3a census, 2026-11-30), every one sampled has IFD0's own values laid after its table, at offset 8. Bytes no IFD points at are taken only with no MakerNote, or one whose pointers land inside it (TIFF- or
+everything. A new entry where data follows IFD0's table (J3a-2) or the Exif IFD's (J3c cut 2a) moves that table whole
+to where a new value goes (into the slack, else the block's end under `grow`), its old bytes zeroed and the one pointer
+at it changed (the TIFF header's offset of IFD0; IFD0's ExifOffset of the Exif IFD): nothing else points at a table,
+its entries point at their values (counted from the TIFF header) from wherever it lies, an Interoperability IFD's and a
+MakerNote's among them, and its next-IFD offset (IFD1 and the thumbnail) moves with it; every other IFD, value, MakerNote
+and thumbnail keeps its bytes and offset. Of the 21,605 JPEGs of the four libraries whose IFD0 holds no Orientation
+(16,967 / 2,092 / 1,249 / 1,297, the J3a census, 2026-11-30), every one sampled has IFD0's own values laid after its
+table, at offset 8. Of the 2,904 whose Exif IFD holds DateTimeOriginal and no CreateDate, which a Date Taken saved
+writes (2,903 / 0 / 1 / 0, every JPEG read 2026-12-06), none has room for one more entry: a value follows the table, the
+Padding (0xEA1C) Windows writes or DateTimeOriginal's own, and stays where it is (the Padding is no tag TagPup owns).
+Bytes no IFD points at are taken only with no MakerNote, or one whose pointers land inside it (TIFF- or
 note-relative, its own header, none, moved by the Canon footer's shift, moved by a shift unknown). An edit is walked
 again and read back, and every byte it changed is checked to be an owned table's, an owned value's or zero, before it
 is answered. The editor takes one segment: a file with two (photo_index 2 of the 1,500 below) is its caller's to
@@ -403,16 +408,16 @@ values each held changed no byte in all 2,297. Big-endian 1,433 / 6 / 3, little-
 kr-track / renton_parkrun). MakerNotes: none 617 / 400 / 400; moved by the Canon footer's shift 669, shift unknown 138,
 own header 12, note-relative 9, not an IFD 46, the Canon footer wrong 1 (photo_index).
 
-- **Refused, with instances** (each grown or not): a new tag of the Exif IFD where data follows its table (DateTimeOriginal
-  28 / 0 / 0 in the 2026-11-03 sample; a write that makes one, 0 in the J3a census of every JPEG, 2026-11-30: IFD0 points
-  at the Exif IFD, so its table is not moved); a new tag in
-  an IFD out of tag order (IFD0 8, Exif 2, photo_index); a longer value beside a MakerNote that is no IFD (46) or whose
+- **Refused, with instances** (each grown or not): a new tag in an IFD out of tag order (IFD0 8, Exif 2, photo_index; of
+  every JPEG, 2026-12-06, the Exif IFD of 1 photo_index photo that a Date Taken saved gives a CreateDate); a longer value beside a MakerNote that is no IFD (46) or whose
   Canon footer's shift lands a pointer outside it (1). The one new tag that fits is one a clear has just made room for. A new entry is laid only over bytes of zero
   or in the slack: 12 non-zero bytes no IFD points at (13 of 400 photo_index blocks hold some before `used`) refuse it.
 - **Refused, no instance in the sample**: not an EXIF segment; over 65,533 bytes, read or made; a structure the walk
   cannot follow (an IFD or a value outside the block, an entry of no TIFF type); strips, tiles, SubIFDs or an entry of
   type IFD; an owned tag twice, of a type TagPup does not read (Orientation SHORT or LONG, count 1; an XP tag BYTE or
-  ASCII; the rest ASCII), or text not UTF-8; an owned IFD or value sharing bytes with another; a date with no Exif IFD.
+  ASCII; the rest ASCII), or text not UTF-8; an owned IFD or value sharing bytes with another; a date where the EXIF
+  holds no Exif IFD (0 in every JPEG, 2026-12-06; a photo with no EXIF segment is given one holding an empty Exif IFD,
+  `blank`).
   Values: Orientation outside 1 to 8 (one held, 0 in 1 of the census's 3,000, given back changes no byte), a NUL, a date
   not `YYYY:MM:DD HH:MM:SS`, SubSec not digits, a lone surrogate, a field it does not own.
 - **Fit**, photo_index's 1,500, each change alone (a 34-character caption; one keyword added; a date, an Orientation, a

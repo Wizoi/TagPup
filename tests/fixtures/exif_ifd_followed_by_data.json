@@ -1,0 +1,48 @@
+{
+ "note": "The EXIF blocks of two photo_index JPEGs whose Exif IFD holds DateTimeOriginal and no CreateDate, a value laid right after its table, so that a Date Taken saved (which writes CreateDate too) needs the table moved, captured read-only 2026-12-06 (read by tests/corpus.py, items exif_ifd_padded and exif_ifd_date_after). 'padding_after': the Padding (0xEA1C) Windows writes follows the table, an IFD1 thumbnail beside; 'date_after': DateTimeOriginal's own value follows it, no IFD1. Each of 'layouts' is 'tiff_size' bytes of TIFF after 'Exif\\0\\0', given as its runs of non-zero bytes [offset, hex]: every other byte is zero. Every IFD table, every offset and every count is the photo's; every text (the XP title, comment, subject, keywords and author, the user comment, every date) is replaced by a fictional value of the same length, the thumbnail's bytes are zero, and no byte outside what an IFD points at is kept.",
+ "live": "2,904 JPEGs hold such an Exif IFD (2,903 / 0 / 1 / 0, every JPEG read 2026-12-06), none of them with room for one more entry: in 20 of 26 looked at the Padding follows the table, in 6 DateTimeOriginal's value",
+ "layouts": {
+  "padding_after": {
+   "tiff_size": 6752,
+   "tiff": [
+    [
+     0,
+     "4d4d002a0000000800094746000300000001000000004749000900000001000000008769000400000001000008869c9b0002000000044b0000009c9c000200000004410000009c9d000100000032000010d09c9e00010000004a000011029c9f00020000000100000000ea1c00070000080c0000007a0000114c1cea00000008"
+    ],
+    [
+     2183,
+     "039003000200000014000010bc928600020000000400000000ea1c00070000080c000008b0000000001cea00000008"
+    ],
+    [
+     4284,
+     "323031343a30383a30392031353a33303a3030004b0069007400650073"
+    ],
+    [
+     4354,
+     "540072006900700073002f00440075006e0065003b004b0069007400650073003b00420065006100630068003b00470075006c006c0073003b00540072006900700073002f00440000000006010300030000000100060000011a0005000000010000119a011b000500000001000011a20128000300000001000200000201000400000001000011aa0202000400000001000008b50000000000000001000000600000000100000060"
+    ]
+   ]
+  },
+  "date_after": {
+   "tiff_size": 4502,
+   "tiff": [
+    [
+     0,
+     "4d4d002a0000000800084746000300000001000000004749000900000001000000008769000400000001000009449c9b00020000000e0000006e9c9c000200000001000000009c9e0001000000bc0000007c9c9f00020000000100000000ea1c00070000080c00000138000000004b00690074006500730020000000540072006900700073002f00440075006e0065003b004b0069007400650073003b00420065006100630068003b00470075006c006c0073003b00540072006900700073002f00440075006e0065002f0050006900650072003b0057006500610074006800650072002f00570069006e0064003b00530061006e0064"
+    ],
+    [
+     312,
+     "1cea00000008"
+    ],
+    [
+     2373,
+     "0390030002000000140000096e928600070000000800000982ea1c00070000080c0000098a00000000323031343a30383a30392031353a33303a3030"
+    ],
+    [
+     2442,
+     "1cea00000008"
+    ]
+   ]
+  }
+ }
+}
