@@ -63,7 +63,7 @@ class AJpegWrittenWithNoExifTool(kept.BakeCase):
         return self.rows("SELECT * FROM photos WHERE path = ?", (path,))
 
     def test_a_save_a_turn_and_a_bake_are_written_and_undone_with_no_exiftool_started(self):
-        a = self.make_read("a.jpg")
+        a = self.undated("a.jpg")
         base, starts = page_writes.base(self.library, a), []
         with no_exiftool(starts):
             saved = tagging.save_photo(self.library, a, "Quay at dusk", ["Beach", "Places/Quay"], "2019-06-15T10:30:00",

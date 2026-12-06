@@ -90,16 +90,6 @@ class TaggingAPhoto(ReadFilesCase):
     def row_stamp(self, path):
         return self.rows("SELECT mtime, size FROM photos WHERE path = ?", (path,))[0]
 
-    def undated(self, name):
-        """A photo holding Beach and no Date Taken, its row as the indexer leaves it after reading it; its EXIF holds an
-        Exif IFD (ExifVersion alone), as every live EXIF segment does (57,421 of photo_index's 57,421, 2026-12-06): the
-        library makes none in a block another program wrote."""
-        values = {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"]}
-        path = corpus.jpeg(os.path.join(self.folder, name), {**values, "EXIF:XPKeywords": "Beach",
-                                                             "EXIF:ExifVersion": "0232"}, EXIFTOOL)
-        db.write_with_connection(self.library.path, lambda conn: photo_rows.add_read(conn, path, values))
-        return path
-
     def assert_row_describes_file(self, path):
         stat = os.stat(path)
         self.assertTrue(store_photos.describes(*self.row_stamp(path), (stat.st_mtime, stat.st_size)),

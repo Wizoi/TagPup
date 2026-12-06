@@ -81,6 +81,16 @@ class ReadFilesCase(FilesCase):
             conn.close()
         return path
 
+    def undated(self, name):
+        """A photo holding Beach and no Date Taken, to be given one, its row as the indexer leaves it after reading it; its EXIF holds an
+        Exif IFD (ExifVersion alone), as every live EXIF segment does (57,421 of photo_index's 57,421, 2026-12-06): the
+        library makes none in a block another program wrote."""
+        values = {"XMP:Subject": ["Beach"], "IPTC:Keywords": ["Beach"]}
+        path = corpus.jpeg(os.path.join(self.folder, name), {**values, "EXIF:XPKeywords": "Beach",
+                                                             "EXIF:ExifVersion": "0232"}, EXIFTOOL)
+        db.write_with_connection(self.library.path, lambda conn: photo_rows.add_read(conn, path, values))
+        return path
+
     def caption(self, photo_paths, caption):
         # The page's save of one photo: its caption, the tags it holds already.
         for path in photo_paths:
