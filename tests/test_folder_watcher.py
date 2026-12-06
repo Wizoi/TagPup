@@ -1030,10 +1030,6 @@ class TheWatchesThemselves(Base):
         self.assertIsNotNone(watcher._pending[self.library.key]["whole"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AWholeSyncRereadingChangedRows(unittest.TestCase):
     """#3632: files rewritten by another program in bulk leave rows whose stamps no longer describe them; the sync reads
     each on the share (refresh_rows.reread) after its walk. While it reads, its run says how far -- reading what changed,
@@ -1072,3 +1068,7 @@ class AWholeSyncRereadingChangedRows(unittest.TestCase):
                          "the third file's batch began after the first said how far it had got")
         self.assertEqual(("after_the_walk", {"done": 4, "of": 5}), (said[4]["phase"], said[4]["counts"]))
         self.assertIn("reading what changed: 2 of 5 file(s) read so far", "\n".join(logged.output))
+
+
+if __name__ == "__main__":
+    unittest.main()

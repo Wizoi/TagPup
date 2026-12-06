@@ -223,7 +223,9 @@ class _Read:
     LOG_SECONDS seconds, never a line a file, and once more at the end when it said one. A file that does not answer
     tells nothing until its read's bound ends it (in_place.SECONDS, 30 s, for a JPEG's header; ExifTool's
     DEFAULT_TIMEOUT, 300 s, for any other): the read is then NotAnswered, every later file NotAnswered unopened, and the
-    run goes on and tells again, so a read that hangs does not itself reach activity.STUCK_AFTER (300 s)."""
+    run goes on and tells again, so a read that hangs does not itself reach activity.STUCK_AFTER (300 s). That is one
+    deadline for relink's read, which runs inside fields.together(); refresh_rows.reread opens each batch of files
+    afresh, so a share that drops waits one deadline for each batch, and tells after each."""
 
     def __init__(self, clock=time.monotonic):
         self._clock = clock
