@@ -85,7 +85,8 @@ MAKERS = (os.path.abspath(__file__), os.path.join(WORKSPACE_DIR, "tests", "damag
           os.path.join(WORKSPACE_DIR, "tests", "baked_files.py"),
           os.path.join(WORKSPACE_DIR, "tagpup", "files", "exiftool_session.py"),
           os.path.join(FIXTURES, "xmp_in_ifd0.json"), os.path.join(FIXTURES, "clip_headers.json"),
-          os.path.join(FIXTURES, "exif_ifd_followed_by_data.json"))
+          os.path.join(FIXTURES, "exif_ifd_followed_by_data.json"),
+          os.path.join(FIXTURES, "exif_opaque_maker_note.json"))
 
 _own = None
 _generation = None
@@ -450,24 +451,33 @@ with open(os.path.join(FIXTURES, "xmp_in_ifd0.json"), encoding="utf-8") as _f:
 #: captured, their texts fictional: the Padding after the table, or DateTimeOriginal's value.
 with open(os.path.join(FIXTURES, "exif_ifd_followed_by_data.json"), encoding="utf-8") as _f:
     EXIF_IFD_FOLLOWED = json.load(_f)["layouts"]
+#: The EXIF blocks of two photo_index scans whose MakerNote is no IFD (25 / 0 / 0 / 0 of them hold no CreateDate),
+#: captured, their texts and the note's body fictional: a date moves the Exif IFD's table past the block's old end.
+with open(os.path.join(FIXTURES, "exif_opaque_maker_note.json"), encoding="utf-8") as _f:
+    EXIF_OPAQUE_NOTE = json.load(_f)["layouts"]
 
 
-def photo_with_captured_exif(path, layout):
-    """A JPEG holding the captured EXIF block `layout` (a key of EXIF_IFD_FOLLOWED), after the APP0 of a picture PIL
-    makes."""
-    from PIL import Image
+def captured_exif(held):
+    """The EXIF segment's body ('Exif\\0\\0' and its TIFF) of a captured layout `held` (a value of EXIF_IFD_FOLLOWED or
+    EXIF_OPAQUE_NOTE)."""
     from tagpup.files import containers
 
-    held = EXIF_IFD_FOLLOWED[layout]
     tiff = bytearray(held["tiff_size"])
     for at, hexed in held["tiff"]:
         tiff[at:at + len(hexed) // 2] = bytes.fromhex(hexed)
+    return containers.EXIF_HEAD + bytes(tiff)
+
+
+def photo_with_captured_exif(path, held):
+    """A JPEG holding the captured EXIF block `held` (captured_exif), after the APP0 of a picture PIL makes."""
+    from PIL import Image
+
     picture = io.BytesIO()
     Image.new("RGB", (16, 12), (70, 90, 110)).save(picture, "JPEG")
     picture = picture.getvalue()
     jfif = 4 + int.from_bytes(picture[4:6], "big")
     with open(path, "wb") as handle:
-        handle.write(picture[:jfif] + segment(0xE1, containers.EXIF_HEAD + bytes(tiff)) + picture[jfif:])
+        handle.write(picture[:jfif] + segment(0xE1, captured_exif(held)) + picture[jfif:])
 
 
 def photo_with_xmp_in_ifd0(path, tag=0x02BC):
@@ -1099,13 +1109,23 @@ def no_orientation(path, exiftool, _ffmpeg=None):
 @_item(".jpg")
 def exif_ifd_padded(path, _exiftool=None, _ffmpeg=None):
     """The captured EXIF whose Exif IFD the Padding Windows writes follows (photo_with_captured_exif)."""
-    return made(path, ["laid", "exif_ifd_padded"], lambda target: photo_with_captured_exif(target, "padding_after"))
+    return made(path, ["laid", "exif_ifd_padded"],
+                lambda target: photo_with_captured_exif(target, EXIF_IFD_FOLLOWED["padding_after"]))
 
 
 @_item(".jpg")
 def exif_ifd_date_after(path, _exiftool=None, _ffmpeg=None):
     """The captured EXIF whose Exif IFD its DateTimeOriginal's value follows (photo_with_captured_exif)."""
-    return made(path, ["laid", "exif_ifd_date_after"], lambda target: photo_with_captured_exif(target, "date_after"))
+    return made(path, ["laid", "exif_ifd_date_after"],
+                lambda target: photo_with_captured_exif(target, EXIF_IFD_FOLLOWED["date_after"]))
+
+
+@_item(".jpg")
+def exif_opaque_note(path, _exiftool=None, _ffmpeg=None):
+    """The captured EXIF of a scan whose MakerNote is no IFD, its Exif IFD holding no CreateDate (photo_with_captured_exif):
+    a date moves the table past the block's old end, no byte inside the block taken beside the note."""
+    return made(path, ["laid", "exif_opaque_note"],
+                lambda target: photo_with_captured_exif(target, EXIF_OPAQUE_NOTE["scanner"]))
 
 
 @_item(".jpg")

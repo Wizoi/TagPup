@@ -12,7 +12,8 @@ undone and changes nothing the second time, is F12's (tests/test_a_photos_fields
 `tagged`, `tagged_ii`, `camera`, `maker_note`, `no_taken` and `no_orientation`); this file keeps the decisions inside a
 block: the slack and growth, the type-2 XP tags, where a new tag is laid (IFD0's table, or the Exif IFD's, moved whole
 when data follows it: a turn of a photo holding no Orientation, a date of one whose Exif IFD holds no CreateDate),
-Orientation's range, the MakerNote, the refusals and the damage loops.
+Orientation's range, the MakerNote (beside one that may point outside itself, new bytes past the block's old end
+alone: two captured scans, tests/fixtures/exif_opaque_maker_note.json), the refusals and the damage loops.
 """
 import os
 import struct
@@ -23,7 +24,7 @@ WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WORKSPACE_DIR)
 
 sys.path.insert(0, os.path.join(WORKSPACE_DIR, "tests"))
-from corpus import THUMB, block, layout_tiff, note_ifd, text, ucs2  # noqa: E402
+from corpus import EXIF_OPAQUE_NOTE, THUMB, block, captured_exif, layout_tiff, note_ifd, text, ucs2  # noqa: E402
 from tagpup.files import containers  # noqa: E402
 from tagpup.files import exif_block as eb  # noqa: E402
 
@@ -136,6 +137,30 @@ def exif_followed_by_data(order="<", slack=64, note=None):
         ("interop", [(0x0001, 2, b"R98\0"), (0x0002, 7, b"0100")], b""),
         ("ifd1", [(0x0103, 3, struct.pack(order + "H", 6)), (0x0201, 4, lambda p, _at: u32(p.get("ifd1+", 0))),
                   (0x0202, 4, u32(len(THUMB)))], THUMB)], slack, b"")
+
+
+def note_pointing_at(order, target):
+    """A MakerNote IFD of two values, one inside it and one at `target` of the block (the TIFF header's offset), so far
+    from it that no one shift lands both inside: containers.maker_note's "outside", a note that may point outside itself
+    (photo_index: 103, counted 2026-12-06)."""
+    def made(_pos, at):
+        return (struct.pack(order + "H", 2) + struct.pack(order + "HHII", 0x0007, 2, 8, at + 30)
+                + struct.pack(order + "HHII", 0x0008, 2, 8, target) + bytes(4) + b"FW 1.0.0")
+    return made
+
+
+def into_the_slack(order):
+    """`block` whose MakerNote ("outside") points 16 bytes before the block's end, into its slack."""
+    probe = block(order, note=note_pointing_at(order, 0))
+    return block(order, note=note_pointing_at(order, len(probe) - 6 - 16))
+
+
+def past_the_old_end(test, before, after):
+    """`after` keeps every byte of `before` from the last byte an IFD points at to the block's old end (the slack, which
+    a MakerNote that may point outside itself might point at), and the bytes it added lie past that end."""
+    old = containers.exif_tiff(before[6:])
+    test.assertEqual(before[6 + old.used:], after[6 + old.used:len(before)], "a byte of the slack was taken")
+    test.assertGreater(len(after), len(before))
 
 
 def exif_out_of_order():
@@ -263,11 +288,13 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
                 inside = eb.edit(roomy, DATE)
                 self.assertFalse(inside.length_changed)
                 moved_alone(self, roomy, inside.body, "exif")
-                # a MakerNote that may point outside itself: nothing beside it taken, so the table cannot move
-                for grow in (False, True):
-                    refused = eb.edit(exif_followed_by_data(order, note=b"Nokia\0" + b"\xff" * 40), DATE, grow=grow)
-                    self.assertIsInstance(refused, containers.Refusal)
-                    self.assertIn("may point outside", refused.reason)
+                # beside a MakerNote that may point outside itself, the slack is not taken: the table moves past the
+                # block's old end, which only `grow` makes
+                opaque = exif_followed_by_data(order, slack=256, note=b"Nokia\0" + b"\xff" * 40)
+                self.assertIsInstance(eb.edit(opaque, DATE), eb.DoesNotFit)
+                past = eb.edit(opaque, DATE, grow=True)
+                moved_alone(self, opaque, past.body, "exif")
+                past_the_old_end(self, opaque, past.body)
 
     def test_a_turn_and_a_date_together_move_both_tables(self):
         # IFD0 holding no Orientation and the Exif IFD no CreateDate, data after each table: both move in one edit,
@@ -340,14 +367,58 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
         for why, body in notes.items():
             with self.subTest(why):
                 self.assertFalse(self.edited(body, {"XPComment": "Kites over the dunes"}).length_changed)
-        # a note that is no IFD (46 of 1,500 photo_index notes sampled) may point anywhere: a value is written in its
-        # place, and nothing beside the note is taken, grown or not
-        nokia = block("<", note=b"Nokia\0" + b"\xff" * 40)
-        self.assertEqual("Kelp", eb.read(self.edited(nokia, {"XPComment": "Kelp"}).body)["XPComment"])
-        for grow in (False, True):
-            found = eb.edit(nokia, {"XPComment": "Kites over the dunes"}, grow=grow)
-            self.assertIsInstance(found, containers.Refusal)
-            self.assertIn("not an IFD", found.reason)
+
+    def test_beside_a_maker_note_that_may_point_outside_itself_new_bytes_go_past_the_blocks_old_end(self):
+        # A note that is no IFD (photo_index: 1,253, a scanner's), one pointing outside itself (103) or one its Canon
+        # footer does not account for may point at any byte of the block, the slack among them: a value is written in
+        # its place, and one that needs room, a new entry or a moved table goes past the block's old end, which only
+        # `grow` makes (a rewrite, never a patch); the 25 scans whose date needs an entry were refused before.
+        notes = {"no IFD": block("<", note=b"Nokia\0" + b"\xff" * 40), "into the slack": into_the_slack(">"),
+                 "a Canon footer that does not account for it": block(">", make=b"Canon", note=note_ifd(
+                     ">", 64, footer=True, told=32))}
+        for why, body in notes.items():
+            with self.subTest(why):
+                self.assertEqual("Kelp", eb.read(self.edited(body, {"XPComment": "Kelp"}).body)["XPComment"])
+                longer = {"XPComment": "Kites over the dunes"}
+                self.assertIsInstance(eb.edit(body, longer), eb.DoesNotFit)
+                grown = eb.edit(body, longer, grow=True)
+                self.assertEqual("Kites over the dunes", eb.read(grown.body)["XPComment"])
+                past_the_old_end(self, body, grown.body)
+                self.assertEqual(unowned(body), unowned(grown.body))
+                changed_only_where_owned(self, body, grown.body)
+                self.assertEqual(grown.body, eb.edit(grown.body, longer, grow=True).body, "written again, it changed")
+
+    def test_a_date_of_a_captured_scan_whose_maker_note_is_no_ifd_moves_its_table_past_the_blocks_end(self):
+        # Two captured photo_index scans (texts and the note's body fictional): a Date Taken saved (CreateDate a new
+        # entry) moves the Exif IFD's table past the block's old end, the slack and the note untouched; undone, the
+        # dates read as they were; a turn (Orientation held) is written in place; past a segment's 64 KB, refused.
+        for name, held in EXIF_OPAQUE_NOTE.items():
+            with self.subTest(name):
+                body = captured_exif(held)
+                self.assertEqual("not an IFD", containers.maker_note(
+                    body[6:], *self.note_of(body), containers.exif_tiff(body[6:]).order)[0])
+                self.assertIsInstance(eb.edit(body, DATE), eb.DoesNotFit)
+                dated = eb.edit(body, DATE, grow=True)
+                self.assertIsInstance(dated, containers.Edited, dated)
+                moved_alone(self, body, dated.body, "exif")
+                past_the_old_end(self, body, dated.body)
+                self.assertGreaterEqual(containers.exif_tiff(dated.body[6:]).named["exif"].offset, len(body) - 6)
+                self.assertEqual({**eb.read(body), **DATE}, eb.read(dated.body))
+                self.assertEqual(dated.body, eb.edit(dated.body, DATE, grow=True).body, "written again, it changed")
+                undone = eb.edit(dated.body, {"DateTimeOriginal": eb.read(body)["DateTimeOriginal"], "CreateDate": None})
+                self.assertEqual(eb.read(body), eb.read(undone.body))
+                turned = eb.edit(body, {"Orientation": 6})
+                self.assertFalse(turned.length_changed)
+                changed_only_where_owned(self, body, turned.body)
+                over = eb.edit(body, DATE, grow=True, limit=len(body) + 64)
+                self.assertIsInstance(over, containers.Refusal)
+                self.assertIn("over", over.reason)
+
+    @staticmethod
+    def note_of(body):
+        exif = containers.exif_tiff(body[6:]).named["exif"]
+        note = next(entry for entry in exif.entries if entry[0] == 0x927C)
+        return note[4], containers.TIFF_TYPE_SIZES[note[1]] * note[2]
 
     def test_what_it_does_not_wholly_understand_is_refused(self):
         lake = block("<", ifd0={0x010E: (2, text("A day at the lake"))})
@@ -360,9 +431,6 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
             "a new tag in an IFD out of tag order (8 / 0 / 0)": (
                 block(ifd0={0x0112: (3, b"\1\0")}, sort=False), {"Orientation": None, "ImageDescription": "Lake"},
                 "not in tag order"),
-            "a MakerNote the Canon footer does not account for (1 / 0 / 0)": (
-                block(">", make=b"Canon", note=note_ifd(">", 64, footer=True, told=32)),
-                {"XPComment": "Kites over the dunes"}, "may point outside"),
             # each of the rest: no instance in the sample (read: 0 of 2,297 blocks refused), refused
             "not an EXIF segment": (b"Exif\1\0" + LITTLE[6:], {"XPComment": "Kelp"}, "not an EXIF segment"),
             "over a segment's limit": (LITTLE, {"XPComment": "Kelp"}, "over the", {"limit": len(LITTLE) - 1}),
@@ -389,7 +457,7 @@ class AnExifBlockReadAndWritten(unittest.TestCase):
         loop[6 + gps.end - 4:6 + gps.end] = struct.pack("<I", 8)  # GPS's next IFD is IFD0 again
         far = b"\0\1" + struct.pack("<HHII", 7, 2, 8, 40000) + bytes(30)
         for body in (bytes(loop), block("<", note=far)):
-            found = eb.edit(body, {"XPComment": "Kites over the dunes"})
+            found = eb.edit(body, {"XPComment": "Kites over the dunes"}, grow=True)
             self.assertIsInstance(found, (containers.Edited, containers.Refusal))
             if isinstance(found, containers.Edited):
                 self.assertEqual(unowned(body), unowned(found.body))

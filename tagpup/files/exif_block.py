@@ -22,7 +22,11 @@ what the write wrote.
 The block keeps its length; a change that needs more than its slack answers `DoesNotFit` with the bytes it needs, and
 only `grow=True` lets the block grow, at its end alone, after everything (never before the MakerNote's data or the
 thumbnail). Bytes no IFD points at (the slack, a gap) are taken only beside a MakerNote whose every pointer lands
-inside it (or none): a note that may point outside itself might point there.
+inside it (or none): a note that may point outside itself might point there, so beside one a new value or a moved
+table goes past the block's old end alone, which needs `grow` (_Room). The bytes past the block's end are no more the
+note's to keep than any rewrite already leaves them: a pointer of a note past its block lands in the segments after
+it, which a grown XMP or IPTC segment moves as much (each of photo_index's 103 notes classed "outside" holds one,
+Sony's PreviewImage among them, which in the 6 looked at lands on no JPEG already; counted 2026-12-06).
 
 Either answers `containers.Refusal`, a sentence, for a block it does not wholly understand: it never repairs one and never answers
 bytes on doubt (an edit is walked again and read back, and every byte it changed is checked to be an owned one, before
@@ -158,7 +162,8 @@ def _layout(body, reading=False):
 
 class _Block:
     """An EXIF body read: its TIFF bytes and layout, the owned fields' entries and values, and whether bytes no IFD
-    points at are free (`free`, a sentence saying why not when they are not)."""
+    points at inside the block are free (`free`: False beside a MakerNote that may point outside itself, a class
+    outside _CONTAINED)."""
 
     def __init__(self, body, limit):
         if len(body) > limit:
@@ -184,15 +189,14 @@ class _Block:
         for start, end, owner in layout.spans:
             if owner in owned and (start < 8 or _overlaps(start, end, [s for s in layout.spans if s[2] != owner])):
                 raise _Refused("An IFD TagPup edits, or an owned value, shares its bytes with another.")
-        self.free = None
+        self.free = True
         exif = layout.named.get("exif")
         note = next((entry for entry in exif.entries if entry[0] == 0x927C), None) if exif else None
         if note is not None and containers.TIFF_TYPE_SIZES[note[1]] * note[2] > 4:
             canon = containers.make_word(tiff, next((e for e in layout.named["ifd0"].entries if e[0] == 0x010F), None))
             kind = containers.maker_note(tiff, note[4], containers.TIFF_TYPE_SIZES[note[1]] * note[2], order,
                                          canon=canon == "CANON")[0]
-            if kind not in _CONTAINED:
-                self.free = "The MakerNote may point outside itself (%s): no byte beside it is taken." % kind
+            self.free = kind in _CONTAINED
 
     def held(self, name):
         value = self.values.get(name)
@@ -345,20 +349,25 @@ def _wanted(name, value, order):
 
 class _Room:
     """Where new bytes go: after the last byte any IFD points at, from an even offset, when the slack is zeros to the
-    block's end; at the block's end when other bytes lie after it. `end` is how far the block must reach; `given` the
+    block's end; at the block's end when other bytes lie after it, or when the block is not `free` (a MakerNote that
+    may point outside itself: none of the block's bytes is taken, slack or not; the 25 photo_index scans whose note is
+    no IFD and whose Date Taken needs an entry, counted 2026-12-06). `end` is how far the block must reach; `given` the
     spans this edit has taken, which a table growing in place may not cover (_table)."""
 
     def __init__(self, block):
         self.block = block
         self.given = []
         layout = block.layout
-        self.next = layout.used if layout.slack or layout.used == layout.size else layout.size
+        free = block.free and (layout.slack or layout.used == layout.size)
+        self.next = layout.used if free else layout.size
         self.next += self.next & 1
         self.end = layout.size
 
+    def inside(self, start):
+        """Whether bytes from `start` are the block's own that its MakerNote may point at: not past its old end."""
+        return not self.block.free and start < self.block.layout.size
+
     def taken(self, start, end):
-        if self.block.free:
-            raise _Refused(self.block.free)
         self.next = max(self.next, end + (end & 1))
         self.end = max(self.end, end)
         self.given.append((start, end, None))
@@ -396,7 +405,7 @@ def _table(block, room, ifd, names, changes, writes, zeroed):
     if end > ifd.end:
         # The 12 bytes must be bytes nothing points at and that hold zeros (the slack, or a cleared entry's room).
         others = [span for span in layout.spans if span[2] != ("ifd", ifd.offset)] + room.given
-        if _overlaps(ifd.end, end, others) or any(block.tiff[ifd.end:end]):
+        if _overlaps(ifd.end, end, others) or any(block.tiff[ifd.end:end]) or room.inside(ifd.end):
             at = room.take(end - ifd.offset)
             zeroed.append((ifd.offset, ifd.end))
             if where == "ifd0":

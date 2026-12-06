@@ -101,7 +101,8 @@ P, R = "patch", "rewrite"
 #: outside write is a rewrite (a JPEG's the library's, a PNG's or a TIFF's ExifTool's) or refused (a clip's, S2.1's one
 #: case of it). A JPEG's rewrite makes the segment a write needs: an XMP one (camera), an EXIF one (no_exif's turn,
 #: rdf_root's keyword: its EXIF:XPKeywords), an EXIF segment and its Exif IFD both (no_exif's Date Taken), each holding
-#: the fields written alone (landed); no_taken's Date Taken moves its Exif IFD's table to where it can grow.
+#: the fields written alone (landed); no_taken's Date Taken moves its Exif IFD's table to where it can grow, and
+#: exif_opaque_note's (a MakerNote that is no IFD beside) past the block's old end, no byte inside the block taken.
 WRITES = {
     "camera": (PHOTO, R, dict.fromkeys(("Date Taken shifted", "turned right", "mirrored"), P)),
     "tagged": (PHOTO, P, dict.fromkeys(BAKES, R)),
@@ -126,6 +127,8 @@ WRITES = {
     "no_taken": (("Date Taken set",), R, {}),
     **{name: (("Date Taken shifted", "Date Taken set", "turned right", "keyword added"), R, {"Date Taken shifted": P})
        for name in ("exif_ifd_padded", "exif_ifd_date_after")},
+    "exif_opaque_note": (("Date Taken set", "Date Taken shifted", "turned right", "keyword added"), R,
+                         {"Date Taken shifted": P, "turned right": P}),
     "no_orientation": (("turned right", "mirrored", "caption set"), R, {"caption set": P}),
     "ifd0_xmp": (("keyword added", "Date Taken shifted", "turned right", "last keyword taken off"), P, {}),
     "ifd0_xmp_padded_after": (("keyword added", "Date Taken shifted", "turned right"), R,
