@@ -589,6 +589,13 @@ four libraries, so no Exif IFD is made in a block another program wrote (a date 
 writes, or DateTimeOriginal's value), so the Exif IFD's table moves as IFD0's does (J3a-2), IFD0's ExifOffset the one
 pointer changed (corpus `exif_ifd_padded` and `exif_ifd_date_after`, two captured layouts; `no_taken` an Exif IFD
 holding no date, as its 60 / 0 / 3 / 0 are).
+Cut 2b, first part (2026-12-06): what ExifTool writes now is a PNG's and a TIFF's fields (43 live, until P1) and a
+JPEG's only when asked by name (`by_exiftool`, metadata-check's oracle side); a clip's never. So `_command`,
+`_refuse_dropped`, `_dropped`, `NOT_WRITTEN` and `WRITE_OPTIONS` are not dead: they are that write's, and go with P1
+and the oracle's write; replay's write half answers the same writes in the tests. The tests that stood a JPEG in for
+ExifTool's write (`PATCH_IN_PLACE` off) run on the library's rewrite (`rewritten` declines the patch) or on a real
+PNG; the switch's one reader left is `tests/fake_exiftool.py`, whose 19 test files of JPEGs held in a table move to
+real JPEGs (the plan's "corpus copies") before the switch goes.
 
 **P1. PNG and TIFF** (Files; about 700 added lines; 43 rows). `containers.Png` (chunks) and `containers.Tiff` (IFD0, the
 Exif IFD, XMP in tag 700); reads of every field section 3 names; writes beside (bounded, as J3a's), compared (IDAT,

@@ -57,9 +57,7 @@ import test_stale_record_precondition as S  # noqa: E402
 from test_a_file_holds_what_exiftool_kept import ReadFilesCase, flip_a_picture_byte, rewritten  # noqa: E402
 from test_file_journal import EXIFTOOL, ExifToolSession, field_of, keywords_of, write_outside  # noqa: E402
 
-from PIL import Image  # noqa: E402
-
-from tagpup.files import exiftool_session, field_values, names, segment_edits  # noqa: E402
+from tagpup.files import exiftool_session, field_values, names  # noqa: E402
 from tagpup.services import file_changes, photos as photo_actions, sync, tagging  # noqa: E402
 from tagpup.store import db, photos as store_photos  # noqa: E402
 
@@ -78,12 +76,6 @@ def picture_of(path):
 
 def as_list(value):
     return value if isinstance(value, list) else ([value] if value else [])
-
-
-def library_rewritten():
-    """Every JPEG write the library's rewrite (segment_edits.new_file, a new file beside the photo), as a save is whose
-    change does not fit the photo's segments: its patch in place declines."""
-    return mock.patch.object(segment_edits, "new_header", return_value=None)
 
 
 class TaggingAPhoto(ReadFilesCase):
@@ -246,9 +238,8 @@ class TaggingAPhoto(ReadFilesCase):
         original"), and then its temporary file is the photo's only copy: nothing here deletes it. file_changes'
         removed_scratch is asked only when ExifTool refuses for a scratch file already there, and leaves one whose photo
         is gone (rule 2, DECISIONS 2026-10-29). Stood in for: the one command of b's write does what that failure does.
-        ExifTool's rewrite (`rewritten`), as a save is that the own writer refuses or whose change does not fit: its
-        patch runs no ExifTool command."""
-        a, b = self.make_read("a.jpg"), self.make_read("b.jpg")
+        b is a PNG, whose write is ExifTool's until P1: a JPEG's is the library's and runs no ExifTool command."""
+        a, b = self.make_read("a.jpg"), self.png_read("b.png")
         with open(b, "rb") as handle:
             held = handle.read()
         temporary = b + "_exiftool_tmp"
@@ -263,7 +254,7 @@ class TaggingAPhoto(ReadFilesCase):
                     1, b"", b"Error: Error renaming temporary file after deleting original - " + b.encode(), files)
             return real(session, files, *args, **kwargs)
 
-        with rewritten(), mock.patch.object(ExifToolSession, "set_tags", failing_after_deleting):
+        with mock.patch.object(ExifToolSession, "set_tags", failing_after_deleting):
             result = tagging.change_tags(self.library, [a, b], ["Activity/Rowing"], [], exiftool_fields.opened(self, EXIFTOOL),
                                          stop_at_first_error=False)
 
@@ -281,15 +272,7 @@ class TaggingAPhoto(ReadFilesCase):
         # before anything is marked, the file and the change as they were, and undone once ExifTool starts. Fails on the
         # code before, where the undo's failed start marked the file a conflict and the change undone, holding what the
         # change left.
-        a = os.path.join(self.folder, "a.png")
-        Image.new("RGB", (16, 12), (90, 110, 130)).save(a, "PNG")
-        write_outside(a, {"XMP:Subject": ["Beach"]})
-        conn = db.connect(self.library.path)
-        try:
-            photo_rows.add_read(conn, a, {"XMP:Subject": ["Beach"]})
-            conn.commit()
-        finally:
-            conn.close()
+        a = self.png_read("a.png")
         base = page_writes.base(self.library, a)
         saved = tagging.save_photo(self.library, a, "Quay at dusk", ["Beach", "Places/Quay"], None,
                                    exiftool_fields.opened(self, EXIFTOOL), "", base=base)
@@ -508,7 +491,7 @@ class ASaveFromThePage(S.Fresh):
     def flipping_once(self, path):
         """A stand-in for file_changes._reached that changes a picture byte of the photo's new file the first time it is
         written (what the owner's PC did, #2377): the write is discarded and made again. The new file is the library's
-        rewrite's: a write that is to make one is `library_rewritten` (its patch in place makes none)."""
+        rewrite's: a write that is to make one is `rewritten` (its patch in place makes none)."""
         scratch, flipped = exiftool_session.scratch_of(path), []
 
         def reached(step):
@@ -519,7 +502,7 @@ class ASaveFromThePage(S.Fresh):
 
     def test_a_save_and_a_turn_made_again_say_how_many_writes_were(self):
         path, photo_id = self.make("IMG_0003.jpg", 5, ["Trips/Coast"])
-        forced = library_rewritten()
+        forced = rewritten()
         forced.start()
         self.addCleanup(forced.stop)
         with self.flipping_once(path), self.assertLogs(file_changes.logger, "WARNING"):
@@ -556,9 +539,9 @@ class ASaveFromThePage(S.Fresh):
         plain, plain_id = self.make("IMG_0002.jpg", 3, ["Trips/Coast"])
         replies["no_rename"] = self.sent(self.record(plain_id), title="A caption")
         again, again_id = self.make("IMG_0003.jpg", 5, ["Trips/Coast"])
-        with library_rewritten(), self.flipping_once(again), self.assertLogs(file_changes.logger, "WARNING"):
+        with rewritten(), self.flipping_once(again), self.assertLogs(file_changes.logger, "WARNING"):
             replies["picture_changed"] = self.sent(self.record(again_id), title="A caption")
-        with library_rewritten(), self.flipping_once(again), self.assertLogs(file_changes.logger, "WARNING"):
+        with rewritten(), self.flipping_once(again), self.assertLogs(file_changes.logger, "WARNING"):
             replies["rotated_picture_changed"] = self.post("/photo/rotate", {"path": again, "direction": "left"})
         _stale, stale_id = self.make("IMG_0004.jpg", 7, ["Trips/Coast"])
         replies["changed_on_disk"] = self.sent(self.record(stale_id), title="A caption",

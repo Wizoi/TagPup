@@ -261,8 +261,8 @@ class SmartRenameStaysPut(RenameCase):
 
 
 class ALaterWriteOfTheRenamedPhoto(RenameCase):
-    """Smart Rename, then Save of the renamed photo: a field write, which ExifTool's rewrite makes beside the file and
-    renames over it (a save the own writer refuses, or whose change does not fit its segments: `rewritten`), so the file
+    """Smart Rename, then Save of the renamed photo: a field write, which the library's rewrite makes beside the file
+    and renames over it (a save whose change does not fit the photo's segments: `rewritten`), so the file
     id, size and modified time the rename knows it by are new; a save the own writer patches keeps the file id
     (AnIdentityTheIndexGivesTheRenamedPhotos.test_a_save_between_the_rename_and_the_mint_is_undone_and_then_the_rename
     is that case). The journal has the Save undone first (a
