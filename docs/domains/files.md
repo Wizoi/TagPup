@@ -390,7 +390,11 @@ table, at offset 8. Of the 2,904 whose Exif IFD holds DateTimeOriginal and no Cr
 writes (2,903 / 0 / 1 / 0, every JPEG read 2026-12-06), none has room for one more entry: a value follows the table, the
 Padding (0xEA1C) Windows writes or DateTimeOriginal's own, and stays where it is (the Padding is no tag TagPup owns).
 Bytes no IFD points at are taken only with no MakerNote, or one whose pointers land inside it (TIFF- or
-note-relative, its own header, none, moved by the Canon footer's shift, moved by a shift unknown). An edit is walked
+note-relative, its own header, none, moved by the Canon footer's shift, moved by a shift unknown); beside any other
+(no IFD, pointing outside it, a Canon footer that does not account for it: photo_index 1,356, counted 2026-12-06) no
+byte inside the block is taken, and a new value or a moved table goes past the block's old end, a rewrite (the 25
+scans whose note is no IFD and whose date needs an entry; a note may point past its block, as each of the 103 classed
+"outside" does, at the segments after it, which a grown XMP segment moves as much). An edit is walked
 again and read back, and every byte it changed is checked to be an owned table's, an owned value's or zero, before it
 is answered. The editor takes one segment: a file with two (photo_index 2 of the 1,500 below) is its caller's to
 refuse. Scenario tests: how a laid-out block reads and that a write changes its targets only, F12
@@ -409,11 +413,13 @@ kr-track / renton_parkrun). MakerNotes: none 617 / 400 / 400; moved by the Canon
 own header 12, note-relative 9, not an IFD 46, the Canon footer wrong 1 (photo_index).
 
 - **Refused, with instances** (each grown or not): a new tag in an IFD out of tag order (IFD0 8, Exif 2, photo_index; of
-  every JPEG, 2026-12-06, the Exif IFD of 1 photo_index photo that a Date Taken saved gives a CreateDate); a longer value beside a MakerNote that is no IFD (46) or whose
-  Canon footer's shift lands a pointer outside it (1). The one new tag that fits is one a clear has just made room for. A new entry is laid only over bytes of zero
+  every JPEG, 2026-12-06, the Exif IFD of 1 photo_index photo that a Date Taken saved gives a CreateDate, and an IFD0
+  holding no XPKeywords that a keyword save outgrowing its XMP padding gives one: 13 of 2,960 looked at); a structure
+  the walk cannot follow (an IFD or a value outside the block, an entry of no TIFF type: UNFOLLOWED), live 7 / 0 / 0 /
+  0 (every JPEG, the first review, 2026-12-06), a date or a turn of each refused with that sentence, nothing written,
+  never repaired (the plan's section 6). The one new tag that fits is one a clear has just made room for. A new entry is laid only over bytes of zero
   or in the slack: 12 non-zero bytes no IFD points at (13 of 400 photo_index blocks hold some before `used`) refuse it.
-- **Refused, no instance in the sample**: not an EXIF segment; over 65,533 bytes, read or made; a structure the walk
-  cannot follow (an IFD or a value outside the block, an entry of no TIFF type); strips, tiles, SubIFDs or an entry of
+- **Refused, no instance in the sample**: not an EXIF segment; over 65,533 bytes, read or made; strips, tiles, SubIFDs or an entry of
   type IFD; an owned tag twice, of a type TagPup does not read (Orientation SHORT or LONG, count 1; an XP tag BYTE or
   ASCII; the rest ASCII), or text not UTF-8; an owned IFD or value sharing bytes with another; a date where the EXIF
   holds no Exif IFD (0 in every JPEG, 2026-12-06; a photo with no EXIF segment is given one holding an empty Exif IFD,
