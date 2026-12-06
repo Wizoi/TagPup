@@ -391,10 +391,10 @@ writes (2,903 / 0 / 1 / 0, every JPEG read 2026-12-06), none has room for one mo
 Padding (0xEA1C) Windows writes or DateTimeOriginal's own, and stays where it is (the Padding is no tag TagPup owns).
 Bytes no IFD points at are taken only with no MakerNote, or one whose pointers land inside it (TIFF- or
 note-relative, its own header, none, moved by the Canon footer's shift, moved by a shift unknown); beside any other
-(no IFD, pointing outside it, a Canon footer that does not account for it: photo_index 1,356, counted 2026-12-06) no
+(no IFD, pointing outside it, a Canon footer that does not account for it: photo_index 1,788: 1,601 no IFD, 119 outside, 68 Canon footer wrong; 0 in the other three libraries, counted 2026-12-06) no
 byte inside the block is taken, and a new value or a moved table goes past the block's old end, a rewrite (the 25
-scans whose note is no IFD and whose date needs an entry; a note may point past its block, as each of the 103 classed
-"outside" does, at the segments after it, which a grown XMP segment moves as much). An edit is walked
+scans whose note is no IFD and whose date needs an entry; a note may point past its block, as the 119 classed
+"outside" and the 68 "Canon footer wrong" do, none at a real structure: no FFD8 at any target; a grown XMP segment moves what lies there as much, and the library keeps a broken note's pointers where ExifTool's rewrite re-points them). An edit is walked
 again and read back, and every byte it changed is checked to be an owned table's, an owned value's or zero, before it
 is answered. The editor takes one segment: a file with two (photo_index 2 of the 1,500 below) is its caller's to
 refuse. Scenario tests: how a laid-out block reads and that a write changes its targets only, F12

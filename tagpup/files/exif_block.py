@@ -25,8 +25,13 @@ thumbnail). Bytes no IFD points at (the slack, a gap) are taken only beside a Ma
 inside it (or none): a note that may point outside itself might point there, so beside one a new value or a moved
 table goes past the block's old end alone, which needs `grow` (_Room). The bytes past the block's end are no more the
 note's to keep than any rewrite already leaves them: a pointer of a note past its block lands in the segments after
-it, which a grown XMP or IPTC segment moves as much (each of photo_index's 103 notes classed "outside" holds one,
-Sony's PreviewImage among them, which in the 6 looked at lands on no JPEG already; counted 2026-12-06).
+it, which a grown XMP or IPTC segment moves as much. Of photo_index's 1,788 notes this covers (1,601 "not an IFD",
+119 "outside", 68 "moved, the Canon footer wrong"; 0 in the other three libraries; every JPEG read 2026-12-06), none of
+the 187 "outside" and "Canon footer wrong" has a pointer target that is a real structure (no FFD8 at any): Sony's
+PreviewImage (0x2001) lands on no JPEG in 60 of 60 (57 inside the main image's own DHT/DQT segments, 3 past the file's
+end), Casio's and Canon's offsets are wrapped negatives (0xFFFFFxxx) past the file's end, JVC's land in scan data and
+run past it. A write that grows the block shifts only dangling targets; the library keeps a broken note's pointers as
+they were, where ExifTool's rewrite re-points them (the plan: it never repairs).
 
 Either answers `containers.Refusal`, a sentence, for a block it does not wholly understand: it never repairs one and never answers
 bytes on doubt (an edit is walked again and read back, and every byte it changed is checked to be an owned one, before
@@ -163,7 +168,7 @@ def _layout(body, reading=False):
 class _Block:
     """An EXIF body read: its TIFF bytes and layout, the owned fields' entries and values, and whether bytes no IFD
     points at inside the block are free (`free`: False beside a MakerNote that may point outside itself, a class
-    outside _CONTAINED)."""
+    outside _CONTAINED: 1,788 of photo_index's JPEGs, counted 2026-12-06)."""
 
     def __init__(self, body, limit):
         if len(body) > limit:
@@ -350,8 +355,8 @@ def _wanted(name, value, order):
 class _Room:
     """Where new bytes go: after the last byte any IFD points at, from an even offset, when the slack is zeros to the
     block's end; at the block's end when other bytes lie after it, or when the block is not `free` (a MakerNote that
-    may point outside itself: none of the block's bytes is taken, slack or not; the 25 photo_index scans whose note is
-    no IFD and whose Date Taken needs an entry, counted 2026-12-06). `end` is how far the block must reach; `given` the
+    may point outside itself: none of the block's bytes is taken, slack or not; 1,788 photo_index JPEGs hold one, 25 of
+    them scans whose note is no IFD and whose Date Taken needs an entry, counted 2026-12-06). `end` is how far the block must reach; `given` the
     spans this edit has taken, which a table growing in place may not cover (_table)."""
 
     def __init__(self, block):
