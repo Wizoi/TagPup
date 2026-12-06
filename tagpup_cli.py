@@ -1192,10 +1192,16 @@ class _Pipe:
         return getattr(self._stream, name)
 
 
+#: The index's phases in its run's log, told each fact said (indexing.PhaseLog, #3646).
+_PHASES_LOGGED = indexing_service.PhaseLog()
+
+
 def _say(fact, person=None):
     """Say `fact` (tagpup.core.progress_line) to the server that asked for facts; run by hand, say `person`, the words a
     person reads, or nothing when a bar or the log already tells them. Best effort: a line that cannot be said
-    (_Pipe, and a console by hand that refuses it) silences the index; the work goes on."""
+    (_Pipe, and a console by hand that refuses it) silences the index; the work goes on. A phase's first line, how far
+    it got now and then, and its last are logged whether or not anyone is told (_PHASES_LOGGED): the run's log."""
+    _PHASES_LOGGED.heard(fact)
     if _NOT_SAYING:
         return
     try:

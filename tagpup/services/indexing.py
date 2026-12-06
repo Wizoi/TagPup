@@ -4,10 +4,12 @@ and writes nothing, with what the CLI prints turned into progress a person can r
 Both apps ran their own copy of these steps, until TagTuner's called TagPup's. When a
 folder is indexed is tagpup.jobs.indexing's to decide.
 """
+import logging
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 from tagpup.core import paths
@@ -18,6 +20,8 @@ from tagpup.core import validation
 from tagpup.core.result import Result
 from tagpup.services import job_runs
 from tagpup.services import roots as roots_service
+
+logger = logging.getLogger(__name__)
 
 #: Where faces are named from the photos' tags: the button of both apps, whose label this is (tests/test_indexing_names_a_real_control.py holds the messages and the pages together). The messages named
 #: a Recluster button no page has (docs/findings.md, #22), then the Tk runner's button; the apps have their own now (#789).
@@ -126,6 +130,53 @@ def offers_reexamine(fact):
 #: Each phase of an index (job_runs.PHASES) in the words the Activity page shows it in (tagpup.services.activity.PHASE_SAID).
 PHASE_SAID = {"metadata": "reading metadata", "embeddings": "making each photo's vector",
               "faces": "matching the new faces with the named ones", "bake": "writing the tags into the files"}
+
+#: How many progress lines a phase of an index logs at most between its first and its last (PhaseLog): one each
+#: hundredth of its photos, and never more often than runs.LOG_EVERY.
+PHASE_LINES = 100
+
+
+class PhaseLog:
+    """The phases of the CLI's `index` in its run's log (#3646): the facts it says to the server (phase_fact,
+    new_faces_fact) were its only progress, and the log the Activity page opens for the run said nothing for hours.
+    Told each fact the CLI says (heard), it logs a phase's first line with its photos to do, how far it has got at most
+    every runs.LOG_EVERY seconds and every hundredth of its photos (runs.Paced: PHASE_LINES a phase at most, whatever its
+    size), and its last line with its counts and seconds; the faces phase ends at the CLI's new_faces fact. The phases
+    phase_fact says, not the bake's, which logs each folder itself (bake_after_index). A run
+    killed part way leaves its last progress line, a minute old at most. A phase begins at a fact with nothing done, or
+    of another phase: each index the process runs (a test's CliRunner runs several) begins its own. Counts only, never
+    a path."""
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._phase = self._paced = None
+
+    def heard(self, fact):
+        kind, phase = fact.get("kind"), fact.get("phase")
+        if kind == "new_faces" and self._phase == "faces":
+            if fact.get("matching_failed"):
+                logger.info("Index, %s: failed after %d s.", PHASE_SAID["faces"], self._paced.took())
+            else:
+                logger.info("Index, %s: ended in %d s, %d new face(s) with a likely name.", PHASE_SAID["faces"],
+                            self._paced.took(), fact.get("likely", 0))
+            self._phase = None
+            return
+        if kind != "phase" or phase not in _PHASE_LABEL:
+            return
+        said, done, of = PHASE_SAID[phase], fact.get("done"), fact.get("of")
+        if phase != self._phase or not done:
+            self._phase = phase
+            self._paced = runs.Paced(count=max(1, (of or 0) // PHASE_LINES), clock=self._clock)
+            if of is None:
+                logger.info("Index, %s: began.", said)
+            else:
+                logger.info("Index, %s: began, %d photo(s) to do.", said, of)
+        elif done >= of:
+            logger.info("Index, %s: %d of %d photo(s) done in %d s.", said, done, of, self._paced.took())
+            self._phase = None
+        elif self._paced.due(done):
+            logger.info("Index, %s: %d of %d photo(s) so far.", said, done, of)
+
 
 #: Longest person's line worth putting on a progress bar. Past this it is ellipsised in the page anyway, so a truncated
 #: sentence is all anyone can read. A fact's sentence is shown whole.
