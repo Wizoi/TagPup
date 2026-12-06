@@ -1032,3 +1032,43 @@ class TheWatchesThemselves(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AWholeSyncRereadingChangedRows(unittest.TestCase):
+    """#3632: files rewritten by another program in bulk leave rows whose stamps no longer describe them; the sync reads
+    each on the share (refresh_rows.reread) after its walk. While it reads, its run says how far -- reading what changed,
+    N of M files -- as the read for a moved folder's files does, so the Activity page does not call it stuck."""
+
+    def test_says_how_far_its_reread_of_changed_rows_got(self):
+        home = own_home.for_test(self, prefix="watcher_reread_")
+        library = Library(home.library("harbour.db"))
+        schema.ensure(library.path)
+        root = os.path.join(home.root, "Photos")
+        os.makedirs(root)
+        photos = [a_jpeg(os.path.join(root, "Regatta - %d.jpg" % n)) for n in range(5)]
+        for photo in photos:
+            seed(library.path, photo)
+        for photo in photos:                      # rewritten by another program: a size the rows do not hold
+            with open(photo, "ab") as handle:
+                handle.write(b"\0")
+        said = []
+
+        def watch(tags, *args, **kwargs):         # called for each record read, inside its batch: what the run says now
+            [run] = job_runs.under_way(library.path)
+            said.append(dict(run.progress))
+            return []
+
+        runtime = Runtime()
+        watcher = watching.Watcher(lambda: [library], lambda lib: [root],
+                                   lambda lib, folder: runtime.sync(lib, folder=folder, apply=False),
+                                   images.is_photo, whole=recurring.sync_whole, debounce=0.5, recheck=0.2, tick=0.05)
+        with mock.patch.object(recorded_runs, "PROGRESS_EVERY", 0), mock.patch.object(refresh_rows, "BATCH", 2), \
+                mock.patch.object(refresh_rows, "people_in_photo", watch), \
+                mock.patch.object(sync_service, "LOG_SECONDS", 0), \
+                self.assertLogs("tagpup.services.sync", level="INFO") as logged:
+            watcher._run(library, None)
+        self.assertEqual(5, len(said), "the sync read the five rewritten files")
+        self.assertEqual(("after_the_walk", {"done": 2, "of": 5}), (said[2]["phase"], said[2]["counts"]),
+                         "the third file's batch began after the first said how far it had got")
+        self.assertEqual(("after_the_walk", {"done": 4, "of": 5}), (said[4]["phase"], said[4]["counts"]))
+        self.assertIn("reading what changed: 2 of 5 file(s) read so far", "\n".join(logged.output))
