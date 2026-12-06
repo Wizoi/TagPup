@@ -429,7 +429,7 @@ def _as_recorded(changes):
     blank = {(table, column) for table, _key, column, _to_row_form, _to_native_form in JSON_COLUMNS}
     kept = []
     for each in changes:
-        columns = [column for column in each.new or () if (each.table, column) in blank]
+        columns = [column for column in each.new if (each.table, column) in blank]
         kept.append(journal.RowChange(each.action, each.table, each.key, dict(each.old, **dict.fromkeys(columns)),
                                       dict(each.new, **dict.fromkeys(columns))) if columns else each)
     return kept
