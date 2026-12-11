@@ -30,6 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 #: Read by a route and no path: a flag, a number, an id, a tag or a person's name, text.
 NOT_A_PATH = frozenset({
+    # the remote door's sign-in and invite (tagpup.web.auth): a person's login, password and token, and a flag
+    "keep", "login", "password", "token",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",

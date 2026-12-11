@@ -172,5 +172,5 @@ WORKBENCH_PAGE = "workbench"
 #: and a library called so would be read at /workbench/ as that page; gui and gui_tagpup were the pages' folders before
 #: web/, kept so that no library takes a name an old bookmark or link still reaches for. The
 #: "library name" kind of tagpup.core.validation refuses them.
-ROUTES = frozenset({ACTIVITY_PAGE, WORKBENCH_PAGE, "api", "common", "gui", "gui_tagpup"})
+ROUTES = frozenset({ACTIVITY_PAGE, WORKBENCH_PAGE, "api", "common", "gui", "gui_tagpup", "signin", "welcome"})
 

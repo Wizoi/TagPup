@@ -242,7 +242,12 @@ programs only. A moved module takes every importer with it and leaves nothing at
   one Waitress process: TagPup (Home, which is On This Day; browse, tag, the library views, search) on port 8090 and TagTuner
   (People: Identify Faces, Review People) on 8080. Both apps serve the Roots dialog (`tagpup/web/roots_routes.py`) and
   a library's workbench page (its Settings, History and Tags, `tagpup/web/workbench_routes.py`). The library comes from the URL. It listens on this
-  PC only (127.0.0.1 and ::1) until phase 10 adds logins. Also served: the Activity page (`/activity/`, the
+  PC only (127.0.0.1 and ::1). **Two doors** (docs/plans/logins-roles-and-public-access.md): one app per (kind, door),
+  `by_port` picking by the port. The local door (8090, 8080) trusts this PC as before; the remote door (8091, 8081,
+  `tagpup_web.REMOTE_PORTS`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
+  answers a signed-in person: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
+  cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
+  `security.guard`), its sign-in pages `web/signin/`; identity add-ons `tagpup/web/identity/` (none yet). Also served: the Activity page (`/activity/`, the
   background work of every library, loopback only; every run's lifecycle -- its claim, progress, failure and end -- is
   `services/job_runs.run`; why a run failed is one Failure, a kind and its sentence, of
   `services/job_runs.failure`, written in its row, and Needs you, `services/activity.needs_you`, reads the rows). The **CLI**

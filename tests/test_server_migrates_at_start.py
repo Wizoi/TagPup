@@ -87,7 +87,7 @@ class TheServerMigratesAtStart(unittest.TestCase):
         # at once found them held and exited PORTS_TAKEN (docs/findings.md, #2217).
         order = []
         with mock.patch.dict(os.environ, {"TAGPUP_WEB_NO_WARMUP": "1"}), \
-                mock.patch.object(tagpup_web.web, "bind_all", side_effect=lambda ports, listen: []), \
+                mock.patch.object(tagpup_web.web, "bind_all", side_effect=lambda ports, listen, remote=(): []), \
                 mock.patch.object(tagpup_web.logs, "to_file", return_value="(no log file)"), \
                 mock.patch.object(library_actions, "bring_up_to_date_in_background",
                                   side_effect=lambda libraries: order.append(("bring", [lib.path for lib in libraries]))), \

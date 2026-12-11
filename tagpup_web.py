@@ -42,6 +42,7 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
+from tagpup.web import security  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
 logger = logging.getLogger("tagpup_web")
@@ -49,6 +50,9 @@ logger = logging.getLogger("tagpup_web")
 #: The port each app answers on, as they always have. The apps are told them, so a page
 #: can link to the other (/api/apps).
 PORTS = {"tagpup": 8090, "tuner": 8080}
+#: The remote door's port of each app (docs/plans/logins-roles-and-public-access.md, "Two doors"): bound on this PC's
+#: loopback only, for a proxy on this PC, and only when TAGPUP_REMOTE_HOSTS names the hosts it is reached by.
+REMOTE_PORTS = {"tagpup": 8091, "tuner": 8081}
 
 #: The reloader's environment variables: `_CHILD` marks the process holding the
 #: server, `_RELOADED` a restart.
@@ -117,6 +121,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tagpup-port", type=int, default=PORTS["tagpup"])
     parser.add_argument("--tuner-port", type=int, default=PORTS["tuner"])
+    parser.add_argument("--tagpup-remote-port", type=int, default=REMOTE_PORTS["tagpup"])
+    parser.add_argument("--tuner-remote-port", type=int, default=REMOTE_PORTS["tuner"])
     parser.add_argument("--db", default=None,
                         help="serve this library (a name in the data folder, or a path) to a URL naming "
                              "none, making it if it is missing: for a sandbox or a test. Normally none: a "
@@ -173,6 +179,12 @@ def main(argv=None):
         runtimes.retire_run_logs()
 
     ports = {"tagpup": args.tagpup_port, "tuner": args.tuner_port}
+    # The remote door only where a deployment names the hosts a proxy reaches it by; said once, so a door that does
+    # not answer is not a mystery.
+    remote_ports = {"tagpup": args.tagpup_remote_port, "tuner": args.tuner_remote_port} if security.remote_hosts() else {}
+    if os.environ.get(RELOADER + "_CHILD"):
+        logger.info("The remote door: %s", "ports %s" % ", ".join(str(port) for port in remote_ports.values())
+                    if remote_ports else "not bound, TAGPUP_REMOTE_HOSTS is not set")
     version = tagpup_config.code_version()
     sockets = None
     opened = False
@@ -192,7 +204,7 @@ def main(argv=None):
             if args.reload:
                 break   # the reloader's child binds, in serve()
             try:
-                sockets = web.bind_all(list(ports.values()), args.listen)
+                sockets = web.bind_all(list(ports.values()), args.listen, remote=list(remote_ports.values()))
                 break
             except OSError as e:
                 tell("The ports are not free yet (%s); trying again." % e)
@@ -207,7 +219,7 @@ def main(argv=None):
         # any model is started, so a start that loses them -- a launch took them while an
         # install waited out a job -- exits at once having begun nothing (docs/findings.md, #805).
         try:
-            sockets = web.bind_all(list(ports.values()), args.listen)
+            sockets = web.bind_all(list(ports.values()), args.listen, remote=list(remote_ports.values()))
         except OSError as e:
             logger.warning("The ports are held by another server (%s); this one is not started.", e)
             return launcher.PORTS_TAKEN
@@ -250,6 +262,9 @@ def main(argv=None):
     lifecycle = Lifecycle(version=version, background=background, launcher_token=launch_token, runtime=runtime)
     apps = {ports[kind]: web.create_app(kind, startup=startup, runtime=runtime, ports=ports, lifecycle=lifecycle)
             for kind in ("tagpup", "tuner")}
+    apps.update({remote_ports[kind]: web.create_app(kind, startup=startup, runtime=runtime, ports=remote_ports,
+                                                    lifecycle=lifecycle, door=security.REMOTE_DOOR)
+                 for kind in remote_ports})
     # Each library's migrations now, beside the serving, not in the first request (#661); a drain
     # waits for them (Lifecycle.long_work, #664).
     library_actions.bring_up_to_date_in_background(served_libraries(startup))

@@ -43,6 +43,10 @@
  * naming a version other than the one before is announced as a `tagpup:updated` event,
  * which web/common/roots-banner.js shows as a banner asking to reload. Not reloaded for
  * the owner: a caption half typed would go with it.
+ *
+ * At the remote door (tagpup/web/auth.py) every write carries X-TagPup: 1, which a form of another site cannot send,
+ * and a 401 (no session, or one ended: signed out in another tab, disabled) sends the page to /signin?next=<where it
+ * was>, once.
  */
 
 /** How long a request waits out a server moving onto a new version. */
@@ -55,7 +59,7 @@ const RESTART_RETRY_MS = 1000;
 const FIRST_FAILURE_RETRY_MS = 1500;
 
 /** First URL parts that are no library's name: the routes (tagpup.core.library.ROUTES; tests/test_library.py holds the two alike). */
-const NOT_A_LIBRARY = ['activity', 'api', 'common', 'gui', 'gui_tagpup', 'workbench'];
+const NOT_A_LIBRARY = ['activity', 'api', 'common', 'gui', 'gui_tagpup', 'signin', 'welcome', 'workbench'];
 
 /**
  * The library a page's URL path names, or '' for none: its first part that is neither
@@ -193,17 +197,40 @@ function fetchThroughAnUpdate(url, options, started = Date.now(), updating = fal
     });
 }
 
+/** Pages that are the sign-in's own: a 401 there is the page's to show, not a move to itself. */
+const SIGN_IN_PAGES = ['/signin', '/welcome'];
+let signInAsked = false;
+
+/** A 401 from the remote door: the page goes to sign in, keeping its address to come back to. */
+function signInOn401(res) {
+    if (signInAsked || !res || res.status !== 401 || typeof location === 'undefined') return;
+    if (SIGN_IN_PAGES.includes(location.pathname)) return;
+    signInAsked = true;
+    location.assign('/signin?next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+}
+
+/** `options` with X-TagPup: 1 among its headers, a plain object's or a Headers'. */
+function fromThePage(options) {
+    const headers = options && options.headers;
+    if (headers && typeof headers.set === 'function') {
+        headers.set('X-TagPup', '1');
+        return options;
+    }
+    return { ...(options || {}), headers: { ...(headers || {}), 'X-TagPup': '1' } };
+}
+
 /** Requests that write (not GET or HEAD) in flight now; every change is announced on the document as `tagpup:writes` (web/common/batch-strip.js). */
 let writesOut = 0;
 
 function sendTracked(url, options) {
-    if (onlyReads(options)) return fetchThroughAnUpdate(url, options);
+    if (onlyReads(options)) return fetchThroughAnUpdate(url, options).then(res => (signInOn401(res), res));
+    options = fromThePage(options);
     const count = (by) => {
         writesOut += by;
         if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('tagpup:writes', { detail: { writes: writesOut } }));
     };
     count(1);
-    return fetchThroughAnUpdate(url, options).finally(() => count(-1));
+    return fetchThroughAnUpdate(url, options).then(res => (signInOn401(res), res)).finally(() => count(-1));
 }
 
 /**

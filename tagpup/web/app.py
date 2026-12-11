@@ -18,6 +18,11 @@ where each app is, which version answers, the Activity page over every library
 registers. Every
 request passes the process's gate (tagpup.web.lifecycle), which counts it while in
 flight and turns it away while the server moves onto a new version.
+
+Each app is one door's too (`door`; docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door on
+today's ports, this PC's; the remote door on ports of its own (tagpup_web.REMOTE_PORTS), bound on loopback for a proxy
+on this PC, where a person signs in (tagpup.web.auth) and the sign-in pages are served. `by_port` hands each request to
+its port's app, so no route asks which door it is on.
 """
 import errno
 import gzip
@@ -32,7 +37,7 @@ from flask import Blueprint, Flask, Response, abort, current_app, g, jsonify, re
 
 from tagpup import config as tagpup_config
 from tagpup.logs import REQUESTS
-from tagpup.web import (activity_routes, face_routes, folder_routes, history_routes, photo_face_routes, libraries, lifecycle as lifecycles,
+from tagpup.web import (activity_routes, auth, face_routes, folder_routes, history_routes, photo_face_routes, libraries, lifecycle as lifecycles,
                         name_faces_routes, responses, roots_gate, roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes,
                         tagpup_routes, taxonomy_routes, tuner_routes, workbench_routes)
 
@@ -43,6 +48,9 @@ requests_log = logging.getLogger(REQUESTS)
 #: where that is), and the modules both pages share, served to each at common/.
 PAGES = {"tagpup": os.path.join("web", "tagpup"), "tuner": os.path.join("web", "tuner")}
 COMMON = "common"
+#: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome.
+SIGNIN = "signin"
+SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html"}
 ROUTES = {"tagpup": tagpup_routes.routes, "tuner": tuner_routes.routes}
 
 #: A page's own files and what they are sent as. They are never cached: a page that
@@ -80,7 +88,7 @@ SLOW_REQUEST_SECONDS = 1.0
 THREADS = 16
 
 
-def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle=None):
+def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle=None, door=security.LOCAL_DOOR):
     """The Flask app for `kind` ("tagpup" or "tuner"): its page from `pages` (the
     page's folder, by default the one beside the package), `startup`, the Library a
     request naming none is served, and `runtime`, the process's models
@@ -90,11 +98,15 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     it was told): /api/apps tells a page where the other app is, and an app made
     without them knows of none. `lifecycle` is the process's gate and version
     (tagpup.web.lifecycle.Lifecycle), one for both apps; an app made without one has
-    its own."""
+    its own. `door` is the door it answers (tagpup.web.security.LOCAL_DOOR, or REMOTE_DOOR: tagpup.web.auth), one app
+    for each (kind, door)."""
     if kind not in PAGES:
         raise ValueError("no such app: %r" % (kind,))
+    if door not in security.DOORS:
+        raise ValueError("no such door: %r" % (door,))
     app = Flask("tagpup.web." + kind, static_folder=None)
     app.config["APP_KIND"] = kind
+    app.config["DOOR"] = door
     app.config["STARTUP_LIBRARY"] = startup
     app.config["RUNTIME"] = runtime
     # What the pages keep only while used, let go on the runtime's idle timer.
@@ -108,6 +120,7 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     app.json.sort_keys = False
 
     app.before_request(security.guard)
+    app.before_request(auth.require)
     app.before_request(libraries.attach_library)
     app.before_request(name_faces_routes.refuse_writes_while_naming)
     app.before_request(roots_gate.guard)
@@ -136,10 +149,13 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     app.register_blueprint(ROUTES[kind])
     if kind == "tagpup":
         app.register_blueprint(photo_face_routes.routes)
+    if door == security.REMOTE_DOOR:
+        app.register_blueprint(auth.routes)
     _page_routes(app)
-    # The gate outside the library's middleware: a request turned away while the server
-    # drains opens no library.
-    app.wsgi_app = lifecycle.wrap(libraries.LibraryFromUrl(app.wsgi_app, startup))
+    # The gate outside who is asking, and who is asking outside the library's middleware: a request turned away while
+    # the server drains, or by the remote door, opens no library.
+    app.wsgi_app = lifecycle.wrap(auth.Door(
+        libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door))
     return app
 
 
@@ -206,6 +222,12 @@ def _page_routes(app):
     for folder, suffix in libraries.COMMON_FILES:
         app.add_url_rule("/%s/%s/<name>.%s" % (COMMON, folder, suffix), "common_%s_%s" % (folder, suffix), common_file,
                          defaults={"folder": folder, "suffix": suffix})
+    if app.config["DOOR"] == security.REMOTE_DOOR:
+        signin = os.path.join(os.path.dirname(page), SIGNIN)
+        for rule, name in SIGNIN_PAGES.items():
+            app.add_url_rule(rule, "signin_" + name.split(".")[0], lambda name=name: send(signin, name, PAGE_FILES["index.html"]))
+        app.add_url_rule("/%s/<name>.js" % SIGNIN, "signin_script", lambda name: module(signin, name))
+        app.add_url_rule("/%s/<name>.css" % SIGNIN, "signin_style", lambda name: stylesheet(signin, name))
 
 
 def _start_clock():
@@ -388,8 +410,9 @@ def bind(port, listen=LOCAL):
     raise OSError("could not find a port free on both 127.0.0.1 and ::1")
 
 
-def bind_all(ports, listen=LOCAL):
-    """The listening sockets for every port of `ports`, in order: all of them, or none --
+def bind_all(ports, listen=LOCAL, remote=()):
+    """The listening sockets for every port of `ports`, in order, then for every port of `remote`, the remote door's,
+    on this PC's loopback whatever `listen` says (the proxy that forwards to it is on this PC): all of them, or none --
     a port another holds closes the ones already bound, and raises. What a launcher binds
     before it does anything else, so two launches at once do not both start a server
     (tagpup.launcher)."""
@@ -397,6 +420,8 @@ def bind_all(ports, listen=LOCAL):
     try:
         for port in ports:
             sockets += bind(port, listen)
+        for port in remote:
+            sockets += bind(port, LOCAL)
     except BaseException:
         for sock in sockets:
             sock.close()
@@ -411,8 +436,9 @@ def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
     is answered: what opens the browser, since a page opened before that has nothing to
     reach."""
     if sockets is None:
-        sockets = bind_all(list(apps), listen)
-    logger.info("Serving %s, %s", ", ".join("%s on port %d" % (app.config["APP_KIND"], port)
+        sockets = bind_all([port for port, app in apps.items() if app.config["DOOR"] == security.LOCAL_DOOR], listen,
+                           remote=[port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR])
+    logger.info("Serving %s, %s", ", ".join("%s (%s door) on port %d" % (app.config["APP_KIND"], app.config["DOOR"], port)
                                             for port, app in apps.items()),
                 "on this PC only" if listen == LOCAL else "on every interface")
     if ready is not None:

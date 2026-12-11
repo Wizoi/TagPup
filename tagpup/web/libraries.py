@@ -28,7 +28,7 @@ from tagpup.core import validation
 from tagpup.core.library import Library
 from tagpup import runtime
 from tagpup.services import libraries as library_actions
-from tagpup.web import lifecycle, responses
+from tagpup.web import auth, lifecycle, responses
 
 logger = logging.getLogger(__name__)
 
@@ -129,21 +129,42 @@ class Updating(Exception):
 class LibraryFromUrl:
     """WSGI middleware: /<name>/<rest> becomes <rest> for the app, with the Library in
     `environ["tagpup.library"]` and /<name> on SCRIPT_NAME, so url_for still builds the
-    page's URLs. A name that is no library is answered 404 here."""
+    page's URLs. A name that is no library is answered 404 here. `unnamed`: a request naming no library is served the
+    startup library (the local door); the remote door's names one or is served none (tagpup.web.auth)."""
 
-    def __init__(self, app, startup=None):
+    def __init__(self, app, startup=None, unnamed=True):
         self.app = app
         self.startup = startup
+        self.unnamed = unnamed
 
     def _startup_file(self):
         return os.path.basename(self.startup.path) if self.startup is not None else None
+
+    @staticmethod
+    def named_in(path):
+        """(the name, the rest of the path) when the first part of `path` names a library, else None: the one split of
+        a URL, which tagpup.web.auth.Door asks before this middleware opens anything."""
+        match = re.match(r"^/([^/]+)(/.*)?$", path or "/")
+        if match and names_a_library(match.group(1)):
+            return match.group(1), match.group(2) or "/"
+        return None
+
+    def file_name(self, name):
+        """The file name of the library `name` names, as the data folder lists it and a grant names it."""
+        return libraries.for_mode(name + ".db", libraries.is_test_library(self._startup_file() or ""))
+
+    @staticmethod
+    def no_such_library(start_response, name):
+        """What a name that is no library is answered: a library a person is not granted is answered alike."""
+        start_response("404 NOT FOUND", [("Content-Type", "text/plain; charset=utf-8")])
+        return [("There is no library called %s" % name).encode("utf-8")]
 
     def resolve(self, name):
         """The Library `name` names, or None. Test mode follows the startup library: a
         server started on a test library serves test libraries. A name is a library only as a file the data folder lists,
         spelled as it is listed: the name comes from the URL, and joined into a path unchecked it reached any .db on the
         PC (..\\, a drive, a share the PC then looked up) and opened it before security.guard ran (#4292)."""
-        file_name = libraries.for_mode(name + ".db", libraries.is_test_library(self._startup_file() or ""))
+        file_name = self.file_name(name)
         if file_name == self._startup_file():
             # The startup library is the file the server was started on. Looking it up
             # by name in the data folder found the same file only while it lived there.
@@ -198,9 +219,9 @@ class LibraryFromUrl:
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO") or "/"
         environ["tagpup.library"] = None
-        match = re.match(r"^/([^/]+)(/.*)?$", path)
-        if match and names_a_library(match.group(1)):
-            name = match.group(1)
+        named = self.named_in(path)
+        if named:
+            name, rest = named
             try:
                 library = self.resolve(name)
             except library_actions.NewerLibrary as e:
@@ -208,12 +229,11 @@ class LibraryFromUrl:
             except Updating:
                 return self._refuse_updating(environ, start_response)
             if library is None:
-                start_response("404 NOT FOUND", [("Content-Type", "text/plain; charset=utf-8")])
-                return [("There is no library called %s" % name).encode("utf-8")]
+                return self.no_such_library(start_response, name)
             environ["tagpup.library"] = library
             environ["SCRIPT_NAME"] = environ.get("SCRIPT_NAME", "") + "/" + name
-            environ["PATH_INFO"] = match.group(2) or "/"
-        elif self.startup is not None:
+            environ["PATH_INFO"] = rest
+        elif self.startup is not None and self.unnamed:
             if is_page_path(path):
                 location = "/%s%s" % (libraries.picker_name(self._startup_file()), path)
                 if environ.get("QUERY_STRING"):
@@ -253,7 +273,11 @@ def list_libraries():
     that file on every choice."""
     data_dir = tagpup_config.data_dir()
     files = os.listdir(data_dir) if os.path.exists(data_dir) else []
-    return jsonify({"databases": sorted(libraries.picker_names(files, test_mode()))})
+    names = sorted(libraries.picker_names(files, test_mode()))
+    person = auth.person()
+    if person is not None:   # the remote door: only the libraries the person is granted (tagpup.web.auth)
+        names = [name for name in names if person.role_in(libraries.for_mode(name + ".db", test_mode()))]
+    return jsonify({"databases": names})
 
 
 @picker.post("/api/databases/create")

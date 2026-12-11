@@ -302,7 +302,7 @@ class TheLaunchersMain(unittest.TestCase):
     def main(self, ways, bind=None, serve=None):
         ways = list(ways)
         with mock.patch.object(tagpup_web.launcher, "make_way", side_effect=lambda *a, **k: ways.pop(0)), \
-                mock.patch.object(tagpup_web.web, "bind_all", side_effect=bind or (lambda ports, listen: [])) as bound, \
+                mock.patch.object(tagpup_web.web, "bind_all", side_effect=bind or (lambda ports, listen, remote=(): [])) as bound, \
                 mock.patch.object(tagpup_web, "open_page") as opened, \
                 mock.patch.object(tagpup_web.web, "serve", side_effect=serve) as served:
             code = tagpup_web.main(["--open", "tagpup", "--tagpup-port", "7", "--tuner-port", "8"])
@@ -317,7 +317,7 @@ class TheLaunchersMain(unittest.TestCase):
             seen.append(launcher.record(7))
         code, bound, opened, served = self.main([(launcher.SERVE, False)], serve=serve)
         self.assertEqual(0, code)
-        bound.assert_called_once_with([7, 8], "local")
+        bound.assert_called_once_with([7, 8], "local", remote=[])
         self.assertEqual([], seen[0], "served on the sockets it bound")
         lifecycle = served.call_args[0][0][7].config["LIFECYCLE"]
         self.assertTrue(lifecycle.allows_launcher(seen[1]["token"]))
@@ -327,7 +327,7 @@ class TheLaunchersMain(unittest.TestCase):
     def test_a_launch_that_loses_the_ports_to_another_opens_the_winners_page(self):
         binds = [OSError("in use")]
 
-        def bind(ports, listen):
+        def bind(ports, listen, remote=()):
             if binds:
                 raise binds.pop(0)
             return []

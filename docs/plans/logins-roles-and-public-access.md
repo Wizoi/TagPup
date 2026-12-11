@@ -230,8 +230,12 @@ The fix is to decide trust by **which socket the request arrived on**, which a p
 
 The Host rule makes a misconfigured proxy fail closed: point `cloudflared` at 8090 and every request is refused,
 because its Host is `photos.example.org`, which the local door no longer accepts. The proxy-header rule catches a
-proxy that rewrites Host to `localhost`. `TAGPUP_ALLOWED_HOSTS` (today's phone name on the local door) is retired in the
-cut that adds the remote door, and the phone's `tailscale serve` is pointed at 8091.
+proxy that rewrites Host to `localhost`. **The owner's tailnet stays on the local door** (owner, 2026-12-11:
+"Tailscale and running local PCs seem the same"): `TAGPUP_ALLOWED_HOSTS` keeps naming the phone's tailnet name there,
+and a request for that name may carry `tailscale serve`'s headers; a proxy header on a request for a local name is
+still refused. The remote door is for family and the internet. A deployment that does not trust its tailnet points
+`tailscale serve` at 8091 and leaves `TAGPUP_ALLOWED_HOSTS` unset. The launcher's token for the local door (Q1) waits
+until it can let the trusted tailnet in too; until then the local door's trust is as before.
 
 The door is told to the app by `by_port` (it already picks the app by `SERVER_PORT`): the remote port's app is built
 with `door="remote"`, one Flask app per (kind, door), so no route ever asks which door it is on; the guards do.
@@ -334,7 +338,10 @@ Each one concern, under 1,200 added lines, the security reviewer and the named o
 2. **Data: accounts.** `store/accounts.py`, `services/accounts.py`, the scrypt hashing, sessions, invites, events, the
    lock-out; the `changes.actor` / `job_runs.actor` migration; the journal's own-change undo rule. No route yet.
    (Data; about 700 lines.)
-3. **Integration: the remote door.** Needs cut 2's sessions. The second ports, `create_app(door=)`, `auth.Door`, `auth.NEEDS` with all 119
+3. **Integration: the remote door.** Needs cut 2's sessions (cut 2a built, 2f18f796). Built in two merges: **3a** the
+   door itself (ports, `door=`, `auth.Door`, sign-in, sign-out, `/api/me`, the Host and proxy rules, the headers, and
+   `auth.NEEDS` with the routes a viewer's grid, Today and the phone need; anything unlisted refused on the remote
+   door); **3b** every other route classified and the guard test that fails on an unclassified one. The second ports, `create_app(door=)`, `auth.Door`, `auth.NEEDS` with all 119
    routes classified, `auth.require`, the classification guard test, the Host-per-door and proxy-header rules,
    `TAGPUP_REMOTE_HOSTS` replacing `TAGPUP_ALLOWED_HOSTS`, the security headers, `/api/me`, `/api/signin`,
    `/api/signout`, and the empty identity interface (`tagpup/web/identity/`, native only). (Integration; about 900

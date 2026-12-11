@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in - TagPup</title>
+    <link rel="stylesheet" href="common/theme.css">
+    <link rel="stylesheet" href="signin/signin.css">
+</head>
+<body>
+    <main class="signin">
+        <h1>TagPup</h1>
+        <form id="signin-form">
+            <label>Login <input id="signin-login" name="login" autocomplete="username" required></label>
+            <label>Password <input id="signin-password" name="password" type="password" autocomplete="current-password" required></label>
+            <label class="signin-keep"><input id="signin-keep" type="checkbox"> Keep me signed in</label>
+            <button type="submit">Sign in</button>
+            <p id="signin-said" class="signin-said" role="alert"></p>
+        </form>
+    </main>
+    <script type="module" src="signin/signin.js"></script>
+</body>
+</html>
