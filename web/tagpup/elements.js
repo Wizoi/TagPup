@@ -104,6 +104,11 @@ export const btnCopyPath = document.getElementById('btn-copy-path');
 export const inputSmartRenameOne = document.getElementById('input-smart-rename-one');
 export const btnSmartRenameOne = document.getElementById('btn-smart-rename-one');
 export const detailSize = document.getElementById('detail-size');
+export const detailTakenFact = document.getElementById('detail-taken-fact');
+export const detailTakenText = document.getElementById('detail-taken-text');
+export const detailWords = document.getElementById('detail-words');
+export const detailTitleText = document.getElementById('detail-title-text');
+export const detailCaptionText = document.getElementById('detail-caption-text');
 // The Date Taken of the open photo, a field the one Save writes (edits.js).
 export const inputDateTaken = document.getElementById('input-date-taken');
 export const detailCamera = document.getElementById('detail-camera');

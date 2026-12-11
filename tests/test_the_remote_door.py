@@ -509,6 +509,38 @@ class WhateverTheRole(RemoteDoor):
                 self.assertEqual(403, reply.status_code)
                 self.assertEqual(security.this_pc_only(path.replace("/library", "", 1)), reply.get_json()["error"])
 
+    def test_no_role_makes_a_library_and_each_is_offered_only_the_libraries_it_holds(self):
+        """Making a library is this PC's alone (its root is this machine's): refused at the remote door to the admin too, and
+        the picker offers a person their grants only, the admin every library."""
+        self.person("tern", {"library.db": accounts.CONTRIBUTOR, "meadow.db": accounts.VIEWER})
+        offered = {"wren": ["library"], "tern": ["library", "meadow"], "warden": ["library", "meadow"]}
+        for login, libraries in offered.items():
+            client, _ = self.signed_in(login)
+            with self.subTest(login=login):
+                self.assertEqual(libraries, self.get(client, "/api/databases").get_json()["databases"])
+                made = client.post("/api/databases/create", base_url=REMOTE, headers=SIGNED, json={"name": "harbour"})
+                self.assertEqual((403, security.this_pc_only("/api/databases/create")),
+                                 (made.status_code, made.get_json()["error"]))
+                self.assertFalse(os.path.exists(self.home.library("harbour.db")))
+
+    def test_today_of_a_library_with_no_photo_of_the_day_is_its_empty_state_not_a_failure(self):
+        """The page draws the reply's fallback ("No photo in this library has a date."): a JSON 200 at the remote door."""
+        client, _ = self.signed_in("wren")
+        reply = client.get("/library/api/today", base_url=REMOTE, headers=SIGNED,
+                           query_string={"md": "12-11", "year": "2026", "scope": "day"})
+        self.assertEqual((200, "none"), (reply.status_code, reply.get_json()["fallback"]["shown"]))
+
+    def test_this_app_is_named_on_the_pages_own_origin_never_its_loopback_port(self):
+        """The workbench's Home and Browse go to TagPup's address from /api/apps: at the remote door its own path, which the
+        browser keeps on the proxy's https name and port, not http at this PC's loopback port."""
+        made = web.create_app("tagpup", startup=self.library, runtime=self.runtime, door=security.REMOTE_DOOR,
+                              ports={"tagpup": 8091, "tuner": 8081})
+        made.testing = True
+        client, _ = self.signed_in("wren", app=made)
+        for path, own in (("/library/api/apps", "/library/"), ("/api/apps", "/")):
+            with self.subTest(path=path):
+                self.assertEqual(own, self.get(client, path, headers=SIGNED).get_json()["apps"]["tagpup"])
+
     def test_every_route_is_classified_for_roles(self):
         """A route added to either app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
         unclassified = sorted(
