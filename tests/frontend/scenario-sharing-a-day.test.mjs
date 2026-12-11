@@ -245,7 +245,7 @@ describe("sharing a day as a picture", () => {
     assert.equal(title(), "On This Day · March 2", "the nearest day names that day, not the date asked");
   });
 
-  test("the title takes a band above the years on each shape, 1 to 4 years, nothing under it; a long title is fitted on the phone", async (t) => {
+  test("the title takes a band above the years on each shape, 1 to 4 years, nothing under it; a long title shrinks to fit on the phone", async (t) => {
     for (const years of [1, 4]) {
       const ctx = await desktop(t, { change: yearsOf(years), glyph: 0.6 });
       await share(ctx);
@@ -272,7 +272,10 @@ describe("sharing a day as a picture", () => {
     ctx.seen.painted.length = 0;
     await choose(ctx, '[value="mobile"]');
     const [text, x, , px] = placed(ctx)[0];
-    assert.ok(text.endsWith("..."), "too long for the phone's width: cut with dots, not off the canvas");
+    const unit = Math.round(1080 * 0.065);
+    assert.ok(px < unit, `too long for the phone's width at its size: smaller (${px} of ${unit})`);
+    assert.ok(px >= Math.round(unit * 0.6), "no smaller than three fifths of its size");
+    assert.ok(!text.endsWith("...") || px === Math.round(unit * 0.6), "cut with dots only once at its smallest");
     assert.ok(x + text.length * 0.6 * px <= 1080 - x + 1, "inside both margins");
   });
 
