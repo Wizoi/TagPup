@@ -55,3 +55,4 @@ Findings fixed before 2026-09-23 are in the git log (`git log --grep="^fix"`). T
 
 | # | Found | Finding | Status |
 |---|---|---|---|
+| 4318 | 2026-12-11 follow-up review of logins cut 3a's fixes | low: a viewer's pages still ask for what #4309 and #4311 took away (Today's hidden list on opening the menu, web/tagpup/mobile-today.js and today-hidden.js; the Folders tab's roots, navigator.js) and show the 403 sentence; and folder-children without a path (the library's own roots only) is refused with the path form. Cut 3b: a role-aware page, and the path form told apart from the roots listing. user action: a viewer opens Today's menu or Folders at the remote door. | open |

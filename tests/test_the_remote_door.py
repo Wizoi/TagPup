@@ -1,0 +1,313 @@
+"""The remote door: family sign in at a port of its own that a proxy on this PC forwards to, and see only what their
+role and their grants allow; the owner's own door is as it was (Integration, I12; docs/plans/logins-roles-and-public-
+access.md, cut 3a). Each test in a home of its own, through Flask's test client at https://photos.example.org.
+"""
+import os
+import socket
+import sys
+import unittest
+from unittest import mock
+
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_home  # noqa: E402
+import photo_rows  # noqa: E402
+
+from tagpup import launcher  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.runtime import Runtime  # noqa: E402
+from tagpup.services import accounts  # noqa: E402
+from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.store import accounts as accounts_store  # noqa: E402
+from tagpup.store import db  # noqa: E402
+from tagpup.web import app as web  # noqa: E402
+from tagpup.web import auth, security  # noqa: E402
+from tagpup.web.lifecycle import Lifecycle  # noqa: E402
+
+HOST = "photos.example.org"
+REMOTE = "https://" + HOST
+PASSWORD = "a long meadow walk"
+SIGNED = {"X-TagPup": "1"}
+
+
+class RemoteDoor(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self)
+        environ = mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": HOST})
+        environ.start()
+        self.addCleanup(environ.stop)
+        cheap = accounts.cheap_hashing_for_tests()
+        cheap.__enter__()
+        self.addCleanup(cheap.__exit__, None, None, None)
+        accounts.forget_limits()
+        for name in ("library.db", "meadow.db"):
+            library_actions.create(self.home.library(name))
+        self.library = Library(self.home.library("library.db"))
+        self.photo = os.path.join(self.home.root, "lake.jpg")
+        Image.new("RGB", (60, 30)).save(self.photo)
+        conn = db.connect(self.library.path)
+        try:
+            self.photo_id = photo_rows.add_read(conn, self.photo, {})
+            conn.commit()
+        finally:
+            conn.close()
+        self.accounts = accounts.file_in(self.home.data)
+        self.admin = accounts.make_first_admin(self.accounts, "warden", "Ada Warden", PASSWORD).details["person_id"]
+        self.viewer = self.person("wren", {"library.db": accounts.VIEWER})
+        self.runtime = Runtime()
+
+    def person(self, login, grants):
+        made = accounts.add_person(self.accounts, login, login.title() + " Holloway", grants=grants)
+        token = accounts.invite(self.accounts, made.details["person_id"]).details["token"]
+        accounts.accept_invite(self.accounts, token, PASSWORD, "test")
+        return made.details["person_id"]
+
+    def app(self, door=security.REMOTE_DOOR, kind="tagpup", lifecycle=None):
+        made = web.create_app(kind, startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
+        made.testing = True
+        return made
+
+    def signed_in(self, login="wren", app=None, keep=False):
+        client = (app or self.app()).test_client()
+        reply = client.post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                            json={"login": login, "password": PASSWORD, "keep": keep})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        return client, reply
+
+    @staticmethod
+    def get(client, path, **kwargs):
+        return client.get(path, base_url=REMOTE, **kwargs)
+
+
+class AProxyAtTheWrongDoor(RemoteDoor):
+    def test_a_proxy_pointed_at_the_local_door_with_a_remote_host_is_refused(self):
+        reply = self.app(security.LOCAL_DOOR).test_client().get("/library/api/tags", base_url=REMOTE)
+        self.assertEqual(403, reply.status_code)
+        self.assertIn(b"Invalid Host", reply.data)
+
+    def test_the_local_door_is_as_it_was(self):
+        client = self.app(security.LOCAL_DOOR).test_client()
+        reply = client.get("/library/api/tags")
+        self.assertEqual(200, reply.status_code)
+        self.assertNotIn("Content-Security-Policy", reply.headers)
+        self.assertEqual(404, client.post("/api/signin", json={"login": "wren", "password": PASSWORD}).status_code)
+        self.assertEqual(200, client.get("/library/api/photo-file", query_string={"path": self.photo}).status_code)
+
+    def test_a_remote_host_the_deployment_did_not_name_is_refused_and_reads_no_accounts(self):
+        with mock.patch.object(accounts, "session") as session:
+            reply = self.app().test_client().get("/library/api/tags", base_url="https://elsewhere.example.org")
+        self.assertEqual(403, reply.status_code)
+        session.assert_not_called()
+
+
+class AStranger(RemoteDoor):
+    def test_a_forged_identity_header_is_ignored(self):
+        client = self.app().test_client()
+        for header in ({"Tailscale-User-Login": "warden"}, {"Cf-Access-Authenticated-User-Email": "warden@example.org"}):
+            with self.subTest(header=header):
+                reply = self.get(client, "/library/api/tags", headers=header)
+                self.assertEqual((401, auth.SIGN_IN_FIRST), (reply.status_code, reply.get_json()["error"]))
+
+    def test_a_page_goes_to_sign_in_keeping_its_address_and_the_sign_in_page_answers(self):
+        client = self.app().test_client()
+        reply = self.get(client, "/library/mobile.html", query_string={"tab": "today"})
+        self.assertEqual(302, reply.status_code)
+        self.assertEqual("/signin?next=%2Flibrary%2Fmobile.html%3Ftab%3Dtoday", reply.headers["Location"])
+        for path in ("/signin", "/welcome", "/signin/signin.js", "/common/api.js", "/common/theme.css"):
+            with self.subTest(path=path):
+                self.assertEqual(200, self.get(client, path).status_code)
+
+    def test_a_library_is_not_there_for_a_stranger_even_under_a_public_path(self):
+        reply = self.get(self.app().test_client(), "/library/common/api.js")
+        self.assertEqual((404, b"There is no library called library"), (reply.status_code, reply.data))
+
+    def test_a_change_without_the_pages_header_is_refused(self):
+        client = self.app().test_client()
+        reply = client.post("/api/signin", base_url=REMOTE, json={"login": "wren", "password": PASSWORD})
+        self.assertEqual((403, auth.NOT_FROM_A_PAGE), (reply.status_code, reply.get_json()["error"]))
+        reply = client.post("/api/signin", base_url=REMOTE, headers={**SIGNED, "Origin": "https://evil.example.org"},
+                            json={"login": "wren", "password": PASSWORD})
+        self.assertEqual(403, reply.status_code)
+        self.assertNotIn("Set-Cookie", reply.headers)
+
+    def test_the_accounts_file_missing_is_503_never_open(self):
+        client, _ = self.signed_in()
+        os.remove(self.accounts)
+        for asked in (client, self.app().test_client()):
+            for path in ("/library/api/tags", "/signin"):
+                reply = self.get(asked, path)
+                self.assertEqual(503, reply.status_code, path)
+                self.assertEqual(auth.UNAVAILABLE, reply.get_json()["error"])
+
+
+class AViewer(RemoteDoor):
+    def test_sees_the_grid_and_a_photo_by_id_and_nothing_else(self):
+        client, signed = self.signed_in()
+        cookie = signed.headers["Set-Cookie"]
+        for part in ("__Host-tagpup=", "Secure", "HttpOnly", "SameSite=Lax", "Path=/"):
+            self.assertIn(part, cookie)
+        self.assertNotIn("Expires", cookie, "a session cookie unless kept")
+        self.assertEqual(["library"], self.get(client, "/api/databases").get_json()["databases"])
+        self.assertEqual({"library.db": "viewer"}, self.get(client, "/api/me").get_json()["roles"])
+        for path in ("/library/api/tags", "/library/api/people", "/library/api/library/photo?id=%d" % self.photo_id, "/library/mobile.html"):
+            with self.subTest(path=path):
+                self.assertEqual(200, self.get(client, path).status_code, path)
+        photo = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id})
+        self.assertEqual((200, "image/jpeg"), (photo.status_code, photo.mimetype))
+        for header, value in auth.HARDENING:
+            self.assertEqual(value, photo.headers[header])
+        ungranted, unknown = self.get(client, "/meadow/api/tags"), self.get(client, "/nowhere/api/tags")
+        self.assertEqual((404, b"There is no library called meadow"), (ungranted.status_code, ungranted.data))
+        self.assertEqual(404, unknown.status_code)
+        self.assertEqual((403, auth.NOT_OFFERED), (self.get(client, "/library/api/history").status_code,
+                                                   self.get(client, "/library/api/history").get_json()["error"]))
+        by_path = self.get(client, "/library/api/photo-file", query_string={"path": self.photo})
+        self.assertEqual(403, by_path.status_code)
+        self.assertEqual(403, self.get(client, "/api/tags").status_code, "a library is named")
+        hide = client.post("/library/api/today/hide", base_url=REMOTE, headers=SIGNED, json={"id": self.photo_id})
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (hide.status_code, hide.get_json()["error"]))
+        hidden = self.get(client, "/library/api/today/hidden")
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (hidden.status_code, hidden.get_json()["error"]),
+                         "what the admin hid, and who, is the admin's")
+
+    def test_cannot_list_a_folder_of_the_pc_by_its_path(self):
+        client, _ = self.signed_in()
+        for folder in (self.home.data, self.home.root):
+            with self.subTest(folder=folder):
+                reply = self.get(client, "/library/api/library/folder-children", query_string={"path": folder})
+                self.assertEqual((403, auth.NOT_OFFERED), (reply.status_code, reply.get_json()["error"]))
+
+    def test_a_scanner_posting_a_list_to_sign_in_is_refused_not_a_crash(self):
+        client = self.app().test_client()
+        for route in ("/api/signin", "/api/welcome"):
+            with self.subTest(route=route):
+                reply = client.post(route, base_url=REMOTE, headers=SIGNED, json=[1])
+                self.assertLess(reply.status_code, 500, reply.get_data(as_text=True))
+                self.assertFalse(reply.get_json()["success"])
+
+    def test_is_signed_out_at_their_next_request_once_the_admin_disables_them(self):
+        client, _ = self.signed_in()
+        self.assertEqual(200, self.get(client, "/library/api/tags").status_code)
+        self.assertEqual(1, accounts.disable(self.accounts, self.viewer, by=self.admin).changed)
+        self.assertEqual(401, self.get(client, "/library/api/tags").status_code)
+
+    def test_two_tabs_one_signs_out_the_other_is_401(self):
+        first, signed = self.signed_in()
+        second = self.app().test_client()
+        second.set_cookie(auth.COOKIE, first.get_cookie(auth.COOKIE, domain=HOST).value, domain=HOST, secure=True)
+        self.assertEqual(200, self.get(second, "/library/api/tags").status_code)
+        out = first.post("/api/signout", base_url=REMOTE, headers=SIGNED)
+        self.assertEqual((200, 1), (out.status_code, out.get_json()["changed"]))
+        self.assertEqual(401, self.get(second, "/library/api/tags").status_code)
+
+    def test_a_rapid_sign_in_out_and_in_leaves_one_session_that_works(self):
+        client, _ = self.signed_in()
+        old = client.get_cookie(auth.COOKIE, domain=HOST).value
+        client.post("/api/signout", base_url=REMOTE, headers=SIGNED)
+        self.signed_in(app=None)
+        again, _ = self.signed_in()
+        self.assertEqual(200, self.get(again, "/library/api/tags").status_code)
+        stale = self.app().test_client()
+        stale.set_cookie(auth.COOKIE, old, domain=HOST, secure=True)
+        self.assertEqual(401, self.get(stale, "/library/api/tags").status_code)
+
+    def test_a_server_update_keeps_them_signed_in(self):
+        client, _ = self.signed_in(keep=True)
+        token = client.get_cookie(auth.COOKIE, domain=HOST).value
+        after = self.app().test_client()   # the new version's app, on the same home
+        after.set_cookie(auth.COOKIE, token, domain=HOST, secure=True)
+        self.assertEqual(200, self.get(after, "/library/api/tags").status_code)
+
+    def test_a_burst_of_fifty_thumbnails_hashes_nothing_and_reads_the_accounts_once_each(self):
+        client, _ = self.signed_in()
+        hashed, reads = [], []
+        real_scrypt, real_read = accounts._scrypt, accounts_store.read
+        with mock.patch.object(accounts, "_scrypt", side_effect=lambda *a: hashed.append(1) or real_scrypt(*a)), \
+                mock.patch.object(accounts_store, "read", side_effect=lambda *a: reads.append(1) or real_read(*a)):
+            for _ in range(50):
+                reply = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id, "size": 100})
+                self.assertEqual(200, reply.status_code)
+        self.assertEqual((0, 50), (len(hashed), len(reads)))
+
+    def test_accepts_an_invite_and_is_signed_in(self):
+        made = accounts.add_person(self.accounts, "finch", "Finch Holloway", grants={"meadow.db": accounts.VIEWER})
+        token = accounts.invite(self.accounts, made.details["person_id"]).details["token"]
+        client = self.app().test_client()
+        reply = client.post("/api/welcome", base_url=REMOTE, headers=SIGNED, json={"token": token, "password": PASSWORD})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual(200, self.get(client, "/meadow/api/tags").status_code)
+        again = client.post("/api/welcome", base_url=REMOTE, headers=SIGNED, json={"token": token, "password": PASSWORD})
+        self.assertEqual(accounts.INVITE_GONE, again.get_json()["error"])
+
+
+class AnyoneAtThePublicName(RemoteDoor):
+    def test_is_told_no_version_and_every_answer_is_hardened_the_drains_too(self):
+        lifecycle = Lifecycle(version="20261211-120000-abcdef12", runtime=self.runtime)
+        app = self.app(lifecycle=lifecycle)
+        stranger = app.test_client()
+        answers = [self.get(stranger, "/library/api/tags"), self.get(stranger, "/signin"),
+                   stranger.get("/signin", base_url="https://elsewhere.example.org")]
+        client, signed = self.signed_in(app=app)
+        told = self.get(client, "/library/api/tags")
+        self.assertEqual(lifecycle.version, told.headers.get(launcher.VERSION_HEADER),
+                         "a person signed in is told, so an open page sees an update")
+        for answer in answers + [signed, told]:
+            answer.close()   # a reply not yet closed is a request in flight, which a drain waits for
+        self.assertTrue(lifecycle.drain(seconds=5, lease=60)["drained"])
+        self.addCleanup(lifecycle.resume)
+        answers.append(self.get(stranger, "/library/api/tags"))
+        self.assertEqual([401, 200, 403, 503], [answer.status_code for answer in answers])
+        for answer in answers:
+            with self.subTest(status=answer.status_code):
+                self.assertNotIn(launcher.VERSION_HEADER, answer.headers)
+                for header, value in auth.HARDENING:
+                    self.assertEqual(value, answer.headers.get(header))
+
+    def test_scanning_the_public_name_does_not_hold_up_an_update(self):
+        lifecycle = Lifecycle(version="20261211-120000-abcdef12", runtime=self.runtime)
+        app = self.app(lifecycle=lifecycle)
+        for path in ("/library/api/tags", "/signin", "/wp-login.php"):
+            self.get(app.test_client(), path)
+        self.assertTrue(lifecycle.drain(seconds=5, quiet=15, lease=60)["drained"])
+        lifecycle.resume()
+        client, _ = self.signed_in(app=app)
+        self.get(client, "/library/api/tags")
+        self.assertFalse(lifecycle.drain(seconds=5, quiet=15, lease=60)["drained"], "a family member is using it")
+
+
+class TheRemotePorts(unittest.TestCase):
+    def test_are_bound_on_this_pcs_loopback_even_when_the_local_door_listens_on_the_lan(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        sockets = web.bind_all([], web.LAN, remote=[port])
+        try:
+            self.assertTrue(sockets)
+            self.assertEqual(set(), {sock.getsockname()[0] for sock in sockets} - {"127.0.0.1", "::1"})
+        finally:
+            for sock in sockets:
+                sock.close()
+
+
+class WhateverTheRole(RemoteDoor):
+    def test_what_is_this_pcs_alone_is_refused_at_the_remote_door(self):
+        client, _ = self.signed_in("warden")
+        self.assertEqual(200, self.get(client, "/meadow/api/tags").status_code, "the admin sees every library")
+        for method, path in (("GET", "/api/activity/now"), ("POST", "/api/server/drain"), ("GET", "/library/api/roots"),
+                             ("POST", "/library/api/name-faces/start"), ("POST", "/library/api/browse-folder")):
+            with self.subTest(path=path):
+                reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED)
+                self.assertEqual(403, reply.status_code)
+                self.assertEqual(security.this_pc_only(path.replace("/library", "", 1)), reply.get_json()["error"])
+
+    def test_the_table_names_routes_there_are_and_nothing_this_pcs_alone(self):
+        rules = {(rule.rule, method) for kind in ("tagpup", "tuner") for rule in self.app(kind=kind).url_map.iter_rules()
+                 for method in rule.methods}
+        self.assertEqual([], sorted(key for key in auth.NEEDS if key not in rules))
+        self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS if security.refused_by_door(rule)))
+        self.assertTrue(auth.LIBRARY_FREE <= {rule for rule, _method in auth.NEEDS})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -42,10 +42,11 @@ def flask_routes(kind):
 
     from tagpup.runtime import Runtime
     from tagpup.web import app as web
+    from tagpup.web import security
 
-    app = web.create_app(kind, runtime=Runtime())
     out = {}
-    for rule in app.url_map.iter_rules():
+    apps = [web.create_app(kind, runtime=Runtime(), door=door) for door in security.DOORS]
+    for app, rule in ((made, rule) for made in apps for rule in made.url_map.iter_rules()):
         if not rule.rule.startswith("/api/"):
             continue
         view = app.view_functions[rule.endpoint]

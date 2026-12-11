@@ -279,6 +279,11 @@ SCENARIOS = {
             "time, the next waiting and saying for whom; at most four files at once, fewer as the free commit shrinks, "
             "none below its floor; a test hung is ended at its timeout; the run killed mid-file leaves nothing running; "
             "a test process that loads the search code holds megabytes, not gigabytes."),
+    "I25": ("apps", "Family reach TagPup through a proxy at the remote door: a stranger is sent to sign in (a forged "
+            "identity header changes nothing), a viewer sees the grid, Today and a photo by its id of the library they are "
+            "granted and no other, nothing this PC's alone and no file by its path, whatever the role; disabled, or "
+            "signed out in another tab, the next request is 401; a server update keeps them signed in; the accounts "
+            "file gone is 503, never open; a proxy pointed at the owner's own door is refused, and that door is as it was."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -390,6 +395,7 @@ _SCENARIO_FILES = {
     "I22": "scenario-changing-a-librarys-settings scenario-making-a-library",
     "I23": "scenario-answering-the-pages-own-question",
     "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
+    "I25": "test_the_remote_door remote-door-pages",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -768,7 +774,7 @@ _SIZES = {
         "test_time_shift test_tuner_photo_copy_upright test_tuner_reads test_tuner_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_the_remote_door test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

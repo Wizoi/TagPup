@@ -9,16 +9,26 @@ scripts/localserver.py's, run at the top of every handler; here they are one
 The same hook answers what is this PC's alone (THIS_PC_ONLY) to this PC's addresses only, whatever address the server
 listens on (`tagpup_web.py --listen lan`, phase 10's): a second guard beside the loopback sockets (DECISIONS
 2026-09-26). Every route is in it or listed with why it is not (tests/test_every_route_answers_this_pc_or_says_why.py).
+
+Each app is one door's (docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door, today's ports, trusts
+this PC by its address as before; the remote door, ports of its own a proxy on this PC forwards to, trusts the socket,
+not the address (every request a proxy forwards comes from this PC's address). There the Host must be one of
+TAGPUP_REMOTE_HOSTS, what is this PC's alone is refused by door whatever the role, and no file is served by its path.
+Who is asking is tagpup.web.auth's.
 """
 import os
 import urllib.parse
 
-from flask import abort, request
+from flask import abort, current_app, request
 
 from tagpup.web import responses
 
 #: The only hosts the apps answer to.
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+#: The two doors an app may be (tagpup.web.app.create_app's `door`).
+LOCAL_DOOR, REMOTE_DOOR = "local", "remote"
+DOORS = (LOCAL_DOOR, REMOTE_DOOR)
 
 #: The headers a proxy adds to what it forwards (a reverse proxy, `tailscale serve`, a tunnel): a request carrying one
 #: was not made by this PC's own browser, whatever address it came from (own_browser).
@@ -62,6 +72,11 @@ THIS_PC_ONLY = (
     ("/api/autocomplete-folder", _DESKTOP),
 )
 
+#: The entries of THIS_PC_ONLY that are this PC's only because nobody signs in at the local door: the library's views.
+#: On the remote door a signed-in person reaches them by their role (tagpup.web.auth.NEEDS); every other entry the
+#: remote door refuses whatever the role (refused_by_door).
+SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip")
+
 #: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
 #: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724); a
 #: thumbnail, a clip or a face's crop as much as the file, since its load or error says what the library holds (#4295).
@@ -73,22 +88,40 @@ def from_this_pc(remote):
     return remote in LOOPBACK
 
 
+def _entry(path):
+    for prefix, sentence in THIS_PC_ONLY:
+        if path == prefix or path.startswith(prefix + "/"):
+            return prefix, sentence
+    return None, None
+
+
 def this_pc_only(path):
     """The sentence a request for `path` from another address is refused with, or None when `path` is not this PC's
     alone. `path` is a request's path or a route's rule: every entry of THIS_PC_ONLY is spelled out, so a rule's
     variable parts come after it."""
-    for prefix, sentence in THIS_PC_ONLY:
-        if path == prefix or path.startswith(prefix + "/"):
-            return sentence
-    return None
+    return _entry(path)[1]
+
+
+def refused_by_door(path):
+    """The sentence the remote door refuses `path` with whoever asks, or None: what is this PC's alone, but the
+    library's views (SIGNED_IN_MAY), which a signed-in person's role decides."""
+    prefix, sentence = _entry(path)
+    return None if prefix in SIGNED_IN_MAY else sentence
+
+
+def door():
+    """The door of the app answering the request: LOCAL_DOOR or REMOTE_DOOR (tagpup.web.app.create_app)."""
+    return current_app.config.get("DOOR", LOCAL_DOOR)
 
 
 def own_browser():
     """Is the request this PC's own browser's: from this PC's address, for one of this PC's names (LOCAL_HOSTS, not a
     name in TAGPUP_ALLOWED_HOSTS), and carrying no header a proxy adds (PROXY_HEADERS)? `tailscale serve` and a tunnel
     connect from this PC's own address, so the address alone cannot say it (DECISIONS 2026-11-14); their Host is the
-    name they were reached by. What a file named by its path is served to (BY_ID_ONLY, #4293)."""
-    return (from_this_pc(request.remote_addr) and hostname_of(request.headers.get("Host", "")) in LOCAL_HOSTS
+    name they were reached by. Never on the remote door. What a file named by its path is served to (BY_ID_ONLY,
+    #4293)."""
+    return (door() == LOCAL_DOOR and from_this_pc(request.remote_addr)
+            and hostname_of(request.headers.get("Host", "")) in LOCAL_HOSTS
             and not any(name in request.headers for name in PROXY_HEADERS))
 
 
@@ -106,17 +139,34 @@ def hostname_of(authority):
     return authority.split(":")[0].lower()
 
 
+def _named(variable):
+    named = (name.strip().lower() for name in os.environ.get(variable, "").split(","))
+    return tuple(name for name in named if name)
+
+
 def allowed_hosts():
-    """The hosts a request may be for: this PC's, and the names in TAGPUP_ALLOWED_HOSTS (comma-separated, exact): the
-    one name the owner's phone reaches this PC by through `tailscale serve` (DECISIONS 2026-11-14). It is the server's
-    environment, so a changed name counts from the server's next start."""
-    named = (name.strip().lower() for name in os.environ.get("TAGPUP_ALLOWED_HOSTS", "").split(","))
-    return LOCAL_HOSTS + tuple(name for name in named if name)
+    """The hosts a request at the local door may be for: this PC's, and the names in TAGPUP_ALLOWED_HOSTS
+    (comma-separated, exact): the one name the owner's phone reaches this PC by through `tailscale serve` (DECISIONS
+    2026-11-14). It is the server's environment, so a changed name counts from the server's next start."""
+    return LOCAL_HOSTS + _named("TAGPUP_ALLOWED_HOSTS")
 
 
-def refusal(host, origin=None):
-    """Why a request with these Host and Origin headers is refused, or None."""
-    allowed = allowed_hosts()
+def remote_hosts():
+    """The hosts a request at the remote door may be for: the names in TAGPUP_REMOTE_HOSTS (comma-separated, exact),
+    the names a proxy on this PC is reached by (`photos.example.org`); never this PC's own. None set: the remote door
+    is not bound (tagpup_web.py), and an app of it answers no Host."""
+    return _named("TAGPUP_REMOTE_HOSTS")
+
+
+def hosts_of(which):
+    """The hosts a request at door `which` may be for."""
+    return remote_hosts() if which == REMOTE_DOOR else allowed_hosts()
+
+
+def refusal(host, origin=None, allowed=None):
+    """Why a request with these Host and Origin headers is refused, or None. `allowed` is the door's hosts (hosts_of),
+    the local door's when not given."""
+    allowed = allowed_hosts() if allowed is None else allowed
     if hostname_of(host) not in allowed:
         return "Forbidden: Invalid Host Header"
     if origin and hostname_of(urllib.parse.urlparse(origin).netloc) not in allowed:
@@ -132,15 +182,20 @@ def cross_site(path, fetch_site):
 
 
 def guard():
-    """Refuse the request, 403, unless it is local, and one for what is this PC's alone (this_pc_only) from any other
-    address, whatever its method (OPTIONS and HEAD too). Registered as the first before_request hook on every app
+    """Refuse the request, 403, unless its Host and Origin are its door's (hosts_of), and one for what is this PC's
+    alone: at the local door from any other address (this_pc_only), at the remote door from anyone (refused_by_door),
+    whatever its method (OPTIONS and HEAD too). Registered as the first before_request hook on every app
     (tagpup.web.app), so a refused request reaches no other hook and no route."""
-    problem = refusal(request.headers.get("Host", ""), request.headers.get("Origin"))
+    which = door()
+    problem = refusal(request.headers.get("Host", ""), request.headers.get("Origin"), hosts_of(which))
     if problem:
         abort(403, description=problem)
     if cross_site(request.path, request.headers.get("Sec-Fetch-Site")):
         return responses.error(403, "A file is not served to a page of another site")
-    sentence = this_pc_only(request.path)
-    if sentence is not None and not from_this_pc(request.remote_addr):
+    if which == REMOTE_DOOR:
+        sentence = refused_by_door(request.path)
+    else:
+        sentence = this_pc_only(request.path) if not from_this_pc(request.remote_addr) else None
+    if sentence is not None:
         return responses.error(403, sentence)
     return None

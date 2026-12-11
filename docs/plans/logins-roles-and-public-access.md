@@ -230,8 +230,12 @@ The fix is to decide trust by **which socket the request arrived on**, which a p
 
 The Host rule makes a misconfigured proxy fail closed: point `cloudflared` at 8090 and every request is refused,
 because its Host is `photos.example.org`, which the local door no longer accepts. The proxy-header rule catches a
-proxy that rewrites Host to `localhost`. `TAGPUP_ALLOWED_HOSTS` (today's phone name on the local door) is retired in the
-cut that adds the remote door, and the phone's `tailscale serve` is pointed at 8091.
+proxy that rewrites Host to `localhost`. **The owner's tailnet stays on the local door** (owner, 2026-12-11:
+"Tailscale and running local PCs seem the same"): `TAGPUP_ALLOWED_HOSTS` keeps naming the phone's tailnet name there,
+and a request for that name may carry `tailscale serve`'s headers; a proxy header on a request for a local name is
+still refused. The remote door is for family and the internet. A deployment that does not trust its tailnet points
+`tailscale serve` at 8091 and leaves `TAGPUP_ALLOWED_HOSTS` unset. The launcher's token for the local door (Q1) waits
+until it can let the trusted tailnet in too; until then the local door's trust is as before.
 
 The door is told to the app by `by_port` (it already picks the app by `SERVER_PORT`): the remote port's app is built
 with `door="remote"`, one Flask app per (kind, door), so no route ever asks which door it is on; the guards do.
@@ -334,7 +338,10 @@ Each one concern, under 1,200 added lines, the security reviewer and the named o
 2. **Data: accounts.** `store/accounts.py`, `services/accounts.py`, the scrypt hashing, sessions, invites, events, the
    lock-out; the `changes.actor` / `job_runs.actor` migration; the journal's own-change undo rule. No route yet.
    (Data; about 700 lines.)
-3. **Integration: the remote door.** Needs cut 2's sessions. The second ports, `create_app(door=)`, `auth.Door`, `auth.NEEDS` with all 119
+3. **Integration: the remote door.** Needs cut 2's sessions (cut 2a built, 2f18f796). Built in two merges: **3a** the
+   door itself (ports, `door=`, `auth.Door`, sign-in, sign-out, `/api/me`, the Host and proxy rules, the headers, and
+   `auth.NEEDS` with the routes a viewer's grid, Today and the phone need; anything unlisted refused on the remote
+   door); **3b** every other route classified and the guard test that fails on an unclassified one. The second ports, `create_app(door=)`, `auth.Door`, `auth.NEEDS` with all 119
    routes classified, `auth.require`, the classification guard test, the Host-per-door and proxy-header rules,
    `TAGPUP_REMOTE_HOSTS` replacing `TAGPUP_ALLOWED_HOSTS`, the security headers, `/api/me`, `/api/signin`,
    `/api/signout`, and the empty identity interface (`tagpup/web/identity/`, native only). (Integration; about 900
@@ -449,7 +456,7 @@ against the trunk); each cut gets its own.
 | 5 | Checking Cloudflare Access's token was "optional", and "no admin on the public name" was left to Access's policy | On a door whose add-on is `cloudflare-access`, every request needs a valid `Cf-Access-Jwt-Assertion` (the team's key, the application's audience), and the admin role is never granted through that door |
 | 6 | Held: a hole of the local door not yet fixed, described here with its fix (cut 3) | Owner question 1: the launcher's per-install token cookie (cut 3) |
 | 7 | Hashing a password with scrypt takes about 128 MiB; 16 sign-ins at once hold every thread and 2 GiB | At most two hashes at a time (a semaphore in `services/accounts`), and the address and account limits are checked before hashing |
-| 8 | `X-Forwarded-For` is appended to, so its first entry is the client's choice | The door's add-on says the address (`client_address`: `Cf-Connecting-Ip` for `cloudflare-access`, the rightmost `X-Forwarded-For` entry for `tailscale`); with native sign-in alone nothing forwarded is read |
+| 8 | `X-Forwarded-For` is appended to, so its first entry is the client's choice | The door's add-on says the address (`client_address`: `Cf-Connecting-Ip` for `cloudflare-access`, the rightmost `X-Forwarded-For` entry for `tailscale`); with native sign-in alone the rightmost `X-Forwarded-For` entry, the one the proxy on this PC appended, for the limits and the events only (were nothing read, every sign-in would share one address's limit, and one stranger's twenty failures would refuse everyone) |
 | 9 | A refresh of the session map that fails would keep revoked sessions alive | A failed refresh fails closed (503 on the remote door); a change made by another process (the CLI, the other server during a hand-over) is picked up within the 30 seconds, which the design now says instead of "next request" |
 | 10 | Routes the role table did not place | `/api/photo/open`, `open-explorer`, `browse-folder`, `autocomplete-folder`, `folder/on-disk`, `folder/scan`, `library/folder-children?path=` go to this PC only; `/api/databases` lists granted libraries only; `/api/apps` names the public URL on the remote door |
 
