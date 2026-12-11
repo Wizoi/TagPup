@@ -123,9 +123,14 @@ function collageAspect(picks) {
     return COLLAGE_WIDTH_REM / rows.split(' ').reduce((sum, row) => sum + parseFloat(row), 0);
 }
 
-/** The [width, height] of a box of `aspect` as large as fits in `w` x `h`. */
+/** How far a collage's box may lean from its own shape toward its cell's: its prints are cropped to their faces, never
+ * stretched, so a little further fills a tall or wide cell without making strips of them. */
+const COLLAGE_LEAN = 1.4;
+
+/** The [width, height] of a collage of its own shape `aspect` as large as fits in `w` x `h`, leaning toward the cell's. */
 function exportBox(w, h, aspect) {
-    return w / h > aspect ? [h * aspect, h] : [w, w / aspect];
+    const shape = Math.min(aspect * COLLAGE_LEAN, Math.max(aspect / COLLAGE_LEAN, w / h));
+    return w / h > shape ? [h * shape, h] : [w, w / shape];
 }
 
 /** The size of a year's words in a cell `w` x `h`, of `count` years. */
@@ -151,7 +156,7 @@ function exportCells(aspects, size, band) {
     const count = aspects.length;
     const fitted = (grid) => {
         const head = exportUnit(count, grid.w, grid.h) * 1.8;
-        return Math.min(...aspects.map(aspect => exportBox(grid.w, Math.max(1, grid.h - head), aspect)[0]));
+        return Math.min(...aspects.map(aspect => exportBox(grid.w, Math.max(1, grid.h - head), aspect).reduce((a, b) => a * b)));
     };
     let best = exportGrid(count, 1, size, band);
     for (let across = 2; across <= count; across++) {
