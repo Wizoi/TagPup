@@ -1,0 +1,604 @@
+"""Accounts: the people who may sign in, their role in each library, their sessions, invites and the sign-in limits.
+
+The only writer of the accounts file (tagpup.store.accounts; docs/plans/logins-roles-and-public-access.md, "Accounts
+and sign-in"). Every write returns a Result whose `changed` is the rows it changed; a refusal is a sentence. A read of
+a file that is not there or cannot be read raises tagpup.core.result.Unavailable (a 503), never answers as if there
+were no accounts.
+
+What a caller is given: a token (a session's or an invite's) is in a Result's details once, when it is made, and only
+its SHA-256 is kept. `session(path, token)` and `person_by_identity` answer a Person or None, read from the file on
+every call: a disable, a grant taken away or a sign-out is seen by the next look.
+
+Passwords are scrypt at OWASP's minimum (COST), its parameters stored with the hash and a hash of older ones made
+again at the next sign-in. At most two are hashed at once (_HASHING), and the sign-in limits are asked before
+hashing: 5 failures of one login in 15 minutes lock it for 15 minutes, 20 from one address in 15 minutes refuse that
+address for an hour. Those counters are this process's, in memory: a restart clears them (the plan accepts it). Every
+failure, an unknown login's too, says FAILED after one hash.
+"""
+import base64
+import contextlib
+import datetime
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Dict, NamedTuple
+
+from tagpup.core import paths
+from tagpup.core.result import Result
+from tagpup.store import accounts as store
+
+VIEWER = "viewer"
+CONTRIBUTOR = "contributor"
+ADMIN = "admin"
+ROLES = (VIEWER, CONTRIBUTOR)
+
+#: The one sentence every failed sign-in answers, whatever failed.
+FAILED = "That login and password did not sign you in. Check them, or wait a while and try again."
+#: What an invite link that cannot be used any more answers.
+INVITE_GONE = "This invite link no longer works: ask for a new one."
+
+INVITE_LIFETIME = datetime.timedelta(days=7)
+#: A viewer's session, and anyone's who asked to stay signed in, sliding.
+LONG_SESSION = datetime.timedelta(days=30)
+#: The most a session lives from its sign-in, however often it is used (owner, 2026-12-11).
+MOST_SESSION = datetime.timedelta(days=90)
+#: A contributor's or an admin's session, sliding.
+SHORT_SESSION = datetime.timedelta(hours=12)
+#: A session's last sight is written at most this often.
+SEEN_EVERY = datetime.timedelta(minutes=1)
+EVENTS_KEPT = datetime.timedelta(days=365)
+
+MIN_PASSWORD = 10
+#: The commonest passwords of ten characters or more, refused whatever their case.
+COMMON_PASSWORDS = frozenset("""
+1234567890 0123456789 0987654321 1111111111 0000000000 1234512345 1q2w3e4r5t 1qaz2wsx3edc qwertyuiop qwerty1234
+qwerty12345 asdfghjkl1 password12 password123 password1234 passw0rd12 iloveyou12 abcdefghij abc1234567 abcd123456
+letmein123 welcome123 football12 baseball12 sunshine12 princess12 monkey1234 dragon1234 trustno123 changeme12
+administrator 12345qwert zaq12wsxcde qazwsxedcr
+""".split())
+
+
+class Cost(NamedTuple):
+    """scrypt's parameters, stored with each hash."""
+    n: int
+    r: int
+    p: int
+
+
+#: OWASP's minimum for scrypt. Tests make it cheap with cheap_hashing_for_tests, and only there.
+COST = Cost(2 ** 17, 8, 1)
+_SALT_BYTES = 16
+_HASHING = threading.BoundedSemaphore(2)
+
+
+@contextlib.contextmanager
+def cheap_hashing_for_tests():
+    """FOR TESTS ONLY: scrypt at a cost that takes microseconds, while the block runs. Nothing in tagpup/ calls it
+    (tests/test_signing_in.py holds it to that); a test of the real cost hashes once at COST."""
+    global COST
+    was, COST = COST, Cost(2 ** 4, 1, 1)
+    try:
+        yield
+    finally:
+        COST = was
+
+
+def _scrypt(password, salt, cost):
+    """The derived key: scrypt needs 128 * n * r * p bytes, above Python's default limit at OWASP's cost."""
+    with _HASHING:
+        return hashlib.scrypt(password.encode("utf-8", errors="surrogatepass"), salt=salt, n=cost.n, r=cost.r, p=cost.p,
+                              maxmem=256 * cost.n * cost.r * cost.p + (1 << 20), dklen=32)
+
+
+def _b64(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def hash_password(password, cost=None):
+    """`scrypt$n$r$p$salt$key`, salted, at `cost` (COST)."""
+    cost = cost or COST
+    salt = secrets.token_bytes(_SALT_BYTES)
+    return "scrypt$%d$%d$%d$%s$%s" % (cost.n, cost.r, cost.p, _b64(salt), _b64(_scrypt(password, salt, cost)))
+
+
+def _cost_of(stored):
+    _kind, n, r, p, _salt, _key = stored.split("$")
+    return Cost(int(n), int(r), int(p))
+
+
+def _verifies(password, stored):
+    _kind, _n, _r, _p, salt, key = stored.split("$")
+    return hmac.compare_digest(_scrypt(password, base64.b64decode(salt), _cost_of(stored)), base64.b64decode(key))
+
+
+_DECOYS = {}
+
+
+def _decoy():
+    """A hash of nothing anyone types, at today's cost: what an unknown login's password is checked against, so it
+    takes the time a wrong password does."""
+    if COST not in _DECOYS:
+        _DECOYS[COST] = hash_password(secrets.token_urlsafe(16))
+    return _DECOYS[COST]
+
+
+# --- time: UTC instants stored as text; the limits count by the monotonic clock ---
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _tick():
+    return time.monotonic()
+
+
+def _text(instant):
+    return instant.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _instant(text):
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+# --- who someone is ---
+
+@dataclass(frozen=True)
+class Person:
+    """A person as a caller sees them: their role in each library they are granted (the library's file name,
+    case-folded), or admin everywhere."""
+    id: int
+    login: str
+    display_name: str
+    is_admin: bool
+    roles: Dict[str, str] = field(default_factory=dict)
+
+    def role_in(self, library):
+        """ADMIN, VIEWER or CONTRIBUTOR in the library of that file name, or None: not granted, so not there."""
+        return ADMIN if self.is_admin else self.roles.get(library.casefold())
+
+
+def _folded(text):
+    """A login or an email as it is stored and looked up: trimmed and case-folded; None stays None."""
+    return text.strip().casefold() if text is not None else None
+
+
+def _person(cursor, row):
+    if row is None or row["disabled_at"]:
+        return None
+    return Person(row["id"], row["login"], row["display_name"], bool(row["is_admin"]),
+                  store.grants_of(cursor, row["id"]))
+
+
+def file_in(data_folder):
+    """Where the home's accounts file is, given its data folder (tagpup.config.data_dir)."""
+    return store.file_in(data_folder)
+
+
+def has_people(path):
+    """Has anyone an account? False only when the file is not there yet; Unavailable when it cannot be read."""
+    if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
+        return False
+    return store.read(path, store.count_people) > 0
+
+
+def person_by_identity(path, email=None, login=None):
+    """The person an identity add-on names, by email or login, case-folded; None when there is none or they are
+    disabled. It never makes an account."""
+    if (email is None) == (login is None):
+        raise ValueError("name a person by email or by login")
+    return store.read(path, lambda cur: _person(cur, store.person(
+        cur, email=_folded(email), login=_folded(login))))
+
+
+# --- what may be written ---
+
+_LOGIN = re.compile(r"^[\w.@-]{1,64}$")
+
+
+def _person_refusal(login, display_name, email):
+    if not _LOGIN.match(login or ""):
+        return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
+    if not (display_name or "").strip() or len(display_name) > 100:
+        return "A display name is 1 to 100 characters."
+    if email is not None and not re.match(r"^[^@\s]+@[^@\s]+$", email):
+        return "That email address is not one."
+    return None
+
+
+def password_refusal(password, login=""):
+    """Why a password is refused, or None: at least MIN_PASSWORD characters, not a common one, not the login."""
+    if len(password or "") < MIN_PASSWORD:
+        return "A password is at least %d characters." % MIN_PASSWORD
+    if password.casefold() in COMMON_PASSWORDS or password.casefold() == (login or "").casefold():
+        return "That password is too easy to guess: choose another."
+    return None
+
+
+def _library_key(library):
+    name = (library or "").casefold()
+    return name if name.endswith(".db") and not set(name) & set("/\\:") else None
+
+
+def _event(conn, now, person_id, kind, address=None, detail=None):
+    store.add_event(conn, _text(now), person_id, kind, address, detail, keep_after=_text(now - EVENTS_KEPT))
+
+
+def _by(by):
+    return "by person %d" % by if by is not None else "by this PC"
+
+
+def _add(path, login, display_name, email, is_admin, grants, password, make, by, address):
+    result = Result(attempted=1)
+    login, email = _folded(login or ""), _folded(email) or None
+    why = _person_refusal(login, display_name, email) or (password_refusal(password, login) if make else None)
+    keys = {}
+    for library, role in (grants or {}).items():
+        if _library_key(library) is None or role not in ROLES:
+            why = why or "A grant is a library's file name and viewer or contributor."
+        keys[_library_key(library)] = role
+    if why:
+        result.refuse(why)
+        return result
+    hashed = hash_password(password) if make else None
+    now = _now()
+
+    def add(conn):
+        if make and store.count_people(conn):
+            return "There is an account already: the first admin is made once."
+        if store.person(conn, login=login) or (email and store.person(conn, email=email)):
+            return "That login or email is someone's already."
+        person_id = store.add_person(conn, login, email, display_name.strip(), is_admin, _text(now), hashed)
+        for library, role in keys.items():
+            store.set_grant(conn, person_id, library, role)
+        _event(conn, now, person_id, "added", address, ("admin " if is_admin else "") + _by(by))
+        return person_id
+    answer = store.write(path, add, make=make)
+    if isinstance(answer, str):
+        result.refuse(answer)
+    else:
+        result.changed = 1
+        result.details["person_id"] = answer
+    return result
+
+
+def make_first_admin(path, login, display_name, password, email=None):
+    """The first account, an admin with a password, making the accounts file when it is not there. Refused once anyone
+    has an account. Details: person_id."""
+    return _add(path, login, display_name, email, True, None, password, True, None, None)
+
+
+def add_person(path, login, display_name, email=None, grants=None, is_admin=False, by=None, address=None):
+    """A person added with no password yet (an invite gives them one) and their role per library ({file name: role}).
+    `by` is the admin's person id, None for this PC. Details: person_id."""
+    return _add(path, login, display_name, email, is_admin, grants, None, False, by, address)
+
+
+def _change(path, person_id, change, by, address):
+    """A write about one person who must be there: `change(conn, now)` -> rows changed, or a refusal sentence."""
+    result = Result(attempted=1)
+    now = _now()
+
+    def run(conn):
+        if store.person(conn, person_id=person_id) is None:
+            return "There is no such person."
+        return change(conn, now)
+    answer = store.write(path, run)
+    if isinstance(answer, str):
+        result.refuse(answer)
+    else:
+        result.changed = answer
+    return result
+
+
+def set_grant(path, person_id, library, role, by=None, address=None):
+    """The person's role in the library of that file name set to VIEWER or CONTRIBUTOR, or taken away (None)."""
+    key = _library_key(library)
+    if key is None or role not in ROLES + (None,):
+        result = Result(attempted=1)
+        result.refuse("A grant is a library's file name and viewer or contributor.")
+        return result
+
+    def change(conn, now):
+        changed = store.set_grant(conn, person_id, key, role)
+        if changed:
+            _event(conn, now, person_id, "role changed", address, "%s %s %s" % (key, role or "removed", _by(by)))
+        return changed
+    return _change(path, person_id, change, by, address)
+
+
+def disable(path, person_id, by=None, address=None):
+    """The person may no longer sign in: their sessions end and their invite no longer works."""
+    def change(conn, now):
+        changed = store.disable(conn, person_id, _text(now))
+        if changed:
+            store.end_sessions_of(conn, person_id)
+            store.replace_invites(conn, person_id, None, None, None)
+            _event(conn, now, person_id, "disabled", address, _by(by))
+        return changed
+    return _change(path, person_id, change, by, address)
+
+
+def invite(path, person_id, by=None, address=None):
+    """A one-time invite for the person, good for 7 days; an earlier one of theirs stops working, and so do their
+    password and sessions (a new invite is how a password is reset). Details: token (given once), expires_at."""
+    token = secrets.token_urlsafe(32)
+    holder = {}
+
+    def change(conn, now):
+        if store.person(conn, person_id=person_id)["disabled_at"]:
+            return "That person is disabled."
+        holder["expires_at"] = _text(now + INVITE_LIFETIME)
+        store.replace_invites(conn, person_id, _token_hash(token), _text(now), holder["expires_at"])
+        store.set_password(conn, person_id, None, _text(now))
+        ended = store.end_sessions_of(conn, person_id)
+        _event(conn, now, person_id, "invited", address, "%s, %d sessions ended" % (_by(by), ended))
+        return 1
+    result = _change(path, person_id, change, by, address)
+    if result.ok:
+        result.details.update(token=token, expires_at=holder["expires_at"])
+    return result
+
+
+def sign_out_everywhere(path, person_id, by=None, address=None):
+    """Every session of the person ended. Changed: how many."""
+    def change(conn, now):
+        ended = store.end_sessions_of(conn, person_id)
+        _event(conn, now, person_id, "signed out everywhere", address, "%s, %d sessions" % (_by(by), ended))
+        return ended
+    return _change(path, person_id, change, by, address)
+
+
+# --- sessions ---
+
+def _lifetime(person, keep):
+    if keep or not (person.is_admin or CONTRIBUTOR in person.roles.values()):
+        return LONG_SESSION
+    return SHORT_SESSION
+
+
+def _expiry(now, created, person, keep):
+    """Where a session seen at `now` ends: its sliding lifetime on, never past MOST_SESSION from `created`."""
+    return _text(min(now + _lifetime(person, keep), created + MOST_SESSION))
+
+
+def _open_session(conn, now, person, keep, door, user_agent, address):
+    """A new session's token, its row written and the person's expired ones removed."""
+    token = secrets.token_urlsafe(32)
+    store.end_sessions_of(conn, person.id, expired_before=_text(now))
+    store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
+                      door, user_agent, address)
+    _event(conn, now, person.id, "signed in", address, "door %s" % door)
+    return token
+
+
+def session(path, token):
+    """The Person a session token is, or None: unknown, ended, expired or disabled. Its expiry slides on: written at
+    most once a minute, and never by a clock that went back."""
+    token_hash = _token_hash(token or "")
+    now = _now()
+
+    def look(cur):
+        row = store.session(cur, token_hash)
+        if row is None or now >= _instant(row[2]):
+            return None, None
+        return _person(cur, store.person(cur, person_id=row[0])), row
+    person, row = store.read(path, look)
+    if person is None:
+        return None
+    seen = _instant(row[1])
+    if now - seen >= SEEN_EVERY:
+        store.write(path, lambda conn: store.touch_session(
+            conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), person, row[3])))
+    return person
+
+
+def sign_out(path, token):
+    """That one session ended."""
+    result = Result(attempted=1)
+    token_hash = _token_hash(token or "")
+    now = _now()
+
+    def end(conn):
+        row = store.session(conn, token_hash)
+        if row is None:
+            return 0
+        _event(conn, now, row[0], "signed out")
+        return store.end_session(conn, token_hash)
+    result.changed = store.write(path, end)
+    return result
+
+
+# --- the sign-in limits ---
+
+class _Limit(NamedTuple):
+    failures: int
+    window: float
+    lock: float
+
+
+ACCOUNT_LIMIT = _Limit(5, 15 * 60.0, 15 * 60.0)
+ADDRESS_LIMIT = _Limit(20, 15 * 60.0, 60 * 60.0)
+
+_limits_guard = threading.Lock()
+_failures = {}     # key -> deque of ticks
+_in_flight = {}    # key -> sign-ins being checked now
+_locked_until = {}  # key -> tick
+
+
+def _keys(path, login, address):
+    """The counters a sign-in is limited by: its login's and its address's. A sign-in with no address is counted
+    under one key shared by every such sign-in, limited like an address."""
+    home = paths.key(path)
+    return [(("login", home, login), ACCOUNT_LIMIT), (("address", home, address or None), ADDRESS_LIMIT)]
+
+
+def _pruned(key, limit, now):
+    """The key's failures inside its window; a key left with none, or whose lock is over, is dropped."""
+    if _locked_until.get(key, now + 1) <= now:
+        del _locked_until[key]
+    seen = _failures.get(key)
+    while seen and seen[0] <= now - limit.window:
+        seen.popleft()
+    if seen is not None and not seen:
+        del _failures[key]
+        return 0
+    return len(seen or ())
+
+
+def _admit(keys):
+    """Is a sign-in let through to its hash? One being checked counts as a failure until it is known, so two at once
+    on a login one failure short of its lock are one guess, not two."""
+    now = _tick()
+    with _limits_guard:
+        if any(_locked_until.get(key, 0) > now for key, _limit in keys):
+            return False
+        for key, limit in keys:
+            if _pruned(key, limit, now) + _in_flight.get(key, 0) >= limit.failures:
+                return False
+        for key, _limit in keys:
+            _in_flight[key] = _in_flight.get(key, 0) + 1
+        return True
+
+
+def _settle(keys, failed):
+    """A checked sign-in counted: its failure kept, or the login's failures forgotten. The keys it locked."""
+    now, locked = _tick(), []
+    with _limits_guard:
+        for key, limit in keys:
+            _in_flight[key] -= 1
+            if not _in_flight[key]:
+                del _in_flight[key]
+            if not failed:
+                if key[0] == "login":
+                    _failures.pop(key, None)
+                continue
+            _failures.setdefault(key, deque()).append(now)
+            if len(_failures[key]) >= limit.failures:
+                _locked_until[key] = now + limit.lock
+                _failures[key].clear()
+                locked.append(key[0])
+    return locked
+
+
+def forget_limits():
+    """Every counter forgotten, as a restart does."""
+    with _limits_guard:
+        _failures.clear()
+        _in_flight.clear()
+        _locked_until.clear()
+
+
+def sign_in(path, login, password, door, keep=False, user_agent=None, address=None):
+    """A session for the login and password, on `door` (the caller's name for it, recorded). Details: token (given
+    once), person_id. Every failure is refused with FAILED; the events say which it was."""
+    result = Result(attempted=1)
+    login = _folded(login or "")
+    if not _LOGIN.fullmatch(login):
+        result.refuse(FAILED)   # no account has such a login: nothing counted, nothing written
+        return result
+    keys = _keys(path, login, address)
+    found = store.read(path, lambda cur: store.person(cur, login=login))
+    if not _admit(keys):
+        result.refuse(FAILED)   # the lock's own event was written when it locked
+        return result
+    usable = bool(found and found["password_hash"] and not found["disabled_at"])
+    try:
+        right = _verifies(password or "", found["password_hash"] if usable else _decoy()) and usable
+    except BaseException:
+        _settle(keys, failed=True)
+        raise
+    locked = _settle(keys, failed=not right)
+    if not right:
+        why = "unknown login" if found is None else "disabled" if found["disabled_at"] else \
+            "no password yet" if not found["password_hash"] else "wrong password"
+        _record_failure(path, found, address, why, locked)
+        result.refuse(FAILED)
+        return result
+    stored = found["password_hash"]
+    again = hash_password(password) if _cost_of(stored) != COST else None
+    now = _now()
+
+    def open_it(conn):
+        row = store.person(conn, person_id=found["id"])
+        person = _person(conn, row)
+        if person is None or row["password_hash"] != stored:
+            return None   # disabled, or reset, while the password was checked
+        if again:
+            store.set_password(conn, person.id, again, None, was=stored)
+        return _open_session(conn, now, person, keep, door, user_agent, address)
+    token = store.write(path, open_it)
+    if token is None:
+        result.refuse(FAILED)
+        return result
+    result.changed = 1
+    result.details.update(token=token, person_id=found["id"])
+    return result
+
+
+def _record_failure(path, found, address, why, locked=()):
+    now = _now()
+    person_id = found["id"] if found else None
+
+    def record(conn):
+        _event(conn, now, person_id, "failed", address, why)
+        for what in locked:
+            _event(conn, now, person_id, "locked", address, "the %s, after repeated failures" % what)
+    store.write(path, record)
+
+
+# --- invites ---
+
+def accept_invite(path, token, password, door, user_agent=None, address=None):
+    """The invite's person given the password and signed in, once, before the invite expires. Details: token (the
+    session's, given once), person_id."""
+    result = Result(attempted=1)
+    token_hash = _token_hash(token or "")
+    now = _now()
+
+    def look(cur):
+        row = store.invite(cur, token_hash)
+        if row is None or row[2] or now >= _instant(row[1]):
+            return None
+        return store.person(cur, person_id=row[0])
+    found = store.read(path, look)
+    if found is None or found["disabled_at"]:
+        result.refuse(INVITE_GONE)
+        return result
+    why = password_refusal(password, found["login"])
+    if why:
+        result.refuse(why)
+        return result
+    hashed = hash_password(password)
+
+    def accept(conn):
+        if not store.use_invite(conn, token_hash, _text(now)):
+            return None
+        person = _person(conn, store.person(conn, person_id=found["id"]))
+        if person is None:
+            return None
+        store.set_password(conn, person.id, hashed, _text(now))
+        store.end_sessions_of(conn, person.id)
+        _event(conn, now, person.id, "password set", address, "from an invite")
+        return _open_session(conn, now, person, False, door, user_agent, address)
+    session_token = store.write(path, accept)
+    if session_token is None:
+        result.refuse(INVITE_GONE)
+        return result
+    result.changed = 1
+    result.details.update(token=session_token, person_id=found["id"])
+    return result
+
+
+def events(path, person_id=None):
+    """The audit trail, oldest first: (at, person_id, kind, address, detail)."""
+    return store.read(path, lambda cur: store.events(cur, person_id))

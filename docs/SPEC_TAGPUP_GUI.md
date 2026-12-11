@@ -418,14 +418,17 @@ deadline passed, a share away -- is failed, said in `notes`, and suggested for a
 ### 1. Hierarchical Tag Taxonomy Tree Manager
 Displays a clean, collapsed tree of tag hierarchies. Users can manage category attributes, add children, rename tags, or clean up deletion dependencies.
 
+![Taxonomy Tree Manager](images/taxonomy_manager.png)
 
 ### 2. Interactive New Tag Placement & Resolution Prompt
 Triggers when entering a new keyword tag. Allows the user to select which category it belongs under or create a new root category.
 
+![New Tag Resolution Prompt](images/tag_resolution_prompt.png)
 
 ### 3. TagPup GUI Workspace Main Screen
 Displays the primary tagging interface containing the scanned photo thumbnail grid, interactive selections, and the metadata editing panel on the right.
 
+![TagPup GUI Main Screen](images/tagpup_main_screen.png)
 
 ---
 [◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)

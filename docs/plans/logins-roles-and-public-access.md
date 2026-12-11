@@ -19,7 +19,7 @@ reviews every cut.
   caption, title, tags, people and faces, dates and metadata; searches, On This Day, shares a picture; writes nothing).
   A person is given a role **per library**, so a viewer of one library does not even learn the others exist. Hiding a
   photo's details is for **guests and public links**, a later step, not for family viewers (owner, 2026-12-11).
-- **Accounts live in one new file beside the libraries** (`data/accounts.db`), not in any library: a person spans
+- **Accounts live in one new file beside the libraries** (`data/accounts/accounts.db`, a folder of its own so the picker never offers it as a library), not in any library: a person spans
   libraries. Passwords are stored as scrypt hashes; a session is a random token in a cookie the page's scripts cannot
   read; signing out everywhere, disabling a person, or changing their role takes effect on their next request.
 - **No email server.** You add a person and TagPup gives you a one-time invite link (valid 7 days) to text them; they
@@ -108,7 +108,7 @@ builder (`tagpup.store.library_view`), never in a page.
 
 ## Accounts and sign-in
 
-**Where they live.** `data/accounts.db`, a SQLite file beside the libraries in `TAGPUP_HOME`, opened only through
+**Where they live.** `data/accounts/accounts.db`, a SQLite file in a folder of its own beside the libraries (every `.db` in `data/` is a library to the picker) in `TAGPUP_HOME`, opened only through
 `tagpup/store/db.py` (journal mode, busy timeout, write lock) by a new repository `tagpup/store/accounts.py`, changed
 only by a new service `tagpup/services/accounts.py`. Not in a library: a person spans libraries, and a library copied to
 another machine must not carry its owner's password hashes with it. Not in `config.ini` (nothing reads it).
@@ -246,7 +246,7 @@ with `door="remote"`, one Flask app per (kind, door), so no route ever asks whic
 | Whether the person may see the library the URL names | `auth.Door`, using `libraries.names_a_library` and the URL split `LibraryFromUrl` uses (one parser, exported) | Integration | new, reusing |
 | What each route needs: `public`, `view`, `contribute`, `admin`, or this PC only; keyed by (route, op) for a route whose body names an op (`/api/library/bulk-edit`'s tags, people, shift, delete), an op not listed refused; a route naming no library refused on the remote door unless classified library-free | one table `auth.NEEDS` beside `security.THIS_PC_ONLY`, read by one `before_request` guard registered right after `security.guard` | Integration | new |
 | A route nobody classified | `tests/test_every_route_is_classified_for_roles.py`: every rule of both apps' `url_map`, both doors, is in `NEEDS` or `THIS_PC_ONLY`; the default for an unlisted rule at run time is refuse | Integration | new guard |
-| Accounts, grants, sessions, invites, events | `tagpup/store/accounts.py` over `data/accounts.db`, through `store/db.py` | Data | new |
+| Accounts, grants, sessions, invites, events | `tagpup/store/accounts.py` over `data/accounts/accounts.db` (`accounts.file_in`), through `store/db.py` | Data | new |
 | Making and changing accounts, checking a password, issuing a session | `tagpup/services/accounts.py` (the only writer), returns `Result` | Data (as stored), Integration (as used) | new |
 | Who made a change | `changes.actor` (TEXT, null = this PC or before this feature), set by `services/journal.py` from the actor every service is handed; one migration | Data | new column |
 | A contributor undoes only their own | `services/journal.py` undo, refused unless the actor is admin, this PC, or the change's own actor | Data | existing, one check |

@@ -195,7 +195,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        library_view, today, snapshots, generations, locks, job_runs,
                        added_folders, faces_detected, photo_fingerprints, checks, roots_convert, face_tags,
                        removals, selection_folders, inspection, write_audit (not SQL: the
-                       write audit's files in data/audit, one record a file written)
+                       write audit's files in data/audit, one record a file written), accounts (the
+                       home's accounts file, not a library's)
   files/               the photo files: metadata, field_values, identity, images,
                        thumbs, names, shares, lock_owners, recycle_bin, containers (a clip's boxes and a
                        JPEG's segments: where the XMP sits and the room beside it, read from an open file), video_frames,
@@ -212,7 +213,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        faces_from_tags, tags_from_faces, face_people, face_assignment + face_batch, inspect, activity,
                        maintenance, libraries, photos, photo_writes, file_only, folder_marks, folder_scope, job_runs,
                        rotation, convert, baking + bake_after_index + bake_reading, photo_reembed,
-                       retire_photo_vectors, picture_scrub
+                       retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,
+                       invites, events, the sign-in limits)
   jobs/                background work: indexing queue, suggestions,
                        naming_faces, identify, watching, recurring
   web/                 one Flask app per page from one factory (app.py), *_routes.py by concern, security,
@@ -326,6 +328,15 @@ cannot finish put off for the next start; elsewhere each write settles first, in
 DECISIONS 2026-11-07). Keys the journal can
 restore are AUTOINCREMENT (never reused). `journal.apply_on` is `apply` inside a caller's transaction, for a change that stands
 or falls with another write of it (a merge's carry of Today's hidden people, `settings.change_on`). `History`/`undo` are in the CLI and the library's History page (`web/workbench/history.js`); the MCP server has `history`.
+
+**Accounts** (`store/accounts.py`, `services/accounts.py`; docs/plans/logins-roles-and-public-access.md). The
+home's one accounts file, `data/accounts/accounts.db` (a folder of its own: every .db file in data/ is a
+library to the picker), never inside a library: `people` (login and email case-folded, a scrypt hash with its
+parameters), `grants` (a role per library, keyed by the library's file name case-folded; an admin needs none),
+`sessions` and `invites` (only each token's SHA-256), `events` (the audit trail, a year). Its own schema version
+(PRAGMA user_version), made by the first admin's making; any other read or write of a file not there or not
+readable raises `Unavailable`, never "no accounts". `services/accounts.py` is its only writer; the sign-in
+limits are that process's memory. The journal's actor (`changes.actor`) is a later cut's migration.
 
 **The write audit** (`store/write_audit.py`; docs/plans/write-audit-and-picture-scrub.md). Each file a write marks done or undone
 (`file_changes._record`, just after the transaction) leaves one record in `data/audit/<library>-<n>.audit`: its change, path,

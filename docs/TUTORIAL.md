@@ -29,9 +29,11 @@ Launch the **TagPup GUI** to scan your initial training folder:
 ```
 Click **Tags** on the rail at the left to open the library's tag tree and organize its category nodes. The default categories include **People** and **Pets** (which are both pre-configured to allow face-matching). Because of **Tree Propagation**, updating a category path here automatically cascades to update every photo using that tag on your hard drive:
 
+![Taxonomy Manager Tree Modal](images/taxonomy_manager.png)
 
 When entering tags for photos, the **Resolution Prompt** helps you place the tag under the correct branch or resolve ambiguous names:
 
+![New Tag Placement Resolution Prompt](images/tag_resolution_prompt.png)
 
 ---
 
@@ -52,6 +54,7 @@ Open **TagTuner** to view unmatched faces detected during the indexing step and 
 ```
 Clicking on a photo on the left sidebar opens its face cards on the right. You can assign names, view similar match recommendations, or create new people/pet profiles in bulk. The default `Pets` tag category functions identically to the `People` tag category for facial matching:
 
+![TagTuner Face Matching Workspace](images/tagtuner_workspace.png)
 
 ---
 
@@ -64,6 +67,7 @@ Open the folder and press **Start Photo Analysis** in its header, then open a ph
 - **Face Match Boost:** If a face belonging to `Buddy` (under `Pets/Buddy`) is recognized, the system boosts the confidence of his associated tags to 100%.
 - **Visual Similarity:** If the scenery matches your previous "Backyard" images, it automatically suggests the `Garden` tag.
 
+![TagPup GUI Main Workspace](images/tagpup_main_screen.png)
 
 ### 2. Handling Certainty: Confidence
 Each suggestion shows its confidence as a percent, and nothing is written until you take it: click a suggestion to add

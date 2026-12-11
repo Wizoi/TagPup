@@ -1,0 +1,263 @@
+"""The accounts file: who may sign in, to which libraries, and what happened when they did.
+
+One SQLite file for the home, `data/accounts/accounts.db` (docs/plans/logins-roles-and-public-access.md, "Accounts and
+sign-in"), never inside a library: a person spans libraries, and a library copied to another machine must not carry
+its owner's password hashes. It sits in a folder of its own and not beside the libraries as `data/accounts.db`: every
+.db file in the data folder is a library to the picker (tagpup.core.library.picker_names), and one named `accounts`
+would be offered, and opened and migrated as a library.
+
+Its schema has a version of its own (PRAGMA user_version), made whole by the first write that finds the file without
+one (`write(..., make=True)`, which only the first admin's making asks). A read, and any other write, of a file that is
+not there, cannot be read, or holds another version raises Unavailable: no caller can take a missing file for "no
+accounts, nobody signs in, so let everyone in".
+
+Written only by tagpup.services.accounts. Instants are UTC text, `2026-12-11T09:30:00Z`, fixed width, so they compare
+as text in SQL and as datetimes in the service. Tokens are stored only as their SHA-256.
+"""
+import os
+import sqlite3
+
+from tagpup.core.result import Unavailable
+from tagpup.store import db
+
+#: The folder in the data folder that holds the accounts file, and the file.
+FOLDER = "accounts"
+FILE = "accounts.db"
+
+#: The version the code below reads and writes.
+SCHEMA_VERSION = 1
+
+_TABLES = (
+    """CREATE TABLE people (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           login TEXT NOT NULL UNIQUE,
+           email TEXT UNIQUE,
+           display_name TEXT NOT NULL,
+           password_hash TEXT,
+           is_admin INTEGER NOT NULL DEFAULT 0,
+           disabled_at TEXT,
+           created_at TEXT NOT NULL,
+           password_changed_at TEXT)""",
+    """CREATE TABLE grants (
+           person_id INTEGER NOT NULL REFERENCES people(id),
+           library TEXT NOT NULL,
+           role TEXT NOT NULL CHECK (role IN ('viewer', 'contributor')),
+           PRIMARY KEY (person_id, library))""",
+    """CREATE TABLE sessions (
+           token_hash TEXT PRIMARY KEY,
+           person_id INTEGER NOT NULL REFERENCES people(id),
+           created_at TEXT NOT NULL,
+           last_seen_at TEXT NOT NULL,
+           expires_at TEXT NOT NULL,
+           keep INTEGER NOT NULL DEFAULT 0,
+           door TEXT NOT NULL,
+           user_agent TEXT,
+           address TEXT)""",
+    "CREATE INDEX sessions_by_person ON sessions(person_id)",
+    """CREATE TABLE invites (
+           token_hash TEXT PRIMARY KEY,
+           person_id INTEGER NOT NULL REFERENCES people(id),
+           created_at TEXT NOT NULL,
+           expires_at TEXT NOT NULL,
+           used_at TEXT)""",
+    "CREATE INDEX invites_by_person ON invites(person_id)",
+    """CREATE TABLE events (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           at TEXT NOT NULL,
+           person_id INTEGER,
+           kind TEXT NOT NULL,
+           address TEXT,
+           detail TEXT)""",
+    "CREATE INDEX events_by_time ON events(at)",
+    "CREATE INDEX events_by_person ON events(person_id, at)",
+)
+
+UNAVAILABLE = "Sign-in is unavailable: the accounts file %s"
+
+_PERSON = "id, login, email, display_name, password_hash, is_admin, disabled_at"
+
+
+def file_in(data_folder):
+    """Where the accounts file of the home whose data folder is `data_folder` lives."""
+    return os.path.join(data_folder, FOLDER, FILE)
+
+
+def _version(conn):
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _unavailable(error):
+    return Unavailable(UNAVAILABLE % ("cannot be read (%s)" % type(error).__name__))
+
+
+def _check_version(version):
+    if version != SCHEMA_VERSION:
+        raise Unavailable(UNAVAILABLE % ("is of version %d, not %d" % (version, SCHEMA_VERSION)))
+
+
+def read(path, work):
+    """`work(cursor)` on the accounts file, read-only. Unavailable when it is not there or cannot be read."""
+    if not os.path.isfile(path):
+        raise Unavailable(UNAVAILABLE % "is not there")
+
+    def checked(cursor):
+        _check_version(_version(cursor))
+        return work(cursor)
+    try:
+        return db.read_with_connection(path, checked)
+    except Unavailable:
+        raise
+    except sqlite3.DatabaseError as error:
+        raise _unavailable(error) from error
+
+
+def write(path, work, make=False):
+    """`work(conn)` in one IMMEDIATE transaction on the accounts file, under its write lock, committed after.
+    With `make`, a file that is not there, or holds no tables yet, is made whole first, in the same transaction: two
+    processes making it at once make it once. Unavailable otherwise, as read."""
+    if not make and not os.path.isfile(path):
+        raise Unavailable(UNAVAILABLE % "is not there")
+    if make:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+
+    def run(conn):
+        db.begin(conn, immediate=True)
+        version = _version(conn)
+        if version == 0 and make and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+            for statement in _TABLES:
+                conn.execute(statement)
+            conn.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
+            version = SCHEMA_VERSION
+        _check_version(version)
+        return work(conn)
+    try:
+        return db.write_with_connection(path, run, label="accounts write")
+    except (Unavailable, sqlite3.IntegrityError):
+        raise
+    except sqlite3.DatabaseError as error:
+        raise _unavailable(error) from error
+
+
+# --- people and grants ---
+
+def count_people(conn):
+    return conn.execute("SELECT COUNT(*) FROM people").fetchone()[0]
+
+
+def person(conn, person_id=None, login=None, email=None):
+    """The person row (a dict) by id, case-folded login or case-folded email; None when there is none."""
+    column, value = next((c, v) for c, v in (("id", person_id), ("login", login), ("email", email)) if v is not None)
+    row = conn.execute("SELECT %s FROM people WHERE %s = ?" % (_PERSON, column), (value,)).fetchone()
+    return dict(zip(_PERSON.split(", "), row)) if row else None
+
+
+def add_person(conn, login, email, display_name, is_admin, at, password_hash=None):
+    cursor = conn.execute(
+        "INSERT INTO people (login, email, display_name, password_hash, is_admin, created_at, password_changed_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (login, email, display_name, password_hash, 1 if is_admin else 0, at, at if password_hash else None))
+    return cursor.lastrowid
+
+
+def set_password(conn, person_id, password_hash, at, was=None):
+    """The person's password hash set; with `was`, only while it still is `was`. Rows changed."""
+    if was is None:
+        return conn.execute("UPDATE people SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+                            (password_hash, at, person_id)).rowcount
+    return conn.execute("UPDATE people SET password_hash = ? WHERE id = ? AND password_hash = ?",
+                        (password_hash, person_id, was)).rowcount
+
+
+def disable(conn, person_id, at):
+    return conn.execute("UPDATE people SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL",
+                        (at, person_id)).rowcount
+
+
+def grants_of(conn, person_id):
+    """{library file name, case-folded: role}."""
+    return dict(conn.execute("SELECT library, role FROM grants WHERE person_id = ?", (person_id,)))
+
+
+def set_grant(conn, person_id, library, role):
+    """The person's role in `library` set, or taken away when `role` is None. Rows changed."""
+    if role is None:
+        return conn.execute("DELETE FROM grants WHERE person_id = ? AND library = ?", (person_id, library)).rowcount
+    return conn.execute(
+        "INSERT INTO grants (person_id, library, role) VALUES (?, ?, ?) "
+        "ON CONFLICT (person_id, library) DO UPDATE SET role = excluded.role WHERE role != excluded.role",
+        (person_id, library, role)).rowcount
+
+
+# --- sessions ---
+
+def add_session(conn, token_hash, person_id, at, expires_at, keep, door, user_agent, address):
+    conn.execute(
+        "INSERT INTO sessions (token_hash, person_id, created_at, last_seen_at, expires_at, keep, door, user_agent, "
+        "address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (token_hash, person_id, at, at, expires_at, 1 if keep else 0, door, user_agent, address))
+
+
+def session(conn, token_hash):
+    """(person_id, last_seen_at, expires_at, keep, created_at) of a session, or None."""
+    return conn.execute("SELECT person_id, last_seen_at, expires_at, keep, created_at FROM sessions WHERE token_hash = ?",
+                        (token_hash,)).fetchone()
+
+
+def touch_session(conn, token_hash, was_seen_at, seen_at, expires_at):
+    """A session's last sight and expiry moved, only while its last sight is still `was_seen_at`: of two lookups in
+    the same minute one writes. Rows changed."""
+    return conn.execute(
+        "UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ? AND last_seen_at = ?",
+        (seen_at, expires_at, token_hash, was_seen_at)).rowcount
+
+
+def end_session(conn, token_hash):
+    return conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,)).rowcount
+
+
+def end_sessions_of(conn, person_id, expired_before=None):
+    """The person's sessions ended: every one, or with `expired_before` only those expired by then. Rows changed."""
+    if expired_before is None:
+        return conn.execute("DELETE FROM sessions WHERE person_id = ?", (person_id,)).rowcount
+    return conn.execute("DELETE FROM sessions WHERE person_id = ? AND expires_at <= ?",
+                        (person_id, expired_before)).rowcount
+
+
+# --- invites ---
+
+def replace_invites(conn, person_id, token_hash, at, expires_at):
+    """The person's one invite: every earlier one of theirs not used yet is gone, so its link no longer works."""
+    conn.execute("DELETE FROM invites WHERE person_id = ? AND used_at IS NULL", (person_id,))
+    if token_hash is not None:
+        conn.execute("INSERT INTO invites (token_hash, person_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                     (token_hash, person_id, at, expires_at))
+
+
+def invite(conn, token_hash):
+    """(person_id, expires_at, used_at) of an invite, or None."""
+    return conn.execute("SELECT person_id, expires_at, used_at FROM invites WHERE token_hash = ?",
+                        (token_hash,)).fetchone()
+
+
+def use_invite(conn, token_hash, at):
+    """The invite marked used, only while it is unused and unexpired at `at`. Rows changed: 0 when another use won."""
+    return conn.execute("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                        (at, token_hash, at)).rowcount
+
+
+# --- events ---
+
+def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=None):
+    """An event recorded; with `keep_after`, those before it removed (the audit trail is kept a year)."""
+    if keep_after is not None:
+        conn.execute("DELETE FROM events WHERE at < ?", (keep_after,))
+    conn.execute("INSERT INTO events (at, person_id, kind, address, detail) VALUES (?, ?, ?, ?, ?)",
+                 (at, person_id, kind, address, detail))
+
+
+def events(conn, person_id=None):
+    """(at, person_id, kind, address, detail), oldest first: everyone's, or one person's."""
+    if person_id is None:
+        return conn.execute("SELECT at, person_id, kind, address, detail FROM events ORDER BY id").fetchall()
+    return conn.execute("SELECT at, person_id, kind, address, detail FROM events WHERE person_id = ? ORDER BY id",
+                        (person_id,)).fetchall()

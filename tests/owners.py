@@ -56,6 +56,8 @@ SCENARIOS = {
     "D8": ("data", "A library kept at the baseline meets an additive and a destructive step: interrupted, two openers, a failing check, a backup, an older app, undoable; one below the baseline is refused untouched; the owner's library at 32 meets the real 33, at 33 the real 34, at 34 the real 35, at 35 the real 36, at 36 the real 37, and at 37 the real 38."),
     "D11": ("data", "The write audit's files read back whole after a kill cut a record short, a byte gone bad (that record passed over and said, the next ones read) and a newer format refused; a review's record read back beside the writes', what is owed a review by time and path, never by change id, and a record of a kind a newer TagPup wrote read and left out, never raised; two processes keep one library's at once, none interleaved; an audit folder that cannot be written raises nothing; the library's cap, lowered by a journaled change and undone, removes the oldest files at the next new file, never the one being written; years of saves hold only each path's stamps since its newest trusted record."),
     "D12": ("data", "Undoing a change on the library's History page: twenty lines at a time and Show more on a long journal, rehearsed then confirmed, two presses ask one undo, a group's writes newest first, stopped part-way it says what the server put back and the list shows what is left; leaving drops a rehearsal and waits for an undo being made; the page left (TagPup, TagTuner, either port) reads again on return (a tab, Back from the browser's cache) only after an undo of its library that changed something, and once beside a tag edit made since; on TagPup, Ctrl+Z and the header's Undo take back the last Ctrl+D copy or Apply All (each attempt of a Retry, newest first) by the same route, one ask to apply each that the server rehearses, a refusal or the server's error said with nothing written and Undo offered again, stopped at an earlier attempt saying what it put back, two presses one undo, Ctrl+Z while the copy's write is out waiting for it, an answer that never came said and the folder read again, another folder opened between still the same change, and a write to files only offering no Undo, saying why."),
+    "D13": ("data", "Signing in: any case of the login, one sentence and one hash for every failure, five guesses a login and twenty an address before a lock, two at once one guess; a session as long as the role allows, sliding, seen at most once a minute, never stretched by a clock gone back; a grant taken away gone at the next look; an older hash rehashed; an accounts file away or unreadable never open."),
+    "D14": ("data", "Inviting a person: the first admin made once; a family member added, invited, signs in on their phone and is disabled, gone at the next look; an invite works once, for seven days, only the newest, two presses one password; an identity add-on finds only an account the admin made."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -300,6 +302,8 @@ _SCENARIO_FILES = {
     "D9": "test_runs_nest_and_say_how_far_they_got test_an_index_is_one_run_under_its_sync",
     "D10": "test_removing_a_folder_from_either_app",
     "D11": "test_a_write_audit_kept_and_read_back",
+    "D13": "test_signing_in",
+    "D14": "test_inviting_a_person",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -644,6 +648,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
+        "test_inviting_a_person test_signing_in "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
