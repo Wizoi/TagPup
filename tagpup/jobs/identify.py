@@ -1,4 +1,4 @@
-"""What TagTuner keeps of Identify Faces between requests, per library: the grids and
+"""What the Faces page keeps of Identify Faces between requests, per library: the grids and
 the queue, the matrix of named faces, and how far along a grid being built has got.
 
 Clustering a person's unmatched candidates is expensive (tens of thousands of

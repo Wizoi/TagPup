@@ -37,7 +37,7 @@ from tagpup.web import tagpup_routes  # noqa: E402
 
 class AScanKeptWhileTheLibraryMoves(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.db_path = self.home.library("library.db")
         self.folder = os.path.join(self.home.root, "Photos", "Regatta")
@@ -81,7 +81,7 @@ class AFolderOfPhotosAndAClip(unittest.TestCase):
     clip and after. Reverting services.photos.scan_folder to its photos-only listing fails every test here."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.db_path = self.home.library("library.db")
         files_table.standing_in(self)       # the reader of the files the index does not describe
@@ -165,7 +165,7 @@ class ASmartRenameAfterTheLibraryMoved(unittest.TestCase):
     and the route once fell back to each file's time: 93 photos numbered by when they were last written, not taken."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.db_path = self.home.library("library.db")
         files_table.standing_in(self)
@@ -222,7 +222,7 @@ class AFolderScanFromThePage(unittest.TestCase):
         # `folder`: two photos dated, IMG_0001.jpg after IMG_0002.jpg by Date Taken, and IMG_0003.jpg holding none, its
         # file time a whole second (1600000000), after both. Rows as the indexer records a read of each, so the scan
         # takes each from its row. Each size 1; the folder named FOLDER, in both of its spellings.
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         library = home.library("library.db")
         folder = os.path.join(home.root, "Photos", "Regatta")
         os.makedirs(folder)
@@ -257,7 +257,7 @@ class ALooseFolderWhenTheTreeChanges(unittest.TestCase):
     again and shows the person. Reverting services.photos.scan_stamp to the photos counter alone fails it."""
 
     def test_the_next_open_shows_the_people_the_tree_now_names(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         client = app.test_client()
         files = files_table.standing_in(self)       # the library's reader of the folder's files
         folder = os.path.join(home.root, "Loose")

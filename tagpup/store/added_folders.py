@@ -2,7 +2,7 @@
 
 A folder is a library's when it holds one of its photos (tagpup.store.folders, which says
 so for every consumer) -- or when the owner asked to add it, before the index has read a photo of it: "Add to
-ridge-track" in TagPup, TagTuner's Add Folder, the CLI's `index`. Adding made a row for every
+ridge-track" in TagPup, the Faces page's Add Folder, the CLI's `index`. Adding made a row for every
 photo under the folder at once, the path and nothing read, so Suggest could start before
 the index reached it; a large tree was tens of thousands of unstamped rows in one request,
 which sync then read again with ExifTool while the indexer read them too. Now the add is

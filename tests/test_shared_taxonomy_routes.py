@@ -1,10 +1,6 @@
-"""What both apps serve alike for the pages (docs/ARCHITECTURE.md, phase 7.6): the tag
-tree's routes, which the shared tag editor calls from either page, and /api/apps, where
-each page learns the other app's address for its library.
-
-The tree's routes were TagPup's alone; TagTuner's page could not edit the tree. The
-editor is now one module both pages open, so both apps answer its routes -- one
-blueprint, registered by the factory for each, like the picker.
+"""The tag tree's routes, which the shared tag editor calls from every page (docs/ARCHITECTURE.md, phase 7.6): one
+blueprint, registered by the factory, like the picker; an edit made through them is the library's, seen by any server
+on it, and the rewrites the Faces page makes forget TagPup's cached scans of the photos they rewrote.
 """
 import os
 import sys
@@ -13,7 +9,6 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
 
-import tagpup_web  # noqa: E402
 from tagpup.store import db, taxonomy  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import tagpup_routes, taxonomy_routes  # noqa: E402
@@ -27,31 +22,29 @@ def routes_of(app):
     return {rule.rule: app.view_functions[rule.endpoint] for rule in app.url_map.iter_rules()}
 
 
-class BothAppsServeTheTree(unittest.TestCase):
-    def test_each_app_has_the_trees_routes_from_one_blueprint(self):
-        for kind in ("tagpup", "tuner"):
-            found = routes_of(web.create_app(kind, runtime=Runtime()))
-            for route in TREE_ROUTES:
-                self.assertIn(route, found, "%s does not serve %s" % (kind, route))
-                self.assertEqual(taxonomy_routes.__name__, found[route].__module__,
-                                 "%s's %s is not the shared blueprint's" % (kind, route))
+class TheTreesRoutes(unittest.TestCase):
+    def test_the_app_has_the_trees_routes_from_one_blueprint(self):
+        found = routes_of(web.create_app(runtime=Runtime()))
+        for route in TREE_ROUTES:
+            self.assertIn(route, found, "the app does not serve %s" % route)
+            self.assertEqual(taxonomy_routes.__name__, found[route].__module__, "%s is not the shared blueprint's" % route)
 
-    def test_an_edit_made_from_tagtuner_is_the_librarys(self):
-        tuner, home = web_client.app_for(self, "tuner")
-        tagpup = web.create_app("tagpup", startup=tuner.config["STARTUP_LIBRARY"], runtime=Runtime())
+    def test_an_edit_is_the_librarys_seen_by_another_server_on_it(self):
+        tuner, home = web_client.app_for(self)
+        tagpup = web.create_app(startup=tuner.config["STARTUP_LIBRARY"], runtime=Runtime())
         tagpup.testing = True
         made = tuner.test_client().post("/library/api/taxonomy/create",
                                         json={"name": "Places/Harbour", "parent_id": None, "has_face": 0})
         self.assertEqual(200, made.status_code, made.data)
         self.assertEqual("Places/Harbour", made.get_json()["tag"])
-        for app in (tuner, tagpup):
+        for which, app in (("the server that made it", tuner), ("another", tagpup)):
             tags = [node["tag"] for node in app.test_client().get("/library/api/taxonomy/tree").get_json()]
-            self.assertIn("Places/Harbour", tags, app.config["APP_KIND"])
+            self.assertIn("Places/Harbour", tags, which)
 
-    def test_a_rename_from_tagtuner_forgets_tagpups_scans(self):
-        # TagPup's cached scans are the process's: a rename made from TagTuner's page
+    def test_a_rename_from_the_tags_page_forgets_tagpups_scans(self):
+        # TagPup's cached scans are the process's: a rename made from another page
         # rewrote the photos they describe as well.
-        tuner, _home = web_client.app_for(self, "tuner")
+        tuner, _home = web_client.app_for(self)
         library = tuner.config["STARTUP_LIBRARY"]
         client = tuner.test_client()
         node = client.post("/library/api/taxonomy/create",
@@ -67,14 +60,14 @@ class BothAppsServeTheTree(unittest.TestCase):
         self.assertIsNone(cache.get("D:/Library/2020"), "TagPup's scan still says what the photos held")
 
     def test_a_refusal_is_the_shape_both_pages_read(self):
-        tuner, _home = web_client.app_for(self, "tuner")
+        tuner, _home = web_client.app_for(self)
         reply = tuner.test_client().post("/library/api/taxonomy/create", json={"name": "Places|Harbour"})
         self.assertEqual(400, reply.status_code)
         self.assertEqual(False, reply.get_json()["success"])
 
 
-class TagTunersRewritesForgetTagPupsScans(unittest.TestCase):
-    """TagTuner's tag merge, person rename and tag delete rewrite photos, as the tree's rename does; TagPup's cached scans of the
+class TheFacesPagesRewritesForgetTagPupsScans(unittest.TestCase):
+    """The Faces page's tag merge, person rename and tag delete rewrite photos, as the tree's rename does; TagPup's cached scans of the
     library went on describing them as they were.
 
     Lifted: four tests (a merge applied, a merge not applied, a person rename, and a source-text test that the modules call one
@@ -82,7 +75,7 @@ class TagTunersRewritesForgetTagPupsScans(unittest.TestCase):
     finding numbers."""
 
     def test_each_rewrite_forgets_them_and_a_dry_run_does_not(self):
-        tuner, _home = web_client.app_for(self, "tuner")
+        tuner, _home = web_client.app_for(self)
         library = tuner.config["STARTUP_LIBRARY"]
         client, cache = tuner.test_client(), tagpup_routes.folders.of(library)
         self.addCleanup(tagpup_routes.folders.forget, library)
@@ -110,64 +103,14 @@ class TagTunersRewritesForgetTagPupsScans(unittest.TestCase):
         self.assertIsNotNone(cache.get("D:/Library/2020"), "a dry run forgot the scans")
 
 
-PORTS = tagpup_web.PORTS
-
-
-def served(testcase, kind, ports=PORTS):
-    """An app told the process's ports, as tagpup_web.main makes them."""
-    app, _home = web_client.app_for(testcase, kind)
-    told = web.create_app(kind, startup=app.config["STARTUP_LIBRARY"], runtime=Runtime(), ports=ports)
-    told.testing = True
-    return told
-
-
-class WhereEachAppIs(unittest.TestCase):
-    def test_both_apps_say_where_each_page_is_for_this_library(self):
-        for kind in ("tagpup", "tuner"):
-            reply = served(self, kind).test_client().get(
-                "/library/api/apps", headers={"Host": "localhost:%d" % PORTS[kind]})
-            self.assertEqual(200, reply.status_code, kind)
-            self.assertEqual({"this": kind, "apps": {
-                "tagpup": "http://localhost:%d/library/" % PORTS["tagpup"],
-                "tuner": "http://localhost:%d/library/" % PORTS["tuner"],
-            }}, reply.get_json())
-
-    def test_the_ports_are_the_ones_the_process_serves(self):
-        moved = served(self, "tagpup", ports={"tagpup": 18090, "tuner": 18080})
-        apps = moved.test_client().get("/library/api/apps", headers={"Host": "127.0.0.1:18090"}).get_json()["apps"]
-        self.assertEqual("http://127.0.0.1:18080/library/", apps["tuner"])
-        self.assertEqual("http://127.0.0.1:18090/library/", apps["tagpup"])
-
-    def test_the_library_is_the_one_the_url_names(self):
-        app = served(self, "tuner")
-        app.test_client().post("/library/api/databases/create", json={"db_name": "second"})
-        apps = app.test_client().get("/second/api/apps").get_json()["apps"]
-        self.assertTrue(apps["tagpup"].endswith(":%d/second/" % PORTS["tagpup"]), apps)
-
-    def test_an_ipv6_host_is_bracketed(self):
-        apps = served(self, "tuner").test_client().get(
-            "/library/api/apps", headers={"Host": "[::1]:8080", "Origin": "http://[::1]:8080"}).get_json()["apps"]
-        self.assertEqual("http://[::1]:%d/library/" % PORTS["tagpup"], apps["tagpup"])
-
-    def test_an_app_told_no_ports_names_no_page(self):
-        app, _home = web_client.app_for(self, "tuner")
-        self.assertEqual({}, app.test_client().get("/library/api/apps").get_json()["apps"])
-
-    def test_the_launcher_tells_both_apps_its_ports(self):
-        import inspect
-        self.assertIn("ports=ports", inspect.getsource(tagpup_web.main))
-
-
 class TheSharedStylesheets(unittest.TestCase):
     def test_each_page_is_served_the_editors_look(self):
-        for kind in ("tagpup", "tuner"):
-            app, _home = web_client.app_for(self, kind)
-            for name in ("tag-editor",):
-                reply = app.test_client().get("/library/common/%s.css" % name)
-                self.assertEqual(200, reply.status_code, (kind, name))
-                self.assertEqual("text/css", reply.mimetype)
-                self.assertIn("no-store", reply.headers["Cache-Control"])
-            self.assertEqual(404, app.test_client().get("/library/common/..%2Fstyle.css").status_code)
+        app, _home = web_client.app_for(self)
+        reply = app.test_client().get("/library/common/tag-editor.css")
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual("text/css", reply.mimetype)
+        self.assertIn("no-store", reply.headers["Cache-Control"])
+        self.assertEqual(404, app.test_client().get("/library/common/..%2Fstyle.css").status_code)
 
 
 class ARefusedResultIsAnsweredAsItsKind(unittest.TestCase):
@@ -178,7 +121,7 @@ class ARefusedResultIsAnsweredAsItsKind(unittest.TestCase):
 
         from tagpup.core.result import Result
         from tagpup.services import tags as tags_service
-        tuner, _home = web_client.app_for(self, "tuner")
+        tuner, _home = web_client.app_for(self)
         result = Result()
         result.refuse("Not now.", kind)
         with mock.patch.object(tags_service, "merge", return_value=result):

@@ -1,16 +1,16 @@
-"""The tag tree's routes, which both apps serve alike: the tag editor is one module both
+"""The tag tree's routes, which every page uses: the tag editor is one module both
 pages open (web/common/tag-editor.js; docs/ARCHITECTURE.md, phase 7.6).
 
-They were TagPup's alone, on its blueprint, while TagTuner had no way to edit the tree.
+They were TagPup's alone, on its blueprint, while the Faces page had no way to edit the tree.
 Each is thin: it reads the request, calls tagpup.services.tags, and shapes the reply the
 editor reads.
 
 A rename or a delete rewrites photos, so what TagPup's page was last shown of a folder
 no longer holds: the rewrite moves the photos and taxonomy counters, by which that cache
-lets it go (tagpup.web.tagpup_routes.FolderCache), from either app's page.
+lets it go (tagpup.web.tagpup_routes.FolderCache), from any page.
 
 A rename or a delete also writes faces' names, which Name faces from tags would write over
-while it writes. TagTuner's own writes were refused meanwhile and these were not, on either
+while it writes. The Faces page's own writes were refused meanwhile and these were not, on either
 port; they ask the same guard now (tagpup.web.faces_page_routes.naming_refusal).
 """
 from flask import Blueprint, jsonify, request

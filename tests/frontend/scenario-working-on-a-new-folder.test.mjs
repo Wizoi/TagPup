@@ -10,7 +10,7 @@
  * and ends between two of the line's reads, what runs refused mid-index, and an index cancelled; and more indexes ending
  * than the queue names (#4247): twelve inside one of the line's reads, while the page is hidden, and across a server
  * started again. When the index's status offers Re-examine (`reexamine`: some of
- * the new faces have a likely name, or their matching failed), its Re-examine is a link to TagTuner's Re-examine of that
+ * the new faces have a likely name, or their matching failed), its Re-examine is a link to the Faces page's Re-examine of that
  * folder (cut D; #3420, #3423), made from the field and never from the words.
  *
  * The queue is the server's as tagpup/jobs/indexing.py IndexQueue gives it: its folders as active() lists them, answered as
@@ -36,9 +36,9 @@ const LIKELY = "Folder indexed. 3 of the 5 new faces have a likely name: open Re
 const NONE_LIKELY = "Folder indexed. None of the 4 new faces looks enough like anyone named to be proposed: they wait in Identify Faces.";
 const FAILED = "Folder indexed. The photos are indexed, but matching their faces failed: RuntimeError: out of memory. Open "
   + "Re-examine on their folder, or run cluster-faces in the TagPup CLI.";
-const TUNER = "http://localhost:8091/photo_index/";
-const APPS = { this: "tagpup", apps: { tagpup: "http://localhost:8090/photo_index/", tuner: TUNER } };
-const reexamineOf = (folder) => `${TUNER}?mode=folder-match&reexamine=${encodeURIComponent(folder)}`;
+// The Faces page of the library, on this page's own server (web/common/rail.js pageAddress), as the link resolves it.
+const FACES = "http://localhost:8090/photo_index/faces/";
+const reexamineOf = (folder) => `${FACES}?mode=folder-match&reexamine=${encodeURIComponent(folder)}`;
 
 const nameOf = (folder) => folder.split("\\").pop();
 const pathIn = (url) => new URL(url, "http://localhost").searchParams.get("path");
@@ -94,10 +94,9 @@ const HELD = (folder) => ({ ...NOT_HELD(folder), photos_held: 2, photos_not_held
 
 /** The page on photo_index over `q`; `activeReply` gives the queue's folders instead of `q` when given, and what runs is
  * refused (503, the server starting) while `refused()` says so. */
-async function page(t, q, { activeReply, refused = () => false, suggest = () => ({ status: "idle" }), kept = {}, apps = APPS } = {}) {
+async function page(t, q, { activeReply, refused = () => false, suggest = () => ({ status: "idle" }), kept = {} } = {}) {
   const now = nowOfQueue(activeReply || (() => q.active()));
   const server = new FakeServer()
-    .on("/api/apps", apps)
     .on("/api/tags", [])
     .on("/api/people", [])
     .on("/api/taxonomy/tree", [])
@@ -248,7 +247,7 @@ describe("V32: a folder added, worked on in Organize, a view and back, and its i
     const ctx = await page(t, q);
     await openFolder(ctx, HEAT_1);
     await ctx.tick();
-    // Queued elsewhere (TagTuner, the Settings page's Manage folders) and indexed at once, between two answers.
+    // Queued elsewhere (the Faces page, the Settings page's Manage folders) and indexed at once, between two answers.
     q.add(HEAT_1);
     const now = ctx.server.urls().length;
     q.finish("completed", LIKELY, HEAT_1);
@@ -331,7 +330,7 @@ describe("V32: around it", () => {
 
   test("rapid folder switches while an index runs: one ask out at a time, and only a folder it holds is read again", async (t) => {
     const q = queueOf([REGATTA, HARBOUR, HEAT_1]);
-    q.add(HEAT_1);   // queued elsewhere (TagTuner, a watcher's sync): the page learns of it from the queue
+    q.add(HEAT_1);   // queued elsewhere (the Faces page, a watcher's sync): the page learns of it from the queue
     let out = 0;
     let most = 0;
     const ctx = await page(t, q, {
@@ -564,8 +563,8 @@ describe("V32: more indexes end than the queue names (#4247)", () => {
   });
 });
 
-describe("V32: the index's new faces offer Re-examine, a link to TagTuner's", () => {
-  test("a likely name found: the sentence's Re-examine opens TagTuner's Re-examine of the folder", async (t) => {
+describe("V32: the index's new faces offer Re-examine, a link to the Faces page's", () => {
+  test("a likely name found: the sentence's Re-examine opens the Faces page's Re-examine of the folder", async (t) => {
     const q = queueOf();
     const ctx = await page(t, q);
     await addFromOrganize(ctx, HEAT_1);
@@ -627,33 +626,5 @@ describe("V32: the index's new faces offer Re-examine, a link to TagTuner's", ()
     await ctx.tick(200);
     assert.equal(ctx.status(), `Heat 1: ${LIKELY}`);
     assert.deepEqual(ctx.links().map((link) => link.href), [reexamineOf(HEAT_1)]);
-  });
-
-  test("no TagTuner to point at: the words stay words", async (t) => {
-    const q = queueOf();
-    const ctx = await page(t, q, { apps: { this: "tagpup", apps: {} } });
-    await addFromOrganize(ctx, HEAT_1);
-    q.finish("completed", LIKELY, HEAT_1);
-    await ctx.tick();
-    await ctx.tick(200);
-    assert.equal(ctx.status(), `Heat 1: ${LIKELY}`);
-    assert.deepEqual(ctx.links(), []);
-  });
-
-  test("a status said before TagTuner's address is known keeps its own words", async (t) => {
-    let answer = null;
-    const q = queueOf();
-    const ctx = await page(t, q, { apps: () => new Promise((resolve) => { answer = resolve; }) });
-    await addFromOrganize(ctx, HEAT_1);
-    q.finish("completed", LIKELY, HEAT_1);
-    await ctx.tick();
-    await ctx.tick(200);
-    assert.equal(ctx.status(), `Heat 1: ${LIKELY}`);
-    assert.ok(answer, "fixture: TagTuner's address was not asked");
-    pageExports(ctx.window, "web/tagpup/status.js").setStatus("ready", "Saved 1 photo", { transient: false });
-    answer(APPS);
-    await flush(ctx.window, 6);
-    assert.equal(ctx.status(), "Saved 1 photo");
-    assert.deepEqual(ctx.links(), []);
   });
 });

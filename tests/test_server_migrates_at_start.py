@@ -129,7 +129,7 @@ REQUESTS = 24   # more than the server's sixteen threads
 
 class ALibraryBeingMigrated(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.held = [self.home.library(name) for name in ("harbour.db", "regatta.db")]
         current = self.home.library("library.db")
         for path in self.held + [current]:

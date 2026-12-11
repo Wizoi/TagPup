@@ -199,7 +199,7 @@ class ThroughTheOwners(unittest.TestCase):
     """Organize's delete and the bulk Delete both go through it: one owner."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.library = self.vl.library

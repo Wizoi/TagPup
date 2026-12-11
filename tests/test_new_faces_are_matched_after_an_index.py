@@ -109,7 +109,7 @@ class EveryEntryPointOfTheServer(unittest.TestCase):
         self.apps = {}
         self.runtime = Runtime()      # both apps', as the server's
         for kind in ("tagpup", "tuner"):
-            app = web.create_app(kind, startup=self.library, runtime=self.runtime)
+            app = web.create_app(startup=self.library, runtime=self.runtime)
             app.testing = True
             self.apps[kind] = app.test_client()
         self.folder = paths.stored(os.path.join(self.home.root, "Harbourview Regatta"))

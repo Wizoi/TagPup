@@ -82,7 +82,7 @@ class TheServer(unittest.TestCase):
         self.built = []
         self.runtime = Runtime(build_clip=self.make, build_faces=self.make, idle_after=IDLE, clock=self.clock,
                                card=self.card, keep_models=True)
-        self.app, self.home = web_client.app_for(self, self.kind, runtime=self.runtime)
+        self.app, self.home = web_client.app_for(self, runtime=self.runtime)
         self.harbour = Library(self.home.library("library.db"))
         self.client = self.app.test_client()
         self.addCleanup(self.runtime.forget, self.harbour)
@@ -221,8 +221,7 @@ class OnTheCpu(TheServer):
         self.assertEqual(BOTH, self.runtime.unload_models_now()["unloaded"])
 
 
-class TheTunersCaches(TheServer):
-    kind = "tuner"
+class TheFacesPagesCaches(TheServer):
 
     def setUp(self):
         super().setUp()
@@ -268,7 +267,7 @@ class TheWebServerRunsIt(unittest.TestCase):
                       mock.patch.object(tagpup_web.web, "bind_all", side_effect=lambda ports, listen, remote=(): [])):
             patch.start()
             self.addCleanup(patch.stop)
-        self.args = ["--tagpup-port", "1", "--tuner-port", "2"]
+        self.args = ["--tagpup-port", "1"]
 
     def test_the_release_is_a_background_task_looking_at_least_once_a_minute_given_a_period(self):
         task = runtimes.BACKGROUND["release idle caches"](Runtime(idle_after=IDLE))

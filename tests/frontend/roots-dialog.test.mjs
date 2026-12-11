@@ -49,7 +49,6 @@ function listing(roots, extra = {}) {
 
 async function tuner(t, { roots = [entry()], server = new FakeServer(), extra = {} } = {}) {
   server
-    .on("/api/apps", { this: "tuner", apps: {} })
     .on("/api/taxonomy/tree", [])
     .on("/api/databases", { databases: [LIBRARY] })
     .on("/api/people-with-counts", [])
@@ -74,10 +73,10 @@ async function tagpup(t, { roots = [], server = new FakeServer(), extra = {} } =
 }
 
 /** The library's Settings page, whose Folders section opens Roots (both apps serve it alike). */
-const SETTINGS = `http://localhost:8080/${LIBRARY}/workbench/#settings`;
+const SETTINGS = `http://localhost:8090/${LIBRARY}/workbench/#settings`;
 
 function onSettings(server) {
-  return server.on("/api/apps", { this: "tuner", apps: {} }).on("/api/databases", { databases: [LIBRARY] })
+  return server.on("/api/databases", { databases: [LIBRARY] })
     .on("/api/server", { version: null }).on("/api/settings", { library: LIBRARY, stamped: true, groups: [] });
 }
 
@@ -395,7 +394,7 @@ describe("setting a root and removing one, on both pages", () => {
     }
   }
 
-  for (const [app, load] of [["tagpup", tagpup], ["tagtuner", tuner]]) {
+  for (const [app, load] of [["tagpup", tagpup], ["faces", tuner]]) {
     test(`${app}: the empty state sets a root -- checked first with the server's counts, then set once, the roots read again`, async (t) => {
       const ctx = await load(t, { roots: [] });
       let applied = 0;
@@ -554,16 +553,15 @@ describe("a page holding an old place's paths (#492)", () => {
 
   async function movedPage(t, app, { recent = false } = {}) {
     const server = new FakeServer()
-      .on("/api/apps", { this: app === "tagpup" ? "tagpup" : "tuner", apps: {} })
       .on("/api/databases", { databases: [LIBRARY] })
       .on(app === "tagpup" ? "/api/taxonomy/tree" : "/api/photos", [], { headers: { "X-TagPup-Roots-Moved": "pictures" } });
-    const ctx = await loadApp(app, { t, url: `http://localhost:8080/${LIBRARY}/`, server,
+    const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/" : ""}`, server,
       before: (window) => { if (recent) window.sessionStorage.setItem("tagpup-roots-reload", String(Date.now())); } });
     await flush(ctx.window, 8);
     return ctx;
   }
 
-  for (const app of ["tagtuner", "tagpup"]) {
+  for (const app of ["faces", "tagpup"]) {
     test(`${app} says the place changed and reloads once`, async (t) => {
       const ctx = await movedPage(t, app);
       const banner = ctx.document.getElementById("roots-banner");
@@ -576,7 +574,7 @@ describe("a page holding an old place's paths (#492)", () => {
   }
 
   test("a reload within 30 s of the last one is not made, and the banner still says why", async (t) => {
-    const ctx = await movedPage(t, "tagtuner", { recent: true });
+    const ctx = await movedPage(t, "faces", { recent: true });
     assert.equal(reloads(ctx), 0, "a page that cannot converge reloaded again");
     assert.match(text(ctx.document.getElementById("roots-banner")), /changed since this page loaded/);
   });
@@ -585,16 +583,15 @@ describe("a page holding an old place's paths (#492)", () => {
 describe("a library whose root this computer does not place", () => {
   const MESSAGE = "root 'pictures' has no location on this machine: add it to C:/TagPup/machine_roots.json";
 
-  for (const app of ["tagtuner", "tagpup"]) {
+  for (const app of ["faces", "tagpup"]) {
     test(`${app} shows the banner when a request is answered 409 for it, and not before`, async (t) => {
-      // What each page asks as it opens: TagPup its tag tree, TagTuner its photos.
+      // What each page asks as it opens: TagPup its tag tree, the Faces page its photos.
       const server = new FakeServer()
-        .on("/api/apps", { this: app === "tagpup" ? "tagpup" : "tuner", apps: {} })
         .on(app === "tagpup" ? "/api/taxonomy/tree" : "/api/photos", { success: false, error: MESSAGE, roots_problem: true },
           { status: 409, headers: { "X-TagPup-Roots-Problem": "1" } })
         .on("/api/databases", { databases: [LIBRARY] })
         .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" });
-      const ctx = await loadApp(app, { t, url: `http://localhost:8080/${LIBRARY}/`, server });
+      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/" : ""}`, server });
       await flush(ctx.window, 8);
       const banner = ctx.document.getElementById("roots-banner");
       assert.ok(banner, "the page has a banner");
@@ -604,9 +601,8 @@ describe("a library whose root this computer does not place", () => {
 
     test(`${app}'s banner stays hidden while the server answers`, async (t) => {
       const server = new FakeServer()
-        .on("/api/apps", { this: app === "tagpup" ? "tagpup" : "tuner", apps: {} })
         .on("/api/databases", { databases: [LIBRARY] });
-      const ctx = await loadApp(app, { t, url: `http://localhost:8080/${LIBRARY}/`, server });
+      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/" : ""}`, server });
       await flush(ctx.window, 8);
       assert.ok(ctx.document.getElementById("roots-banner").classList.contains("hidden"));
     });

@@ -25,7 +25,7 @@ class OpenPhoto(unittest.TestCase):
         self.script = os.path.join(self.dir, "run me.bat")
         for path in (self.photo, self.script):
             open(path, "wb").close()
-        app, _home = web_client.app_for(self, "tagpup")
+        app, _home = web_client.app_for(self)
         self.client = app.test_client()
 
     def open(self, path):

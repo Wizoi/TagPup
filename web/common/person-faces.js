@@ -15,8 +15,8 @@
  * starts) and on Escape. A person with no face named says so.
  *
  * One answer for everyone, asked for once per page (the server caches it with the faces'
- * decided stamp) and kept for MAX_AGE_MS, so faces named meanwhile -- by this page or the
- * other app -- show at the next hover after that; a page that names faces calls
+ * decided stamp) and kept for MAX_AGE_MS, so faces named meanwhile -- by this page or
+ * another one -- show at the next hover after that; a page that names faces calls
  * forgetPersonFaces() to ask at once. A hover that has not rested for DELAY_MS shows nothing, so scrolling a
  * long list over the pointer does not flash a popup for each button it passes; a leave
  * before the answer arrives, and a second hover before the first answer, never show the

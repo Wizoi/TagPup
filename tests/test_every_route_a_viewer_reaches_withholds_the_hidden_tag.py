@@ -44,7 +44,6 @@ CARRIES_NOTHING = {
 TELLS_NOBODY = {
     ("/api/me", "GET"): "the person signed in and their role",
     ("/api/databases", "GET"): "the libraries the person may open, by name",
-    ("/api/apps", "GET"): "the apps of the installation",
     ("/api/rules", "GET"): "what may be set: the same rules for every library",
     ("/api/server", "GET"): "the server's version and the work it is busy with, by kind",
     ("/api/sync", "GET"): "when the library was last in step with its folders",
@@ -59,7 +58,6 @@ ASKS = {
     ("/api/me", "GET"): lambda t: [({}, ())],
     ("/api/databases", "GET"): lambda t: [({}, ())],
     ("/api/rules", "GET"): lambda t: [({}, ())],
-    ("/api/apps", "GET"): lambda t: [({}, ())],
     ("/api/server", "GET"): lambda t: [({}, ())],
     ("/api/sync", "GET"): lambda t: [({}, ())],
     ("/api/folder/index-status", "GET"): lambda t: [({"path": t.folder}, ("Hollowmere",))],

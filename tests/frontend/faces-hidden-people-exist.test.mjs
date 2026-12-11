@@ -32,8 +32,8 @@ async function open(t) {
     // As tagpup.services.people.records answers: the hidden person only when include_hidden=1 is asked.
     .on(PEOPLE_ROUTE, (url) => (url.includes("include_hidden=1") ? [SHOWN, HIDDEN] : [SHOWN]))
     .on("/api/faces/match-bulk", { success: true, matched_ids: [1] });
-  const ctx = await loadApp("tagtuner", {
-    t, server, url: "http://localhost:8080/ridge-track/?mode=unmatched-faces&person=Unknown%20Faces",
+  const ctx = await loadApp("faces", {
+    t, server, url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=Unknown%20Faces",
   });
   await new Promise((r) => ctx.window.setTimeout(r, 140));
   return ctx;

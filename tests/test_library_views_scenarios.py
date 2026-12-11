@@ -58,7 +58,7 @@ WINDOW = 5   # the cards a page asks for at a time (the real window is up to lib
 
 class Views(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree("Trips/Coast")

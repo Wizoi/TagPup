@@ -44,7 +44,7 @@ def digest(path):
 @unittest.skipIf(TOOLS.problem, "ffmpeg is not installed on this machine (winget install Gyan.FFmpeg): %s" % TOOLS.problem)
 class AClipBesideAPhoto(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree("Trips/Coast")

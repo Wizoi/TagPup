@@ -58,7 +58,7 @@ class APhotoAndAClip(unittest.TestCase):
     """A photo and a clip in one folder of a library: the setting of each scenario below."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.folder = os.path.join(self.vl.pictures, "Harbour")

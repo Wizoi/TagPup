@@ -33,7 +33,7 @@ ROWAN, IVY = "People/Rowan Thackeray", "People/Ivy Brennock"
 
 class HidingFromToday(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree(ROWAN, IVY, face_root="People")
@@ -100,7 +100,7 @@ class HidingFromToday(unittest.TestCase):
         self.assertEqual({self.alone, self.group}, set(month["ids"]))
 
         # The hide is the library's: another app on it (a restart, the installed copy) hides the person still.
-        again = web.create_app("tagpup", startup=Library(self.vl.path), runtime=Runtime())
+        again = web.create_app(startup=Library(self.vl.path), runtime=Runtime())
         again.testing = True
         self.assertEqual(self.shown(reply), self.shown(self.today(client=again.test_client())))
         self.assertEqual([{"id": self.rowan, "name": "Rowan Thackeray", "tag": ROWAN}], self.hidden()["people"])

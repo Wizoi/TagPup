@@ -41,8 +41,8 @@ async function open(t, { create = { success: true, id: 90, tag: "Pets/Sam" }, ex
     .on("/api/faces/match-bulk", { success: true, matched_ids: [1] })
     .on(PEOPLE_ROUTE, [SAM_FRIEND]);
   if (extra) extra(server);
-  const ctx = await loadApp("tagtuner", { t, server,
-    url: "http://localhost:8080/ridge-track/?mode=unmatched-faces&person=Unknown%20Faces" });
+  const ctx = await loadApp("faces", { t, server,
+    url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=Unknown%20Faces" });
   await flush(ctx.window, 10);
   const card = ctx.document.querySelector('#matching-faces-grid [data-face-id="1"]');
   click(ctx.window, card);

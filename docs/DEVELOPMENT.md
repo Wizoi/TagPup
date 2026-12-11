@@ -1,7 +1,7 @@
 # Working on TagPup
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
 ---
 
 Notes for changing this codebase: how to run things, how the tests work, and the traps
@@ -33,8 +33,8 @@ through the CLI where no reloader can reach them.
 
 **Run the apps from an installed copy** to stop that. `scripts/install_app.py` (a dry
 run; `--apply` to install) copies the code into `%LOCALAPPDATA%\TagPup\versions\<when>-<commit>`
-and writes `TagPup.cmd`, `TagTuner.cmd` and `TagPup CLI.cmd` beside
-it. They run that copy with `TAGPUP_HOME` set to the checkout, so `data/` -- the
+and writes `TagPup.cmd` and `TagPup CLI.cmd` beside
+it (and removes the old `TagTuner.cmd` and `TagTuner.lnk`). They run that copy with `TAGPUP_HOME` set to the checkout, so `data/` -- the
 libraries, which hold their own settings -- stays where it is. Saving a file in the repository changes nothing they are
 running. To update, install again; the two versions before stay, and `current.txt`
 names the one the launchers start.
@@ -66,7 +66,7 @@ Each run of the indexer writes a file of its own (`indexer-<library>-<started>-<
 the CLI's `index` too; the CLI's other commands log to the console only: redirect it when it matters.
 
 **Time a click, in a sandbox.** `scripts/measure_identify_faces.py` copies a library
-(SQLite's backup API; the original opened read-only), snapshots the code, runs TagTuner
+(SQLite's backup API; the original opened read-only), snapshots the code, runs the server
 on it as its own process with the sandbox as `TAGPUP_HOME` on a free port, drives the
 Identify grid in headless Chromium, and deletes the sandbox afterwards, saying so if it
 cannot. It times Ignore Cluster by default and New Person with `--action new-person`,
@@ -299,7 +299,7 @@ Some tests exist to stop a whole class of mistake rather than to cover a feature
   name. It also fails a `scripts/` module that imports `tagpup` without importing
   `_root` first.
 - `tests/test_sandbox_has_all_the_code.py` builds the measurement tools' sandbox and
-  makes both apps inside it, in an interpreter that cannot see the repository.
+  makes the app inside it, in an interpreter that cannot see the repository.
   Moving code into `tagpup/` once broke that sandbox without any test noticing.
 
 A test that makes a library, or needs settings, logs or anything else a library keeps
@@ -400,7 +400,7 @@ library keeps its newest five (`db.KEEP_BACKUPS`), none expires by age; making a
 
 | script | what it does |
 | --- | --- |
-| `scripts/verify_workflow.py` | End-to-end pass over both apps against a throwaway copy of a database. |
+| `scripts/verify_workflow.py` | End-to-end pass over the app's pages against a throwaway copy of a database. |
 | `scripts/clear_duplicate_captions.py` | A one-off (DECISIONS 2026-11-06, title and caption are two values): clears the XMP Description, IPTC caption and EXIF ImageDescription that hold exactly a photo's own title, as one journaled change. Dry run counts from the index (and how many photos newly show their IPTC caption); `--apply` writes, with a line per chunk, over hours on a share; Ctrl+C keeps what was written, run again to continue; `--library` takes a name in the data folder or a .db path. Run with the app idle, after a backup. Deleted once it has run on the three libraries. |
 
 ## Things that were true and are worth not re-learning

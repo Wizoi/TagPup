@@ -68,7 +68,7 @@ class StandInFaces(stand_in_models.Faces):
 class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
     def setUp(self):
         self.files = files_table.standing_in(self)
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.path = self.home.library("library.db")
         self.library = Library(self.path)
@@ -136,7 +136,7 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
 
     def card(self, face_id, person):
         """The face's card in Identify's grid of `person`."""
-        tuner = web.create_app("tuner", startup=self.library, runtime=Runtime())
+        tuner = web.create_app(startup=self.library, runtime=Runtime())
         tuner.testing = True
         answer = tuner.test_client().get("/api/unmatched-faces/person-matches",
                                           query_string={"person_id": self.node(person)}).get_json()
@@ -179,7 +179,7 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
         alike = self.face(self.photo("harbour/pier.jpg", 2020, ["People/" + WREN]), 60)
         child_like = self.face(self.photo("harbour/jetty.jpg", 2020, ["People/" + WREN]), 2)
         with mock.patch.object(identify, "UNCLUSTERED_LIMIT", 1):
-            tuner = web.create_app("tuner", startup=self.library, runtime=Runtime())
+            tuner = web.create_app(startup=self.library, runtime=Runtime())
             tuner.testing = True
             answer = tuner.test_client().get("/api/unmatched-faces/person-matches",
                                               query_string={"person_id": self.node(WREN)}).get_json()
@@ -195,7 +195,7 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
         child_like = self.face(self.photo("harbour/jetty.jpg", 2020), -10)
         alike = self.face(self.photo("harbour/pier.jpg", 2020), 75)
         with mock.patch.object(identify, "UNCLUSTERED_LIMIT", 1):
-            tuner = web.create_app("tuner", startup=self.library, runtime=Runtime())
+            tuner = web.create_app(startup=self.library, runtime=Runtime())
             tuner.testing = True
             answer = tuner.test_client().get("/api/unmatched-faces/person-matches",
                                               query_string={"name": "Unknown Faces"}).get_json()

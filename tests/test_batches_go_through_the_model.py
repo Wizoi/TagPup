@@ -113,7 +113,7 @@ class EveryRouteThatWritesFilesIsKnown(unittest.TestCase):
     def test_the_routes_that_reach_write_fields_are_exactly_the_ones_named_here(self):
         graph, reached = functions(), set()
         for kind in ("tagpup", "tuner"):
-            app, _home = web_client.app_for(self, kind)
+            app, _home = web_client.app_for(self)
             for rule in app.url_map.iter_rules():
                 if rule.methods & WRITES:
                     view = app.view_functions[rule.endpoint]

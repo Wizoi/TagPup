@@ -4,7 +4,7 @@ The score is the cosine similarity of two face embeddings, each scaled to unit l
 1 is the same picture, and faces of one person mostly score above 0.85. Each decision
 has one value, here; the screens, the services and clustering read it rather than
 writing their own. There were several values for one decision -- a face was offered a
-name from 0.5 in TagPup and from 0.70 in TagTuner (docs/findings.md, #69, #75).
+name from 0.5 in TagPup and from 0.70 in the Faces page (docs/findings.md, #69, #75).
 
 Measured on 2026-09-24 against `ridge-track`, whose owner had marked 1,256 faces as
 strangers and named 1,424 by hand, comparing each face with the closest single face of
@@ -21,7 +21,7 @@ strangers reach someone, against how many of the owner's people are found.
 
 A face is compared with a person's closest single face of the years around its photo
 (`closest_in_era`), never with an average of them. Clustering averaged them (a mean),
-TagTuner's person grid took their geometric median, and the suggester averaged every
+The Faces page's person grid took their geometric median, and the suggester averaged every
 face with no years at all (docs/findings.md, #71). Measured the same day on `ridge-track`,
 against the same person's other photos:
 
@@ -88,7 +88,7 @@ class Cuts:
 
     def band(self, similarity, margin):
         """The band a face this alike a person, by this margin over the next person, is shown in: "likely" when it
-        could be named unasked, "possible" when it would be offered, else None. TagTuner's candidates, suggestions and
+        could be named unasked, "possible" when it would be offered, else None. The Faces page's candidates, suggestions and
         diagnostics had four sets of numbers for this (0.75/0.60, 0.85, 0.8/0.65, 0.8); the server now names the band
         and the page shows it *(owner, 2026-09-24)*."""
         if self.names_unasked(similarity, margin):

@@ -31,7 +31,7 @@
 }
 
 /* The page's own questions (web/common/dialog.js askOwner, tellOwner, askName): framed here whole, the same on every page that
-   links this sheet, since TagTuner's and the workbench's stylesheets have no .modal-overlay of TagPup's. */
+   links this sheet, since the Faces page's and the workbench's stylesheets have no .modal-overlay of TagPup's. */
 .page-question {
     position: fixed;
     inset: 0;

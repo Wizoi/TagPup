@@ -203,7 +203,7 @@ class TheAnswers(Library):
 
 class OnTheWire(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tuner")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree(SAM_T, SAM_I, WREN, face_root="Family")
@@ -211,7 +211,7 @@ class OnTheWire(unittest.TestCase):
     def test_both_apps_list_the_people_by_id_name_and_tag(self):
         for kind in ("tuner", "tagpup"):
             with self.subTest(kind):
-                app, home = web_client.app_for(self, kind)
+                app, home = web_client.app_for(self)
                 vl = ViewLibrary(self, "library", home=home)
                 vl.tree(SAM_T, SAM_I, WREN, face_root="Family")
                 answer = app.test_client().get("/library/api/people")

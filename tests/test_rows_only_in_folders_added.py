@@ -165,7 +165,7 @@ class FakeIndex:
 class TheSuggestRoute(Folders, unittest.TestCase):
     def setUp(self):
         self.runtime = Runtime()
-        self.app, self.home = web_client.app_for(self, "tagpup", runtime=self.runtime)
+        self.app, self.home = web_client.app_for(self, runtime=self.runtime)
         self.client = self.app.test_client()
         self.library = Library(self.home.library("library.db"))
         self.make(self.home.root, self.library.path)
@@ -232,7 +232,7 @@ class TagTunersAddFolder(Folders, unittest.TestCase):
 
     def test_records_and_queues_the_folder(self):
         runtime = Runtime()
-        app, self.home = web_client.app_for(self, "tuner", runtime=runtime)
+        app, self.home = web_client.app_for(self, runtime=runtime)
         library = Library(self.home.library("library.db"))
         self.make(self.home.root, library.path)
         indexed = FakeIndex()

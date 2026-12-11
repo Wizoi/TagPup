@@ -227,11 +227,11 @@ NEW_LIBRARY_ROOTS = (ACTIVITY_ROOT, "Pets") + PLACE_ROOTS
 CONTEXT_ROOTS = (ACTIVITY_ROOT,) + PLACE_ROOTS + ("Scenic", "Location", "Albums")
 
 
-#: TagTuner's lists of faces that are not a person's, named where its people are listed:
+#: The Faces page's lists of faces that are not a person's, named where its people are listed:
 #: the server names them from here, and its page keeps a copy a test holds to this.
 BUCKETS = {"unknown": "Unknown Faces", "ungrouped": "Ungrouped", "excluded": "Excluded"}
 
-#: What TagTuner shows on a face nobody is named on.
+#: What the Faces page shows on a face nobody is named on.
 UNMATCHED = "Unmatched"
 
 #: Names nobody can be given: a person called one opened that bucket instead of
@@ -363,7 +363,7 @@ def people_rows(tags, face_refs, known=None):
     ('face') -- `face_refs` are Refs, (tag_id, name) of each face not ruled out, in detection order.
 
     The one rule for a photo's people (tagpup.store.people rebuilds `photo_people` by it). Two sources and two kinds
-    of writer: naming a face in TagTuner adds the person without necessarily writing a keyword, while every keyword write
+    of writer: naming a face in the Faces page adds the person without necessarily writing a keyword, while every keyword write
     rebuilt the column from the keywords alone -- so tagging a photo silently took off everyone identified only by their
     face. Every writer goes through here, so both sources always count. A person is listed once by id; two faces named
     two people called alike list both. A named face holds its person's id (a name alone is nobody, owner 2026-10-15)."""

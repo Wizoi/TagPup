@@ -173,7 +173,7 @@ class ThePlanOfEachKindOfSource(unittest.TestCase):
 
 class TheRoute(unittest.TestCase):
     def test_the_ids_route_takes_the_caption_orders(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         vl = ViewLibrary(self, "library", home=home)
         b = vl.photo("A", "x.jpg", caption="beta")
         none = vl.photo("A", "y.jpg")

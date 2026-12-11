@@ -20,7 +20,7 @@ from tagpup.store import schema  # noqa: E402
 
 class ALibraryThatCannotBeMigratedIsStillServed(unittest.TestCase):
     def check(self, kind):
-        app, home = web_client.app_for(self, kind)
+        app, home = web_client.app_for(self)
         open(home.library("harbour.db"), "wb").close()
         client = app.test_client()
         with mock.patch.object(schema, "ensure", side_effect=sqlite3.OperationalError("database is locked")):
@@ -34,7 +34,7 @@ class ALibraryThatCannotBeMigratedIsStillServed(unittest.TestCase):
         self.check("tuner")
 
     def test_a_route_reading_the_library_still_answers(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         client = app.test_client()
         with mock.patch.object(schema, "ensure", side_effect=sqlite3.OperationalError("database is locked")):
             reply = client.get("/library/api/tags")

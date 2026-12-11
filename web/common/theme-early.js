@@ -5,8 +5,8 @@
  * the light set (web/common/theme.css) before anything is drawn, with no flash of the dark one. It is the one place the
  * cookie's name is spelled: the Settings dialog's "This browser" row writes it through `window.tagpupTheme.choose`.
  *
- * A cookie, not localStorage: localStorage is per origin, and TagPup (8090), TagTuner (8080) and the Activity page on
- * either would each keep their own; a cookie is per host and ignores the port, so every page on this PC's `localhost`
+ * A cookie, not localStorage: localStorage is per origin, and the pages on the local door (8090) and on the remote door (8091)
+ * would each keep their own; a cookie is per host and ignores the port, so every page on this PC's `localhost`
  * shares one choice, and the phone, a host of its own through Tailscale Serve, keeps its own. No cookie, or any value
  * but "light", is dark: the default is the code path, and the system's preference is not followed (owner, 2026-12-06).
  * Never the library's: it is the screen's, not journaled, the same in every library. A page already open keeps its

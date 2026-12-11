@@ -1,5 +1,5 @@
 """TagPup's routes (docs/SPEC_TAGPUP_GUI.md): the folder view, a photo's metadata,
-its faces, Suggest and the bulk writes. The tag tree's routes are both apps'
+its faces, Suggest and the bulk writes. The tag tree's routes are the app's
 (tagpup.web.taxonomy_routes).
 
 Each route is thin: it reads the request, calls a service, and shapes the reply. What

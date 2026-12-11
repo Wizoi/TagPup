@@ -1,11 +1,11 @@
-"""Sync, and when a library was last in step with its folders, which both apps serve
-alike (tagpup.services.sync; docs/ARCHITECTURE.md, phase 8).
+"""Sync, and when a library was last in step with its folders, which every page
+uses (tagpup.services.sync; docs/ARCHITECTURE.md, phase 8).
 
 GET answers what the pages show -- "last in step: ..." -- and the last applied sync, as
 counts and times; never a path, since folders name people. POST runs a sync of the
 library the URL names (tagpup.runtime.Runtime.sync): a dry run unless the body says apply, which
 says what it found and would write; applied, the rows are written as one change of the
-journal, the new files' folders go on this process's index queue (TagTuner's indexing
+journal, the new files' folders go on this process's index queue (the Faces page's indexing
 panel shows them), and the run is recorded. After an apply that changed rows, the folder
 scans TagPup keeps are let go, as after any rewrite of photos. An applied sync of a
 `folder` is a folder's Refresh (tagpup.jobs.recurring.refresh_folder): it takes the

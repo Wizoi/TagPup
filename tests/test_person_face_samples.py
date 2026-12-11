@@ -142,7 +142,7 @@ class TheRoute(unittest.TestCase):
         import web_client
         for kind in ("tuner", "tagpup"):
             with self.subTest(kind):
-                app, home = web_client.app_for(self, kind)
+                app, home = web_client.app_for(self)
                 client = app.test_client()
                 self.assertEqual({}, client.get("/library/api/people-face-samples").get_json())
 
@@ -162,7 +162,7 @@ class TheRoute(unittest.TestCase):
         # The popup's crops are /api/face-crop?id=, which both apps already serve.
         import web_client
         for kind in ("tuner", "tagpup"):
-            app, _home = web_client.app_for(self, kind)
+            app, _home = web_client.app_for(self)
             self.assertEqual(404, app.test_client().get("/library/api/face-crop?id=1").status_code)
 
 

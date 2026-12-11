@@ -432,7 +432,7 @@ class _Counted:
             self._finish()
 
 
-# ---- The routes, which both apps serve alike -----------------------------------------------
+# ---- The routes, which every page uses -----------------------------------------------
 
 routes = Blueprint("server", __name__)
 

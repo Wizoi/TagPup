@@ -29,9 +29,9 @@ describe("Undo puts the faces back, against the server", { skip: !REAL }, () => 
   afterEach(() => closeAllApps());
 
   async function openGrid(t) {
-    const real = await realLibrary("unknown_faces", "tagtuner");
+    const real = await realLibrary("unknown_faces", "faces");
     const url = `${real.url}?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`;
-    const ctx = await loadApp("tagtuner", { server: real.server, url, t });
+    const ctx = await loadApp("faces", { server: real.server, url, t });
     await until(ctx, () => ids(ctx.document).length === 5, "the five faces");
     const [first, second, third, fourth, fifth] = real.faces;
     return Object.assign(ctx, {

@@ -46,7 +46,7 @@ def which_library(app):
 
 class TheLibraryAUrlNames(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
 
     def test_the_first_part_of_the_url_names_the_library(self):
@@ -58,7 +58,7 @@ class TheLibraryAUrlNames(unittest.TestCase):
         """A typo in the address bar once made an empty library, which then sat in the library list."""
         name = "no_such_library_" + uuid.uuid4().hex[:8]
         for kind in ("tagpup", "tuner"):
-            app, home = web_client.app_for(self, kind)
+            app, home = web_client.app_for(self)
             reply = app.test_client().get("/%s/api/tags" % name)
             self.assertEqual(404, reply.status_code, kind)
             self.assertIn(b"There is no library called " + name.encode(), reply.data)
@@ -82,7 +82,7 @@ class TheLibraryAUrlNames(unittest.TestCase):
         names = ("..\\outside", "..%5Coutside", os.path.splitext(outside)[0],
                  "\\\\fileserver\\share\\outside", "%5C%5Cfileserver%5Cshare%5Coutside")
         for kind in ("tagpup", "tuner"):
-            app, _ = web_client.app_for(self, kind)
+            app, _ = web_client.app_for(self)
             with mock.patch("os.path.exists", side_effect=exists):
                 for name in names:
                     reply = app.test_client().get("/%s/api/tags" % name)
@@ -106,7 +106,7 @@ class TheLibraryAUrlNames(unittest.TestCase):
         os.makedirs(os.path.dirname(elsewhere))
         open(elsewhere, "wb").close()
         for kind in ("tagpup", "tuner"):
-            app = web.create_app(kind, startup=Library(elsewhere), runtime=Runtime())
+            app = web.create_app(startup=Library(elsewhere), runtime=Runtime())
             app.testing = True
             client = which_library(app)
             for url in ("/api/which-library", "/harbour/api/which-library"):
@@ -116,7 +116,7 @@ class TheLibraryAUrlNames(unittest.TestCase):
 
     def test_a_created_library_has_its_schema_and_is_routed_by_its_prefix_apart_from_the_others(self):
         # A server started on a test library serves and makes test libraries (test_x.db for x).
-        app, home = web_client.app_for(self, "tuner", startup="test_multiple_db_startup.db")
+        app, home = web_client.app_for(self, startup="test_multiple_db_startup.db")
         client = app.test_client()
         code_folder = tempfile.mkdtemp(prefix="tagpup_code_folder_")
         self.addCleanup(own_home.remove, code_folder)
@@ -190,7 +190,7 @@ class TheLibraryAUrlNames(unittest.TestCase):
 class ThePage(unittest.TestCase):
     def test_each_app_serves_its_own_page_uncached(self):
         for kind, folder in (("tagpup", os.path.join("web", "tagpup")), ("tuner", os.path.join("web", "faces"))):
-            app, _home = web_client.app_for(self, kind)
+            app, _home = web_client.app_for(self)
             reply = app.test_client().get("/library/")
             self.assertEqual(200, reply.status_code, kind)
             with open(os.path.join(tagpup_config.CODE_ROOT, folder, "index.html"), "rb") as handle:
@@ -207,7 +207,7 @@ class ThePage(unittest.TestCase):
         icons = os.path.join(tagpup_config.CODE_ROOT, "web", "common", "icons")
         for kind, page, ico in (("tagpup", "/library/", "tagpup.ico"), ("tuner", "/library/", "tagtuner.ico"),
                                 ("tagpup", "/activity/", "status.ico")):
-            client = web_client.app_for(self, kind)[0].test_client()
+            client = web_client.app_for(self)[0].test_client()
             html = client.get(page).get_data(as_text=True)
             self.assertEqual(["common/icons/" + ico], re.findall(r'<link rel="icon" href="([^"]+)"', html), page)
             for name, mimetype in ((ico, "image/x-icon"), ("icons.svg", "image/svg+xml"), ("tagpup-mark.png", "image/png")):
@@ -230,7 +230,7 @@ class ThePhonesPage(unittest.TestCase):
              "mobile-icon-maskable-512.png": "image/png"}
 
     def setUp(self):
-        self.app, _home = web_client.app_for(self, "tagpup")
+        self.app, _home = web_client.app_for(self)
         self.client = self.app.test_client()
 
     def test_each_file_is_served_uncached_as_what_it_is(self):
@@ -244,7 +244,7 @@ class ThePhonesPage(unittest.TestCase):
         self.assertEqual(200, self.client.get("/library/mobile.js").status_code)
 
     def test_tagtuner_serves_no_phone_page(self):
-        app, _home = web_client.app_for(self, "tuner")
+        app, _home = web_client.app_for(self)
         for name in self.FILES:
             self.assertEqual(404, app.test_client().get("/library/" + name).status_code, name)
 
@@ -254,7 +254,7 @@ class ThePhonesPage(unittest.TestCase):
             self.assertEqual((302, "/library/" + name), (reply.status_code, reply.headers["Location"]), name)
 
     def test_the_manifest_is_a_page_file_and_not_a_library_name(self):
-        app, _home = web_client.app_for(self, "tagpup", startup=None)
+        app, _home = web_client.app_for(self, startup=None)
         reply = app.test_client().get("/manifest.webmanifest")
         self.assertEqual(200, reply.status_code, reply.data[:80])
         self.assertEqual("application/manifest+json", reply.mimetype)
@@ -309,7 +309,7 @@ class ThePagesModules(unittest.TestCase):
                                    (self.root, "secret.js", "not a page's")):
             with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
                 handle.write(text)
-        self.app, _home = web_client.app_for(self, "tagpup", pages=self.page)
+        self.app, _home = web_client.app_for(self, pages=self.page)
         self.client = self.app.test_client()
 
     def test_a_pages_module_is_served_as_a_script_uncached(self):
@@ -332,7 +332,7 @@ class ThePagesModules(unittest.TestCase):
 
     def test_a_page_opened_without_a_library_still_finds_the_shared_modules(self):
         # At / the page imports /common/api.js: `common` names no library (tagpup.core.library.ROUTES).
-        app, _home = web_client.app_for(self, "tagpup", startup=None, pages=self.page)
+        app, _home = web_client.app_for(self, startup=None, pages=self.page)
         reply = app.test_client().get("/common/api.js")
         self.assertEqual(200, reply.status_code)
         self.assertEqual(b"export const api = {};", reply.data)
@@ -340,7 +340,7 @@ class ThePagesModules(unittest.TestCase):
 
 class OnlyThisMachine(unittest.TestCase):
     def setUp(self):
-        self.app, _home = web_client.app_for(self, "tuner")
+        self.app, _home = web_client.app_for(self)
         self.client = self.app.test_client()
 
     def test_another_host_is_refused(self):
@@ -359,8 +359,8 @@ class OnlyThisMachine(unittest.TestCase):
 
 class OneProcessTwoPorts(unittest.TestCase):
     def test_each_port_reaches_its_own_app(self):
-        tagpup, _home = web_client.app_for(self, "tagpup")
-        tuner, _home2 = web_client.app_for(self, "tuner")
+        tagpup, _home = web_client.app_for(self)
+        tuner, _home2 = web_client.app_for(self)
         both = Client(web.by_port({8090: tagpup, 8080: tuner}))
         for port, folder in ((8090, os.path.join("web", "tagpup")), (8080, os.path.join("web", "faces"))):
             reply = both.get("/library/", environ_overrides={"SERVER_PORT": str(port)})
@@ -372,7 +372,7 @@ class OneProcessTwoPorts(unittest.TestCase):
 
 class TheRequestsLog(unittest.TestCase):
     def setUp(self):
-        self.app, _home = web_client.app_for(self, "tagpup")
+        self.app, _home = web_client.app_for(self)
 
     def test_a_slow_request_is_logged_with_its_time(self):
         original = web.SLOW_REQUEST_SECONDS

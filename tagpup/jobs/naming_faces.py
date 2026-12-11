@@ -27,7 +27,7 @@ written, asked during it lets the write finish (all of it). So Cancel never leav
 **One at a time.** A library has at most one of these jobs, and none while it is indexed, synced, being worked on by Suggest,
 verified or edited in bulk; the claim is
 in the library's `job_runs` (tagpup.services.job_runs) so another process is refused too, and each phase is a run of its own
-(job_runs.run: claimed on the request, its block the phase's thread) that the Activity page lists with counts, never a name. The faces are held against writes from the Yes to the end: TagTuner's
+(job_runs.run: claimed on the request, its block the phase's thread) that the Activity page lists with counts, never a name. The faces are held against writes from the Yes to the end: the Faces page's
 assignments and TagPup's face writes are refused while names are being given (`writing`, which the web layer asks).
 
 **A restart.** The thread dies with its process: the job is gone from memory, its run is `running` and the next claim marks it
@@ -77,8 +77,8 @@ RESTARTED = ("TagPup was closed before this finished. A change of the names is e
              "Undo) or not at all.")
 EXPIRED_SAYS = "The plan was not answered in %d minutes and was let go: the faces may have changed. Nothing was changed." % (
     ASK_SECONDS // 60)
-REFUSED_SAYS = ("Something changed while the question was open (a name given, or a person's tag taken off, in TagTuner or "
-                "TagPup, say): nothing was written. Ask again.")
+REFUSED_SAYS = ("Something changed while the question was open (a name given, or a person's tag taken off, on the Faces page "
+                "or in Browse, say): nothing was written. Ask again.")
 APPLIED_MEANWHILE = ("The names were written by another run since this plan was read (in another window or process); they are "
                      "references for this one now. Nothing was written. Start again to see what can be named now.")
 #: What the dialog says of a library this has been done to before (#872): the service's sentence (AGAIN) is for a refusal.

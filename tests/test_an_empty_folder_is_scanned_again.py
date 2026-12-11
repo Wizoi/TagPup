@@ -18,7 +18,7 @@ import web_client  # noqa: E402
 
 class AnEmptyFolder(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.folder = os.path.join(self.home.root, "Photos", "New Shoot")
         os.makedirs(self.folder)

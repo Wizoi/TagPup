@@ -550,7 +550,7 @@ def index(ctx, directories, force_reembed: bool, reset: bool, skip_faces: bool, 
     # a record of what had already been organised rather than of the library. An
     # untagged photo has exactly the things the rest of the system wants: a visual
     # embedding that makes it findable by search and usable as a neighbour, and faces
-    # that TagTuner can group and identify. Requiring it to be tagged first inverted
+    # that the Faces page can group and identify. Requiring it to be tagged first inverted
     # the order of work -- you had to label a photo before the tools that help you
     # label it would look at it.
     #
@@ -993,7 +993,7 @@ def index(ctx, directories, force_reembed: bool, reset: bool, skip_faces: bool, 
             console.print(f"  • {root}: {count} path(s)")
 
     # An index is followed by matching the faces it made (owner, DECISIONS 2026-10-23), here, so that every way of
-    # indexing -- both apps' queue and sync's, which run this command, and this command by hand -- does it alike. Only
+    # indexing -- the server's queue and sync's, which run this command, and this command by hand -- does it alike. Only
     # after a run that recorded a photo: one that recorded none made no face. The card's turn was let go above: the
     # matching is the processor's work, and writes nothing. Before the bake: a bake stopped by a Ctrl+C, or a slow one,
     # does not leave this run's faces unmatched.
@@ -1421,8 +1421,8 @@ def sync(ctx, folder, apply_):
     if _not_looked_at(counts):
         console.print("  " + _not_looked_at(counts), markup=False, soft_wrap=True)
     if counts["review_folders"]:
-        console.print("  %d folder(s) under the library's roots hold %d photo(s) and no indexed one: to review in"
-                      " TagTuner (its header's Folders to review), never indexed on their own."
+        console.print("  %d folder(s) under the library's roots hold %d photo(s) and no indexed one: to review on"
+                      " the Faces page (its header's Folders to review), never indexed on their own."
                       % (counts["review_folders"], counts["review_photos"]))
     if counts["missing"]:
         console.print("  %d folder(s) wholly gone, %d of them a folder the library holds, not there at all."
@@ -1509,7 +1509,7 @@ def tags_from_faces(ctx, apply_, guesses, folder):
     --apply CHANGES PHOTO FILES: it writes each person's keyword into the photo's file,
     one change of the journal (`history` lists it, `undo` takes it back). Ctrl+C or Ctrl+Break
     stops it: the files written stay written and undoable, the rest are not written.
-    Run it on a small library first; TagPup and TagTuner may stay open (a file changed meanwhile
+    Run it on a small library first; TagPup and the Faces page may stay open (a file changed meanwhile
     is a conflict, reported and not overwritten: run it again). Left, and counted: a person the
     a photo whose keywords already name the person under a root the
     tree does not file people under; and, unless --guesses, a person only a guess backs.

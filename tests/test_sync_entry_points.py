@@ -79,7 +79,7 @@ class TheRoutes(Drifted, unittest.TestCase):
         for kind in ("tagpup", "tuner"):
             with self.subTest(app=kind):
                 runtime = Runtime()
-                app, home = web_client.app_for(self, kind, runtime=runtime)
+                app, home = web_client.app_for(self, runtime=runtime)
                 client = app.test_client()
                 library = Library(home.library("library.db"))
                 self.drift(os.path.join(home.root, kind), library.path)
@@ -113,7 +113,7 @@ class TheRoutes(Drifted, unittest.TestCase):
 
     def test_the_folders_to_review_are_listed_included_and_ignored(self):
         runtime = Runtime()
-        app, home = web_client.app_for(self, "tuner", runtime=runtime)
+        app, home = web_client.app_for(self, runtime=runtime)
         client = app.test_client()
         library = Library(home.library("library.db"))
         self.drift(os.path.join(home.root, "tuner"), library.path)
@@ -151,7 +151,7 @@ class AFolderIsChecked(Drifted, unittest.TestCase):
     indexed folders in step; indexing a folder is TagTuner's Add Folder."""
 
     def test_the_route_refuses_a_folder_that_is_no_full_path_or_holds_no_indexed_photo(self):
-        app, home = web_client.app_for(self, "tuner", runtime=Runtime())
+        app, home = web_client.app_for(self, runtime=Runtime())
         client = app.test_client()
         self.drift(os.path.join(home.root, "tuner"), home.library("library.db"))
         elsewhere = os.path.join(home.root, "Elsewhere")
@@ -298,7 +298,7 @@ class TheSyncRouteSaysWhetherItIsSyncing(unittest.TestCase):
         for tasks, harbour_syncs, regatta_syncs in (([], False, False), ([("folder watcher", FakeWatcher(idle))], False, False),
                                                     ([("folder watcher", FakeWatcher(busy))], True, False)):
             runtime = Runtime()
-            app = web.create_app("tagpup", startup=Library(harbour), runtime=runtime,
+            app = web.create_app(startup=Library(harbour), runtime=runtime,
                                  lifecycle=Lifecycle(background=runtimes.Background(list(tasks)), runtime=runtime))
             app.testing = True
             client = app.test_client()

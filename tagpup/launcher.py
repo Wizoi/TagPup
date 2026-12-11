@@ -481,8 +481,9 @@ def kind_of(found, installed, current):
 
 
 def ports_of(found):
-    """The ports a record names, as the owner reads them: each once, in order, by commas."""
-    return ", ".join(str(port) for port in sorted(set((found.get("ports") or {}).values())))
+    """The port a record names, as the owner reads it: TagPup's (a record of before the Faces page joined it also names
+    TagTuner's, which no server answers now)."""
+    return str(_main_port(found))
 
 
 def _main_port(found):
@@ -494,10 +495,8 @@ def server_command(python, code, ports):
     """The command line of the server of the code in `code` on the port of `ports` (a record's, {"tagpup": port}),
     opening no page. A record of a server from before the Faces page joined TagPup's also names TagTuner's port,
     "tuner", which the new server does not answer (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP)."""
-    command = [console_python(python), os.path.join(code, "tagpup_web.py"), "--open", "none"]
-    if "tagpup" in ports:
-        command += ["--tagpup-port", str(int(ports["tagpup"]))]
-    return command
+    return [console_python(python), os.path.join(code, "tagpup_web.py"), "--open", "none",
+            "--tagpup-port", str(int(ports["tagpup"]))]
 
 
 def _environment(home):

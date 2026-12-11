@@ -199,7 +199,7 @@ class TheCloud(unittest.TestCase):
 
 class TheCloudsRoute(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.harbour = view_library.ViewLibrary(self, "library", home=self.home)
         self.meadow = view_library.ViewLibrary(self, "meadow", home=self.home)

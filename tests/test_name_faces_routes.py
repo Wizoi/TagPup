@@ -46,7 +46,7 @@ class RoutesCase(Case):
         self.apps = {}
         self.runtime = Runtime()      # both apps', as the server's
         for kind in ("tagpup", "tuner"):
-            app = web.create_app(kind, startup=self.library, runtime=self.runtime)
+            app = web.create_app(startup=self.library, runtime=self.runtime)
             app.testing = True
             self.apps[kind] = app.test_client()
         fill(self)
@@ -221,7 +221,7 @@ class TwoClicksAndBusyLibraries(RoutesCase):
         ran = []
         tasks = {"recurring jobs": SimpleNamespace(registry=recurring.JOBS, start_job=run_now)}
         background = SimpleNamespace(task=tasks.get, busy=lambda: [])
-        app = web.create_app("tagpup", startup=None, runtime=self.runtime,
+        app = web.create_app(startup=None, runtime=self.runtime,
                              lifecycle=web_lifecycle.Lifecycle(background=background, runtime=self.runtime))
         app.testing = True
         page = app.test_client()      # as the page posts: no library in the URL, the library in the body

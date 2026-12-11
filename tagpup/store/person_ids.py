@@ -18,7 +18,7 @@ bare name (the CLI, the MCP, a page not reloaded since the update), and `resolve
 `Person` -- or refuses: `StalePerson` for an id no person has (merged or deleted meanwhile: a 404, never a
 new person), `AmbiguousPerson` for a name two people have (naming the candidates), `GroupNotPerson` for a
 group. A name no node is called resolves to None: the caller makes the person's node first (`taxonomy.ensure_node`, or
-`face_people.made`: the tag first, as TagTuner's New Person does) or refuses.
+`face_people.made`: the tag first, as the Faces page's New Person does) or refuses.
 
 Nothing links a name to a person: `follow_*`, `sync` and `settle` keep an id that is set (with its node's leaf as the cache); a
 row with no id, or the id of a node that is gone, is nobody. A row gets its id from the writer that wrote it (`target`), or from

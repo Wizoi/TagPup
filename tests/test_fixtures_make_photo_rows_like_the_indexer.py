@@ -47,7 +47,7 @@ STILL_BARE = {
     "test_relink_checks_the_destination.py": 1, "test_roots_at_scale.py": 1, "test_roots_sample.py": 1, "test_schema.py": 2,
     "test_snapshots.py": 1, "test_suggest_index_stays_current.py": 1, "test_suggest_reads_people_once.py": 1,
     "test_tag_writes_keep_the_index_true.py": 1, "test_taxonomy_edits_report_what_they_wrote.py": 1,
-    "test_tuner_reads.py": 1, "test_web_app.py": 1,
+    "test_faces_page_reads.py": 1, "test_web_app.py": 1,
 }
 
 #: Every spelling of a statement that makes a face row, as BARE is of a photo row's.
@@ -59,7 +59,7 @@ STILL_BARE_FACES = {
     "face_rows.py": 1, "test_bulk_scripts_back_up.py": 1, "test_journal.py": 1,
     "test_migrations.py": 2, "test_person_ids_single_owner.py": 1,
     "test_person_rename_reaches_the_files.py": 1, "test_roots_at_scale.py": 1, "test_taxonomy_lifecycle.py": 2,
-    "test_tuner_server_api.py": 2,
+    "test_faces_page_server_api.py": 2,
 }
 
 

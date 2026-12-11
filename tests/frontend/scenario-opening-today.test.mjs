@@ -26,7 +26,6 @@ async function openPage(t, { reduceMotion = false, url, images = [] } = {}) {
   const out = [];
   const server = new FakeServer()
     .on("/api/databases", { databases: ["photo_index", "ridge-track"], selected: "photo_index" })
-    .on("/api/apps", { this: "tagpup", apps: { tagpup: "http://localhost:8090/photo_index/" } })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/scan", [])
     .on("/api/today/cloud", { items: [] })

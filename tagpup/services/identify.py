@@ -1,8 +1,8 @@
 """Identify Faces, read: the photos still waiting, a photo's faces and who they resemble,
 the queue of people with nameless faces, a person's grid of candidates, and the faces
-ruled out. TagTuner's screen, which meets the real library head on: 225,000 faces.
+ruled out. The Faces page's screen, which meets the real library head on: 225,000 faces.
 
-These were TagTuner's handlers. Each opens the library read-only, reads what the screen
+These were the Faces page's handlers. Each opens the library read-only, reads what the screen
 needs in one go, and returns it; the fingerprint of the faces table it read under comes
 back beside anything worth caching (tagpup.jobs.identify keeps the caches). Every query
 kept its shape: each was tuned against that library (docs/findings.md, #45, #49, #50).

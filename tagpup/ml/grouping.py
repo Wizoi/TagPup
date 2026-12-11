@@ -1,6 +1,6 @@
 """Grouping faces that resemble each other, a block of rows at a time.
 
-TagTuner's per-person grid groups every nameless candidate before it shows one, and on
+The Faces page's per-person grid groups every nameless candidate before it shows one, and on
 a real library that is tens of thousands of 512-dimensional vectors. This was the
 server's own code; it is the model side of that screen, so it lives with the models.
 The radius it groups at is the face model's (tagpup.core.clustering.Cuts.group_at): the

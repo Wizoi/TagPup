@@ -561,7 +561,7 @@ class ASyncThatCannotLookAtAFolder(unittest.TestCase):
 
 class TheSyncCardOfARootOnAShareAsleep(unittest.TestCase):
     def test_the_root_is_not_answering_never_missing_and_the_request_waits_only_the_shares_moment(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         share = os.path.join(home.root, "NAS", "Pictures")
         os.makedirs(share)
         settings.change(Library(home.library("library.db")), {"library.roots": share})
@@ -800,7 +800,7 @@ class OneWalkAtATime(unittest.TestCase):
 
 class TheFolderViewsRoute(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
 
     def test_a_folder_not_there_is_a_400_and_one_that_cannot_be_checked_a_200(self):
@@ -865,7 +865,7 @@ class APageAskingOfAShareThatHangs(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def app(self, kind):
-        app, home = web_client.app_for(self, kind)
+        app, home = web_client.app_for(self)
         self.share = os.path.join(home.root, "NAS", "Pictures")
         self.folder = os.path.join(self.share, "2021 Coast")
         os.makedirs(os.path.join(self.folder, "Dunes"))
@@ -958,7 +958,7 @@ class AFolderOnAShareThatDoesNotAnswerIsRefusedAsAway(unittest.TestCase):
 
     def client(self, kind):
         if kind not in self.clients:
-            app, self.home = web_client.app_for(self, kind, runtime=Runtime())   # its index queue, as the server's
+            app, self.home = web_client.app_for(self, runtime=Runtime())   # its index queue, as the server's
             self.clients[kind] = app.test_client()
         return self.clients[kind]
 
@@ -1068,7 +1068,7 @@ class APhotoOnAShareThatDoesNotAnswerIsRefusedAsAway(unittest.TestCase):
     )
 
     def setUp(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         self.client = app.test_client()
         self.library_path = home.library("library.db")
         self.asleep_folder = os.path.join(home.root, "Pictures", "Coast")

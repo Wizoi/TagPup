@@ -1,7 +1,7 @@
 /**
  * Settings, a view of the workbench page (/<library>/workbench/#settings; docs/plans/workbench-cut-3-the-rail.md, cut 3c;
  * DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): every group of the library's settings, the same on
- * either app's port, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, and
+ * either door, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, and
  * which version of TagPup answers; Elsewhere, the library's other pages (History).
  *
  * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default, info

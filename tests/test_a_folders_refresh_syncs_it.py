@@ -33,7 +33,6 @@ from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
 THEN = 1_700_000_000
 WAIT = 20
-PORTS = {"tagpup": 8090, "tuner": 8080}
 
 
 class HeldRuntime:
@@ -94,7 +93,7 @@ class ARefreshOfAFolder(unittest.TestCase):
         """TagPup's server as the owner runs it: the process's Runtime, and its recurring runner (None: one that runs
         no recurring jobs, TAGPUP_NO_JOBS)."""
         background = runtimes.Background([(runtimes.RECURRING_JOBS, runner)] if runner is not None else [])
-        app = web.create_app("tagpup", ports=PORTS, runtime=self.runtime,
+        app = web.create_app(runtime=self.runtime,
                              lifecycle=Lifecycle(background=background, runtime=self.runtime))
         app.testing = True
         return app.test_client()

@@ -1,7 +1,7 @@
-"""Both apps' folder routes: adding folders to a library through its index queue (tagpup.jobs.indexing), where a
+"""The folder routes: adding folders to a library through its index queue (tagpup.jobs.indexing), where a
 folder's index has got, removing a folder, the folders a library holds and a folder's subfolders (docs/plans/manage-folders.md).
 
-One blueprint registered in both apps (tagpup.web.app): TagPup's Manage Folders and TagTuner's Add and Remove
+One blueprint registered in the app (tagpup.web.app): TagPup's Manage Folders and the Faces page's Add and Remove
 folder ask the same routes, so a rule of them -- a removal refused while the folder is being indexed -- is written once.
 """
 import os

@@ -25,7 +25,6 @@ function press(window, target, key, mods = {}) {
 async function onSecondPhoto(t, { answer = true } = {}) {
   const release = [];
   const server = new FakeServer()
-    .on("/api/apps", { this: "tagpup", apps: {} })
     .on("/api/taxonomy/tree", [{ id: 2, tag: "Activity", name: "Activity", parent_id: null, has_face: 0, hidden_from_autocomplete: 0 }])
     .on("/api/tags", [])
     .on("/api/people", [])

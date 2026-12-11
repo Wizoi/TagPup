@@ -44,7 +44,7 @@ describe("web/common/validate.js", () => {
   test("the page's helpers ask it", () => {
     useRules(PUBLISHED_RULES);
     assert.match(tagProblem("Places//Harbour"), /empty level/);
-    assert.match(nameProblem("Excluded"), /one of TagTuner's lists/);
+    assert.match(nameProblem("Excluded"), /one of the Faces page's lists/);
     assert.match(captionProblem("Relays\u0007"), /control character/);
     assert.equal(captionProblem("Harbour Day"), null);
     assert.equal(captionProblem("\u00e9".repeat(1000)), null, "2,000 bytes is the most, and allowed");
@@ -109,7 +109,7 @@ describe("no page keeps a copy of a rule", () => {
 });
 
 describe("each page fetches the rules once", () => {
-  for (const app of ["tagpup", "tagtuner"]) {
+  for (const app of ["tagpup", "faces"]) {
     test(app, async (t) => {
       const ctx = await loadApp(app, { t, server: new FakeServer() });
       await flush(ctx.window, 6);
@@ -124,7 +124,7 @@ describe("a new library's name is held to the server's rule, reserved names too"
     const server = new FakeServer()
       .on("/api/databases/create", { success: true, db_name: "harbour_2026" })
       .on("/api/databases", { databases: ["photo_index"] });
-    const ctx = await loadApp("tagtuner", { t, server, url: "http://localhost:8091/" });
+    const ctx = await loadApp("faces", { t, server, url: "http://localhost:8091/" });
     await flush(ctx.window, 6);
     await fromThePill(ctx, "New library...");
     const modal = ctx.document.getElementById("new-library-modal");

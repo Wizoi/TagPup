@@ -2,7 +2,7 @@
 
 The queue is driven directly here, with indexing stood in for. What indexing does is
 test_service_indexing.py's; what the routes accept and answer is in
-test_tuner_server_api.py. Each library's queue is its runtime's (tagpup.runtime.Runtime.index_queues): one per library
+test_faces_page_server_api.py. Each library's queue is its runtime's (tagpup.runtime.Runtime.index_queues): one per library
 file however its path is spelled, and two runtimes in one process share none.
 """
 import inspect

@@ -89,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Start ------------------------------------------------------------
     // Last, deliberately: these read the library and pick up an index already running, which calls into
     // most of the page, through the listeners wired above and the calls up the page (hooks.js).
-    // tests/frontend/tuner-starts-last.test.mjs keeps it so.
+    // tests/frontend/faces-starts-last.test.mjs keeps it so.
     fetchPhotos();
     fetchKnownPeople();
     // Opened onto Re-examine of a folder (TagPup's link in an index's closing sentence): it asks, as the button does.

@@ -23,7 +23,7 @@ RENAME = "/library/api/folder/rename-photos"
 
 class ASelectionRenamed(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.db_path = self.home.library("library.db")
         self.regatta = os.path.join(self.home.root, "Photos", "Regatta")

@@ -26,7 +26,7 @@ const code = (source) => source.split("\n").filter((line) => !/^\s*(\/\/|\/?\*)/
 
 /** The modules of a library's pages (web/tagpup, web/faces, web/common) whose source asks `route`. */
 function askers(route) {
-  return ["tagpup", "tuner", "common"].flatMap((dir) => {
+  return ["tagpup", "faces", "common"].flatMap((dir) => {
     const folder = new URL(`${dir}/`, WEB);
     return readdirSync(folder).filter((name) => name.endsWith(".js"))
       .filter((name) => route.test(code(readFileSync(new URL(name, folder), "utf-8"))))
@@ -37,7 +37,7 @@ function askers(route) {
 describe("what runs has one reader, and the index queue one follower, on each page", () => {
   test("the header's job line alone asks what runs; the two followers alone ask a folder's index-status", () => {
     assert.deepEqual(askers(ASKS.now), ["common/job-line.js"]);
-    assert.deepEqual(askers(ASKS.status), ["tagpup/suggestions.js", "tuner/indexing.js"]);
+    assert.deepEqual(askers(ASKS.status), ["tagpup/suggestions.js", "faces/indexing.js"]);
   });
 
   test("navigator.js keeps no clock of its own: its timers are the counts' pause and the filter's", () => {

@@ -68,7 +68,7 @@ class RemoteDoor(unittest.TestCase):
         return made.details["person_id"]
 
     def app(self, door=security.REMOTE_DOOR, kind="tagpup", lifecycle=None):
-        made = web.create_app(kind, startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
+        made = web.create_app(startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
         made.testing = True
         return made
 

@@ -61,8 +61,8 @@ EARLIEST, LATEST = 1800, 2100
 #: tells a year in a name from a counter.
 ERA_FIRST = 1950
 
-#: What a photo whose year is not known is shown and grouped under. TagTuner's server,
-#: the folder scan's records (scripts/metadata.py) and TagTuner's page each spelled it;
+#: What a photo whose year is not known is shown and grouped under. The Faces page's routes,
+#: the folder scan's records (scripts/metadata.py) and the Faces page itself each spelled it;
 #: the page keeps a copy that tests/test_rules_have_one_owner.py holds to this (#74).
 UNKNOWN_YEAR = "Unknown"
 

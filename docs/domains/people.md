@@ -112,7 +112,7 @@ a tree edit; two cousins called alike; ignore, assign, restore and undo) are in 
   share away) fail the clip, which the next run suggests for again. P13, `tests/test_a_clips_people_are_the_people_its_frames_show.py` (DECISIONS 2026-11-13, "PEOPLE ON
   CLIPS ARE TRANSIENT"; docs/plans/suggest-for-clips.md, merge 2).
 - **P14, editing the tags on their page** (`tests/frontend/scenario-editing-the-tags-on-their-page.test.mjs`): the
-  workbench's Tags page, reached from either app, and the apps following an edit made there when shown again.
+  workbench's Tags page, reached from any page, and the pages following an edit made there when shown again.
 - **V19, tagging keeps the faces in place** (`tests/frontend/scenario-tagging-keeps-the-faces-in-place.test.mjs`): while
   the open photo is tagged, the strip keeps its cards until the new answer replaces them in one step, and is read again
   only when the save's reply lists a face of it (named by the one-face rule, unnamed by a person taken off, named again).
@@ -193,7 +193,7 @@ a tree edit; two cousins called alike; ignore, assign, restore and undo) are in 
 - **`Ref` and `Person` stay two.** A `Person` is a node (always an id); a `Ref` is whom a keyword or a face names, and a
   keyword under a face root that no node holds names a `Ref` with no id: a photo read without its library
   (`PeopleVocabulary.defaults()`), which lists nobody for it (`people_rows`).
-- **#1466**, TagTuner's two people reads (`web/faces/shared.js` `fetchKnownPeople`), is closed `decided:` (no instance;
+- **#1466**, the Faces page's two people reads (`web/faces/shared.js` `fetchKnownPeople`), is closed `decided:` (no instance;
   0 hidden people live).
 
 
@@ -229,14 +229,14 @@ Python:
 - `test_server_lists_are_alphabetical`, `test_tag_order`, `test_tag_sort_key_edges`: the order shared with the pages.
 - `test_service_faces`: the faces service's own refusals, fingerprints and the detection settings.
 - `test_service_tags`: the tag tree's edits, files stood in for.
-- `test_shared_taxonomy_routes`: the tree's routes both apps serve alike.
+- `test_shared_taxonomy_routes`: the tree's routes, served once for every page.
 - `test_store_taxonomy_add_path`: the one writer of new nodes.
 - `test_a_tag_merged_through_its_route`: a tag renamed, merged or retired through `/api/tags/merge`.
-- `test_tags_are_checked_where_they_are_set`: a tag that breaks the rules is refused by both servers.
+- `test_tags_are_checked_where_they_are_set`: a tag that breaks the rules is refused by the one server.
 - `test_tags_from_faces`: the backfill of a named face's tag (#861).
 - `test_taxonomy_edits_report_what_they_wrote`: a rename or delete counts what it rewrote.
 - `test_trace_file_per_library`: each library keeps its own clustering trace.
-- `test_tuner_photo_copy_upright`, `test_tuner_reads`, `test_tuner_server_api`: what TagTuner's routes answer.
+- `test_tuner_photo_copy_upright`, `test_tuner_reads`, `test_tuner_server_api`: what the Faces page's routes answer.
 - `test_vocabulary`: how a tag is spelled and taken apart.
 
 Pages (`tests/frontend/<name>.test.mjs`): `face-strip` (the details panel's faces), `grid-build-progress` (how far a grid
@@ -249,7 +249,7 @@ shown, the tag where filed), `person-tag-form` (a person written as a tag path),
 (folders to review), `selection-suggests-who-the-faces-look-like` (the selection's Suggested People, above),
 `show-matched-toggle`, `tag-editor-in-place` (the Tags page's tree changed in place),
 `tag-order`, `tag-vocabulary`,
-`tagpup-people-by-id` and `tagpup-people-lists-by-id` (two people called alike), `tags-shown-alphabetical`, and TagTuner's
+`tagpup-people-by-id` and `tagpup-people-lists-by-id` (two people called alike), `tags-shown-alphabetical`, and the Faces page's
 `tuner-assign-label-tells-the-truth`, `tuner-face-zoom`, `tuner-hidden-people-exist`, `tuner-lists-alphabetical`,
 `tuner-new-person-group`, `tuner-people-by-face`, `tuner-people-by-id`, `tuner-reexamine-folder`,
 `tuner-refresh-keeps-the-grid-loading`, `tuner-select-all-is-linear`, `tuner-starts-last`,

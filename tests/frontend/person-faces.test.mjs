@@ -259,7 +259,7 @@ describe("the popup of a suggested person's faces", () => {
   });
 });
 
-describe("TagTuner's lists of who a face resembles", () => {
+describe("the Faces page's lists of who a face resembles", () => {
   test("the resemblances beside a selected face show the person's faces", async (t) => {
     const FACE = {
       id: 1, photo_path: "D:\\xc\\photo1.jpg", filename: "photo1.jpg", box: [10, 10, 60, 60], prob: 0.99, mtime: 0,
@@ -277,8 +277,8 @@ describe("TagTuner's lists of who a face resembles", () => {
       .on("/api/photo-details", { tags: [], people: [], size: [100, 100] })
       .on("/api/face-matches", [{ name: JANE, person: JANE_P, similarity: 0.91, band: "likely" }])
       .first("/api/people-face-samples", SAMPLES);
-    const { window, document } = await loadApp("tagtuner", {
-      t, server, url: `http://localhost:8080/ridge-track/?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`,
+    const { window, document } = await loadApp("faces", {
+      t, server, url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`,
     });
     await new Promise((r) => window.setTimeout(r, 140));
     click(window, document.querySelector('#matching-faces-grid .face-match-item[data-face-id="1"]'));

@@ -41,9 +41,9 @@ describe("suggestions belong to the grid they were drawn with", () => {
         decodeURIComponent(url).includes("Kira Bao") ? grid([face(1, null)]) : grid([face(1, "Rory Olwen")]))
       .on("/api/people-with-counts", [])
       .on(PEOPLE_ROUTE, [{ id: 21, name: "Rory Olwen", tag: "People/Rory Olwen" }, { id: 22, name: "Kira Bao", tag: "People/Kira Bao" }]);
-    const { window, document } = await loadApp("tagtuner", {
+    const { window, document } = await loadApp("faces", {
       t, server,
-      url: "http://localhost:8080/ridge-track/?mode=unmatched-faces&person=Unknown%20Faces",
+      url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=Unknown%20Faces",
     });
     await new Promise((r) => window.setTimeout(r, 140));
     assert.ok(document.querySelector("#matching-faces-grid .face-match-item"), "fixture: first grid");

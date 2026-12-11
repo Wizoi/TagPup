@@ -1,7 +1,7 @@
 /**
  * The pages' dialogs and the keyboard: whether one is open, and how one keeps the keys.
  *
- * TagPup steps its photos on the arrows and acts on Ctrl+Z, Ctrl+D and Ctrl+S; TagTuner
+ * TagPup steps its photos on the arrows and acts on Ctrl+Z, Ctrl+D and Ctrl+S; the Faces page
  * moves its sidebar on ArrowUp and ArrowDown. They listen on the document, so a key
  * pressed in a dialog -- or on its background, where a click leaves the focus -- went
  * on to act on the page behind it: a photo stepped, tags carried over, an undo run,
@@ -9,7 +9,7 @@
  * leaves the key alone while one is open, whichever dialog it is.
  *
  * A dialog is open when it is shown the pages' way: a `.modal-overlay` or the shared
- * `.tag-editor` (its delete question included) with `active`, or a TagTuner `.modal`
+ * `.tag-editor` (its delete question included) with `active`, or a Faces page `.modal`
  * without `hidden`. A new dialog built from those classes is covered without a line
  * here; tests/frontend/dialogs-keep-the-keys.test.mjs opens each one.
  *
@@ -361,7 +361,7 @@ export function tellOwner(text, { title = '' } = {}) {
 /**
  * The prompt: a name typed under `title`, starting from `initial` (selected). Resolves the name, trimmed, or null when
  * cancelled (Cancel, Escape). OK, and Enter in the field, wait for a name: an empty one is not an answer. `list` is the id
- * of a datalist the field offers as it is typed (TagTuner's people, for Assign Cluster).
+ * of a datalist the field offers as it is typed (the Faces page's people, for Assign Cluster).
  */
 export function askName(title, initial = '', { list = null } = {}) {
     return showQuestion(JSON.stringify(['name', title, initial]), null, (finish) => {

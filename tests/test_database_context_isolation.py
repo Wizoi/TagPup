@@ -60,7 +60,7 @@ class TestWorkerThreadDatabaseBinding(unittest.TestCase):
 
     def setUp(self):
         self.runtime = Runtime()
-        self.app, home = web_client.app_for(self, "tagpup", startup=self.STARTUP_NAME, runtime=self.runtime)
+        self.app, home = web_client.app_for(self, startup=self.STARTUP_NAME, runtime=self.runtime)
         self.client = self.app.test_client()
         self.STARTUP_DB = home.library(self.STARTUP_NAME)
         self.OTHER_DB = home.library(self.OTHER_NAME)

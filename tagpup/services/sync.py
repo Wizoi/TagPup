@@ -835,7 +835,7 @@ def sync(library, folder=None, apply=False, fields=None, queue=None, roots=(), i
             # and at DEBUG the file drops it, so a recorded one's log showed it ending without beginning.
             logger.info("Sync of the whole library began%s.", "" if apply else " (a dry run)")
         try:
-            # One map for the whole pass: a place moved meanwhile (TagTuner's Roots) changes nothing
+            # One map for the whole pass: a place moved meanwhile (the Faces page's Roots) changes nothing
             # until it ends, and another process changing the library's roots stops it, cleanly.
             with roots_service.pinned(library), (field_values.opened() if fields is None
                                                  else contextlib.nullcontext(fields)) as fields:

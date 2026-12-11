@@ -40,7 +40,7 @@
       "unknown faces",
       "unmatched"
      ],
-     "message": "'{value}' is the name of one of TagTuner's lists, not a person's."
+     "message": "'{value}' is the name of one of the Faces page's lists, not a person's."
     },
     {
      "rule": "forbid_pattern",

@@ -2,7 +2,7 @@
 
 Each kept its own list of folders once, and the sandbox's lacked tagpup/ when the
 foundation modules moved there: its server could not start. One list here, and
-tests/test_sandbox_has_all_the_code.py makes both apps from a copy made with it.
+tests/test_sandbox_has_all_the_code.py makes the app from a copy made with it.
 """
 import os
 import shutil

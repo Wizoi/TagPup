@@ -46,7 +46,7 @@ class SettingARootFromEitherPage(unittest.TestCase):
         self.runtime = runtimes.Runtime()
         self.apps = {}
         for kind in ("tagpup", "tuner"):
-            app = web.create_app(kind, startup=self.side.library, runtime=self.runtime)
+            app = web.create_app(startup=self.side.library, runtime=self.runtime)
             app.testing = True
             self.apps[kind] = app.test_client()
 

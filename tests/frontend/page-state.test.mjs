@@ -40,7 +40,7 @@ function upperCalls(pageDir) {
   return names;
 }
 
-for (const app of ["tagpup", "tagtuner", "workbench"]) {
+for (const app of ["tagpup", "faces", "workbench"]) {
 const PAGE_DIR = path.join(REPO_ROOT, PAGES[app].dir);
 describe(`${app}'s page as modules`, () => {
   test("every call up the page is filled in before the page starts", () => {

@@ -63,8 +63,8 @@ function answering(ctx, answer) {
 }
 
 async function open(t, options) {
-  const ctx = await loadApp("tagtuner", {
-    t, url: "http://localhost:8080/ridge-track/?mode=folder-match", server: options && options.server || server(options),
+  const ctx = await loadApp("faces", {
+    t, url: "http://localhost:8090/ridge-track/faces/?mode=folder-match", server: options && options.server || server(options),
   });
   ctx.questions = [];
   ctx.said = [];
@@ -258,8 +258,8 @@ describe("Re-examine from an index's closing sentence", () => {
 
   function openedOnto(t, folder, answer) {
     const ctx = { questions: [], said: [] };
-    return loadApp("tagtuner", {
-      t, url: `http://localhost:8080/ridge-track/?mode=folder-match&reexamine=${encodeURIComponent(folder)}`, server: server(),
+    return loadApp("faces", {
+      t, url: `http://localhost:8090/ridge-track/faces/?mode=folder-match&reexamine=${encodeURIComponent(folder)}`, server: server(),
       before: (window) => {
         answerDialogs({ window, document: window.document }, answering(ctx, () => answer));
       },
@@ -427,7 +427,7 @@ describe("Re-examine this folder", () => {
     const s = server();
     s.first("/api/folder/automatch",
       { success: false, error: "Names are being given from tags; this waits until it finishes." }, { status: 409 });
-    const ctx = await loadApp("tagtuner", { t, url: "http://localhost:8080/ridge-track/?mode=folder-match", server: s });
+    const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/?mode=folder-match", server: s });
     Object.assign(ctx, { questions: [], said: [] });
     answerDialogs(ctx, answering(ctx, () => true));
     await flush(ctx.window);

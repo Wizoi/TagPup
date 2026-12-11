@@ -1,9 +1,9 @@
-"""Both apps' Roots (docs/plans/set-roots-for-a-library.md, design 7), opened from the Settings page on either port
+"""The Roots routes (docs/plans/set-roots-for-a-library.md, design 7), opened from the Settings page
 (web/common/roots-dialog.js): each root of the library and where this machine keeps it, Change location (the map's edit
 alone, never a row: tagpup.services.roots_location), and setting a root or removing one (tagpup.services.roots.set_root,
 remove_root: the library's rows under the root's place converted in ONE journaled change, undone from History).
 
-One blueprint registered in both apps (tagpup.web.app), as the folder routes are. The map is this machine's, so these
+One blueprint registered in the app (tagpup.web.app), as the folder routes are. The map is this machine's, so these
 answer this PC only (tagpup.web.security.THIS_PC_ONLY, "/api/roots"); the roots gate lets them through for a library
 whose root the map does not place, since this is where that is put right (tagpup.web.roots_gate.LET_THROUGH).
 

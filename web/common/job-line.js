@@ -13,7 +13,7 @@
  * library has folders waiting in this server's index queue: it forgets them, and the one being indexed carries on.
  *
  * It is the page's one reader of what runs (#3960): each answer it draws is told to the page's listeners (onJobsHeard), and
- * a page that follows its library's index queue to its ends -- TagPup's web/tagpup/suggestions.js, TagTuner's
+ * a page that follows its library's index queue to its ends -- TagPup's web/tagpup/suggestions.js, the Faces page's
  * web/faces/indexing.js -- follows it from these answers, asking nothing of its own while it runs, and learns from each the
  * runs that ended since the last it heard (endsHeard).
  *

@@ -65,7 +65,7 @@ class _Library(unittest.TestCase):
     add_route = None    # each app's Add: TagPup's "Add to library", TagTuner's Add Folder
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, self.kind)
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.library = Library(self.home.library("library.db"))
         self.pictures = os.path.join(self.home.root, "Pictures")
@@ -400,7 +400,7 @@ class AnIndexInTheCli(unittest.TestCase):
     (test_an_index_reads_the_next_photos_ahead.StandIns)."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tuner")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.library = self.home.library("library.db")
         self.models = StandIns(self)

@@ -1,5 +1,5 @@
 /**
- * Test harness for the TagPup and TagTuner web interfaces.
+ * Test harness for TagPup's web pages.
  *
  * Each page is ES modules started from index.html (`<script type="module"
  * src="main.js">`), whose main closure runs on `DOMContentLoaded`. These tests load
@@ -22,10 +22,10 @@ export const REPO_ROOT = path.resolve(HERE, "..", "..");
 
 export const APPS = {
   tagpup: { dir: "web/tagpup", defaultDb: "photo_index" },
-  tagtuner: { dir: "web/faces", defaultDb: "photo_index" },
+  faces: { dir: "web/faces", page: "photo_index/faces", defaultDb: "photo_index" },
 };
 
-/** Every page: the two apps' pages, each on a library, the Activity page, on none (it covers every library:
+/** Every page: TagPup's and its Faces page (/<library>/faces/), each on a library, the Activity page, on none (it covers every library:
  *  tagpup.web.activity_routes), and a library's workbench page (tagpup.web.workbench_routes). `html` is a page's file
  *  when it is not index.html: the phone's page, mobile.html beside TagPup's index.html (docs/plans/phone-viewer.md). */
 export const PAGES = {
@@ -705,9 +705,6 @@ export class FakeServer {
           ? url.includes(r.match) || url.includes(r.match.replace(/^\//, ""))
           : r.match instanceof RegExp && r.match.test(url)))
         || (url.includes("api/rules") ? { body: PUBLISHED_RULES, status: 200 } : undefined)
-        // Where each app is (GET /api/apps): the rail of every desktop page asks it at start (web/common/rail.js). A
-        // server told no ports names none; a test of the rail answers it itself.
-        || (url.includes("api/apps") ? { body: { this: "tagpup", apps: {} }, status: 200 } : undefined)
         // Who is asking (GET /api/me, web/common/me.js): this PC, which may do everything, unless a test answers it.
         || (/\/api\/me(\?|$)/.test(url) ? { body: { success: true, this_pc: true, role: "admin", can: ["view", "contribute", "admin", "this-pc"] }, status: 200 } : undefined)
         || (/api\/today\?/.test(url) ? { body: structuredClone(NOTHING_TODAY), status: 200 } : undefined);
@@ -743,7 +740,7 @@ export class FakeServer {
   }
 }
 
-/** The real servers when tests/page_server.py started them ({tagpup: url, tuner: url}); none under a plain `node --test`. */
+/** The real server when tests/page_server.py started it ({tagpup: url}); none under a plain `node --test`. */
 export const REAL = process.env.TAGPUP_PAGE_SERVERS ? JSON.parse(process.env.TAGPUP_PAGE_SERVERS) : null;
 
 /**
@@ -827,9 +824,9 @@ export function peopleRecordsOf(nodes) {
 
 /** A library of the test's own, made by the Python seed `seed`: `{library, server, url, ...what the seed says}` to load a page on. */
 export async function realLibrary(seed, appName = "tagpup") {
-  const kind = appName === "tagtuner" ? "tuner" : "tagpup";
-  const facts = await (await fetch(`${REAL[kind]}/__seed/${seed}`)).json();
-  return { ...facts, server: new RealServer(REAL[kind]), url: `http://localhost:8090/${facts.library}/` };
+  const facts = await (await fetch(`${REAL.tagpup}/__seed/${seed}`)).json();
+  const page = appName === "faces" ? "faces/" : "";
+  return { ...facts, server: new RealServer(REAL.tagpup), url: `http://localhost:8090/${facts.library}/${page}` };
 }
 
 /** The real timers, taken before any test mocks them: a test's clock must not stop a deadline (`until` gives up after
@@ -899,7 +896,7 @@ export function closeAllApps() {
  * are two tabs of one browser. The page's theme script (THEME_SCRIPT) runs first where its head holds it, as the
  * browser runs it; the phone's page holds none (#3896).
  *
- * @param {"tagpup"|"tagtuner"|"activity"|"workbench"|"phone"} appName
+ * @param {"tagpup"|"faces"|"activity"|"workbench"|"phone"} appName
  * @param {{url?: string, server?: FakeServer, t?: object, before?: function, cookieJar?: CookieJar}} options
  */
 export async function loadApp(appName, { url, server = new FakeServer(), t, before, cookieJar } = {}) {

@@ -109,7 +109,7 @@ class APosterIsMadeOnceAndKept(Clips):
         self.assertEqual(1, runs.count, "kept by its stamp: no ffmpeg the second time")
 
     def test_the_grid_is_answered_the_poster_by_id_and_the_browser_may_keep_it(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         vl = ViewLibrary(self, "regatta", home=home)
         path = os.path.join(vl.pictures, "Coast", "swim.mov")
         make_clip(path, seconds=1)

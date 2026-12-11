@@ -401,7 +401,7 @@ def content_type(photo_path):
 def smaller_copy(photo_path, max_size, upright):
     """A JPEG of the photo no larger than `max_size` on a side.
 
-    `upright` turns it by its Orientation first, as a person sees it. TagTuner draws
+    `upright` turns it by its Orientation first, as a person sees it. The Faces page draws
     face boxes over its photos, in the stored pixels' coordinates, and asks for them as
     stored (docs/findings.md, #1).
 

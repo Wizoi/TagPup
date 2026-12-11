@@ -67,7 +67,7 @@ class TheSettingsPage(unittest.TestCase):
     def setUp(self):
         stand_in_models.declare_other_photo_model(self)
         self.runtime = Runtime(build_clip=Model, build_faces=Model)
-        self.app, self.home = web_client.app_for(self, "tuner", runtime=self.runtime)
+        self.app, self.home = web_client.app_for(self, runtime=self.runtime)
         self.client = self.app.test_client()
         self.addCleanup(self.runtime.forget, Library(self.home.library("quarry.db")))
         self.quarry = Library(self.home.library("quarry.db"))
@@ -142,7 +142,7 @@ class TheSettingsPage(unittest.TestCase):
         # dialog showed 9 of its settings and TagPup's 2; either port now answers every group, but Hidden from Today, which
         # Today's own sheet changes.
         settings.change(self.other, {"audit.cap_gb": "40"})
-        tagpup = web_app.create_app("tagpup", startup=self.other, runtime=Runtime())
+        tagpup = web_app.create_app(startup=self.other, runtime=Runtime())
         tagpup.testing = True
         tagpup = tagpup.test_client()
         answers = {kind: client.get("/library/api/settings").get_json() for kind, client in
@@ -269,13 +269,13 @@ class ALibraryHoldingTheOldExifToolSetting(unittest.TestCase):
 
     def setUp(self):
         from view_library import ViewLibrary
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.conn.execute("INSERT INTO settings (key, value) VALUES ('paths.exiftool', ?)", (self.OLD,))
         self.vl.conn.commit()
         self.vl.tree("Trips/Pier")
         self.path = self.vl.path_of(self.vl.photo("Pier", "a.jpg", real=True))
-        self.tuner = web_app.create_app("tuner", startup=self.vl.library, runtime=Runtime())
+        self.tuner = web_app.create_app(startup=self.vl.library, runtime=Runtime())
         self.tuner.testing = True
 
     def tags_read(self):

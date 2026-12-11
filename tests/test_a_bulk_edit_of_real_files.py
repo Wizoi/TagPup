@@ -35,7 +35,7 @@ class RealFiles(unittest.TestCase):
     PHOTOS = 7
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree("Trips/Coast", "Old/Stuff")
@@ -91,7 +91,7 @@ class ConnectionsOfABulkWrite(unittest.TestCase):
 
     def setUp(self):
         batches.reopen()        # a test that drained a server in this process leaves batches stopped
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.library = self.vl.library

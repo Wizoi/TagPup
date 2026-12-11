@@ -30,7 +30,7 @@ from tagpup.runtime import Runtime  # noqa: E402
 def app_on(db_path, runtime=None):
     """The TagTuner app started on the library at `db_path`, given `runtime` (tagpup.runtime.Runtime), or one of its own. In
     testing mode: a route that raises, raises."""
-    app = web.create_app("tuner", startup=Library(db_path), runtime=runtime or Runtime())
+    app = web.create_app(startup=Library(db_path), runtime=runtime or Runtime())
     app.testing = True
     return app
 

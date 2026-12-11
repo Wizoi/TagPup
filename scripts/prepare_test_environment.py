@@ -158,8 +158,8 @@ def main():
     print("Database seeded with Training folder (puppy) and New folder (puppy2) successfully!")
     print("\nEnvironment is ready. To view/regenerate screenshots:")
     print("  1. Start TagPup:  python tagpup_web.py --db test_photo_index --open tagpup")
-    print("  2. Navigate to http://localhost:8090/test_photo_index/?path=data/test_photos/New and run suggestions.")
-    print("  3. Navigate to http://localhost:8090/test_photo_index/faces/ and resolve face matching.")
+    print("  2. Navigate to TagPup's address, /test_photo_index/?path=data/test_photos/New and run suggestions.")
+    print("  3. Navigate to /test_photo_index/faces/ on it, and resolve face matching.")
 
 if __name__ == "__main__":
     main()

@@ -211,7 +211,7 @@ class TheTree(unittest.TestCase):
 
     def test_a_person_renamed_to_one_of_tagtuners_lists(self):
         result = tags.rename_person(self.lib.library, "Rowan Thackeray", "Unmatched", field_values.opened())
-        self.assertEqual(result.refused, "'Unmatched' is the name of one of TagTuner's lists, not a person's.")
+        self.assertEqual(result.refused, "'Unmatched' is the name of one of the Faces page's lists, not a person's.")
 
 
 class ANewLibrary(unittest.TestCase):
@@ -230,7 +230,7 @@ class ANewLibrary(unittest.TestCase):
         self.assertTrue(os.path.exists(path))
 
     def test_the_picker_answers_with_the_rules_words(self):
-        app, _home = web_client.app_for(self, "tuner")
+        app, _home = web_client.app_for(self)
         client = app.test_client()
         for typed, said in (("API", "'API' is the name of one of the app's own pages; choose another"),
                             ("kr track", "A library's name can hold only letters, numbers, underscores and hyphens."),

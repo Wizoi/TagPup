@@ -67,7 +67,7 @@ class TheServer(unittest.TestCase):
                 mock.patch.object(tagpup_web.runtimes, "background") as background, \
                 mock.patch.object(tagpup_web.web, "create_app") as create_app, \
                 mock.patch.object(tagpup_web.web, "serve") as serve:
-            code = tagpup_web.main(["--tagpup-port", "7", "--tuner-port", "8"] + list(args))
+            code = tagpup_web.main(["--tagpup-port", "7"] + list(args))
         return code, printed, (make_way, retire, bind_all, migrating, background, create_app, serve)
 
     def test_without_ffmpeg_it_starts_nothing_and_says_what_to_install(self):
@@ -120,7 +120,7 @@ class AnInstallsHandOver(unittest.TestCase):
 
     def test_the_old_server_is_left_running_and_the_install_says_why(self):
         said = []
-        record = {"pid": 4242, "started": 1, "ports": {"tagpup": 5, "tuner": 6}, "version": OLD, "token": "t"}
+        record = {"pid": 4242, "started": 1, "ports": {"tagpup": 5}, "version": OLD, "token": "t"}
         stood_in = {"ask": lambda port, timeout=None: {"version": OLD}, "running": lambda: [record],
                     "record": lambda port: record, "answering": lambda port: True,
                     "starts": lambda *a: "it exited with 4: " + MISSING}
@@ -205,7 +205,7 @@ class AnInstall(unittest.TestCase):
         name, said = self.install(MISSING)
         self.assertEqual(name, install_app.read_current(self.installed), "installed all the same")
         self.assertEqual(MISSING + ". TagPup and the CLI's index will not start until it is installed.", said[-1])
-        for launcher_name, pauses in (("TagPup.cmd", True), ("TagTuner.cmd", True), ("TagPup CLI.cmd", False)):
+        for launcher_name, pauses in (("TagPup.cmd", True), ("TagPup CLI.cmd", False)):
             with open(os.path.join(self.installed, launcher_name), encoding="utf-8") as handle:
                 text = handle.read()
             self.assertEqual(pauses, "if %ERRORLEVEL% EQU 4 pause" in text, launcher_name)

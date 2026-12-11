@@ -25,7 +25,7 @@ ROWAN, ADA, MINA = "People/Rowan Thackeray", "People/Ada Lindqvist", "People/Min
 
 class TheServerReadsAFilterAsItsRowsSay(unittest.TestCase):
     def setUp(self):
-        self.app, home = web_client.app_for(self, "tagpup")
+        self.app, home = web_client.app_for(self)
         self.vl = ViewLibrary(self, "library", home=home)
         self.vl.tree(ROWAN, ADA, MINA, face_root="People")
         self.vl.tree("Places/Beach")

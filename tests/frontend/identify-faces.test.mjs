@@ -65,9 +65,9 @@ async function openPerson(t, faces) {
     .on("/api/faces/unmatch-bulk", { success: true })
     .on("/api/faces/match-bulk", { success: true, matched: faces.length, change: 31 })
     .on("/api/history/31/undo", { success: true, changed: faces.length, errors: [] });
-  const { window, document } = await loadApp("tagtuner", {
+  const { window, document } = await loadApp("faces", {
     server,
-    url: `http://localhost:8080/ridge-track/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+    url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
     t,
   });
   await advance(window, 120);
@@ -872,8 +872,8 @@ describe("ordering the people list", () => {
       .on("/api/unmatched-faces/person-matches", { faces: [], total_count: 0, has_more: false })
       .on("/api/people-with-counts", [])
       .on("/api/people", []);
-    const { window, document } = await loadApp("tagtuner", {
-      server, url: "http://localhost:8080/ridge-track/?mode=unmatched-faces", t,
+    const { window, document } = await loadApp("faces", {
+      server, url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces", t,
     });
     await advance(window, 60);
 
@@ -942,9 +942,9 @@ describe("working through Unknown Faces", () => {
       .on("/api/faces/exclude", { success: true, excluded: faces.length })
       .on("/api/people-with-counts", [])
       .on("/api/people", []);
-    const { window, document } = await loadApp("tagtuner", {
+    const { window, document } = await loadApp("faces", {
       server,
-      url: `http://localhost:8080/ridge-track/?mode=unmatched-faces&person=${encodeURIComponent(NAME_BUCKET)}`,
+      url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME_BUCKET)}`,
       t,
     });
     await advance(window, 120);

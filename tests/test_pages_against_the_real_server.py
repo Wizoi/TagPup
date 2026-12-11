@@ -111,7 +111,7 @@ class PagesAgainstTheRealServer(unittest.TestCase):
         self.assertEqual(step.version, schema.version_of(library.path))
 
     def test_identify_faces_ignore_assign_and_undo(self):
-        page_server.PageServers(self, {"unknown_faces": unknown_faces}).run_node("tuner-undo-puts-faces-back.test.mjs")
+        page_server.PageServers(self, {"unknown_faces": unknown_faces}).run_node("faces-undo-puts-faces-back.test.mjs")
 
 
 if __name__ == "__main__":

@@ -49,7 +49,7 @@ def a_library_is_named():
     return None
 
 #: Each library's cached Identify Faces answers (tagpup.jobs.identify.GridCache): the process's,
-#: kept in tagpup.web.face_routes, which the reads of faces both apps serve use.
+#: kept in tagpup.web.face_routes, which the reads of faces every page uses.
 identify_cache = face_routes.identify_cache
 
 #: How far along each grid being built for a library has got (tagpup.jobs.identify

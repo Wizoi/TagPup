@@ -115,7 +115,7 @@ class AnOlderAppAndALibraryItHasNotSeen(unittest.TestCase):
 
 class EveryEntryPointSaysItInWords(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.path = self.home.library("library.db")
         make_newer(self.path)
         self.sentence = schema.newer_problem(self.path)
@@ -178,7 +178,7 @@ class RecoveryOfANewerLibrary(unittest.TestCase):
     ONE owner of which may: schema.reading_newer()."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.path = self.home.library("library.db")
         from tagpup.store import snapshots
         snapshots.take(self.path, now=1_800_000_000)

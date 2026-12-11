@@ -51,7 +51,7 @@ import { bulkBusy, busySentence, lockBulkControls } from './bulk-run.js';
 // ---- Detected faces ----------------------------------------------------
 // Face recognition already ran for this photo -- the suggester needs it to propose
 // people -- but nothing ever showed it. Without the crops you learn that a face went
-// unrecognised only later, in TagTuner. This puts that in front of you while tagging.
+// unrecognised only later, in the Faces page. This puts that in front of you while tagging.
 // facesRequestToken is declared with the other state at the top; see the note there.
 
 export function renderPhotoFaces(photoPath) {

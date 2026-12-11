@@ -69,14 +69,13 @@ function serverFor() {
     .on("/api/folder/subfolders", REPLIES.subfolders)
     .on("/api/folder/index-start", REPLIES.indexStart)
     .on("/api/folder/remove", REPLIES.remove)
-    .on("/api/apps", { this: "tuner", apps: { tagpup: "http://localhost:8090/ridge-track/" } })
     .on("/api/databases", { databases: ["ridge-track"] })
     .on("/api/server", { version: null })
     .on("/api/settings", { library: "ridge-track", stamped: true, groups: [] });
 }
 
 /** The library's Settings page, where Manage folders... is. */
-const SETTINGS = "http://localhost:8080/ridge-track/workbench/#settings";
+const SETTINGS = "http://localhost:8090/ridge-track/workbench/#settings";
 
 /** Longer than the dialog waits after the filter stops changing before it asks what is on disk. */
 const LOOK = 300;

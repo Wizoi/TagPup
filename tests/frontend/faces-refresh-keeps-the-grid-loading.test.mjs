@@ -50,9 +50,9 @@ describe("a refresh does not cancel the grid being loaded", () => {
       .on("/api/faces/exclude", () => excludeGate.shut.then(() => ({ success: true, excluded: 1 })))
       .on("/api/people-with-counts", [])
       .on("/api/people", []);
-    const { window, document } = await loadApp("tagtuner", {
+    const { window, document } = await loadApp("faces", {
       t, server,
-      url: "http://localhost:8080/ridge-track/?mode=unmatched-faces&person=Unknown%20Faces",
+      url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=Unknown%20Faces",
     });
     await new Promise((r) => window.setTimeout(r, 140));
     answerDialogs({ window, document: window.document }, (q) => (q.person ? LEAVE_OPEN : q.kind === "name" ? null : true));

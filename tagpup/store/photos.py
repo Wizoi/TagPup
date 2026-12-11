@@ -733,7 +733,7 @@ def ids_under(conn, folder):
     return [photo_id for (photo_id,) in conn.execute("SELECT id FROM photos WHERE " + where, params)]
 
 
-# ---- What TagTuner's screens read -----------------------------------------------------
+# ---- What the Faces page's screens read -----------------------------------------------------
 
 def details(conn, photo_path):
     """(people JSON, tags JSON, captions JSON, mtime, year) of one photo, or None."""

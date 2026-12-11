@@ -177,7 +177,7 @@ class Base(unittest.TestCase):
         self.faces = FakeFaces()
         # Built as the runtime builds a library's models, from its settings: every library here gets these two.
         self.runtime = Runtime(build_clip=lambda settings: self.clip, build_faces=lambda settings: self.faces)
-        self.app, self.home = web_client.app_for(self, "tagpup", runtime=self.runtime)
+        self.app, self.home = web_client.app_for(self, runtime=self.runtime)
         self.library = Library(self.home.library("library.db"))
         self.clip = FakeClip(library_settings.of(self.library).embedder)
         self.client = self.app.test_client()

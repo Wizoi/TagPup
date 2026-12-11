@@ -32,7 +32,6 @@ function press(window, target, key, mods = {}) {
 /** TagPup on the second of two photos, the first carrying a tag Ctrl+D would carry over. */
 async function tagpupOnSecondPhoto(t, server = new FakeServer(), second = {}) {
   server
-    .on("/api/apps", { this: "tagpup", apps: {} })
     .on("/api/taxonomy/tree", TREE)
     .on("/api/taxonomy/delete-check", { success: true, used: true, count: 1 })
     .on("/api/tags", ["Activity"])
@@ -257,7 +256,7 @@ async function tagsPage(t) {
     .on("/api/taxonomy/tree", TREE)
     .on("/api/taxonomy/delete-check", { success: true, used: true, count: 1 })
     .on("/api/databases", { databases: ["photo_index"] });
-  const ctx = await loadApp("workbench", { t, server, url: "http://localhost:8080/photo_index/workbench/#tags" });
+  const ctx = await loadApp("workbench", { t, server, url: "http://localhost:8090/photo_index/workbench/#tags" });
   await flush(ctx.window, 6);
   return ctx;
 }
@@ -356,7 +355,6 @@ const TUNER_PHOTOS = ["a.jpg", "b.jpg"].map((filename) => ({
 
 function tunerServer() {
   return new FakeServer()
-    .on("/api/apps", { this: "tuner", apps: {} })
     .on("/api/taxonomy/tree", TREE)
     .on("/api/folder/indexed", { folders: [{ path: "D:/Library/2020", photos: 2, own_photos: 2 }] })
     .on("/api/folder/on-disk", { folders: [{ path: "D:/Library/2020", state: "there" }] })
@@ -389,7 +387,7 @@ function tunerServer() {
 /** The folder view, its first photo shown (the sidebar's first item active). */
 async function folderView(t) {
   const server = tunerServer();
-  const ctx = await loadApp("tagtuner", { t, server });
+  const ctx = await loadApp("faces", { t, server });
   ctx.server = server;
   await flush(ctx.window, 6);
   click(ctx.window, ctx.document.querySelector("#photo-list .folder-header"));
@@ -401,9 +399,9 @@ async function folderView(t) {
 /** Identify Faces on its first person (the sidebar's first item active). */
 async function identifyView(t) {
   const server = tunerServer();
-  const ctx = await loadApp("tagtuner", {
+  const ctx = await loadApp("faces", {
     t, server,
-    url: `http://localhost:8080/photo_index/?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`,
+    url: `http://localhost:8090/photo_index/faces/?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`,
   });
   ctx.server = server;
   await new Promise((r) => ctx.window.setTimeout(r, 150));

@@ -46,9 +46,9 @@ async function open(t) {
     .on("/api/people", [])
     .on("/api/photo-details", { tags: [], people: [] })
     .on("/api/face-matches", []);
-  const { window, document } = await loadApp("tagtuner", {
+  const { window, document } = await loadApp("faces", {
     t, server,
-    url: `http://localhost:8080/ridge-track/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+    url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
   });
   await new Promise((r) => window.setTimeout(r, 140));
   return { window, document };
@@ -135,9 +135,9 @@ describe("the box on the Face Crop Details photo (#787)", () => {
       .on("/api/people", [])
       .on("/api/photo-details", { tags: [], people: [], size: [4000, 3000] })
       .on("/api/face-matches", []);
-    const { window, document } = await loadApp("tagtuner", {
+    const { window, document } = await loadApp("faces", {
       t, server,
-      url: `http://localhost:8080/ridge-track/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+      url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
     });
     await new Promise((r) => window.setTimeout(r, 140));
     await selectFace(window, document, 1);

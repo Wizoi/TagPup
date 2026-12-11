@@ -518,7 +518,7 @@ class TheOwnerWatchesASyncsNewFoldersIndexedAndBaked(unittest.TestCase):
         self.addCleanup(queue.wait)
         self.addCleanup(lambda: open(os.path.join(stub, "RELEASE"), "w").close())
 
-        app = web.create_app("tagpup", runtime=runtime,
+        app = web.create_app(runtime=runtime,
                              lifecycle=Lifecycle(background=runtimes.Background([]), runtime=runtime))
         app.testing = True
         client = app.test_client()

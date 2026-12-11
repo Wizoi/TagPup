@@ -36,7 +36,6 @@ from tagpup.store import file_journal, job_runs, snapshots  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
-PORTS = {"tagpup": 8090, "tuner": 8080}
 
 
 def seconds(text):
@@ -73,9 +72,9 @@ class Base(unittest.TestCase):
         library_actions.create(path)
         return Library(path)
 
-    def client(self, tasks=(), kind="tagpup"):
+    def client(self, tasks=()):
         background = runtimes.Background(list(tasks))
-        app = web.create_app(kind, ports=PORTS, runtime=self.runtime,
+        app = web.create_app(runtime=self.runtime,
                              lifecycle=Lifecycle(background=background, runtime=self.runtime))
         app.testing = True
         return app.test_client()
@@ -90,9 +89,8 @@ class ThisPcOnly(Base):
     """The page and its routes answer this PC alone, whatever the server listens on: another address is refused by
     tagpup.web.security.THIS_PC_ONLY (tests/test_every_route_answers_this_pc_or_says_why.py)."""
 
-    def test_both_apps_serve_it_under_no_library(self):
-        for kind in ("tagpup", "tuner"):
-            self.assertEqual(200, self.client(kind=kind).get("/api/activity/now").status_code, kind)
+    def test_it_is_served_under_no_library(self):
+        self.assertEqual(200, self.client().get("/api/activity/now").status_code)
 
     def test_activity_is_no_librarys_name(self):
         made = library_actions.create(self.home.library("activity.db"))
@@ -100,22 +98,21 @@ class ThisPcOnly(Base):
 
 
 class ThePage(Base):
-    """Served at /activity/ by both apps, its modules beside it and the shared ones at
+    """Served at /activity/, its modules beside it and the shared ones at
     common/, uncached; under no library, whatever the server was started on."""
 
     def test_the_page_its_modules_and_the_shared_ones(self):
-        for kind in ("tagpup", "tuner"):
-            client = self.client(kind=kind)
-            page = client.get("/activity/")
-            self.assertEqual(200, page.status_code)
-            self.assertIn('<script type="module" src="main.js">', page.get_data(as_text=True))
-            self.assertIn("no-store", page.headers["Cache-Control"])
-            module = client.get("/activity/main.js")
-            self.assertEqual(200, module.status_code)
-            self.assertTrue(module.content_type.startswith("application/javascript"))
-            self.assertEqual(200, client.get("/activity/common/api.js").status_code)
-            self.assertEqual(200, client.get("/activity/style.css").status_code)
-            self.assertIn(client.get("/activity").status_code, (301, 308))
+        client = self.client()
+        page = client.get("/activity/")
+        self.assertEqual(200, page.status_code)
+        self.assertIn('<script type="module" src="main.js">', page.get_data(as_text=True))
+        self.assertIn("no-store", page.headers["Cache-Control"])
+        module = client.get("/activity/main.js")
+        self.assertEqual(200, module.status_code)
+        self.assertTrue(module.content_type.startswith("application/javascript"))
+        self.assertEqual(200, client.get("/activity/common/api.js").status_code)
+        self.assertEqual(200, client.get("/activity/style.css").status_code)
+        self.assertIn(client.get("/activity").status_code, (301, 308))
 
     def test_every_file_of_the_page_is_sent_as_it_always_was(self):
         """Status, content type and cache header of each path (#3986: one server of a page's files)."""
@@ -143,7 +140,7 @@ class ThePage(Base):
             self.assertEqual(404, client.get(url).status_code, url)
 
     def test_a_server_started_on_a_library_serves_it_too(self):
-        app = web.create_app("tagpup", startup=self.harbour, ports=PORTS, runtime=self.runtime)
+        app = web.create_app(startup=self.harbour, runtime=self.runtime)
         app.testing = True
         client = app.test_client()
         self.assertEqual(200, client.get("/activity/").status_code)
@@ -538,7 +535,8 @@ class SyncSnapshotsAndTheTimeline(Base):
         self.assertEqual([{"path": root, "there": True, "answering": True, "watched": True},
                           {"path": gone, "there": False, "answering": True, "watched": False}], harbour["roots"])
         self.assertEqual("2026-09-26 09:59:00", harbour["watcher"]["last_event"])
-        self.assertEqual("http://localhost:8080/harbour/?review=1", harbour["review_url"])
+        # The Faces page of the library, opened on its folders to review: an address on this server, whatever its port.
+        self.assertEqual("/harbour/faces/?review=1", harbour["review_url"])
         regatta = [each for each in found["libraries"] if each["name"] == "regatta"][0]
         self.assertIsNone(regatta["last_whole"])
         self.assertIsNone(regatta["review_folders"])

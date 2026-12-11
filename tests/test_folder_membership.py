@@ -164,7 +164,7 @@ class Membership(Libraries, unittest.TestCase):
 
 class TheRoute(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.folder = os.path.join(self.home.root, "Share", "Lighthouse")
         shared = make_photos(self.folder, "IMG_0001.jpg", "IMG_0002.jpg")
@@ -252,7 +252,7 @@ class IgnoredFolders(unittest.TestCase):
         from unittest import mock
         runtime = mock.Mock()
         runtime.index_queues.of.return_value.active.return_value = None     # nothing queued: the folder's mark (#4049)
-        self.app, self.home = web_client.app_for(self, "tagpup", runtime=runtime)
+        self.app, self.home = web_client.app_for(self, runtime=runtime)
         self.client = self.app.test_client()
         self.library = Library(self.home.library("library.db"))
         self.root = os.path.join(self.home.root, "Pictures")

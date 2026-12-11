@@ -1,10 +1,10 @@
-"""Naming faces, and taking them out of identity work: TagTuner's Identify Faces.
+"""Naming faces, and taking them out of identity work: the Faces page's Identify Faces.
 
 Each photo's people follow its faces through the faces store, which rebuilds them at
 every write (tagpup.store.people.rebuild). Each action writes through the library's
 write lock: most of them wrote on a connection of their own.
 
-TagTuner caches its Identify Faces grids against a fingerprint of the faces table. The
+The Faces page caches its Identify Faces grids against a fingerprint of the faces table. The
 actions that take faces out of the pool -- naming, excluding -- write through
 tagpup.store.faces.accounted_write and return `fingerprints` (before, after) and
 `face_ids` in details (`accounted` reads them), from which the page's server takes those
@@ -314,7 +314,7 @@ def automatch_photo(library, photo_path, named):
 
 def automatch_folder(library, folder, named, rehearse=False):
     """Automatch every photo in a folder, and the folders under it. As automatch_photo.
-    Re-examine this folder, in TagTuner.
+    Re-examine this folder, in the Faces page.
 
     `rehearse`: decide by the same rules and write nothing -- what Re-examine asks before
     it names anyone. `changed` is then 0 and details say what would be named. Applying
@@ -595,7 +595,7 @@ def panel(library, photo_path, named, withheld=None):
     [width, height] of the pixels the boxes are in (the file as stored), or None when the file was not read (no box is
     drawn); `shown_size` the same picture as it is shown, turned by its Orientation, and each face's `shown_box` its box
     on it (tagpup.core.orientation.to_upright), both from the one look at the file (photos.box_shape) -- what TagPup's
-    page draws, over the upright picture it serves. `box` and `size` stay as stored: TagTuner draws over the stored picture.
+    page draws, over the upright picture it serves. `box` and `size` stay as stored: the Faces page draws over the stored picture.
 
     The similarity is to the nearest single named face of that person, from the matrix
     `/api/face-matches` reads, so the strip and the boxes cannot disagree (#828). Below the value every screen offers a name from

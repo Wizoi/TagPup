@@ -10,7 +10,7 @@ The same hook answers what is this PC's alone (THIS_PC_ONLY) to this PC's addres
 listens on (`tagpup_web.py --listen lan`, phase 10's): a second guard beside the loopback sockets (DECISIONS
 2026-09-26). Every route is in it or listed with why it is not (tests/test_every_route_answers_this_pc_or_says_why.py).
 
-Each app is one door's (docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door, today's ports, trusts
+The app is made for each door (docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door, today's ports, trusts
 this PC by its address as before; the remote door, ports of its own a proxy on this PC forwards to, trusts the socket,
 not the address (every request a proxy forwards comes from this PC's address). There the Host must be one of
 TAGPUP_REMOTE_HOSTS, what is this PC's alone is refused by door whatever the role, and no file is served by its path.

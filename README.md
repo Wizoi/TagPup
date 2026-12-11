@@ -87,16 +87,13 @@ The **AI CLI Engine** is the underlying machine learning backend that indexes vi
    ```
 
 3. **Launch the Application**:
-   You can start each interface directly using a single command:
+   One command starts the app, and its page opens in the browser:
 
-   *   **Start Folder Tagging (TagPup GUI)**:
-       ```cmd
-       .venv\Scripts\python tagpup_web.py --open tagpup
-       ```
-   *   **Start Face Matching (TagTuner)**:
-       ```cmd
-       .venv\Scripts\python tagpup_web.py --open tuner
-       ```
+   ```cmd
+   .venv\Scripts\python tagpup_web.py --open tagpup
+   ```
+
+   Face matching is the **Faces** page, one click away in the rail at the left of every page.
 
 ---
 
@@ -106,7 +103,7 @@ For guides, tutorials, specifications, and schemas:
 *   📖 [Getting Started Tutorial](docs/TUTORIAL.md): High-level concept tutorial on building your photo taxonomy and utilizing confidence-based AI suggestions.
 *   💡 [Usage & CLI Examples](docs/EXAMPLE.md): Practical commands cheat sheet, setup instructions, indexing, clustering, and searching walkthroughs.
 *   🖥️ [TagPup GUI Specification](docs/SPEC_TAGPUP_GUI.md): Detailed design guidelines, folder browser actions, tag taxonomy tree manager, and metadata resolution prompts.
-*   🎯 [TagTuner UI Specification](docs/SPEC_TAGTUNER.md): Face tuning grid mechanics, autocompletes, DBSCAN identity matching, and profile workflows.
+*   🎯 [Faces Page Specification](docs/SPEC_FACES.md): Face tuning grid mechanics, autocompletes, DBSCAN identity matching, and profile workflows.
 *   🐶 [AI CLI Engine Specification](docs/SPEC_TAGPUP_CLI.md): Machine learning architecture, CLIP embeddings, consensus scoring formulas, and CLI parameters.
 *   🗄️ [Database Specification](docs/DATABASE.md): SQLite schema table structures and visual Entity-Relationship/Data-Flow diagrams.
 *   🛠️ [Development Notes](docs/DEVELOPMENT.md): running the suites, how the jsdom harness works, and the traps that have cost real time.
@@ -116,7 +113,7 @@ For guides, tutorials, specifications, and schemas:
 
 ## ⚙️ Settings
 
-Each library holds its own settings: the photo model its vectors are made with, the face model, the write audit's cap, its folders (roots and ignored folders), Suggest's candidate words and the rename format. Change them on the library's Settings page (the rail's **Settings**, on TagPup or TagTuner); the ones whose change has consequences (the photo model, the face model) are locked behind a **Change...** that lists each consequence to acknowledge. Every change is recorded in the library's history and can be undone (`tagpup_cli.py --db <library> history`, `undo`).
+Each library holds its own settings: the photo model its vectors are made with, the face model, the write audit's cap, its folders (roots and ignored folders), Suggest's candidate words and the rename format. Change them on the library's Settings page (the rail's **Settings**); the ones whose change has consequences (the photo model, the face model) are locked behind a **Change...** that lists each consequence to acknowledge. Every change is recorded in the library's history and can be undone (`tagpup_cli.py --db <library> history`, `undo`).
 
 A new library starts with the defaults. The libraries are in `data/` in the TagPup home: the folder the code is in, unless the `TAGPUP_HOME` environment variable names another.
 

@@ -75,7 +75,7 @@ class RepliesForTheActivityPage(_Libraries):
         tasks = [(runtimes.RECURRING_JOBS, recurring.Runner(lambda: libraries, clock=Clock(at)))]
         if watcher is not None:
             tasks.append((runtimes.FOLDER_WATCHER, FakeWatcher(watcher)))
-        app = web.create_app("tagpup", runtime=self.runtime,
+        app = web.create_app(runtime=self.runtime,
                              lifecycle=Lifecycle(background=runtimes.Background(tasks), runtime=self.runtime))
         app.testing = True
         client = app.test_client()

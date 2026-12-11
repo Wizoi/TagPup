@@ -2,9 +2,9 @@
  * A change made on another page of this browser, followed by the pages that show what it changed when they are next
  * looked at (docs/plans/workbench-cut-3-the-rail.md, cuts 3d and 3e). Two kinds, one stamp and one follower for both:
  * - `tags`: the Tags page (web/workbench/tags.js, through web/common/tag-editor.js) stamps each tag edit it sends;
- *   TagPup and TagTuner read their tags and people again (followTagEdits, web/tagpup/tags.js and web/faces/sidebar.js,
+ *   TagPup and the Faces page read their tags and people again (followTagEdits, web/tagpup/tags.js and web/faces/sidebar.js,
  *   called by each page's follow.js).
- * - `undone`: the History page (web/workbench/history.js) stamps each undo that changed something; TagPup and TagTuner
+ * - `undone`: the History page (web/workbench/history.js) stamps each undo that changed something; TagPup and the Faces page
  *   read again what they show (web/tagpup/follow.js, web/faces/follow.js). TagPup's header Undo (web/tagpup/undo.js)
  *   stamps its own, and so reads again through the same follower.
  * A page looked at with nothing changed since it last looked reads nothing: an alt-tab back keeps what it shows, a name
@@ -14,7 +14,7 @@
  * through its own follower, and once only: the follower has seen that stamp, so its next look reads nothing.
  *
  * The stamp is a cookie, not localStorage, as the theme is (theme-early.js): localStorage is per origin, and the page
- * stamping may be on TagTuner's port (8080) while the page following is on TagPup's (8090); a cookie is per host and
+ * stamping may be reached on the local door's port (8090) while the page following is on the remote door's (8091); a cookie is per host and
  * ignores the port. Its value is when the change was made (ms), always later than the last of its kind, so two changes
  * in one millisecond are two. The tags' stamp is every library's of this browser (a page of one library looked at after
  * an edit in another reads its lists once, needlessly and harmlessly); an undo's is its library's (a library's name is

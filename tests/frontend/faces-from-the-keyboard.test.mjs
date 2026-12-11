@@ -52,9 +52,9 @@ function server() {
 }
 
 async function open(t, query) {
-  const ctx = await loadApp("tagtuner", {
-    t, url: `http://localhost:8080/ridge-track/?${query}`, server: server(),
-    before: (window) => { withStylesheets("tuner")(window); recordClickTargets(window); },
+  const ctx = await loadApp("faces", {
+    t, url: `http://localhost:8090/ridge-track/faces/?${query}`, server: server(),
+    before: (window) => { withStylesheets("faces")(window); recordClickTargets(window); },
   });
   await flush(ctx.window, 8);
   return ctx;

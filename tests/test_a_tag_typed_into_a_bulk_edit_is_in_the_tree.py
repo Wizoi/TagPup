@@ -26,7 +26,7 @@ class ATagTypedIntoABulkEdit(unittest.TestCase):
     def setUp(self):
         from PIL import Image
 
-        app, self.home = web_client.app_for(self, "tagpup")
+        app, self.home = web_client.app_for(self)
         self.client = app.test_client()
         self.library = Library(self.home.library("library.db"))
         folder = os.path.join(self.home.root, "Harbour Fair")

@@ -44,7 +44,7 @@ class OpeningTheWorkbenchPage(unittest.TestCase):
         self.assertIn("common/chrome.js", asked)
         self.assertIn("common/icons/tagpup.ico", asked)
         for kind in ("tagpup", "tuner"):
-            app, home = web_client.app_for(self, kind)
+            app, home = web_client.app_for(self)
             library_actions.create(home.library("meadow.db"))
             client = app.test_client()
             for library in ("library", "meadow"):
@@ -57,7 +57,7 @@ class OpeningTheWorkbenchPage(unittest.TestCase):
             self.assertIn('<script type="module" src="main.js">', page)
 
     def test_a_name_that_is_no_library_or_no_file_is_refused(self):
-        app, _home = web_client.app_for(self, "tuner")
+        app, _home = web_client.app_for(self)
         client = app.test_client()
         reply = client.get("/harbour/workbench/")
         self.assertEqual((404, "There is no library called harbour"), (reply.status_code, reply.get_data(as_text=True)))
@@ -67,14 +67,14 @@ class OpeningTheWorkbenchPage(unittest.TestCase):
 
     def test_an_address_naming_no_library_goes_to_the_page_that_chooses_one(self):
         for startup in ("library.db", None):
-            app, _home = web_client.app_for(self, "tagpup", startup=startup)
+            app, _home = web_client.app_for(self, startup=startup)
             reply = app.test_client().get("/workbench/")
             with self.subTest(startup=startup):
                 self.assertEqual(302, reply.status_code)
                 self.assertEqual("/", reply.headers["Location"])
 
     def test_no_library_may_be_called_workbench(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         client = app.test_client()
         for name in ("workbench", "Workbench"):
             with self.subTest(name=name):

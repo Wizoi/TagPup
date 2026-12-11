@@ -35,8 +35,9 @@ OPEN = {
         "/common/icons/<name>.ico /common/icons/<name>.png /common/icons/<name>.svg "
         "/mobile.html /mobile.css /manifest.webmanifest /mobile-icon-192.png /mobile-icon-512.png /mobile-icon-maskable-512.png "
         "/workbench/ /workbench/<name>.css /workbench/<name>.js /workbench/common/<name>.css /workbench/common/<name>.js "
-        "/workbench/common/fonts/<name>.woff2 /workbench/common/icons/<name>.ico /workbench/common/icons/<name>.png /workbench/common/icons/<name>.svg",
-    "where each app listens, its ports: no data of a library": "/api/apps",
+        "/workbench/common/fonts/<name>.woff2 /workbench/common/icons/<name>.ico /workbench/common/icons/<name>.png /workbench/common/icons/<name>.svg "
+        "/faces/ /faces/<name>.css /faces/<name>.js /faces/common/<name>.css /faces/common/<name>.js "
+        "/faces/common/fonts/<name>.woff2 /faces/common/icons/<name>.ico /faces/common/icons/<name>.png /faces/common/icons/<name>.svg",
     "who is asking and what they may do: this PC, which may do everything, or the person signed in": "/api/me",
     "the version answering and whether it takes work, which a launcher asks before it drains": "/api/server",
     A_LIBRARYS_PAGES: (
@@ -73,16 +74,13 @@ def url_of(rule):
 
 class Base(unittest.TestCase):
     def apps(self):
-        """Both apps on one home holding two libraries, each route's view replaced by one that says it was reached."""
-        made = []
-        for kind in ("tagpup", "tuner"):
-            app, home = web_client.app_for(self, kind)
-            library_actions.create(home.library("meadow.db"))
-            app.reached = []
-            for endpoint in list(app.view_functions):
-                app.view_functions[endpoint] = (lambda app=app, endpoint=endpoint, **_: app.reached.append(endpoint) or "reached")
-            made.append(app)
-        return made
+        """[the app], on a home holding two libraries, each route's view replaced by one that says it was reached."""
+        app, home = web_client.app_for(self)
+        library_actions.create(home.library("meadow.db"))
+        app.reached = []
+        for endpoint in list(app.view_functions):
+            app.view_functions[endpoint] = (lambda app=app, endpoint=endpoint, **_: app.reached.append(endpoint) or "reached")
+        return [app]
 
     def rules(self, app):
         return {rule.rule: rule for rule in app.url_map.iter_rules()}

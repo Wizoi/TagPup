@@ -1,7 +1,7 @@
 /**
  * History, a view of the workbench page (/<library>/workbench/#history; docs/plans/workbench-cut-3-the-rail.md, cut 3d):
  * the library's last changes, and Undo beside each that can be undone (docs/findings.md, #266). It was the
- * History dialog, written once in web/common for both pages; the page is either app's, as Settings is.
+ * History dialog, written once in web/common for both pages; the page is the same on either door, as Settings is.
  *
  * Every bulk edit, file write, save and settings change is a change of the library's journal. This lists what
  * /api/history answers -- each change's operation, when, who made it (the display name of the person signed in at the

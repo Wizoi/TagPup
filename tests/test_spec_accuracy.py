@@ -25,7 +25,7 @@ sys.path.insert(0, WORKSPACE_DIR)
 #: Each app (tagpup.web.app.create_app) and its spec.
 SERVER_SPEC_PAIRS = (
     ("tagpup", os.path.join(WORKSPACE_DIR, "docs/SPEC_TAGPUP_GUI.md")),
-    ("tuner", os.path.join(WORKSPACE_DIR, "docs/SPEC_TAGTUNER.md")),
+    ("tuner", os.path.join(WORKSPACE_DIR, "docs/SPEC_FACES.md")),
 )
 
 #: How a Flask route reads its request: the JSON body as `body`, the query as
@@ -45,7 +45,7 @@ def flask_routes(kind):
     from tagpup.web import security
 
     out = {}
-    apps = [web.create_app(kind, runtime=Runtime(), door=door) for door in security.DOORS]
+    apps = [web.create_app(runtime=Runtime(), door=door) for door in security.DOORS]
     for app, rule in ((made, rule) for made in apps for rule in made.url_map.iter_rules()):
         if not rule.rule.startswith("/api/"):
             continue

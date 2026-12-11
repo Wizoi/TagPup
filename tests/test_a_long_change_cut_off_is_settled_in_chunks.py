@@ -439,7 +439,7 @@ class OnAThreadInTheServer(OnAThread):
             conn.commit()
         finally:
             conn.close()
-        app = web.create_app("tuner", startup=self.library, runtime=Runtime())
+        app = web.create_app(startup=self.library, runtime=Runtime())
         app.testing = True
         request = threading.current_thread().name
         reply = app.test_client().post("/%s/api/photo/unmatch-all" % self.library.name, json={"photo_path": named})

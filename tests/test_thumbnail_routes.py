@@ -28,7 +28,7 @@ from tagpup.runtime import Runtime  # noqa: E402
 
 class Routes(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.a = self.vl.photo("2024 Coast", "a.jpg", taken="2024:06:01 10:00:00", real=True, size=(900, 600))
@@ -162,7 +162,7 @@ class ARootedLibrary(unittest.TestCase):
         self.home = own_home.for_test(self, prefix="views_roots_")
         self.side = rl.Side(self.home, "harbour", real=3, bulk=1, outside=1)
         self.assertIsNone(self.side.adopt().refused)
-        self.app = web.create_app("tagpup", startup=self.side.library, runtime=Runtime())
+        self.app = web.create_app(startup=self.side.library, runtime=Runtime())
         self.app.testing = True
         self.client = self.app.test_client()
         roots_gate.forget(self.side.library)

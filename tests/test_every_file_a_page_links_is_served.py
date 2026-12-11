@@ -28,7 +28,7 @@ class EveryFileAPageLinksIsServed(unittest.TestCase):
     def test_each_page_answers_every_file_it_links_and_every_module_it_imports(self):
         for kind, page in PAGES:
             with self.subTest(page="%s %s" % (kind, page)):
-                app, _home = web_client.app_for(self, kind)
+                app, _home = web_client.app_for(self)
                 client = app.test_client()
                 reply = client.get(page)
                 self.assertEqual(200, reply.status_code, page)

@@ -27,7 +27,7 @@ function nowOf({ running = null, queued = [], other = [] } = {}) {
     server: { version: "1.0", taking_work: true, requests: 1, busy: false } };
 }
 
-async function open(t, reply, app = "tagtuner", url = "http://localhost:8080/photo_index/") {
+async function open(t, reply, app = "faces", url = "http://localhost:8090/photo_index/faces/") {
   const server = new FakeServer().on("/api/activity/now", () => reply.now);
   const ctx = await loadApp(app, { t, url, server });
   const $ = (selector) => ctx.document.querySelector(selector);
@@ -141,7 +141,7 @@ describe("I19: the running job in the header", () => {
   });
 
   test("Status, every library's page, names the library of each", async (t) => {
-    const ctx = await open(t, { now: nowOf({ running: HEAT }) }, "activity", "http://localhost:8080/activity/");
+    const ctx = await open(t, { now: nowOf({ running: HEAT }) }, "activity", "http://localhost:8090/activity/");
     assert.equal(ctx.words(), "Indexing Heat 1 in photo_index: Reading metadata");
     assert.equal(ctx.line.querySelector("a"), null, "Status links to itself");
   });

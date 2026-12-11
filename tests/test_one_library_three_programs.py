@@ -94,9 +94,9 @@ class OneLibrary(Waits, unittest.TestCase):
 
     def test_an_update_while_a_cli_write_is_under_way_neither_waits_for_it_nor_breaks_it(self):
         env = dict(os.environ, TAGPUP_NO_JOBS="1", TAGPUP_NO_MODEL_WEIGHTS="1", TAGPUP_WEB_NO_WARMUP="1", TAGPUP_WEB_RELOADED="1")
-        ports = [free_port(), free_port()]
-        old = processes.start([sys.executable, os.path.join(WORKSPACE_DIR, "tagpup_web.py"), "--tagpup-port", str(ports[0]),
-                               "--tuner-port", str(ports[1])], env=env, cwd=self.home.root, stdin=subprocess.DEVNULL,
+        ports = [free_port()]
+        old = processes.start([sys.executable, os.path.join(WORKSPACE_DIR, "tagpup_web.py"), "--tagpup-port", str(ports[0])],
+                              env=env, cwd=self.home.root, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: old.poll() is None and processes.kill_tree(old.pid))
         wait_until(lambda: self.serving(ports[0]), 90, 0.2, "the server to answer")

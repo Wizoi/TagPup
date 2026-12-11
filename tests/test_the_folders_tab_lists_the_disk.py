@@ -54,7 +54,7 @@ class _Branch(unittest.TestCase):
     (ignored), Heats (to be added) and Archive (folders only); a note that is no photo beside them."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.library = Library(self.home.library("library.db"))
         self.pictures = os.path.join(self.home.root, "Pictures")

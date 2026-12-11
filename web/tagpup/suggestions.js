@@ -176,7 +176,7 @@ export function cancelSuggestions() {
 
 // ---- Following the library's indexes -------------------------------------------------------------------------------
 // The page follows every run of the library's index queue, whoever queued it -- Manage folders here or on the Settings
-// page, Add, TagTuner, the watcher's sync -- whichever folder or view is open, from the answers of what runs that the
+// page, Add, the Faces page, the watcher's sync -- whichever folder or view is open, from the answers of what runs that the
 // header's job line hears (web/common/job-line.js onJobsHeard: GET /api/activity/now every 3 s while the page is in view).
 // The line is the page's one reader of what runs; this follower asks the queue nothing while it runs
 // (tests/frontend/the-index-queue-has-one-follower.test.mjs, #3960). A run the answer names as ended (`indexing.ended`,

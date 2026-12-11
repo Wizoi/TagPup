@@ -206,7 +206,7 @@ IMPORTS_A_TEST = re.compile(r"^\s*(?:from|import)\s+(test_\w+)", re.M)
 
 def uses_the_checkout(module, seen=None):
     """Does this test file use the checkout's data/ or config.ini -- itself, or through a
-    test file it imports? test_a_tag_merged_through_its_route takes its library from test_tuner_server_api's
+    test file it imports? test_a_tag_merged_through_its_route takes its library from test_faces_page_server_api's
     base class, and the two ran at once on one file."""
     seen = set() if seen is None else seen
     if module in seen or module in READS_CODE_NOT_DATA:

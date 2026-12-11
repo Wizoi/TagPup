@@ -24,7 +24,7 @@ const SYNC = {
   watching: true,
   libraries: [
     { name: "harbour", last_in_step: "2026-09-26 09:00:00", review_folders: 2,
-      review_url: "http://localhost:8080/harbour/?review=1",
+      review_url: "/harbour/faces/?review=1",
       last_whole: { id: 3, started: "2026-09-26 08:59:00", finished: "2026-09-26 09:00:00", seconds: 60, whole: true,
                     in_step: true, found: {}, changed: { rows: 0 }, change: null, run: "sync:harbour:20260926T085900",
                     logs: ["tagpup_web.log"] },
@@ -320,8 +320,8 @@ describe("the other sections", () => {
     // A sync that could not look at a folder on a share asleep says so, and is not in step.
     assert.match(sync.textContent, /1 folder not looked at \(share not answering or not listable\)/);
     assert.match(sync.textContent, /not in step/);
-    const review = sync.querySelector('a[href="http://localhost:8080/harbour/?review=1"]');
-    assert.ok(review, "the folders to review open TagTuner's dialog");
+    const review = sync.querySelector('a[href="/harbour/faces/?review=1"]');
+    assert.ok(review, "the folders to review open the Faces page's dialog");
     assert.equal(review.getAttribute("target"), "_blank");
     const snapshots = document.getElementById("snapshots-body");
     assert.equal(snapshots.querySelectorAll("tr.snapshot").length, 2);
@@ -394,8 +394,8 @@ describe("the other sections", () => {
     const { window } = await open(t, fake);
     await flush(window, 6);
     assert.ok(fake.urls().length >= 7);
-    // /api/rules and /api/apps (the rail) are every library's, asked under none.
-    for (const url of fake.urls().filter((each) => !each.includes("api/rules") && each !== "/api/apps")) {
+    // /api/rules is every library's, asked under none.
+    for (const url of fake.urls().filter((each) => !each.includes("api/rules"))) {
       assert.ok(url.startsWith("/api/activity/"), `asked under a library, or not the Activity routes: ${url}`);
     }
   });

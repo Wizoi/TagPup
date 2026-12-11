@@ -10,7 +10,7 @@ as an unknown library, so no library file is opened, migrated or settled for a s
 `NEEDS` is the one table of what each route needs at the remote door, by (rule, method): `public`, `view`,
 `contribute` or `admin`; `require`, a before_request hook right after tagpup.web.security.guard, holds the person's
 role in the URL's library to it. A rule not in it is refused 403 there; one naming no library is refused unless it is
-in LIBRARY_FREE. Every route of both apps is in it or refused by door whoever asks (tagpup.web.security.refused_by_door;
+in LIBRARY_FREE. Every route of the app is in it or refused by door whoever asks (tagpup.web.security.refused_by_door;
 tests/test_the_remote_door.py, test_every_route_is_classified_for_roles). A route whose need depends on what its body
 asks says so in BY_OP. Anyone but the admin is held to the library's own folders for every path a request names
 (tagpup.web.roots_ingress.paths_asked): a change only to photos and folders the library holds (services.libraries.split

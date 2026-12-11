@@ -24,7 +24,7 @@ reviews every cut.
   read; signing out everywhere, disabling a person, or changing their role takes effect on their next request.
 - **No email server.** You add a person and TagPup gives you a one-time invite link (valid 7 days) to text them; they
   choose their password. A forgotten password is a new link from you. Google sign-in is an optional later cut.
-- **Two doors.** The door you use today (this PC, ports 8090 and 8080) stays exactly as it is: no login, full access.
+- **Two doors.** The door you use today (this PC, port 8090) stays exactly as it is: no login, full access.
   A second door, on its own ports and also bound to this PC only, is the only thing a phone or the internet is ever
   pointed at, and every request through it needs a signed-in session. Which door a request came through is decided by
   the port it arrived on, never by its address or a header, so a proxy can never turn a stranger into "this PC".
@@ -219,7 +219,7 @@ The fix is to decide trust by **which socket the request arrived on**, which a p
 
 | | Local door (today's) | Remote door (new) |
 |---|---|---|
-| Ports | 8090 TagPup, 8080 TagTuner (unchanged) | 8091 TagPup, 8081 TagTuner (new, `tagpup_web.PORTS`) |
+| Ports | 8090 (unchanged) | 8091 (new, `tagpup_web.REMOTE_PORT`) |
 | Bound to | loopback | loopback (the proxy is on this PC); never `--listen lan` |
 | Who is asking | this PC's user: full access, no login (owner may opt in, Q1) | the signed-in person, or nobody |
 | Host header accepted | `localhost`, `127.0.0.1`, `::1` only | only the names in `TAGPUP_REMOTE_HOSTS` (a deployment's tailnet name, `photos.example.org`) |
@@ -249,7 +249,7 @@ with `door="remote"`, one Flask app per (kind, door), so no route ever asks whic
 | Who an identity add-on says a request is (Cloudflare Access, Tailscale, later OIDC), matched to an account | `tagpup/web/identity/`, one module per add-on behind one interface, chosen per door by `TAGPUP_IDENTITY_<DOOR>`; read by `auth.Door` only | Integration | new (the interface in cut 3, the add-ons in phase two) |
 | Whether the person may see the library the URL names | `auth.Door`, using `libraries.names_a_library` and the URL split `LibraryFromUrl` uses (one parser, exported) | Integration | new, reusing |
 | What each route needs: `public`, `view`, `contribute`, `admin`, or this PC only; keyed by (route, op) for a route whose body names an op (`/api/library/bulk-edit`'s tags, people, shift, delete), an op not listed refused; a route naming no library refused on the remote door unless classified library-free | one table `auth.NEEDS` beside `security.THIS_PC_ONLY`, read by one `before_request` guard registered right after `security.guard` | Integration | new |
-| A route nobody classified | `tests/test_every_route_is_classified_for_roles.py`: every rule of both apps' `url_map`, both doors, is in `NEEDS` or `THIS_PC_ONLY`; the default for an unlisted rule at run time is refuse | Integration | new guard |
+| A route nobody classified | `tests/test_every_route_is_classified_for_roles.py`: every rule of the app's `url_map`, both doors, is in `NEEDS` or `THIS_PC_ONLY`; the default for an unlisted rule at run time is refuse | Integration | new guard |
 | Accounts, grants, sessions, invites, events | `tagpup/store/accounts.py` over `data/accounts/accounts.db` (`accounts.file_in`), through `store/db.py` | Data | new |
 | Making and changing accounts, checking a password, issuing a session | `tagpup/services/accounts.py` (the only writer), returns `Result` | Data (as stored), Integration (as used) | new |
 | Who made a change | `changes.actor` (TEXT, null = this PC or before this feature), set by `services/journal.py` from the actor every service is handed; one migration | Data | new column |
@@ -401,11 +401,12 @@ redirect, and Cloudflare's tunnel removes the need for it entirely.
   sign-in page remain for the tailnet door, unless its add-on is `tailscale`.
 - **Three doors, each its own port.** The public door (8092, the tunnel's only target: `TAGPUP_IDENTITY_PUBLIC=
   cloudflare-access`, never admin), the tailnet door (8091, `tailscale serve`'s target: native sign-in, or
-  `TAGPUP_IDENTITY_REMOTE=tailscale`), and the local door (8090 and 8080, the launcher's token). Which rule applies is decided by the port, as in "Two doors".
+  `TAGPUP_IDENTITY_REMOTE=tailscale`), and the local door (8090, the launcher's token). Which rule applies is decided by the port, as in "Two doors".
 - **The admin keeps Tailscale** for full access from a phone, and the Access policy can refuse the admin login on the
   public name entirely (Q5): the most powerful account is never reachable from the open internet.
-- **TagTuner (8081) is not published** in phase two: Identify Faces is a contributor tool, reached over Tailscale.
-  Published later on a second name if contributors need it.
+- **The Faces page is a page of TagPup on its doors, not a door of its own** (it was TagTuner, on 8080 and 8081, until
+  2026-12-11): what the role table lets a contributor do there is `NEEDS`'s, as for any other page. (Written when it was a
+  second app: "TagTuner (8081) is not published in phase two: Identify Faces is a contributor tool, reached over Tailscale.")
 
 What it takes from the owner (no code): move the family domain's nameservers to Cloudflare (the registrar stays where it
 is; needs the current registrar, Q6), install `cloudflared` as a Windows service, create the tunnel and the Access

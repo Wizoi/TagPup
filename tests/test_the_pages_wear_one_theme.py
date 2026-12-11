@@ -216,7 +216,7 @@ class TheFonts(unittest.TestCase):
 
     def test_the_theme_and_the_fonts_are_served_to_each_page_never_cached(self):
         for kind, prefix in (("tagpup", "/library/common/"), ("tuner", "/library/common/"), ("tagpup", "/activity/common/")):
-            client = web_client.app_for(self, kind)[0].test_client()
+            client = web_client.app_for(self)[0].test_client()
             for name, kind_of in (("theme-early.js", "application/javascript"), ("theme.css", "text/css"),
                                   ("fonts.css", "text/css"), ("dark-select.css", "text/css")):
                 reply = client.get(prefix + name)

@@ -505,7 +505,7 @@ class TagSuggester:
                 # part of this whole pipeline, and they were previously discarded when the
                 # request ended -- so a photo could be suggested for repeatedly and never
                 # contribute a single face to the database. Recording them means ordinary
-                # tagging feeds TagTuner's identify queue, and a folder added but not yet
+                # tagging feeds the Faces page's identify queue, and a folder added but not yet
                 # indexed still accumulates face data. Strictly additive: photos that already have face
                 # rows are left untouched, so manual names and exclusions are safe.
                 if self.remember:

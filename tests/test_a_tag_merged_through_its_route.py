@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import photo_rows
 from tagpup.store import db  # noqa: E402
-from test_tuner_server_api import TunerAPITestBase
+from test_faces_page_server_api import TunerAPITestBase
 
 
 class TagViewTestBase(TunerAPITestBase):

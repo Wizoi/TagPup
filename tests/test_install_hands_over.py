@@ -1,9 +1,9 @@
 """An install by hand hands the running server over to the version it installed
 (tagpup.launcher.hand_over; docs/findings.md, #795).
 
-The owner ran install_app.py --apply and refreshed TagTuner, and the server started that
+The owner ran install_app.py --apply and refreshed TagPup, and the server started that
 morning from the version before kept answering: only the next launch of TagPup.cmd or
-TagTuner.cmd replaced it, and the install said so in a line nobody reads. Now the install
+TagPup.cmd replaced it, and the install said so in a line nobody reads. Now the install
 does what a launch does -- the server is asked to drain with its record's token, a long job
 is waited out, saying what for, and it is ended once drained or hung -- and starts the new
 version on the same ports, with no window and no new tab, so a page left open says TagPup
@@ -118,6 +118,10 @@ class Choices(unittest.TestCase):
         self.drains = [{"drained": True}]
         self.assertTrue(self.hand_over())
         self.assertEqual([(NEW, {"tagpup": 5, "tuner": 6})], self.started)
+        # The record is the owner's running server's, from before the Faces page joined TagPup's: it names TagTuner's
+        # port too, and the new version is started on TagPup's alone.
+        command = launcher.server_command(sys.executable, os.path.join(self.installed, "versions", NEW), self.started[0][1])
+        self.assertEqual(["--open", "none", "--tagpup-port", "5"], command[2:])
         said = "\n".join(self.said)
         self.assertIn("handing over to %s" % NEW, said)
         self.assertIn("TagPup %s answers on port 5, 6" % NEW, said)
@@ -167,7 +171,7 @@ class Choices(unittest.TestCase):
         self.assertIn("handing it over to %s" % NEW, lines[0])
         self.assertIn("run from a checkout, so the install leaves it alone", lines[1])
         # --no-restart: as before, the next launch.
-        self.assertIn("the next launch of TagPup or TagTuner replaces it", install_app.still_running(NEW, self.installed)[0])
+        self.assertIn("the next launch of TagPup replaces it", install_app.still_running(NEW, self.installed)[0])
 
     def test_a_home_with_no_library_never_replaces_a_server(self):
         """#808: --home defaults to the installer's folder, a worktree's when an agent runs it."""
@@ -296,7 +300,7 @@ class Choices(unittest.TestCase):
         with mock.patch.object(launcher, "start_server", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.hand_over()
-        self.assertIn("nothing answers on port 5, 6; start TagPup or TagTuner", self.said[-1])
+        self.assertIn("; start TagPup.", self.said[-1])
 
 
 class TheServerBindsFirst(unittest.TestCase):
@@ -317,7 +321,7 @@ class TheServerBindsFirst(unittest.TestCase):
                 mock.patch.object(tagpup_web, "Runtime") as runtime, \
                 mock.patch.object(tagpup_web.web, "create_app") as create_app, \
                 mock.patch.object(tagpup_web.web, "serve") as serve:
-            code = tagpup_web.main(["--tagpup-port", "7", "--tuner-port", "8"])
+            code = tagpup_web.main(["--tagpup-port", "7"])
         self.assertEqual(launcher.PORTS_TAKEN, code)
         for began in (migrating, background, runtime, create_app, serve):
             began.assert_not_called()
@@ -328,15 +332,15 @@ class TheServerBindsFirst(unittest.TestCase):
         self.addCleanup(own_home.end_processes, self.home.root)
         with open(self.home.library("lib.db"), "wb"):
             pass
-        ports = [free_port(), free_port()]
+        ports = [free_port()]
         held = socket.socket()
         self.addCleanup(held.close)
-        held.bind(("127.0.0.1", ports[1]))
+        held.bind(("127.0.0.1", ports[0]))
         held.listen(5)
         env = dict(os.environ, TAGPUP_NO_JOBS="1", TAGPUP_NO_MODEL_WEIGHTS="1")
         began = time.time()
         server = processes.start([sys.executable, os.path.join(WORKSPACE_DIR, "tagpup_web.py"), "--open", "none",
-                                  "--tagpup-port", str(ports[0]), "--tuner-port", str(ports[1])],
+                                  "--tagpup-port", str(ports[0])],
                                  env=env, cwd=self.home.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: server.poll() is None and processes.kill_tree(server.pid))
@@ -366,7 +370,7 @@ class TheReloadersChild(unittest.TestCase):
                 mock.patch.object(tagpup_web.library_actions, "bring_up_to_date_in_background") as migrating, \
                 mock.patch.object(tagpup_web.runtimes, "background") as background, \
                 mock.patch.object(tagpup_web.web, "serve") as serve:
-            code = tagpup_web.main(["--reload", "--tagpup-port", "7", "--tuner-port", "8"])
+            code = tagpup_web.main(["--reload", "--tagpup-port", "7"])
         self.assertEqual(launcher.PORTS_TAKEN, code)
         for began in (migrating, background, serve):
             began.assert_not_called()
@@ -380,7 +384,7 @@ class TheReloadersChild(unittest.TestCase):
                 mock.patch.object(tagpup_web.web, "bind_all") as bound, \
                 mock.patch("reloader.start_reloader_thread", side_effect=SystemExit(0)):
             with self.assertRaises(SystemExit):
-                tagpup_web.main(["--reload", "--tagpup-port", "7", "--tuner-port", "8"])
+                tagpup_web.main(["--reload", "--tagpup-port", "7"])
         bound.assert_not_called()
 
 
@@ -476,7 +480,7 @@ class ForReal(unittest.TestCase):
             pass
         # Before anything starts: every process the test started, and theirs (#727).
         self.addCleanup(own_home.end_processes, self.home.root)
-        self.ports = {"tagpup": free_port(), "tuner": free_port()}
+        self.ports = {"tagpup": free_port()}
         self.installed = os.path.join(self.home.root, "installed")
         # What the servers the hand-over starts inherit, as they are a test's: no jobs, no
         # model weights, no warm-up, never a browser.
@@ -499,7 +503,7 @@ class ForReal(unittest.TestCase):
         log = open(os.path.join(self.home.root, "old.log"), "ab")
         self.addCleanup(log.close)
         old = processes.start([sys.executable, os.path.join(code, "tagpup_web.py"),
-                               "--tagpup-port", str(self.ports["tagpup"]), "--tuner-port", str(self.ports["tuner"])],
+                               "--tagpup-port", str(self.ports["tagpup"])],
                               cwd=self.home.root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         self.addCleanup(lambda: old.poll() is None and processes.kill_tree(old.pid))
         wait_until(lambda: self.version(self.ports["tagpup"]) == OLD, 90, 0.2, "the old server to answer")
@@ -522,7 +526,7 @@ class ForReal(unittest.TestCase):
         self.assertTrue(self.hand_over(), self.said)
         self.assertEqual({NEW}, {self.version(port) for port in self.ports.values()}, self.said)
         self.assertIsNotNone(old.wait(timeout=30), "the old server still runs")
-        found = launcher.record(self.ports["tuner"])
+        found = launcher.record(self.ports["tagpup"])
         self.assertEqual(NEW, found["version"])
         said = "\n".join(self.said)
         self.assertIn("TagPup %s is running (process %d); handing over to %s" % (OLD, serving, NEW), said)
@@ -536,8 +540,8 @@ class ForReal(unittest.TestCase):
         port = self.ports["tagpup"]
         script = ("import socket, sys, time; sys.path.insert(0, %r); from tagpup import launcher; "
                   "s = socket.socket(); s.bind(('127.0.0.1', %d)); s.listen(5); "
-                  "launcher.say_where({'tagpup': %d, 'tuner': %d}, %r, 'hung'); time.sleep(600)"
-                  % (WORKSPACE_DIR, port, port, self.ports["tuner"], OLD))
+                  "launcher.say_where({'tagpup': %d}, %r, 'hung'); time.sleep(600)"
+                  % (WORKSPACE_DIR, port, port, OLD))
         hung = processes.start([sys.executable, "-c", script], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: hung.poll() is None and processes.kill_tree(hung.pid))

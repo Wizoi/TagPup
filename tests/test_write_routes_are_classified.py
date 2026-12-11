@@ -81,7 +81,7 @@ class EveryWriteRouteIsClassified(unittest.TestCase):
     def routes(self):
         found = {}
         for kind in ("tagpup", "tuner"):
-            app, _home = web_client.app_for(self, kind)
+            app, _home = web_client.app_for(self)
             for rule in app.url_map.iter_rules():
                 if not rule.methods & WRITES:
                     continue

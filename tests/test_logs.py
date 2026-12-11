@@ -169,16 +169,16 @@ class AServerLogsToItsFile(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.home = tempfile.mkdtemp(prefix="tagpup_logs_server_")
-        cls.tagpup_port, cls.tuner_port = free_port(), free_port()
+        cls.tagpup_port = free_port()
         cls.process = processes.start(
             [sys.executable, os.path.join(WORKSPACE_DIR, "tagpup_web.py"), "--db", "test_logs",
-             "--tagpup-port", str(cls.tagpup_port), "--tuner-port", str(cls.tuner_port)],
+             "--tagpup-port", str(cls.tagpup_port)],
             env=dict(os.environ, TAGPUP_HOME=cls.home, TAGPUP_WEB_NO_WARMUP="1", TAGPUP_NO_MODEL_WEIGHTS="1",
                      TAGPUP_NO_JOBS="1", TAGPUP_SERVERS=os.path.join(cls.home, "servers")),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         def answers():
             try:
-                urllib.request.urlopen("http://127.0.0.1:%d/api/databases" % cls.tuner_port, timeout=5)
+                urllib.request.urlopen("http://127.0.0.1:%d/api/databases" % cls.tagpup_port, timeout=5)
                 return True
             except OSError:
                 if cls.process.poll() is not None:

@@ -137,7 +137,7 @@ class RemovingAFolderCoveredByAnAdd(unittest.TestCase):
 
     def setUp(self):
         import web_client
-        self.app, self.home = web_client.app_for(self, "tuner")
+        self.app, self.home = web_client.app_for(self)
         self.library = Library(self.home.library("library.db"))
         self.pictures = os.path.join(self.home.root, "Pictures")
         self.scans = os.path.join(self.pictures, "2019", "Scans")

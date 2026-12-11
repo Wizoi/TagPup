@@ -14,7 +14,7 @@ import path from "node:path";
 import { REPO_ROOT } from "./harness.mjs";
 
 const COMMON = path.join(REPO_ROOT, "web", "common");
-const PAGES = ["tagpup", "tuner"];
+const PAGES = ["tagpup", "faces"];
 
 /** Each shared dialog: its module, and the class its frame goes by ("roots-modal"). */
 function sharedDialogs() {

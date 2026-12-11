@@ -1,6 +1,6 @@
 """scripts/install_app.py: the apps run from a copy of the code, against the checkout's home.
 
-Run from the repository, every saved .py restarted TagPup and TagTuner and threw away
+Run from the repository, every saved .py restarted TagPup and threw away
 their in-memory state. An installed version is a copy nothing edits.
 """
 import datetime
@@ -194,6 +194,33 @@ class Shortcuts(InstallCase):
                             say=self.said.append, shortcuts_in=[folder])
         self.assertEqual([], os.listdir(folder))
 
+    def test_tagtuners_shortcut_is_removed_and_one_the_owner_made_is_kept(self):
+        # TagTuner is the Faces page of TagPup now (DECISIONS 2026-12-11): its launcher is gone, so a shortcut this
+        # installer made, which runs it, would open nothing; one of that name the owner made, running anything else, is theirs.
+        ours, theirs = (tempfile.mkdtemp(prefix="tagpup_shortcuts_") for _ in range(2))
+        for folder in (ours, theirs):
+            self.addCleanup(remove_sandbox, folder)
+        # A shortcut names its target in UTF-16, spelled as the user typed it: another case is the same file.
+        runs = (lambda target: b"L\x00\x00\x00" + target.encode("utf-16-le") + b"\x00\x00")
+        with open(os.path.join(ours, "TagTuner.lnk"), "wb") as handle:
+            handle.write(runs(os.path.join(self.dest, "TagTuner.cmd").upper()))
+        with open(os.path.join(theirs, "TagTuner.lnk"), "wb") as handle:
+            handle.write(runs(os.path.join(self.home, "Tools", "TagTuner.cmd")))
+        with open(os.path.join(self.dest, "tagtuner.ico"), "wb") as handle:
+            handle.write(b"\x00\x00\x01\x00")
+        install_app.retire_shortcuts(self.dest, [ours, theirs], say=self.said.append)
+        self.assertFalse(os.path.exists(os.path.join(ours, "TagTuner.lnk")), "the shortcut to the retired launcher stayed")
+        self.assertTrue(os.path.exists(os.path.join(theirs, "TagTuner.lnk")), "the owner's own shortcut was removed")
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "tagtuner.ico")), "the retired icon stayed")
+        self.assertTrue(any("left alone" in line and theirs in line for line in self.said), self.said)
+
+    def test_an_install_makes_no_tagtuner_launcher_or_shortcut(self):
+        folder = tempfile.mkdtemp(prefix="tagpup_shortcuts_")
+        self.addCleanup(remove_sandbox, folder)
+        install_app.install(self.dest, self.home, sys.executable, apply=True, say=self.said.append, shortcuts_in=[folder])
+        self.assertNotIn("TagTuner.lnk", os.listdir(folder))
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "TagTuner.cmd")))
+
 
 class KeepingVersions(InstallCase):
     def test_installing_again_moves_to_the_new_version_and_keeps_three(self):
@@ -361,21 +388,20 @@ class AServerOfAnotherVersionRunning(InstallCase):
 
 @unittest.skipUnless(os.name == "nt", "the launchers are cmd.exe scripts")
 class TheInstalledAppRuns(InstallCase):
-    """TagTuner.cmd, run for real: the installed code, against the home."""
+    """TagPup.cmd, run for real: the installed code, against the home."""
 
     def stop(self, process):
         processes.kill_tree(process.pid)
         process.wait(timeout=30)
 
-    def test_tagtuner_starts_from_the_install_and_keeps_its_data_in_the_home(self):
+    def test_tagpup_starts_from_the_install_and_keeps_its_data_in_the_home(self):
         self.install()
-        port, other = free_port(), free_port()
+        port = free_port()
         # As a restart: the launcher's --open would open a tab, and a restart never does.
         env = dict(os.environ, TAGPUP_WEB_RELOADED="1", TAGPUP_NO_MODEL_WEIGHTS="1", TAGPUP_NO_JOBS="1")
         env.pop("TAGPUP_HOME", None)   # the launcher sets it
-        process = processes.start(["cmd", "/c", os.path.join(self.dest, "TagTuner.cmd"),
-                                    "--db", "installed", "--tuner-port", str(port),
-                                    "--tagpup-port", str(other)], env=env,
+        process = processes.start(["cmd", "/c", os.path.join(self.dest, "TagPup.cmd"),
+                                    "--db", "installed", "--tagpup-port", str(port)], env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(self.stop, process)
 

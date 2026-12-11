@@ -37,7 +37,7 @@ HIDDEN_PEOPLE = today.HIDDEN[today.PERSON]
 
 class AMergeKeepsWhoTodayHides(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.path = self.vl.path
@@ -77,7 +77,7 @@ class AMergeKeepsWhoTodayHides(unittest.TestCase):
         self.assertTrue(reply.get_json()["success"], reply.get_json())
 
     def merge_in_tagtuner(self, source, target):
-        tuner = web.create_app("tuner", startup=Library(self.vl.path), runtime=Runtime())
+        tuner = web.create_app(startup=Library(self.vl.path), runtime=Runtime())
         tuner.testing = True
         reply = tuner.test_client().post("/library/api/tags/merge", json={"from": source, "into": target, "apply": True})
         self.assertEqual(200, reply.status_code, reply.get_json())

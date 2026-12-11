@@ -260,7 +260,7 @@ def test_mode():
     return startup is not None and libraries.is_test_library(os.path.basename(startup.path))
 
 
-# ---- The picker, which both apps serve alike --------------------------------------------
+# ---- The picker, which every page uses --------------------------------------------
 
 picker = Blueprint("libraries", __name__)
 

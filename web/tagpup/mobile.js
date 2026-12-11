@@ -2,8 +2,7 @@
  * The phone's page (docs/plans/phone-viewer.md): this only wires its parts, and starts it at the very end, as the
  * desktop page's main.js does. Each feature is a mobile-*.js module; what changes is `state` (mobile-state.js).
  *
- * It has no rail and no link to TagTuner: through Tailscale Serve the other app is not at an address the server can
- * build from the request (docs/plans/phone-viewer.md).
+ * It has no rail and no link to the Faces page (docs/plans/phone-viewer.md).
  */
 import { wireRootsBanner } from './common/roots-banner.js';
 import { wireMe } from './common/me.js';

@@ -63,7 +63,6 @@ async function page(t, records, routes = () => {}) {
   const server = new FakeServer();
   routes(server);
   server
-    .on("/api/apps", { this: "tagpup", apps: {} })
     .on("/api/taxonomy/tree", [])
     .on("/api/people", [])
     .on("/api/tags", [])
@@ -144,7 +143,6 @@ describe("Scenario F16: a caption beside the title", () => {
   test("in a library view, a caption saved and undone from History shows the photo's own again, no unsaved edit", async (t) => {
     const library = { record: { ...captioned(), id: 41 } };
     const server = historyOfOneSave(new FakeServer())
-      .on("/api/apps", { this: "tagpup", apps: {} })
       .on("/api/taxonomy/tree", [])
       .on("/api/people", [])
       .on("/api/tags", [])

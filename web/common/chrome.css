@@ -1,7 +1,7 @@
 /* The header every desktop page wears (web/common/chrome.js): the mark, the page's name, the library pill and its list
    of the page's own (#909), then the page's own controls in `.chrome-page`. One row; the page's controls give way.
    The rail beside it is at the end of this sheet.
-   It stays at the top as the page scrolls: Status scrolls the document; TagPup and TagTuner scroll panes inside a shell
+   It stays at the top as the page scrolls: Status scrolls the document; TagPup and the Faces page scroll panes inside a shell
    that fills the window, where it sits at the top anyway. Here only: a page's own rule lost to this one (#3947).
    44 px at the least: a page whose own controls wrap (Status's sections on a phone) makes it taller (#3949). */
 .chrome {
@@ -237,7 +237,7 @@ a.chrome-job-link:focus-visible,
 
 /* The rail (web/common/rail.js, cut 3a): a column of the pages there are, fixed at the window's left, the page beside it.
    Here, not in a sheet of its own: chrome.css is the one every desktop page already links, and the pages' markup is
-   not the rail's (docs/plans/workbench-cut-3-the-rail.md, decision 3). TagPup's and TagTuner's shells fill the room
+   not the rail's (docs/plans/workbench-cut-3-the-rail.md, decision 3). TagPup's and the Faces page's shells fill the room
    the body leaves (`width: auto`), so under the rail they are as wide as the room left. A narrow window keeps the icons, their names in their
    titles. */
 body.with-rail {

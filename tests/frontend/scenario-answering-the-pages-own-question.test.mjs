@@ -21,7 +21,6 @@ afterEach(() => closeAllApps());
 /** TagPup with no folder open, the owner on a button of the page: what the question opens over. */
 async function aPageThatAsks(t) {
   const server = new FakeServer()
-    .on("/api/apps", { this: "tagpup", apps: {} })
     .on("/api/taxonomy/tree", [])
     .on("/api/tags", [])
     .on("/api/people", [])

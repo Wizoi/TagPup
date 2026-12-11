@@ -183,7 +183,7 @@ class TheCallersSayWhatIsNew(unittest.TestCase):
     """Through the app: its routes and its Runtime, the index stood in for, the worker held back."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.runtime = self.app.config["RUNTIME"]
         self.library = Library(self.home.library("library.db"))

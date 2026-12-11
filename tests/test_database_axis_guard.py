@@ -116,7 +116,7 @@ class CrossDatabaseReadIsolationMixin:
     READ_ENDPOINTS = ()
 
     def setUp(self):
-        self.app, home = web_client.app_for(self, self.KIND, startup=self.STARTUP_NAME)
+        self.app, home = web_client.app_for(self, startup=self.STARTUP_NAME)
         self.client = self.app.test_client()
         self.STARTUP_DB = home.library(self.STARTUP_NAME)
         self.OTHER_DB = home.library(self.OTHER_NAME)
