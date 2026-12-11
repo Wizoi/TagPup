@@ -75,11 +75,11 @@
                     <button type="button" id="today-now" class="hidden">Today</button>
                 </div>
                 <button type="button" id="today-share" class="today-hide">Share as a picture</button>
-                <h3 class="edit-heading">Hide from Today</h3>
-                <div id="today-hides" class="today-hides"></div>
-                <h3 class="edit-heading">Hidden</h3>
-                <p id="today-hidden-said" class="today-said"></p>
-                <div id="today-hidden" class="today-hidden"></div>
+                <h3 class="edit-heading" data-needs="admin">Hide from Today</h3>
+                <div id="today-hides" class="today-hides" data-needs="admin"></div>
+                <h3 class="edit-heading" data-needs="admin">Hidden</h3>
+                <p id="today-hidden-said" class="today-said" data-needs="admin"></p>
+                <div id="today-hidden" class="today-hidden" data-needs="admin"></div>
             </div>
         </section>
 
@@ -169,7 +169,7 @@
                 <!-- Edit on the date's line: in reach with the sheet down, however many chips the sheet cuts off. -->
                 <div class="photo-head">
                     <p id="photo-when" class="photo-when"></p>
-                    <button type="button" id="photo-edit" class="photo-edit">Edit</button>
+                    <button type="button" id="photo-edit" class="photo-edit" data-needs="contribute">Edit</button>
                 </div>
                 <p id="photo-title" class="photo-title"></p>
                 <button type="button" id="photo-title-more" class="photo-title-more hidden">more</button>

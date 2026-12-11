@@ -34,7 +34,7 @@ import os
 import threading
 import time
 
-from tagpup.core import gpu_turns, paths, runs
+from tagpup.core import actor, gpu_turns, paths, runs
 from tagpup.core.result import Result
 from tagpup.services import bake_after_index, job_runs
 from tagpup.services import indexing as indexing_service
@@ -144,11 +144,12 @@ class IndexQueue:
         many wait now.
         """
         # The runs this start is part of -- a sync queueing its new files' folders: the run
-        # of the indexer that indexes them carries their tags before its own.
-        return self._enqueue(folders, index, together, runs.held(), new=new)
+        # of the indexer that indexes them carries their tags before its own. Who asked: the run acts as them.
+        return self._enqueue(folders, index, together, runs.held(), new=new, who=actor.current())
 
-    def _enqueue(self, folders, index, together, parents, message=None, looked=False, new=False):
-        """start's work, for `parents` (the runs the job is part of); `message`, what the
+    def _enqueue(self, folders, index, together, parents, message=None, looked=False, new=False, who=None):
+        """start's work, for `parents` (the runs the job is part of) and `who` asked it (tagpup.core.actor: the run, its
+        row and the indexer's changes name them; a folder already waiting keeps its first asker); `message`, what the
         job's status says while it waits and as it starts, when it is not the usual. `looked`: the
         folders were read by the run that just ended, so they are not asked of the disk again
         (the caller holds the lock, and a share that is waking would hold it with the call)."""
@@ -178,7 +179,8 @@ class IndexQueue:
                         if key not in waiting:
                             asked = self._missed.get(key)
                             self._missed[key] = {"folder": folder, "index": index, "together": together,
-                                                 "parents": parents, "new": new or bool(asked and asked["new"])}
+                                                 "parents": parents, "new": new or bool(asked and asked["new"]),
+                                                 "who": asked["who"] if asked else who}
                         elif new:
                             self._move_ahead(key)
                         already.append(folder)
@@ -186,14 +188,14 @@ class IndexQueue:
                         continue
                     if not together:
                         self._place({"folder": folder, "index": index, "parents": parents, "message": message,
-                                     "new": new})
+                                     "new": new, "who": who})
                     waiting.add(key)
                     self._statuses[key] = {"status": "queued", "percent": 0,
                                            "message": message or "Waiting to be indexed...", "folder": folder}
                     queued.append(folder)
                 if together and queued:
                     self._place({"folder": queued[0], "folders": list(queued), "index": index,
-                                 "parents": parents, "message": message, "new": new})
+                                 "parents": parents, "message": message, "new": new, "who": who})
                 self._ensure_runner()
             pending = len(self._pending)
 
@@ -471,7 +473,8 @@ class IndexQueue:
                 if syncs:
                     held["syncs"] = syncs
                 try:
-                    with runs.running(*(job.get("parents") or ()), run):
+                    # As whoever asked it (a person at the remote door, or this PC): its row and the index's changes say so.
+                    with runs.running(*(job.get("parents") or ()), run), actor.acting(job["who"]):
                         # Claimed here, under the tags it was queued under: its parent is the run that queued it. Not
                         # recorded (the library behind, written by another for longer than the claim tries: RECORD_WITHIN),
                         # it indexes all the same; another process's index under way is no reason (RECORDS_ONLY). Done
@@ -510,8 +513,10 @@ class IndexQueue:
 
         Taken and queued in one hold of the (re-entrant) lock, so a cancel cannot fall
         between them and miss the folder. The re-run is part of the runs that asked for it, and new when an ask of it
-        was (a batch when any of its folders' was): it waits at the end of its group, as a start does."""
+        was (a batch when any of its folders' was): it waits at the end of its group, as a start does. Each re-run is of
+        whoever asked it first; a batch, of the first who asked any of its folders."""
         with self._lock:
+            asked_order = list(self._missed.values())   # the order each folder was first asked in
             missed = [self._missed.pop(paths.key(each), None) for each in _folders_of(job)]
             missed = [each for each in missed if each]
             if status.get("status") != "completed":
@@ -520,11 +525,12 @@ class IndexQueue:
             for ask in missed:
                 if not ask["together"]:
                     self._enqueue([ask["folder"]], ask["index"], False, ask["parents"], AGAIN, looked=True,
-                                  new=ask["new"])
+                                  new=ask["new"], who=ask["who"])
             if batch:
                 parents = tuple(dict.fromkeys(tag for each in batch for tag in each["parents"]))
                 self._enqueue([each["folder"] for each in batch], batch[0]["index"], True, parents, AGAIN, looked=True,
-                              new=any(each["new"] for each in batch))
+                              new=any(each["new"] for each in batch),
+                              who=min(batch, key=asked_order.index)["who"])
 
     def _ensure_runner(self):
         """Start the worker, unless one is already working through the queue."""

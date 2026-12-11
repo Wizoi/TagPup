@@ -1,14 +1,15 @@
 """The migration runner, and a library meeting a step it has not had (docs/DATABASE.md, section 10, "The baseline is the schema at 32"; tagpup.store.schema).
 
-There are nine real migrations: the baseline (schema 32), which makes a NEW library whole (a library below it is refused);
+There are ten real migrations: the baseline (schema 32), which makes a NEW library whole (a library below it is refused);
 33, which moves each face's vector to `face_embeddings` under FaceNet's key and drops `faces.embedding`, the empty
 `faces_pending` and the redundant `idx_faces_name`, on a library kept at 32 and on a new one alike; 34, which adds the
 empty `photo_fingerprints`; 35, which adds `idx_embeddings_stamp`; 36, which adds `job_runs.parent`, `heartbeat` and
 `progress`; 37, which adds `photos.kind` and `change_files.patch` and `patch_before`; 38, which adds the empty
 `embedding_frames` and the two triggers that take a clip's frames with its photo and its vector; and 39, which adds
 `photos.width` and `height`, drops `idx_photo_people_name` and makes `idx_photos_clips`, the clips' ids; and 40, which
-adds `photos.camera` and `lens`, filled from each row's stored metadata by today's rule, and `idx_photos_camera` (34 to 40
-additive: no backup, and a change made before each stays undoable).
+adds `photos.camera` and `lens`, filled from each row's stored metadata by today's rule, and `idx_photos_camera`; and 41,
+which adds `changes.actor` and `job_runs.actor` (34 to 41 additive: no backup, and a change made before each stays
+undoable).
 The runner is held to what it promises by SYNTHETIC steps after the latest real one (tests/migration_names.py):
 
 * one that adds takes nothing and is watched to change nothing that was there; one that destroys takes one backup, under
@@ -47,7 +48,9 @@ The runner is held to what it promises by SYNTHETIC steps after the latest real 
   change, meets the real 40: no backup, the two columns filled as photo_meta.gear names each photo's (NULL for none), the
   index and nothing else, the deletion still undoable and the photo back with its camera, a second open a no-op; two
   processes opening it at once apply it once; killed part way it is still at 39 and migrates at the next open; the app
-  before 40 refuses it after.
+  before 40 refuses it after. The owner's library at 40, with its runs and a photo deleted by a journaled change, meets
+  the real 41: no backup, the two columns NULL in every change and run (this PC, or before accounts) and nothing else,
+  the deletion still undoable, a second open a no-op; the app before 41 refuses it after.
 * A library below the baseline is refused with a sentence before anything is written to it, whoever opens it.
 
 A step is declared once, in tests/migration_names.py, not in a list of names in every test that says which ran (#689). However
@@ -300,7 +303,7 @@ class AFailedCheck(Migrated):
 
 class TheRealMigrations(unittest.TestCase):
     def test_each_says_what_it_is_and_names_its_checks(self):
-        baseline, dropping, fingerprints, stamps, nesting, kinds, frames, sizes, cameras = schema.MIGRATIONS
+        baseline, dropping, fingerprints, stamps, nesting, kinds, frames, sizes, cameras, actors = schema.MIGRATIONS
         self.assertEqual((32, schema.ADDITIVE), (baseline.version, baseline.kind))
         self.assertEqual((33, schema.DESTRUCTIVE, ("faces_pending", "faces", "face_embeddings"), "face vectors in face_embeddings"),
                          (dropping.version, dropping.kind, dropping.touches, dropping.name))
@@ -335,7 +338,12 @@ class TheRealMigrations(unittest.TestCase):
                          (cameras.version, cameras.kind, cameras.touches, cameras.name))
         self.assertIsNone(journal.schema_gap_blocker(39, 40))
         self.assertEqual(("camera", "lens"), journal.DERIVED_COLUMNS["photos"][-2:])
-        self.assertEqual((schema.BASELINE, schema.LATEST, migration_names.BASE), (32, 40, 40))
+        # No table touched: a column NULL in every row there was, in two tables the journal does not key.
+        self.assertEqual((41, schema.ADDITIVE, (), "a change names who made it"),
+                         (actors.version, actors.kind, actors.touches, actors.name))
+        self.assertNotIn("changes", journal.KEYS)
+        self.assertIsNone(journal.schema_gap_blocker(40, 41))
+        self.assertEqual((schema.BASELINE, schema.LATEST, migration_names.BASE), (32, 41, 41))
         for migration in schema.MIGRATIONS:
             self.assertIn(migration.kind, schema.KINDS)
             self.assertTrue(migration.why and "\n" not in migration.why)
@@ -1463,6 +1471,7 @@ class TheOwnersLibraryAt39MeetsMigration40(Migrated):
             self.deletion = journal.apply(self.db_path, "delete", [journal.delete("photos", (self.ids["prize"],), {})]).change_id
         self.assertEqual(39, self.version())
         self.before = (self.objects(), self.counts(), self.dump())
+        self.enterContext(migration_names.up_to(40))   # the app with 40 as its latest
 
     objects = TheOwnersLibraryAt32MeetsMigration33.objects
     counts = TheOwnersLibraryAt32MeetsMigration33.counts
@@ -1505,8 +1514,9 @@ class TheOwnersLibraryAt39MeetsMigration40(Migrated):
         self.assertEqual([], schema.ensure(self.db_path), "a second open applies nothing")
 
     def test_two_processes_opening_it_at_once_apply_it_once(self):
-        code = ("import sys; sys.path.insert(0, %r); from tagpup.store import schema; print(len(schema.ensure(%r)))"
-                % (ROOT, self.db_path))
+        code = ("import sys; sys.path.insert(0, %r); from tagpup.store import schema;"
+                " schema.MIGRATIONS = tuple(m for m in schema.MIGRATIONS if m.version <= 40); schema.LATEST = 40;"
+                " print(len(schema.ensure(%r)))" % (ROOT, self.db_path))   # each the app with 40 as its latest
         env = dict(os.environ, TAGPUP_HOME=self.home.root)
         running = [processes.start([sys.executable, "-c", code], env=env, stdout=-1, stderr=-1, text=True) for _ in range(2)]
         answers = []
@@ -1550,6 +1560,66 @@ class TheOwnersLibraryAt39MeetsMigration40(Migrated):
         with migration_names.up_to(39), self.assertRaises(schema.NewerLibrary) as refused:
             schema.ensure(self.db_path)
         self.assertEqual((40, 39), (refused.exception.found, refused.exception.known))
+        self.assertEqual(before, digest(self.db_path), "nothing written")
+
+
+class TheOwnersLibraryAt40MeetsMigration41(Migrated):
+    """Made and seeded by the app before 41, as the six live libraries are (at 40: 9, 32, 1,953, 84, 11,771 and 1,395
+    changes, 144, 90, 389, 154, 564 and 333 runs; counted read-only 2026-12-11), with a run recorded and a photo deleted
+    by a journaled change at 40, then opened by this one (owner, 2026-12-11; docs/plans/logins-roles-and-public-access.md,
+    "Who made a change")."""
+
+    NAME = "a change names who made it"
+    CHANGES, RUNS = ("table", "changes"), ("table", "job_runs")
+
+    def setUp(self):
+        with migration_names.up_to(40):
+            super().setUp()
+            self.deletion = journal.apply(self.db_path, "delete", [journal.delete("photos", (self.ids["prize"],), {})]).change_id
+            self.run_id = job_runs.claim(self.db_path, "snapshots", "library", 1790000000.0).run_id
+            self.whole = self.dump()
+        self.assertEqual(40, self.version())
+        self.before = (self.objects(), self.counts(), self.dump())
+
+    objects = TheOwnersLibraryAt32MeetsMigration33.objects
+    counts = TheOwnersLibraryAt32MeetsMigration33.counts
+
+    def test_it_adds_the_two_columns_null_in_every_row_and_a_change_made_at_40_stays_undoable(self):
+        objects, counts, dump = self.before
+        self.assertEqual([self.NAME], schema.ensure(self.db_path))
+        self.assertEqual(41, self.version())
+        after = self.objects()
+        self.assertEqual(set(objects), set(after), "no table, index or trigger made or dropped")
+        self.assertEqual({k: v for k, v in objects.items() if k not in (self.CHANGES, self.RUNS)},
+                         {k: v for k, v in after.items() if k not in (self.CHANGES, self.RUNS)}, "nothing else changed")
+        for table in ("changes", "job_runs"):
+            self.assertEqual("actor", [row[1] for row in self.query("PRAGMA table_info(%s)" % table)][-1], "added at the end")
+        self.assertEqual([(None,)] * (counts["changes"] + 1), self.query("SELECT actor FROM changes"),
+                         "this PC's, or before accounts: its own record too")
+        self.assertEqual([(None,)], self.query("SELECT actor FROM job_runs WHERE id = ?", (self.run_id,)))
+        counts.update(schema_version=counts["schema_version"] + 1, changes=counts["changes"] + 1)
+        self.assertEqual(counts, self.counts())
+        self.assertEqual(dump, self.dump(), "every row as it was")
+        self.assertEqual([], backups(self.db_path), "an additive migration takes none")
+        operation, version, status, summary = self.recorded()[-1]
+        self.assertEqual(("migration 41: " + self.NAME, 40, "applied", schema.ADDITIVE),
+                         (operation, version, status, summary["kind"]))
+        self.assertIn("rows kept in changes, job_runs", summary["checks"])
+        conn = db.connect(db.readonly_uri(self.db_path), uri=True)
+        self.addCleanup(conn.close)
+        self.assertEqual([], journal.refusal(conn, self.deletion))
+        journal.undo(self.db_path, self.deletion)
+        self.assertNotEqual(dump, self.dump())
+        schema.forget()
+        self.assertEqual([], schema.ensure(self.db_path), "a second open applies nothing")
+
+    def test_the_app_before_41_refuses_it_after(self):
+        """An installed server at 40 still running while a new one migrated the library (an update) refuses it."""
+        schema.ensure(self.db_path)
+        before = digest(self.db_path)
+        with migration_names.up_to(40), self.assertRaises(schema.NewerLibrary) as refused:
+            schema.ensure(self.db_path)
+        self.assertEqual((41, 40), (refused.exception.found, refused.exception.known))
         self.assertEqual(before, digest(self.db_path), "nothing written")
 
 
@@ -1640,7 +1710,7 @@ class ANewLibrary(unittest.TestCase):
         schema.ensure(path)
         self.assertEqual([], backups(path))
         self.assertEqual([(0,)], db_rows(path, "SELECT COUNT(*) FROM changes"))
-        self.assertEqual([(32,), (33,), (34,), (35,), (36,), (37,), (38,), (39,), (40,)],
+        self.assertEqual([(32,), (33,), (34,), (35,), (36,), (37,), (38,), (39,), (40,), (41,)],
                          db_rows(path, "SELECT version FROM schema_version ORDER BY version"))
         self.assertEqual([], db_rows(path, "SELECT name FROM sqlite_master WHERE name IN ('faces_pending', 'idx_faces_name',"
                                            " 'idx_photo_people_name')"),
@@ -1652,7 +1722,7 @@ class ANewLibrary(unittest.TestCase):
                          "the index from migration 35, not the baseline")
         self.assertEqual([("face_embeddings",)], db_rows(path, "SELECT name FROM sqlite_master WHERE name = 'face_embeddings'"))
         self.assertNotIn("embedding", [row[1] for row in db_rows(path, "PRAGMA table_info(faces)")])
-        self.assertEqual(["parent", "heartbeat", "progress"], [row[1] for row in db_rows(path, "PRAGMA table_info(job_runs)")][-3:],
+        self.assertEqual(["parent", "heartbeat", "progress", "actor"], [row[1] for row in db_rows(path, "PRAGMA table_info(job_runs)")][-4:],
                          "the runs' columns from migration 36")
         self.assertEqual(["kind", "width", "height", "camera", "lens"],
                          [row[1] for row in db_rows(path, "PRAGMA table_info(photos)")][-5:],
@@ -1672,8 +1742,8 @@ class ANewLibrary(unittest.TestCase):
             out, err = each.communicate(timeout=120)
             self.assertEqual(0, each.returncode, err)
             answers.append(out.strip())
-        self.assertEqual(9, sum(int(answer) for answer in answers), answers)
-        self.assertEqual([(32,), (33,), (34,), (35,), (36,), (37,), (38,), (39,), (40,)],
+        self.assertEqual(10, sum(int(answer) for answer in answers), answers)
+        self.assertEqual([(32,), (33,), (34,), (35,), (36,), (37,), (38,), (39,), (40,), (41,)],
                          db_rows(path, "SELECT version FROM schema_version ORDER BY version"))
 
 

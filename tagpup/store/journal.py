@@ -924,6 +924,7 @@ def _forward(conn, operation, changes, summary):
         "INSERT INTO changes (operation, status, schema_version, created, applied, summary)"
         " VALUES (?, 'derived_pending', ?, ?, ?, ?)",
         (operation, schema.version(conn), now, now, json.dumps(summary or {}, sort_keys=True))).lastrowid
+    file_journal.made_by(conn, "changes", change_id)
     _record(conn, change_id, changes)
     return change_id
 
@@ -945,6 +946,7 @@ def record(conn, operation, changes, summary=None, schema_version=None):
         " VALUES (?, 'applied', ?, ?, ?, ?)",
         (operation, schema.version(conn) if schema_version is None else schema_version, now, now,
          json.dumps(summary or {}, sort_keys=True))).lastrowid
+    file_journal.made_by(conn, "changes", change_id)
     _record(conn, change_id, changes)
     return change_id
 
@@ -1231,6 +1233,13 @@ def _later_own_changes(conn, change_id):
         "SELECT id, operation FROM changes WHERE id > ? AND undone IS NULL AND status IN ('applied', 'derived_pending')"
         " AND (%s) ORDER BY id" % " OR ".join("(operation >= ? AND operation < ?)" for _start in starts),
         [change_id] + [bound for start in starts for bound in (start, start[:-1] + chr(ord(start[-1]) + 1))]).fetchall()
+
+
+def actor_of(conn, change_id):
+    """Who made change `change_id`: the login of the person signed in at the remote door (migration 41;
+    tagpup.core.actor), or None for this PC, before accounts, or a change the journal has not. The caller's connection."""
+    row = conn.execute("SELECT actor FROM changes WHERE id = ?", (change_id,)).fetchone()
+    return None if row is None else row[0]
 
 
 def described(conn, change_id):
@@ -1556,7 +1565,7 @@ def _shown(value):
     return "<%d bytes>" % len(value) if isinstance(value, bytes) else value
 
 
-def history(db_path, limit=20, change_id=None, values=False, before=None, groups=()):
+def history(db_path, limit=20, change_id=None, values=False, before=None, groups=(), actors=False, by=None):
     """The library's changes, newest first (or change `change_id` alone): id, operation,
     status, schema version, when made, applied and undone, its summary, how many rows
     of each table it inserted, updated and deleted, and how many photo files it planned
@@ -1566,12 +1575,17 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
     listed: it is no operation of the owner's. `before`: only the changes older than that id. `groups`: only the
     changes whose summary's GROUP is one of these tokens, every one of them (no `limit`): History completing a group's
     line (tagpup.services.journal.lines). A scan of `changes`, which holds no BLOB (10,296 rows, 1.1 MB of summaries
-    in the largest library, counted 2026-11-16), asked only when a line listed is a group."""
+    in the largest library, counted 2026-11-16), asked only when a line listed is a group. `actors`: each entry
+    also says who made it (`actor`, a login or None: migration 41), and `by` lists only the changes that login made --
+    asked by History's page alone, whose library is open and so migrated (the MCP server's look reads one that may not
+    be). A scan of `changes` too, 11,771 rows in the largest library (counted 2026-12-11)."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
         internal, params = file_journal.not_internal("operation")
-        query = ("SELECT id, operation, status, schema_version, created, applied, undone, summary FROM changes"
-                 " WHERE " + internal)
+        query = ("SELECT id, operation, status, schema_version, created, applied, undone, summary%s FROM changes"
+                 " WHERE " % (", actor" if actors or by is not None else ", NULL") + internal)
+        if by is not None:
+            query, params = query + " AND actor = ?", params + (by,)
         if change_id is not None:
             query, params = query + " AND id = ?", params + (change_id,)
         if before is not None:
@@ -1583,10 +1597,12 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
             query, params = query + " ORDER BY id DESC LIMIT ?", params + (max(0, limit),)
         found = conn.execute(query + (" ORDER BY id DESC" if groups else ""), params).fetchall()
         entries = []
-        for cid, operation, status, version, created, applied, undone, summary in found:
+        for cid, operation, status, version, created, applied, undone, summary, made_by in found:
             entries.append({"id": cid, "operation": operation, "status": status, "schema_version": version,
                             "created": created, "applied": applied, "undone": undone,
                             "summary": json.loads(summary) if summary else {}, "rows": {}, "files": {}})
+            if actors or by is not None:
+                entries[-1]["actor"] = made_by
         by_id = {entry["id"]: entry for entry in entries}
         ids = list(by_id)
         for cid, states in file_journal.counts(conn, ids).items():

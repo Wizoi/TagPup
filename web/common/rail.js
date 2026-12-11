@@ -29,22 +29,26 @@ import { libraryOfThePage, rememberedLibrary } from './library.js';
 /**
  * The rail's entries, in its order, one a line (the guard reads them): an app's page on this library (`app`, as
  * `/api/apps` names it, with `hash` the view of it), a view of this library's workbench page (`page`, `hash`), or an
- * address every app serves alike (`path`); `foot` at the rail's foot.
+ * address every app serves alike (`path`); `foot` at the rail's foot; `needs` what the person must be able to do
+ * to be shown it (web/common/me.js: History a contributor's, the workbench's other views the admin's, the Status
+ * page this PC's). A view of the workbench is shown by its page only to whom its entry is (web/workbench/views.js).
  */
 export const RAIL_ENTRIES = Object.freeze([
     { id: 'home', app: 'tagpup', hash: '#today', label: 'Home', title: 'Home: this date in every past year' },
     { id: 'browse', app: 'tagpup', hash: '', label: 'Browse', title: 'Browse: folders, keywords, people, dates' },
-    { id: 'faces', app: 'tuner', hash: '', label: 'Faces', title: 'Faces: identify faces and match them to people (TagTuner)' },
-    { id: 'tags', page: 'workbench', hash: '#tags', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
-    { id: 'status', path: '/activity/', foot: true, label: 'Status', title: 'Status: what runs and what ran, in every library' },
-    { id: 'history', page: 'workbench', hash: '#history', foot: true, label: 'History', title: "History: the library's last changes, each undoable" },
-    { id: 'settings', page: 'workbench', hash: '#settings', foot: true, label: 'Settings', title: "Settings: the library's, and this browser's look" },
+    { id: 'faces', app: 'tuner', hash: '', needs: 'contribute', label: 'Faces', title: 'Faces: identify faces and match them to people (TagTuner)' },
+    { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
+    { id: 'status', path: '/activity/', foot: true, needs: 'this-pc', label: 'Status', title: 'Status: what runs and what ran, in every library' },
+    { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', label: 'History', title: "History: the library's last changes, each undoable" },
+    { id: 'users', page: 'workbench', hash: '#users', foot: true, needs: 'admin', label: 'Users', title: 'Users: who may sign in, and their role in each library' },
+    { id: 'settings', page: 'workbench', hash: '#settings', foot: true, needs: 'admin', label: 'Settings', title: "Settings: the library's, and this browser's look" },
 ]);
 
 /** Each entry's icon, by a name written out (tests/frontend/icons.test.mjs reads it). */
 const ICONS = Object.freeze({
     home: () => icon('home'), browse: () => icon('browse'), faces: () => icon('people'), tags: () => icon('tag'),
-    status: () => icon('status'), history: () => icon('clock'), settings: () => icon('settings'),
+    status: () => icon('status'), history: () => icon('clock'), users: () => icon('person'),
+    settings: () => icon('settings'),
 });
 
 /** The app each page given wireChrome is, as /api/apps names it; Status is none. */
@@ -113,6 +117,7 @@ export function wireRail(page, leave) {
             ICONS[entry.id](), buildElement('span', { className: 'rail-label', text: entry.label }),
         ]);
         link.dataset.rail = entry.id;
+        if (entry.needs) link.dataset.needs = entry.needs;
         link.setAttribute('aria-label', entry.label);
         link.addEventListener('click', (event) => {
             if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {

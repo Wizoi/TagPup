@@ -18,6 +18,10 @@ folder scans TagPup keeps follow by themselves: an undo moves the photos counter
 library runs here (tagpup.web.lifecycle.running_for) or in its job runs and batches, as the change itself is
 (tagpup.services.journal.rehearse); once applied, what this process kept of the library's roots is let go
 (roots_gate, roots_ingress), as after the change (tagpup.web.roots_routes).
+
+At the remote door a contributor reaches both (tagpup.web.auth.NEEDS): the service lists them their own changes alone
+and refuses the undo of any other (tagpup.services.journal.why_not, NOT_YOURS). Each line says who made it, `actor`, a
+display name, or null for this PC.
 """
 import logging
 
@@ -25,7 +29,7 @@ from flask import Blueprint, jsonify, request
 
 from tagpup.services import journal as journal_service
 from tagpup.web import lifecycle as lifecycles
-from tagpup.web import responses, roots_gate, roots_ingress, state
+from tagpup.web import auth, responses, roots_gate, roots_ingress, state
 
 logger = logging.getLogger(__name__)
 routes = Blueprint("history", __name__)
@@ -45,7 +49,7 @@ def _listed(entry):
     group = {key: entry[key] for key in ("group", "writes", "members")} if "members" in entry else {}
     return {"id": entry["id"], "operation": entry["operation"], "status": entry["status"],
             "created": entry["created"], "applied": entry["applied"], "undone": entry["undone"],
-            "summary": entry["summary"], "rows": entry["rows"], "files": entry["files"],
+            "summary": entry["summary"], "rows": entry["rows"], "files": entry["files"], "actor": entry["actor"],
             "undoable": why_not is None, "why_not": why_not, **group}
 
 
@@ -57,7 +61,7 @@ def library_history():
     except ValueError:
         return responses.error(400, "Say how many changes to list as a number: ?limit=20.")
     try:
-        found = journal_service.lines(library, limit=max(1, min(limit, MOST)))
+        found = journal_service.lines(library, limit=max(1, min(limit, MOST)), accounts=auth.accounts_file())
     except Exception as e:
         return responses.error(500, str(e))
     return jsonify({"library": library.name,

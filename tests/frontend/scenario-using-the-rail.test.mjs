@@ -54,7 +54,7 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
       const ctx = await open(app, t);
       const rail = ctx.document.querySelector("nav.rail");
       assert.equal(rail.getAttribute("aria-label"), "Pages");
-      assert.deepEqual([...rail.querySelectorAll("a")].map((a) => a.textContent), ["Home", "Browse", "Faces", "Tags", "Status", "History", "Settings"]);
+      assert.deepEqual([...rail.querySelectorAll("a")].map((a) => a.textContent), ["Home", "Browse", "Faces", "Tags", "Status", "History", "Users", "Settings"]);
       assert.deepEqual(ctx.current(), [current]);
       assert.ok(ctx.document.body.classList.contains("with-rail"));
       assert.equal(ctx.entry("status").getAttribute("href"), "/activity/");
@@ -117,7 +117,7 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
     const order = tabOrder(ctx.document);
     const pill = order.indexOf(ctx.document.querySelector(".chrome-pill-button"));
     const rail = order.filter((el) => el.closest(".rail")).map((el) => el.dataset.rail);
-    assert.deepEqual(rail, ["home", "browse", "faces", "tags", "status", "history", "settings"]);
+    assert.deepEqual(rail, ["home", "browse", "faces", "tags", "status", "history", "users", "settings"]);
     assert.ok(pill >= 0 && pill < order.indexOf(ctx.entry("home")), "the rail comes before the header");
     const afterRail = order[order.indexOf(ctx.entry("settings")) + 1];
     assert.ok(afterRail && !ctx.document.getElementById("chrome").contains(afterRail), nameOf(afterRail));

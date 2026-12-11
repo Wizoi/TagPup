@@ -1,6 +1,7 @@
 // TagPup's page: the open photo -- its details, tags, faces and zoom, carrying tags
 // forward, opening, rotating and deleting it.
 import { api } from './common/api.js';
+import { can } from './common/me.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
@@ -219,7 +220,7 @@ function drawPhotoFaces(photoPath, data) {
             && photoAlreadyHas(photoRecord && { tags: photoRecord.tags || [] },
                 typeof namesSomebody === 'object' ? namesSomebody.tag : namesSomebody, namesAPerson, state.people);
 
-        if (namesSomebody && !face.excluded && (!alreadyTagged || !face.name)) {
+        if (can('contribute') && namesSomebody && !face.excluded && (!alreadyTagged || !face.name)) {
             card.classList.add('face-card-actionable');
             // Keep what the card already said -- the closest match and how
             // sure it is -- and add what pressing it does. Replacing it
@@ -696,6 +697,7 @@ function markWhileOut(pill, tag) {
  * before when it was the last), or to the list's add box when none is left: not to the page, where Tab starts again.
  */
 function takeOffPill(pill, tag, addBox) {
+    if (!can('contribute')) return;   // the person sees the photo's tags and changes none (web/common/me.js)
     if (removalOut(state.activePhotoPath, tag)) return;   // its write is out: asking again would queue the same removal twice
     const list = pill.parentElement;
     const pills = Array.from(list.querySelectorAll('.tag-pill'));

@@ -1,0 +1,93 @@
+/**
+ * Owner scenario (I26): managing who may sign in on the workbench's Users view (/<library>/workbench/#users;
+ * web/workbench/users.js; docs/plans/logins-roles-and-public-access.md, cut 4). With nobody yet it offers only Make the
+ * admin account; then the people, a role per library the picker lists, a grant naming a library gone shown as such;
+ * Add makes the person and shows their one-time link once; a refusal is the server's sentence; rapid clicks post once;
+ * Disable is asked first. Fictional names only.
+ */
+import { test, describe, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { loadApp, FakeServer, flush, click, closeAllApps, answerDialogs, answer } from "./harness.mjs";
+
+afterEach(() => closeAllApps());
+
+const AT = "http://localhost:8080/hollow-farm/workbench/#users";
+const LIBRARIES = [{ name: "hollow-farm", file: "hollow-farm.db" }, { name: "cedar-yard", file: "cedar-yard.db" }];
+const WREN = { id: 2, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false,
+               disabled: null, has_password: true, last_seen: "2026-12-10T08:00:00Z", locked: false,
+               grants: [{ library: "hollow-farm.db", role: "viewer", name: "hollow-farm" },
+                        { library: "old-barn.db", role: "viewer", name: null }] };
+const ADA = { id: 1, login: "warden", display_name: "Ada Warden", email: null, admin: true, disabled: null,
+              has_password: true, last_seen: null, locked: false, grants: [] };
+
+async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } = {}) {
+  const server = new FakeServer()
+    .on("/api/apps", { this: "tuner", apps: {} })
+    .on("/api/databases", { databases: ["hollow-farm", "cedar-yard"] })
+    .on("/api/server", { version: "20261211-101500-abc1234" })
+    .on("/api/accounts/events", { success: true, events: [{ at: "2026-12-10T08:00:00Z", person_id: 2, kind: "signed in",
+                                                            address: null, detail: "door remote" }] })
+    .on("/api/accounts/add", added || { success: true, changed: 1, person_id: 3,
+                                        link: "https://photos.example.org/welcome#tok", expires_at: "x", note: null })
+    .on("/api/accounts/disable", { success: true, changed: 1 })
+    .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
+    .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries: LIBRARIES, you: null,
+                                  first_admin: firstAdmin }));
+  const ctx = await loadApp("workbench", { t, url: AT, server });
+  await flush(ctx.window, 8);
+  ctx.posted = (route) => server.calls.filter((c) => c.url.endsWith(route) && c.method === "POST");
+  ctx.button = (text) => [...ctx.document.querySelectorAll(".users-page button")].find((b) => b.textContent === text);
+  return ctx;
+}
+
+describe("the Users view", () => {
+  test("with nobody yet, only Make the admin account is offered", async (t) => {
+    const ctx = await usersPage(t, { firstAdmin: true });
+    assert.equal(ctx.document.querySelector(".users-table"), null);
+    assert.ok(ctx.button("Make the admin account"));
+    click(ctx.window, ctx.button("Make the admin account"));
+    await flush(ctx.window, 6);
+    assert.equal(ctx.posted("/api/accounts/first-admin").length, 1);
+  });
+
+  test("each person's role per library, and a grant of a library gone shown as such", async (t) => {
+    const ctx = await usersPage(t);
+    const row = ctx.document.querySelector('tr[data-person="2"]');
+    const selects = [...row.querySelectorAll("select")].map((s) => s.value);
+    assert.deepEqual(selects, ["viewer", ""]);
+    assert.match(row.textContent, /old-barn\.db: viewer, a library not listed/);
+    assert.match(ctx.document.querySelector('tr[data-person="1"]').textContent, /Admin, every library/);
+    assert.match(ctx.document.querySelector(".users-events").textContent, /wren: signed in/);
+  });
+
+  test("Add shows the one-time link once, and rapid clicks post once", async (t) => {
+    const ctx = await usersPage(t);
+    const add = ctx.button("Add and invite");
+    click(ctx.window, add);
+    click(ctx.window, add);
+    await flush(ctx.window, 8);
+    assert.equal(ctx.posted("/api/accounts/add").length, 1);
+    const link = ctx.document.querySelector(".users-link");
+    assert.ok(!link.classList.contains("hidden"));
+    assert.equal(link.querySelector("input").value, "https://photos.example.org/welcome#tok");
+    assert.match(link.textContent, /valid 7 days/);
+  });
+
+  test("a login someone has is refused with the server's sentence", async (t) => {
+    const ctx = await usersPage(t, { added: answer(400, { success: false, error: "That login or email is someone's already." }) });
+    click(ctx.window, ctx.button("Add and invite"));
+    await flush(ctx.window, 8);
+    assert.match(ctx.document.querySelector(".users-status").textContent, /someone's already/);
+    assert.ok(ctx.document.querySelector(".users-link").classList.contains("hidden"));
+  });
+
+  test("Disable is asked first, and Cancel sends nothing", async (t) => {
+    const ctx = await usersPage(t);
+    const dialogs = answerDialogs(ctx, false);
+    const row = ctx.document.querySelector('tr[data-person="2"]');
+    click(ctx.window, [...row.querySelectorAll("button")].find((b) => b.textContent === "Disable"));
+    await flush(ctx.window, 6);
+    assert.equal(dialogs.asked.length, 1);
+    assert.equal(ctx.posted("/api/accounts/disable").length, 0);
+  });
+});

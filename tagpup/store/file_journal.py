@@ -46,7 +46,7 @@ import socket
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
-from tagpup.core import dates, paths, processes
+from tagpup.core import actor, dates, paths, processes
 from tagpup.core.result import Refused
 from tagpup.store import db, schema
 from tagpup.store import roots as store_roots
@@ -176,6 +176,20 @@ def owner():
     return _owner[1]
 
 
+#: The rows that name who made them (migration 41): a change of the journal, a run of a job.
+_MADE_BY = {"changes": "UPDATE changes SET actor = ? WHERE id = ?", "job_runs": "UPDATE job_runs SET actor = ? WHERE id = ?"}
+
+
+def made_by(conn, table, row_id):
+    """Stamp row `row_id` of `table` (`changes` or `job_runs`), just inserted in the caller's transaction, with who made
+    it: the person signed in at the remote door (tagpup.core.actor.login). Nothing for this PC, whose NULL the row holds
+    already -- so a migration's own record, which this PC makes, never names the column before migration 41 made it. The
+    one writer of either column."""
+    who = actor.login()
+    if who is not None:
+        conn.execute(_MADE_BY[table], (who, row_id))
+
+
 def owner_parts(named):
     """(host, pid, start) of an owner `named` by owner(), "host:pid:start"; pid and start
     None for a name that is not."""
@@ -276,6 +290,7 @@ def plan(db_path, operation, files, summary=None, also=None):
             "INSERT INTO changes (operation, status, schema_version, created, summary, owner)"
             " VALUES (?, 'planned', ?, ?, ?, ?)",
             (operation, schema.version(conn), _now(), json.dumps(summary or {}, sort_keys=True), owner())).lastrowid
+        made_by(conn, "changes", change_id)
         rows = []
         for planned in files:
             before, after = planned.get("before") or {}, planned.get("after") or {}

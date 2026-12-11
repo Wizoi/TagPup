@@ -54,10 +54,12 @@ const stopped = (change) => answer(400, { ...refused(change, STOPPED), dry_run: 
  * promise the test holds, or a rejection: no answer). Apply All's request waits for `ctx.applied(reply)`. A scan reads
  * `ctx.files`, what the files hold.
  */
-async function page(t, { undo = (id) => undone(id), save = saved({}, { change: 7 }) } = {}) {
+async function page(t, { undo = (id) => undone(id), save = saved({}, { change: 7 }), me = null } = {}) {
   const files = {};
   const held = [];
-  const server = new FakeServer()
+  const server = new FakeServer();
+  if (me) server.on("/api/me", me);   // a person signed in at the remote door (web/common/me.js); else this PC
+  server
     .on("/api/tags", OFFERED)
     .on("/api/people", [])
     .on("/api/taxonomy/tree", [])
@@ -153,6 +155,22 @@ describe("Ctrl+Z after Apply All", () => {
     assert.equal(ctx.status(), `Cannot undo auto-apply to 2 photo(s): ${LATER}`);
     assert.equal(ctx.stamped(), false, "a refusal was told to the other pages");
     assert.equal(ctx.undoOffered(), true, "the refused undo is offered no more");
+  });
+
+  test("a contributor at the remote door takes back their own Apply All, and a refusal says the journal's sentence", async (t) => {
+    // Undo is a contributor's, of their own changes only (auth.NEEDS, tagpup.services.journal.why_not, NOT_YOURS).
+    const CONTRIBUTOR = { success: true, this_pc: false, role: "contributor", can: ["view", "contribute"] };
+    const ctx = await page(t, { me: CONTRIBUTOR });
+    await ctx.applyAll(wroteBoth(41));
+    assert.equal(ctx.undoOffered(), true, "Ctrl+Z is not offered to a contributor");
+    await ctx.ctrlZ();
+    assert.deepEqual(ctx.posted(), [[41, true]]);
+    assert.match(ctx.said(), /^Undone: auto-apply to 2 photo\(s\), 2 put back$/);
+    const NOT_YOURS = "only the admin or this PC can undo a change you did not make";
+    const refusedTo = await page(t, { me: CONTRIBUTOR, undo: (id) => answer(400, refused(id, NOT_YOURS)) });
+    await refusedTo.applyAll(wroteBoth(43));
+    await refusedTo.ctrlZ();
+    assert.equal(refusedTo.status(), `Cannot undo auto-apply to 2 photo(s): ${NOT_YOURS}`);
   });
 
   test("refused because it is undone already: says History holds it, and offers the Undo no more", async (t) => {

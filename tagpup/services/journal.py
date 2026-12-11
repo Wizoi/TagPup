@@ -21,6 +21,11 @@ model's vectors never (tagpup.services.retire_photo_vectors.vectors_check); nor 
 faces, a kind the live journals hold from a command since deleted (RETIRED): undone, it would bring the old model's
 faces back; nor a face pass recorded before such a retiring (pass_check).
 
+Who made each change is its actor (tagpup.core.actor; migration 41): the person signed in at the remote door, or this
+PC. This PC and the admin see and undo every change; anyone else lists only their own and undoes only their own
+(why_not's first question, NOT_YOURS), a change made before accounts or on this PC among those they do not. History
+shows each change's actor by the display name the accounts file holds now, a disabled person's too (_names).
+
 A change of photo files (tagpup.services.file_changes) is undone file by file, and its
 rows follow: a file that no longer holds what the change left is refused, named, and the
 rest are put back. Its rehearsal reads every file and writes none. Undoing one reads and
@@ -34,7 +39,8 @@ the library's roots (tagpup.web.history_routes).
 """
 import re
 
-from tagpup.core.result import NotFound, Result
+from tagpup.core import actor
+from tagpup.core.result import NotFound, Result, Unavailable
 from tagpup.services import (
     baking,
     bulk_edit,
@@ -49,6 +55,7 @@ from tagpup.services import (
     tags_from_faces,
 )
 from tagpup.services import settings as library_settings
+from tagpup.store import accounts as accounts_store
 from tagpup.store import db, file_journal, journal, roots_convert
 
 #: The retiring of the old detector's faces, by its operation's name with the model key: a kind no code makes any more
@@ -58,6 +65,9 @@ RETIRED_FACES = "retire faces (%s)"
 #: The new face model's pass over a folder, by its operation's name with the model key: a kind no code makes any more
 #: (RETIRED), which the face gate reads the passes by and pass_check matches.
 FACE_PASS = "face pass (%s)"
+
+#: Why a person who is not the admin may not undo a change: it is not theirs (why_not).
+NOT_YOURS = "only the admin or this PC can undo a change you did not make"
 
 #: How many changes History reads at a time while it gathers its lines (lines).
 READ_AT_ONCE = 100
@@ -244,9 +254,27 @@ def undo_rule(operation):
     return None if kind is None else UNDO_CHECKS[kind]
 
 
+#: A change a refusal names as "change 7 (operation)": another person's is not named to one who sees only their own.
+_NAMED_CHANGE = re.compile(r"change (\d+) \(")
+ANOTHERS_WRITE = "a later change by someone else wrote the same photos; the admin can undo it"
+
+
 def why_not(conn, change_id):
     """Why change `change_id` cannot be undone now, or None when it may be tried: THE one account (#1805), in order -- a
-    kind never undone (UNDO_CHECKS' sentence), the journal's (tagpup.store.journal.refusal: no such change, its status, its
+    change this actor did not make, asked by anyone but the admin and this PC (NOT_YOURS: tagpup.core.actor), then
+    _account's. The caller's connection. Reads only."""
+    if not actor.sees_all() and journal.actor_of(conn, change_id) != actor.login():
+        return NOT_YOURS
+    why = _account(conn, change_id)
+    if why and not actor.sees_all():
+        for other in {int(found) for found in _NAMED_CHANGE.findall(why)} - {change_id}:
+            if journal.actor_of(conn, other) != actor.login():
+                return ANOTHERS_WRITE
+    return why
+
+
+def _account(conn, change_id):
+    """why_not for whoever asks: a kind never undone (UNDO_CHECKS' sentence), the journal's (tagpup.store.journal.refusal: no such change, its status, its
     schema version, a newer change of the same rows or files, or of its photos' files), then the kind's own check (UNDO_CHECKS). The caller's
     connection. Reads only."""
     described = journal.described(conn, change_id)
@@ -283,15 +311,18 @@ def _without_folder(summary):
     return {key: value for key, value in summary.items() if key != "folder"}
 
 
-def lines(library, limit=20):
+def lines(library, limit=20, accounts=None):
     """The library's history as the History dialog lists it: up to `limit` lines, newest first, each one change (an entry
     of history's, with its why_not, without its folder) -- or the changes of one action of the owner's written in chunks,
     each holding one token in its summary (journal.GROUP: a page's bulk tag write, tagging.change_each), all of them,
     however far back, as ONE line (_group_line). A token on one change alone is that change's own line; two groups
-    written at once are two lines, by their tokens, never by being next to each other."""
+    written at once are two lines, by their tokens, never by being next to each other. Anyone but the admin and this PC
+    is listed only their own changes; each entry says who made it, `actor` the display name the home's accounts file
+    `accounts` holds (_names) or None (this PC)."""
     entries, before = [], None
+    by = None if actor.sees_all() else actor.login()
     while True:
-        batch = journal.history(library.path, limit=READ_AT_ONCE, before=before)
+        batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, actors=True, by=by)
         entries += batch
         if len(batch) < READ_AT_ONCE or len(_by_line(entries)) >= limit:
             break
@@ -300,14 +331,30 @@ def lines(library, limit=20):
     tokens = [token for kind, token in kept if kind == journal.GROUP]
     if tokens:
         # The older changes of a group listed: past what was read, however many.
-        for older in journal.history(library.path, before=entries[-1]["id"], groups=tokens):
+        for older in journal.history(library.path, before=entries[-1]["id"], groups=tokens, actors=True, by=by):
             kept[(journal.GROUP, older["summary"][journal.GROUP])].append(older)
     members = [entry for line in kept.values() for entry in line]
     reasons = refusals(library, members)
+    names = _names(accounts, {entry["actor"] for entry in members} - {None})
     for entry in members:
         entry["why_not"] = reasons[entry["id"]]
         entry["summary"] = _without_folder(entry["summary"])
+        entry["actor"] = names.get(entry["actor"], entry["actor"])
     return {"changes": [line[0] if len(line) == 1 else _group_line(line) for line in kept.values()]}
+
+
+def _names(path, logins):
+    """{login: display name} of the people who made changes, read from the home's accounts file now: a rename shows at
+    once, a disabled person's name still shows. A login the file no longer holds, or a file that cannot be read (taken
+    away, locked), shows as the login itself: History is this PC's whether or not anyone signs in."""
+    if not logins or path is None:
+        return {}
+    try:
+        found = accounts_store.read(path, lambda cursor: {
+            login: accounts_store.person(cursor, login=login) for login in logins})
+    except Unavailable:
+        return {}
+    return {login: row["display_name"] for login, row in found.items() if row is not None}
 
 
 def _by_line(entries):
@@ -349,13 +396,13 @@ def _summed(counts):
     return total
 
 
-def _why_not(library, change_id, busy=None):
-    """why_not, on a read-only connection of `library`'s own; then, for a change of the library's roots (ROOTS), the
-    refusal of a change of its roots while anything of it runs (roots_location.not_now, `busy()` the caller's process):
-    (why, whether it is a change of the roots)."""
+def _why_not(library, change_id, busy=None, anyone=False):
+    """why_not, on a read-only connection of `library`'s own (`anyone`: _account's, asked by whoever); then, for a change
+    of the library's roots (ROOTS), the refusal of a change of its roots while anything of it runs (roots_location.not_now,
+    `busy()` the caller's process): (why, whether it is a change of the roots)."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
-        why = why_not(conn, change_id)
+        why = (_account if anyone else why_not)(conn, change_id)
         described = journal.described(conn, change_id)
     finally:
         conn.close()
@@ -368,8 +415,9 @@ def _why_not(library, change_id, busy=None):
 def undo_rows(library, change_id):
     """Undo change `change_id`'s rows at once, with no rehearsal: what face_people.undo_unnaming does to name a removal's
     faces again. Refusal (tagpup.store.journal.Refusal), nothing written, when why_not says so, or the journal does in its
-    write. Returns what it wrote (tagpup.store.journal.Undone)."""
-    why, _of_roots = _why_not(library, change_id)
+    write -- whoever made the unnaming: it follows an undo the actor was let make. Returns what it wrote
+    (tagpup.store.journal.Undone)."""
+    why, _of_roots = _why_not(library, change_id, anyone=True)
     if why:
         raise journal.Refusal([why])
     return journal.undo(library.path, change_id)

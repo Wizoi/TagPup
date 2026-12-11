@@ -92,7 +92,7 @@ from dataclasses import dataclass
 from stat import S_IWRITE
 from typing import Any, Dict, Optional
 
-from tagpup.core import fields as core_fields, paths
+from tagpup.core import actor, fields as core_fields, paths
 from tagpup.core.result import NOT_APPLIED, REFUSED, Conflict, Refused, Result
 from tagpup.files import field_values, images, in_place, lock_owners, names, shares
 from tagpup.services import baking, batches, face_batch, rotation
@@ -2171,8 +2171,11 @@ def _faces_follow(library, change_id, result=None, undone=False):
     from tagpup.services import journal as journal_service   # an unnaming's undo asks the journal's one account (why_not)
     said = result if result is not None else Result()
     try:
-        done = face_people.follow_change(library, change_id, undone=undone,
-                                         undo=journal_service.undo_rows if undone else None)
+        # A change finished follows on behalf of whoever made it (tagpup.core.actor), whichever thread finishes it: the
+        # unnaming is theirs in History, as it is when their own request finishes it. An undo's is the undoer's.
+        with contextlib.nullcontext() if undone else actor.on_behalf_of(_maker_of(library, change_id)):
+            done = face_people.follow_change(library, change_id, undone=undone,
+                                             undo=journal_service.undo_rows if undone else None)
     except Exception as e:
         logger.exception("Could not follow the faces of the people change %d took off or put back", change_id)
         said.details["faces_problem"] = "%s: %s" % (FACES_NOT_FOLLOWED, type(e).__name__)
@@ -2197,6 +2200,15 @@ def _faces_follow(library, change_id, result=None, undone=False):
                     "undone" if undone else "finished", len(said.details.get("unnamed_faces", [])),
                     len(said.details.get("renamed_faces", [])),
                     "; %s" % said.details["faces_problem"] if said.details.get("faces_problem") else "")
+
+
+def _maker_of(library, change_id):
+    """Who made change `change_id` (store_journal.actor_of): a login, or None for this PC."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        return store_journal.actor_of(conn, change_id)
+    finally:
+        conn.close()
 
 
 def _stopped(result, begun, said):

@@ -46,7 +46,8 @@
  *
  * At the remote door (tagpup/web/auth.py) every write carries X-TagPup: 1, which a form of another site cannot send,
  * and a 401 (no session, or one ended: signed out in another tab, disabled) sends the page to /signin?next=<where it
- * was>, once.
+ * was>, once. A 403 of a library's route is announced as `tagpup:refused` (detail: the URL): web/common/me.js asks again
+ * what the person may do, their role having perhaps changed.
  */
 
 /** How long a request waits out a server moving onto a new version. */
@@ -243,7 +244,13 @@ function apiFetch(path, options) {
     if (!pageLibrary() && url.startsWith('/api/') && !askableWithoutALibrary(url)) {
         return Promise.reject(new Error('No library is open'));
     }
-    return sendTracked(url, options);
+    return sendTracked(url, options).then(res => (announceRefused(res, url), res));
+}
+
+/** A refusal of a library's route (403): announced, for what the page offers to be asked again (me.js). */
+function announceRefused(res, url) {
+    if (!res || res.status !== 403 || typeof document === 'undefined') return;
+    document.dispatchEvent(new CustomEvent('tagpup:refused', { detail: { url } }));
 }
 
 /** The reply's JSON, whatever its status: callers read `success` and `error` from it. */

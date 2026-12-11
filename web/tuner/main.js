@@ -3,6 +3,7 @@
 // in front of it (web/common/api.js).
 import { wireBatchStrip } from './common/batch-strip.js';
 import { wireRootsBanner } from './common/roots-banner.js';
+import { wireMe } from './common/me.js';
 import { wireChrome } from './common/chrome.js';
 import { onJobsHeard } from './common/job-line.js';
 import { wireDialogKeys } from './common/dialog.js';
@@ -80,6 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireReview();
     // A library whose root this computer does not place says so, at the top of the page.
     wireRootsBanner();
+    wireMe();   // what the person may do here: the rest is not shown
 
     // The strip of the batches of photo files (a rename of a person or a tag rewrites photos); it asks once, so a reload shows one going.
     wireBatchStrip();

@@ -37,6 +37,7 @@ OPEN = {
         "/workbench/ /workbench/<name>.css /workbench/<name>.js /workbench/common/<name>.css /workbench/common/<name>.js "
         "/workbench/common/fonts/<name>.woff2 /workbench/common/icons/<name>.ico /workbench/common/icons/<name>.png /workbench/common/icons/<name>.svg",
     "where each app listens, its ports: no data of a library": "/api/apps",
+    "who is asking and what they may do: this PC, which may do everything, or the person signed in": "/api/me",
     "the version answering and whether it takes work, which a launcher asks before it drains": "/api/server",
     A_LIBRARYS_PAGES: (
         "/api/databases /api/face-crop /api/face-matches "

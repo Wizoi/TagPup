@@ -1,0 +1,93 @@
+/* Users, a view of the workbench page (users.js): the people, their role per library, Add, the link shown once, the events. */
+
+.users-page {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.users-page h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.users-page h3 {
+    margin: 12px 0 4px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.users-table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.users-table th,
+.users-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: left;
+    vertical-align: top;
+}
+
+.users-grant {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 2px 0;
+}
+
+.users-grant > span {
+    min-width: 120px;
+}
+
+.users-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.users-muted,
+.users-gone > span {
+    color: var(--text-muted);
+}
+
+.users-add {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 420px;
+}
+
+.users-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.users-link {
+    padding: 8px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.users-link-row {
+    display: flex;
+    gap: 8px;
+}
+
+.users-link-text {
+    flex: 1;
+}
+
+.users-events {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.users-problem,
+.users-note {
+    color: var(--text-secondary);
+}

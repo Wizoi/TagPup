@@ -4,8 +4,9 @@
  * History dialog, written once in web/common for both pages; the page is either app's, as Settings is.
  *
  * Every bulk edit, file write, save and settings change is a change of the library's journal. This lists what
- * /api/history answers -- each change's operation, when, and how many rows and photo files it touched; never its values,
- * which can name people -- newest first, twenty at a time: Show more asks for twenty more, until the server answers fewer
+ * /api/history answers -- each change's operation, when, who made it (the display name of the person signed in at the
+ * remote door, or "this PC"), and how many rows and photo files it touched; never its values, which can name people;
+ * a contributor is answered their own changes alone -- newest first, twenty at a time: Show more asks for twenty more, until the server answers fewer
  * than asked (the journal's end, or the most the route lists; the CLI's `history --limit` reads the rest). One read at a
  * time is shown: a reply to a read asked before the last is dropped.
  *
@@ -134,6 +135,7 @@ function historyRow(change) {
         ]),
         buildElement('div', { className: 'history-detail' }, [
             buildElement('span', { className: 'history-when', text: when }),
+            buildElement('span', { className: 'history-who', text: change.actor || 'this PC' }),
             buildElement('span', { className: 'history-counts', text: touchedBy(change) }),
             buildElement('span', { className: `history-status history-status-${change.status}`, text: change.status }),
         ]),

@@ -6,6 +6,7 @@
  * build from the request (docs/plans/phone-viewer.md).
  */
 import { wireRootsBanner } from './common/roots-banner.js';
+import { wireMe } from './common/me.js';
 import { wireImageZoom } from './common/image-zoom.js';
 import { libraryOfThePage } from './common/library.js';
 import { state } from './mobile-state.js';
@@ -21,6 +22,7 @@ import { leaveToday, showToday, wireToday } from './mobile-today.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     wireRootsBanner();
+    wireMe();   // what the person may do here: the rest is not shown
     wireScreens();
     wireTabs();
     for (const name of ['today', 'library', 'browse', 'grid', 'photo']) whenShown(name, drawTabs);

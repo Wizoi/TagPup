@@ -121,17 +121,17 @@
                             <!-- data-writes names the field of a record's `writes` a control changes (web/tagpup/stale.js); the delete is
                                  no write of a field: a photo's and a clip's alike, inert only for a missing file (data-deletes). -->
                             <div class="image-rotation-controls">
-                                <span class="rotation-buttons" data-writes="rotate">
+                                <span class="rotation-buttons" data-writes="rotate" data-needs="contribute">
                                     <button id="btn-rotate-left" class="btn btn-secondary btn-sm" title="Rotate 90° Left"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rotate"/></svg> Rotate Left</button>
                                     <button id="btn-rotate-right" class="btn btn-secondary btn-sm" title="Rotate 90° Right"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rotate-right"/></svg> Rotate Right</button>
                                     <button id="btn-mirror" class="btn btn-secondary btn-sm" title="Mirror (flip left/right)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#mirror"/></svg> Mirror</button>
                                 </span>
                                 <!-- A clip's conversion to an MP4, each button shown when its plan offers it (web/tagpup/clip-convert.js). -->
-                                <button id="btn-clip-convert" class="btn btn-secondary btn-sm hidden" title="Convert this clip to an MP4 this browser plays">Convert</button>
-                                <button id="btn-clip-shrink" class="btn btn-secondary btn-sm hidden" title="Convert this clip to a smaller MP4">Make smaller (MP4)</button>
+                                <button id="btn-clip-convert" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Convert this clip to an MP4 this browser plays">Convert</button>
+                                <button id="btn-clip-shrink" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Convert this clip to a smaller MP4">Make smaller (MP4)</button>
                                 <span id="clip-convert-note" class="clip-convert-note hidden" role="status"></span>
-                                <button id="btn-clip-convert-cancel" class="btn btn-secondary btn-sm hidden" title="Stop this conversion: the clip is left as it is">Cancel</button>
-                                <button id="btn-delete-photo" data-deletes class="btn btn-danger btn-sm" title="Delete (Move to Recycle Bin)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg> Delete</button>
+                                <button id="btn-clip-convert-cancel" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Stop this conversion: the clip is left as it is">Cancel</button>
+                                <button id="btn-delete-photo" data-deletes data-needs="admin" class="btn btn-danger btn-sm" title="Delete (Move to Recycle Bin)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg> Delete</button>
                             </div>
                         </div>
                         <!-- This photo's file is gone: it is shown as the library holds it, and cannot be edited (web/tagpup/stale.js). -->
@@ -150,7 +150,7 @@
                         <div class="details-section">
                             <div class="card-header">
                                 <h3>Image Details</h3>
-                                <button id="btn-save-details" class="btn btn-primary btn-sm" disabled title="Save (Ctrl+S)">Save</button>
+                                <button id="btn-save-details" data-needs="contribute" class="btn btn-primary btn-sm" disabled title="Save (Ctrl+S)">Save</button>
                             </div>
                             <div class="details-grid">
                                 <div class="detail-item">
@@ -163,7 +163,7 @@
                                         <button type="button" class="detail-path-copy" id="btn-copy-path" title="Copy the full path" aria-label="Copy the full path"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#copy"/></svg></button>
                                     </div>
                                     <!-- Smart Rename of this photo alone: the grouping its name holds, to edit; its number is kept (web/tagpup/rename-one.js). -->
-                                    <div class="title-edit-container" data-writes="name">
+                                    <div class="title-edit-container" data-writes="name" data-needs="admin">
                                         <input type="text" id="input-smart-rename-one" placeholder="Grouping" title="The grouping of this photo's name: change it and press Smart Rename. The photo keeps its number.">
                                         <button type="button" id="btn-smart-rename-one" class="btn btn-secondary btn-sm" title="Rename this photo by the grouping beside it, keeping its number">Smart Rename</button>
                                     </div>
@@ -175,7 +175,7 @@
                                 <div class="detail-item">
                                     <div class="detail-fact">
                                         <label class="detail-fact-label" for="input-date-taken">Date taken:</label>
-                                        <input type="datetime-local" id="input-date-taken" data-writes="date" step="1" title="When it was taken: change it, then Save (Enter in the field, or Ctrl+S)">
+                                        <input type="datetime-local" id="input-date-taken" data-writes="date" data-needs-to-change="contribute" step="1" title="When it was taken: change it, then Save (Enter in the field, or Ctrl+S)">
                                     </div>
                                     <div class="detail-fact">
                                         <span class="detail-fact-label">Size:</span>
@@ -191,31 +191,31 @@
                                          opens it or the photo holds one; a clip's is not edited (its `writes` leave the caption out: stale.js). -->
                                     <div class="detail-label-row">
                                         <span class="detail-label">Title / Caption</span>
-                                        <button type="button" id="btn-edit-caption" data-writes="caption" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="caption-edit-group" title="Write a caption"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
+                                        <button type="button" id="btn-edit-caption" data-writes="caption" data-needs="contribute" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="caption-edit-group" title="Write a caption"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
                                     </div>
                                     <div class="title-edit-container" data-writes="title">
-                                        <input type="text" id="input-photo-title" placeholder="Set photo title..." aria-label="Title">
-                                        <button id="btn-save-title" class="btn btn-secondary btn-sm">Save</button>
-                                        <button id="btn-suggest-title-wand" class="btn btn-secondary btn-sm wand-btn" title="No AI title suggested" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg></button>
+                                        <input type="text" id="input-photo-title" data-needs-to-change="contribute" placeholder="Set photo title..." aria-label="Title">
+                                        <button id="btn-save-title" data-needs="contribute" class="btn btn-secondary btn-sm">Save</button>
+                                        <button id="btn-suggest-title-wand" data-needs="contribute" class="btn btn-secondary btn-sm wand-btn" title="No AI title suggested" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg></button>
                                     </div>
                                     <div class="caption-edit-group hidden" id="caption-edit-group" data-writes="caption">
-                                        <textarea id="input-photo-caption" rows="3" placeholder="Caption..." aria-label="Caption"></textarea>
+                                        <textarea id="input-photo-caption" data-needs-to-change="contribute" rows="3" placeholder="Caption..." aria-label="Caption"></textarea>
                                         <div class="caption-edit-row">
                                             <span class="caption-note hidden" id="caption-note" role="status"></span>
-                                            <button type="button" id="btn-save-caption" class="btn btn-secondary btn-sm">Save</button>
+                                            <button type="button" id="btn-save-caption" data-needs="contribute" class="btn btn-secondary btn-sm">Save</button>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="detail-item full-width">
                                     <div class="detail-label-row">
                                         <span class="detail-label">People Tags</span>
-                                        <button type="button" id="btn-edit-people" data-writes="tags" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="add-people-group" title="Add a person"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
+                                        <button type="button" id="btn-edit-people" data-writes="tags" data-needs="contribute" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="add-people-group" title="Add a person"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
                                     </div>
                                     <div class="tags-edit-wrapper" data-writes="tags">
                                         <div class="tags-container" id="detail-people">
                                             <!-- People pills inserted here -->
                                         </div>
-                                        <div class="add-tag-group hidden" id="add-people-group">
+                                        <div class="add-tag-group hidden" id="add-people-group" data-needs="contribute">
                                             <input type="text" id="input-add-person" placeholder="Add person..." list="people-datalist">
                                             <button id="btn-add-person" class="btn btn-secondary btn-sm">Add Person</button>
                                         </div>
@@ -224,13 +224,13 @@
                                 <div class="detail-item full-width">
                                     <div class="detail-label-row">
                                         <span class="detail-label">Keywords / Tags</span>
-                                        <button type="button" id="btn-edit-tags" data-writes="tags" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="add-tags-group" title="Add a keyword"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
+                                        <button type="button" id="btn-edit-tags" data-writes="tags" data-needs="contribute" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="add-tags-group" title="Add a keyword"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
                                     </div>
                                     <div class="tags-edit-wrapper" data-writes="tags">
                                         <div class="tags-container" id="detail-tags">
                                             <!-- Tag pills inserted here -->
                                         </div>
-                                        <div class="add-tag-group hidden" id="add-tags-group">
+                                        <div class="add-tag-group hidden" id="add-tags-group" data-needs="contribute">
                                             <input type="text" id="input-add-tag" placeholder="Add tag..." list="tags-datalist">
                                             <button id="btn-add-tag" class="btn btn-secondary btn-sm">Add Tag</button>
                                             <button id="btn-carry-forward" class="btn btn-secondary btn-sm" disabled title="Copy the previous photo's tags onto this one (Ctrl+D)">&#8676; Same as previous</button>
@@ -248,7 +248,7 @@
                          reference, and the place to pick up a match the suggester was
                          not confident enough to propose. -->
                     <div class="analysis-row">
-                        <div id="suggestions-section" class="suggestions-section hidden" data-writes="tags">
+                        <div id="suggestions-section" data-needs="contribute" class="suggestions-section hidden" data-writes="tags">
                             <div class="suggestions-header-row">
                                 <h3><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg> AI Suggestions</h3>
                                 <button id="btn-apply-all-single-sugg" class="btn btn-secondary btn-sm">Apply All</button>
@@ -272,7 +272,7 @@
                         <div id="faces-section" class="faces-section hidden">
                             <div class="faces-section-header">
                                 <span class="detail-label">Detected Faces</span>
-                                <button type="button" id="btn-add-all-faces" data-writes="tags" class="btn btn-secondary btn-sm hidden" title="Name every face below that has a name or a closest match, and put those people on the photo">Add all</button>
+                                <button type="button" id="btn-add-all-faces" data-writes="tags" data-needs="contribute" class="btn btn-secondary btn-sm hidden" title="Name every face below that has a name or a closest match, and put those people on the photo">Add all</button>
                                 <span id="faces-summary" class="faces-summary"></span>
                             </div>
                             <div id="faces-strip" class="faces-strip"></div>
@@ -309,8 +309,8 @@
                                 <span class="library-strip-actions">
                                     <!-- The one Add to the library, beside the line saying what it does not hold: the folder looked at, or the
                                          photos of a folder (or a folder's view) in folders the library holds none of (web/tagpup/verbs.js). -->
-                                    <button id="btn-add-open-folder" type="button" class="btn btn-accent btn-sm hidden" title="Add this folder to the library: you are shown what it holds and asked first">Add to library</button>
-                                    <button id="btn-moves-dismiss" type="button" class="btn btn-secondary btn-sm hidden" title="Stop offering to add this folder's photos while this page is open">Dismiss</button>
+                                    <button id="btn-add-open-folder" type="button" data-needs="admin" class="btn btn-accent btn-sm hidden" title="Add this folder to the library: you are shown what it holds and asked first">Add to library</button>
+                                    <button id="btn-moves-dismiss" type="button" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Stop offering to add this folder's photos while this page is open">Dismiss</button>
                                 </span>
                             </div>
                             <!-- Row two, the one toolbar: the selection on the left (one checkbox for all or none; Delete and the
@@ -323,7 +323,7 @@
                                     </label>
                                     <span id="selected-thumbnails-count" class="selected-count-label hidden"></span>
                                     <!-- Delete the selected photos, files and rows (web/tagpup/bulk-edit.js, #674): shown while something is selected; inert in a folder looked at without adding it (bulk-run.js paintDeleteSelection). -->
-                                    <button id="btn-delete-selection" type="button" class="btn btn-danger btn-sm btn-icon hidden" aria-label="Delete" title="Delete the selected photos: their files go to the Recycle Bin (for good where there is none, and you are asked first) and their rows leave the library"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg></button>
+                                    <button id="btn-delete-selection" type="button" data-needs="admin" class="btn btn-danger btn-sm btn-icon hidden" aria-label="Delete" title="Delete the selected photos: their files go to the Recycle Bin (for good where there is none, and you are asked first) and their rows leave the library"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg></button>
                                     <!-- In a narrow window only (style.css): the Selection Details panel is collapsed behind this, and opened lies over the grid (web/tagpup/details-panel.js, #720). -->
                                     <button id="btn-details-toggle" type="button" class="btn btn-secondary btn-sm details-toggle" aria-expanded="false" aria-controls="folder-selection-sidebar" title="Show or hide the Selection Details panel">Details</button>
                                 </div>
@@ -334,9 +334,9 @@
                                     <div id="view-actions-menu" class="radio-menu actions-menu hidden" role="menu" aria-label="Actions" data-own-keys>
                                         <!-- Suggest's start, in the head of a folder from the disk or a held folder's view (web/tagpup/suggestions.js).
                                              Its progress is over the panel (#suggest-progress-container). -->
-                                        <button id="btn-suggest-tags" type="button" role="menuitem" class="hidden" disabled>Start Photo Analysis</button>
+                                        <button id="btn-suggest-tags" type="button" data-needs="contribute" role="menuitem" class="hidden" disabled>Start Photo Analysis</button>
                                         <button id="btn-show-in-library" type="button" role="menuitem" class="hidden" title="Open this folder's photos as the library holds them: by Date Taken, from the index, with the folder's subfolders">Show in library</button>
-                                        <button id="btn-toggle-rename" type="button" role="menuitem" title="Smart Rename Files" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rename"/></svg> Smart Rename</button>
+                                        <button id="btn-toggle-rename" type="button" data-needs="admin" role="menuitem" title="Smart Rename Files" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rename"/></svg> Smart Rename</button>
                                     </div>
                                 </span>
                                 <span class="view-tools">
@@ -378,13 +378,13 @@
                                         <button id="btn-size-large" class="btn-size-toggle" title="Large Thumbnails">L</button>
                                     </div>
                                     <!-- Where it is offered is web/tagpup/verbs.js's table. -->
-                                    <button id="btn-toggle-timeshift" class="btn btn-secondary btn-sm btn-icon" aria-label="Camera Time Shift" title="Camera Time Shift" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></button>
+                                    <button id="btn-toggle-timeshift" data-needs="admin" class="btn btn-secondary btn-sm btn-icon" aria-label="Camera Time Shift" title="Camera Time Shift" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></button>
                                 </span>
                             </div>
                         </div>
 
                         <!-- Smart Rename Panel -->
-                        <div class="folder-view-timeshift-card hidden" id="rename-panel" style="margin-bottom: 16px;">
+                        <div class="folder-view-timeshift-card hidden" id="rename-panel" data-needs="admin" style="margin-bottom: 16px;">
                             <div class="timeshift-header-row">
                                 <div class="timeshift-title-group">
                                     <span class="timeshift-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rename"/></svg></span>
@@ -402,7 +402,7 @@
                         </div>
 
                         <!-- Time Shift Panel -->
-                        <div class="folder-view-timeshift-card hidden" id="timeshift-panel">
+                        <div class="folder-view-timeshift-card hidden" id="timeshift-panel" data-needs="admin">
                             <div class="timeshift-header-row">
                                 <div class="timeshift-title-group">
                                     <span class="timeshift-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></span>
@@ -490,14 +490,14 @@
                                 </div>
                             </div>
 
-                            <div class="selection-summary-group">
+                            <div class="selection-summary-group" data-needs="contribute">
                                 <span class="detail-label">Suggested People — not yet on these photos</span>
                                 <div id="selection-suggested-people-list" class="selection-summary-chips">
                                     <!-- Rendered dynamically -->
                                 </div>
                             </div>
                             
-                            <div class="selection-summary-group">
+                            <div class="selection-summary-group" data-needs="contribute">
                                 <span class="detail-label">Suggested Tags — not yet on these photos</span>
                                 <div id="selection-suggested-tags-list" class="selection-summary-chips">
                                     <!-- Rendered dynamically -->
@@ -506,7 +506,7 @@
 
                             <div class="bulk-editor-divider"></div>
 
-                            <div class="bulk-edit-section">
+                            <div class="bulk-edit-section" data-needs="contribute">
                                 <h4>Bulk Editor</h4>
                                 <div class="bulk-edit-inputs">
                                     <div class="bulk-input-group">
@@ -527,7 +527,7 @@
                             </div>
                             
                             <!-- Organize only: Suggest's auto-apply is not a library view's (selection-panel.js). -->
-                            <div id="selection-auto-apply" style="padding: 12px 20px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 8px;">
+                            <div id="selection-auto-apply" data-needs="contribute" style="padding: 12px 20px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 8px;">
                                 <button id="btn-folder-auto-apply" class="btn btn-accent btn-sm" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg> Auto-Apply AI Suggestions</button>
                             </div>
                             </div>
@@ -552,7 +552,7 @@
                     <span class="today-bar-end">
                         <button type="button" class="today-pill" id="today-share" title="Share what Today shows as a picture" hidden>Share</button>
                         <span class="today-more">
-                            <button type="button" class="today-pill today-more-open" id="today-more-open" aria-label="More" title="More: hide this day, what is hidden" aria-haspopup="menu" aria-expanded="false">&#x22EF;</button>
+                            <button type="button" class="today-pill today-more-open" id="today-more-open" data-needs="admin" aria-label="More" title="More: hide this day, what is hidden" aria-haspopup="menu" aria-expanded="false">&#x22EF;</button>
                             <span class="today-more-menu" id="today-more-menu" role="menu" hidden>
                                 <button type="button" role="menuitem" id="today-hide-day" hidden></button>
                                 <button type="button" role="menuitem" id="today-hidden-open" title="What this library hides from Today">Hidden from Today...</button>
@@ -591,7 +591,7 @@
                     <div class="today-lb-actions">
                         <button type="button" class="today-pill" id="today-lb-library" title="Open this photo in the Library, in its folder">Open in the Library</button>
                         <button type="button" class="today-pill" id="today-lb-folder"></button>
-                        <button type="button" class="today-pill" id="today-lb-hide"></button>
+                        <button type="button" class="today-pill" id="today-lb-hide" data-needs="admin"></button>
                         <button type="button" class="today-pill" id="today-lb-share">Share</button>
                     </div>
                 </figure>
@@ -625,7 +625,7 @@
         <div class="context-menu-item" data-action="select-range">Extend selection to here</div>
         <div class="context-menu-item" data-action="open">Open in details panel</div>
         <div class="context-menu-separator"></div>
-        <div class="context-menu-item" data-action="explorer">Show in File Explorer</div>
+        <div class="context-menu-item" data-action="explorer" data-needs="this-pc">Show in File Explorer</div>
     </div>
 
     <datalist id="people-datalist"></datalist>

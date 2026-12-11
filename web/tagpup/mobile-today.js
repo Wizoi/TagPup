@@ -23,6 +23,7 @@
  * (web/common/today-export.js) on the year of the story open, else the window, over the menu: Back closes both.
  */
 import { api } from './common/api.js';
+import { can } from './common/me.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl, videoRoute } from './common/file-addresses.js';
 import { SLIDE_MS, cropOf, cssOf, fillsFrame, groundOf, treatmentFor } from './common/today-treatment.js';
@@ -347,7 +348,7 @@ function sheetStep(open) {
     byId('today-scrim').classList.toggle('hidden', !shown);
     if (shown) {
         clearTimeout(state.today.timer);
-        askHidden();
+        if (can('admin')) askHidden();   // the hidden list is the admin's: not asked for anyone else (#4318)
         drawMenu();
     } else if (state.screen === 'today') drawStory();
 }

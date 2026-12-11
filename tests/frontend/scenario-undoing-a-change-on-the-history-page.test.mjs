@@ -11,7 +11,8 @@
  * read again and the rest said to be put back by the library's next settle. Two presses at once ask one undo; leaving drops a rehearsal and waits for an undo being made. The owner
  * comes back to TagPup (Back, or its tab, on the other app's port too): the folder is read again only when an undo of
  * its library changed something since, once beside a tag edit made since too (web/common/changed-elsewhere.js). The rail's entry, Settings' Elsewhere row and the batch strip's
- * History all go to the page. Fictional names only.
+ * History all go to the page. Each line says who made it: the name of the person signed in at the remote door, or "this
+ * PC" (the plan's cut 4, "Who made a change"). Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +26,7 @@ const AT = `http://localhost:8080/${LIBRARY}/workbench/#history`;
 
 function change(id, operation, extra = {}) {
   return { id, operation, status: "applied", created: "2026-12-08 10:00:00", applied: "2026-12-08 10:00:01",
-           undone: null, summary: {}, rows: {}, files: {}, undoable: true, ...extra };
+           undone: null, summary: {}, rows: {}, files: {}, actor: null, undoable: true, ...extra };
 }
 
 const REHEARSED = { success: true, dry_run: true, change: 12, attempted: 2, changed: 0, refused: null,
@@ -34,7 +35,7 @@ const UNDONE = { success: true, dry_run: false, change: 12, attempted: 2, change
                  errors: [], differences: [] };
 
 const CHANGES = [
-  change(12, "add to all selected", { files: { done: 2 } }),
+  change(12, "add to all selected", { files: { done: 2 }, actor: "Tern Holloway" }),
   change(11, "change settings", { rows: { settings: { update: 1 } } }),
   change(10, "stamp settings with the defaults", { undoable: false, rows: { settings: { insert: 9 } },
                                                    why_not: "A library's first settings cannot be undone; change them instead." }),
@@ -79,6 +80,8 @@ describe("the History page lists the library's changes", () => {
                      ["add to all selected", "change settings", "stamp settings with the defaults"]);
     assert.equal(rows[0].querySelector(".history-counts").textContent, "2 photo file(s)");
     assert.equal(rows[1].querySelector(".history-counts").textContent, "1 row(s)");
+    assert.deepEqual(rows.map((r) => r.querySelector(".history-who").textContent), ["Tern Holloway", "this PC", "this PC"],
+                     "who made each: a person by name, this PC for none");
     assert.ok(undoButton(12) && undoButton(11));
     assert.equal(undoButton(10), null, "the settings stamp is offered to be undone");
     assert.equal(rows[2].querySelector(".history-why").textContent, "A library's first settings cannot be undone; change them instead.");

@@ -65,6 +65,9 @@ THIS_PC_ONLY = (
     ("/api/activity", _ACTIVITY),
     ("/api/roots", "Roots are shown and changed from this PC only"),
     ("/api/databases/create", "A library is made from this PC only: its root is this machine's"),
+    # Before /api/accounts, which the remote door's admin reaches: the first entry a path is under is its own.
+    ("/api/accounts/first-admin", "The admin account is made on this PC only"),
+    ("/api/accounts", "Accounts are managed from this PC, or by the admin signed in"),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
     ("/api/browse-folder", _DESKTOP),
     ("/api/photo/open", _DESKTOP),
@@ -72,10 +75,10 @@ THIS_PC_ONLY = (
     ("/api/autocomplete-folder", _DESKTOP),
 )
 
-#: The entries of THIS_PC_ONLY that are this PC's only because nobody signs in at the local door: the library's views.
+#: The entries of THIS_PC_ONLY that are this PC's only because nobody signs in at the local door: the library's views, and the accounts (the admin's).
 #: On the remote door a signed-in person reaches them by their role (tagpup.web.auth.NEEDS); every other entry the
 #: remote door refuses whatever the role (refused_by_door).
-SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip")
+SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip", "/api/accounts")
 
 #: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
 #: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724); a

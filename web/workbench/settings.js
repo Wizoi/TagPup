@@ -396,8 +396,9 @@ function browserSection() {
 }
 
 function foldersSection() {
-    const button = (text, title, open) => {
+    const button = (text, title, open, needs) => {
         const made = buildElement('button', { className: 'btn btn-secondary', text, title, attrs: { type: 'button' } });
+        if (needs) made.dataset.needs = needs;   // web/common/me.js
         made.addEventListener('click', () => open());
         return made;
     };
@@ -405,7 +406,7 @@ function foldersSection() {
         buildElement('h3', { text: 'Folders' }),
         buildElement('div', { className: 'settings-buttons' }, [
             button('Roots...', 'The folders this library holds its photos under, by name, and where this computer keeps each',
-                openRoots),
+                openRoots, 'this-pc'),
             button('Manage folders...', 'Add folders to this library and index them, or remove one from it (its photo '
                 + 'files stay)', () => manageFolders()),
         ]),

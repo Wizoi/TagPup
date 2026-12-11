@@ -2,6 +2,8 @@
 export const state = {
     /** The name of the view shown (views.js): '' while the address names none the page has. */
     view: '',
+    /** A view was shown, once the server said what the person may do (main.js): a changed role shows again (views.js). */
+    started: false,
     /** Settings (settings.js), while its view is shown. */
     settings: {
         /** What /api/settings answered, last shown. */
@@ -31,6 +33,15 @@ export const state = {
         /** The change whose undo was rehearsed and waits for Confirm undo, `{ id, drop }`, or null. */
         confirming: null,
         /** The view's parts: { status, body, more, end }. */
+        parts: null,
+    },
+    /** Users (users.js), while its view is shown. */
+    users: {
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        /** A write being sent: one at a time. */
+        busy: false,
+        /** The view's parts: { status, link, body }. */
         parts: null,
     },
 };

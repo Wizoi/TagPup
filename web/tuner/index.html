@@ -49,7 +49,7 @@
                 <!-- Folders to review (review.js): its button, and how many folders under the library's roots wait to be
                      included or ignored, as the last sync counted them. -->
                 <div class="control-group">
-                    <button id="btn-review" type="button" class="btn btn-secondary btn-sm" title="Folders under the library's roots that hold photos not in it: include or ignore each">Folders to review...</button>
+                    <button id="btn-review" type="button" data-needs="admin" class="btn btn-secondary btn-sm" title="Folders under the library's roots that hold photos not in it: include or ignore each">Folders to review...</button>
                     <button id="review-notice" type="button" class="btn btn-secondary btn-sm review-notice hidden" title="Folders under the library's roots that hold photos not in it: include or ignore each"></button>
                 </div>
             </div>
@@ -159,7 +159,7 @@
                             <div>
                                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
                                     <h2 id="matching-person-name">Selected Name</h2>
-                                    <button id="btn-rename-person" class="btn btn-secondary" style="padding: 2px 8px; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; margin-bottom: 0;" title="Rename this person tag"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg> Rename</button>
+                                    <button id="btn-rename-person" data-needs="admin" class="btn btn-secondary" style="padding: 2px 8px; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; margin-bottom: 0;" title="Rename this person tag"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg> Rename</button>
                                 </div>
                                 <p id="matching-person-count">0 faces matched</p>
                             </div>

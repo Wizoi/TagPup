@@ -248,6 +248,42 @@ class AViewer(RemoteDoor):
         self.assertEqual(accounts.INVITE_GONE, again.get_json()["error"])
 
 
+class ThePagesAskWhatTheRoleMayDo(RemoteDoor):
+    """GET /api/me says what the role in the URL's library reaches, by NEEDS's levels (web/common/me.js hides the rest)."""
+
+    def test_each_role_in_the_librarys_url_and_under_no_library(self):
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR, "meadow.db": accounts.VIEWER})
+        for login, path, role, can in (
+                ("wren", "/library/api/me", "viewer", ["view"]),
+                ("robin", "/library/api/me", "contributor", ["view", "contribute"]),
+                ("robin", "/meadow/api/me", "viewer", ["view"]),
+                ("warden", "/meadow/api/me", "admin", ["view", "contribute", "admin"]),
+                ("wren", "/api/me", None, [])):
+            with self.subTest(login=login, path=path):
+                client, _ = self.signed_in(login)
+                said = self.get(client, path).get_json()
+                self.assertEqual((role, can, False), (said["role"], said["can"], said["this_pc"]))
+                self.assertEqual(path.split("/")[1] + ".db" if role else None, said["library"])
+
+    def test_what_each_capability_names_is_what_the_door_lets_that_role_do(self):
+        client, _ = self.signed_in("wren")
+        self.assertNotIn(auth.CONTRIBUTE, self.get(client, "/library/api/me").get_json()["can"])
+        refused = client.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED, json={})
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (refused.status_code, refused.get_json()["error"]))
+        self.assertEqual(auth.CONTRIBUTE, auth.NEEDS[("/api/photos/write", "POST")])
+
+    def test_this_pc_may_do_everything_with_no_sign_in_under_a_library_or_none(self):
+        client = self.app(security.LOCAL_DOOR).test_client()
+        for path in ("/library/api/me", "/api/me"):
+            with self.subTest(path=path):
+                reply = client.get(path)
+                self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+                said = reply.get_json()
+                self.assertEqual((True, "admin", list(auth.CAPABILITIES)), (said["this_pc"], said["role"], said["can"]))
+        self.assertEqual("library.db", client.get("/library/api/me").get_json()["library"])
+        self.assertEqual(200, self.app(security.LOCAL_DOOR, kind="tuner").test_client().get("/library/api/me").status_code)
+
+
 class InALibraryWithARoot(RemoteDoor):
     """The library's photos under a root, as the owner's are; a folder beside it the library does not hold."""
 
@@ -320,8 +356,7 @@ class InALibraryWithARoot(RemoteDoor):
                 reply = client.post("/library/api/library/bulk-edit", base_url=REMOTE, headers=SIGNED,
                                     json={"op": op, "selection": {"ids": [self.photo_id]}, "params": {}})
                 self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]))
-        for method, path in (("POST", "/library/api/photo/delete"), ("GET", "/library/api/history"),
-                             ("GET", "/library/api/settings"), ("GET", "/library/workbench/")):
+        for method, path in (("POST", "/library/api/photo/delete"), ("GET", "/library/api/settings")):
             with self.subTest(path=path):
                 reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED, json={})
                 self.assertEqual(403, reply.status_code)

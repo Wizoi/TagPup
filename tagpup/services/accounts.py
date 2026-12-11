@@ -42,6 +42,8 @@ ROLES = (VIEWER, CONTRIBUTOR)
 FAILED = "That login and password did not sign you in. Check them, or wait a while and try again."
 #: What an invite link that cannot be used any more answers.
 INVITE_GONE = "This invite link no longer works: ask for a new one."
+#: Why the last admin who can sign in is not disabled.
+LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 
 INVITE_LIFETIME = datetime.timedelta(days=7)
 #: A viewer's session, and anyone's who asked to stay signed in, sliding.
@@ -191,6 +193,25 @@ def has_people(path):
     return store.read(path, store.count_people) > 0
 
 
+def people(path):
+    """Everyone with an account, by login, for the Users page: dicts of id, login, display_name, email, admin, grants
+    ({library file name, case-folded: role}), disabled (when, or None), has_password, last_seen (or None) and locked (the
+    sign-in limit holds their login now, in this process). [] when the file is not there yet; Unavailable when it
+    cannot be read."""
+    if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
+        return []
+    rows, grants = store.read(path, lambda cur: (store.everyone(cur), store.every_grant(cur)))
+    home, now = paths.key(path), _tick()
+    with _limits_guard:
+        locked = {key[2] for key, until in _locked_until.items() if key[0] == "login" and key[1] == home and until > now}
+    held = {}
+    for person_id, library, role in grants:
+        held.setdefault(person_id, {})[library] = role
+    return [{"id": row[0], "login": row[1], "email": row[2], "display_name": row[3], "admin": bool(row[4]),
+             "disabled": row[5], "has_password": bool(row[6]), "last_seen": row[7], "locked": row[1] in locked,
+             "grants": held.get(row[0], {})} for row in rows]
+
+
 def person_by_identity(path, email=None, login=None):
     """The person an identity add-on names, by email or login, case-folded; None when there is none or they are
     disabled. It never makes an account."""
@@ -317,8 +338,12 @@ def set_grant(path, person_id, library, role, by=None, address=None):
 
 
 def disable(path, person_id, by=None, address=None):
-    """The person may no longer sign in: their sessions end and their invite no longer works."""
+    """The person may no longer sign in: their sessions end and their invite no longer works. Refused for the last admin
+    who can sign in (LAST_ADMIN): asked in the write, so two admins disabling each other at once leave one."""
     def change(conn, now):
+        found = store.person(conn, person_id=person_id)
+        if found["is_admin"] and not found["disabled_at"] and not store.admins_who_sign_in(conn, person_id):
+            return LAST_ADMIN
         changed = store.disable(conn, person_id, _text(now))
         if changed:
             store.end_sessions_of(conn, person_id)
@@ -599,6 +624,7 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
     return result
 
 
-def events(path, person_id=None):
-    """The audit trail, oldest first: (at, person_id, kind, address, detail)."""
-    return store.read(path, lambda cur: store.events(cur, person_id))
+def events(path, person_id=None, newest=None):
+    """The audit trail, oldest first: (at, person_id, kind, address, detail). With `newest`, that many of everyone's,
+    the newest first."""
+    return store.read(path, lambda cur: store.events(cur, person_id, newest))

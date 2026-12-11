@@ -283,7 +283,13 @@ SCENARIOS = {
             "identity header changes nothing), a viewer sees the grid, Today and a photo by its id of the library they are "
             "granted and no other, nothing this PC's alone and no file by its path, whatever the role; disabled, or "
             "signed out in another tab, the next request is 401; a server update keeps them signed in; the accounts "
-            "file gone is 503, never open; a proxy pointed at the owner's own door is refused, and that door is as it was."),
+            "file gone is 503, never open; a proxy pointed at the owner's own door is refused, and that door is as it was; "
+            "their pages show only what their role may do and ask nothing the door refuses, nothing editable while the "
+            "role is not known, and learn of a changed role at the next refusal."),
+    "I26": ("apps", "Managing who may sign in on the Users view: the admin account made on this PC once, never at the "
+            "remote door; family added with a role per library and a one-time link that works once; two admins adding "
+            "one login make one; the last admin is not disabled; a role changed or taken away, everyone signed out; a "
+            "library renamed leaves a grant naming none, shown so; an accounts file unreadable is 503, never nobody."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -291,7 +297,7 @@ _SCENARIO_FILES = {
     "D1": "test_a_library_from_a_newer_tagpup test_newer_library_guard_in_a_long_lived_process",
     "D2": (
         "test_journal test_maintenance test_undo_after_every_later_kind test_a_chunked_tag_write_is_one_line_of_history "
-        "test_setting_a_root"
+        "test_setting_a_root test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked"
     ),
     # test_a_photo_written_by_its_own_editors runs F1 too (the own writer's saves); its crash settles are D3's.
     "D3": (
@@ -395,7 +401,8 @@ _SCENARIO_FILES = {
     "I22": "scenario-changing-a-librarys-settings scenario-making-a-library",
     "I23": "scenario-answering-the-pages-own-question",
     "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
-    "I25": "test_the_remote_door remote-door-pages",
+    "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
+    "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -654,7 +661,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
-        "test_inviting_a_person test_signing_in "
+        "test_inviting_a_person test_signing_in test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
@@ -774,7 +781,7 @@ _SIZES = {
         "test_time_shift test_tuner_photo_copy_upright test_tuner_reads test_tuner_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_the_remote_door test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_the_remote_door test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

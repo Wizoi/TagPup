@@ -708,6 +708,8 @@ export class FakeServer {
         // Where each app is (GET /api/apps): the rail of every desktop page asks it at start (web/common/rail.js). A
         // server told no ports names none; a test of the rail answers it itself.
         || (url.includes("api/apps") ? { body: { this: "tagpup", apps: {} }, status: 200 } : undefined)
+        // Who is asking (GET /api/me, web/common/me.js): this PC, which may do everything, unless a test answers it.
+        || (/\/api\/me(\?|$)/.test(url) ? { body: { success: true, this_pc: true, role: "admin", can: ["view", "contribute", "admin", "this-pc"] }, status: 200 } : undefined)
         || (/api\/today\?/.test(url) ? { body: structuredClone(NOTHING_TODAY), status: 200 } : undefined);
       const headers = (route && route.headers) || {};
       const reply = (sent) => {

@@ -50,6 +50,13 @@ ALLOWED = {
     "/api/today/unhide": "a setting of the library, what On This Day leaves out; no face, tag or tree is written",
     "/api/sync/review/ignore": "marks a folder ignored in the review list; adds no photo (include does, and is guarded)",
     "/api/taxonomy/create": "adds a node to the tree; no face, photo or existing node changes",
+    # The accounts (the workbench's Users view): written in the home's accounts file alone.
+    "/api/accounts/first-admin": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/add": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/invite": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/grant": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/disable": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/sign-out-everywhere": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     # Decided from the code: not guarded (a folder's Time Shift is op shift of /api/library/bulk-edit, guarded whole).
     "/api/folder/rename-photos": "renames files and re-points the photo row by id; faces, tags and vectors follow the photo id, "
                                  "which the plan and the apply are keyed by",

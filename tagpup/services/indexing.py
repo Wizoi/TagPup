@@ -12,6 +12,7 @@ import tempfile
 import time
 import uuid
 
+from tagpup.core import actor
 from tagpup.core import paths
 from tagpup.core import processes
 from tagpup.core import progress_line
@@ -241,6 +242,8 @@ def index_folder(library, folder, code_folder, report=None, subfolders=True):
     # The indexer logs to a file of its run's own in data/logs as well as to this pipe, each
     # line carrying the tags of the run it is part of (tagpup.core.runs).
     runs.child_environment(env, log_to=INDEXER_LOG)
+    # Whom it indexes for: the index queue's run acts as who asked it (tagpup.jobs.indexing), and what this changes is theirs.
+    actor.child_environment(env)
     stop_file = os.path.join(tempfile.gettempdir(), "tagpup-stop-%s" % uuid.uuid4().hex)
     # Each run its own, like the stop file: two jobs at once (two libraries) do not share one.
     folders_file = os.path.join(tempfile.gettempdir(), _FOLDERS_FILE_NAME % uuid.uuid4().hex)

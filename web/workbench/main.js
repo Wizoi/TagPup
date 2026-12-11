@@ -4,6 +4,7 @@
 import { wireChrome } from './common/chrome.js';
 import { wireDialogKeys } from './common/dialog.js';
 import { wireRootsBanner } from './common/roots-banner.js';
+import { wireMe } from './common/me.js';
 import { wireHistory } from './history.js';
 import { wireSettings } from './settings.js';
 import { beforeLeaving, showView, wireViews } from './views.js';
@@ -12,11 +13,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // The header: the mark, the page's name, the library pill, the running job; and the banner of the other pages.
     const leave = wireChrome({ page: 'workbench', beforeLeaving });
     wireRootsBanner();
+    const heard = wireMe();   // what the person may do here: the rest is not shown, and a view only to whom it is
     // A view's dialogs (Manage folders, the tag tree's delete question) keep the keyboard (dialog.js).
     wireDialogKeys();
     wireViews(leave);
     wireSettings();
     wireHistory();
 
-    showView();
+    heard.then(() => showView());
 });

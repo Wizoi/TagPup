@@ -11,44 +11,66 @@
  * page and for another view, each through the page's one way out (chrome.js `leave`), so one question is asked and the
  * last way out chosen wins. A change of the hash cannot be refused, so a view left by Back or a link is asked after the
  * address changed, and Stay puts back the address of the view shown.
+ *
+ * A view is shown only to a person who may use it: what its rail entry `needs` (web/common/rail.js, the one place it is
+ * said; web/common/me.js `can`), so the page waits for /api/me before its first view (main.js). An address with no hash
+ * is given the first view the person may use (a contributor's is History); one naming a view their role may not use
+ * says so, and asks nothing. A role changed while the page is open (me.js asks again at a refusal) shows the view the
+ * address names again when what the person may see of it changed.
  */
 import { buildElement } from './common/dom.js';
-import { showHash } from './common/rail.js';
+import { can } from './common/me.js';
+import { RAIL_ENTRIES, showHash } from './common/rail.js';
 import { historyView } from './history.js';
 import { settingsView } from './settings.js';
 import { state } from './state.js';
 import { tagsView } from './tags.js';
+import { usersView } from './users.js';
 
 /** The views by the hash that names them, in the order the page offers them. */
 export const VIEWS = {
     settings: settingsView,
     tags: tagsView,
     history: historyView,
+    users: usersView,
 };
 
 /** The tab's title of the page and of each view: 'TagPup - Settings'. */
 const TITLE = 'TagPup - ';
 
+/** May the person use view `name`? What its rail entry needs (rail.js), as the server said (me.js). */
+function mayUse(name) {
+    const entry = RAIL_ENTRIES.find(each => each.page === 'workbench' && each.hash === '#' + name);
+    return Boolean(entry) && can(entry.needs);
+}
+
+/** The view the address names, shown to this person: its name, or '' (none, or one their role may not use). */
+function shownOf(asked) {
+    return Object.hasOwn(VIEWS, asked) && mayUse(asked) ? asked : '';
+}
+
 /** Show the view the address names, in place of the one shown. */
 export function showView() {
+    state.started = true;
     const asked = window.location.hash.replace(/^#/, '');
-    if (!asked && Object.keys(VIEWS).length) {
-        showHash('#' + Object.keys(VIEWS)[0]);   // whose hashchange shows it
+    const first = Object.keys(VIEWS).find(mayUse);
+    if (!asked && first) {
+        showHash('#' + first);   // whose hashchange shows it
         return;
     }
-    const name = asked;
-    const view = Object.hasOwn(VIEWS, name) ? VIEWS[name] : null;
+    const view = Object.hasOwn(VIEWS, asked) ? VIEWS[asked] : null;
     const main = document.getElementById('view');
     main.replaceChildren();
-    state.view = view ? name : '';
+    state.view = shownOf(asked);
     document.title = TITLE + (view ? view.title : 'Library');
-    if (view) {
+    if (state.view) {
         view.show(main);
         return;
     }
     main.append(buildElement('p', {
         className: 'view-missing',
-        text: asked ? `This page has nothing called “${asked}”.` : 'Nothing to show here yet.',
+        text: view ? `${view.title} is not open to your role in this library.`
+            : asked ? `This page has nothing called “${asked}”.` : 'Nothing to show here yet.',
     }));
 }
 
@@ -72,5 +94,11 @@ export function wireViews(leave) {
     window.addEventListener('hashchange', () => {
         if (state.view && window.location.hash === '#' + state.view) return;   // shown already, or put back
         leave(() => showView());
+    });
+    // A role changed (me.js's answer after a refusal): the view the address names shown again, when what this person
+    // may see of it changed. Not before the first view: the page shows it once the server has said (main.js).
+    document.addEventListener('tagpup:me', () => {
+        const asked = window.location.hash.replace(/^#/, '');
+        if (state.started && (!asked || shownOf(asked) !== state.view)) showView();
     });
 }

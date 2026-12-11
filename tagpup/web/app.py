@@ -36,8 +36,9 @@ import waitress
 from flask import Blueprint, Flask, Response, abort, current_app, g, jsonify, request
 
 from tagpup import config as tagpup_config
+from tagpup.core import actor
 from tagpup.logs import REQUESTS
-from tagpup.web import (activity_routes, auth, face_routes, folder_routes, history_routes, photo_face_routes, libraries, lifecycle as lifecycles,
+from tagpup.web import (accounts_routes, activity_routes, auth, face_routes, folder_routes, history_routes, photo_face_routes, libraries, lifecycle as lifecycles,
                         name_faces_routes, responses, roots_gate, roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes,
                         tagpup_routes, taxonomy_routes, tuner_routes, workbench_routes)
 
@@ -127,6 +128,8 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     app.before_request(roots_ingress.guard)
     app.after_request(roots_ingress.mark)
     app.before_request(_start_clock)
+    app.before_request(_act_as_the_person)
+    app.teardown_request(_done_acting)
     app.after_request(_never_cache_json)
     app.after_request(_gzip_big_json)
     app.after_request(_log_slow)
@@ -145,10 +148,12 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     app.register_blueprint(name_faces_routes.routes)
     app.register_blueprint(folder_routes.routes)
     app.register_blueprint(roots_routes.routes)
+    app.register_blueprint(accounts_routes.routes)
     app.register_blueprint(apps)
     app.register_blueprint(ROUTES[kind])
     if kind == "tagpup":
         app.register_blueprint(photo_face_routes.routes)
+    app.register_blueprint(auth.asking)
     if door == security.REMOTE_DOOR:
         app.register_blueprint(auth.routes)
     _page_routes(app)
@@ -308,6 +313,20 @@ def _api_failure(error):
         return error
     raised = error.original_exception
     return responses.error(500, str(raised) if raised is not None else error.description)
+
+
+def _act_as_the_person():
+    """before_request, the last, once the library is open (a migration it ran is this PC's): what this request changes
+    is the person's signed in at the remote door, None at the local door (tagpup.core.actor, the one carrier; the
+    journal stamps each change with it). Let go at its teardown, so a thread the server reuses carries nobody's."""
+    who = auth.person()
+    g.actor_token = actor.begin(None if who is None else actor.Actor(who.login, who.is_admin))
+
+
+def _done_acting(_error):
+    token = g.pop("actor_token", None)
+    if token is not None:
+        actor.end(token)
 
 
 def _log_failure(error):

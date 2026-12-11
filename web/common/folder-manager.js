@@ -337,6 +337,7 @@ function buildDialog() {
     const add = manager.add;
     const remove = manager.remove;
     add.browse = button('Browse...', 'btn btn-primary btn-sm', browse);
+    add.browse.dataset.needs = 'this-pc';   // a folder dialog on this PC (web/common/me.js)
     add.parent = buildElement('span', { className: 'folder-manager-parent' });
     add.path = buildElement('input', { className: 'folder-manager-path',
         attrs: { type: 'text', placeholder: "Or type a folder's path", 'aria-label': "A folder's path" } });

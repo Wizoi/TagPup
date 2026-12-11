@@ -1,0 +1,72 @@
+/**
+ * What the person may do in the page's library, as the server says (GET /api/me's `can`, tagpup/web/auth.py
+ * CAPABILITIES: 'view', 'contribute', 'admin', and 'this-pc' at this PC's own door, which may do everything). The page
+ * never states the role table: a control names the capability it needs and is hidden while the person lacks it
+ * (docs/plans/logins-roles-and-public-access.md, "The pages").
+ *
+ *     <button data-needs="admin">Delete</button>                   hidden unless the role is admin
+ *     <input data-needs-to-change="contribute">                     shown, read only unless the role contributes
+ *     if (can('contribute')) ...                                    a feature asking before it acts
+ *
+ * Asked once per page (a library chosen is another page). Until it answers, and when it cannot be read (the network,
+ * a 503), the person may do nothing: nothing editable is shown rather than everything. One that could not be read is
+ * asked again after ASK_AGAIN_MS. The server refuses by the role at once; the page learns of a changed role at its
+ * next 403 (web/common/api.js announces it as `tagpup:refused`), which asks again, once however many arrive while it
+ * is asked. Each answer is announced as `tagpup:me` for what paints from it (TagPup's verbs.js).
+ */
+import { api } from './api.js';
+
+/** How long a page whose /api/me could not be read waits before asking again. */
+const ASK_AGAIN_MS = 15000;
+
+/** The capabilities a control may name (tagpup/web/auth.py CAPABILITIES). */
+const CAPABILITIES = ['view', 'contribute', 'admin', 'this-pc'];
+
+/** A control naming a capability the root's data-may lacks is not shown, whatever its own code says of it. */
+const HIDING = CAPABILITIES.map(capability => `:root:not([data-may~="${capability}"]) [data-needs~="${capability}"]`)
+    .join(',\n') + ' { display: none !important; }';
+
+/** What the server said, the ask under way, and the timer of the next ask after a failure. */
+const known = { can: [], asking: null, again: null };
+
+/** May the person do what `capability` names, in the page's library? False until the server has said. */
+export function can(capability) {
+    return known.can.includes(capability);
+}
+
+function paint(doc) {
+    doc.documentElement.dataset.may = known.can.join(' ');
+    for (const field of doc.querySelectorAll('[data-needs-to-change]')) field.readOnly = !can(field.dataset.needsToChange);
+    doc.dispatchEvent(new CustomEvent('tagpup:me', { detail: { can: [...known.can] } }));
+}
+
+/** Ask the server what the person may do; one ask at a time. */
+export function askMe(doc = document) {
+    if (known.asking) return known.asking;
+    clearTimeout(known.again);
+    known.asking = api.fetch('/api/me').then(res => api.answered(res, ''))
+        .then(said => ({ can: Array.isArray(said.can) ? said.can.filter(c => CAPABILITIES.includes(c)) : [], read: true }),
+            () => ({ can: [], read: false }))
+        .then(({ can: may, read }) => {
+            known.asking = null;
+            known.can = may;
+            paint(doc);
+            if (!read) known.again = setTimeout(() => askMe(doc), ASK_AGAIN_MS);
+        });
+    return known.asking;
+}
+
+/** Hide what the person may not do on `doc`, ask the server, and ask again at a refusal. */
+export function wireMe(doc = document) {
+    if (!doc.getElementById('me-hides')) {
+        const style = doc.createElement('style');
+        style.id = 'me-hides';
+        style.textContent = HIDING;
+        doc.head.append(style);
+    }
+    paint(doc);
+    doc.addEventListener('tagpup:refused', (event) => {
+        if (!/\/api\/me(?:\?|$)/.test(String(event.detail && event.detail.url))) askMe(doc);
+    });
+    return askMe(doc);
+}

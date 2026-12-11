@@ -45,9 +45,11 @@ describe("the workbench page starts itself last (web/workbench/main.js)", () => 
     .map((l) => l.trim()).filter((l) => l && !l.startsWith("//"));
 
   test("its view is shown after every wire call, and nothing follows", () => {
-    const start = lines.indexOf("showView();");
+    // Once the server said what the person may do (web/common/me.js): a view is shown only to whom it is (views.js).
+    const START = "heard.then(() => showView());";
+    const start = lines.indexOf(START);
     assert.ok(start > 0, "showView() moved or changed shape; update this guard");
     assert.ok(lines.slice(0, start).some((l) => /^wire\w+\(/.test(l)), "no wire call found; update this guard");
-    assert.deepEqual(lines.slice(start), ["showView();", "});"]);
+    assert.deepEqual(lines.slice(start), [START, "});"]);
   });
 });

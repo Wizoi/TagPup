@@ -23,6 +23,7 @@
 // library; applying what it offered (Apply All, a suggestion's chip, carry-forward) writes the
 // files only. What stays held back here is what needs a row of the library's: naming faces.
 import { api, libraryIn } from './common/api.js';
+import { can } from './common/me.js';
 import { samePath } from './common/paths.js';
 import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
 import { jobsChanged } from './common/job-line.js';
@@ -87,6 +88,7 @@ function plural(count, one, many) {
 
 /** "Add this folder to ridge-track?", with what it holds. */
 export function askToAdd(found) {
+    if (!can('admin')) return;   // adding a folder is the admin's: nobody else is asked (web/common/me.js)
     const name = libraryName();
     const held = found.photos_held || 0;
     addFolderTitle.textContent = '';

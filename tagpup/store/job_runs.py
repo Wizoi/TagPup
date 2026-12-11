@@ -216,6 +216,7 @@ def claim(db_path, job, library, now, due=None, parent=None, changed=None):
                               " VALUES (?, ?, ?, 'running', ?, ?, ?)",
                               (job, library, stamp(now), file_journal.owner(), parent,
                                json.dumps(changed, sort_keys=True) if changed else None)).lastrowid
+        file_journal.made_by(conn, "job_runs", run_id)
         return Claim(run_id=run_id, abandoned=abandoned)
 
     records_only = job in RECORDS_ONLY
@@ -401,6 +402,7 @@ def record_sync(db_path, started, whole, in_step, found, changed, change_id=None
         run_id = conn.execute(
             "INSERT INTO job_runs (job, library, started, finished, outcome, changed) VALUES (?, ?, ?, ?, 'done', ?)",
             (job, library, started, stamp(time.time()), json.dumps(counts, sort_keys=True))).lastrowid
+        file_journal.made_by(conn, "job_runs", run_id)
         _prune(conn, job, library, SYNC_KEEP)
         return run_id
 

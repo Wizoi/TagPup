@@ -1,0 +1,250 @@
+/**
+ * Users, a view of the workbench page (/<library>/workbench/#users; docs/plans/logins-roles-and-public-access.md, cut
+ * 4): who may sign in at the remote door and their role in each library, over /api/accounts/* (tagpup/web/
+ * accounts_routes.py), the admin's there and this PC's at the local door.
+ *
+ * With nobody yet, on this PC, it offers only "Make the admin account". Then: the people, each with a role per library
+ * the picker lists (none, viewer, contributor; the admin is admin everywhere), a grant naming a library the picker
+ * lists no more shown as such with Remove; New invite, Sign out everywhere and Disable, the last two asked first. Add
+ * a person makes them and their invite; the one-time link is shown once, in a box with Copy, valid 7 days. Then the
+ * newest events.
+ *
+ * One write at a time: a press while one is sent is told to wait, so rapid clicks post once. Each write's answer is
+ * said, and the list read again, so what is shown is what the file holds; a reply to a read asked before the last is
+ * dropped. A refusal is the server's sentence (a login someone has, the last admin, the file unreadable).
+ */
+import { api } from './common/api.js';
+import { askYes } from './common/dialog.js';
+import { buildElement, replaceContent } from './common/dom.js';
+import { state } from './state.js';
+
+const ROLES = [['', 'No access'], ['viewer', 'Viewer'], ['contributor', 'Contributor']];
+
+function say(text) {
+    const parts = state.users.parts;
+    if (parts) parts.status.textContent = text || '';
+}
+
+/** A request's JSON, or a rejection whose message is the server's sentence. */
+function ask(path, body) {
+    const options = body === undefined ? undefined
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    return api.fetch(path, options).then(res => api.answered(res, 'The server did not answer.'));
+}
+
+/** `work()` alone: refused while another write is being sent; the list read again after, whatever it answered. */
+function oneWrite(work) {
+    const u = state.users;
+    if (u.busy) {
+        say('Wait for the last change to be answered.');
+        return Promise.resolve(null);
+    }
+    u.busy = true;
+    return work()
+        .catch(err => {
+            say(err.message || 'The server did not answer.');
+            return null;
+        })
+        .finally(() => {
+            u.busy = false;
+            readUsers();
+        });
+}
+
+function field(label, name, type = 'text') {
+    const input = buildElement('input', { attrs: { type, name, autocomplete: 'off', spellcheck: 'false' } });
+    return { input, row: buildElement('label', { className: 'users-field' }, [buildElement('span', { text: label }), input]) };
+}
+
+function button(text, title, onClick, kind = 'btn-secondary') {
+    const made = buildElement('button', { className: `btn ${kind}`, text, title, attrs: { type: 'button' } });
+    made.addEventListener('click', onClick);
+    return made;
+}
+
+/** The one-time link, shown once with Copy: what the person opens to choose their password. */
+function showLink(answer, who) {
+    const box = state.users.parts.link;
+    const input = buildElement('input', { className: 'users-link-text', attrs: { type: 'text', readonly: true, value: answer.link } });
+    const copy = button('Copy', 'Copy the link', () => {
+        input.select();
+        const copied = navigator.clipboard && navigator.clipboard.writeText
+            ? navigator.clipboard.writeText(answer.link) : Promise.reject(new Error('no clipboard'));
+        copied.then(() => say('The link is copied.'), () => say('Press Ctrl+C to copy the selected link.'));
+    });
+    replaceContent(box,
+        buildElement('p', { text: `The link for ${who}: it works once, and is valid 7 days. It is shown only now.` }),
+        buildElement('div', { className: 'users-link-row' }, [input, copy]),
+        answer.note ? buildElement('p', { className: 'users-note', text: answer.note }) : null);
+    box.classList.remove('hidden');
+}
+
+function invite(person) {
+    return oneWrite(() => ask('/api/accounts/invite', { person_id: person.id }).then(answer => {
+        showLink(answer, person.display_name);
+        say(`A new invite for ${person.display_name}: their old link, password and sessions no longer work.`);
+    }));
+}
+
+function signOutEverywhere(person) {
+    return askYes(`Sign ${person.display_name} out on every device?`, { yes: 'Sign out everywhere' }).then(yes => {
+        if (!yes) return null;
+        return oneWrite(() => ask('/api/accounts/sign-out-everywhere', { person_id: person.id })
+            .then(answer => say(`${person.display_name}: ${answer.changed} session(s) ended.`)));
+    });
+}
+
+function disable(person) {
+    return askYes(`Disable ${person.display_name}? They can no longer sign in, and are signed out everywhere.`,
+        { yes: 'Disable' }).then(yes => {
+        if (!yes) return null;
+        return oneWrite(() => ask('/api/accounts/disable', { person_id: person.id })
+            .then(() => say(`${person.display_name} is disabled.`)));
+    });
+}
+
+function setRole(person, library, role) {
+    return oneWrite(() => ask('/api/accounts/grant', { person_id: person.id, library, role: role || null })
+        .then(answer => say(answer.changed ? `${person.display_name}'s role is changed.` : 'Nothing to change.')));
+}
+
+/** A select of the roles, `role` chosen; `onChange(role)` when another is. */
+function roleSelect(role, onChange) {
+    const select = buildElement('select', { className: 'users-role' },
+        ROLES.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === (role || '') } })));
+    if (onChange) select.addEventListener('change', () => onChange(select.value));
+    return select;
+}
+
+function rolesOf(person, libraries) {
+    if (person.admin) return [buildElement('span', { text: 'Admin, every library' })];
+    const held = new Map(person.grants.filter(grant => grant.name !== null).map(grant => [grant.name, grant]));
+    const rows = libraries.map(library => {
+        const grant = held.get(library.name);
+        const role = grant ? grant.role : '';
+        return buildElement('label', { className: 'users-grant' }, [buildElement('span', { text: library.name }),
+            roleSelect(role, value => setRole(person, library.file, value))]);
+    });
+    for (const grant of person.grants.filter(g => g.name === null)) {
+        rows.push(buildElement('div', { className: 'users-grant users-gone' }, [
+            buildElement('span', { text: `${grant.library}: ${grant.role}, a library not listed (renamed or gone)` }),
+            button('Remove', 'Take this grant away', () => setRole(person, grant.library, null))]));
+    }
+    return rows;
+}
+
+function stateOf(person) {
+    if (person.disabled) return `Disabled ${person.disabled.slice(0, 10)}`;
+    const words = [];
+    if (person.locked) words.push('Locked for a while after failed sign-ins');
+    if (!person.has_password) words.push('Invited, no password yet');
+    words.push(person.last_seen ? `Last seen ${person.last_seen.replace('T', ' ').replace('Z', ' UTC')}` : 'Never signed in');
+    return words.join('. ');
+}
+
+function personRow(person, data) {
+    const you = person.id === data.you ? ' (you)' : '';
+    const actions = person.disabled ? [] : [
+        button('New invite', 'A new one-time link: their password and sessions end', () => invite(person)),
+        button('Sign out everywhere', 'End every session of theirs', () => signOutEverywhere(person)),
+        button('Disable', 'They can no longer sign in', () => disable(person)),
+    ];
+    return buildElement('tr', { data: { person: person.id } }, [
+        buildElement('td', {}, [buildElement('strong', { text: person.display_name + you }), buildElement('br'),
+            buildElement('span', { className: 'users-muted', text: person.login })]),
+        buildElement('td', { text: person.email || '' }),
+        buildElement('td', {}, rolesOf(person, data.libraries)),
+        buildElement('td', { text: stateOf(person) }),
+        buildElement('td', { className: 'users-actions' }, actions),
+    ]);
+}
+
+function peopleTable(data) {
+    return buildElement('table', { className: 'users-table' }, [
+        buildElement('thead', {}, [buildElement('tr', {},
+            ['Name', 'Email', 'Role per library', 'State', ''].map(text => buildElement('th', { text })))]),
+        buildElement('tbody', {}, data.people.map(person => personRow(person, data))),
+    ]);
+}
+
+/** Add a person: login, name, email, a role per library; their link shown once. */
+function addForm(libraries) {
+    const login = field('Login', 'login');
+    const name = field('Display name', 'display_name');
+    const email = field('Email (optional)', 'email', 'email');
+    const roles = libraries.map(library => ({ library, select: roleSelect('', null) }));
+    const add = button('Add and invite', 'Add the person and make their one-time link', () => {
+        const grants = {};
+        for (const { library, select } of roles) if (select.value) grants[library.file] = select.value;
+        const who = name.input.value.trim();
+        oneWrite(() => ask('/api/accounts/add', { login: login.input.value, display_name: who, email: email.input.value, grants })
+            .then(answer => {
+                showLink(answer, who);
+                say(`${who} is added.`);
+                for (const input of [login.input, name.input, email.input]) input.value = '';
+            }));
+    }, 'btn-primary');
+    return buildElement('section', { className: 'users-add' }, [
+        buildElement('h3', { text: 'Add a person' }), login.row, name.row, email.row,
+        ...roles.map(({ library, select }) => buildElement('label', { className: 'users-grant' },
+            [buildElement('span', { text: library.name }), select])),
+        add,
+    ]);
+}
+
+/** The first account, an admin, on this PC: offered only while nobody has one. */
+function firstAdminForm() {
+    const login = field('Login', 'login');
+    const name = field('Display name', 'display_name');
+    const password = field('Password (10 characters or more)', 'password', 'password');
+    const make = button('Make the admin account', 'The first account, an admin of every library', () =>
+        oneWrite(() => ask('/api/accounts/first-admin', { login: login.input.value, display_name: name.input.value,
+            password: password.input.value }).then(() => say('The admin account is made.'))), 'btn-primary');
+    return buildElement('section', { className: 'users-add' }, [
+        buildElement('h3', { text: 'Make the admin account' }),
+        buildElement('p', { text: 'Nobody can sign in from away from this PC yet. The first account is its admin.' }),
+        login.row, name.row, password.row, make]);
+}
+
+function eventList(events, people) {
+    const names = new Map(people.map(person => [person.id, person.login]));
+    if (!events.length) return buildElement('p', { className: 'users-muted', text: 'Nothing has happened yet.' });
+    return buildElement('ul', { className: 'users-events' }, events.map(event => buildElement('li', {}, [
+        buildElement('span', { className: 'users-muted', text: event.at.replace('T', ' ').replace('Z', '') }),
+        ` ${names.get(event.person_id) || 'someone unknown'}: ${event.kind}`,
+        event.detail ? ` (${event.detail})` : '', event.address ? `, from ${event.address}` : ''])));
+}
+
+/** The people and the events read again; a reply to a read asked before the last is dropped. */
+export function readUsers() {
+    const u = state.users;
+    if (!u.parts) return Promise.resolve();
+    const read = ++u.reads;
+    return Promise.all([ask('/api/accounts'), ask('/api/accounts/events')]).then(([data, answer]) => {
+        if (read !== u.reads || !u.parts) return;
+        const body = data.first_admin ? [firstAdminForm()]
+            : [peopleTable(data), addForm(data.libraries), buildElement('h3', { text: 'What happened' }),
+                eventList(answer.events, data.people)];
+        replaceContent(u.parts.body, ...body);
+    }).catch(err => {
+        if (read !== u.reads || !u.parts) return;
+        replaceContent(u.parts.body, buildElement('p', { className: 'users-problem', text: err.message || 'Could not read the accounts.' }));
+    });
+}
+
+function showUsers(main) {
+    const status = buildElement('p', { className: 'users-status', attrs: { role: 'status' } });
+    const link = buildElement('div', { className: 'users-link hidden' });
+    const body = buildElement('div', { className: 'users-body' }, [buildElement('p', { text: 'Reading the accounts...' })]);
+    Object.assign(state.users, { parts: { status, link, body }, busy: false });
+    main.append(buildElement('div', { className: 'users-page' }, [buildElement('h2', { text: 'Users' }), status, link, body]));
+    readUsers();
+}
+
+/** Leaving forgets the link box: it is shown once. */
+function usersLeaving(go) {
+    state.users.parts = null;
+    go();
+}
+
+export const usersView = Object.freeze({ title: 'Users', show: showUsers, leaving: usersLeaving });

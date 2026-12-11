@@ -173,6 +173,27 @@ def disable(conn, person_id, at):
                         (at, person_id)).rowcount
 
 
+def everyone(conn):
+    """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at), the
+    last the latest of their sessions' last sights and their sign-ins (a session signed out is gone; its sign-in is not)."""
+    return conn.execute(
+        "SELECT p.id, p.login, p.email, p.display_name, p.is_admin, p.disabled_at, p.password_hash IS NOT NULL, "
+        "(SELECT MAX(seen) FROM (SELECT s.last_seen_at AS seen FROM sessions s WHERE s.person_id = p.id "
+        "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')) "
+        "FROM people p ORDER BY p.login").fetchall()
+
+
+def every_grant(conn):
+    """(person_id, library, role) of every grant."""
+    return conn.execute("SELECT person_id, library, role FROM grants").fetchall()
+
+
+def admins_who_sign_in(conn, but):
+    """How many admins but person `but` are not disabled and have a password: who could sign in as admin."""
+    return conn.execute("SELECT COUNT(*) FROM people WHERE is_admin = 1 AND disabled_at IS NULL "
+                        "AND password_hash IS NOT NULL AND id != ?", (but,)).fetchone()[0]
+
+
 def grants_of(conn, person_id):
     """{library file name, case-folded: role}."""
     return dict(conn.execute("SELECT library, role FROM grants WHERE person_id = ?", (person_id,)))
@@ -255,8 +276,12 @@ def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=N
                  (at, person_id, kind, address, detail))
 
 
-def events(conn, person_id=None):
-    """(at, person_id, kind, address, detail), oldest first: everyone's, or one person's."""
+def events(conn, person_id=None, newest=None):
+    """(at, person_id, kind, address, detail), oldest first: everyone's, or one person's. With `newest`, only that many
+    of everyone's, the newest first."""
+    if person_id is None and newest is not None:
+        return conn.execute("SELECT at, person_id, kind, address, detail FROM events ORDER BY id DESC LIMIT ?",
+                            (newest,)).fetchall()
     if person_id is None:
         return conn.execute("SELECT at, person_id, kind, address, detail FROM events ORDER BY id").fetchall()
     return conn.execute("SELECT at, person_id, kind, address, detail FROM events WHERE person_id = ? ORDER BY id",

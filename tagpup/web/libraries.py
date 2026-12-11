@@ -265,15 +265,20 @@ def test_mode():
 picker = Blueprint("libraries", __name__)
 
 
+def offered():
+    """The library names the picker offers, sorted, whoever asks (tagpup.core.library.picker_names)."""
+    data_dir = tagpup_config.data_dir()
+    files = os.listdir(data_dir) if os.path.exists(data_dir) else []
+    return sorted(libraries.picker_names(files, test_mode()))
+
+
 @picker.get("/api/databases")
 def list_libraries():
     """The libraries the picker offers. A server started on a test library offers only
     test libraries (tagpup.core.library). Which one was chosen last is the browser's
     to remember (docs/findings.md, #100): the server kept it in config.ini, and wrote
     that file on every choice."""
-    data_dir = tagpup_config.data_dir()
-    files = os.listdir(data_dir) if os.path.exists(data_dir) else []
-    names = sorted(libraries.picker_names(files, test_mode()))
+    names = offered()
     person = auth.person()
     if person is not None:   # the remote door: only the libraries the person is granted (tagpup.web.auth)
         names = [name for name in names if person.role_in(libraries.for_mode(name + ".db", test_mode()))]

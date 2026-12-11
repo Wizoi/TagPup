@@ -290,7 +290,9 @@ describe("V32: around it", () => {
     for (const folder of batch) q.statuses[folder] = { status: "running", percent: 50, folder, message: "Reading metadata" };
     const ctx = await page(t, q);
     await openFolder(ctx, ROOT);
-    await ctx.tick(200);
+    // The header's line asks once the page heard it is at this PC (web/common/me.js): its first answer, the batch
+    // running, may land after the folder opened, whose Folders tab that reads again after the navigator's pause.
+    await ctx.tick(1400);
     assert.ok(ctx.following(HEAT_1) && ctx.following(HEAT_2), "the batch's folders are not followed");
     const forced = ctx.scans(ROOT, true);
     const folderReads = ctx.folderReads();

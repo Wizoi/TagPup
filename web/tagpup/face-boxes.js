@@ -33,6 +33,7 @@
 // the library does not hold ("Just look"): no faces are recorded there, and the icon is not offered.
 import { icon } from './common/icons.js';
 import { api } from './common/api.js';
+import { can } from './common/me.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { boxInContainedImage, onImageZoomChange, onImageZoomDismiss, zoomLayer, zoomedPicture } from './common/image-zoom.js';
 import { samePath } from './common/paths.js';
@@ -265,7 +266,7 @@ function faceBox(face, placed, faces) {
 /** Open the panel of a face (closing another's). `focus`: move the focus into it, for a keyboard. */
 export function openFacePanel(faceId, { focus = false } = {}) {
     const box = state.faceBoxes;
-    if (!faceById(faceId)) return;
+    if (!faceById(faceId) || !can('contribute')) return;   // the boxes say who is there; naming is a contributor's
     box.open = faceId;
     box.note = '';
     if (box.typedFor !== faceId) box.typed = '';

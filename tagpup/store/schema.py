@@ -770,6 +770,16 @@ def _a_photo_knows_its_camera(conn):
         filled += len(named)
 
 
+def _a_change_names_who_made_it(conn):
+    """Migration 41 (owner, 2026-12-11; docs/plans/logins-roles-and-public-access.md, "Who made a change", "Steady state,
+    migration, one-offs"): `changes.actor` and `job_runs.actor`, the login of the person signed in at the remote door who
+    made the change or started the run (tagpup.core.actor), NULL for this PC -- and in every row there was, which reads
+    "this PC, or before accounts". No backfill. Spelled here, not imported: a migration is frozen. Additive: two columns
+    added at the end; neither table is one the journal keys, so a change made at 40 stays undoable."""
+    conn.execute("ALTER TABLE changes ADD COLUMN actor TEXT")
+    conn.execute("ALTER TABLE job_runs ADD COLUMN actor TEXT")
+
+
 MIGRATIONS = (
     Migration(BASELINE, "the baseline: a new library, as migration 32 left one", _baseline, ADDITIVE,
               "makes every table, index and trigger of a new library in one transaction; a library below it is refused, not "
@@ -837,6 +847,14 @@ MIGRATIONS = (
               "today's photo_meta.gear (no file opened); nothing that was there changes, so no backup",
               (),
               (RowsKept("photos"),) + STANDARD),
+    # It touches no table (Migration, `touches`): a column NULL in every row there was, which is what the journal's own
+    # record and a run's mean for this PC; neither `changes` nor `job_runs` is keyed by the journal. The watch holds every
+    # row as it was; both are counted by name.
+    Migration(41, "a change names who made it", _a_change_names_who_made_it, ADDITIVE,
+              "adds changes.actor and job_runs.actor (NULL in every row there was: this PC, or before accounts); nothing "
+              "that was there changes, so no backup",
+              (),
+              (RowsKept("changes", "job_runs"),) + STANDARD),
 )
 
 LATEST = MIGRATIONS[-1].version

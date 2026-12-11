@@ -55,6 +55,10 @@ OUTSIDE_ROOTS = "Only this library's own folders can be asked for"
 NOT_HELD = "Only the photos this library holds can be changed"
 
 PUBLIC, VIEW, CONTRIBUTE, ADMIN = "public", "view", "contribute", "admin"
+#: What only this PC's own door does (security.THIS_PC_ONLY, refused by the remote door whoever asks).
+THIS_PC = "this-pc"
+#: What a page may ask a role for (GET /api/me's `can`, web/common/me.js): NEEDS's levels, then this PC's alone.
+CAPABILITIES = (VIEW, CONTRIBUTE, ADMIN, THIS_PC)
 #: The role a need asks for at least, and each role's rank.
 _ROLE = {VIEW: accounts.VIEWER, CONTRIBUTE: accounts.CONTRIBUTOR, ADMIN: accounts.ADMIN}
 _RANK = {accounts.VIEWER: 1, accounts.CONTRIBUTOR: 2, accounts.ADMIN: 3}
@@ -107,22 +111,30 @@ NEEDS = {
                         "/api/photo/automatch /api/photo/unmatch-all /api/folder/automatch /api/photo-faces/suggestions "
                         "/api/folder/suggest-start /api/folder/suggest-cancel /api/folder/auto-apply /api/taxonomy/create",
                     "POST"),
+    # History and undo: a contributor's own changes only, which the journal's service holds them to
+    # (tagpup.services.journal.why_not, NOT_YOURS; its lines list no other).
+    **_each(CONTRIBUTE, "/api/history"),
+    **_each(CONTRIBUTE, "/api/history/<int:change_id>/undo", "POST"),
     **_each(CONTRIBUTE, "/api/folder/suggest-status /api/face-matches-unmatched /api/faces/excluded "
                         "/api/people-with-counts /api/person-faces /api/photo-details /api/photos "
                         "/api/unmatched-faces/build-status /api/unmatched-faces/people /api/unmatched-faces/person-matches"),
     # Rename, Smart Rename, delete, Convert, a time shift; index, sync, add and remove folders, the folder manager;
-    # rename, merge or delete a tag; the library's settings; On This Day's hidden list, to see as much as to change;
-    # History and undo (a contributor's own only, once a change names its actor: the plan's cut 4).
+    # rename, merge or delete a tag; the library's settings; On This Day's hidden list, to see as much as to change.
     **_each(ADMIN, "/api/photo/delete /api/photo/smart-rename /api/folder/rename-photos /api/clip/convert "
                    "/api/library/selection/delete-check /api/folder/add /api/folder/remove /api/folder/index-start "
                    "/api/folder/index-cancel /api/sync /api/sync/review/ignore /api/sync/review/include "
                    "/api/taxonomy/rename /api/taxonomy/update /api/taxonomy/delete-check /api/taxonomy/delete-confirm "
-                   "/api/person/rename /api/tags/merge /api/settings /api/history/<int:change_id>/undo "
+                   "/api/person/rename /api/tags/merge /api/settings "
                    "/api/today/hide /api/today/unhide", "POST"),
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
-                   "/api/folder/subfolders /api/sync/review /api/settings /api/history /api/today/hidden"),
-    # The workbench (settings, the folder manager): the admin's.
-    **_each(ADMIN, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
+                   "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
+    # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
+    **_each(ADMIN, "/api/accounts /api/accounts/events"),
+    **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable "
+                   "/api/accounts/sign-out-everywhere", "POST"),
+    # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
+    # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
+    **_each(CONTRIBUTE, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
                    "/workbench/common/<name>.css /workbench/common/fonts/<name>.woff2 /workbench/common/icons/<name>.ico "
                    "/workbench/common/icons/<name>.png /workbench/common/icons/<name>.svg"),
 }
@@ -321,7 +333,35 @@ def _own_folders(library, need):
     return None
 
 
-# ---- The remote door's own routes: who is signed in, signing in and out, an invite accepted -----------------------
+def may(role):
+    """The levels of NEEDS a role reaches, least first: what a page offers it (CAPABILITIES)."""
+    if role is None:
+        return []
+    return [need for need in (VIEW, CONTRIBUTE, ADMIN) if _RANK[role] >= _RANK[_ROLE[need]]]
+
+
+# ---- Who is asking, at both doors ------------------------------------------------------------------------------------
+
+asking = Blueprint("me", __name__)
+
+
+@asking.get("/api/me")
+def me():
+    """Who is asking and what they may do in the library the URL names (`role`, and `can`: CAPABILITIES they reach).
+    At the remote door the person signed in: login, display name, whether admin, their role in each library granted
+    (the library's file name). At the local door this PC, which may do everything."""
+    library = request.environ.get("tagpup.library")
+    name = os.path.basename(library.path) if library is not None else None
+    if security.door() == security.LOCAL_DOOR:
+        return jsonify({"success": True, "this_pc": True, "login": None, "display_name": "This PC", "admin": True,
+                        "roles": {}, "library": name, "role": accounts.ADMIN, "can": list(CAPABILITIES)})
+    who = person()
+    role = who.role_in(name) if name else (accounts.ADMIN if who.is_admin else None)
+    return jsonify({"success": True, "this_pc": False, "login": who.login, "display_name": who.display_name,
+                    "admin": who.is_admin, "roles": dict(who.roles), "library": name, "role": role, "can": may(role)})
+
+
+# ---- The remote door's own routes: signing in and out, an invite accepted ---------------------------------------------
 
 routes = Blueprint("auth", __name__)
 
@@ -345,15 +385,6 @@ def _signed_in(result, keep):
 def _unavailable(error):
     logger.warning("%s: %s", UNAVAILABLE, error)
     return responses.error(503, UNAVAILABLE)
-
-
-@routes.get("/api/me")
-def me():
-    """Who is signed in: login, display name, whether admin, and their role in each library they are granted (the
-    library's file name)."""
-    who = person()
-    return jsonify({"success": True, "login": who.login, "display_name": who.display_name, "admin": who.is_admin,
-                    "roles": dict(who.roles)})
 
 
 @routes.post("/api/signin")

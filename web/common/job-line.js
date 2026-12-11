@@ -16,6 +16,10 @@
  * a page that follows its library's index queue to its ends -- TagPup's web/tagpup/suggestions.js, TagTuner's
  * web/tuner/indexing.js -- follows it from these answers, asking nothing of its own while it runs, and learns from each the
  * runs that ended since the last it heard (endsHeard).
+ *
+ * Asked at this PC's own door only, once the page has heard so (web/common/me.js `this-pc`, its `tagpup:me`): the remote
+ * door refuses Now whoever asks (security.THIS_PC_ONLY), since it names every library's work, so a page there asks
+ * nothing it would be refused, shows no line, and follows no index from it.
  */
 import { api } from './api.js';
 import { askOwner } from './dialog.js';
@@ -74,7 +78,7 @@ export function endsHeard(before, indexing) {
 
 /** Something was just started here (folders queued): the line asks at once rather than at its next turn. */
 export function jobsChanged() {
-    if (asking) asking.soon();
+    if (asking && !asking.stopped) asking.soon();
 }
 
 /** Status's Now answered (web/activity/now.js): the line says it, as its own ask would have. */
@@ -214,6 +218,13 @@ export function jobLine(here) {
     }
 
     shown = { heard: heardNow, said };
-    if (here) asking = poller('job-line', load, EVERY, said).start();
+    if (here) {
+        const line = asking = poller('job-line', load, EVERY, said);
+        document.addEventListener('tagpup:me', (event) => {
+            const atThisPc = ((event.detail || {}).can || []).includes('this-pc');
+            if (atThisPc && line.stopped) line.start();
+            else if (!atThisPc) line.stop();
+        });
+    }
     return root;
 }

@@ -1,4 +1,5 @@
 // TagPup's page: moving between photos, by key, swipe or drag.
+import { can } from './common/me.js';
 import { state } from './state.js';
 import { pathKey } from './common/paths.js';
 import { dialogOpen } from './common/dialog.js';
@@ -127,7 +128,7 @@ export function wireKeyboard() {
         // alone.
         if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'd' || e.key === 'D')) {
             e.preventDefault();
-            carryTagsForward();
+            if (can('contribute')) carryTagsForward();
             return;
         }
         if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
@@ -137,7 +138,7 @@ export function wireKeyboard() {
         }
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === 'Delete') {
-            if (!e.shiftKey) pressDelete(e);
+            if (!e.shiftKey && can('admin')) pressDelete(e);
             return;
         }
 

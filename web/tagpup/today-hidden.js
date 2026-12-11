@@ -5,6 +5,7 @@
  * is open (today-page.js todayChanged); numbered, and a reply for a library left since is dropped.
  */
 import { api, libraryIn } from './common/api.js';
+import { can } from './common/me.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { holdFocus, releaseFocus } from './common/dialog.js';
 import { state } from './state.js';
@@ -44,6 +45,7 @@ function drawHidden() {
 
 /** Read what is hidden; drawn only if it is still the last asked, of this library, with the sheet open. */
 export function askHidden() {
+    if (!can('admin')) return Promise.resolve();   // the hidden list is the admin's: not asked for anyone else (#4318)
     const asked = ++state.today.hiddenAsked;
     const library = libraryIn(window.location.pathname);
     const current = () => state.today.hiddenOpen && asked === state.today.hiddenAsked && library === libraryIn(window.location.pathname);
