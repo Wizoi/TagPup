@@ -7,6 +7,9 @@
  *  - while the first reply is slow the page is usable: Browse leaves Home and the late reply draws nothing;
  *  - a card's grid opened from Home closes it, and Back returns to Home, Forward to the grid -- as a browser goes Back,
  *    with no hashchange between two addresses that differ in more than their hash; the rail's Home works after it;
+ *  - Back, or the crumb "Back to On This Day" on what was opened from it, returns to Home as it was left (owner
+ *    2026-12-11): its width, where it was scrolled to, the print shown large; the crumb goes as many places back as it
+ *    takes, and is gone once Home is, or once a place is made after going Back past it;
  *  - the title is the window in words, never the library's span of years ("December 10", not "December 10, 1970 to 2025");
  *  - rapid date presses: each sends a request, and only the reply to the last is drawn, whichever lands last;
  *  - the library switched while a reply is out: the reply of the library left is dropped, never drawn over the new one;
@@ -138,6 +141,96 @@ describe("Home, the page TagPup opens on", () => {
     await flush(ctx.window, 6);
     await pressRail(ctx, "home");
     assert.ok(onHome(ctx), "the rail's Home did nothing after Back and Forward");
+  });
+});
+
+describe("coming back to Home as it was left", () => {
+  /** Today's page scrolls as a browser's does: jsdom lays nothing out, so its scrollTop is a value the test sets. */
+  const scrollable = (ctx) => {
+    const page = ctx.document.getElementById("today-page");
+    Object.defineProperty(page, "scrollTop", { value: 0, writable: true, configurable: true });
+    return page;
+  };
+  const crumbs = (ctx) => [...ctx.document.querySelectorAll(".back-to-today")];
+  const crumbShown = (ctx) => !ctx.document.querySelector("#folder-view-top .back-to-today").hidden;
+  const pressed = (ctx) => ctx.document.querySelector('#today-page [data-scope][aria-pressed="true"]').dataset.scope;
+  const holdBrowserHashchange = (ctx) => ctx.window.addEventListener("hashchange", (event) => {
+    if (event.isTrusted) event.stopImmediatePropagation();
+  }, true);
+
+  test("Back from a card's grid: Home on the width pressed, scrolled where it was; the crumb shown only off Home", async (t) => {
+    const ctx = await openPage(t);
+    const page = scrollable(ctx);
+    await reply(ctx, 0, "day");
+    assert.equal(crumbs(ctx).length, 2, "a crumb on the grid and one on the photo open over it");
+    assert.ok(crumbs(ctx).every((crumb) => crumb.hidden), "a crumb on Home itself");
+    click(ctx.window, ctx.document.querySelector('#today-page [data-scope="week"]'));
+    await reply(ctx, 1, "month");
+    page.scrollTop = 420;
+    holdBrowserHashchange(ctx);
+    click(ctx.window, ctx.document.querySelector("#today-wall .today-see-all"));
+    await flush(ctx.window, 4);
+    assert.equal(onHome(ctx), false);
+    assert.ok(crumbShown(ctx), "no way back to On This Day on the grid opened from it");
+    page.scrollTop = 0;   // a hidden page forgets where it was scrolled to
+    ctx.window.history.back();
+    await flush(ctx.window, 6);
+    assert.ok(onHome(ctx), "Back did not return to Home");
+    assert.equal(pressed(ctx), "week", "Home came back on another width");
+    assert.equal(page.scrollTop, 420, "Home came back at the top, not where it was left");
+    assert.match(ctx.out.at(-1).url, /scope=week$/);
+    await reply(ctx, ctx.out.length - 1, "month");
+    assert.equal(page.scrollTop, 420, "the reply drawn on the return moved it");
+    assert.equal(crumbShown(ctx), false, "the crumb stayed on Home");
+    ctx.window.history.forward();
+    await flush(ctx.window, 6);
+    assert.ok(crumbShown(ctx), "Forward onto the grid lost the crumb");
+    click(ctx.window, ctx.document.querySelector("#folder-view-top .back-to-today"));
+    await flush(ctx.window, 6);
+    assert.ok(onHome(ctx), "the crumb did not return to Home");
+    assert.equal(pressed(ctx), "week");
+  });
+
+  test("the crumb goes back past every place opened after Home, to the print shown large as it was left", async (t) => {
+    const ctx = await openPage(t);
+    await reply(ctx, 0, "day");
+    holdBrowserHashchange(ctx);
+    ctx.server.on("/api/library/ids", { source: {}, total: 1, ids: [1], videos: [], complete: true })
+      .on("/api/library/cards", { cards: [] });
+    click(ctx.window, ctx.document.querySelector('#today-wall .today-print[data-id="1"] .today-pic'));
+    click(ctx.window, ctx.document.getElementById("today-lb-folder"));
+    await flush(ctx.window, 8);
+    assert.equal(onHome(ctx), false);
+    const { openLibraryView } = pageExports(ctx.window, "web/tagpup/library-view.js");
+    openLibraryView({ kind: "all", value: null, recursive: false });   // and on, to the whole library, from the folder
+    await flush(ctx.window, 8);
+    assert.match(ctx.window.location.search, /^\?view=all/);
+    assert.ok(crumbShown(ctx), "the crumb left with the second place opened from Home");
+    click(ctx.window, ctx.document.querySelector("#folder-view-top .back-to-today"));
+    await flush(ctx.window, 8);
+    assert.ok(onHome(ctx), "the crumb did not go back the two places to Home");
+    await reply(ctx, ctx.out.length - 1, "day");
+    assert.ok(ctx.document.getElementById("today-lightbox").classList.contains("active"), "the print shown large is not shown again");
+    assert.match(ctx.document.getElementById("today-lb-folder").textContent, /2019/);
+  });
+
+  test("a place made after going Back past Home has no crumb to it", async (t) => {
+    const ctx = await openPage(t);
+    await reply(ctx, 0, "day");
+    holdBrowserHashchange(ctx);
+    click(ctx.window, ctx.document.querySelector("#today-wall .today-see-all"));
+    await flush(ctx.window, 4);
+    await pressRail(ctx, "home");      // Home again, over the grid, in the grid's own place
+    await pressRail(ctx, "browse");    // and closed there: that place no longer shows Home
+    assert.equal(crumbShown(ctx), true, "the place Home was first left from is still behind");
+    ctx.window.history.back();
+    await flush(ctx.window, 6);
+    assert.ok(onHome(ctx));
+    await pressRail(ctx, "browse");    // Home closed in the place it was left from
+    const { openLibraryView } = pageExports(ctx.window, "web/tagpup/library-view.js");
+    openLibraryView({ kind: "all", value: null, recursive: false });
+    await flush(ctx.window, 6);
+    assert.equal(crumbShown(ctx), false, "a crumb to a place that no longer shows Home");
   });
 });
 

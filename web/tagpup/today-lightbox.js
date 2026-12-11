@@ -77,7 +77,7 @@ function toTheLibrary(open) {
     const view = folderView(pick);
     closeLightbox();
     state.moves.anchor = { id: pick.id, folder: view.value, toKind: 'library', open };
-    upper.leaveTodayFor(view);
+    upper.leaveTodayFor(view, { pick: pick.id });
 }
 
 /** Put it away; a clip playing in it stops. */
