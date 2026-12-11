@@ -442,18 +442,18 @@ class OneNameTwoPorts(unittest.TestCase):
     the name with a port: TAGPUP_REMOTE_HOSTS names the port, and each door refuses the other's."""
 
     def test_the_remote_door_is_the_name_at_its_port_and_the_local_door_refuses_it(self):
-        with mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": "pond.example.ts.net",
-                                          "TAGPUP_REMOTE_HOSTS": "pond.example.ts.net:8443"}):
+        with mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": "pc.example-tailnet.ts.net",
+                                          "TAGPUP_REMOTE_HOSTS": "pc.example-tailnet.ts.net:8443"}):
             self.assertEqual([], security.both_doors())
             remote = security.hosts_of(security.REMOTE_DOOR)
-            self.assertIsNone(security.refusal("pond.example.ts.net:8443", "https://pond.example.ts.net:8443", remote))
-            self.assertIsNotNone(security.refusal("pond.example.ts.net", None, remote))
-            self.assertIsNotNone(security.refusal("pond.example.ts.net:9443", None, remote))
+            self.assertIsNone(security.refusal("pc.example-tailnet.ts.net:8443", "https://pc.example-tailnet.ts.net:8443", remote))
+            self.assertIsNotNone(security.refusal("pc.example-tailnet.ts.net", None, remote))
+            self.assertIsNotNone(security.refusal("pc.example-tailnet.ts.net:9443", None, remote))
             local = security.hosts_of(security.LOCAL_DOOR)
             barred = security.barred_at(security.LOCAL_DOOR)
-            self.assertIsNone(security.refusal("pond.example.ts.net", "https://pond.example.ts.net", local, barred))
-            self.assertIsNotNone(security.refusal("pond.example.ts.net:8443", None, local, barred))
-            self.assertIsNotNone(security.refusal("pond.example.ts.net", "https://pond.example.ts.net:8443", local,
+            self.assertIsNone(security.refusal("pc.example-tailnet.ts.net", "https://pc.example-tailnet.ts.net", local, barred))
+            self.assertIsNotNone(security.refusal("pc.example-tailnet.ts.net:8443", None, local, barred))
+            self.assertIsNotNone(security.refusal("pc.example-tailnet.ts.net", "https://pc.example-tailnet.ts.net:8443", local,
                                                   barred))
 
     def test_this_pcs_own_name_at_any_port_is_never_the_remote_doors(self):

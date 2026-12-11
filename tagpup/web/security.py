@@ -157,7 +157,7 @@ def allowed_hosts():
 def remote_hosts():
     """The hosts a request at the remote door may be for: the names in TAGPUP_REMOTE_HOSTS (comma-separated, exact),
     the names a proxy on this PC is reached by (`photos.example.org`); never this PC's own. A name may carry its port
-    (`pond.example.ts.net:8443`): then only that name at that port is the remote door's, and the local door refuses it,
+    (`pc.example-tailnet.ts.net:8443`): then only that name at that port is the remote door's, and the local door refuses it,
     so one name a proxy answers on two ports serves both doors (`tailscale serve`, one name a machine). None set: the
     remote door is not bound (tagpup_web.py), and an app of it answers no Host."""
     return _named("TAGPUP_REMOTE_HOSTS")
