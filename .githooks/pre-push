@@ -1,8 +1,13 @@
 #!/bin/sh
 # git's pre-push hook (`git config core.hooksPath .githooks`): the checks a checkout keeps outside this repository.
-# The program TAGPUP_PRE_PUSH names is run with git's arguments (the remote's name and address) and the refs being
-# pushed on its input, as git gives them to a pre-push hook; it refuses the push by exiting non-zero. With
-# TAGPUP_PRE_PUSH unset nothing is run. The owner's list of real names to keep out of a public push lives in such a
+# The program named is run with git's arguments (the remote's name and address) and the refs being pushed on its
+# input, as git gives them to a pre-push hook; it refuses the push by exiting non-zero. It is named by the environment
+# variable TAGPUP_PRE_PUSH when that is set (set and empty: nothing is run), else by the checkout's git config
+# `tagpup.prePush`, which every worktree of the checkout reads, and a shell started before the variable was set does
+# not miss. Neither: nothing is run. The owner's list of real names to keep out of a public push lives in such a
 # program, so the list itself is never in the repository.
+if [ -z "${TAGPUP_PRE_PUSH+set}" ]; then
+  TAGPUP_PRE_PUSH=$(git config --get tagpup.prePush)
+fi
 [ -n "$TAGPUP_PRE_PUSH" ] || exit 0
 exec "$TAGPUP_PRE_PUSH" "$@"

@@ -1,6 +1,7 @@
 /**
- * git's pre-push hook (.githooks/pre-push): a push runs the program TAGPUP_PRE_PUSH names, which refuses it by
- * exiting non-zero; with it unset the push goes. The scenario: the owner pushes the public repository and a private
+ * git's pre-push hook (.githooks/pre-push): a push runs the program TAGPUP_PRE_PUSH names, or with the variable
+ * unset the one the checkout's git config `tagpup.prePush` names, which refuses it by exiting non-zero; with the
+ * variable set empty the push goes. The scenario: the owner pushes the public repository and a private
  * check, kept outside it, finds a real name in what is pushed.
  */
 import { test } from "node:test";
@@ -33,6 +34,14 @@ test("a push runs the private check TAGPUP_PRE_PUSH names, which refuses it; wit
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /refused .*remote\.git: HEAD \w+ refs\/heads\/main/);
   assert.notEqual(git(remote, {}, "rev-parse", "--verify", "-q", "refs/heads/main").status, 0, "nothing was pushed");
+
+  // A shell started before the variable was set does not have it: the checkout's own config names the check.
+  git(clone, {}, "config", "tagpup.prePush", check);
+  const unset = { ...process.env };
+  delete unset.TAGPUP_PRE_PUSH;
+  const byConfig = spawnSync("git", ["push", "-q", remote, "HEAD:refs/heads/main"], { cwd: clone, encoding: "utf8", env: unset });
+  assert.notEqual(byConfig.status, 0, "the check the config names ran");
+  assert.match(byConfig.stderr, /refused /);
 
   const env = { TAGPUP_PRE_PUSH: "" };
   assert.equal(git(clone, env, "push", "-q", remote, "HEAD:refs/heads/main").status, 0);
