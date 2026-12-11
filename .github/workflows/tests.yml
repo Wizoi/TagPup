@@ -7,6 +7,10 @@
 # the CPU build and nothing is downloaded from Hugging Face.
 #
 # A schedule runs only from the default branch's copy of this file (main): the nightly run starts once main holds it.
+#
+# Run by hand with tier `map`, it makes the per-test coverage map (tools/test_map.py, every Python test file: never on
+# the owner's PC) instead of running the suite, and keeps tests/coverage_map.txt.xz as the run's artifact, for a commit
+# on top of the one it names.
 name: tests
 
 on:
@@ -16,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: "fast, or all for every tier"
+        description: "fast; all for every tier; or map to make tests/coverage_map.txt.xz"
         default: all
 
 concurrency:
@@ -45,6 +49,8 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
             echo "ref=$TRUNK" >> "$GITHUB_OUTPUT"; echo "args=" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.tier }}" = "map" ]; then
+            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"; echo "args=map" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.tier }}" != "fast" ]; then
             echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"; echo "args=" >> "$GITHUB_OUTPUT"
           else
@@ -117,7 +123,21 @@ jobs:
           restore-keys: tagpup-test-cache-
 
       - name: The suite
+        if: steps.plan.outputs.args != 'map'
         run: .venv/Scripts/python.exe -u tools/run_tests.py ${{ steps.plan.outputs.args }}
+
+      - name: The coverage map
+        if: steps.plan.outputs.args == 'map'
+        run: .venv/Scripts/python.exe -u tools/test_map.py
+
+      - name: Keep the coverage map
+        if: steps.plan.outputs.args == 'map'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-map-${{ github.sha }}
+          path: tests/coverage_map.txt.xz
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Keep the test cache for the next runs
         if: always() && github.event_name == 'schedule'
