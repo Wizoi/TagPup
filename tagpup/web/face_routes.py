@@ -87,7 +87,7 @@ def face_matches():
     if not library_there(library):
         return jsonify([])
     try:
-        return jsonify(identify_service.face_matches(library, face_id, named(library)))
+        return jsonify(identify_service.face_matches(library, face_id, named(library), state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
 
@@ -100,7 +100,8 @@ def people_faces():
     library = state.require()
     if not library_there(library):
         return jsonify({})
-    return jsonify(identify_service.for_pages(library, identify_jobs.representative_faces(library, identify_cache.of(library))))
+    return jsonify(identify_service.for_pages(library, identify_jobs.representative_faces(library, identify_cache.of(library)),
+                                              state.withheld()))
 
 
 @routes.get("/api/people-face-samples")
@@ -113,7 +114,8 @@ def people_face_samples():
     library = state.require()
     if not library_there(library):
         return jsonify({})
-    return jsonify(identify_service.for_pages(library, identify_jobs.face_samples(library, identify_cache.of(library))))
+    return jsonify(identify_service.for_pages(library, identify_jobs.face_samples(library, identify_cache.of(library)),
+                                              state.withheld()))
 
 
 # ---- The writes of one face ------------------------------------------------------------------

@@ -49,6 +49,8 @@ def picks(conn, source, among=None):
     if found is None:
         return []
     where, params = found
+    extra, withheld = library_view.withheld_where(conn)   # a viewer's connection: the hidden tag's photos left out
+    where, params = where + extra, tuple(params) + withheld
     if among is not None:
         narrowed = library_view.member_where(conn, among)
         if narrowed is None:
@@ -90,21 +92,30 @@ def people(conn, ids):
 
 def first_year(conn):
     """The first plausible year a photo of the library is of (library_view.FIRST_PLAUSIBLE_YEAR), or None when no photo is
-    dated: one seek of idx_photos_year."""
-    return conn.execute("SELECT MIN(year) FROM photos WHERE year >= ?", (library_view.FIRST_PLAUSIBLE_YEAR,)).fetchone()[0]
+    dated: idx_photos_year walked from its first plausible year, stopped at the first photo. On a viewer's connection, of the
+    photos it is shown (library_view.withheld_where), so the window Today offers a viewer starts at a year holding one."""
+    extra, withheld = library_view.withheld_where(conn, "id")
+    found = conn.execute("SELECT year FROM photos WHERE year >= ?%s ORDER BY year LIMIT 1" % extra,
+                         (library_view.FIRST_PLAUSIBLE_YEAR,) + withheld).fetchone()
+    return found[0] if found else None
 
 
 def month_days(conn, first, last):
     """The month-days ("MM-DD") the photos of the years `first` to `last` were taken on, as a set: a range of
-    idx_photos_year, which holds `taken`. What the fallback looks for the nearest of when a window holds nothing."""
+    idx_photos_year, which holds `taken`. What the fallback looks for the nearest of when a window holds nothing. On a
+    viewer's connection, of the photos it is shown (library_view.withheld_where)."""
+    extra, withheld = library_view.withheld_where(conn, "id")
     return {"%s-%s" % (taken[:2], taken[3:]) for (taken,) in conn.execute(
-        "SELECT DISTINCT substr(taken, 6, 5) FROM photos WHERE year BETWEEN ? AND ? AND taken IS NOT NULL", (first, last))}
+        "SELECT DISTINCT substr(taken, 6, 5) FROM photos WHERE year BETWEEN ? AND ? AND taken IS NOT NULL" + extra,
+        (first, last) + withheld)}
 
 
 def busiest(conn, first, last, count):
     """The `count` dates ("YYYY-MM-DD") of the years `first` to `last` holding the most photos -- clips not counted --, the
     busiest first (ties by date): a range of idx_photos_year, grouped. What a library with no photo of a past year shows in
-    turn."""
+    turn. On a viewer's connection, counted of the photos it is shown (library_view.withheld_where)."""
+    extra, withheld = library_view.withheld_where(conn, "id")
     return ["%s-%s-%s" % (day[:4], day[5:7], day[8:10]) for (day, _held) in conn.execute(
         "SELECT substr(taken, 1, 10) AS day, COUNT(*) AS held FROM photos WHERE year BETWEEN ? AND ? AND taken IS NOT NULL"
-        " AND kind = ? GROUP BY day ORDER BY held DESC, day LIMIT ?", (first, last, library_view.PHOTO, count))]
+        " AND kind = ?%s GROUP BY day ORDER BY held DESC, day LIMIT ?" % extra,
+        (first, last, library_view.PHOTO) + withheld + (count,))]

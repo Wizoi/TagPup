@@ -347,16 +347,17 @@ BEING_DELETED = "This video is being deleted."
 NOT_A_CLIP = "This file is not a video."
 
 
-def photo_path(library, photo_id):
+def photo_path(library, photo_id, withheld=None):
     """The native path of photo `photo_id` of `library`, a photo and not a clip (photos.kind): what /api/photo-file
     serves a request naming its photo by id (tagpup.web.responses.photo). Raises NotFound -- with its sentence -- for an
     id the library has no photo of, and for a clip's (its picture is its poster, by thumbnails.url);
-    paths.RootsError for a photo under a root this machine does not place. Whether its file is there is page_copy's."""
+    paths.RootsError for a photo under a root this machine does not place. Whether its file is there is page_copy's. A
+    photo a viewer is not shown (`withheld`, tagpup.web.state.withheld) is no photo to them."""
     row = None
     if 0 < photo_id < 2 ** 63:   # an id SQLite cannot hold names no photo: a sentence, not an overflow
         conn = db.connect(db.readonly_uri(library.path), uri=True)
         try:
-            row = photos.path_and_kind(conn, photo_id)
+            row = None if store_view.withholds(conn, withheld, photo_id) else photos.path_and_kind(conn, photo_id)
         finally:
             conn.close()
     if row is None or row[1] == "video":
@@ -364,17 +365,18 @@ def photo_path(library, photo_id):
     return row[0]
 
 
-def video(library, photo_id):
+def video(library, photo_id, withheld=None):
     """The Video of photo `photo_id` of `library`. Raises NotFound -- with its sentence -- for an id the library has no
     photo of, one that is a photo and not a video (photos.kind), and one whose file is not there; Unavailable when the
     file is on a share that is away or refuses to be read (shares.reachable_stamp: a 503, try again);
     paths.RootsError for a video under a root this machine does not place; Conflict (BEING_DELETED) while a delete of its
-    file is under way (recycle_bin.being_deleted), from the panel's Delete or a bulk Delete, in any library holding it."""
+    file is under way (recycle_bin.being_deleted), from the panel's Delete or a bulk Delete, in any library holding it. A
+    clip a viewer is not shown (`withheld`, photo_path's) is no video to them."""
     row = None
     if 0 < photo_id < 2 ** 63:   # an id SQLite cannot hold names no photo: a sentence, not an overflow
         conn = db.connect(db.readonly_uri(library.path), uri=True)
         try:
-            row = photos.path_and_kind(conn, photo_id)
+            row = None if store_view.withholds(conn, withheld, photo_id) else photos.path_and_kind(conn, photo_id)
         finally:
             conn.close()
     if row is None or row[1] != "video":
@@ -479,14 +481,21 @@ def box_shape(photo_path):
     return {"size": [width, height], "turn": turn}
 
 
-def face_crop(library, face_id):
+def face_crop(library, face_id, withheld=None):
     """A face's crop, as JPEG bytes: kept in its row, or cut from its photo and kept
     there the first time it is asked for. Both servers had a copy of this, and each
-    wrote the crop back on a connection of its own, without the write lock.
+    wrote the crop back on a connection of its own, without the write lock. A face on a
+    photo a viewer is not shown (`withheld`, photo_path's) is no face to them.
 
     Raises ValueError for a box that cannot be read.
     """
     found = faces.crop_of(library.path, face_id)
+    if found and withheld:
+        conn = db.connect(db.readonly_uri(library.path), uri=True)
+        try:
+            found = None if store_view.withholds(conn, withheld, face_id=face_id) else found
+        finally:
+            conn.close()
     if not found:
         raise NotFound("Face not found")
     photo_path, box, crop = found

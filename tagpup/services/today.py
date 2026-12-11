@@ -123,7 +123,7 @@ def _asked(scope, md):
     return "in " + _MONTHS[int(md[:2]) - 1]
 
 
-def story(library, md, year, scope=None, among=None):
+def story(library, md, year, scope=None, among=None, withheld=None):
     """{"window", "years", "hero", "fallback"} of the date `md` of `year` in `scope` (None: DAY): `window` the window
     shown (library_view.described: what the grid of it opens), `years` its cards, newest first, each {"year", "ago",
     "title", "window" (that year's alone), "picks": [{"id", "path", "taken", "kind", "thumb", "width", "height", "mtime",
@@ -142,7 +142,7 @@ def story(library, md, year, scope=None, among=None):
     window_of(md, year, scope)   # a scope that is none is refused before the library is opened
     among = among_of(library, among)
     hidden = hidden_of(library)
-    conn = library_view.opened(library)
+    conn = library_view.opened(library, withheld)
     try:
         db.begin(conn)
         reply = _story(conn, _md(date), date, scope, hidden)
@@ -471,7 +471,7 @@ def limit_of(text):
     return int(text)
 
 
-def cloud(library, window, raw=False, limit=None):
+def cloud(library, window, raw=False, limit=None, withheld=None):
     """{"window", "total", "raw", "items"}: the people and the tags of the photos Today shows of `window` (a `day` source's
     text, "MM-DD..MM-DD,YYYY..YYYY": the reply's `window` of /api/today, or a card's), `total` how many photos those are.
     Each item {"kind": "person" or "tag", "count", "score", "source"} -- a person's with "person" ("id:<n>", its node),
@@ -486,12 +486,12 @@ def cloud(library, window, raw=False, limit=None):
     window = library_view.day_of(str(window or ""))
     limit = limit_of(limit)
     hidden = hidden_of(library)
-    conn = library_view.opened(library)
+    conn = library_view.opened(library, withheld)
     try:
         db.begin(conn)
         found = store.picks(conn, _day(window, hidden))
         here = view_store.tally(conn, ids=[pick.id for pick in found])
-        overall = _overall.get(conn, paths.key(db.file_of(conn)))
+        overall = _overall.get(conn, (paths.key(db.file_of(conn)), withheld))
         people = person_ids.read(conn)
         hidden_tags = taxonomy.hidden_tags(conn)
     finally:

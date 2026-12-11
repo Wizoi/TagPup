@@ -152,13 +152,13 @@ class TheSettingsPage(unittest.TestCase):
         shown = {s["key"]: s for group in answer["groups"] for s in group["settings"]}
         everything = {key for key, d in validation.SETTINGS.items() if d["group"] != "today"}
         self.assertEqual(("library", True, everything), (answer["library"], answer["stamped"], set(shown)))
-        self.assertEqual(11, len(everything), "the 14 declared, but Hidden from Today's 3")
+        self.assertEqual(12, len(everything), "the 15 declared, but Hidden from Today's 3")
         for key in everything:
             for field in ("label", "type", "default", "info", "locked", "consequences"):
                 self.assertEqual(shown[key][field], validation.SETTINGS[key][field], (key, field))
         self.assertEqual("40", shown["audit.cap_gb"]["value"])
         groups = {g["name"]: g for g in answer["groups"]}
-        self.assertEqual(["clip", "face-model", "library", "suggest", "renaming", "audit"], list(groups))
+        self.assertEqual(["clip", "face-model", "library", "suggest", "renaming", "audit", "access"], list(groups))
         # The library's folders change nothing already made: not locked.
         self.assertEqual({"clip", "face-model"}, {name for name, g in groups.items() if g["locked"]})
 

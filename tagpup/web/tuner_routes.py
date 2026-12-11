@@ -139,7 +139,7 @@ def photo_file():
     # by its path to this PC's own browser only (#4293).
     return responses.photo(request.args.get("id"), request.args.get("path"), request.args.get("size"),
                            upright=request.args.get("upright") == "1",
-                           library_of=state.require, own_browser=security.own_browser())
+                           library_of=state.require, own_browser=security.own_browser(), withheld=state.withheld())
 
 
 @routes.get("/api/face-crop")
@@ -148,7 +148,7 @@ def face_crop():
     library = state.require()
     face_id = _int_arg("id", "id")
     try:
-        crop = photo_actions.face_crop(library, face_id)
+        crop = photo_actions.face_crop(library, face_id, state.withheld())
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -165,7 +165,8 @@ def people():
     hidden from autocomplete: it answers "does this person exist?", which a hidden person does; without it, what is offered
     while typing."""
     library = state.require()
-    return jsonify(people_service.records(library, include_hidden=request.args.get("include_hidden", "0") == "1"))
+    return jsonify(people_service.records(library, include_hidden=request.args.get("include_hidden", "0") == "1",
+                                          withheld=state.withheld()))
 
 
 @routes.get("/api/people-with-counts")

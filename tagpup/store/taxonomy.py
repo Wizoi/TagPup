@@ -73,15 +73,12 @@ def ensure_node(conn, text, tree=None, edited=False):
     own at the top, never a person's name. `tree` is the derived.Tree the caller holds (kept up to date here). `edited`: the
     caller is inside a tree_edit of its own (derived's batch makes many nodes in one). Idempotent: the second call finds the
     node the first made."""
-    path = vocabulary.normalize(text)
-    if not path:
+    if not vocabulary.normalize(text):
         return None, False
     tree = tree or derived.Tree.read(conn)
-    spelled, level, hit = _walk(tree, path)
-    parts = vocabulary.segments(path)
+    new, hit = spelling(conn, text, tree=tree)
     if hit is not None:
         return hit, False
-    new = unicodedata.normalize("NFC", vocabulary.SEPARATOR.join(([spelled] if spelled else []) + parts[level:]))   # one form
     try:
         refuse_child_of_person(conn, new)
     except person_ids.PersonHasNoChildren:
@@ -108,16 +105,30 @@ def _walk(tree, path):
     return spelled, len(parts), tree.find(spelled)
 
 
+def spelling(conn, text, tree=None):
+    """(`text` as the tree spells it, the id of the node it names or None): each level the tree holds spelled as the tree
+    spells it, found as derived.Tree finds a keyword (exactly, else without case, in one Unicode form), the levels it does
+    not hold as typed, in one form (NFC); ("", None) for a text with no levels. THE fold of every maker of a node
+    (ensure_node, services.tags.create) and of the hidden tag's setting, so that none makes or names a node differing from
+    another only in case. `tree` is the derived.Tree the caller holds, read from `conn` when not given. Reads only."""
+    path = vocabulary.normalize(text)
+    if not path:
+        return "", None
+    spelled, level, hit = _walk(tree or derived.Tree.read(conn), path)
+    if hit is not None:
+        return spelled, hit
+    return unicodedata.normalize("NFC", vocabulary.SEPARATOR.join(([spelled] if spelled else [])
+                                                                  + vocabulary.segments(path)[level:])), None
+
+
 def under_a_used_person(conn, tree, text):
     """Would a node for the keyword `text` go under a person that faces or photos use (so ensure_node leaves it without one)?
     Reads only. `tree` is the derived.Tree."""
-    path = vocabulary.normalize(text)
-    spelled, level, hit = _walk(tree, path)
-    if hit is not None or not path:
+    new, hit = spelling(conn, text, tree=tree)
+    if hit is not None or not new:
         return False
     try:
-        refuse_child_of_person(conn, unicodedata.normalize(
-            "NFC", vocabulary.SEPARATOR.join(([spelled] if spelled else []) + vocabulary.segments(path)[level:])))
+        refuse_child_of_person(conn, new)
     except person_ids.PersonHasNoChildren:
         return True
     return False

@@ -1,7 +1,7 @@
 # Views, search and AI: the state of the domain
 
 The domain's charter is `.claude/agents/tagpup-owner-views-ai.md` (its Scope, its contract, its guards). Its scenarios are
-the `views` rows of `tests/owners.py`: V1 to V9, V11 to V14, V17, V18, V20 to V34 and V36 to V42. This page states what the
+the `views` rows of `tests/owners.py`: V1 to V9, V11 to V14, V17, V18, V20 to V34 and V36 to V43. This page states what the
 domain is today, each of the seven conditions of health (docs/OWNERS.md) with its evidence and date, and what is so by
 design. A condition not met is the domain's queue.
 

@@ -3,6 +3,8 @@
 What a server keeps for each library it serves is a `PerLibrary`
 (tagpup.core.per_library), imported here so a route module needs one import.
 """
+import os
+
 from flask import current_app, g
 
 from tagpup.core.per_library import PerLibrary  # noqa: F401  (the routes' import)
@@ -21,6 +23,23 @@ def require():
     if library is None:
         abort(404, description="No library: choose one first")
     return library
+
+
+def withheld():
+    """The tag whose photos the person asking is not shown, for a service to hand tagpup.store.library_view.withhold: the
+    library's hidden tag (settings HIDDEN_TAG) for anyone at the remote door who is not a contributor or the admin of the
+    request's library; None at the local door (this PC), for a contributor and the admin, and for a request naming no
+    library. Read each request: a setting changed while a viewer's page is open holds from their next request."""
+    from tagpup.services import accounts
+    from tagpup.services import settings as library_settings
+    from tagpup.web import auth, security
+    library = current()
+    if library is None or security.door() != security.REMOTE_DOOR:
+        return None
+    who = auth.person()
+    if who is not None and who.role_in(os.path.basename(library.path)) in (accounts.CONTRIBUTOR, accounts.ADMIN):
+        return None
+    return settings(library)[library_settings.HIDDEN_TAG]
 
 
 def runtime():

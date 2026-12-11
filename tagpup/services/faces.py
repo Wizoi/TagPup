@@ -28,6 +28,7 @@ from tagpup.services import photos as photo_files
 from tagpup.services import thumbnails
 from tagpup.store import db, face_tags, faces, faces_detected, person_ids, photos, removals
 from tagpup.store import folders as store_folders
+from tagpup.store import library_view as view_store
 
 logger = logging.getLogger(__name__)
 
@@ -585,7 +586,7 @@ def _library_there(library):
 
 # ---- What TagPup's photo panel shows -------------------------------------------------------
 
-def panel(library, photo_path, named):
+def panel(library, photo_path, named, withheld=None):
     """The faces detected on one photo, for the strip under its details and the boxes over
     it: {"faces", "total", "unmatched", "size", "shown_size"}, each face with its box, shown_box, area, name,
     the `person` that name is (tagpup.services.people), prob, exclusion, and for an unnamed one the
@@ -604,20 +605,28 @@ def panel(library, photo_path, named):
     are the ones the eye should land on. An unnamed face in the background (clustering.is_background, on the photo's
     stored size, as the jobs ask it: the file's size is for drawing only) is left out (the people behind the subject); the
     library keeps it.
+
+    For a viewer (`withheld`, tagpup.web.state.withheld) a photo of the hidden tag answers as one with no face, as its
+    crops answer 404 (store.library_view.withholds), and a person filed under it is suggested for no face
+    (store.library_view.withheld_nodes).
     """
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         key = faces.model_key(conn)   # once: the faces' vectors are read under it, and compared by its cuts
         rows = faces.in_photo_for_panel(conn, photo_path, key)
-        if not rows:
+        if not rows or view_store.withholds(conn, withheld, face_id=rows[0][0]):
             return {"faces": [], "total": 0, "unmatched": 0}
         everyone = person_ids.Directory.read(conn)
         eras = faces.eras_of(conn, [row[0] for row in rows])   # where and when, for the years around it (FaceRows.likeness)
         stored = photos.picture_size(conn, photo_path)
+        unnamed = view_store.withheld_nodes(conn)   # a viewer's: the people filed under the hidden tag
     finally:
         conn.close()
     shape = photo_files.box_shape(photo_path)
     found = _faces_shown(rows, eras, everyone, key, _named_under(named, key), stored, shape)
+    for face in found:
+        if face["suggestion_person"] and face["suggestion_person"]["id"] in unnamed:
+            face.update(suggestion=None, suggestion_person=None, similarity=None)
     found.sort(key=lambda f: (f["name"] is None, -(f["similarity"] or 0.0), -f["area"]))
     size, turn = shape["size"], shape["turn"]
     return {"faces": found, "total": len(found),

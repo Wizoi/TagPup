@@ -24,7 +24,7 @@ routes = Blueprint("taxonomy", __name__)
 @routes.get("/api/taxonomy/tree")
 def taxonomy_tree():
     try:
-        return jsonify(tags_service.tree(state.require()))
+        return jsonify(tags_service.tree(state.require(), state.withheld()))
     except Exception as e:
         return responses.error(500, str(e))
 

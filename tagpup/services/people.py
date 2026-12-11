@@ -8,6 +8,7 @@ for a name two people are called (a name alone cannot say which; a typed one is 
 from tagpup.core import vocabulary
 from tagpup.core.result import NotFound, Refused
 from tagpup.store import db, faces, person_ids, taxonomy
+from tagpup.store import library_view as view_store
 
 
 def translate(problem):
@@ -78,18 +79,21 @@ def annotate_suggestions(library, status):
     return status
 
 
-def records(library, include_hidden=False):
+def records(library, include_hidden=False, withheld=None):
     """Everyone with a person tag, as the pages are told of them (/api/people, both apps), alphabetical
     (vocabulary.tag_sort_key) and by group for those that share a leaf; a person whose node is hidden from autocomplete, or
     sits in a hidden branch, is left out unless `include_hidden`: that answers "does this person exist?", which a hidden
-    person does."""
+    person does. For a viewer (`withheld`, tagpup.web.state.withheld) a person filed under the hidden tag is no one,
+    `include_hidden` or not (store.library_view.withheld_tags)."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         found = person_ids.Directory.read(conn).records()
         hidden = set() if include_hidden else taxonomy.hidden_tags(conn)
+        withheld_tags = view_store.withheld_tags(view_store.withhold(conn, withheld), [each["tag"] for each in found]) \
+            if withheld else set()
     finally:
         conn.close()
-    return [each for each in found if not vocabulary.hidden_by(each["tag"], hidden)]
+    return [each for each in found if not vocabulary.hidden_by(each["tag"], hidden) and each["tag"] not in withheld_tags]
 
 
 def with_counts(library):

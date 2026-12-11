@@ -83,16 +83,19 @@ _YEAR = re.compile(r"^\d{1,4}$")
 _DAY = re.compile(r"^(\d{2})-(\d{2})\.\.(\d{2})-(\d{2}),(\d{1,4})\.\.(\d{1,4})$")
 
 
-def _open(library):
-    """A read-only connection to a library."""
+def _open(library, withheld=None):
+    """A read-only connection to a library; a viewer's when `withheld` names the tag it is not shown the photos of
+    (tagpup.web.state.withheld, store.withhold)."""
     if not os.path.exists(library.path):
         raise NotFound("There is no library at %s." % library.path)
-    return db.connect(db.readonly_uri(library.path), uri=True)
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    return store.withhold(conn, withheld) if withheld else conn
 
 
-def opened(library):
-    """A read-only connection to a library, for the services that read beside this one (tagpup.services.selection)."""
-    return _open(library)
+def opened(library, withheld=None):
+    """A read-only connection to a library, for the services that read beside this one (tagpup.services.selection); a
+    viewer's when `withheld` names a tag (_open)."""
+    return _open(library, withheld)
 
 
 # ---- The request's words, read ------------------------------------------------------------------
@@ -325,7 +328,7 @@ def order_of(text):
 
 # ---- The ids ---------------------------------------------------------------------------------------
 
-def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=None):
+def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=None, withheld=None):
     """{"source", "order", "media", "total", "ids", "complete", "videos", "of"}: the whole ordered id list of a source, of its
     photos of the one kind `media` names (media_of; None: both), for a page that
     jumps to the middle of it. At most `cap` ids (MAX_IDS); `total` is the source's, `complete` false
@@ -334,7 +337,7 @@ def ids(library, kind, value=None, recursive=False, cap=None, order=None, media=
     either kind, `total` when `media` is none (store.view_ids). One transaction of ids alone: no card, no BLOB."""
     source = source_of(library, kind, value, recursive, media)
     order = order_of(order)
-    conn = _open(library)
+    conn = _open(library, withheld)
     try:
         found, total, videos, of = store.view_ids(conn, source, MAX_IDS if cap is None else cap, order)
     finally:
@@ -360,7 +363,7 @@ def read_ids(text):
     return found
 
 
-def photo(library, photo_id, fields):
+def photo(library, photo_id, fields, withheld=None):
     """The photo `photo_id` as the page reads a photo of a folder (services.photos.page_record): what the details panel
     shows and edits by path. NotFound when the library has no such photo.
 
@@ -370,7 +373,7 @@ def photo(library, photo_id, fields):
     list built from a row that says less than the file would write over what the file holds. The record's mtime and
     size are the FILE's, which a write then names (tagpup.services.tagging.save_photo). A file that is gone is the
     row's record with `missing` set."""
-    conn = _open(library)
+    conn = _open(library, withheld)
     try:
         row = store.photo_row(conn, photo_id) if 0 < photo_id < 2 ** 62 else None
     finally:
@@ -409,13 +412,13 @@ def disk_mark(path, mtime, size):
     return None if store_photos.describes(mtime, size, stamp) else CHANGED
 
 
-def find(library, photo_path):
+def find(library, photo_path, withheld=None):
     """The id of the photo at `photo_path`, as the move from a folder on disk to its library view looks for the photo it
     was looking at (phase 9c): None when the library holds no photo there (asked speculatively, so not an error: a 404 is
     a line in the browser's console each time). Refused for a path that is not text."""
     if not isinstance(photo_path, str) or not photo_path.strip():
         raise Refused("find needs the path of a photo.")
-    conn = _open(library)
+    conn = _open(library, withheld)
     try:
         found = store.photo_id_of(conn, paths.stored(photo_path.strip()))
     finally:
@@ -454,11 +457,11 @@ def _title(captions):
     return held[0] if held else ""
 
 
-def cards(library, photo_ids, check_disk=False):
+def cards(library, photo_ids, check_disk=False, withheld=None):
     """The cards of the photos `photo_ids`, in that order: those that have no photo (deleted since) are left out.
     One read in batches, whatever the number; with `check_disk`, one stat of each file besides (at most MAX_CARDS
     when the ids come from read_ids), adding `stale` where the disk differs from the row."""
-    conn = _open(library)
+    conn = _open(library, withheld)
     try:
         return _cards(conn, list(photo_ids), check_disk)
     finally:
@@ -472,7 +475,7 @@ ROWS_SAID = ("rows are a list of {\"id\": the row's id, \"kind\": ..., \"value\"
              "and the source a tap on it opens.")
 
 
-def covers(library, section, rows):
+def covers(library, section, rows, withheld=None):
     """{"section", "covers": [{"id", "photo", "thumb"}]}: for each browse row of `section` (SECTIONS) the page names,
     the first photo of the row's own source -- the photos a tap on the row opens -- in the views' order (by Date Taken,
     as `ids` answers a view opened with no order) and the URL of its thumbnail (thumbnails.url: a clip's is its poster),
@@ -491,7 +494,7 @@ def covers(library, section, rows):
     canonical = _Canonical(library)
     asked = [(row_id, _source_of(each.get("kind"), each.get("value"), each.get("recursive"), canonical, member=False))
              for row_id, each in _rows_of(rows)]
-    conn = _open(library)
+    conn = _open(library, withheld)
     try:
         db.begin(conn)
         first = {row_id: store.all_ids(conn, source, 1)[0] for row_id, source in asked}
@@ -527,7 +530,7 @@ def _rows_of(rows):
 
 # ---- The navigator ----------------------------------------------------------------------------------
 
-def navigator(library, section, indexing=None):
+def navigator(library, section, indexing=None, withheld=None):
     """The counts of one section of the navigator: `folders` {"folders": [{path, name, parent, direct,
     recursive, queue}]} (_folders; `indexing`, a function answering what the library's index queue holds now,
     IndexQueue.active, asked before the tree is read), `keywords` {"keywords": [{tag, name, parent, count}], "untagged":
@@ -538,7 +541,7 @@ def navigator(library, section, indexing=None):
     is one read of the library."""
     if section not in SECTIONS:
         raise Refused("section must be one of %s." % ", ".join(SECTIONS))
-    conn = _open(library)
+    conn = _open(library, withheld)
     try:
         if section == "folders":
             # The queue first: a folder whose index ends between the two reads is marked once more, and the page reads

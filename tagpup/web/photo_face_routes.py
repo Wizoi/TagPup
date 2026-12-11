@@ -36,7 +36,7 @@ def photo_faces():
     if not photo_path:
         return responses.error(400, "Missing 'path' parameter")
     try:
-        return jsonify(face_actions.panel(library, photo_path, face_routes.named(library)))
+        return jsonify(face_actions.panel(library, photo_path, face_routes.named(library), state.withheld()))
     except Exception as e:
         logger.error("Error listing faces for %s: %s", photo_path, e)
         return responses.error(500, str(e))

@@ -39,8 +39,10 @@ from tagpup.services import sync as sync_service
 from tagpup.store import db, journal, schema
 from tagpup.store import embeddings as store_embeddings
 from tagpup.store import folders as store_folders
+from tagpup.store import library_view as view_store
 from tagpup.store import photos as store_photos
 from tagpup.store import settings as store_settings
+from tagpup.store import taxonomy
 
 #: The value each setting has when a library does not say: what a new library is stamped with.
 DEFAULTS = validation.setting_defaults()
@@ -54,6 +56,20 @@ CHANGE = "change settings"
 ROOTS = "library.roots"
 IGNORED = "library.ignored"
 FACE_MODEL = "faces.model"
+#: The tag a viewer at the remote door is not shown the photos of (tagpup.store.library_view.withhold).
+HIDDEN_TAG = "access.hidden_tag"
+#: The summary's key of the change that carries HIDDEN_TAG through a rename, move or merge of its tag in the tree
+#: (tagpup.services.tags._carry_hidden_tag), which undo_check refuses: HIDDEN_TAG_FOLLOWS.
+FOLLOWED_THE_TREE = "hidden tag"
+#: Why that change is not undone: the tree's edit it followed is not in the journal, and the rename's files are never
+#: undone (services.journal.tree_edit_check), so it alone undone named a tag the photos no longer carry, and a viewer was
+#: shown them. The way back is the tree's own, which the setting follows again.
+#: Why a hidden tag naming no node of the tree is refused while the one it replaces hides photos: it hides nothing, so every
+#: photo would be shown to viewers with nothing said (a typo, a tag not made yet).
+HIDDEN_NOWHERE = ("No tag in the tag tree is called '%s', so it would hide nothing, and the %d photo(s) '%s' hides now would "
+                  "be shown to viewers: make the tag first, or name one the tree holds.")
+HIDDEN_TAG_FOLLOWS = ("change %d: the hidden tag followed its tag's rename or move in the tag tree, which is not undone; "
+                      "rename or move the tag back on the Tags page and the setting follows it")
 
 #: What a stamp writes: every setting but the roots. A library has no roots until the
 #: owner sets them (the Settings page's Roots, an ordinary change, which can be
@@ -181,7 +197,7 @@ def photo_key_on(conn):
     return store_embeddings.model_key(**on(conn).embedder)
 
 
-def undo_check(conn, change_id, _operation, _summary):
+def undo_check(conn, change_id, _operation, summary):
     """Why change `change_id` of the settings (CHANGE) is not undone now, or None: NOT_FACENET when its undo would put
     back a face model (faces.model) the rule refuses (validation.FACE_MODELS, the switch's own rule), or delete the
     faces.model row it inserted (a library stamped before it was a setting: photo_index's switch, change 3244, ridge-track's
@@ -189,7 +205,11 @@ def undo_check(conn, change_id, _operation, _summary):
     settings without it). Or ignores_refusal's sentence, when the ignored folders it puts back would hide a folder the
     library holds now (an Add's change undone puts its root back above the folder added; #3690's review). Asked by
     tagpup.services.journal.why_not (UNDO_CHECKS) on a read-only connection, before an
-    undo writes; reads the journal's old value and inserted key by the change's rows' index, and counts no face."""
+    undo writes; reads the journal's old value and inserted key by the change's rows' index, and counts no face. And
+    HIDDEN_TAG_FOLLOWS, always, for the carry of the hidden tag through a tree edit (its summary's FOLLOWED_THE_TREE):
+    undone alone it named a tag no photo carried, and a viewer was shown them."""
+    if FOLLOWED_THE_TREE in (summary or {}):
+        return HIDDEN_TAG_FOLLOWS % change_id
     # One read of the journal for the face model, the five of the photo model and the ignored folders.
     old = journal.old_values(conn, [change_id], store_settings.TABLE,
                              [(key,) for key in (FACE_MODEL, IGNORED) + PHOTO_MODEL], "value").get(change_id, {})
@@ -394,6 +414,31 @@ def _with_excluded(library, held, roots_text, ignored_text=None):
     return validation.FOLDER_SEPARATOR.join(ignored + added), len(added)
 
 
+def _as_the_tree_spells(library, text):
+    """The hidden tag `text` as the tree spells the levels it holds (taxonomy.spelling, the fold every maker of a node makes):
+    "private" is stored Private when the tree holds Private, so the setting names the node itself and not whichever case a
+    later twin is spelled in. Read on a connection of its own; the write's _hidden_refusal asks the value again under the
+    lock."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        return taxonomy.spelling(conn, text)[0]
+    finally:
+        conn.close()
+
+
+def _hidden_refusal(conn, old, new, details):
+    """HIDDEN_NOWHERE, or None, for the hidden tag changed from `old` to `new`, read on `conn`: refused when `new` names no
+    node of the tree (store.library_view.hides, found as a viewer's connection finds it) while `old` hides photos.
+    details["hidden_photos"] is how many photos `new` hides, for the reply to say."""
+    hides = view_store.hides(conn, new)
+    details["hidden_photos"] = hides or 0
+    if hides is None:
+        before = view_store.hides(conn, old) if old else None
+        if before:
+            return HIDDEN_NOWHERE % (new, before, old)
+    return None
+
+
 def _setting_edit(held, key, value):
     if key not in held:
         return journal.insert(store_settings.TABLE, {"key": key, "value": value})
@@ -542,7 +587,11 @@ def change(library, values, acknowledged=(), apply=True):
     new root that holds photos and no indexed photo to the ignored folders
     (excluded_under; owner, 2026-09-26): details["ignored_added"]. Without `apply`, a dry
     run: the same checks and details, nothing written (details["dry_run"]) -- nor a library
-    behind this version migrated: details["behind"] counts the migrations it lacks."""
+    behind this version migrated: details["behind"] counts the migrations it lacks.
+
+    A change of the hidden tag (HIDDEN_TAG) naming no node of the tree is refused while the one it replaces hides photos
+    (_hidden_refusal, at the write); details["hidden_photos"] is how many photos the new one hides. It is stored as the tree
+    spells the levels it holds (_as_the_tree_spells), private as Private."""
     result = Result(attempted=len(values or {}))
     if not isinstance(values, dict) or not values:
         result.refuse("Say which settings to change.")
@@ -578,6 +627,8 @@ def change(library, values, acknowledged=(), apply=True):
         if problem:
             result.refuse(problem)
             return result
+    if HIDDEN_TAG in wanted:
+        wanted[HIDDEN_TAG] = _as_the_tree_spells(library, wanted[HIDDEN_TAG])
     if ROOTS in wanted and wanted[ROOTS] != held.get(ROOTS):
         ignored, added = _with_excluded(library, held, wanted[ROOTS], wanted.get(IGNORED))
         result.details["ignored_added"] = added
@@ -607,12 +658,27 @@ def change(library, values, acknowledged=(), apply=True):
         result.details["unacknowledged"] = missing
         result.refuse(_lock_refusal(missing))
         return result
+    hidden = ((lambda conn: _hidden_refusal(conn, held.get(HIDDEN_TAG, DEFAULTS[HIDDEN_TAG]), wanted[HIDDEN_TAG],
+                                            result.details))
+              if HIDDEN_TAG in changed else lambda conn: None)
+    if not apply:
+        conn = db.connect(db.readonly_uri(library.path), uri=True)
+        try:
+            why = hidden(conn)
+        finally:
+            conn.close()
+        if why:
+            result.refuse(why)
+            return result
     result.details["dry_run"] = not apply
     if not edits or not apply:
         return result
-    # Asked at the write, under its lock: an Add recording a folder under a new entry lands before it or after it.
-    hiding = (lambda conn: ignores_refusal(conn, store_folders.ignored_in(conn, wanted[IGNORED]))
-              if IGNORED in changed else None)
+
+    # Asked at the write, under its lock: an Add recording a folder under a new entry lands before it or after it; a node
+    # made or deleted in the tree before or after the hidden tag's check.
+    def hiding(conn):
+        why = ignores_refusal(conn, store_folders.ignored_in(conn, wanted[IGNORED])) if IGNORED in changed else None
+        return why or hidden(conn)
     try:
         applied = journal.apply(library.path, CHANGE, edits, summary={"settings": sorted(changed)}, refused=hiding)
     except journal.Refusal as e:

@@ -135,7 +135,7 @@ class TheSettings(unittest.TestCase):
     HELD = {"model.name", "model.pretrained", "model.preserve_full_frame",
             "model.max_aspect_ratio", "model.force_image_size", "candidates.tags", "renaming.format", "library.roots",
             "library.ignored", "faces.model", "audit.cap_gb", "today.hidden_photos", "today.hidden_people",
-            "today.hidden_days"}
+            "today.hidden_days", "access.hidden_tag"}
 
     def test_every_setting_is_declared(self):
         self.assertEqual(set(validation.SETTINGS), self.HELD)

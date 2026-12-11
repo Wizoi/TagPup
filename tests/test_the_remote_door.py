@@ -177,13 +177,19 @@ class AViewer(RemoteDoor):
 
     def test_cannot_list_a_folder_of_the_pc_by_its_path(self):
         client, _ = self.signed_in()
+        self.person("tern", {"library.db": accounts.CONTRIBUTOR})
+        contributor, _ = self.signed_in("tern")
         for folder in (self.home.data, os.path.join(self.home.data, "accounts")):
             with self.subTest(folder=folder):
                 reply = self.get(client, "/library/api/library/folder-children", query_string={"path": folder})
+                self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]),
+                                 "the folders under a root are a contributor's")
+                reply = self.get(contributor, "/library/api/library/folder-children", query_string={"path": folder})
                 self.assertEqual((403, auth.OUTSIDE_ROOTS), (reply.status_code, reply.get_json()["error"]),
                                  "a library with no roots offers only the folders it holds")
         held = self.get(client, "/library/api/folder/scan", query_string={"path": self.home.root})
-        self.assertEqual(200, held.status_code, "the folder its photo is in is the library's")
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (held.status_code, held.get_json()["error"]),
+                         "a folder opened from the disk is a contributor's: its listing names the hidden tag's files too")
 
     def test_a_scanner_posting_a_list_to_sign_in_is_refused_not_a_crash(self):
         client = self.app().test_client()
@@ -314,20 +320,26 @@ class InALibraryWithARoot(RemoteDoor):
     def bytes_of(self, *files):
         return [(os.path.getmtime(path), os.path.getsize(path)) for path in files]
 
-    def test_a_viewer_opens_the_librarys_folders_and_no_other(self):
-        client, _ = self.signed_in()
+    def test_a_contributor_opens_the_librarys_folders_and_no_other_and_a_viewer_none(self):
+        """A contributor's Folders tab is the library's roots alone; the folders on disk, and a folder opened from it, are no
+        viewer's (auth.NEEDS): a folder's name says what it holds, the hidden tag's photos among them."""
+        viewer, _ = self.signed_in()
+        client, _ = self.signed_in("tern")
         roots = self.get(client, "/library/api/library/folder-children")
         self.assertEqual(200, roots.status_code, roots.get_data(as_text=True))
+        refused = self.get(viewer, "/library/api/library/folder-children")
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (refused.status_code, refused.get_json()["error"]))
         for folder in (self.pictures, os.path.join(self.pictures, "harbour")):
             with self.subTest(folder=folder):
                 self.assertEqual(200, self.get(client, "/library/api/library/folder-children",
                                                query_string={"path": folder}).status_code)
-                self.assertEqual(200, self.get(client, "/library/api/folder/scan", query_string={"path": folder}).status_code)
+                for route in ("/library/api/library/folder-children", "/library/api/folder/scan"):
+                    reply = self.get(viewer, route, query_string={"path": folder})
+                    self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]))
         for folder in (self.beside, self.home.data, os.path.join(self.pictures, "..", "beside")):
             with self.subTest(folder=folder):
-                for route in ("/library/api/library/folder-children", "/library/api/folder/scan"):
-                    reply = self.get(client, route, query_string={"path": folder})
-                    self.assertEqual((403, auth.OUTSIDE_ROOTS), (reply.status_code, reply.get_json()["error"]))
+                reply = self.get(client, "/library/api/library/folder-children", query_string={"path": folder})
+                self.assertEqual((403, auth.OUTSIDE_ROOTS), (reply.status_code, reply.get_json()["error"]))
 
     def test_a_viewer_changes_nothing(self):
         client, _ = self.signed_in()
@@ -373,10 +385,14 @@ class InALibraryWithARoot(RemoteDoor):
         ignored = library_settings.ignore_folder(self.library, self.attic)
         self.assertIsNone(ignored.refused, ignored.refused)
         client, _ = self.signed_in()
-        for route in ("/library/api/folder/scan", "/library/api/library/folder-children", "/library/api/folder/membership"):
+        contributor, _ = self.signed_in("tern")
+        for route, why in (("/library/api/folder/scan", auth.NOT_HELD), ("/library/api/folder/membership", auth.NOT_HELD),
+                           ("/library/api/library/folder-children", auth.OUTSIDE_ROOTS)):
             with self.subTest(route=route):
                 reply = self.get(client, route, query_string={"path": self.attic})
-                self.assertEqual((403, auth.OUTSIDE_ROOTS), (reply.status_code, reply.get_json()["error"]))
+                self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]))
+                reply = self.get(contributor, route, query_string={"path": self.attic})
+                self.assertEqual((403, why), (reply.status_code, reply.get_json()["error"]))
         rows = self.get(client, "/library/api/library/ids", query_string={"kind": "folder", "folder": self.home.root})
         self.assertEqual(200, rows.status_code, "a view's folder is a source of the library's rows, outside the roots too")
 

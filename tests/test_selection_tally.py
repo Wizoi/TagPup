@@ -102,8 +102,8 @@ class Plans(Tally):
         seen = []
         real = library_view.opened
 
-        def opened(library):
-            conn = real(library)
+        def opened(library, withheld=None):
+            conn = real(library, withheld)
             conn.set_trace_callback(seen.append)
             return conn
         with mock.patch.object(library_view, "opened", opened):

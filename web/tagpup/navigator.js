@@ -41,6 +41,10 @@
 // the listings naming a folder it moved (navigator-model.js listingsTheQueueMoved), and a listing in flight then is read
 // again as it lands only if it is one of them (#3999). A plain click on a folder the library holds nothing in or under opens it from
 // the disk (openFromDisk); any other, one with new files too, opens its view.
+// The disk is a contributor's (GET /api/library/folder-children is CONTRIBUTE, tagpup/web/auth.py): a person who may not
+// contribute (web/common/me.js) is asked no listing, and their tab is the library's tree alone. The tab is read before
+// /api/me answers, so the roots are asked when the tree lands or the answer comes, whichever is second, if the person
+// may; an answer that no longer may drops what the disk said.
 //
 // ALL PHOTOS (docs/plans/workbench-cut-3-the-rail.md, 3f): the Folders tab's first row, above its tree, opens the whole
 // library (library-view.js browseWholeLibrary), and is highlighted while that view is open. It counts nothing: the
@@ -50,6 +54,7 @@
 // opened in is the one the next view is opened in (state.nav.order), whichever tab it is opened from.
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
+import { can } from './common/me.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { sidebarPaneLibrary } from './elements.js';
@@ -212,6 +217,7 @@ function loadSection(name, quiet) {
                 for (const key of listingsTheQueueMoved(sec.disk, sec.indexed, index)) sec.disk.get(key).stale = true;
                 sec.indexed = index;
                 sec.index = mergeDisk(index, sec.disk);
+                if (!sec.disk.has(ROOTS)) readListing(ROOTS, null);   // /api/me answered after the tab was first asked
             } else sec.index = index;
             sec.status = 'ready';
             sec.message = '';
@@ -246,9 +252,10 @@ function replyOf(res) {
  * Read the folders `path` holds on disk (null: the library's roots) into the Folders section's `disk` under `key`, and draw
  * the tab again with them. A listing being read is not asked again (its promise is answered); one out of date (`stale`)
  * or never read is. What it held stays while it is read, and when it is refused: the reply's sentence is kept beside it.
- * Resolves when it is answered; never rejects.
+ * Resolves when it is answered; never rejects. Asks nothing of a person who may not contribute (the route would refuse).
  */
 function readListing(key, path) {
+    if (!can('contribute')) return Promise.resolve();
     const sec = state.nav.sections.folders;
     const before = sec.disk.get(key);
     if (before && before.pending) return before.pending;
@@ -715,7 +722,25 @@ function allPhotosRow() {
     return row;
 }
 
+/**
+ * What the person may do, heard (web/common/me.js): the roots asked if they may contribute and the tree is here (else
+ * its landing asks them), or every listing dropped if they no longer may.
+ */
+function roleHeard() {
+    const sec = state.nav.sections.folders;
+    if (can('contribute')) {
+        if (sec.indexed && !sec.disk.has(ROOTS)) readListing(ROOTS, null);
+        return;
+    }
+    if (!sec.disk.size) return;
+    sec.disk.clear();
+    if (!sec.indexed) return;
+    sec.index = mergeDisk(sec.indexed, sec.disk);
+    paintIfShown('folders');
+}
+
 /** Build the navigator's panels. Starts nothing: a section is read when it is shown (navigatorFollows, as the page starts). */
 export function wireNavigator() {
     buildPanels();
+    document.addEventListener('tagpup:me', roleHeard);
 }

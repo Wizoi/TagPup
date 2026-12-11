@@ -217,6 +217,11 @@ SCENARIOS = {
             "answer keeps what was drawn and says so, opened again it asks again; the queue moving reads the open branches "
             "again; 2,000 folders drawn through the cap; a folder on disk only opens from the disk, the year its view; "
             "All photos above the tree opens the whole library, highlighted while open, and Back returns."),
+    "V43": ("views", "A viewer signed in away from this PC is not shown a photo carrying the library's hidden tag or a tag "
+            "under it: not in the grid, a count, the navigator, a search, a tally or On This Day, and its file, thumbnail "
+            "and face answer 404 as an unknown id; a contributor and this PC see it; the owner changing the tag, or tagging "
+            "a photo, while the viewer's page is open holds from their next request; a library with no such tag reads as "
+            "before."),
     "V42": ("views", "The owner shares a day of Today as one picture: a photo, a year or the window, square, phone or wide, "
             "the year and how long ago alone unless the date, the caption or names are ticked for that share, the file "
             "named with neither name nor caption, a clip its poster, tilted as the wall (none under Calm), nothing written "
@@ -462,6 +467,7 @@ _SCENARIO_FILES = {
     "V40": "test_the_folders_tab_lists_the_disk",
     "V41": "scenario-opening-folders-on-disk-in-the-folders-tab",
     "V42": "scenario-sharing-a-day",
+    "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -578,8 +584,8 @@ _FILES = {
             "test_the_runtime_keeps_models_by_settings test_the_runtime_reaches_suggest test_thumbs_cli test_vector_index "
             "test_thumbnail_routes test_zero_shot_skips_people vgrid"
         ),
-        "guard": "a-written-photos-copies-have-one-writer test_gpu_single_owner test_no_test_loads_a_model the-index-queue-has-one-follower "
-                 "write-replies",
+        "guard": "a-written-photos-copies-have-one-writer test_every_route_a_viewer_reaches_withholds_the_hidden_tag "
+                 "test_gpu_single_owner test_no_test_loads_a_model the-index-queue-has-one-follower write-replies",
     },
     "apps": {
         "unit": (
@@ -782,7 +788,7 @@ _SIZES = {
         "test_time_shift test_tuner_photo_copy_upright test_tuner_reads test_tuner_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_the_remote_door test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

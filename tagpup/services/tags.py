@@ -23,8 +23,10 @@ from tagpup.core import validation, vocabulary
 from tagpup.core.result import NotFound, Result
 from tagpup.services import people as people_service
 from tagpup.services import tagging
+from tagpup.services import settings as library_settings
 from tagpup.services import today
 from tagpup.store import db, faces, people, person_ids, photos, taxonomy
+from tagpup.store import library_view as view_store
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +34,20 @@ logger = logging.getLogger(__name__)
 UNMATCHED = vocabulary.UNMATCHED
 
 
-def tree(library):
+def tree(library, withheld=None):
     """Every node of the tag tree, with `usage_count`: the photos carrying it or a tag
-    under it. The tree view. Reads only."""
-    counts = photos.tag_usage(library.path)
-    return [dict(node, usage_count=counts.get(node["tag"], 0)) for node in taxonomy.nodes(library.path)]
+    under it. The tree view. Reads only. For a viewer (`withheld`, tagpup.web.state.withheld), the hidden tag's nodes are
+    left out and each count is of the photos they are shown (store.library_view.keyword_counts on their connection)."""
+    if not withheld:
+        counts = photos.tag_usage(library.path)
+        return [dict(node, usage_count=counts.get(node["tag"], 0)) for node in taxonomy.nodes(library.path)]
+    conn = view_store.withhold(db.connect(db.readonly_uri(library.path), uri=True), withheld)
+    try:
+        listed = {node["id"]: node["count"] for node in view_store.keyword_counts(conn)}
+    finally:
+        conn.close()
+    # A node made since the counts were read is not listed: it is told on the next read, never shown unasked.
+    return [dict(node, usage_count=listed[node["id"]]) for node in taxonomy.nodes(library.path) if node["id"] in listed]
 
 
 def people_roots(library):
@@ -51,7 +62,9 @@ def create(library, name, parent_id=None, has_face=0):
 
     `name` may itself be a path. Typed as the whole path from the root, it does not
     repeat the levels the parent already is. `has_face` is for a new root; a node made
-    below another takes its parent's flag. Adding a tag already there changes nothing.
+    below another takes its parent's flag. Adding a tag already there changes nothing,
+    found without case as the tree finds a keyword (taxonomy.spelling): each level the
+    tree holds keeps the tree's spelling.
 
     details: `id` and `tag`, the node of the tag and its path.
     """
@@ -73,22 +86,24 @@ def create(library, name, parent_id=None, has_face=0):
         above = vocabulary.segments(parent["tag"])
         if [vocabulary.key(p) for p in levels[:len(above)]] == [vocabulary.key(p) for p in above]:
             levels = levels[len(above):]
-    tag = vocabulary.SEPARATOR.join(above + levels)
-
-    existed = taxonomy.find(library.path, tag)
+    typed, made = vocabulary.SEPARATOR.join(above + levels), {}
 
     def add(conn):
+        # As the tree spells it (taxonomy.spelling, the fold give_nodes makes): "private" beside Private is Private, never a
+        # twin differing only in case, which a write spelling a photo's tag so filed under instead of the hidden tag.
+        tag, hit = taxonomy.spelling(conn, typed)
+        made.update(tag=tag, existed=hit is not None)
         taxonomy.refuse_child_of_person(conn, tag)
-        return taxonomy.add_node(conn, tag, root_has_face=has_face)
+        return hit if hit is not None else taxonomy.add_node(conn, tag, root_has_face=has_face)
 
     try:
-        node_id = db.write_with_connection(library.path, add, label="tag tree: add %s" % tag)
+        node_id = db.write_with_connection(library.path, add, label="tag tree: add %s" % typed)
     except person_ids.PersonHasNoChildren as why:
         result.refuse(str(why))
         return result
-    if not existed:
+    if not made["existed"]:
         result.changed = 1
-    result.details.update(id=node_id, tag=tag)
+    result.details.update(id=node_id, tag=made["tag"])
     return result
 
 
@@ -153,7 +168,7 @@ def delete(library, node_id, action, target, fields, force=False):
         if problem:
             result.refuse(problem)
             return result
-        new = vocabulary.normalize(target)
+        new = _the_tree_spelling(library, vocabulary.normalize(target), old)
         if _under(new, old):
             result.refuse("A tag cannot be moved under itself.")
             return result
@@ -197,7 +212,8 @@ def rename(library, node_id, new_name, fields):
         if not parent:
             raise RuntimeError("Parent tag not found in DB")
     old = node["tag"]
-    new = vocabulary.normalize((parent["tag"] + vocabulary.SEPARATOR if parent else "") + new_name)
+    new = _the_tree_spelling(library, vocabulary.normalize((parent["tag"] + vocabulary.SEPARATOR if parent else "") + new_name),
+                             old)
     if taxonomy.find(library.path, new):
         result.refuse("A tag with path '%s' already exists." % new)
         return result
@@ -249,7 +265,7 @@ def merge(library, source, target, fields, retire=False, apply=False, force=Fals
         return result
     # In its one spelling, as the tag tree holds it: "School / Fernwick" was written into
     # the files with its spaces.
-    target = vocabulary.normalize(target)
+    target = _the_tree_spelling(library, vocabulary.normalize(target), source) if target else target
     if target == source:
         result.refuse("That tag is already called that")
         return result
@@ -320,7 +336,7 @@ def rename_person(library, person, new_name, fields):
         return result
     if found.name == new_name:
         return result
-    new_tag = vocabulary.with_leaf(found.tag, new_name)
+    new_tag = _the_tree_spelling(library, vocabulary.with_leaf(found.tag, new_name), found.tag)
     there = taxonomy.find(library.path, new_tag)
     if there and there["id"] != found.id:
         result.refuse("A person is filed at '%s' already: merge them instead (on the Tags page, delete one and move its photos to the other), or choose another name." % new_tag)
@@ -404,6 +420,10 @@ def _retag(library, old, new, carrying, fields, result, always_move=False, add_u
     """
     rewritten = unwritten = 0
     stopped = None
+    why = _hidden_refusal(library, old)
+    if why:
+        result.refuse(why)
+        return False
     if new and (carrying or always_move):
         # Every refusal of the tree edit comes BEFORE the first file is written: a photo rewritten to a tag the tree then
         # refuses (a person onto something that is no person) is a file and an index that disagree with the tree.
@@ -448,8 +468,49 @@ def _retag(library, old, new, carrying, fields, result, always_move=False, add_u
 def _move(conn, old, new):
     """The tree edit of a move, a rename or a merge (taxonomy.move_branch) and, in its transaction, what names a person it
     joins into another outside the tree: Today's hidden people follow them to the person kept (today.follow_merge). A
-    deleted person has no one to follow: their id stays listed, to be unhidden (today.hidden)."""
+    deleted person has no one to follow: their id stays listed, to be unhidden (today.hidden). The library's hidden tag
+    (settings HIDDEN_TAG) follows too, when it is `old` or under it: renamed, moved or merged, it names the node its photos
+    are under now, in the same transaction and History line (_carry_hidden_tag); a branch holding photos of it is never
+    moved (_hidden_refusal)."""
     today.follow_merge(conn, taxonomy.move_branch(conn, old, new))
+    _carry_hidden_tag(conn, old, new)
+
+
+def _carry_hidden_tag(conn, old, new):
+    """The library's hidden tag rewritten from under `old` to under `new` (a rename, a move, a merge into `new`) of a branch
+    holding none of its photos (_hidden_refusal refused any other), so a photo tagged with the new name is withheld, as one
+    journaled change of the settings on the move's connection (settings.change_on), never undone alone (the tree's edit
+    is not in the journal: settings.HIDDEN_TAG_FOLLOWS); the way back is the edit made back. Without case, as the views
+    find it (store.library_view.withhold). Nothing written when it names neither `old` nor a tag under it."""
+    def edited(text):
+        held = (text or "").strip()
+        if held.casefold() == old.casefold():
+            return new
+        if held.casefold().startswith((old + vocabulary.SEPARATOR).casefold()):
+            return new + held[len(old):]
+        return None
+    return library_settings.change_on(conn, {library_settings.HIDDEN_TAG: edited}, summary={library_settings.FOLLOWED_THE_TREE: 1})
+
+
+#: Why a rename, move or merge of a branch holding photos of the hidden tag is refused: while the files are rewritten, one
+#: already rewritten spells a tag no node holds yet, so it is under no node of the hidden tag and a viewer at the remote door
+#: is shown it -- until the tree follows, or for good after a stopped rename.
+HIDDEN_BRANCH = ("'%s' holds %d photo(s) of the hidden tag '%s', which a viewer would be shown once their files are "
+                 "rewritten: change the hidden tag in Settings first (or take the tag off them), then make this edit.")
+
+
+def _hidden_refusal(library, old):
+    """HIDDEN_BRANCH, or None: refused when the branch `old` renamed, moved, merged or deleted -- the hidden tag (settings
+    HIDDEN_TAG), a tag under it or one above it -- holds photos a viewer is not shown (a delete takes the tag off them, and
+    they are shown) (store.library_view.withheld_under, on a read-only connection), before
+    any file is written. An empty branch is moved, and the setting follows it (_carry_hidden_tag)."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        hidden = library_settings.on(conn)[library_settings.HIDDEN_TAG]
+        held = view_store.withheld_under(view_store.withhold(conn, hidden), old)
+    finally:
+        conn.close()
+    return HIDDEN_BRANCH % (old, held, hidden) if held else None
 
 
 class _Rehearsed(Exception):
@@ -518,6 +579,19 @@ def _count(result, affected, rewritten, add_up):
     result.details.update(photos_affected=affected, photos_rewritten=rewritten)
 
 
+def _the_tree_spelling(library, tag, own):
+    """`tag`, the place a rename, move or merge of the tag `own` takes it to, as the tree spells the levels it holds
+    (taxonomy.spelling, the fold every maker of a node makes), so "private" beside Private is Private -- refused as a tag
+    already there, or joined by a merge -- never a twin differing only in case. As given when it is `own` or under it: a tag
+    renamed to another case of its own name takes the new case."""
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        spelled, _hit = taxonomy.spelling(conn, tag)
+    finally:
+        conn.close()
+    return tag if _under(spelled, own) else spelled
+
+
 def _under(tag, other):
     """Is `tag` the tag `other`, or under it?"""
     return vocabulary.retag([tag], other)[1]
@@ -543,10 +617,11 @@ def _node(library, node_id):
 
 # ---- The word tags, read ------------------------------------------------------------------
 
-def autocomplete(library):
+def autocomplete(library, withheld=None):
     """Every tag offered while one is typed, alphabetical (vocabulary.tag_sort_key, the order the
     pages show tags in): the tags photos carry and the tree's nodes, less those hidden from
-    autocomplete and everything under them (tagpup.core.vocabulary.hidden_by). TagPup's /api/tags."""
+    autocomplete and everything under them (tagpup.core.vocabulary.hidden_by). TagPup's /api/tags. For a viewer
+    (`withheld`), less the hidden tag and the tags under it too (store.library_view.withheld_tags)."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         found = set()
@@ -554,6 +629,8 @@ def autocomplete(library):
             found.update(tags)
         found.update(taxonomy.tags(conn))
         hidden = taxonomy.hidden_tags(conn)
+        if withheld:
+            found -= view_store.withheld_tags(view_store.withhold(conn, withheld), found)
     finally:
         conn.close()
     return sorted((tag for tag in found if not vocabulary.hidden_by(tag, hidden)), key=vocabulary.tag_sort_key)

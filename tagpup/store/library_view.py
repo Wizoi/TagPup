@@ -22,6 +22,10 @@ alone; `photo_tags` through the tag tree's unique index for a keyword; `photo_pe
 
 Reads only. Every function does nothing useful on a library that has not had migrations 19 and 20 (`ready`
 says so); the service answers that in a sentence.
+
+A viewer's connection (`withhold`: a viewer at the remote door, docs/plans/logins-roles-and-public-access.md, "The hidden
+tag") leaves out the photos carrying the library's hidden tag or a tag under it, those naming a person filed there, and
+the rows never read (whose files may carry it), from every list, count and row read here: the one place it is enforced.
 """
 import collections
 import time
@@ -56,6 +60,157 @@ KINDS = (ALL, FOLDER, KEYWORD, PERSON, YEAR, MONTH, KEYWORD_ONLY, YEAR_OTHER, UN
 MEMBER_KINDS = (ALL, FOLDER, KEYWORD, PERSON, YEAR, MONTH, KEYWORD_ONLY, YEAR_OTHER, UNTAGGED, DAY)
 #: The kinds whose photos are a range of another index of photos (Scope.ranged): a union of only these is one too.
 RANGED = (YEAR, MONTH, YEAR_OTHER, DAY)
+
+#: Where a viewer's connection keeps what it withholds (withhold): the node ids of the hidden tag and of every node under it.
+_WITHHELD = "tagpup_withheld"
+
+
+def withhold(conn, tag):
+    """`conn`, made a viewer's: every list, count and row this module reads through it leaves out the photos carrying the
+    tag `tag` names, or naming a person whose node is one of those below (_withheld_photos) -- the library's hidden tag (services.settings HIDDEN_TAG), a full path found as a keyword source finds
+    one (_Reads.tag: exactly, else without case) -- or a tag under it (derived.under: a range of the tree's tag index, never
+    LIKE). The nodes are read now, on the request's own connection, so a photo tagged meanwhile is left out of the next
+    request. A library with no such node is marked with none, its rows never read left out all the same. No `tag` marks
+    nothing: the connection is anyone's."""
+    if tag:
+        sql, params = derived.under(_Reads(conn).tag(tag))
+        setattr(conn, _WITHHELD, tuple(sorted(node_id for (node_id,) in conn.execute(sql, params))))
+    return conn
+
+
+def withheld_nodes(conn):
+    """The tag-tree nodes a viewer's connection withholds (withhold): the hidden tag's and every node under it, a person
+    among them no one to name to the viewer. An empty set on any other."""
+    return frozenset(getattr(conn, _WITHHELD, ()))
+
+
+#: The rows never read of `photos` (photos.ensure_row: the path alone, mtime NULL until the index reads the file), which a
+#: viewer is not shown while their files may carry the hidden tag. Such a row has no Date Taken but a clip's, dated by its
+#: name (dates.date_taken): two arms, idx_photos_taken's NULLs and idx_photos_clips, never a scan of photos (7 ms on the
+#: largest library, 2,933 clips; a scan was 130 ms).
+UNREAD = ("SELECT id FROM photos WHERE taken IS NULL AND mtime IS NULL"
+          " UNION ALL SELECT id FROM photos WHERE kind = 'video' AND mtime IS NULL")
+
+
+def _withheld_photos(conn, among=()):
+    """(SQL selecting the ids of the photos a viewer's connection withholds -- of `among` alone, when given --, params), or
+    None on any other connection: the photos carrying a withheld node (photo_tags) and those naming a person whose node is
+    one (photo_people: a face named, its file keyworded or not), each one seek of its table's tag index for each node; and
+    the rows never read (UNREAD; of `among`, each by its key)."""
+    nodes = getattr(conn, _WITHHELD, None)
+    if nodes is None:
+        return None
+    within, ids = (" AND photo_id IN (%s)" % _marks(among), tuple(among)) if among else ("", ())
+    arms = ["SELECT photo_id FROM %s WHERE tag_id IN (%s)%s" % (table, _marks(nodes), within)
+            for table in ("photo_tags", "photo_people")] if nodes else []
+    params = (nodes + ids) * 2 if nodes else ()
+    if among:
+        arms.append("SELECT id FROM photos WHERE id IN (%s) AND mtime IS NULL" % _marks(among))
+        params += ids
+    else:
+        arms.append(UNREAD)
+    return " UNION ALL ".join(arms), params
+
+
+def withheld_where(conn, column="p.id"):
+    """(" AND `column` NOT IN (the photos withheld)", params) on a viewer's connection (withhold), ("", ())
+    on any other: what a list of photos ANDs to its where. The photos (_withheld_photos) are made once a statement (an
+    uncorrelated IN), never a scan of photos."""
+    withheld = _withheld_photos(conn)
+    if withheld is None:
+        return "", ()
+    return " AND %s NOT IN (%s)" % (column, withheld[0]), withheld[1]
+
+
+def withheld_among(conn, photo_ids):
+    """The ids of `photo_ids` a viewer's connection withholds (withhold). set(), with nothing read, on any other."""
+    ids = sorted(set(photo_ids))
+    withheld = _withheld_photos(conn, ids) if ids else None
+    if withheld is None:
+        return set()
+    return {photo_id for (photo_id,) in conn.execute(*withheld)}
+
+
+def withheld_tags(conn, tags):
+    """The tags of `tags` (full paths, as the tree or a photo spells them) a viewer's connection withholds (withhold): each
+    that names one of its nodes -- the hidden tag or a tag under it -- found as a photo's keyword is (derived.Tree: exactly,
+    else without case), so a list of names leaves out what the grid leaves out. set(), with nothing read, on any other."""
+    nodes = set(getattr(conn, _WITHHELD, ()))
+    if not nodes:
+        return set()
+    tree = derived.Tree.read(conn)
+    return {tag for tag in tags if isinstance(tag, str) and tree.find(tag) in nodes}
+
+
+def withheld_under(conn, tag):
+    """How many photos a viewer's connection withholds (withhold) carry the tag `tag` names (found as withhold finds the
+    hidden tag) or a tag under it, or name a person whose node is one of those (photo_people: a face named, its file
+    keyworded or not): those a rewrite or a delete of `tag`'s branch would leave under no node of the hidden tag, so they are
+    shown to a viewer (services.tags refuses it). 0, with nothing read, on any other connection; else a range of the tree's
+    tag index and one seek of each table's tag index for each node the two branches share."""
+    nodes = set(getattr(conn, _WITHHELD, ()))
+    if not nodes:
+        return 0
+    sql, params = derived.under(_Reads(conn).tag(tag))
+    return _carrying(conn, nodes.intersection(node_id for (node_id,) in conn.execute(sql, params)))
+
+
+def hides(conn, tag):
+    """How many photos the tag `tag` would hide from a viewer as the library's hidden tag (withhold): those carrying it or a
+    tag under it, or naming a person whose node is one of those. None when the tree holds no node `tag` names (found as
+    withhold finds it), so it hides nothing. Reads `conn` without making it a viewer's."""
+    sql, params = derived.under(_Reads(conn).tag(tag))
+    nodes = {node_id for (node_id,) in conn.execute(sql, params)}
+    return _carrying(conn, nodes) if nodes else None
+
+
+def _carrying(conn, nodes):
+    """How many photos carry one of the tag-tree nodes `nodes` (photo_tags) or name a person who is one (photo_people)."""
+    shared = sorted(nodes)
+    if not shared:
+        return 0
+    return conn.execute("SELECT COUNT(*) FROM (SELECT photo_id FROM photo_tags WHERE tag_id IN (%s)"
+                        " UNION SELECT photo_id FROM photo_people WHERE tag_id IN (%s))" % (_marks(shared), _marks(shared)),
+                        shared * 2).fetchone()[0]
+
+
+def withheld_faces(conn, face_ids):
+    """The ids of `face_ids` on a photo a viewer's connection withholds (withhold): what a list of faces leaves out, as
+    each one's crop answers 404 (withholds). set(), with nothing read, on any other. A chunk of the faces' primary key at a
+    time, their BLOBs unread: `+photo_id` keeps the planner off idx_faces_photo_id, which it otherwise walks for every
+    withheld photo against the chunk (2.5 s a chunk of 500 on the largest library, a hidden branch of 44,573 photos;
+    16 ms by the key)."""
+    withheld, ids = _withheld_photos(conn), sorted({int(face_id) for face_id in face_ids})
+    found = set()
+    for start in range(0, len(ids) if withheld else 0, derived.CHUNK):
+        chunk = tuple(ids[start:start + derived.CHUNK])
+        found.update(face_id for (face_id,) in conn.execute(
+            "SELECT id FROM faces WHERE id IN (%s) AND +photo_id IN (%s)" % (_marks(chunk), withheld[0]),
+            chunk + withheld[1]))
+    return found
+
+
+def withholds(conn, tag, photo_id=None, face_id=None):
+    """Is photo `photo_id` -- or the photo face `face_id` is on -- one a viewer not shown the photos of `tag` is not shown
+    (withhold, which marks `conn`)? What its file, thumbnail, clip or crop answers 404 for, as an id the library has no
+    photo or face of. False, with nothing read, for no tag. A face is one seek of its primary key, its BLOBs unread."""
+    if not tag:
+        return False
+    if face_id is not None:
+        row = conn.execute("SELECT photo_id FROM faces WHERE id = ?", (face_id,)).fetchone()
+        photo_id = row[0] if row else None
+    return photo_id is not None and photo_id in withheld_among(withhold(conn, tag), [photo_id])
+
+
+def _seen(conn, scope):
+    """`scope` less the photos a viewer's connection withholds, counted over the same rows (as _of_kind counts); `scope`
+    itself, its SQL unchanged, on any other connection."""
+    extra, params = withheld_where(conn)
+    if scope is None or not extra:
+        return scope
+    where, params = "(%s)%s" % (scope.where, extra), tuple(scope.params) + params
+    return scope._replace(where=where, params=params, count=("SELECT COUNT(*) FROM %s WHERE %s" % (scope.from_, where), params))
+
 
 #: The where of UNTAGGED over `photos p`: one seek of photo_tags's primary key (photo_id, tag_id) for each photo, so a
 #: list walks idx_photos_taken or the name index and a count scans a covering index of photos; never a BLOB.
@@ -439,8 +594,9 @@ def _union_scope(conn, members, reads=None):
 def _scope(conn, source, reads=None):
     """The Scope of `source`, of its photos of one kind alone when `source.only` names one (_of_kind); None for a source
     that holds none whatever is asked. The list, the count, a selection's tally and folders and a bulk edit's resolve all
-    read a source through here, so under the Photos / Videos filter they hold the same photos."""
-    return _of_kind(_source_scope(conn, source, reads), source.only)
+    read a source through here, so under the Photos / Videos filter they hold the same photos. A search's member is read
+    through here too: its photos are then ANDed with the search's, seen once more, which holds the same photos."""
+    return _seen(conn, _of_kind(_source_scope(conn, source, reads), source.only))
 
 
 def _of_kind(scope, only):
@@ -623,7 +779,7 @@ def view_ids(conn, source, cap, order=TAKEN):
     subfolders about 196 -> 321 ms; a 14,838-photo keyword 92 -> 148 ms; a 14,838-photo person 33 -> 82 ms; a leaf
     folder, month, year unchanged."""
     db.begin(conn)
-    whole = _source_scope(conn, source)
+    whole = _seen(conn, _source_scope(conn, source))
     scope = _of_kind(whole, source.only)
     if scope is None:
         return [], 0, [], 0
@@ -706,10 +862,11 @@ def card_rows(conn, photo_ids):
     machine does not place."""
     found = {}
     ids = list(photo_ids)
+    extra, withheld = withheld_where(conn, "id")
     for start in range(0, len(ids), CHUNK):
         chunk = ids[start:start + CHUNK]
-        rows = conn.execute("SELECT id, path, mtime, size, taken, kind, captions FROM photos WHERE id IN (%s)"
-                            % ",".join("?" * len(chunk)), chunk).fetchall()
+        rows = conn.execute("SELECT id, path, mtime, size, taken, kind, captions FROM photos WHERE id IN (%s)%s"
+                            % (",".join("?" * len(chunk)), extra), tuple(chunk) + withheld).fetchall()
         for photo_id, path, mtime, size, taken, kind, captions in store_roots.natives(conn, rows, 1):
             found[photo_id] = (path, mtime, size, taken, kind, captions)
     return found
@@ -717,16 +874,18 @@ def card_rows(conn, photo_ids):
 
 def photo_id_of(conn, photo_path):
     """The id of the photo whose row is at `photo_path` (any spelling the filesystem treats as one: paths.sql_equals), or
-    None: one seek of the path index."""
-    return next(iter(store_roots.photo_ids_at(conn, [photo_path])), None)
+    None: one seek of the path index. None too for a photo a viewer's connection withholds."""
+    found = next(iter(store_roots.photo_ids_at(conn, [photo_path])), None)
+    return None if found in withheld_among(conn, [found] if found is not None else []) else found
 
 
 def photo_row(conn, photo_id):
     """(path -- native --, mtime, size, tags JSON, people JSON, captions JSON, raw_metadata JSON, year, kind) of the photo
     `photo_id`, or None: one row by its primary key, what the details panel shows of a photo. Raises
     paths.RootsError for a root this machine does not place."""
+    extra, withheld = withheld_where(conn)
     rows = conn.execute("SELECT p.path, p.mtime, p.size, p.tags, " + PEOPLE_JSON + ", p.captions, p.raw_metadata, p.year,"
-                        " p.kind FROM photos p WHERE p.id = ?", (photo_id,)).fetchall()
+                        " p.kind FROM photos p WHERE p.id = ?" + extra, (photo_id,) + withheld).fetchall()
     rows = store_roots.natives(conn, rows, 0, raw=(6,))
     return tuple(rows[0]) if rows else None
 
@@ -743,7 +902,8 @@ def selected_sql(conn, ids, source, excluded):
         conn.executemany("INSERT OR IGNORE INTO sel (id) VALUES (?)", ((photo_id,) for photo_id in ids))
         # CROSS JOIN fixes the order: the ids first, each photo by its key. Left to itself the planner scans the
         # library's index and looks each photo up in `sel`, which for one photo is 68,000 steps.
-        return "SELECT p.id FROM sel CROSS JOIN photos p ON p.id = sel.id", ()
+        extra, withheld = withheld_where(conn)
+        return "SELECT p.id FROM sel CROSS JOIN photos p ON p.id = sel.id WHERE 1" + extra, withheld
     scope = _scope(conn, source)
     if scope is None:
         return None, ()
@@ -816,7 +976,8 @@ def keyword_counts(conn):
     are one read; the photos' tags one pass of photo_tags by photo (151,000 rows on photo_index) rolled up the
     tree's parent ids in Python -- not a range query for each node. Equal, node for node, to the photos a keyword source
     (`derived.under`) gives."""
-    nodes = conn.execute("SELECT id, tag, parent_id, name FROM tag_taxonomy").fetchall()
+    hidden = set(getattr(conn, _WITHHELD, ()))   # a viewer's: the hidden tag's nodes are not listed
+    nodes = [node for node in conn.execute("SELECT id, tag, parent_id, name FROM tag_taxonomy") if node[0] not in hidden]
     parent = {node_id: parent_id for node_id, _tag, parent_id, _name in nodes}
     upward = {}   # each node and every node above it: a damaged tree that loops ends the walk, never the call
     for node_id in parent:
@@ -829,8 +990,9 @@ def keyword_counts(conn):
     counts = collections.Counter()
     # Photos for each distinct set of tags, counted by SQLite (the table is read in photo order, so a photo's ids
     # come out in one order): most photos share theirs, and Python then sees thousands of sets, not 68,000 photos.
-    sets = conn.execute("SELECT tag_ids, COUNT(*) FROM (SELECT group_concat(tag_id) AS tag_ids FROM photo_tags"
-                        " GROUP BY photo_id) GROUP BY tag_ids").fetchall()
+    extra, withheld = withheld_where(conn, "photo_id")
+    sets = conn.execute("SELECT tag_ids, COUNT(*) FROM (SELECT group_concat(tag_id) AS tag_ids FROM photo_tags WHERE 1%s"
+                        " GROUP BY photo_id) GROUP BY tag_ids" % extra, withheld).fetchall()
     for tag_ids, photos in sets:
         reached = set()
         for tag_id in tag_ids.split(","):
@@ -848,7 +1010,9 @@ def people_counts(conn):
     names = person_ids.read(conn).node_names
     found = []
     # The people the tree files: one row a photo each, by the covering index of the id; named by their node.
-    for tag_id, count in conn.execute("SELECT tag_id, COUNT(*) FROM photo_people WHERE tag_id IS NOT NULL GROUP BY tag_id").fetchall():
+    extra, withheld = withheld_where(conn, "photo_id")
+    for tag_id, count in conn.execute("SELECT tag_id, COUNT(*) FROM photo_people WHERE tag_id IS NOT NULL%s GROUP BY tag_id"
+                                      % extra, withheld).fetchall():
         # No row names a node that is gone: the tree edit that removes one drops its listed people in its own
         # transaction (person_ids.follow_tree; tests/test_person_ids.py), so every id here has its node's name.
         found.append((Ref(tag_id, names[tag_id]), count))
@@ -894,9 +1058,10 @@ def people_groups(conn, counted):
         upward[parent] = walked
     counts, unfiled = collections.Counter(), 0
     separator = chr(31)   # a name never holds a control character (vocabulary.textProblem refuses them)
+    extra, withheld = withheld_where(conn, "photo_id")
     for listed, photos in conn.execute(
             "SELECT listed, COUNT(*) FROM (SELECT group_concat(COALESCE(tag_id, 0), char(31)) AS listed FROM photo_people"
-            " GROUP BY photo_id) GROUP BY listed"):
+            " WHERE 1%s GROUP BY photo_id) GROUP BY listed" % extra, withheld):
         reached, loose = set(), False
         for each in str(listed).split(separator):
             parent = parent_of.get(int(each))
@@ -932,8 +1097,10 @@ def date_counts(conn, this_year=None):
     scan of idx_photos_year, grouped. Years are in order, months in order."""
     years = {}
     undated = 0
+    extra, withheld = withheld_where(conn, "id")
     for year, month, count in conn.execute(
-            "SELECT year, substr(taken, 1, 7), COUNT(*) FROM photos GROUP BY year, substr(taken, 1, 7)"):
+            "SELECT year, substr(taken, 1, 7), COUNT(*) FROM photos WHERE 1%s GROUP BY year, substr(taken, 1, 7)" % extra,
+            withheld):
         if year is None:
             undated += count
             continue
@@ -951,5 +1118,24 @@ def date_counts(conn, this_year=None):
 
 
 def folders(conn):
-    """The library's folder tree with counts (derived.folder_tree)."""
-    return derived.folder_tree(conn)
+    """The library's folder tree with counts (derived.folder_tree); on a viewer's connection, less the photos it withholds,
+    and without a folder that then holds none though it held some (its name says what is in it)."""
+    tree = derived.folder_tree(conn)
+    withheld = _withheld_photos(conn)
+    if withheld is None:
+        return tree
+    less = dict(conn.execute("SELECT folder_id, COUNT(*) FROM photo_folder WHERE photo_id IN (%s) GROUP BY folder_id"
+                             % withheld[0], withheld[1]))
+    if not less:
+        return tree
+    by_id = {each["id"]: each for each in tree}
+    held = {each["id"]: each["recursive"] for each in tree}
+    for folder_id, count in less.items():
+        here, seen = folder_id, set()
+        while here in by_id and here not in seen:   # a damaged tree that loops ends the walk, as folder_tree's
+            seen.add(here)
+            by_id[here]["recursive"] -= count
+            if here == folder_id:
+                by_id[here]["direct"] -= count
+            here = by_id[here]["parent_id"]
+    return [each for each in tree if each["recursive"] > 0 or held[each["id"]] == 0]

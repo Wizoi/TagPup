@@ -1,5 +1,5 @@
 {
- "version": "6b20fd29dd84",
+ "version": "60ec40196ba5",
  "blank": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
  "kinds": {
   "tag": {
@@ -578,6 +578,41 @@
        "message": "A hidden person is named by their id, a whole number."
       }
      ]
+    }
+   ]
+  },
+  "setting access.hidden_tag": {
+   "group": "access",
+   "label": "Hidden from viewers",
+   "type": "text",
+   "default": "Private",
+   "info": "The tag whose photos a person signed in as a viewer away from this PC is never shown: a photo carrying it, or a tag under it, is left out of every list, count, search and On This Day, and its file, thumbnail and faces are not there for them. Contributors, the admin and this PC see every photo. A full path, as Family/Private. Pick a name no other tag uses as a level (no Places/Private beside Private): a photo carrying both reads as the longer tag alone, and is shown.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "A tag cannot contain a tab, a line break or another control character."
+    },
+    {
+     "rule": "forbid_text",
+     "text": "|",
+     "message": "A tag cannot contain \"|\": other programs read it as a break between levels. Use \"/\" instead."
+    },
+    {
+     "rule": "forbid_text",
+     "text": "\\",
+     "message": "A tag cannot contain \"\\\": other programs read it as a break between levels. Use \"/\" instead."
+    },
+    {
+     "rule": "required",
+     "message": "A tag cannot be empty."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "(?:^|/)\\s*(?:/|$)",
+     "message": "A tag cannot have an empty level, as in \"A//B\" or \"A/\"."
     }
    ]
   },

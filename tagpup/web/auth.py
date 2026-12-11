@@ -15,8 +15,8 @@ tests/test_the_remote_door.py, test_every_route_is_classified_for_roles). A rout
 asks says so in BY_OP. Anyone but the admin is held to the library's own folders for every path a request names
 (tagpup.web.roots_ingress.paths_asked): a change only to photos and folders the library holds (services.libraries.split
 and holds: a write elsewhere would be its file's alone, with no journal to undo it by); a look only at what the library
-offers (services.libraries.offers: under a root and not ignored, or held). A library view's source names rows, not the
-disk (ROWS_ONLY). The local door asks none of this.
+offers (services.libraries.offers: under a root and not ignored, or held), a viewer's route a look and a contributor's a
+change but for LOOKS. A library view's source names rows, not the disk (ROWS_ONLY). The local door asks none of this.
 
 Identity is the session cookie alone: no header an identity add-on would read (tagpup.web.identity) is looked at.
 """
@@ -98,10 +98,9 @@ NEEDS = {
                   "/api/video-file /api/clip/convert-plan /api/face-crop /api/photo-faces /api/face-matches "
                   "/api/people /api/tags /api/today /api/today/cloud"),
     **_each(VIEW, "/api/library/ids /api/library/selection/tally", "POST"),
-    # A folder opened from the disk, the Folders tab, people, the tag tree, and the state a page shows beside them:
-    # under the library's roots only (OUTSIDE_ROOTS).
-    **_each(VIEW, "/api/folder/scan /api/folder/membership /api/library/folder-children /api/people-face-samples "
-                  "/api/people-faces /api/taxonomy/tree /api/sync /api/folder/index-status"),
+    # The Folders tab, people, the tag tree, and the state a page shows beside them: under the library's roots only
+    # (OUTSIDE_ROOTS).
+    **_each(VIEW, "/api/people-face-samples /api/people-faces /api/taxonomy/tree /api/sync /api/folder/index-status"),
     # Where the other app is and which version answers, for a page signed in.
     **_each(VIEW, "/api/apps /api/server"),
     # Tag, caption, title, rating, Date Taken, rotate; name, unname and exclude faces; Identify (TagTuner's reads);
@@ -111,6 +110,9 @@ NEEDS = {
                         "/api/photo/automatch /api/photo/unmatch-all /api/folder/automatch /api/photo-faces/suggestions "
                         "/api/folder/suggest-start /api/folder/suggest-cancel /api/folder/auto-apply /api/taxonomy/create",
                     "POST"),
+    # A folder opened from the disk: its file names and rows, and the folders under a root, which a viewer is not shown
+    # (the hidden tag's photos among them, a folder holding only those); under the library's roots only (OUTSIDE_ROOTS).
+    **_each(CONTRIBUTE, "/api/folder/scan /api/folder/membership /api/library/folder-children"),
     # History and undo: a contributor's own changes only, which the journal's service holds them to
     # (tagpup.services.journal.why_not, NOT_YOURS; its lines list no other).
     **_each(CONTRIBUTE, "/api/history"),
@@ -150,6 +152,10 @@ BY_OP = {
 #: alone, never the disk, so not held to the library's folders (a row outside every root is the library's too).
 ROWS_ONLY = frozenset("/api/library/cards /api/library/covers /api/library/find /api/library/ids /api/library/navigator "
                       "/api/library/selection/tally".split())
+
+#: A contributor's look, asked of what the library offers as a viewer's are, not of what it holds as a change is: the folders
+#: on disk under a root, so the Folders tab opens a branch the library holds nothing directly in yet.
+LOOKS = frozenset({"/api/library/folder-children"})
 
 #: The rules a signed-in person may ask naming no library: the pages' files (a page picks its library, as the
 #: workbench's do) and who they are. Every other rule at the remote door names one.
@@ -319,7 +325,7 @@ def _own_folders(library, need):
         return None
     if library is None:
         return responses.error(403, OUTSIDE_ROOTS)
-    if need != VIEW:
+    if need != VIEW and request.url_rule.rule not in LOOKS:
         folders = [path for is_folder, path in asked if is_folder]
         photos = [path for is_folder, path in asked if not is_folder]
         if library_actions.split(library, photos)[1] or not all(library_actions.holds(library, f) for f in folders):

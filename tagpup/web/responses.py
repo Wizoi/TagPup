@@ -149,14 +149,15 @@ def ranged(asked, size, content_type, send, span):
 ONE_OF_ID_OR_PATH = "Name the photo by its 'id' or by its 'path': one of the two."
 
 
-def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_of, own_browser):
+def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_of, own_browser, withheld=None):
     """GET /api/photo-file?id=<photo id>|path=<photo>[&size=<pixels>]: a photo for an <img>, or a
     smaller copy of it (tagpup.services.photos.page_copy). `wanted_id`, `wanted_path` and `size` are
     the request's `id`, `path` and `size`, or None. The photo
     is named by exactly one of `id`, a photo row of the library `library_of()` gives
     (tagpup.services.photos.photo_path), and `path`, any image this PC opens: a photo of a folder no
     library holds (Just look), served only when `own_browser` (tagpup.web.security.own_browser), and
-    refused 403 otherwise (#4293). Errors go out as plain error pages.
+    refused 403 otherwise (#4293). An id a viewer is not shown (`withheld`, tagpup.web.state.withheld) is a 404 as an id
+    of no photo. Errors go out as plain error pages.
 
     The two apps differ in `upright` and `cache_seconds`. TagPup turns a copy upright
     and lets the browser keep it for a day: its pages put the file's mtime in the URL,
@@ -179,7 +180,7 @@ def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_
                 photo_id = int(wanted_id)
             except ValueError:
                 raise Refused("The photo's id must be a number.") from None
-            photo_path = photo_actions.photo_path(library_of(), photo_id)
+            photo_path = photo_actions.photo_path(library_of(), photo_id, withheld)
         content, content_type = photo_actions.page_copy(photo_path, max_size, upright)
     except ANSWERED as why:
         abort(_answer(why)[0], description=str(why))   # a plain error page, as ANSWERS has its status

@@ -47,6 +47,7 @@ from concurrent.futures import ThreadPoolExecutor
 from tagpup.core.result import NotFound, Unavailable
 from tagpup.files import images, shares, thumbs
 from tagpup.store import db
+from tagpup.store import library_view as store_view
 from tagpup.store import photos as store_photos
 from tagpup.store import roots as store_roots
 
@@ -205,17 +206,18 @@ def _make(root, photo_id, row_path, path, stamp, kind, find_ffmpeg, seconds=None
         return Thumb(made, OK, etag if kept else None, mtime, kept=kept)
 
 
-def serve(library, photo_id, find_ffmpeg):
+def serve(library, photo_id, find_ffmpeg, withheld=None):
     """The Thumb of photo `photo_id` of `library` (a clip's: its poster frame; `find_ffmpeg`, tagpup.config.locate_ffmpeg,
     is asked only for a clip). Raises NotFound -- with its sentence -- for an id the library has no photo of, or one
     whose file is not there and was never shown; Unavailable when the file cannot be reached; paths.RootsError for a
-    photo under a root this machine does not place."""
+    photo under a root this machine does not place. A photo a viewer is not shown (`withheld`, photos.photo_path's) is no
+    photo to them."""
     # An id SQLite cannot hold names no photo: a sentence, not an overflow.
     row = None
     if 0 < photo_id < 2 ** 63:
         conn = _look(library)
         try:
-            row = store_photos.thumb_row(conn, photo_id)
+            row = None if store_view.withholds(conn, withheld, photo_id) else store_photos.thumb_row(conn, photo_id)
         finally:
             conn.close()
     if row is None:

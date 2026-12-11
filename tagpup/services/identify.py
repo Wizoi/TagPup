@@ -27,6 +27,7 @@ from tagpup.services import people as people_service
 from tagpup.services import photos as photos_service
 from tagpup.services import roots as roots_service
 from tagpup.store import db, faces, generations, people, person_ids, photos
+from tagpup.store import library_view as view_store
 
 logger = logging.getLogger(__name__)
 
@@ -211,13 +212,33 @@ def face_samples(decided, named, limit=SAMPLE_FACES):
     return chosen
 
 
-def for_pages(library, by_person):
+def for_pages(library, by_person, withheld=None):
     """`by_person` ({person: value}, representative_faces' or face_samples') as the pages read it: keyed `id:<id>` by the id of
     the person's node, and only so (owner, 2026-10-10: the leaf is never identity). A name with no person node is nobody's and is
-    left out, as is a person the tree no longer files. Read now from the tree."""
+    left out, as is a person the tree no longer files. Read now from the tree. For a viewer (`withheld`,
+    tagpup.web.state.withheld) a face on a photo of the hidden tag is left out (store.library_view.withheld_faces), as its
+    crop answers 404, and a person left with none is absent, as one with no readable face is: the answers are cached for
+    everyone, so the viewer's is taken from them, never kept."""
     everyone = people_service.directory(library)
-    return {"id:%d" % person: value for person, value in by_person.items()
-            if everyone.of_id(person) is not None}
+    found = {"id:%d" % person: value for person, value in by_person.items() if everyone.of_id(person) is not None}
+    if not withheld:
+        return found
+    conn = view_store.withhold(_reading(library), withheld)
+    try:
+        hidden = view_store.withheld_faces(conn, [face for value in found.values() for face in _faces_in(value)])
+    finally:
+        conn.close()
+    shown = {}
+    for person, value in found.items():
+        kept = [face for face in _faces_in(value) if face not in hidden]
+        if kept:
+            shown[person] = kept if isinstance(value, list) else kept[0]
+    return shown
+
+
+def _faces_in(value):
+    """The face ids of one person's value in for_pages: representative_faces' one id, face_samples' list."""
+    return list(value) if isinstance(value, list) else [value]
 
 
 # ---- The photos, and one photo ----------------------------------------------------------
@@ -336,22 +357,32 @@ def _embedding_of(conn, face_id, key):
     return np.frombuffer(row[0], dtype=np.float32)
 
 
-def face_matches(library, face_id, named):
+#: How many people a face's matches list (face_matches).
+MATCHES = 5
+
+
+def face_matches(library, face_id, named, withheld=None):
     """The five people a face most resembles, best first, each with the similarity and
-    its band, and the `person` the name is (tagpup.services.people). Selecting a card asks this."""
+    its band, and the `person` the name is (tagpup.services.people). Selecting a card asks this. For a viewer
+    (`withheld`), a face on a photo of the hidden tag is NotFound, as an id the library has no face of, and a person filed
+    under it is not among the five (store.library_view.withheld_nodes)."""
     conn = _reading(library)
     try:
+        if view_store.withholds(conn, withheld, face_id=face_id):
+            raise NotFound("Face not found")
         key = faces.model_key(conn)   # once: the face's vector, the named faces it is compared with and the cuts are its
         target_emb = _embedding_of(conn, face_id, key)
         where = faces.eras_of(conn, [face_id]).get(face_id, (None, None))
         everyone = person_ids.Directory.read(conn)
+        unnamed = view_store.withheld_nodes(conn)
     finally:
         conn.close()
     cuts = face_rules.cuts_of(key)
+    nearest = nearest_people(face_rules.FaceRows.of(named()).under(key), target_emb, face_id, limit=MATCHES + len(unnamed),
+                             where=where)
     return [{"name": found.name, "person": everyone.of_id(found.id), "similarity": similarity,
              "band": cuts.band(similarity, margin)}
-            for found, similarity, margin in nearest_people(face_rules.FaceRows.of(named()).under(key), target_emb, face_id,
-                                                            where=where)]
+            for found, similarity, margin in nearest if found.id not in unnamed][:MATCHES]
 
 
 def nearest_people(known, embedding, skip_id=None, limit=5, where=(None, None)):

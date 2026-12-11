@@ -103,7 +103,7 @@ def read(library, body):
     return Selection(None, source, _id_list(body.get("excluded", []), "excluded"), None)
 
 
-def tally(library, selection):
+def tally(library, selection, withheld=None):
     """What the photos of `selection` hold: {"total" (the photos that exist), "tags": [{"tag", "count"}], "people":
     [{"name", "count", "has_node", "person"}], "more_tags", "more_people", "one_folder", "taken", "cameras"} -- the tags and
     people the selection carries, each with the number of
@@ -122,7 +122,7 @@ def tally(library, selection):
     recorded it (photos.taken's spelling) and how many have none. `cameras`: [{"name", "count"}] of its photos (never a
     clip: a time shift leaves clips as they are), by name, those naming none as core.fields.UNKNOWN_CAMERA as the folder's
     scan names them -- the list a time shift chooses a camera from. All in the tally's one read transaction."""
-    conn = library_view.opened(library)
+    conn = library_view.opened(library, withheld)
     try:
         named = selection.paths
         selection = _by_id(conn, selection)

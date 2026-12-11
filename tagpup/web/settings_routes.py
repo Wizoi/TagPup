@@ -58,4 +58,5 @@ def change_settings():
     # A switch of the photo model says what its photos hold under the model switched to, for the page to show.
     return jsonify({"success": True, "changed": result.changed, "settings": result.details.get("changed", []),
                     "locked": result.details.get("locked", False), "change": result.details.get("change"),
-                    "photo_vectors": result.details.get("photo_vectors")})
+                    "photo_vectors": result.details.get("photo_vectors"),
+                    "hidden_photos": result.details.get("hidden_photos")})

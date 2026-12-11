@@ -13,7 +13,9 @@
  * folders is drawn through the 1,500-row cap; a click on a folder on disk only opens it from the disk, a click on the year
  * its view; a page opened on another library asks that library's roots alone. Above the tree, All photos opens the whole
  * library (docs/plans/workbench-cut-3-the-rail.md, 3f: the gear's Browse the whole library), highlighted while it is open,
- * and Back returns to the view before it. The replies have the route's shape
+ * and Back returns to the view before it. The disk is a contributor's (docs/plans/logins-roles-and-public-access.md): a
+ * viewer at the remote door is shown the library's tree and asked no listing; a contributor whose role is heard after the
+ * tree lands is asked the roots then. The replies have the route's shape
  * (tests/test_the_folders_tab_lists_the_disk.py holds the route to it); every name is fictional.
  */
 import { readFileSync } from "node:fs";
@@ -70,8 +72,8 @@ const asked = (url) => new URL(url, "http://localhost").searchParams.get("path")
 /** The page on a view of the library, its Folders tab shown; `disk(path)` answers a listing (DISK's by default), `navigator`
  * the library's tree (TREE, or a function of the URL). */
 async function openTab(t, { disk = (path) => ({ parent: path || null, own: path ? 0 : null, folders: DISK[path] || [] }), search = "?view=all", library,
-  navigator = TREE } = {}) {
-  const ctx = await loadViewPage(t, { search, library, navigator: { folders: navigator }, children: (url) => disk(asked(url)) });
+  navigator = TREE, me } = {}) {
+  const ctx = await loadViewPage(t, { search, library, me, navigator: { folders: navigator }, children: (url) => disk(asked(url)) });
   ctx.listings = () => ctx.server.urls().filter((url) => url.includes("/api/library/folder-children")).map(asked);
   ctx.labels = () => ctx.rows("folders").map((each) => each.querySelector(".nav-label").textContent);
   ctx.said = (label) => {
@@ -111,6 +113,34 @@ describe("the Folders tab of a library with roots", () => {
     await ctx.twisty("Pictures");
     assert.deepEqual(ctx.labels(), ["Pictures", "Season", "Elsewhere"]);
     assert.deepEqual(ctx.listings(), [""], "only the roots were asked");
+  });
+
+  test("a viewer at the remote door is shown the library's tree and asked no listing the role refuses", async (t) => {
+    const ctx = await openTab(t, { me: { success: true, this_pc: false, role: "viewer", can: ["view"] } });
+    assert.deepEqual(ctx.labels(), ["Pictures"], "the library's tree, not the roots");
+    await ctx.twisty("Pictures");
+    await ctx.twisty("Season");
+    assert.deepEqual(ctx.labels(), ["Pictures", "Season", "2019", "Meet 2", "Elsewhere"]);
+    assert.deepEqual(ctx.said("Meet 2"), ["", "2"]);
+    click(ctx.window, ctx.window.document.getElementById("nav-tab-keywords"));
+    await ctx.settle(20);
+    click(ctx.window, ctx.window.document.getElementById("nav-tab-folders"));
+    await ctx.settle(20);
+    assert.deepEqual(ctx.listings(), [], "no folder on disk asked, the tab shown again or a branch opened");
+    assert.ok(!ctx.window.document.body.textContent.includes("does not allow"), "no refusal said");
+  });
+
+  test("a contributor whose role is heard after the tree lands is asked the roots then, once", async (t) => {
+    let release;
+    const heard = new Promise((resolve) => { release = resolve; });
+    const contributor = { success: true, this_pc: false, role: "contributor", can: ["view", "contribute"] };
+    const ctx = await openTab(t, { me: () => heard.then(() => contributor) });
+    assert.deepEqual(ctx.labels(), ["Pictures"], "the tree, while who is asking is not answered");
+    assert.deepEqual(ctx.listings(), []);
+    release();
+    await ctx.settle(20);
+    assert.deepEqual(ctx.labels(), ["Season", "Elsewhere"], "the roots, merged once they came");
+    assert.deepEqual(ctx.listings(), [""]);
   });
 
   test("a branch opened, closed and opened while it is read is one read, drawn when it comes", async (t) => {

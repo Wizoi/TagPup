@@ -293,6 +293,8 @@ SETTING_GROUPS = {
     # What On This Day leaves out (docs/plans/on-this-day.md, cut 4): changed from Today's own Hidden sheet, never the
     # Settings page, each change a History line that undoes.
     "today": {"title": "Hidden from Today", "consequences": [], "settings_page": False},
+    # What a viewer signed in away from this PC is not shown (docs/plans/logins-roles-and-public-access.md, cut 5).
+    "access": {"title": "Away from this PC", "consequences": []},
 }
 
 
@@ -396,6 +398,14 @@ SETTINGS = {
         "photos too. A face of theirs no tag names can still show.",
         [{"rule": "list", "separator": ",", "skip_empty": True, "each": [
             {"rule": "pattern", "pattern": HIDDEN_ID, "message": "A hidden person is named by their id, a whole number."}]}]),
+    "access.hidden_tag": _setting(
+        "access", "Hidden from viewers", "text", "Private",
+        "The tag whose photos a person signed in as a viewer away from this PC is never shown: a photo carrying it, or a "
+        "tag under it, is left out of every list, count, search and On This Day, and its file, thumbnail and faces are "
+        "not there for them. Contributors, the admin and this PC see every photo. A full path, as Family/Private. Pick a "
+        "name no other tag uses as a level (no Places/Private beside Private): a photo carrying both reads as the longer "
+        "tag alone, and is shown.",
+        KINDS["tag"]["rules"]),
     "today.hidden_days": _setting(
         "today", "Hidden days", "list", "",
         "The days of the year Today never shows, in any year, as MM-DD.",

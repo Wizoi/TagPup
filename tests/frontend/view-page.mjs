@@ -144,14 +144,16 @@ export const recordOf = (id, extra = {}) => photoRecord({
  * of a card; `membership` and `sync` the answers to those two; `queue` and `indexStatus`, functions of the URL, what the
  * library's index queue holds (as IndexQueue.active lists it, answered as GET /api/activity/now names it: harness.mjs
  * nowOfQueue; by default nothing) and each folder's status (GET /api/folder/index-status; by default completed); `children`, a function of the URL, what GET /api/library/folder-children
- * answers (by default a library with no roots: the Folders tab is the library's tree alone).
+ * answers (by default a library with no roots: the Folders tab is the library's tree alone); `me` what GET /api/me answers
+ * (data or a function returning it or a promise of it; by default this PC, which may do everything).
  */
 export async function loadViewPage(t, {
   search = "", library = "photo_index", navigator = {}, ids = [11, 12, 13, 14, 15, 16, 17, 18], onIds, onCards, onPhoto,
   cardExtra, membership = { photos_not_held: 0 }, sync = { library: "photo_index", last_run: null, last_in_step: null, syncing: false },
-  find, layout = true, scan, before, queue, indexStatus, children,
+  find, layout = true, scan, before, queue, indexStatus, children, me,
 } = {}) {
   const server = new FakeServer();
+  if (me) server.on("/api/me", me);
   const ctx = { server, held: [], navigatorAsked: [], idsAsked: [], cardsAsked: [], photosAsked: [], membershipAsked: [], syncAsked: [], hold: {} };
   // What the library says of bulk edits (phase 9d): `edit` what POST .../bulk-edit adds to its answer (held until released when
   // `ctx.hold.bulkEdit`), `tally` for the selection's tally. A test changes them as the server would.

@@ -617,7 +617,7 @@ def face_crop():
     if refusal is not None:
         return refusal
     try:
-        crop = photo_actions.face_crop(library, face_id)
+        crop = photo_actions.face_crop(library, face_id, state.withheld())
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -632,7 +632,7 @@ def photo_file():
     # day (PHOTO_CACHE_SECONDS).
     return responses.photo(request.args.get("id"), request.args.get("path"), request.args.get("size"),
                            upright=True, cache_seconds=PHOTO_CACHE_SECONDS,
-                           library_of=state.require, own_browser=security.own_browser())
+                           library_of=state.require, own_browser=security.own_browser(), withheld=state.withheld())
 
 
 @routes.get("/api/library/navigator")
@@ -642,7 +642,7 @@ def library_navigator():
     library = state.require()
     try:
         return jsonify(library_view.navigator(library, request.args.get("section"),
-                                              state.runtime().index_queues.of(library).active))
+                                              state.runtime().index_queues.of(library).active, state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -701,7 +701,8 @@ def library_ids():
     library = state.require()
     kind, value, recursive, order, media = _source_asked()
     try:
-        return jsonify(library_view.ids(library, kind, value, recursive, order=order, media=media))
+        return jsonify(library_view.ids(library, kind, value, recursive, order=order, media=media,
+                                        withheld=state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -717,7 +718,7 @@ def library_cards():
     library = state.require()
     try:
         return jsonify({"cards": library_view.cards(library, library_view.read_ids(request.args.get("ids")),
-                                                     check_disk=True)})
+                                                     check_disk=True, withheld=state.withheld())})
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -731,7 +732,8 @@ def library_covers():
     thumbnail's URL, for the phone's Browse (tagpup.services.library_view.covers)."""
     library = state.require()
     try:
-        return jsonify(library_view.covers(library, request.args.get("section"), request.args.get("rows")))
+        return jsonify(library_view.covers(library, request.args.get("section"), request.args.get("rows"),
+                                           state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -747,7 +749,7 @@ def today_story():
     library = state.require()
     try:
         return jsonify(on_this_day.story(library, request.args.get("md"), request.args.get("year"),
-                                         request.args.get("scope"), request.args.get("among")))
+                                         request.args.get("scope"), request.args.get("among"), state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -814,7 +816,8 @@ def today_cloud():
     library = state.require()
     try:
         return jsonify(on_this_day.cloud(library, request.args.get("window"),
-                                         (request.args.get("raw") or "").lower() in YES, request.args.get("limit")))
+                                         (request.args.get("raw") or "").lower() in YES, request.args.get("limit"),
+                                         state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -834,7 +837,7 @@ def library_photo():
     photo_id = int(wanted)
     try:
         with state.fields(library) as fields:
-            return jsonify({"photo": library_view.photo(library, photo_id, fields)})
+            return jsonify({"photo": library_view.photo(library, photo_id, fields, state.withheld())})
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -848,7 +851,7 @@ def library_find():
     (tagpup.services.library_view.find); `id` null when the library holds no photo there."""
     library = state.require()
     try:
-        return jsonify({"id": library_view.find(library, request.args.get("path"))})
+        return jsonify({"id": library_view.find(library, request.args.get("path"), state.withheld())})
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -864,7 +867,7 @@ def library_selection_tally():
     body = request.get_json(silent=True)
     try:
         return jsonify(selection_service.tally(library, selection_service.read(
-            library, body.get("selection") if isinstance(body, dict) else None)))
+            library, body.get("selection") if isinstance(body, dict) else None), state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -979,7 +982,7 @@ def photo_thumb():
     if refusal is not None:
         return refusal
     try:
-        thumb = thumbnails.serve(library, photo_id, config.locate_ffmpeg)
+        thumb = thumbnails.serve(library, photo_id, config.locate_ffmpeg, state.withheld())
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
@@ -1023,7 +1026,7 @@ def _clip_asked(library, body=None):
         if not security.own_browser():
             raise responses.NotYours(security.BY_ID_ONLY)
         return photo_actions.video_at(wanted_path)
-    return photo_actions.video(library, _id_of(wanted_id))
+    return photo_actions.video(library, _id_of(wanted_id), state.withheld())
 
 
 @routes.get("/api/video-file")
@@ -1658,7 +1661,7 @@ def _stamped(record, stamp):
 @routes.get("/api/tags")
 def tags():
     try:
-        return jsonify(tags_service.autocomplete(state.require()))
+        return jsonify(tags_service.autocomplete(state.require(), state.withheld()))
     except Exception as e:
         return responses.error(500, str(e))
 
@@ -1669,6 +1672,7 @@ def people():
     hidden from autocomplete."""
     try:
         library = state.require()
-        return jsonify(people_service.records(library, include_hidden=request.args.get("include_hidden") == "1"))
+        return jsonify(people_service.records(library, include_hidden=request.args.get("include_hidden") == "1",
+                                              withheld=state.withheld()))
     except Exception as e:
         return responses.error(500, str(e))
