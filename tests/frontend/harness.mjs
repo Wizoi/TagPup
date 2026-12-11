@@ -85,15 +85,18 @@ function fileFor(url, pageDir, commonDir) {
 }
 
 /**
- * The one classic script a page may hold, first in its <head>: the theme this browser chose, worn before the first paint
- * (web/common/theme-early.js). Every other script of a page is its one module.
+ * The classic scripts a page may hold, first in its <head>, each run before the first paint: the theme this browser
+ * chose (web/common/theme-early.js), and on TagPup's desktop page the phone sent to the phone's page
+ * (web/common/phone-early.js). Every other script of a page is its one module.
  */
 export const THEME_SCRIPT = "common/theme-early.js";
+const PHONE_SCRIPT = "common/phone-early.js";
+const EARLY_SCRIPTS = [THEME_SCRIPT, PHONE_SCRIPT];
 
 /** The entry module index.html starts: `<script type="module" src="main.js">`. */
 export function entryModule(html) {
   const tags = [...html.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1])
-    .filter((attrs) => !new RegExp(`^\\s+src=["']${THEME_SCRIPT}["']\\s*$`).test(attrs));
+    .filter((attrs) => !EARLY_SCRIPTS.some((early) => new RegExp(`^\\s+src=["']${early}["']\\s*$`).test(attrs)));
   const modules = tags.filter((attrs) => /\btype=["']module["']/.test(attrs));
   if (tags.length !== 1 || modules.length !== 1) {
     throw new PageModuleError(
@@ -1002,9 +1005,11 @@ export async function loadApp(appName, { url, server = new FakeServer(), t, befo
     configurable: true,
   });
 
-  // Every desktop page's head starts with it (tests/test_the_pages_wear_one_theme.py).
-  if (html.includes(`<script src="${THEME_SCRIPT}"></script>`)) {
-    window.eval(fs.readFileSync(path.join(COMMON_DIR, path.basename(THEME_SCRIPT)), "utf8"));
+  // Every desktop page's head starts with the theme's (tests/test_the_pages_wear_one_theme.py); TagPup's, the phone's after it.
+  for (const early of EARLY_SCRIPTS) {
+    if (html.includes(`<script src="${early}"></script>`)) {
+      window.eval(fs.readFileSync(path.join(COMMON_DIR, path.basename(early)), "utf8"));
+    }
   }
 
   // Evaluate the app before the document finishes parsing when possible, so its
