@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 env:
-  TRUNK: fix/multi-db-worker-context
+  TRUNK: main
   EXIFTOOL_VERSION: "13.59"
   EXIFTOOL_SHA256: 44b512b25af500724ba579d0a53c8fc5851628b692dd5e5d94ae4a15c2cba9ec
   PYTHONUTF8: "1"
@@ -94,7 +94,7 @@ jobs:
           zip="$RUNNER_TEMP/exiftool.zip"
           curl -sSfL -o "$zip" "https://sourceforge.net/projects/exiftool/files/exiftool-${EXIFTOOL_VERSION}_64.zip/download"
           echo "$EXIFTOOL_SHA256  $zip" | sha256sum -c -
-          unzip -q "$zip" -d "$RUNNER_TEMP"
+          python -m zipfile -e "$zip" "$RUNNER_TEMP"   # the Windows runner image has no unzip
           dest="$USERPROFILE/AppData/Local/Programs/ExifTool"
           mkdir -p "$dest"
           mv "$RUNNER_TEMP/exiftool-${EXIFTOOL_VERSION}_64/exiftool_files" "$dest/"
