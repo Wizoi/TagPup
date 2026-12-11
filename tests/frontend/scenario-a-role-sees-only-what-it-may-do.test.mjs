@@ -133,3 +133,28 @@ test("a viewer on the phone: no Edit, and Today's menu asks no hidden list", asy
   await flush(window);
   assert.deepEqual(server.urls().filter((url) => url.includes("/api/today/hidden")), []);
 });
+
+const MARA = { ...VIEWER, login: "mara", display_name: "Mara Ellery" };
+
+test("at the remote door the rail's foot names who is signed in, and Sign out ends the session and goes to sign in", async (t) => {
+  const server = new FakeServer().on("/api/me", MARA).on("/api/signout", { success: true, changed: 1 });
+  const { window, document, consoleErrors } = await loadApp("tagpup", { server, t });
+  await flush(window, 4);
+  const who = document.querySelector('.rail [data-rail="who"]');
+  assert.equal(who.hidden, false);
+  assert.equal(who.querySelector(".rail-who-name").textContent, "Mara Ellery");
+  const button = who.querySelector("button");
+  assert.equal(button.textContent, "Sign out");
+  click(window, button);
+  await flush(window, 4);
+  const signouts = server.urls().filter((url) => url.includes("/api/signout"));
+  assert.equal(signouts.length, 1);
+  assert.ok(consoleErrors.some((e) => /navigation/i.test(e && e.message ? e.message : String(e))), "the page did not go to /signin");
+});
+
+test("at this PC's own door the rail's foot shows no name and no Sign out", async (t) => {
+  const { window, document } = await loadApp("tagpup", { server: new FakeServer(), t });
+  await flush(window, 4);
+  assert.equal(document.querySelector('.rail [data-rail="who"]').hidden, true);
+  assert.equal(shown(window, null, document.querySelector(".rail-who")), false);
+});

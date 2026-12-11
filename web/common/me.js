@@ -12,7 +12,8 @@
  * a 503), the person may do nothing: nothing editable is shown rather than everything. One that could not be read is
  * asked again after ASK_AGAIN_MS. The server refuses by the role at once; the page learns of a changed role at its
  * next 403 (web/common/api.js announces it as `tagpup:refused`), which asks again, once however many arrive while it
- * is asked. Each answer is announced as `tagpup:me` for what paints from it (TagPup's verbs.js).
+ * is asked. Each answer is announced as `tagpup:me` (`can`, and `who` at the remote door) for what paints from it (TagPup's
+ * verbs.js, the rail's foot).
  */
 import { api } from './api.js';
 
@@ -27,7 +28,12 @@ const HIDING = CAPABILITIES.map(capability => `:root:not([data-may~="${capabilit
     .join(',\n') + ' { display: none !important; }';
 
 /** What the server said, the ask under way, and the timer of the next ask after a failure. */
-const known = { can: [], asking: null, again: null };
+const known = { can: [], who: null, asking: null, again: null };
+
+/** Who is signed in at the remote door, `{ name }`; null at this PC's own door and until the server has said. */
+export function whoIsSignedIn() {
+    return known.who;
+}
 
 /** May the person do what `capability` names, in the page's library? False until the server has said. */
 export function can(capability) {
@@ -37,7 +43,7 @@ export function can(capability) {
 function paint(doc) {
     doc.documentElement.dataset.may = known.can.join(' ');
     for (const field of doc.querySelectorAll('[data-needs-to-change]')) field.readOnly = !can(field.dataset.needsToChange);
-    doc.dispatchEvent(new CustomEvent('tagpup:me', { detail: { can: [...known.can] } }));
+    doc.dispatchEvent(new CustomEvent('tagpup:me', { detail: { can: [...known.can], who: known.who } }));
 }
 
 /** Ask the server what the person may do; one ask at a time. */
@@ -45,11 +51,14 @@ export function askMe(doc = document) {
     if (known.asking) return known.asking;
     clearTimeout(known.again);
     known.asking = api.fetch('/api/me').then(res => api.answered(res, ''))
-        .then(said => ({ can: Array.isArray(said.can) ? said.can.filter(c => CAPABILITIES.includes(c)) : [], read: true }),
-            () => ({ can: [], read: false }))
-        .then(({ can: may, read }) => {
+        .then(said => ({
+            can: Array.isArray(said.can) ? said.can.filter(c => CAPABILITIES.includes(c)) : [], read: true,
+            who: said.this_pc === false && said.display_name ? { name: String(said.display_name) } : null,
+        }), () => ({ can: [], read: false, who: null }))
+        .then(({ can: may, read, who }) => {
             known.asking = null;
             known.can = may;
+            known.who = who;
             paint(doc);
             if (!read) known.again = setTimeout(() => askMe(doc), ASK_AGAIN_MS);
         });

@@ -320,6 +320,49 @@ body.with-rail {
     margin-top: auto;
 }
 
+/* Who is signed in, at the remote door (rail.js); the `hidden` of this PC's own door stays. */
+.rail-who {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 2px;
+    border-top: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font: 10px/1.15 var(--font-sans);
+}
+
+.rail-who[hidden] {
+    display: none;
+}
+
+.rail-who-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rail-signout {
+    max-width: 100%;
+    padding: 2px 4px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    cursor: pointer;
+}
+
+.rail-signout:hover {
+    border-color: var(--accent);
+}
+
+.rail-signout:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
 @media (max-width: 900px) {
     body.with-rail {
         --rail-width: 44px;
