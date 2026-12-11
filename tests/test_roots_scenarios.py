@@ -637,7 +637,7 @@ class TheMachineThatDoesNotPlaceTheRoot(RootsDialogCase):
         listed = self.get("/api/roots").get_json()["roots"][0]
         self.assertEqual((False, None), (listed["mapped"], listed["active"]))
         with mock.patch("tagpup.web.tuner_routes.desktop.ask_for_folder", return_value=self.copy):
-            self.assertEqual(self.copy, self.get("/api/browse-folder").get_json()["path"])    # Browse... names the place
+            self.assertEqual(self.copy, self.post("/api/browse-folder").get_json()["path"])    # Browse... names the place
         self.assertEqual(200, self.move(self.copy).status_code)
         self.assertEqual(200, self.get("/api/photos").status_code, "placed from the dialog, the library opens")
         with open(config.machine_roots_path(), "w", encoding="utf-8") as handle:

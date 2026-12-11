@@ -877,11 +877,13 @@ class People(Bulk):
         self.assertEqual(nodes, self.vl.rows("SELECT COUNT(*) FROM tag_taxonomy"))
         self.assertEqual(("bulk people", "applied"), self.changes("bulk people%")[0][1:])
 
-    def test_a_name_the_tree_does_not_hold_is_filed_under_the_one_people_root_without_making_a_node(self):
+    def test_a_name_the_tree_does_not_hold_is_filed_under_the_one_people_root_and_given_its_one_node(self):
         nodes = self.vl.rows("SELECT COUNT(*) FROM tag_taxonomy")
         self.edit("people", {"ids": self.ids[:2]}, {"add": ["Cora Ingersoll"]})
         self.assertIn("People/Cora Ingersoll", self.tags(self.ids[0]))
-        self.assertEqual(nodes, self.vl.rows("SELECT COUNT(*) FROM tag_taxonomy"))
+        # DECISIONS 2026-10-11: a name with no node gets one (taxonomy.ensure_node, via derived.make_nodes), and one only.
+        self.assertEqual([(nodes[0][0] + 1,)], self.vl.rows("SELECT COUNT(*) FROM tag_taxonomy"))
+        self.node("People/Cora Ingersoll")    # is there: the tag has its id
 
     def test_a_keyword_that_only_shares_the_persons_leaf_is_not_them_and_the_person_is_added(self):
         # By the id of their node alone (#1394): it was "already named by their leaf, whatever the path", and not written.
