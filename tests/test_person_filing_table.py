@@ -19,6 +19,7 @@ import own_home  # noqa: E402
 
 from tagpup.files import field_values  # noqa: E402
 from tagpup.core import fields  # noqa: E402
+from tagpup.core import vocabulary  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tests import oracle  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -90,9 +91,17 @@ class ApplyAllFilesAPersonAsTheChipDoes(unittest.TestCase):
                     self.assertFalse(result.refused, result.refused)
                     wanted = case["file"] if case["expect"] == "already" else case["file"] + [case["expect"]]
                     self.assertEqual(wanted, tags_in(photo))
-                if not held:   # a held write has its journal and rows; the tree is the same either way
+                if not held:   # a held write has its journal and rows, and the tag it wrote its node
                     self.assertEqual(before, library_dump.dump(library.path), "the library was changed")
-                self.assertEqual(self.tree(library), self.tree_before)
+                self.assertEqual(self.tree(library), self.tree_after(held, case["expect"]))
+
+    def tree_after(self, held, expect):
+        """The tree once Apply All has written: a tag written to a held photo that the tree lacks is given its node, and
+        every missing level above it (tagging.give_nodes, DECISIONS 2026-10-11: every tag has an id); a folder the library
+        does not hold, a refusal or a person already there leaves the tree as it was."""
+        if not held or expect in ("ask", "already"):
+            return self.tree_before
+        return sorted(set(self.tree_before) | set(vocabulary.lineage(expect)))
 
     def test_a_photo_that_already_has_one_of_two_people_called_alike_asks_nothing(self):
         # #1409: the refusal of a name filed twice asked "add them on a photo, choosing which" of a photo that had, and
