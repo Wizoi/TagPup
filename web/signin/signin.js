@@ -5,10 +5,20 @@
  */
 import { api } from '../common/api.js';
 
-/** Where to go once signed in: `next` when it is a path of this site, else the site's root. */
-export function nextAddress(search) {
+/**
+ * Where to go once signed in: `next` when it is a path of this site, else the site's root. Judged as the browser will
+ * read it, resolved against this site (a browser drops a tab or a newline, so `/<tab>/elsewhere` is another site).
+ */
+export function nextAddress(search, origin = location.origin) {
     const next = new URLSearchParams(search).get('next') || '';
-    return next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
+    if (!next.startsWith('/')) return '/';
+    let url;
+    try {
+        url = new URL(next, origin);
+    } catch (err) {
+        return '/';
+    }
+    return url.origin === origin ? url.pathname + url.search + url.hash : '/';
 }
 
 /** POST `body` to `route` under no library; the server's sentence shown in `said` when it refuses. */

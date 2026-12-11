@@ -25,6 +25,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.http import parse_cookie
 
 from tagpup import config as tagpup_config
+from tagpup import launcher
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.web import responses, security
@@ -80,12 +81,14 @@ NEEDS = {
     **_each(VIEW, "/api/me /api/databases /api/rules"),
     **_each(VIEW, "/api/signout", "POST"),
     # A viewer's grid, Today, the photo panel and the phone page: reads.
-    **_each(VIEW, "/api/library/cards /api/library/covers /api/library/find /api/library/folder-children "
+    **_each(VIEW, "/api/library/cards /api/library/covers /api/library/find "
                   "/api/library/ids /api/library/navigator /api/library/photo /api/photo-file /api/photo-thumb "
                   "/api/video-file /api/clip/convert-plan /api/face-crop /api/photo-faces /api/face-matches "
-                  "/api/people /api/tags /api/today /api/today/cloud /api/today/hidden"),
+                  "/api/people /api/tags /api/today /api/today/cloud"),
     **_each(VIEW, "/api/library/ids /api/library/selection/tally", "POST"),
-    # On This Day's hidden list is the admin's (the plan's "Roles and what each may do").
+    # On This Day's hidden list is the admin's, to see as much as to change (the plan's "Roles and what each may
+    # do"). The Folders tab's branches read the disk by path: not offered here (the plan's review, row 10).
+    **_each(ADMIN, "/api/today/hidden"),
     **_each(ADMIN, "/api/today/hide /api/today/unhide", "POST"),
 }
 
@@ -111,7 +114,9 @@ def accounts_file():
 
 def client_address(environ):
     """The client's address as the proxy on this PC reports it: the rightmost X-Forwarded-For entry, the one that
-    proxy added. For the sign-in limits and the events only, never for trust; None when there is none."""
+    proxy appended (cloudflared, tailscale serve and a reverse proxy all append). For the sign-in limits and the events
+    only, never for trust; None when there is none. Not read, every sign-in would share one address's limit, so one
+    stranger's twenty failures would refuse everyone (the plan's review, row 8)."""
     entries = [entry.strip() for entry in environ.get("HTTP_X_FORWARDED_FOR", "").split(",") if entry.strip()]
     return entries[-1] if entries else None
 
@@ -139,12 +144,7 @@ class Door:
         environ[PERSON] = None
         if self.door == security.LOCAL_DOOR:
             return self.inner(environ, start_response)
-
-        def hardened(status, headers, exc_info=None):
-            have = {name.lower() for name, _ in headers}
-            headers = list(headers) + [(name, value) for name, value in HARDENING if name.lower() not in have]
-            return start_response(status, headers, exc_info) if exc_info else start_response(status, headers)
-        return self._remote(environ, hardened)
+        return self._remote(environ, start_response)
 
     def _rule(self, path, method):
         try:
@@ -197,6 +197,30 @@ class Door:
                        [("Location", "/signin?next=" + urllib.parse.quote(asked, safe=""))])
 
 
+class Dressed:
+    """WSGI, outermost at the remote door, outside the drain's gate: every answer, the gate's own 503 included, carries
+    HARDENING, and the version answering (X-TagPup-Version, the launcher's) is told only to a person signed in: the
+    repository is public, so a version names the code a stranger faces."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __call__(self, environ, start_response):
+        def dressed(status, headers, exc_info=None):
+            have = {name.lower() for name, _ in headers}
+            if environ.get(PERSON) is None:
+                headers = [(name, value) for name, value in headers if name.lower() != launcher.VERSION_HEADER.lower()]
+            headers = list(headers) + [(name, value) for name, value in HARDENING if name.lower() not in have]
+            return start_response(status, headers, exc_info) if exc_info else start_response(status, headers)
+        return self.inner(environ, dressed)
+
+
+def may_be_someone(environ):
+    """Does a request at the remote door carry a session cookie at all? One that does not is a stranger's, and is not
+    somebody using the app (tagpup.web.lifecycle's quiet moment), so a scanner at the public name delays no update."""
+    return bool(parse_cookie(environ).get(COOKIE))
+
+
 def require():
     """before_request, right after security.guard: at the remote door the route's NEEDS against the person's role in
     the URL's library; refused 403 with a sentence, nothing done. The local door asks nothing."""
@@ -223,6 +247,12 @@ def require():
 # ---- The remote door's own routes: who is signed in, signing in and out, an invite accepted -----------------------
 
 routes = Blueprint("auth", __name__)
+
+
+def _body():
+    """The request's JSON object; anything else (a list, a number, none) is an empty one."""
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
 
 
 def _signed_in(result, keep):
@@ -253,7 +283,7 @@ def me():
 def sign_in():
     """A session for {"login", "password", "keep"}: its cookie set, `keep` for 30 days, else for the browser's
     session. Every failure says one sentence (accounts.FAILED)."""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     keep = body.get("keep") is True
     try:
         result = accounts.sign_in(accounts_file(), str(body.get("login") or ""), str(body.get("password") or ""),
@@ -267,7 +297,7 @@ def sign_in():
 @routes.post("/api/welcome")
 def welcome():
     """An invite accepted: {"token", "password"}, the person's password set and their session's cookie set."""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     try:
         result = accounts.accept_invite(accounts_file(), str(body.get("token") or ""), str(body.get("password") or ""),
                                         security.REMOTE_DOOR, user_agent=request.headers.get("User-Agent"),

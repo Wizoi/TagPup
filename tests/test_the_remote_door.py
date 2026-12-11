@@ -3,6 +3,7 @@ role and their grants allow; the owner's own door is as it was (Integration, I12
 access.md, cut 3a). Each test in a home of its own, through Flask's test client at https://photos.example.org.
 """
 import os
+import socket
 import sys
 import unittest
 from unittest import mock
@@ -13,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 
+from tagpup import launcher  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
@@ -21,6 +23,7 @@ from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
+from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
 HOST = "photos.example.org"
 REMOTE = "https://" + HOST
@@ -60,8 +63,8 @@ class RemoteDoor(unittest.TestCase):
         accounts.accept_invite(self.accounts, token, PASSWORD, "test")
         return made.details["person_id"]
 
-    def app(self, door=security.REMOTE_DOOR, kind="tagpup"):
-        made = web.create_app(kind, startup=self.library, runtime=self.runtime, door=door)
+    def app(self, door=security.REMOTE_DOOR, kind="tagpup", lifecycle=None):
+        made = web.create_app(kind, startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
         made.testing = True
         return made
 
@@ -164,6 +167,24 @@ class AViewer(RemoteDoor):
         self.assertEqual(403, self.get(client, "/api/tags").status_code, "a library is named")
         hide = client.post("/library/api/today/hide", base_url=REMOTE, headers=SIGNED, json={"id": self.photo_id})
         self.assertEqual((403, auth.NOT_YOUR_ROLE), (hide.status_code, hide.get_json()["error"]))
+        hidden = self.get(client, "/library/api/today/hidden")
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (hidden.status_code, hidden.get_json()["error"]),
+                         "what the admin hid, and who, is the admin's")
+
+    def test_cannot_list_a_folder_of_the_pc_by_its_path(self):
+        client, _ = self.signed_in()
+        for folder in (self.home.data, self.home.root):
+            with self.subTest(folder=folder):
+                reply = self.get(client, "/library/api/library/folder-children", query_string={"path": folder})
+                self.assertEqual((403, auth.NOT_OFFERED), (reply.status_code, reply.get_json()["error"]))
+
+    def test_a_scanner_posting_a_list_to_sign_in_is_refused_not_a_crash(self):
+        client = self.app().test_client()
+        for route in ("/api/signin", "/api/welcome"):
+            with self.subTest(route=route):
+                reply = client.post(route, base_url=REMOTE, headers=SIGNED, json=[1])
+                self.assertLess(reply.status_code, 500, reply.get_data(as_text=True))
+                self.assertFalse(reply.get_json()["success"])
 
     def test_is_signed_out_at_their_next_request_once_the_admin_disables_them(self):
         client, _ = self.signed_in()
@@ -218,6 +239,55 @@ class AViewer(RemoteDoor):
         self.assertEqual(200, self.get(client, "/meadow/api/tags").status_code)
         again = client.post("/api/welcome", base_url=REMOTE, headers=SIGNED, json={"token": token, "password": PASSWORD})
         self.assertEqual(accounts.INVITE_GONE, again.get_json()["error"])
+
+
+class AnyoneAtThePublicName(RemoteDoor):
+    def test_is_told_no_version_and_every_answer_is_hardened_the_drains_too(self):
+        lifecycle = Lifecycle(version="20261211-120000-abcdef12", runtime=self.runtime)
+        app = self.app(lifecycle=lifecycle)
+        stranger = app.test_client()
+        answers = [self.get(stranger, "/library/api/tags"), self.get(stranger, "/signin"),
+                   stranger.get("/signin", base_url="https://elsewhere.example.org")]
+        client, signed = self.signed_in(app=app)
+        told = self.get(client, "/library/api/tags")
+        self.assertEqual(lifecycle.version, told.headers.get(launcher.VERSION_HEADER),
+                         "a person signed in is told, so an open page sees an update")
+        for answer in answers + [signed, told]:
+            answer.close()   # a reply not yet closed is a request in flight, which a drain waits for
+        self.assertTrue(lifecycle.drain(seconds=5, lease=60)["drained"])
+        self.addCleanup(lifecycle.resume)
+        answers.append(self.get(stranger, "/library/api/tags"))
+        self.assertEqual([401, 200, 403, 503], [answer.status_code for answer in answers])
+        for answer in answers:
+            with self.subTest(status=answer.status_code):
+                self.assertNotIn(launcher.VERSION_HEADER, answer.headers)
+                for header, value in auth.HARDENING:
+                    self.assertEqual(value, answer.headers.get(header))
+
+    def test_scanning_the_public_name_does_not_hold_up_an_update(self):
+        lifecycle = Lifecycle(version="20261211-120000-abcdef12", runtime=self.runtime)
+        app = self.app(lifecycle=lifecycle)
+        for path in ("/library/api/tags", "/signin", "/wp-login.php"):
+            self.get(app.test_client(), path)
+        self.assertTrue(lifecycle.drain(seconds=5, quiet=15, lease=60)["drained"])
+        lifecycle.resume()
+        client, _ = self.signed_in(app=app)
+        self.get(client, "/library/api/tags")
+        self.assertFalse(lifecycle.drain(seconds=5, quiet=15, lease=60)["drained"], "a family member is using it")
+
+
+class TheRemotePorts(unittest.TestCase):
+    def test_are_bound_on_this_pcs_loopback_even_when_the_local_door_listens_on_the_lan(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        sockets = web.bind_all([], web.LAN, remote=[port])
+        try:
+            self.assertTrue(sockets)
+            self.assertEqual(set(), {sock.getsockname()[0] for sock in sockets} - {"127.0.0.1", "::1"})
+        finally:
+            for sock in sockets:
+                sock.close()
 
 
 class WhateverTheRole(RemoteDoor):

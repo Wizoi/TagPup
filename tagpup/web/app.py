@@ -155,7 +155,10 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     # The gate outside who is asking, and who is asking outside the library's middleware: a request turned away while
     # the server drains, or by the remote door, opens no library.
     app.wsgi_app = lifecycle.wrap(auth.Door(
-        libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door))
+        libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door),
+        seen=auth.may_be_someone if door == security.REMOTE_DOOR else None)
+    if door == security.REMOTE_DOOR:
+        app.wsgi_app = auth.Dressed(app.wsgi_app)
     return app
 
 

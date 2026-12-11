@@ -233,10 +233,11 @@ class Lifecycle:
 
     # ---- The gate every request passes ------------------------------------------------
 
-    def wrap(self, app):
+    def wrap(self, app, seen=None):
         """The WSGI app `app` behind this gate: counted while in flight, refused 503 while
-        draining."""
-        return _Gate(self, app)
+        draining. `seen(environ)`, when given, says whether a request may be somebody using the app; one it says is
+        not resets no quiet moment (tagpup.web.auth.may_be_someone, at the remote door)."""
+        return _Gate(self, app, seen)
 
     def _enter(self, watching, thread):
         """Count a request in, carried by `thread` (an ident); False when it is to be refused. One that only `watching`
@@ -363,9 +364,10 @@ class _Gate:
     """WSGI middleware: each request counted while in flight -- until its body has been
     sent or closed -- and, while the server drains, refused."""
 
-    def __init__(self, lifecycle, app):
+    def __init__(self, lifecycle, app, seen=None):
         self.lifecycle = lifecycle
         self.app = app
+        self.seen = seen
 
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO") or "/"
@@ -382,7 +384,9 @@ class _Gate:
         if exempt(path):
             return self.app(environ, start_response)
         thread = threading.get_ident()
-        if not self.lifecycle._enter(only_watches(environ.get("REQUEST_METHOD", "GET"), path), thread):
+        watching = (only_watches(environ.get("REQUEST_METHOD", "GET"), path)
+                    or (self.seen is not None and not self.seen(environ)))
+        if not self.lifecycle._enter(watching, thread):
             body = ('{"success": false, "updating": true, "error": "%s"}' % UPDATING_MESSAGE).encode("utf-8")
             start_response("503 SERVICE UNAVAILABLE", [
                 ("Content-Type", "application/json"), ("Content-Length", str(len(body))),

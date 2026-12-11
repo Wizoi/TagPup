@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const moved = [];
 const sent = [];
 let status = 200;
-globalThis.location = { pathname: '/library/mobile.html', search: '?tab=today', hash: '#7', assign: url => moved.push(url) };
+globalThis.location = { origin: 'https://photos.example.org', pathname: '/library/mobile.html', search: '?tab=today', hash: '#7', assign: url => moved.push(url) };
 globalThis.fetch = async (url, options) => {
     sent.push([url, options]);
     return { status, ok: status < 300, headers: { get: () => null }, json: async () => ({ success: status < 300 }) };
@@ -32,7 +32,9 @@ test('a 401, signed out in another tab, goes to sign in with the address, once',
 
 test('signed in, the page goes back to an address of this site only', () => {
     assert.equal(nextAddress('?next=%2Flibrary%2Fmobile.html'), '/library/mobile.html');
-    for (const elsewhere of ['?next=https%3A%2F%2Fevil.example.org', '?next=%2F%2Fevil.example.org', '?next=%2F%5Cevil', '']) {
+    assert.equal(nextAddress('?next=%2Flibrary%2F%3Ftab%3Dtoday%237'), '/library/?tab=today#7');
+    for (const elsewhere of ['?next=https%3A%2F%2Fevil.example.org', '?next=%2F%2Fevil.example.org', '?next=%2F%5Cevil',
+        '?next=%2F%09%2Fevil.example.org', '?next=%2F%0A%2Fevil.example.org', '?next=%2F%0D%2Fevil.example.org', '']) {
         assert.equal(nextAddress(elsewhere), '/', elsewhere);
     }
 });
