@@ -134,28 +134,21 @@ def frames(tools, path, count, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
     """`count` frames of the video at `path`, equally spaced (see the module); `tools` is what
     tagpup.config.locate_ffmpeg answered, with no problem."""
     count = max(1, int(count))
-    problem = _looked(path)
-    if problem:
-        return _refused(*problem)
-    deadline = time.monotonic() + seconds
-    span, problem = _span(tools.ffprobe, path, deadline, seconds)
-    if problem:
-        return _refused(*problem)
-    times = _moments(span, range(count), count)
-    pictures = []
-    for at in times:
-        picture, problem = _picture(tools.ffmpeg, path, at, max_side, deadline, seconds)
-        if problem:
-            return _refused(*problem)
-        if picture:
-            pictures.append(picture)
-    if not pictures:
-        return _refused(NO_FRAME, THE_FILE)
-    return Frames(tuple(pictures), None)
+    return _taken(tools, path, range(count), count, max_side, seconds, keep_had=False)
 
 
 def poster(tools, path, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
     """The frame the video at `path` is shown by (see the module): Frames with one picture, or the problem."""
+    middle = (CANDIDATES - 1) / 2
+    found = _taken(tools, path, sorted(range(CANDIDATES), key=lambda i: abs(i - middle)), CANDIDATES, max_side, seconds,
+                   keep_had=True)
+    return Frames((_best(found.pictures),), None) if found.pictures else found
+
+
+def _taken(tools, path, which, count, max_side, seconds, keep_had):
+    """Frames `which` (in that order) of `count` taken at the middle of each n-th of the video, or its first frame
+    unsought when it has no duration; with `keep_had`, a problem after a frame was had ends the asking and keeps what
+    was had, else it is the answer."""
     problem = _looked(path)
     if problem:
         return _refused(*problem)
@@ -163,25 +156,18 @@ def poster(tools, path, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
     span, problem = _span(tools.ffprobe, path, deadline, seconds)
     if problem:
         return _refused(*problem)
-    middle = (CANDIDATES - 1) / 2
     pictures = []
-    for at in _moments(span, sorted(range(CANDIDATES), key=lambda i: abs(i - middle)), CANDIDATES):
+    for at in [None] if span is None else [span * (2 * i + 1) / (2 * count) for i in which]:
         picture, problem = _picture(tools.ffmpeg, path, at, max_side, deadline, seconds)
         if problem:
-            if pictures:
+            if keep_had and pictures:
                 break
             return _refused(*problem)
         if picture:
             pictures.append(picture)
     if not pictures:
         return _refused(NO_FRAME, THE_FILE)
-    return Frames((_best(pictures),), None)
-
-
-def _moments(span, which, count):
-    """The seconds frames `which` of `count` are taken at: the middle of each n-th of `span`; the first frame alone,
-    unsought (None), when the video has no duration."""
-    return [None] if span is None else [span * (2 * i + 1) / (2 * count) for i in which]
+    return Frames(tuple(pictures), None)
 
 
 def _best(pictures):
@@ -195,7 +181,8 @@ def _best(pictures):
 
 
 def _looks(picture):
-    """(mean brightness, 0 to 255; sharpness: the variance of its Laplacian) of a frame ffmpeg encoded."""
+    """(mean brightness, 0 to 255; sharpness: the variance of its Laplacian) of a frame ffmpeg's own JPEG encoder
+    made, with exit status 0: Pillow reads it."""
     with Image.open(io.BytesIO(picture)) as image:
         grey = image.convert("L")
     return ImageStat.Stat(grey).mean[0], ImageStat.Stat(grey.filter(_LAPLACIAN)).var[0]

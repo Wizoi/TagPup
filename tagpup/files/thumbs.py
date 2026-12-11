@@ -62,9 +62,15 @@ def name_of(photo_id, path_hash, mtime, size):
     return "%d_%s_%d_%d.jpg" % (photo_id, path_hash, stamp_key(mtime), size)
 
 
+#: Which way of making a picture the kept entries are of, told to the browser in a thumbnail's URL and ETag, so that a
+#: picture the browser kept for a year is asked again when it changes: raised when how a picture is chosen changes
+#: and the kept entries are made again (2: a clip's poster chosen of five moments, owner 2026-12-11).
+MADE = 2
+
+
 def etag_of(photo_id, path_hash, mtime, size):
-    """What names an entry's picture to a browser: the entry's name without its extension."""
-    return name_of(photo_id, path_hash, mtime, size)[:-len(".jpg")]
+    """What names an entry's picture to a browser: the entry's name without its extension, and MADE."""
+    return "%s_m%d" % (name_of(photo_id, path_hash, mtime, size)[:-len(".jpg")], MADE)
 
 
 def _shard(root, photo_id):
@@ -243,8 +249,8 @@ POSTER_SECONDS = 15
 #: The same for `thumbs warm`, where nothing waits on a card: a big clip on a share is made there.
 WARM_POSTER_SECONDS = 120
 
-#: ffmpeg runs making posters at once in this process: a grid scrolled fast over a folder of clips starts no more, the
-#: rest wait their turn.
+#: Posters made at once in this process (each one ffprobe and up to video_frames.CANDIDATES ffmpeg runs, one after
+#: another): a grid scrolled fast over a folder of clips starts no more, the rest wait their turn.
 POSTER_RUNS = 3
 _poster_runs = threading.BoundedSemaphore(POSTER_RUNS)
 

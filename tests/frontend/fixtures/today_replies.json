@@ -62,7 +62,7 @@
        "path": "D:/Photos/2019/pier.jpg",
        "people": [],
        "taken": "2019:06:14 10:00:00",
-       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "thumb": "/api/photo-thumb?id=1&v=0.0&m=2",
        "width": null
       },
       {
@@ -75,7 +75,7 @@
        "path": "D:/Photos/2019/swim.mp4",
        "people": [],
        "taken": "2019:06:14 11:00:00",
-       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "thumb": "/api/photo-thumb?id=2&v=0.0&m=2",
        "width": null
       }
      ],
@@ -119,7 +119,7 @@
        "path": "D:/Photos/2021/kite.jpg",
        "people": [],
        "taken": "2021:06:16 10:00:00",
-       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "thumb": "/api/photo-thumb?id=1&v=0.0&m=2",
        "width": null
       }
      ],
@@ -150,7 +150,7 @@
      "id": 1,
      "kind": "photo",
      "mtime": 0.0,
-     "thumb": "/api/photo-thumb?id=1&v=0.0"
+     "thumb": "/api/photo-thumb?id=1&v=0.0&m=2"
     }
    ]
   },
@@ -210,7 +210,7 @@
         6
        ],
        "taken": "2022:06:03 10:00:00",
-       "thumb": "/api/photo-thumb?id=19&v=0.0",
+       "thumb": "/api/photo-thumb?id=19&v=0.0&m=2",
        "width": null
       },
       {
@@ -226,7 +226,7 @@
         6
        ],
        "taken": "2022:06:08 10:00:00",
-       "thumb": "/api/photo-thumb?id=20&v=0.0",
+       "thumb": "/api/photo-thumb?id=20&v=0.0&m=2",
        "width": null
       },
       {
@@ -239,7 +239,7 @@
        "path": "D:/Photos/2022/june_13.jpg",
        "people": [],
        "taken": "2022:06:13 10:00:00",
-       "thumb": "/api/photo-thumb?id=21&v=0.0",
+       "thumb": "/api/photo-thumb?id=21&v=0.0&m=2",
        "width": null
       },
       {
@@ -254,7 +254,7 @@
         6
        ],
        "taken": "2022:06:18 10:00:00",
-       "thumb": "/api/photo-thumb?id=22&v=0.0",
+       "thumb": "/api/photo-thumb?id=22&v=0.0&m=2",
        "width": null
       },
       {
@@ -270,7 +270,7 @@
         6
        ],
        "taken": "2022:06:23 10:00:00",
-       "thumb": "/api/photo-thumb?id=23&v=0.0",
+       "thumb": "/api/photo-thumb?id=23&v=0.0&m=2",
        "width": null
       }
      ],
@@ -298,7 +298,7 @@
         6
        ],
        "taken": "2021:06:03 10:00:00",
-       "thumb": "/api/photo-thumb?id=13&v=0.0",
+       "thumb": "/api/photo-thumb?id=13&v=0.0&m=2",
        "width": null
       },
       {
@@ -314,7 +314,7 @@
         6
        ],
        "taken": "2021:06:08 10:00:00",
-       "thumb": "/api/photo-thumb?id=14&v=0.0",
+       "thumb": "/api/photo-thumb?id=14&v=0.0&m=2",
        "width": null
       },
       {
@@ -327,7 +327,7 @@
        "path": "D:/Photos/2021/june_13.jpg",
        "people": [],
        "taken": "2021:06:13 10:00:00",
-       "thumb": "/api/photo-thumb?id=15&v=0.0",
+       "thumb": "/api/photo-thumb?id=15&v=0.0&m=2",
        "width": null
       },
       {
@@ -342,7 +342,7 @@
         6
        ],
        "taken": "2021:06:18 10:00:00",
-       "thumb": "/api/photo-thumb?id=16&v=0.0",
+       "thumb": "/api/photo-thumb?id=16&v=0.0&m=2",
        "width": null
       },
       {
@@ -358,7 +358,7 @@
         6
        ],
        "taken": "2021:06:23 10:00:00",
-       "thumb": "/api/photo-thumb?id=17&v=0.0",
+       "thumb": "/api/photo-thumb?id=17&v=0.0&m=2",
        "width": null
       }
      ],
@@ -386,7 +386,7 @@
         6
        ],
        "taken": "2020:06:03 10:00:00",
-       "thumb": "/api/photo-thumb?id=7&v=0.0",
+       "thumb": "/api/photo-thumb?id=7&v=0.0&m=2",
        "width": null
       },
       {
@@ -402,7 +402,7 @@
         6
        ],
        "taken": "2020:06:08 10:00:00",
-       "thumb": "/api/photo-thumb?id=8&v=0.0",
+       "thumb": "/api/photo-thumb?id=8&v=0.0&m=2",
        "width": null
       },
       {
@@ -415,7 +415,7 @@
        "path": "D:/Photos/2020/june_13.jpg",
        "people": [],
        "taken": "2020:06:13 10:00:00",
-       "thumb": "/api/photo-thumb?id=9&v=0.0",
+       "thumb": "/api/photo-thumb?id=9&v=0.0&m=2",
        "width": null
       },
       {
@@ -430,7 +430,7 @@
         6
        ],
        "taken": "2020:06:18 10:00:00",
-       "thumb": "/api/photo-thumb?id=10&v=0.0",
+       "thumb": "/api/photo-thumb?id=10&v=0.0&m=2",
        "width": null
       },
       {
@@ -446,7 +446,7 @@
         6
        ],
        "taken": "2020:06:23 10:00:00",
-       "thumb": "/api/photo-thumb?id=11&v=0.0",
+       "thumb": "/api/photo-thumb?id=11&v=0.0&m=2",
        "width": null
       }
      ],
@@ -474,7 +474,7 @@
         6
        ],
        "taken": "2019:06:03 10:00:00",
-       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "thumb": "/api/photo-thumb?id=1&v=0.0&m=2",
        "width": null
       },
       {
@@ -490,7 +490,7 @@
         6
        ],
        "taken": "2019:06:08 10:00:00",
-       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "thumb": "/api/photo-thumb?id=2&v=0.0&m=2",
        "width": null
       },
       {
@@ -503,7 +503,7 @@
        "path": "D:/Photos/2019/june_13.jpg",
        "people": [],
        "taken": "2019:06:13 10:00:00",
-       "thumb": "/api/photo-thumb?id=3&v=0.0",
+       "thumb": "/api/photo-thumb?id=3&v=0.0&m=2",
        "width": null
       },
       {
@@ -518,7 +518,7 @@
         6
        ],
        "taken": "2019:06:18 10:00:00",
-       "thumb": "/api/photo-thumb?id=4&v=0.0",
+       "thumb": "/api/photo-thumb?id=4&v=0.0&m=2",
        "width": null
       },
       {
@@ -534,7 +534,7 @@
         6
        ],
        "taken": "2019:06:23 10:00:00",
-       "thumb": "/api/photo-thumb?id=5&v=0.0",
+       "thumb": "/api/photo-thumb?id=5&v=0.0&m=2",
        "width": null
       }
      ],

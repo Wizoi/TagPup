@@ -98,8 +98,9 @@ def _hash_of(row_path):
 def url(photo_id, mtime=None):
     """The URL a page asks a photo's thumbnail at, relative to the library (the page puts the library in front
     of /api/): by id, with the stamp the browser may cache it by (`v`: the photo's modified time as the row
-    holds it)."""
-    return "/api/photo-thumb?id=%d" % photo_id + ("&v=%s" % repr(float(mtime)) if mtime is not None else "")
+    holds it) and `m`, thumbs.MADE: a picture made another way is another address."""
+    return ("/api/photo-thumb?id=%d" % photo_id + ("&v=%s" % repr(float(mtime)) if mtime is not None else "")
+            + "&m=%d" % thumbs.MADE)
 
 
 def _look(library):

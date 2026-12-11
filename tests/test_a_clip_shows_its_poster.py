@@ -112,6 +112,15 @@ class APosterIsMadeOnceAndKept(Clips):
         self.assertEqual((first.content, first.etag, True), (again.content, again.etag, again.kept))
         self.assertEqual(1, runs.count, "kept by its stamp: no ffmpeg the second time")
 
+    def test_a_poster_made_another_way_is_another_address_so_a_browser_asks_again(self):
+        first = self.serve()
+        address = thumbnails.url(self.clip, 1.5)
+        thumbs.remove(self.library.thumbs, self.clip)   # the kept posters made again, as the change of 2026-12-11 did
+        with mock.patch.object(thumbs, "MADE", thumbs.MADE + 1):
+            again = self.serve()
+            self.assertNotEqual(address, thumbnails.url(self.clip, 1.5), "a year-kept, immutable copy is not reused")
+        self.assertNotEqual(first.etag, again.etag, "a revalidation is answered the new picture, not a 304")
+
     def test_the_grid_is_answered_the_poster_by_id_and_the_browser_may_keep_it(self):
         app, home = web_client.app_for(self, "tagpup")
         vl = ViewLibrary(self, "regatta", home=home)
