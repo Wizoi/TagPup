@@ -16,7 +16,7 @@ An entry is `<shard>/<id>_<path hash>_<mtime ms>_<size>.jpg`:
 * `mtime ms` and `size`, the stamp of the file the picture was made from: a file changed is another entry,
   and the one it replaces is deleted.
 
-A clip's entry is its poster frame (`poster`: the middle frame, through ffmpeg, tagpup.files.video_frames), kept
+A clip's entry is its poster frame (`poster`: the sharpest of five frames that is not dark, through ffmpeg, tagpup.files.video_frames), kept
 and named as a photo's is; a photo's is decoded by Pillow (`render`).
 
 An entry is written to a temporary file in its shard and renamed over its name (`os.replace`), so a reader
@@ -264,7 +264,7 @@ class TookTooLong(Unavailable):
 
 
 def poster(clip_path, tools, seconds=None):
-    """The thumbnail of the clip at `clip_path`: its middle frame (video_frames.poster), a JPEG no larger than SIZE on a
+    """The thumbnail of the clip at `clip_path`: its poster frame (video_frames.poster), a JPEG no larger than SIZE on a
     side, upright. `tools` is what tagpup.config.locate_ffmpeg answered, with no problem. At most POSTER_RUNS at once
     in a process, within `seconds` (POSTER_SECONDS when None). Raises NoPoster for a file that gives no picture as it
     is, TookTooLong when the deadline passed, and Unavailable when it cannot be reached or read just now (a share

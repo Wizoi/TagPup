@@ -7,7 +7,7 @@ reads, not a read of the whole file.
 
     tools = tagpup.config.locate_ffmpeg()          # which ffmpeg the machine has (found: a prerequisite)
     found = video_frames.frames(tools, path, 5)    # Frames(pictures=(jpeg bytes, ...), problem=None)
-    found = video_frames.poster(tools, path)       # one picture, from the middle of the video
+    found = video_frames.poster(tools, path)       # one picture: the sharpest of five moments that is not dark
     found = video_frames.streams(tools, path)      # Streams(video="h264", audio="aac", problem=None): what it holds
 
 A frame is JPEG bytes, upright (ffmpeg applies a video's rotation matrix before any filter of ours: it autorotates by
@@ -31,13 +31,22 @@ reached only through a check that it is there (tagpup.services.thumbnails).
 `streams` is the one ffprobe read of what a clip holds, its picture's and its sound's codec names (what a browser needs
 to play it is tagpup.files.convertible's to say) and its length (what a conversion is checked by, tagpup.files.
 clip_convert): one ffprobe run, bounded as the frames are, failing as they do.
+
+`poster` is the picture a clip is shown by (owner, 2026-12-11: the middle frame alone was often a blurred or dark
+moment): the frames of CANDIDATES moments, taken as `frames` takes them and asked from the middle outward, and of them
+the sharpest (the variance of its Laplacian, by Pillow) among those not darker than DARK, or the brightest when every
+one is. The deadline passing, or a share going away, after one frame was had ends the asking and keeps the best of what
+was had: a poster from a slow share is its middle frame at the least, as it was before.
 """
+import io
 import json
 import logging
 import subprocess
 import time
 from fractions import Fraction
 from typing import NamedTuple, Optional, Tuple
+
+from PIL import Image, ImageFilter, ImageStat
 
 from tagpup.core import processes
 from tagpup.files import shares
@@ -56,6 +65,15 @@ KILL_WAIT = 5
 
 #: JPEG quality ffmpeg encodes a frame at (2 best, 31 worst).
 QUALITY = "3"
+
+#: Moments a poster is chosen from: the middle of each fifth of the video, as Suggest's five frames are.
+CANDIDATES = 5
+
+#: Mean brightness (0 to 255) below which a frame is too dark to be a poster while a brighter one is there.
+DARK = 48
+
+#: The Laplacian a frame's sharpness is the variance of; offset so its negative half is kept.
+_LAPLACIAN = ImageFilter.Kernel((3, 3), (0, 1, 0, 1, -4, 1, 0, 1, 0), scale=1, offset=128)
 
 NOT_THERE = "The video is not there."
 CANNOT_READ = "The video cannot be read (permissions, or another program has it locked)."
@@ -123,7 +141,7 @@ def frames(tools, path, count, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
     span, problem = _span(tools.ffprobe, path, deadline, seconds)
     if problem:
         return _refused(*problem)
-    times = [None] if span is None else [span * (2 * i + 1) / (2 * count) for i in range(count)]
+    times = _moments(span, range(count), count)
     pictures = []
     for at in times:
         picture, problem = _picture(tools.ffmpeg, path, at, max_side, deadline, seconds)
@@ -137,8 +155,50 @@ def frames(tools, path, count, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
 
 
 def poster(tools, path, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
-    """One frame of the video at `path`, from its middle: Frames with one picture, or the problem."""
-    return frames(tools, path, 1, max_side, seconds)
+    """The frame the video at `path` is shown by (see the module): Frames with one picture, or the problem."""
+    problem = _looked(path)
+    if problem:
+        return _refused(*problem)
+    deadline = time.monotonic() + seconds
+    span, problem = _span(tools.ffprobe, path, deadline, seconds)
+    if problem:
+        return _refused(*problem)
+    middle = (CANDIDATES - 1) / 2
+    pictures = []
+    for at in _moments(span, sorted(range(CANDIDATES), key=lambda i: abs(i - middle)), CANDIDATES):
+        picture, problem = _picture(tools.ffmpeg, path, at, max_side, deadline, seconds)
+        if problem:
+            if pictures:
+                break
+            return _refused(*problem)
+        if picture:
+            pictures.append(picture)
+    if not pictures:
+        return _refused(NO_FRAME, THE_FILE)
+    return Frames((_best(pictures),), None)
+
+
+def _moments(span, which, count):
+    """The seconds frames `which` of `count` are taken at: the middle of each n-th of `span`; the first frame alone,
+    unsought (None), when the video has no duration."""
+    return [None] if span is None else [span * (2 * i + 1) / (2 * count) for i in which]
+
+
+def _best(pictures):
+    """Of `pictures` (JPEG bytes, the first the most wanted on a tie), the sharpest of those not darker than DARK, or
+    the brightest when every one is."""
+    looked = [(_looks(picture), -order, picture) for order, picture in enumerate(pictures)]
+    lit = [one for one in looked if one[0][0] >= DARK]
+    if lit:
+        return max(lit, key=lambda one: (one[0][1], one[1]))[2]
+    return max(looked, key=lambda one: (one[0][0], one[1]))[2]
+
+
+def _looks(picture):
+    """(mean brightness, 0 to 255; sharpness: the variance of its Laplacian) of a frame ffmpeg encoded."""
+    with Image.open(io.BytesIO(picture)) as image:
+        grey = image.convert("L")
+    return ImageStat.Stat(grey).mean[0], ImageStat.Stat(grey.filter(_LAPLACIAN)).var[0]
 
 
 def streams(tools, path, seconds=DEFAULT_SECONDS):
