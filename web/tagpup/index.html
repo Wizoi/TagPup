@@ -117,6 +117,8 @@
                         <div class="card-header">
                             <!-- In a library view only: back to the grid as it was left (web/tagpup/view-left.js, #780). Escape and the browser's Back do the same. -->
                             <button type="button" id="btn-photo-back" class="btn btn-secondary btn-sm" title="Back to the view as you left it (Escape)">&larr; Back to the view</button>
+                            <!-- Opened from On This Day: back to it as it was left (web/tagpup/today-crumb.js). -->
+                            <button type="button" class="btn btn-secondary btn-sm back-to-today" title="Back to On This Day as you left it" hidden>&larr; Back to On This Day</button>
                             <h3>Original Image <span id="photo-position" class="photo-position hidden" title="Where this photo is in the list"></span></h3>
                             <!-- data-writes names the field of a record's `writes` a control changes (web/tagpup/stale.js); the delete is
                                  no write of a field: a photo's and a clip's alike, inert only for a missing file (data-deletes). -->
@@ -290,6 +292,8 @@
                              opens in the same header (library-view.js folderChanged; docs/plans/workbench-cut-1-tree-lists-the-disk.md,
                              cut 1-4). -->
                         <div id="folder-view-top" class="folder-view-top">
+                            <!-- Opened from On This Day: back to it as it was left, however many places on (web/tagpup/today-crumb.js). -->
+                            <button type="button" class="back-to-today" title="Back to On This Day as you left it" hidden>&larr; Back to On This Day</button>
                             <!-- Row one: which view (a folder by its last name, the whole path its tooltip), its count and where
                                  it stands, muted on the same line; Add to the library at its end when it is offered. -->
                             <div id="library-strip" class="library-strip hidden">

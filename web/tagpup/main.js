@@ -74,6 +74,7 @@ import { wireSmartRenameOne } from './rename-one.js';
 import { wireClipConvert } from './clip-convert.js';
 import { wireActionsMenu } from './actions-menu.js';
 import { leaveTodayFor, narrowToday, todayChanged, wireToday } from './today-page.js';
+import { wireCrumb } from './today-crumb.js';
 
 // What a feature calls in a module above it (hooks.js).
 Object.assign(upper, {
@@ -194,6 +195,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // On This Day's controls: its date, its width, Today, its cloud, the print shown large, hiding and the Hidden sheet
     // (today-page.js; Home, which the page opens on when its address names nothing else).
     wireToday();
+    // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
+    wireCrumb();
 
     // Every dialog's Escape, Tab and focus given back (web/common/dialog.js).
     wireDialogKeys();

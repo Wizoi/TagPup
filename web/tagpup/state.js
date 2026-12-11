@@ -64,7 +64,7 @@ export const state = {
     // Where the page is in this tab's history (library-view.js, #770): each place it made is tagged with this load's id and its
     // position, and `at` is the position of the place the page shows (null: not known -- a place another load made, or one a
     // folder's address replaced). A Back or Forward cancelled for unsaved edits goes back to `at`.
-    entries: { load: Math.random().toString(36).slice(2), at: null },
+    entries: { load: Math.random().toString(36).slice(2), at: null, today: null },
     // The library view as it was left when a photo was opened over it (view-left.js, #780): { token, scrollTop, anchorId, anchorIndex },
     // or null while the grid is what is shown.
     viewLeft: null,
@@ -216,11 +216,13 @@ export const state = {
     // Today is narrowed to ({source, named}: a tag alone or a person, as the cloud gives it) or null. The print shown
     // large (today-lightbox.js): {list: [{pick, card}], at}, else null. The Hidden sheet (today-hidden.js): whether it is
     // open, its reply or the sentence of its failure, and its last ask's number. The toast's timer (today-hiding.js).
+    // What a return to a place Today was left from puts back once its reply is drawn (today-page.js cameBack):
+    // {scrollTop, pick}, else null.
     today: {
         open: false, date: '', scope: 'day', asked: 0, library: '', reply: null, failed: '',
         treatment: null, calm: false, slides: [], at: 0, timer: null, midnight: null,
         cloud: null, cloudFailed: '', cloudAsked: 0, raw: false, among: null, lightbox: null,
-        hiddenOpen: false, hidden: null, hiddenFailed: '', hiddenAsked: 0, toastTimer: null,
+        hiddenOpen: false, hidden: null, hiddenFailed: '', hiddenAsked: 0, toastTimer: null, restore: null,
     },
 
     // Abort controller for scan fetches

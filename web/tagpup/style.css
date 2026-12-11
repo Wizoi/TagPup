@@ -901,6 +901,21 @@ button.detail-value.clickable {
     z-index: 5;
 }
 
+/* "Back to On This Day" on what was opened from it (today-crumb.js): over the grid, a line of its own above the view's
+   name; beside "Back to the view" on the photo open over it. */
+.folder-view-top .back-to-today {
+    align-self: flex-start;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+.folder-view-top .back-to-today:hover { text-decoration: underline; }
+.back-to-today[hidden] { display: none; }
+
 .folder-view-top.in-library-view {
     display: flex;
     flex-direction: column;
