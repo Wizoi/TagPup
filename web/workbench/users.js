@@ -155,7 +155,7 @@ function personRow(person, data) {
         buildElement('td', { text: person.email || '' }),
         buildElement('td', {}, rolesOf(person, data.libraries)),
         buildElement('td', { text: stateOf(person) }),
-        buildElement('td', { className: 'users-actions' }, actions),
+        buildElement('td', {}, [buildElement('div', { className: 'users-actions' }, actions)]),
     ]);
 }
 

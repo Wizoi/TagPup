@@ -156,16 +156,28 @@ def allowed_hosts():
 
 def remote_hosts():
     """The hosts a request at the remote door may be for: the names in TAGPUP_REMOTE_HOSTS (comma-separated, exact),
-    the names a proxy on this PC is reached by (`photos.example.org`); never this PC's own. None set: the remote door
-    is not bound (tagpup_web.py), and an app of it answers no Host."""
+    the names a proxy on this PC is reached by (`photos.example.org`); never this PC's own. A name may carry its port
+    (`pond.example.ts.net:8443`): then only that name at that port is the remote door's, and the local door refuses it,
+    so one name a proxy answers on two ports serves both doors (`tailscale serve`, one name a machine). None set: the
+    remote door is not bound (tagpup_web.py), and an app of it answers no Host."""
     return _named("TAGPUP_REMOTE_HOSTS")
 
 
 def both_doors():
     """The names both doors would answer, sorted: in TAGPUP_ALLOWED_HOSTS and TAGPUP_REMOTE_HOSTS, or a name of this PC's
-    own named for the remote door. A tunnel pointed at the local door would be let in by such a name with no sign-in, so
-    the server does not start with one (tagpup_web.py)."""
-    return sorted(set(remote_hosts()) & set(allowed_hosts()))
+    own (at any port) named for the remote door. A tunnel pointed at the local door would be let in by such a name with
+    no sign-in, so the server does not start with one (tagpup_web.py)."""
+    local = allowed_hosts()
+    return sorted(name for name in remote_hosts() if name in local or hostname_of(name) in LOCAL_HOSTS)
+
+
+def _admits(authority, allowed, barred=()):
+    """Is `authority` (`host[:port]`) one of `allowed`: a name without a port by its host, a name with one exactly; and
+    not one of `barred` (the remote door's names with a port, at the local door)."""
+    authority = (authority or "").strip().lower()
+    if authority in barred:
+        return False
+    return hostname_of(authority) in allowed or authority in allowed
 
 
 def hosts_of(which):
@@ -173,15 +185,20 @@ def hosts_of(which):
     return remote_hosts() if which == REMOTE_DOOR else allowed_hosts()
 
 
-def refusal(host, origin=None, allowed=None):
+def refusal(host, origin=None, allowed=None, barred=()):
     """Why a request with these Host and Origin headers is refused, or None. `allowed` is the door's hosts (hosts_of),
-    the local door's when not given."""
+    the local door's when not given; `barred`, names it refuses though their host is allowed (barred_at)."""
     allowed = allowed_hosts() if allowed is None else allowed
-    if hostname_of(host) not in allowed:
+    if not _admits(host, allowed, barred):
         return "Forbidden: Invalid Host Header"
-    if origin and hostname_of(urllib.parse.urlparse(origin).netloc) not in allowed:
+    if origin and not _admits(urllib.parse.urlparse(origin).netloc, allowed, barred):
         return "Forbidden: Cross-Origin Requests Denied"
     return None
+
+
+def barred_at(which):
+    """The names door `which` refuses though their host is its own: at the local door, the remote door's names."""
+    return () if which == REMOTE_DOOR else remote_hosts()
 
 
 def cross_site(path, fetch_site):
@@ -197,7 +214,7 @@ def guard():
     whatever its method (OPTIONS and HEAD too). Registered as the first before_request hook on every app
     (tagpup.web.app), so a refused request reaches no other hook and no route."""
     which = door()
-    problem = refusal(request.headers.get("Host", ""), request.headers.get("Origin"), hosts_of(which))
+    problem = refusal(request.headers.get("Host", ""), request.headers.get("Origin"), hosts_of(which), barred_at(which))
     if problem:
         abort(403, description=problem)
     if cross_site(request.path, request.headers.get("Sec-Fetch-Site")):
