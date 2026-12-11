@@ -158,6 +158,13 @@ def remote_hosts():
     return _named("TAGPUP_REMOTE_HOSTS")
 
 
+def both_doors():
+    """The names both doors would answer, sorted: in TAGPUP_ALLOWED_HOSTS and TAGPUP_REMOTE_HOSTS, or a name of this PC's
+    own named for the remote door. A tunnel pointed at the local door would be let in by such a name with no sign-in, so
+    the server does not start with one (tagpup_web.py)."""
+    return sorted(set(remote_hosts()) & set(allowed_hosts()))
+
+
 def hosts_of(which):
     """The hosts a request at door `which` may be for."""
     return remote_hosts() if which == REMOTE_DOOR else allowed_hosts()

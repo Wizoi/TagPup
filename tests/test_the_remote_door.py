@@ -19,11 +19,15 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
+import tagpup_web  # noqa: E402
+from tagpup import config  # noqa: E402
 
 HOST = "photos.example.org"
 REMOTE = "https://" + HOST
@@ -160,7 +164,7 @@ class AViewer(RemoteDoor):
         ungranted, unknown = self.get(client, "/meadow/api/tags"), self.get(client, "/nowhere/api/tags")
         self.assertEqual((404, b"There is no library called meadow"), (ungranted.status_code, ungranted.data))
         self.assertEqual(404, unknown.status_code)
-        self.assertEqual((403, auth.NOT_OFFERED), (self.get(client, "/library/api/history").status_code,
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (self.get(client, "/library/api/history").status_code,
                                                    self.get(client, "/library/api/history").get_json()["error"]))
         by_path = self.get(client, "/library/api/photo-file", query_string={"path": self.photo})
         self.assertEqual(403, by_path.status_code)
@@ -173,10 +177,13 @@ class AViewer(RemoteDoor):
 
     def test_cannot_list_a_folder_of_the_pc_by_its_path(self):
         client, _ = self.signed_in()
-        for folder in (self.home.data, self.home.root):
+        for folder in (self.home.data, os.path.join(self.home.data, "accounts")):
             with self.subTest(folder=folder):
                 reply = self.get(client, "/library/api/library/folder-children", query_string={"path": folder})
-                self.assertEqual((403, auth.NOT_OFFERED), (reply.status_code, reply.get_json()["error"]))
+                self.assertEqual((403, auth.OUTSIDE_ROOTS), (reply.status_code, reply.get_json()["error"]),
+                                 "a library with no roots offers only the folders it holds")
+        held = self.get(client, "/library/api/folder/scan", query_string={"path": self.home.root})
+        self.assertEqual(200, held.status_code, "the folder its photo is in is the library's")
 
     def test_a_scanner_posting_a_list_to_sign_in_is_refused_not_a_crash(self):
         client = self.app().test_client()
@@ -241,6 +248,109 @@ class AViewer(RemoteDoor):
         self.assertEqual(accounts.INVITE_GONE, again.get_json()["error"])
 
 
+class InALibraryWithARoot(RemoteDoor):
+    """The library's photos under a root, as the owner's are; a folder beside it the library does not hold."""
+
+    def setUp(self):
+        super().setUp()
+        self.pictures = os.path.join(self.home.root, "pictures")
+        self.beside = os.path.join(self.home.root, "beside")
+        for folder in (os.path.join(self.pictures, "harbour"), self.beside):
+            os.makedirs(folder)
+        self.attic = os.path.join(self.pictures, "attic")
+        os.makedirs(self.attic)
+        self.inside = os.path.join(self.pictures, "harbour", "boat.jpg")
+        self.outside = os.path.join(self.beside, "kite.jpg")
+        self.unheld = os.path.join(self.attic, "trunk.jpg")
+        for path in (self.inside, self.outside, self.unheld):
+            Image.new("RGB", (40, 30)).save(path)
+        conn = db.connect(self.library.path)
+        try:
+            photo_rows.add_read(conn, self.inside, {})
+            conn.commit()
+        finally:
+            conn.close()
+        machine = roots_service.Machine(config.machine_roots, config.add_machine_root, config.machine_roots_path)
+        made = roots_service.set_root(self.library, "pictures", self.pictures, machine, apply=True)
+        self.assertIsNone(made.refused, made.refused)
+        self.contributor = self.person("tern", {"library.db": accounts.CONTRIBUTOR})
+
+    def bytes_of(self, *files):
+        return [(os.path.getmtime(path), os.path.getsize(path)) for path in files]
+
+    def test_a_viewer_opens_the_librarys_folders_and_no_other(self):
+        client, _ = self.signed_in()
+        roots = self.get(client, "/library/api/library/folder-children")
+        self.assertEqual(200, roots.status_code, roots.get_data(as_text=True))
+        for folder in (self.pictures, os.path.join(self.pictures, "harbour")):
+            with self.subTest(folder=folder):
+                self.assertEqual(200, self.get(client, "/library/api/library/folder-children",
+                                               query_string={"path": folder}).status_code)
+                self.assertEqual(200, self.get(client, "/library/api/folder/scan", query_string={"path": folder}).status_code)
+        for folder in (self.beside, self.home.data, os.path.join(self.pictures, "..", "beside")):
+            with self.subTest(folder=folder):
+                for route in ("/library/api/library/folder-children", "/library/api/folder/scan"):
+                    reply = self.get(client, route, query_string={"path": folder})
+                    self.assertEqual((403, auth.OUTSIDE_ROOTS), (reply.status_code, reply.get_json()["error"]))
+
+    def test_a_viewer_changes_nothing(self):
+        client, _ = self.signed_in()
+        write = client.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED,
+                            json={"op": "tags", "group": "t", "changes": {self.inside: {"id": None, "add": ["Harbour"]}}})
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (write.status_code, write.get_json()["error"]))
+
+    def test_a_contributor_tags_the_librarys_photos_and_no_file_it_does_not_hold(self):
+        """Under the root or beside it: a file the library holds no row for would be changed with no journal to undo it."""
+        client, _ = self.signed_in("tern")
+        before = self.bytes_of(self.outside, self.unheld)
+        for changes in ({self.outside: {"id": None, "add": ["Kite"]}}, {self.unheld: {"id": None, "add": ["Attic"]}},
+                        {self.inside: {"id": None, "add": ["Kite"]}, self.outside: {"id": None, "add": ["Kite"]}}):
+            with self.subTest(changes=list(changes)):
+                write = client.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED,
+                                    json={"op": "tags", "group": "t", "changes": changes})
+                self.assertEqual((403, auth.NOT_HELD), (write.status_code, write.get_json()["error"]))
+        for selected in ([self.outside], [self.unheld]):
+            with self.subTest(selected=selected):
+                bulk = client.post("/library/api/library/bulk-edit", base_url=REMOTE, headers=SIGNED,
+                                   json={"op": "tags", "selection": {"paths": selected}, "params": {"add": ["Kite"]}})
+                self.assertEqual((403, auth.NOT_HELD), (bulk.status_code, bulk.get_json()["error"]))
+        self.assertEqual(before, self.bytes_of(self.outside, self.unheld), "the files are as they were")
+        for op in ("delete", "shift", "anything else", ["tags"], {"op": "tags"}, None):
+            with self.subTest(op=op):
+                reply = client.post("/library/api/library/bulk-edit", base_url=REMOTE, headers=SIGNED,
+                                    json={"op": op, "selection": {"ids": [self.photo_id]}, "params": {}})
+                self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]))
+        for method, path in (("POST", "/library/api/photo/delete"), ("GET", "/library/api/history"),
+                             ("GET", "/library/api/settings"), ("GET", "/library/workbench/")):
+            with self.subTest(path=path):
+                reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED, json={})
+                self.assertEqual(403, reply.status_code)
+
+    def test_a_contributor_follows_suggest_and_the_index_in_a_folder_the_library_holds(self):
+        client, _ = self.signed_in("tern")
+        harbour = os.path.join(self.pictures, "harbour")
+        for route in ("/library/api/folder/suggest-status", "/library/api/folder/index-status"):
+            with self.subTest(route=route):
+                reply = self.get(client, route, query_string={"path": harbour})
+                self.assertNotEqual(403, reply.status_code, reply.get_data(as_text=True))
+
+    def test_a_viewer_sees_no_folder_the_owner_ignored_and_every_row_of_a_view(self):
+        ignored = library_settings.ignore_folder(self.library, self.attic)
+        self.assertIsNone(ignored.refused, ignored.refused)
+        client, _ = self.signed_in()
+        for route in ("/library/api/folder/scan", "/library/api/library/folder-children", "/library/api/folder/membership"):
+            with self.subTest(route=route):
+                reply = self.get(client, route, query_string={"path": self.attic})
+                self.assertEqual((403, auth.OUTSIDE_ROOTS), (reply.status_code, reply.get_json()["error"]))
+        rows = self.get(client, "/library/api/library/ids", query_string={"kind": "folder", "folder": self.home.root})
+        self.assertEqual(200, rows.status_code, "a view's folder is a source of the library's rows, outside the roots too")
+
+    def test_the_admin_is_not_held_to_the_roots(self):
+        client, _ = self.signed_in("warden")
+        reply = self.get(client, "/library/api/library/folder-children", query_string={"path": self.beside})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+
+
 class AnyoneAtThePublicName(RemoteDoor):
     def test_is_told_no_version_and_every_answer_is_hardened_the_drains_too(self):
         lifecycle = Lifecycle(version="20261211-120000-abcdef12", runtime=self.runtime)
@@ -276,6 +386,29 @@ class AnyoneAtThePublicName(RemoteDoor):
         self.assertFalse(lifecycle.drain(seconds=5, quiet=15, lease=60)["drained"], "a family member is using it")
 
 
+class AServerStart(unittest.TestCase):
+    def test_with_a_name_for_both_doors_starts_nothing_and_says_which(self):
+        own_home.for_test(self)
+        said = []
+        with mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": "Pond.example.org",
+                                          "TAGPUP_REMOTE_HOSTS": "photos.example.org, pond.example.org",
+                                          "TAGPUP_WEB_RELOADED": "1"}), \
+                mock.patch.object(tagpup_web.logs, "to_file", return_value="(no log file)"), \
+                mock.patch.object(tagpup_web, "tell", side_effect=said.append), \
+                mock.patch.object(tagpup_web.web, "bind_all") as bind_all, \
+                mock.patch.object(tagpup_web.launcher, "make_way") as make_way, \
+                mock.patch.object(tagpup_web.runtimes, "retire_run_logs"), \
+                mock.patch.object(tagpup_web.library_actions, "bring_up_to_date_in_background"), \
+                mock.patch.object(tagpup_web.runtimes, "background"), \
+                mock.patch.object(tagpup_web.web, "create_app"), \
+                mock.patch.object(tagpup_web.web, "serve"):
+            code = tagpup_web.main(["--tagpup-port", "7", "--tuner-port", "8"])
+        self.assertEqual(2, code)
+        bind_all.assert_not_called()
+        make_way.assert_not_called()
+        self.assertIn("pond.example.org", said[0])
+
+
 class TheRemotePorts(unittest.TestCase):
     def test_are_bound_on_this_pcs_loopback_even_when_the_local_door_listens_on_the_lan(self):
         with socket.socket() as probe:
@@ -300,6 +433,15 @@ class WhateverTheRole(RemoteDoor):
                 reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED)
                 self.assertEqual(403, reply.status_code)
                 self.assertEqual(security.this_pc_only(path.replace("/library", "", 1)), reply.get_json()["error"])
+
+    def test_every_route_is_classified_for_roles(self):
+        """A route added to either app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
+        unclassified = sorted(
+            (rule.rule, method) for kind in ("tagpup", "tuner") for rule in self.app(kind=kind).url_map.iter_rules()
+            for method in rule.methods - {"HEAD", "OPTIONS"}
+            if (rule.rule, method) not in auth.NEEDS and not security.refused_by_door(rule.rule))
+        self.assertEqual([], unclassified)
+        self.assertEqual([], sorted(key for key in auth.BY_OP if key not in auth.NEEDS))
 
     def test_the_table_names_routes_there_are_and_nothing_this_pcs_alone(self):
         rules = {(rule.rule, method) for kind in ("tagpup", "tuner") for rule in self.app(kind=kind).url_map.iter_rules()

@@ -10,8 +10,13 @@ as an unknown library, so no library file is opened, migrated or settled for a s
 `NEEDS` is the one table of what each route needs at the remote door, by (rule, method): `public`, `view`,
 `contribute` or `admin`; `require`, a before_request hook right after tagpup.web.security.guard, holds the person's
 role in the URL's library to it. A rule not in it is refused 403 there; one naming no library is refused unless it is
-in LIBRARY_FREE. Cut 3a classifies what a viewer's grid, Today, the photo panel and the phone page read; cut 3b the
-rest. The local door asks none of this.
+in LIBRARY_FREE. Every route of both apps is in it or refused by door whoever asks (tagpup.web.security.refused_by_door;
+tests/test_the_remote_door.py, test_every_route_is_classified_for_roles). A route whose need depends on what its body
+asks says so in BY_OP. Anyone but the admin is held to the library's own folders for every path a request names
+(tagpup.web.roots_ingress.paths_asked): a change only to photos and folders the library holds (services.libraries.split
+and holds: a write elsewhere would be its file's alone, with no journal to undo it by); a look only at what the library
+offers (services.libraries.offers: under a root and not ignored, or held). A library view's source names rows, not the
+disk (ROWS_ONLY). The local door asks none of this.
 
 Identity is the session cookie alone: no header an identity add-on would read (tagpup.web.identity) is looked at.
 """
@@ -28,7 +33,8 @@ from tagpup import config as tagpup_config
 from tagpup import launcher
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
-from tagpup.web import responses, security
+from tagpup.services import libraries as library_actions
+from tagpup.web import responses, roots_ingress, security
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +51,8 @@ NOT_OFFERED = "This is not offered away from this PC"
 NAME_A_LIBRARY = "Name a library"
 NOT_YOUR_ROLE = "Your role in this library does not allow this"
 NOT_FROM_A_PAGE = "A change is sent by TagPup's own pages only"
+OUTSIDE_ROOTS = "Only this library's own folders can be asked for"
+NOT_HELD = "Only the photos this library holds can be changed"
 
 PUBLIC, VIEW, CONTRIBUTE, ADMIN = "public", "view", "contribute", "admin"
 #: The role a need asks for at least, and each role's rank.
@@ -86,15 +94,56 @@ NEEDS = {
                   "/api/video-file /api/clip/convert-plan /api/face-crop /api/photo-faces /api/face-matches "
                   "/api/people /api/tags /api/today /api/today/cloud"),
     **_each(VIEW, "/api/library/ids /api/library/selection/tally", "POST"),
-    # On This Day's hidden list is the admin's, to see as much as to change (the plan's "Roles and what each may
-    # do"). The Folders tab's branches read the disk by path: not offered here (the plan's review, row 10).
-    **_each(ADMIN, "/api/today/hidden"),
-    **_each(ADMIN, "/api/today/hide /api/today/unhide", "POST"),
+    # A folder opened from the disk, the Folders tab, people, the tag tree, and the state a page shows beside them:
+    # under the library's roots only (OUTSIDE_ROOTS).
+    **_each(VIEW, "/api/folder/scan /api/folder/membership /api/library/folder-children /api/people-face-samples "
+                  "/api/people-faces /api/taxonomy/tree /api/sync /api/folder/index-status"),
+    # Where the other app is and which version answers, for a page signed in.
+    **_each(VIEW, "/api/apps /api/server"),
+    # Tag, caption, title, rating, Date Taken, rotate; name, unname and exclude faces; Identify (TagTuner's reads);
+    # Suggest; add a tag to the tree (the plan's "Roles and what each may do").
+    **_each(CONTRIBUTE, "/api/photos/write /api/library/bulk-edit /api/photo/rotate /api/face/match /api/face/unmatch "
+                        "/api/faces/exclude /api/faces/restore /api/faces/match-bulk /api/faces/unmatch-bulk "
+                        "/api/photo/automatch /api/photo/unmatch-all /api/folder/automatch /api/photo-faces/suggestions "
+                        "/api/folder/suggest-start /api/folder/suggest-cancel /api/folder/auto-apply /api/taxonomy/create",
+                    "POST"),
+    **_each(CONTRIBUTE, "/api/folder/suggest-status /api/face-matches-unmatched /api/faces/excluded "
+                        "/api/people-with-counts /api/person-faces /api/photo-details /api/photos "
+                        "/api/unmatched-faces/build-status /api/unmatched-faces/people /api/unmatched-faces/person-matches"),
+    # Rename, Smart Rename, delete, Convert, a time shift; index, sync, add and remove folders, the folder manager;
+    # rename, merge or delete a tag; the library's settings; On This Day's hidden list, to see as much as to change;
+    # History and undo (a contributor's own only, once a change names its actor: the plan's cut 4).
+    **_each(ADMIN, "/api/photo/delete /api/photo/smart-rename /api/folder/rename-photos /api/clip/convert "
+                   "/api/library/selection/delete-check /api/folder/add /api/folder/remove /api/folder/index-start "
+                   "/api/folder/index-cancel /api/sync /api/sync/review/ignore /api/sync/review/include "
+                   "/api/taxonomy/rename /api/taxonomy/update /api/taxonomy/delete-check /api/taxonomy/delete-confirm "
+                   "/api/person/rename /api/tags/merge /api/settings /api/history/<int:change_id>/undo "
+                   "/api/today/hide /api/today/unhide", "POST"),
+    **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
+                   "/api/folder/subfolders /api/sync/review /api/settings /api/history /api/today/hidden"),
+    # The workbench (settings, the folder manager): the admin's.
+    **_each(ADMIN, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
+                   "/workbench/common/<name>.css /workbench/common/fonts/<name>.woff2 /workbench/common/icons/<name>.ico "
+                   "/workbench/common/icons/<name>.png /workbench/common/icons/<name>.svg"),
 }
 
-#: The rules a signed-in person may ask naming no library: the pages' files (a page picks its library) and who they
-#: are. Every other rule at the remote door names one.
-LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout"])
+#: A route whose need is what its body's `key` asks, by its value: (rule, method) -> (key, {value: need}). NEEDS holds
+#: the least of them; a value not listed is the admin's.
+BY_OP = {
+    # A bulk edit's tags and people are a contributor's; its time shift and its delete the admin's.
+    ("/api/library/bulk-edit", "POST"): ("op", {"tags": CONTRIBUTE, "people": CONTRIBUTE}),
+}
+
+#: The library views: a `folder` they name is a source of rows (tagpup.services.library_view), read from the library
+#: alone, never the disk, so not held to the library's folders (a row outside every root is the library's too).
+ROWS_ONLY = frozenset("/api/library/cards /api/library/covers /api/library/find /api/library/ids /api/library/navigator "
+                      "/api/library/selection/tally".split())
+
+#: The rules a signed-in person may ask naming no library: the pages' files (a page picks its library, as the
+#: workbench's do) and who they are. Every other rule at the remote door names one.
+LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
+                                                "/api/apps", "/api/server"]
+                         + [rule for rule, _method in NEEDS if rule.startswith("/workbench/")])
 
 
 def need_of(rule, method):
@@ -231,6 +280,11 @@ def require():
         return responses.error(403, NOT_OFFERED)
     if need == PUBLIC:
         return None
+    by_op = BY_OP.get((request.url_rule.rule, request.method))
+    if by_op is not None:
+        key, needs = by_op
+        asked = _body().get(key)
+        need = needs.get(asked, ADMIN) if isinstance(asked, str) else ADMIN
     who = person()
     library = request.environ.get("tagpup.library")
     if library is None:
@@ -241,6 +295,29 @@ def require():
         role = who.role_in(os.path.basename(library.path))
     if _RANK[role] < _RANK[_ROLE[need]]:
         return responses.error(403, NOT_YOUR_ROLE)
+    if role != accounts.ADMIN:
+        return _own_folders(library, need)
+    return None
+
+
+def _own_folders(library, need):
+    """The library's own folders asked for, by a person who is not the admin: None, or the 403 that refuses them."""
+    asked = roots_ingress.paths_asked()
+    if not asked:
+        return None
+    if library is None:
+        return responses.error(403, OUTSIDE_ROOTS)
+    if need != VIEW:
+        folders = [path for is_folder, path in asked if is_folder]
+        photos = [path for is_folder, path in asked if not is_folder]
+        if library_actions.split(library, photos)[1] or not all(library_actions.holds(library, f) for f in folders):
+            return responses.error(403, NOT_HELD)
+        return None
+    if request.url_rule.rule in ROWS_ONLY:
+        return None
+    if not all(library_actions.offers(library, path, roots_ingress.within_roots(library, path), is_folder)
+               for is_folder, path in asked):
+        return responses.error(403, OUTSIDE_ROOTS)
     return None
 
 

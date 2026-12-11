@@ -94,6 +94,47 @@ def _carries_a_path(body):
             or _selected_paths(body) is not None)
 
 
+def _strings(value):
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [each for each in value if isinstance(each, str)]
+    if isinstance(value, dict):
+        return [each for each in value if isinstance(each, str)]
+    return []
+
+
+#: The KEYS that name a folder; the others name a photo, but on FOLDER_PATH_ROUTES, whose `path` is a folder.
+FOLDER_KEYS = ("folder", "folder_path", "folder_paths")
+#: The routes whose `path` names a folder, not a photo: the one list (ADDING's are all such).
+FOLDER_PATH_ROUTES = ADDING + ("/api/folder/suggest-status", "/api/folder/index-status", "/api/folder/on-disk")
+
+
+def paths_asked():
+    """Every path the request names, as sent, and whether it names a folder: [(is_folder, path)] -- KEYS in its query or
+    its JSON body (a dict's keys, as a bulk tag write's `changes`), and a selection's `paths`: the parameters `guard`
+    resolves. What tagpup.web.auth holds to the library's own folders for anyone but the admin at the remote door."""
+    body = request.get_json(silent=True) if request.is_json else None
+    folder_path = request.url_rule is not None and request.url_rule.rule in FOLDER_PATH_ROUTES
+    found = [(key, value) for key in KEYS for value in request.args.getlist(key)]
+    if isinstance(body, dict):
+        for key in KEYS:
+            found += [(key, value) for value in _strings(body.get(key))]
+        found += [("paths", value) for value in _strings(_selected_paths(body))]
+    return [(key in FOLDER_KEYS or (folder_path and key == "path"), value) for key, value in found]
+
+
+def within_roots(library, path):
+    """Is `path` at or under a place of one of the library's roots (any place: `guard` resolves an old one after)? False
+    for a library with no roots this machine places. By its spelling: a junction or a link the owner made under a root
+    is part of the root, as the folder tree shows it (decided, logins cut 3b)."""
+    canonical = _canonicaliser(library)
+    try:
+        return canonical is not None and canonical.roots.locate(path) is not None
+    except (TypeError, ValueError, OSError):
+        return False
+
+
 def mark(response):
     """after_request: say that this request's paths were an old place's (MOVED_HEADER: the root's name)."""
     named = g.get("roots_moved")

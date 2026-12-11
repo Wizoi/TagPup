@@ -290,6 +290,16 @@ def holds(library, folder, ignored=None):
     return not not_held(library, [os.path.join(folder, "-")], ignored, leave_out_ignored=False)
 
 
+def offers(library, path, placed, folder):
+    """Does the library offer `path` -- a folder when `folder`, else a photo -- to a person who is not the admin, to look
+    at? Its own answer: a folder it holds (holds), or the photo's folder; else `placed` -- the path lies under a place of
+    one of its roots, the caller's look at them (tagpup.web.roots_ingress.within_roots) -- and not in or under one of its
+    ignored folders, which the owner left out. A library that cannot be read just now raises, as holds does."""
+    if holds(library, path if folder else os.path.dirname(paths.stored(path))):
+        return True
+    return placed and not _read(library.path, lambda conn: store_folders.ignored_test(store_folders.ignored(conn))(path), True)
+
+
 def held_under(library, folder):
     """How many photos under `folder`, at any depth, the library holds; 0 for one not there."""
     return _read(library.path, lambda conn: photos.count_under(conn, folder), 0)

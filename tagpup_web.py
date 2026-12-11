@@ -166,6 +166,15 @@ def main(argv=None):
     if os.environ.get(RELOADER + "_CHILD"):
         logger.info("Logging to %s", logs.to_file(logs.SERVER_PROGRAM))
 
+    # A name both doors answer would let a tunnel pointed at the local door in with no sign-in: nothing is started, before
+    # making way, so a server already running stays.
+    both = security.both_doors()
+    if both:
+        tell("Not started: %s is named for both doors, in TAGPUP_ALLOWED_HOSTS and TAGPUP_REMOTE_HOSTS; name it in one."
+             % ", ".join(both))
+        logger.error("Not started: %s named for both doors.", ", ".join(both))
+        return 2
+
     # ffmpeg is a prerequisite of the server (owner, 2026-11-06): without it nothing is started -- before making way,
     # so a new version without it never drains the old server -- and the window says what to install.
     problem = tagpup_config.ffmpeg_problem()
