@@ -7,7 +7,8 @@ import { api } from '../common/api.js';
 
 /**
  * Where to go once signed in: `next` when it is a path of this site, else the site's root. Judged as the browser will
- * read it, resolved against this site (a browser drops a tab or a newline, so `/<tab>/elsewhere` is another site).
+ * read it, resolved against this site (a browser drops a tab or a newline, so `/<tab>/elsewhere` is another site),
+ * and never a path that starts `//`, which `location.assign` reads as another site (`/..//elsewhere` resolves to one).
  */
 export function nextAddress(search, origin = location.origin) {
     const next = new URLSearchParams(search).get('next') || '';
@@ -18,7 +19,8 @@ export function nextAddress(search, origin = location.origin) {
     } catch (err) {
         return '/';
     }
-    return url.origin === origin ? url.pathname + url.search + url.hash : '/';
+    const path = url.pathname + url.search + url.hash;
+    return url.origin === origin && !path.startsWith('//') ? path : '/';
 }
 
 /** POST `body` to `route` under no library; the server's sentence shown in `said` when it refuses. */

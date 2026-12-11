@@ -34,7 +34,8 @@ test('signed in, the page goes back to an address of this site only', () => {
     assert.equal(nextAddress('?next=%2Flibrary%2Fmobile.html'), '/library/mobile.html');
     assert.equal(nextAddress('?next=%2Flibrary%2F%3Ftab%3Dtoday%237'), '/library/?tab=today#7');
     for (const elsewhere of ['?next=https%3A%2F%2Fevil.example.org', '?next=%2F%2Fevil.example.org', '?next=%2F%5Cevil',
-        '?next=%2F%09%2Fevil.example.org', '?next=%2F%0A%2Fevil.example.org', '?next=%2F%0D%2Fevil.example.org', '']) {
+        '?next=%2F%09%2Fevil.example.org', '?next=%2F%0A%2Fevil.example.org', '?next=%2F%0D%2Fevil.example.org',
+        '?next=%2F..%2F%2Fevil.example.org', '?next=%2F.%2F%2Fevil.example.org', '?next=%2Flibrary%2F..%2F%2Fevil.example.org%2Fx', '']) {
         assert.equal(nextAddress(elsewhere), '/', elsewhere);
     }
 });
