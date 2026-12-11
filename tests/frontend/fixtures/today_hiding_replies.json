@@ -79,7 +79,7 @@
      "id": 1,
      "kind": "photo",
      "mtime": 0.0,
-     "thumb": "/api/photo-thumb?id=1&v=0.0"
+     "thumb": "/api/photo-thumb?id=1&v=0.0&m=2"
     }
    ]
   },
@@ -155,7 +155,7 @@
        "path": "D:/Photos/2020/kite.jpg",
        "people": [],
        "taken": "2020:06:14 10:00:00",
-       "thumb": "/api/photo-thumb?id=3&v=0.0",
+       "thumb": "/api/photo-thumb?id=3&v=0.0&m=2",
        "width": null
       }
      ],
@@ -183,7 +183,7 @@
         7
        ],
        "taken": "2019:06:14 10:00:00",
-       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "thumb": "/api/photo-thumb?id=1&v=0.0&m=2",
        "width": null
       },
       {
@@ -198,7 +198,7 @@
         7
        ],
        "taken": "2019:06:14 12:00:00",
-       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "thumb": "/api/photo-thumb?id=2&v=0.0&m=2",
        "width": null
       }
      ],
@@ -245,7 +245,7 @@
        "path": "D:/Photos/2020/kite.jpg",
        "people": [],
        "taken": "2020:06:14 10:00:00",
-       "thumb": "/api/photo-thumb?id=3&v=0.0",
+       "thumb": "/api/photo-thumb?id=3&v=0.0&m=2",
        "width": null
       }
      ],
@@ -273,7 +273,7 @@
         7
        ],
        "taken": "2019:06:14 12:00:00",
-       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "thumb": "/api/photo-thumb?id=2&v=0.0&m=2",
        "width": null
       }
      ],
@@ -322,7 +322,7 @@
         7
        ],
        "taken": "2019:06:14 10:00:00",
-       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "thumb": "/api/photo-thumb?id=1&v=0.0&m=2",
        "width": null
       },
       {
@@ -337,7 +337,7 @@
         7
        ],
        "taken": "2019:06:14 12:00:00",
-       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "thumb": "/api/photo-thumb?id=2&v=0.0&m=2",
        "width": null
       }
      ],

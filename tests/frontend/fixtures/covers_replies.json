@@ -5,7 +5,7 @@
     {
      "id": "found",
      "photo": 2,
-     "thumb": "/api/photo-thumb?id=2&v=0.0"
+     "thumb": "/api/photo-thumb?id=2&v=0.0&m=2"
     },
     {
      "id": "none",

@@ -367,7 +367,7 @@ def verified(tools, path, source, temp):
     length = length_of(tools, path)
     if length is None or made.duration is None or abs(made.duration - length) > DURATION_SLACK:
         return "its converted copy is %s s long and the original %s s" % (_seconds(made.duration), _seconds(length))
-    shown = video_frames.poster(tools, temp, seconds=VERIFY_SECONDS)
+    shown = video_frames.frames(tools, temp, 1, seconds=VERIFY_SECONDS)
     if not shown.pictures:
         return "no picture of its converted copy decodes (%s)" % shown.problem
     return None

@@ -4,7 +4,9 @@ DECISIONS 2026-11-02, "VIDEO IS MEDIA TAGPUP MANAGES" 9 and 10).
 Each clip is made here, in a folder of the test's own, by the real ffmpeg from its test pattern: a plain one, one under a
 second, one carrying a rotation matrix, one with non-square pixels, a raw stream with no duration, one cut short after
 its index and one before it, a file that is not a video. The whole class is skipped, saying so, on a machine with no
-ffmpeg. What the owner would meet: five pictures, upright, at most 1024 on a side, a share asleep or ffmpeg missing or
+ffmpeg. A clip's poster is chosen from five moments (owner, 2026-12-11): a clip dark or blurred in its middle is shown by
+a lit, sharp moment, one dark throughout by its brightest, and one whose share is slow by what was had before the
+deadline. What the owner would meet: five pictures, upright, at most 1024 on a side, a share asleep or ffmpeg missing or
 hung said in a sentence and no exception, two calls at once each answered whole. Every child is started through
 tagpup.core.processes (tests/test_rules_have_one_owner.py fails a module that calls subprocess itself).
 """
@@ -62,6 +64,12 @@ class FramesOfAVideo(unittest.TestCase):
     def setUpClass(cls):
         cls.folder = tempfile.mkdtemp(prefix="tagpup-video-")
         cls.clip = cls.make("clip.mp4", "testsrc2=size=64x32:rate=10:duration=3")
+        # The poster's moments of a 3 s clip are 0.29, 0.87, 1.45, 2.03 and 2.61 s: the middle one in the second 1 to 2.
+        cls.dark_middle = cls.make("dark_middle.mp4", "testsrc2=size=160x120:rate=10:duration=3",
+                                   "-vf", "eq=brightness=-0.9:enable='between(t,1,2)'")
+        cls.blurred_middle = cls.make("blurred_middle.mp4", "testsrc2=size=160x120:rate=10:duration=3",
+                                      "-vf", "boxblur=8:enable='between(t,1,2)'")
+        cls.dark = cls.make("dark.mp4", "testsrc2=size=160x120:rate=10:duration=3", "-vf", "eq=brightness=-0.9")
         cls.short = cls.make("short.mp4", "testsrc2=size=64x32:rate=10:duration=0.5")
         cls.wide = cls.make("wide.mp4", "testsrc2=size=2000x1000:rate=5:duration=1")
         cls.anamorphic = cls.make("anamorphic.mp4", "testsrc2=size=64x48:rate=10:duration=1", "-vf", "setsar=2")
@@ -119,11 +127,53 @@ class FramesOfAVideo(unittest.TestCase):
                          "the middle of each fifth of the 2.9 s from the first frame to the start of the last")
         self.assertEqual(6, len(started.children), "one look at the duration, one run a frame, each through processes")
 
-    def test_the_poster_is_one_frame_from_the_middle(self):
-        found, started = self.frames(self.clip, 1)
+    def poster(self, path, **kwargs):
+        started = Started()
+        with mock.patch.object(processes, "start", started.start):
+            found = video_frames.poster(TOOLS, path, **kwargs)
+        return found, started
+
+    def middle(self, path):
+        return Image.open(io.BytesIO(self.frames(path, 1)[0].pictures[0]))
+
+    def test_the_poster_is_chosen_from_five_moments_the_middle_asked_first(self):
+        found, started = self.poster(self.clip)
+        self.assertIsNone(found.problem)
         self.assertEqual(1, len(found.pictures))
-        self.assertEqual([1.45], started.seeks())
-        self.assertEqual(found.pictures, video_frames.poster(TOOLS, self.clip).pictures)
+        self.assertEqual([1.45, 0.87, 2.03, 0.29, 2.61], started.seeks(), "from the middle outward")
+
+    def test_a_clip_dark_in_its_middle_is_shown_by_a_lit_moment(self):
+        found, _started = self.poster(self.dark_middle)
+        shown = Image.open(io.BytesIO(found.pictures[0]))
+        self.assertLess(ImageStat.Stat(self.middle(self.dark_middle).convert("L")).mean[0], video_frames.DARK)
+        self.assertGreater(ImageStat.Stat(shown.convert("L")).mean[0], video_frames.DARK)
+
+    def test_a_clip_blurred_in_its_middle_is_shown_by_a_sharp_moment(self):
+        found, _started = self.poster(self.blurred_middle)
+        blurred = self.middle(self.blurred_middle)
+        shown = Image.open(io.BytesIO(found.pictures[0]))
+        self.assertGreater(apart(shown, blurred), 10, "not the blurred middle")
+
+    def test_a_clip_dark_throughout_is_still_shown_by_its_brightest(self):
+        found, started = self.poster(self.dark)
+        self.assertIsNone(found.problem)
+        self.assertEqual(1, len(found.pictures))
+        self.assertEqual(5, len(started.seeks()))
+
+    def test_a_deadline_after_the_middle_keeps_the_middle(self):
+        real, asked = video_frames._picture, []
+
+        def slow_after_one(ffmpeg, path, at, max_side, deadline, seconds):
+            asked.append(at)
+            if len(asked) > 1:
+                return b"", (video_frames.TOO_LONG % seconds, video_frames.TOO_SLOW)
+            return real(ffmpeg, path, at, max_side, deadline, seconds)
+
+        with mock.patch.object(video_frames, "_picture", slow_after_one):
+            found = video_frames.poster(TOOLS, self.clip)
+        self.assertIsNone(found.problem)
+        self.assertEqual(self.frames(self.clip, 1)[0].pictures, found.pictures)
+        self.assertEqual(2, len(asked), "no frame asked after the deadline passed")
 
     def test_a_clip_under_a_second_still_gives_five(self):
         found, _started = self.frames(self.short)

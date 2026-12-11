@@ -16,7 +16,7 @@ An entry is `<shard>/<id>_<path hash>_<mtime ms>_<size>.jpg`:
 * `mtime ms` and `size`, the stamp of the file the picture was made from: a file changed is another entry,
   and the one it replaces is deleted.
 
-A clip's entry is its poster frame (`poster`: the middle frame, through ffmpeg, tagpup.files.video_frames), kept
+A clip's entry is its poster frame (`poster`: the sharpest of five frames that is not dark, through ffmpeg, tagpup.files.video_frames), kept
 and named as a photo's is; a photo's is decoded by Pillow (`render`).
 
 An entry is written to a temporary file in its shard and renamed over its name (`os.replace`), so a reader
@@ -62,9 +62,15 @@ def name_of(photo_id, path_hash, mtime, size):
     return "%d_%s_%d_%d.jpg" % (photo_id, path_hash, stamp_key(mtime), size)
 
 
+#: Which way of making a picture the kept entries are of, told to the browser in a thumbnail's URL and ETag, so that a
+#: picture the browser kept for a year is asked again when it changes: raised when how a picture is chosen changes
+#: and the kept entries are made again (2: a clip's poster chosen of five moments, owner 2026-12-11).
+MADE = 2
+
+
 def etag_of(photo_id, path_hash, mtime, size):
-    """What names an entry's picture to a browser: the entry's name without its extension."""
-    return name_of(photo_id, path_hash, mtime, size)[:-len(".jpg")]
+    """What names an entry's picture to a browser: the entry's name without its extension, and MADE."""
+    return "%s_m%d" % (name_of(photo_id, path_hash, mtime, size)[:-len(".jpg")], MADE)
 
 
 def _shard(root, photo_id):
@@ -243,8 +249,8 @@ POSTER_SECONDS = 15
 #: The same for `thumbs warm`, where nothing waits on a card: a big clip on a share is made there.
 WARM_POSTER_SECONDS = 120
 
-#: ffmpeg runs making posters at once in this process: a grid scrolled fast over a folder of clips starts no more, the
-#: rest wait their turn.
+#: Posters made at once in this process (each one ffprobe and up to video_frames.CANDIDATES ffmpeg runs, one after
+#: another): a grid scrolled fast over a folder of clips starts no more, the rest wait their turn.
 POSTER_RUNS = 3
 _poster_runs = threading.BoundedSemaphore(POSTER_RUNS)
 
@@ -264,7 +270,7 @@ class TookTooLong(Unavailable):
 
 
 def poster(clip_path, tools, seconds=None):
-    """The thumbnail of the clip at `clip_path`: its middle frame (video_frames.poster), a JPEG no larger than SIZE on a
+    """The thumbnail of the clip at `clip_path`: its poster frame (video_frames.poster), a JPEG no larger than SIZE on a
     side, upright. `tools` is what tagpup.config.locate_ffmpeg answered, with no problem. At most POSTER_RUNS at once
     in a process, within `seconds` (POSTER_SECONDS when None). Raises NoPoster for a file that gives no picture as it
     is, TookTooLong when the deadline passed, and Unavailable when it cannot be reached or read just now (a share
