@@ -1,0 +1,132 @@
+{
+ "people": {
+  "reply": {
+   "changed": 3,
+   "error_count": 0,
+   "errors": [],
+   "excluded": 0,
+   "file_only": 0,
+   "for_good": 0,
+   "missing": 0,
+   "op": "people",
+   "requested": 3,
+   "skipped_missing": 0,
+   "stopped": null,
+   "success": true,
+   "total": 3,
+   "unchanged": 0,
+   "with_rows": 3,
+   "written": {
+    "PHOTO_0": {
+     "mtime": 1700000000.0,
+     "people": [
+      "Wren Halloway"
+     ],
+     "size": 2048,
+     "tags": [
+      "Old/Stuff",
+      "Trips/Coast",
+      "People/Wren Halloway"
+     ]
+    },
+    "PHOTO_1": {
+     "mtime": 1700000001.0,
+     "people": [
+      "Wren Halloway"
+     ],
+     "size": 2048,
+     "tags": [
+      "Trips/Coast",
+      "People/Wren Halloway"
+     ]
+    },
+    "PHOTO_2": {
+     "mtime": 1700000002.0,
+     "people": [
+      "Wren Halloway"
+     ],
+     "size": 2048,
+     "tags": [
+      "Trips/Coast",
+      "People/Wren Halloway"
+     ]
+    }
+   }
+  },
+  "status": 200
+ },
+ "refused": {
+  "reply": {
+   "error": "A tag cannot be both added and taken off the same photos.",
+   "success": false
+  },
+  "status": 400
+ },
+ "shift": {
+  "reply": {
+   "changed": 3,
+   "error_count": 0,
+   "errors": [],
+   "excluded": 0,
+   "file_only": 0,
+   "for_good": 0,
+   "missing": 0,
+   "op": "shift",
+   "requested": 3,
+   "skipped_missing": 0,
+   "stopped": null,
+   "success": true,
+   "total": 3,
+   "unchanged": 0,
+   "with_rows": 3
+  },
+  "status": 200
+ },
+ "tags": {
+  "reply": {
+   "changed": 3,
+   "error_count": 0,
+   "errors": [],
+   "excluded": 0,
+   "file_only": 0,
+   "for_good": 0,
+   "missing": 0,
+   "op": "tags",
+   "requested": 3,
+   "skipped_missing": 0,
+   "stopped": null,
+   "success": true,
+   "total": 3,
+   "unchanged": 0,
+   "with_rows": 3,
+   "written": {
+    "PHOTO_0": {
+     "mtime": 1700000000.0,
+     "people": [],
+     "size": 2048,
+     "tags": [
+      "Old/Stuff",
+      "Trips/Coast"
+     ]
+    },
+    "PHOTO_1": {
+     "mtime": 1700000001.0,
+     "people": [],
+     "size": 2048,
+     "tags": [
+      "Trips/Coast"
+     ]
+    },
+    "PHOTO_2": {
+     "mtime": 1700000002.0,
+     "people": [],
+     "size": 2048,
+     "tags": [
+      "Trips/Coast"
+     ]
+    }
+   }
+  },
+  "status": 200
+ }
+}

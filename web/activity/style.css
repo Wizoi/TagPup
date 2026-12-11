@@ -1,0 +1,184 @@
+/* The Activity page: the look of the other pages (web/common/theme.css, both its colour sets), plainer, for reading.
+   Usable at 360 px wide with no sideways scroll of the page (a table scrolls inside its own wrapper); a state is said in
+   words beside its colour. */
+@import url("common/theme.css");
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+}
+
+.top .chrome-page { justify-content: flex-start; gap: 6px 24px; }
+.top nav { display: flex; gap: 14px; flex-wrap: wrap; }
+.top nav a { color: var(--text-secondary); text-decoration: none; }
+.top nav a:hover { color: var(--text-primary); }
+.updated { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
+
+main { padding: 12px 20px 40px; max-width: 1400px; }
+section { margin: 18px 0 28px; scroll-margin-top: 60px; }
+section h2 { font-size: 16px; margin: 0 0 10px; border-bottom: 1px solid var(--border-color); padding-bottom: 6px; }
+/* A folded section: its heading and, just after it, one line in sight; the line hidden once it is open. */
+details.fold > summary { cursor: pointer; display: flex; list-style: none; align-items: baseline; gap: 8px;
+                         border-bottom: 1px solid var(--border-color); padding-bottom: 6px; margin-bottom: 10px; }
+details.fold:not([open]) > summary { margin-bottom: 4px; }
+details.fold > summary::before { content: '\25B8'; color: var(--text-secondary); }
+details.fold[open] > summary::before { content: '\25BE'; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { display: inline; border: none; margin: 0; padding: 0; }
+details.fold + .folded { margin: 0; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+details.fold[open] + .folded { display: none; }
+/* A section whose poll could not refresh it says so (view.js pollSaid), until its next answer. */
+.poll-status { margin: 4px 0 0; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
+.poll-status:empty { display: none; }
+
+.card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    margin-bottom: 10px;
+    overflow-x: auto;
+}
+
+.card h3 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+.card h3 small, .total, .about, .detail, .none, .status { color: var(--text-secondary); }
+.about { margin: 0 0 8px; font-size: 12px; }
+
+.activity, .fact { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+.fact .label { min-width: 170px; color: var(--text-secondary); }
+.activity progress { width: 160px; }
+.activity .percent { font-variant-numeric: tabular-nums; }
+#now-summary { margin: 4px 0 8px; }
+.activity.at .detail { overflow-wrap: anywhere; }
+.path, .detail { overflow-wrap: anywhere; min-width: 0; }
+.what { font-weight: 600; }
+.path { font-family: var(--font-mono); font-size: 12px; }
+.phase { color: var(--text-primary); }
+.run-tree { list-style: none; margin: 0; padding: 0; }
+.run-tree .run-tree { margin-left: 10px; padding-left: 12px; border-left: 1px solid var(--border-color); }
+.run-tree .activity.at { margin-top: 0; }
+.run-line.stuck .what { color: var(--danger); }
+.activity.unreadable { margin: 4px 0 8px; }
+/* What happened: an entry a line, a rule between them, so a line wrapped at 360 px reads as one. */
+#timeline-body .run-tree > li.entry + li.entry { border-top: 1px solid var(--border-color); }
+#timeline-body .run-line, #timeline-body .activity.unreadable { margin: 0; padding: 4px 0; gap: 2px 10px; }
+.need h3 { flex-wrap: wrap; }
+.need-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+.need-facts dt { color: var(--text-secondary); }
+.need-facts dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; min-width: 0; }
+.table-wrap, #timeline-body { overflow-x: auto; }
+.roots { list-style: none; padding: 0; margin: 0 0 6px; }
+.roots li { display: flex; gap: 8px; align-items: center; margin: 2px 0; }
+
+.badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: var(--radius);
+    font-size: 11px;
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.badge-ok { color: var(--ok); border-color: var(--ok); }
+.badge-bad { color: var(--danger); border-color: var(--danger); }
+.badge-busy { color: var(--warn); border-color: var(--warn); }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+tr.failing td.library { border-left: 3px solid var(--danger); }
+td.error, .error, .said.bad { color: var(--danger); }
+.said { color: var(--ok); font-size: 12px; }
+td.actions { white-space: nowrap; }
+.runs-table { margin: 4px 0 8px 20px; width: calc(100% - 20px); }
+
+.btn, .link {
+    background: transparent;
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 3px 10px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    text-decoration: none;
+}
+.link { border: none; padding: 2px 4px; text-decoration: underline; text-decoration-color: var(--accent-text); }
+.btn:disabled, .link:disabled { color: var(--text-secondary); cursor: default; }
+a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
+.btn-danger { color: var(--danger); border-color: var(--danger); }
+.confirm { display: inline-flex; gap: 6px; align-items: center; }
+
+/* The list of logs: a fold a section, its count beside its heading; the log chosen in its place, under its head. */
+.log-shelf { margin: 0 0 8px; }
+.log-shelf > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; list-style: none; }
+.log-shelf > summary::before { content: '\25B8'; color: var(--text-secondary); }
+.log-shelf[open] > summary::before { content: '\25BE'; }
+.log-shelf > summary::-webkit-details-marker { display: none; }
+.log-shelf > summary h3 { display: inline; margin: 0; font-size: 14px; }
+.log-files { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.log-head { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.log-head .log-title { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.log-head .about { margin: 0; overflow-wrap: anywhere; }
+/* The lines scroll in their own box, so the head, Back and the filters stay in sight above a long log. */
+#log-view .table-wrap { max-height: 70vh; overflow-y: auto; }
+.log-file {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    align-items: baseline;
+    text-align: left;
+    max-width: 100%;
+}
+.log-file small { color: var(--text-secondary); }
+/* The log shown: its border thicker and its name bold, not its colour alone. */
+.log-file.chosen { border: 2px solid var(--accent-text); font-weight: bold; padding: 3px 9px; }
+
+.log-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.log-controls input[type="search"], .log-controls select {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 3px 6px;
+}
+.chip { border: 1px solid var(--accent-text); border-radius: var(--radius); padding: 1px 8px; }
+.hidden { display: none !important; }
+
+.log-table td { font-family: var(--font-mono); font-size: 12px; }
+.log-table td.when { white-space: nowrap; color: var(--text-secondary); }
+.log-table td.logger { color: var(--text-secondary); }
+.log-table td.why { font-family: inherit; font-size: 13px; color: var(--text-primary); }
+.log-table pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; }
+.record.level-warning td.level { color: var(--warn); }
+.record.level-error td.level, .record.level-critical td.level { color: var(--danger); }
+
+/* A narrow window (a phone, a half screen): less padding, Needs you's facts one under another, and a log's line its
+   time, level and logger on one row with its message the whole width under them (in four columns the message had
+   three characters a row at 360 px). */
+@media (max-width: 600px) {
+    /* The sections and the time wrap, rows close together, and the header grows to hold them (#3949). */
+    .top .chrome-page { flex-wrap: wrap; gap: 4px 14px; padding: 6px 0; }
+    .top nav { gap: 4px 14px; }
+    section { scroll-margin-top: 110px; }   /* a section's link puts its heading under that taller header, not behind it */
+    main { padding: 8px 10px 30px; }
+    .card { padding: 8px 10px; }
+    .updated { margin-left: 0; }
+    .need-facts { grid-template-columns: 1fr; }
+    .need-facts dd { margin-bottom: 6px; }
+    .activity progress { width: 100px; }
+    .log-table tr.record { display: block; padding: 4px 0; border-bottom: 1px solid var(--border-color); }
+    .log-table tr.record td { display: inline; border: none; padding: 0 6px 0 0; }
+    .log-table tr.record td.message { display: block; padding: 2px 0 0; }
+}

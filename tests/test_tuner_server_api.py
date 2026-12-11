@@ -1,0 +1,1380 @@
+"""Coverage for the TagTuner face-tuning endpoints: the read paths the UI is actually built on --
+photo details, face crops, similarity ranking, the unmatched queue -- plus the unmatch and
+person-rename writes. (The matching and clustering rules are test_face_clustering_rules.)
+
+Face embeddings here are synthetic unit vectors, chosen so similarity ordering is exact
+and assertions can be about *which* identity ranks first rather than about a threshold.
+"""
+import os
+import sys
+import shutil
+import tempfile
+import unittest
+import urllib.parse
+
+import numpy as np
+
+WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, WORKSPACE_DIR)
+sys.path.insert(0, os.path.join(WORKSPACE_DIR, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_home  # noqa: E402
+from waiting import wait_until  # noqa: E402
+from face_rows import FACE_MODEL  # noqa: E402
+import photo_rows  # noqa: E402
+import face_rows  # noqa: E402
+import files_table  # noqa: E402
+import tuner_client  # noqa: E402
+
+from tagpup.core import clustering  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.store import db, taxonomy  # noqa: E402
+from tagpup.store import people as store_people  # noqa: E402
+from tagpup.runtime import Runtime  # noqa: E402
+
+FACE_DIM = 512
+
+
+def unit_vector(seed, dim=FACE_DIM):
+    """Deterministic L2-normalised embedding."""
+    rng = np.random.default_rng(seed)
+    vec = rng.standard_normal(dim).astype(np.float32)
+    return (vec / np.linalg.norm(vec)).astype(np.float32)
+
+
+def blend(a, b, weight):
+    """A vector that sits `weight` of the way from a to b, renormalised."""
+    vec = (1.0 - weight) * a + weight * b
+    return (vec / np.linalg.norm(vec)).astype(np.float32)
+
+
+class TunerAPITestBase(unittest.TestCase):
+    """The TagTuner app over one library per class, through Flask's test client
+    (tests/tuner_client.py): no server, no port, no sleeps."""
+
+    DB_NAME = "test_tuner_api.db"   # in a home of the class's own
+
+    @classmethod
+    def setUpClass(cls):
+        cls.home = own_home.for_class(cls)
+        cls.TEST_DB = cls.home.library(cls.DB_NAME)
+        from tagpup.services.search import PhotoIndex
+
+        pi = PhotoIndex(db_path=cls.TEST_DB)
+        pi.load()
+        pi.close()
+        cls.runtime = Runtime()
+        cls.app = tuner_client.app_on(cls.TEST_DB, runtime=cls.runtime)
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="tagtuner_api_")
+        self.addCleanup(shutil.rmtree, self.tmpdir, True)
+        # What the server keeps of the library outlives the rows: a cached grid or the
+        # index queue an earlier test left would be served to this one.
+        tuner_client.forget(self.TEST_DB)
+        self.clear_index_status()
+        self.requests = tuner_client.Requests(self.app)
+        conn = db.connect(self.TEST_DB)
+        conn.execute("DELETE FROM faces")
+        conn.execute("DELETE FROM photos")
+        conn.execute("DELETE FROM tag_taxonomy")   # a name given to a face makes its node (2026-10-10): not for the next test
+        conn.commit()
+        conn.close()
+
+    def clear_index_status(self):
+        """Forget any indexing job or queue an earlier test left behind.
+
+        The queue lives as long as the app's runtime, which the class's tests share, so a test that plants a
+        "running" job or queues folders leaves them there for every test after it. The next test then
+        sees a busy server it never asked for.
+        """
+        self.runtime.index_queues.forget(Library(self.TEST_DB))
+
+    def index_queue(self):
+        return self.runtime.index_queues.of(Library(self.TEST_DB))
+
+    def plant_status(self, folder, **status):
+        """Say a folder has got somewhere -- running, say -- without indexing it: a running one is the run under way, as
+        the worker takes a job (IndexQueue.run_pending)."""
+        from tagpup.core import paths
+        queue = self.index_queue()
+        queue._statuses[paths.key(folder)] = dict(status, folder=folder)
+        if status.get("status") == "running":
+            queue._current_folders = [folder]
+
+    def wait_until_idle(self, timeout=20.0):
+        """Until nothing is being indexed or waiting. A test that stands in for the CLI
+        waits inside its patch, or the worker could reach the real one after it."""
+        wait_until(lambda: not self.index_queue().active()["busy"], timeout, 0.05, "the index queue to be idle")
+
+    # ---------- helpers ----------
+
+    def post(self, path, body):
+        return self.requests.post(path, body)
+
+    def get(self, path):
+        return self.requests.get(path)
+
+    def get_with_status(self, path):
+        """Like get(), but keeps the status so a refusal can be asserted on."""
+        return self.requests.get_with_status(path)
+
+    def get_raw(self, path):
+        return self.requests.get_raw(path)
+
+    def make_photo_file(self, filename, size=(120, 90)):
+        from PIL import Image
+
+        path = os.path.join(self.tmpdir, filename)
+        Image.new("RGB", size, (70, 90, 110)).save(path, "JPEG")
+        return path
+
+    def add_photo(self, path, people=(), tags=(), caption=None):
+        """A photo row listing `people` as its own, for what reads them. A test of what
+        writes them seeds their sources and calls rebuild."""
+        conn = db.connect(self.TEST_DB)
+        fields = {"XMP:Subject": list(tags)}
+        if caption:
+            fields["XMP:Description"] = caption
+        photo_rows.add_read(conn, path, fields)
+        face_rows.add_people(conn, path, list(people))
+        conn.commit()
+        conn.close()
+        return path
+
+    def add_face(self, photo_path, embedding, name=None, box=(10, 10, 50, 50), prob=0.99):
+        conn = db.connect(self.TEST_DB)
+        face_id = face_rows.add_face(conn, photo_path, box=box, embedding=embedding.tobytes(), name=name,
+                                     prob=prob)
+        conn.commit()
+        conn.close()
+        return face_id
+
+    def face_name(self, face_id):
+        conn = db.connect(self.TEST_DB)
+        row = conn.execute("SELECT name FROM faces WHERE id = ?", (face_id,)).fetchone()
+        conn.close()
+        return row[0] if row else None
+
+    def rebuild(self, photo_path):
+        """The photo's people made by the rule from its keywords and faces, as the store
+        makes them at every write."""
+        conn = db.connect(self.TEST_DB)
+        store_people.rebuild_photos(conn, [photo_path])
+        conn.commit()
+        conn.close()
+
+    def photo_people(self, photo_path):
+        conn = db.connect(self.TEST_DB)
+        listed = face_rows.people_of(conn, photo_path)
+        conn.close()
+        return listed
+
+
+class TestShowMatched(TunerAPITestBase):
+    """Folder-match's Show matched toggle: a photo whose faces are all named is listed
+    only when the page asks for it. The toggle was sent and never read."""
+
+    def test_a_finished_photo_is_listed_only_with_show_matched(self):
+        waiting = self.make_photo_file("waiting.jpg")
+        finished = self.make_photo_file("finished.jpg")
+        self.add_photo(waiting)
+        self.add_photo(finished)
+        vector = np.zeros(512, dtype=np.float32)
+        self.add_face(waiting, vector)
+        self.add_face(finished, vector, name="Rowan Thackeray")
+        listed = {os.path.basename(p["path"]): p for p in self.get("/api/photos?mode=folder-match&show_matched=false")}
+        self.assertEqual(["waiting.jpg"], sorted(listed))
+        listed = {os.path.basename(p["path"]): p for p in self.get("/api/photos?mode=folder-match&show_matched=true")}
+        self.assertEqual(["finished.jpg", "waiting.jpg"], sorted(listed))
+        self.assertEqual(0, listed["finished.jpg"]["unmatched_count"])
+
+
+class TestPhotoDetails(TunerAPITestBase):
+    def test_returns_metadata_and_faces(self):
+        photo = self.make_photo_file("a.jpg")
+        self.add_photo(photo, people=["Jane Doe"], tags=["Trips/Texas"], caption="A trip")
+        face_id = self.add_face(photo, unit_vector(1), name="Jane Doe")
+
+        data = self.get(f"/api/photo-details?path={urllib.parse.quote(photo)}")
+        self.assertIn("Jane Doe", data.get("people", []))
+        self.assertIn("Trips/Texas", data.get("tags", []))
+        self.assertEqual(len(data.get("faces", [])), 1)
+        self.assertEqual(data["faces"][0]["id"], face_id)
+
+    def test_says_the_size_the_boxes_are_in(self):
+        """#787: a face's box is in the stored pixels of the full file; the pane shows a 512 px
+        copy, so it needs the file's own size to place the box."""
+        photo = self.make_photo_file("big.jpg", size=(1600, 1200))
+        self.add_photo(photo)
+        self.add_face(photo, unit_vector(7), name=None)
+
+        data = self.get(f"/api/photo-details?path={urllib.parse.quote(photo)}")
+        self.assertEqual([1600, 1200], data["size"])
+
+    def test_a_photo_that_is_not_there_has_no_size(self):
+        ghost = os.path.join(self.tmpdir, "gone.jpg")
+        data = self.get(f"/api/photo-details?path={urllib.parse.quote(ghost)}")
+        self.assertIsNone(data["size"])
+
+    def test_reports_unmatched_faces_with_null_name(self):
+        photo = self.make_photo_file("a.jpg")
+        self.add_photo(photo)
+        self.add_face(photo, unit_vector(2), name=None)
+
+        data = self.get(f"/api/photo-details?path={urllib.parse.quote(photo)}")
+        self.assertEqual(len(data["faces"]), 1)
+        self.assertIsNone(data["faces"][0].get("name"))
+
+    def test_rejects_missing_path(self):
+        status, _ = self.get_with_status("/api/photo-details")
+        self.assertEqual(status, 400)
+
+    def test_unknown_photo_returns_empty_face_list(self):
+        ghost = os.path.join(self.tmpdir, "ghost.jpg")
+        data = self.get(f"/api/photo-details?path={urllib.parse.quote(ghost)}")
+        self.assertEqual(data.get("faces", []), [])
+
+
+class TestPhotoFile(TunerAPITestBase):
+    def test_serves_the_image_bytes(self):
+        photo = self.make_photo_file("a.jpg")
+        self.add_photo(photo)
+        status, content_type, body = self.get_raw(
+            f"/api/photo-file?path={urllib.parse.quote(photo)}"
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(content_type.startswith("image/"), content_type)
+        self.assertGreater(len(body), 0)
+
+    def test_resizes_when_size_is_given(self):
+        from PIL import Image
+        import io
+
+        photo = self.make_photo_file("a.jpg", size=(400, 300))
+        self.add_photo(photo)
+        _, _, body = self.get_raw(
+            f"/api/photo-file?path={urllib.parse.quote(photo)}&size=100"
+        )
+        with Image.open(io.BytesIO(body)) as img:
+            self.assertLessEqual(max(img.size), 100, "resize parameter was ignored")
+
+    def test_rejects_non_image_extension(self):
+        """Path traversal / arbitrary file reads must not be servable as images."""
+        txt = os.path.join(self.tmpdir, "secret.txt")
+        with open(txt, "w") as f:
+            f.write("sensitive")
+        status, _, _ = self.get_raw(f"/api/photo-file?path={urllib.parse.quote(txt)}")
+        self.assertIn(status, (400, 403, 404))
+
+    def test_rejects_missing_file(self):
+        ghost = os.path.join(self.tmpdir, "ghost.jpg")
+        status, _, _ = self.get_raw(f"/api/photo-file?path={urllib.parse.quote(ghost)}")
+        self.assertEqual(status, 404)
+
+
+class TestFaceCrop(TunerAPITestBase):
+    def test_crops_the_face_region_from_the_photo(self):
+        photo = self.make_photo_file("a.jpg", size=(200, 200))
+        self.add_photo(photo)
+        face_id = self.add_face(photo, unit_vector(3), box=(10, 20, 60, 90))
+
+        status, content_type, body = self.get_raw(f"/api/face-crop?id={face_id}")
+        self.assertEqual(status, 200)
+        self.assertTrue(content_type.startswith("image/"), content_type)
+        self.assertGreater(len(body), 0)
+
+    def test_crop_is_cached_in_the_database(self):
+        photo = self.make_photo_file("a.jpg", size=(200, 200))
+        self.add_photo(photo)
+        face_id = self.add_face(photo, unit_vector(4), box=(10, 20, 60, 90))
+
+        self.get_raw(f"/api/face-crop?id={face_id}")
+
+        conn = db.connect(self.TEST_DB)
+        row = conn.execute(
+            "SELECT (SELECT jpeg FROM face_crops c WHERE c.face_id = faces.id) FROM faces WHERE id = ?", (face_id,)
+        ).fetchone()
+        conn.close()
+        self.assertTrue(row[0], "crop was not cached back into the faces table")
+
+    def test_rejects_unknown_face(self):
+        status, _, _ = self.get_raw("/api/face-crop?id=999999")
+        self.assertEqual(status, 404)
+
+    def test_rejects_non_numeric_id(self):
+        status, _, _ = self.get_raw("/api/face-crop?id=abc")
+        self.assertEqual(status, 400)
+
+
+class TestFaceMatches(TunerAPITestBase):
+    def test_ranks_the_most_similar_identity_first(self):
+        jane, bob = unit_vector(10), unit_vector(20)
+        p1 = self.add_photo(self.make_photo_file("jane.jpg"), people=["Jane Doe"])
+        p2 = self.add_photo(self.make_photo_file("bob.jpg"), people=["Bob Roe"])
+        p3 = self.add_photo(self.make_photo_file("query.jpg"))
+
+        self.add_face(p1, jane, name="Jane Doe")
+        self.add_face(p2, bob, name="Bob Roe")
+        # A query face that is mostly Jane.
+        query_id = self.add_face(p3, blend(jane, bob, 0.05), name=None)
+
+        matches = self.get(f"/api/face-matches?id={query_id}")
+        self.assertTrue(matches, "no matches returned")
+        self.assertEqual(matches[0]["name"], "Jane Doe")
+        self.assertGreater(matches[0]["similarity"], matches[-1]["similarity"])
+
+    def test_returns_at_most_five_unique_names(self):
+        target = unit_vector(30)
+        photo = self.add_photo(self.make_photo_file("q.jpg"))
+        for i in range(8):
+            p = self.add_photo(self.make_photo_file(f"p{i}.jpg"), people=[f"Person {i}"])
+            self.add_face(p, blend(target, unit_vector(100 + i), 0.2), name=f"Person {i}")
+        query_id = self.add_face(photo, target, name=None)
+
+        matches = self.get(f"/api/face-matches?id={query_id}")
+        self.assertLessEqual(len(matches), 5)
+        self.assertEqual(len({m["name"] for m in matches}), len(matches), "duplicate names")
+
+    def test_returns_empty_when_no_resolved_faces_exist(self):
+        photo = self.add_photo(self.make_photo_file("q.jpg"))
+        query_id = self.add_face(photo, unit_vector(40), name=None)
+        self.assertEqual(self.get(f"/api/face-matches?id={query_id}"), [])
+
+    def test_rejects_unknown_face(self):
+        status, _ = self.get_with_status("/api/face-matches?id=999999")
+        self.assertEqual(status, 404)
+
+
+class TestFaceMatchesUnmatched(TunerAPITestBase):
+    def test_returns_similar_unmatched_faces_only(self):
+        base = unit_vector(50)
+        seed_photo = self.add_photo(self.make_photo_file("seed.jpg"))
+        near_photo = self.add_photo(self.make_photo_file("near.jpg"))
+        far_photo = self.add_photo(self.make_photo_file("far.jpg"))
+        named_photo = self.add_photo(self.make_photo_file("named.jpg"), people=["Jane"])
+
+        seed_id = self.add_face(seed_photo, base, name=None)
+        near_id = self.add_face(near_photo, blend(base, unit_vector(51), 0.05), name=None)
+        self.add_face(far_photo, unit_vector(52), name=None)
+        # Like the seed, but not so like it that the near face could as well be Jane's (the margin, clustering.margins).
+        self.add_face(named_photo, blend(base, unit_vector(53), 0.5), name="Jane")
+
+        payload = self.get(f"/api/face-matches-unmatched?id={seed_id}")
+        results = payload["matches"]
+        ids = {r["id"] for r in results}
+
+        self.assertIn(near_id, ids, "a highly similar unmatched face was not offered")
+        self.assertNotIn(seed_id, ids, "the seed face offered itself")
+
+        # Only unmatched faces may be offered for bulk profile creation.
+        conn = db.connect(self.TEST_DB)
+        named = {
+            r[0]
+            for r in conn.execute("SELECT id FROM faces WHERE name IS NOT NULL").fetchall()
+        }
+        conn.close()
+        self.assertFalse(ids & named, "an already-matched face was offered")
+
+        # Everything returned must clear the likeness the library's face model names unasked at (its cuts).
+        for r in results:
+            self.assertGreaterEqual(r["similarity"], clustering.cuts_of(FACE_MODEL).name_without_asking)
+
+    def test_rejects_unknown_face(self):
+        status, _ = self.get_with_status("/api/face-matches-unmatched?id=999999")
+        self.assertEqual(status, 404)
+
+
+class TestUnmatch(TunerAPITestBase):
+    def test_clears_the_face_name(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        face_id = self.add_face(photo, unit_vector(60), name="Jane Doe")
+
+        status, body = self.post("/api/face/unmatch", {"face_id": face_id})
+        self.assertEqual(status, 200, body)
+        self.assertIsNone(self.face_name(face_id))
+
+    def test_removes_person_from_photo_when_no_other_face_matches(self):
+        # In the photo by the face alone: a keyword naming her would keep her there.
+        photo = self.add_photo(self.make_photo_file("a.jpg"))
+        face_id = self.add_face(photo, unit_vector(61), name="Jane Doe")
+        self.rebuild(photo)
+        self.assertEqual(["Jane Doe"], self.photo_people(photo))
+
+        self.post("/api/face/unmatch", {"face_id": face_id})
+        self.assertNotIn("Jane Doe", self.photo_people(photo))
+
+    def test_keeps_person_when_another_face_still_matches(self):
+        """Two faces of the same person in one photo: unmatching one must not drop them."""
+        photo = self.add_photo(self.make_photo_file("a.jpg"))
+        first = self.add_face(photo, unit_vector(62), name="Jane Doe")
+        self.add_face(photo, unit_vector(63), name="Jane Doe")
+        self.rebuild(photo)
+
+        self.post("/api/face/unmatch", {"face_id": first})
+        self.assertIn(
+            "Jane Doe",
+            self.photo_people(photo),
+            "person dropped while another matched face remains",
+        )
+
+    def test_unmatching_an_unmatched_face_is_a_noop(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"))
+        face_id = self.add_face(photo, unit_vector(64), name=None)
+        status, body = self.post("/api/face/unmatch", {"face_id": face_id})
+        self.assertEqual(status, 200, body)
+
+    def test_rejects_missing_face_id(self):
+        status, _ = self.post("/api/face/unmatch", {})
+        self.assertEqual(status, 400)
+
+    def test_rejects_unknown_face_id(self):
+        status, _ = self.post("/api/face/unmatch", {"face_id": 999999})
+        self.assertEqual(status, 404)
+
+
+class TestMatchBulkListsThePerson(TunerAPITestBase):
+    def test_naming_unnamed_faces_lists_the_person_on_their_photo(self):
+        """docs/findings.md, #42: the photo's people were written only when the
+        assignment also displaced another name."""
+        # Naming writes the person to the photo's file (#907), so the file holds what the row says: Bob.
+        files = files_table.standing_in(self)
+        # The tree a library has once it has a node (naming a face with a new name makes one): its face root is in it.
+        db.write_with_connection(self.TEST_DB, lambda conn: (taxonomy.add_path(conn, "People", root_has_face=1),
+                                                             taxonomy.add_path(conn, "People/Bob")))
+        photo = self.add_photo(self.make_photo_file("a.jpg"), tags=["People/Bob"])
+        files.keep_tags(photo, ["People/Bob"])
+        face = self.add_face(photo, unit_vector(80))
+        self.rebuild(photo)
+        self.assertEqual(["Bob"], self.photo_people(photo))
+
+        status, body = self.post("/api/faces/match-bulk", {"face_ids": [face], "person_name": "Jane"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.photo_people(photo), ["Bob", "Jane"])
+
+
+class TestMatchValidation(TunerAPITestBase):
+    """Lifted: test_stability's malformed-JSON and missing-parameter tests. Mutation: face_match not refusing a body
+    with no face or no person."""
+
+    def test_a_match_with_no_json_or_no_person_is_refused(self):
+        status, _ = self.requests.post("/api/face/match", data=b"not-json-format")
+        self.assertEqual(400, status)
+        status, _ = self.post("/api/face/match", {"face_id": 1})
+        self.assertEqual(400, status)
+
+
+class TestUnmatchBulk(TunerAPITestBase):
+    def test_clears_every_listed_face(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane", "Bob"])
+        a = self.add_face(photo, unit_vector(70), name="Jane")
+        b = self.add_face(photo, unit_vector(71), name="Bob")
+
+        status, body = self.post("/api/faces/unmatch-bulk", {"face_ids": [a, b]})
+        self.assertEqual(status, 200, body)
+        self.assertIsNone(self.face_name(a))
+        self.assertIsNone(self.face_name(b))
+
+    def test_leaves_faces_outside_the_list_alone(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane", "Bob"])
+        a = self.add_face(photo, unit_vector(72), name="Jane")
+        b = self.add_face(photo, unit_vector(73), name="Bob")
+
+        self.post("/api/faces/unmatch-bulk", {"face_ids": [a]})
+        self.assertIsNone(self.face_name(a))
+        self.assertEqual(self.face_name(b), "Bob")
+
+    def test_rejects_missing_face_ids(self):
+        status, _ = self.post("/api/faces/unmatch-bulk", {})
+        self.assertEqual(status, 400)
+
+
+class TestUnmatchAll(TunerAPITestBase):
+    def test_clears_every_face_in_the_photo(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane", "Bob"])
+        a = self.add_face(photo, unit_vector(80), name="Jane")
+        b = self.add_face(photo, unit_vector(81), name="Bob")
+
+        status, body = self.post("/api/photo/unmatch-all", {"photo_path": photo})
+        self.assertEqual(status, 200, body)
+        self.assertIsNone(self.face_name(a))
+        self.assertIsNone(self.face_name(b))
+
+    def test_leaves_other_photos_alone(self):
+        target = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane"])
+        other = self.add_photo(self.make_photo_file("b.jpg"), people=["Bob"])
+        a = self.add_face(target, unit_vector(82), name="Jane")
+        b = self.add_face(other, unit_vector(83), name="Bob")
+
+        self.post("/api/photo/unmatch-all", {"photo_path": target})
+        self.assertIsNone(self.face_name(a))
+        self.assertEqual(self.face_name(b), "Bob", "a different photo was modified")
+
+    def test_rejects_missing_photo_path(self):
+        status, _ = self.post("/api/photo/unmatch-all", {})
+        self.assertEqual(status, 400)
+
+
+class TestPersonRename(TunerAPITestBase):
+    def test_a_name_no_person_is_called_is_refused_and_nothing_changes(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"))
+        face_id = self.add_face(photo, unit_vector(90), name="Jane Doe")
+        self.rebuild(photo)
+
+        status, body = self.post(
+            "/api/person/rename", {"old_name": "Jane Dow", "new_name": "Jane Smith"}
+        )
+        self.assertEqual(status, 400, body)
+        self.assertEqual(self.face_name(face_id), "Jane Doe")
+        self.assertEqual(["Jane Doe"], self.photo_people(photo))
+
+    def test_leaves_other_people_untouched(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"))
+        self.add_face(photo, unit_vector(91), name="Jane Doe")
+        bob = self.add_face(photo, unit_vector(92), name="Bob Roe")
+        self.rebuild(photo)
+
+        self.post("/api/person/rename", {"old_name": "Jane Doe", "new_name": "Jane Smith"})
+        self.assertEqual(self.face_name(bob), "Bob Roe")
+        self.assertIn("Bob Roe", self.photo_people(photo))
+
+    def test_rejects_the_reserved_unmatched_label(self):
+        status, _ = self.post(
+            "/api/person/rename", {"old_name": "Unmatched", "new_name": "Somebody"}
+        )
+        self.assertEqual(status, 400)
+
+    def test_rejects_missing_names(self):
+        status, _ = self.post("/api/person/rename", {"old_name": "Jane Doe"})
+        self.assertEqual(status, 400)
+
+    def test_the_taxonomy_node_is_renamed_too(self):
+        """A rename that leaves the tag tree behind puts the two out of step."""
+        conn = db.connect(self.TEST_DB)
+        conn.execute(
+            "INSERT INTO tag_taxonomy (tag, parent_id, name, has_face) VALUES (?, NULL, ?, 1)",
+            ("People", "People"),
+        )
+        people_id = conn.execute("SELECT id FROM tag_taxonomy WHERE tag='People'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO tag_taxonomy (tag, parent_id, name, has_face) VALUES (?, ?, ?, 1)",
+            ("People/Jane Doe", people_id, "Jane Doe"),
+        )
+        conn.commit()
+        conn.close()
+
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(200), name="Jane Doe")
+
+        status, body = self.post(
+            "/api/person/rename", {"old_name": "Jane Doe", "new_name": "Jane Smith"}
+        )
+        self.assertEqual(status, 200, body)
+
+        conn = db.connect(self.TEST_DB)
+        tags = {r[0] for r in conn.execute("SELECT tag FROM tag_taxonomy").fetchall()}
+        names = {r[0] for r in conn.execute("SELECT name FROM tag_taxonomy").fetchall()}
+        conn.close()
+        self.assertIn("People/Jane Smith", tags, "the taxonomy kept the old path")
+        self.assertNotIn("People/Jane Doe", tags)
+        self.assertIn("Jane Smith", names)
+
+    def test_a_non_person_taxonomy_node_is_left_alone(self):
+        """Only face categories are people; a keyword at another path that happens to end alike is not."""
+        conn = db.connect(self.TEST_DB)
+        conn.execute(
+            "INSERT INTO tag_taxonomy (tag, parent_id, name, has_face) VALUES (?, NULL, ?, 0)",
+            ("Places/Jane Doe", "Jane Doe"),
+        )
+        conn.commit()
+        conn.close()
+
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(201), name="Jane Doe")
+        self.post("/api/person/rename", {"old_name": "Jane Doe", "new_name": "Jane Smith"})
+
+        conn = db.connect(self.TEST_DB)
+        tags = {r[0] for r in conn.execute("SELECT tag FROM tag_taxonomy").fetchall()}
+        conn.close()
+        self.assertIn("Places/Jane Doe", tags, "a non-person keyword tag was renamed")
+
+
+class TestUnmatchedFacesQueue(TunerAPITestBase):
+    def test_people_queue_lists_names_with_a_cluster_of_unmatched_faces(self):
+        """The queue needs a DBSCAN cluster, so a name needs two similar faces."""
+        base = unit_vector(95)
+        for i in range(2):
+            photo = self.add_photo(
+                self.make_photo_file(f"jane{i}.jpg"), people=["Jane Doe"]
+            )
+            self.add_face(photo, blend(base, unit_vector(200 + i), 0.02), name=None)
+
+        entries = self.get("/api/unmatched-faces/people")
+        names = {e["name"] for e in entries}
+        self.assertIn("Jane Doe", names)
+
+    def test_people_queue_ignores_a_lone_unmatched_face(self):
+        """One face cannot form a cluster, so it must not create a queue entry."""
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(96), name=None)
+        entries = self.get("/api/unmatched-faces/people")
+        self.assertNotIn("Jane Doe", {e["name"] for e in entries})
+
+    def test_people_queue_is_empty_when_everything_is_matched(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(96), name="Jane Doe")
+        self.assertEqual(self.get("/api/unmatched-faces/people"), [])
+
+    def test_person_matches_requires_a_name(self):
+        status, _ = self.get_with_status("/api/unmatched-faces/person-matches")
+        self.assertEqual(status, 400)
+
+    def test_person_matches_returns_unmatched_candidates_for_a_name(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(97), name=None)
+
+        result = self.get(
+            f"/api/unmatched-faces/person-matches?name={urllib.parse.quote('Jane Doe')}"
+        )
+        self.assertIn("faces", result)
+        self.assertIsInstance(result["faces"], list)
+
+
+class TestPhotosListing(TunerAPITestBase):
+    def test_lists_photos_that_still_have_unmatched_faces(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(110), name=None)
+
+        rows = self.get("/api/photos?mode=folder-match")
+        paths = {r["path"] for r in rows}
+        self.assertIn(photo, paths)
+        row = next(r for r in rows if r["path"] == photo)
+        self.assertEqual(row["unmatched_count"], 1)
+
+    def test_fully_matched_photos_are_excluded(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(111), name="Jane Doe")
+
+        rows = self.get("/api/photos?mode=folder-match")
+        self.assertNotIn(photo, {r["path"] for r in rows})
+
+
+
+class TestIdentifyFacesQueue(TunerAPITestBase):
+    """The queue that groups nameless faces by the name their photo's tags suggest."""
+
+    def test_review_people_no_longer_lists_an_unmatched_pseudo_person(self):
+        """Nameless faces belong to the Identify queue, not the people audit list."""
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(300), name="Jane Doe")
+        self.add_face(photo, unit_vector(301), name=None)
+
+        names = {e["name"] for e in self.get("/api/people-with-counts")}
+        self.assertIn("Jane Doe", names)
+        self.assertNotIn("Unmatched", names, "the flat dump is back in Review People")
+
+    def test_a_lone_candidate_surfaces_under_ungrouped(self):
+        """A name with a single unmatched candidate cannot form a group of its own."""
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Solo Person"])
+        self.add_face(photo, unit_vector(302), name=None)
+
+        entries = {e["name"]: e["count"] for e in self.get("/api/unmatched-faces/people")}
+        self.assertIn("Ungrouped", entries, "a lone candidate went missing entirely")
+        self.assertNotIn("Solo Person", entries, "a single candidate formed a group")
+
+    def test_the_ungrouped_count_matches_what_the_view_opens(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Solo Person"])
+        self.add_face(photo, unit_vector(303), name=None)
+
+        entries = {e["name"]: e["count"] for e in self.get("/api/unmatched-faces/people")}
+        opened = self.get("/api/unmatched-faces/person-matches?name=Ungrouped")
+        self.assertEqual(
+            entries["Ungrouped"], opened["total_count"],
+            "the queue promises a different number of faces than it opens",
+        )
+
+    def test_a_face_reachable_under_a_real_group_is_not_also_ungrouped(self):
+        """Two tags on one photo, one of which groups: the face is not a stray."""
+        base = unit_vector(304)
+        for i in range(2):
+            p = self.add_photo(self.make_photo_file(f"g{i}.jpg"), people=["Grouped Person"])
+            self.add_face(p, blend(base, unit_vector(400 + i), 0.02), name=None)
+
+        photo = self.add_photo(
+            self.make_photo_file("mixed.jpg"), people=["Grouped Person", "Solo Person"]
+        )
+        self.add_face(photo, blend(base, unit_vector(402), 0.02), name=None)
+
+        opened = self.get("/api/unmatched-faces/person-matches?name=Ungrouped")
+        paths = {f["photo_path"] for f in opened["faces"]}
+        self.assertNotIn(photo, paths, "a face already reachable under a group was duplicated")
+
+    def test_unclustered_faces_are_offered_rather_than_discarded(self):
+        """Faces DBSCAN calls noise still need a name, so they must stay reachable."""
+        p1 = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        p2 = self.add_photo(self.make_photo_file("b.jpg"), people=["Jane Doe"])
+        # Two mutually dissimilar faces: neither forms a cluster with the other.
+        self.add_face(p1, unit_vector(310), name=None)
+        self.add_face(p2, unit_vector(311), name=None)
+
+        opened = self.get(
+            "/api/unmatched-faces/person-matches?name=" + urllib.parse.quote("Jane Doe")
+        )
+        self.assertEqual(opened["total_count"], 2, "unclustered candidates were dropped")
+        self.assertTrue(
+            all(f["cluster_id"] == -1 for f in opened["faces"]),
+            "expected both faces to be reported as unclustered",
+        )
+
+    def test_the_queue_is_served_from_cache_on_repeat_requests(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        self.add_face(photo, unit_vector(320), name=None)
+
+        first = self.get("/api/unmatched-faces/people")
+        second = self.get("/api/unmatched-faces/people")
+        self.assertEqual(first, second)
+
+    def test_naming_a_face_invalidates_the_cache(self):
+        """The cache is keyed on a fingerprint of the faces table, not time."""
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Jane Doe"])
+        face_id = self.add_face(photo, unit_vector(321), name=None)
+        before = {e["name"] for e in self.get("/api/unmatched-faces/people")}
+
+        self.post("/api/face/match", {"face_id": face_id, "person_name": "Jane Doe"})
+        after = {e["name"] for e in self.get("/api/unmatched-faces/people")}
+        self.assertNotEqual(before, after, "the queue served a stale answer after a match")
+
+
+class TestFolderQueue(TunerAPITestBase):
+    """Several folders can be asked for at once; they are worked through in turn.
+
+    Indexing is GPU-bound, so folders still run one at a time -- but choosing a
+    season of shoots should be one action, not one native dialog per folder with a
+    wait beside the machine in between.
+    """
+
+    def tearDown(self):
+        self.clear_index_status()
+
+    def make_folders(self, n):
+        import tempfile
+        folders = [tempfile.mkdtemp(prefix="tuner_q%d_" % i) for i in range(n)]
+        for folder in folders:
+            self.addCleanup(shutil.rmtree, folder, True)
+        return folders
+
+    def queue_state(self):
+        return self.index_queue().active()["queued"]
+
+    def post_start(self, folders, block_runner=True):
+        """Queue folders, with the worker held back so the queue stays observable."""
+        from unittest.mock import patch
+        if block_runner:
+            with patch("tagpup.jobs.indexing.IndexQueue._ensure_runner"):
+                return self.post("/api/folder/index-start", {"folder_paths": folders})
+        return self.post("/api/folder/index-start", {"folder_paths": folders})
+
+    def test_several_folders_are_all_queued(self):
+        folders = self.make_folders(3)
+        status, body = self.post_start(folders)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(body["queued"]), 3)
+        self.assertEqual(len(self.queue_state()), 3)
+
+    def test_the_queue_keeps_the_order_they_were_given_in(self):
+        folders = self.make_folders(3)
+        self.post_start(folders)
+        self.assertEqual([j["folder"] for j in self.queue_state()], folders)
+
+    def test_a_single_folder_path_is_still_accepted(self):
+        """The old one-folder shape must keep working."""
+        from unittest.mock import patch
+        folder = self.make_folders(1)[0]
+        with patch("tagpup.jobs.indexing.IndexQueue._ensure_runner"):
+            status, body = self.post("/api/folder/index-start", {"folder_path": folder})
+        self.assertEqual(status, 200, body)
+        self.assertEqual([j["folder"] for j in self.queue_state()], [folder])
+
+    def test_a_folder_asked_for_twice_is_queued_once(self):
+        folders = self.make_folders(1) * 2
+        self.post_start(folders)
+        self.assertEqual(len(self.queue_state()), 1)
+
+    def test_a_folder_already_queued_is_not_added_again(self):
+        folders = self.make_folders(1)
+        self.post_start(folders)
+        status, body = self.post_start(folders)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["queued"], [])
+        self.assertEqual(len(body["already_queued"]), 1)
+        self.assertEqual(len(self.queue_state()), 1)
+
+    def test_a_folder_being_indexed_now_is_not_run_beside_itself_its_rerun_waits_once(self):
+        folders = self.make_folders(1)
+        self.plant_status(folders[0], status="running", percent=10, message="working")
+
+        status, body = self.post_start(folders)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["queued"], [])
+        # No second run starts beside it; its rerun waits, listed once (IndexQueue.active lists what was asked again).
+        self.assertEqual([each["folder"] for each in self.queue_state()], [folders[0]])
+
+    def test_a_folder_that_does_not_exist_is_reported_not_queued(self):
+        folders = self.make_folders(1)
+        status, body = self.post_start(folders + ["D:/definitely/not/here"])
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(body["queued"]), 1)
+        self.assertEqual(len(body["invalid"]), 1)
+
+    def test_a_request_with_no_valid_folder_at_all_is_refused(self):
+        status, _ = self.post_start(["D:/nope", "D:/also/nope"])
+        self.assertEqual(status, 400)
+
+    def test_folder_paths_must_be_a_list(self):
+        status, _ = self.post("/api/folder/index-start", {"folder_paths": "not a list"})
+        self.assertEqual(status, 400)
+
+
+class TestQueueVisibility(TestFolderQueue):
+    """A queue of ten must not look like one folder taking a long time."""
+
+    def test_the_queue_lists_what_is_waiting(self):
+        folders = self.make_folders(2)
+        self.post_start(folders)
+        body = self.index_queue().active()
+        self.assertEqual(len(body["queued"]), 2)
+        self.assertTrue(body["busy"])
+        self.assertEqual(body["remaining"], 2)
+
+    def test_queued_entries_carry_a_readable_name(self):
+        folders = self.make_folders(1)
+        self.post_start(folders)
+        body = self.index_queue().active()
+        self.assertEqual(body["queued"][0]["name"], os.path.basename(folders[0]))
+
+    def test_nothing_queued_reads_as_idle(self):
+        body = self.index_queue().active()
+        self.assertFalse(body["busy"])
+        self.assertEqual(body["queued"], [])
+        self.assertEqual(body["remaining"], 0)
+
+    def test_a_queued_folder_reports_its_own_status_as_queued(self):
+        import urllib.parse
+        folders = self.make_folders(1)
+        self.post_start(folders)
+        body = self.get(
+            "/api/folder/index-status?path=%s" % urllib.parse.quote(folders[0])
+        )
+        self.assertEqual(body["status"], "queued")
+
+
+class TestQueueCancel(TestFolderQueue):
+    def test_cancel_all_empties_the_queue(self):
+        folders = self.make_folders(3)
+        self.post_start(folders)
+        status, body = self.post("/api/folder/index-cancel", {"all": True})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(body["cancelled"]), 3)
+        self.assertEqual(self.queue_state(), [])
+
+    def test_cancelling_one_folder_leaves_the_others(self):
+        folders = self.make_folders(3)
+        self.post_start(folders)
+        status, body = self.post(
+            "/api/folder/index-cancel", {"folder_paths": [folders[1]]}
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual([j["folder"] for j in self.queue_state()],
+                         [folders[0], folders[2]])
+
+    def test_cancelling_does_not_touch_the_folder_being_indexed(self):
+        """That one owns a subprocess partway through writing rows."""
+        running = self.make_folders(1)[0]
+        queued = self.make_folders(1)
+        self.plant_status(running, status="running", percent=30, message="working")
+        self.post_start(queued)
+
+        self.post("/api/folder/index-cancel", {"all": True})
+        body = self.index_queue().active()
+        self.assertEqual(len(body["active"]), 1)
+        self.assertEqual(body["queued"], [])
+
+    def test_cancelling_nothing_in_particular_is_refused(self):
+        status, _ = self.post("/api/folder/index-cancel", {})
+        self.assertEqual(status, 400)
+
+
+class TestQueueRunner(TestFolderQueue):
+    """The folders a request queues are indexed by this server's indexer, in turn. How
+    the worker drains a queue is tests/test_jobs_indexing.py's."""
+
+    def test_every_queued_folder_is_indexed_in_order_by_this_servers_indexer(self):
+        from unittest.mock import patch
+        from tagpup.core.result import Result
+        folders = self.make_folders(3)
+        seen = []
+
+        def index(folder, report):
+            seen.append(folder)
+            return Result(changed=1)
+
+        with patch("tagpup.runtime.index_folder", return_value=index):
+            self.post_start(folders, block_runner=False)
+            self.wait_until_idle()
+        self.assertEqual(seen, folders)
+        self.assertEqual([self.index_queue().status(f)["status"] for f in folders],
+                         ["completed"] * 3)
+
+
+class TestSubfolderListing(TunerAPITestBase):
+    """Expanding a parent into its children is what lets each be queued on its own."""
+
+    def setUp(self):
+        super().setUp()
+        import tempfile
+        self.parent = tempfile.mkdtemp(prefix="tuner_parent_")
+        self.addCleanup(shutil.rmtree, self.parent, True)
+
+    def make_child(self, name, images=0, ext=".jpg"):
+        child = os.path.join(self.parent, name)
+        os.makedirs(child, exist_ok=True)
+        for i in range(images):
+            with open(os.path.join(child, "img%d%s" % (i, ext)), "wb") as f:
+                f.write(b"x")
+        return child
+
+    def list_subfolders(self):
+        import urllib.parse
+        return self.get(
+            "/api/folder/subfolders?path=%s" % urllib.parse.quote(self.parent)
+        )
+
+    def test_immediate_subfolders_are_listed(self):
+        self.make_child("b_shoot", images=2)
+        self.make_child("a_shoot", images=1)
+        body = self.list_subfolders()
+        self.assertEqual([f["name"] for f in body["folders"]], ["a_shoot", "b_shoot"])
+
+    def test_each_subfolder_reports_how_many_images_it_holds(self):
+        self.make_child("shoot", images=3)
+        body = self.list_subfolders()
+        self.assertEqual(body["folders"][0]["images"], 3)
+
+    def test_images_are_counted_recursively(self):
+        child = self.make_child("shoot", images=1)
+        deeper = os.path.join(child, "raw")
+        os.makedirs(deeper)
+        with open(os.path.join(deeper, "extra.jpg"), "wb") as f:
+            f.write(b"x")
+        body = self.list_subfolders()
+        self.assertEqual(body["folders"][0]["images"], 2)
+        self.assertTrue(body["folders"][0]["has_subfolders"])
+
+    def test_files_that_are_not_images_are_not_counted(self):
+        self.make_child("shoot", images=2, ext=".txt")
+        body = self.list_subfolders()
+        self.assertEqual(body["folders"][0]["images"], 0)
+
+    def test_images_sitting_in_the_parent_itself_are_reported(self):
+        with open(os.path.join(self.parent, "loose.jpg"), "wb") as f:
+            f.write(b"x")
+        self.make_child("shoot", images=1)
+        body = self.list_subfolders()
+        self.assertEqual(body["own_images"], 1)
+
+    def test_a_parent_of_only_folders_reports_no_images_of_its_own(self):
+        self.make_child("shoot", images=2)
+        body = self.list_subfolders()
+        self.assertEqual(body["own_images"], 0)
+        self.assertTrue(body["has_subfolders"])
+
+    def test_already_indexed_photos_are_counted_per_folder(self):
+        """So the picker can show what is already in rather than offering it as new."""
+        child = self.make_child("shoot", images=2)
+        # The row as the indexer records it, its folder with it (the library's folders are the derived folders).
+        db.write_with_connection(self.TEST_DB, lambda conn: photo_rows.add_read(conn, os.path.join(child, "img0.jpg"), {}))
+        body = self.list_subfolders()
+        self.assertEqual(body["folders"][0]["indexed"], 1)
+
+    def test_a_missing_path_is_refused(self):
+        status, _ = self.get_with_status("/api/folder/subfolders")
+        self.assertEqual(status, 400)
+
+    def test_a_path_that_is_not_a_folder_is_refused(self):
+        import urllib.parse
+        status, _ = self.get_with_status(
+            "/api/folder/subfolders?path=%s" % urllib.parse.quote("D:/definitely/not/here")
+        )
+        self.assertEqual(status, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestTunerFolderIndexing(TunerAPITestBase):
+    """TagTuner owns identity work, so it can bring folders in and take them out."""
+
+    def test_status_for_an_unindexed_folder_reads_ready(self):
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="tuner_idx_")
+        body = self.get(
+            f"/api/folder/index-status?path={urllib.parse.quote(folder)}"
+        )
+        self.assertEqual(body["status"], "completed")
+
+    def test_index_start_rejects_a_folder_that_does_not_exist(self):
+        status, _ = self.post(
+            "/api/folder/index-start", {"folder_path": "D:/definitely/not/here"}
+        )
+        self.assertEqual(status, 400)
+
+    def test_index_start_launches_a_worker_and_reports_completion(self):
+        from unittest.mock import patch, MagicMock
+        import tempfile
+
+        folder = tempfile.mkdtemp(prefix="tuner_idx_")
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.stdout.readline.side_effect = ["Indexing photos: 100%\n", ""]
+
+        with patch("subprocess.Popen", return_value=proc) as popen:
+            status, body = self.post(
+                "/api/folder/index-start", {"folder_path": folder}
+            )
+            self.assertEqual(status, 200, body)
+
+            q = urllib.parse.quote(folder)
+            final = wait_until(lambda: (lambda reply: reply.get("status") in ("completed", "failed") and reply)(
+                self.get(f"/api/folder/index-status?path={q}")), 20, 0.1, "the folder's index to end")
+
+        self.assertEqual(final.get("status"), "completed", final)
+        self.assertTrue(popen.called, "the indexer subprocess never started")
+
+
+class TestTunerFolderRemoval(TunerAPITestBase):
+    def seed_folder(self, name="removeme"):
+        import tempfile
+        folder = tempfile.mkdtemp(prefix=f"tuner_{name}_")
+        photo = os.path.abspath(os.path.join(folder, "a.jpg"))
+        from PIL import Image
+        Image.new("RGB", (16, 16)).save(photo, "JPEG")
+
+        db.write_with_connection(self.TEST_DB, lambda conn: photo_rows.add_read(conn, photo, {}))
+        conn = db.connect(self.TEST_DB)
+        named = conn.execute(
+            "INSERT INTO faces (photo_id, box, name, name_source) VALUES ((SELECT id FROM photos WHERE path = ?), '[]', ?, 'manual')",
+            (photo, "Jane Doe"),
+        ).lastrowid
+        face_rows.add_vector_of_face(conn, named, unit_vector(500).tobytes())
+        excluded = conn.execute(
+            "INSERT INTO faces (photo_id, box, name, excluded) VALUES ((SELECT id FROM photos WHERE path = ?), '[]', NULL, 1)",
+            (photo,),
+        ).lastrowid
+        face_rows.add_vector_of_face(conn, excluded, unit_vector(501).tobytes())
+        conn.commit()
+        conn.close()
+        return folder, photo
+
+    def counts(self):
+        conn = db.connect(self.TEST_DB)
+        photos = conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+        faces = conn.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
+        conn.close()
+        return photos, faces
+
+    def test_removes_photos_and_their_faces(self):
+        folder, _ = self.seed_folder()
+        self.assertEqual(self.counts(), (1, 2))
+
+        status, body = self.post("/api/folder/remove", {"folder_path": folder})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["photos_removed"], 1)
+        self.assertEqual(body["faces_removed"], 2)
+        self.assertEqual(self.counts(), (0, 0))
+
+    def test_reports_the_face_work_that_was_discarded(self):
+        """Removal throws away manual names and exclusions; say so rather than not."""
+        folder, _ = self.seed_folder()
+        _, body = self.post("/api/folder/remove", {"folder_path": folder})
+        self.assertEqual(body["manual_lost"], 1)
+        self.assertEqual(body["excluded_lost"], 1)
+
+    def test_leaves_the_photo_files_on_disk(self):
+        folder, photo = self.seed_folder()
+        self.post("/api/folder/remove", {"folder_path": folder})
+        self.assertTrue(os.path.exists(photo), "removal deleted the actual photo file")
+
+    def test_leaves_other_folders_alone(self):
+        keep_folder, _ = self.seed_folder("keep")
+        drop_folder, _ = self.seed_folder("drop")
+        self.assertEqual(self.counts(), (2, 4))
+
+        self.post("/api/folder/remove", {"folder_path": drop_folder})
+        self.assertEqual(self.counts(), (1, 2), "removal reached outside its folder")
+
+    def test_an_unknown_folder_removes_nothing(self):
+        self.seed_folder()
+        _, body = self.post("/api/folder/remove", {"folder_path": "D:/nowhere/at/all"})
+        self.assertEqual(body["photos_removed"], 0)
+        self.assertEqual(self.counts(), (1, 2))
+
+    def test_rejects_a_missing_folder_path(self):
+        status, _ = self.post("/api/folder/remove", {})
+        self.assertEqual(status, 400)
+
+
+class TestSingleIndexJob(TunerAPITestBase):
+    """Only one index runs at a time, and a page can find out that one is running."""
+
+    def tearDown(self):
+        self.clear_index_status()
+
+    def test_nothing_active_when_idle(self):
+        body = self.index_queue().active()
+        self.assertFalse(body["busy"])
+        self.assertEqual(body["active"], [])
+
+    def folder(self, prefix):
+        folder = tempfile.mkdtemp(prefix=prefix)
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
+
+    def test_a_running_job_is_reported(self):
+        folder = self.folder("tuner_active_")
+        self.plant_status(folder, status="running", percent=42,
+                          message="Generating embeddings: 42% (21/50)")
+
+        body = self.index_queue().active()
+        self.assertTrue(body["busy"], "a running job was not reported")
+        self.assertEqual(body["active"][0]["percent"], 42)
+        self.assertIn("42%", body["active"][0]["message"])
+
+    def test_a_second_folder_waits_its_turn_rather_than_being_refused(self):
+        """Indexing is GPU-bound: two at once make each other crawl.
+
+        That reason argues for running one at a time, not for turning the second
+        request away. It used to answer 409, which meant choosing a season of shoots
+        was one native dialog per folder with a wait beside the machine between each.
+        The folder is queued instead, and still nothing runs in parallel.
+        """
+        from unittest.mock import patch
+
+        busy_folder = self.folder("tuner_busy_")
+        other_folder = self.folder("tuner_other_")
+        self.plant_status(busy_folder, status="running", percent=10, message="working")
+
+        with patch("tagpup.jobs.indexing.IndexQueue._ensure_runner"):
+            status, body = self.post(
+                "/api/folder/index-start", {"folder_path": other_folder}
+            )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["queued"], [other_folder])
+
+        active = self.index_queue().active()
+        self.assertEqual(len(active["active"]), 1, "two folders were running at once")
+        self.assertEqual(active["active"][0]["folder"], busy_folder)
+        self.assertEqual([q["name"] for q in active["queued"]],
+                         [os.path.basename(other_folder)])
+
+    def test_restarting_the_same_folder_is_still_accepted(self):
+        """Asking again for the folder already running is harmless, not an error."""
+        folder = self.folder("tuner_same_")
+        self.plant_status(folder, status="running", percent=10, message="working")
+
+        status, body = self.post("/api/folder/index-start", {"folder_path": folder})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body.get("status"), "running")
+
+    def test_a_finished_job_does_not_block_the_next_one(self):
+        from unittest.mock import patch, MagicMock
+
+        done_folder = self.folder("tuner_done_")
+        next_folder = self.folder("tuner_next_")
+        self.plant_status(done_folder, status="completed", percent=100, message="done")
+
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.stdout.readline.side_effect = ["done\n", ""]
+        with patch("subprocess.Popen", return_value=proc):
+            status, body = self.post("/api/folder/index-start", {"folder_path": next_folder})
+            self.wait_until_idle()
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.index_queue().status(next_folder)["status"], "completed")
+
+
+def forward_slashes(path):
+    """A path typed the way a person or a browser tends to: with forward slashes."""
+    import pathlib
+    return pathlib.PurePath(path).as_posix()
+
+
+def other_spelling(path):
+    """The same file named another way: forward slashes and, where the filesystem
+    ignores case, the case turned over."""
+    from tagpup.core import paths
+    spelled = forward_slashes(path)
+    return spelled.swapcase() if paths.CASE_INSENSITIVE else spelled
+
+
+class TestPathsMatchTheRowsTheIndexerWrote(TunerAPITestBase):
+    """Every fixture here is seeded as the indexer writes it: absolute and native.
+
+    The lookups used to go through `= ?` and then `LIKE ?`: the equality missed any
+    other spelling of the same file, and the LIKE retry read "_" -- which most camera
+    filenames contain -- as any character, reaching photos it was never asked about.
+    """
+
+    def test_unmatch_all_leaves_a_photo_whose_name_differs_only_at_an_underscore(self):
+        target = self.add_photo(self.make_photo_file("IMG_1234.jpg"), people=["Rowan Thackeray"])
+        sibling = self.add_photo(self.make_photo_file("IMG-1234.jpg"), people=["Tamsin Okafor"])
+        mine = self.add_face(target, unit_vector(900), name="Rowan Thackeray")
+        theirs = self.add_face(sibling, unit_vector(901), name="Tamsin Okafor")
+
+        status, body = self.post("/api/photo/unmatch-all", {"photo_path": target})
+        self.assertEqual(status, 200, body)
+        self.assertIsNone(self.face_name(mine))
+        self.assertEqual(self.face_name(theirs), "Tamsin Okafor",
+                         "unmatching one photo cleared a name in a different photo")
+        self.assertEqual(self.photo_people(sibling), ["Tamsin Okafor"])
+
+    def test_unmatch_all_finds_the_photo_whichever_way_it_is_spelled(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"))
+        face = self.add_face(photo, unit_vector(902), name="Rowan Thackeray")
+        self.rebuild(photo)
+        self.assertEqual(["Rowan Thackeray"], self.photo_people(photo))
+
+        status, body = self.post("/api/photo/unmatch-all", {"photo_path": other_spelling(photo)})
+        self.assertEqual(status, 200, body)
+        self.assertIsNone(self.face_name(face))
+        self.assertEqual(self.photo_people(photo), [])
+
+    def test_photo_details_finds_the_faces_whichever_way_the_photo_is_spelled(self):
+        photo = self.add_photo(self.make_photo_file("a.jpg"), people=["Rowan Thackeray"])
+        self.add_face(photo, unit_vector(903), name="Rowan Thackeray")
+
+        data = self.get("/api/photo-details?path=%s" % urllib.parse.quote(other_spelling(photo)))
+        self.assertEqual([f["name"] for f in data["faces"]], ["Rowan Thackeray"])
+        self.assertIn("Rowan Thackeray", data["people"])
+
+
+class TestFolderRemovalBySpelling(TunerAPITestBase):
+    def seed(self):
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="tuner_spelling_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.makedirs(os.path.join(folder, "Day_2"))
+        photo = self.add_photo(os.path.join(folder, "Day_2", "IMG_0001.jpg"))
+        self.add_face(photo, unit_vector(910), name="Rowan Thackeray")
+        return folder, photo
+
+    def count(self, sql, params=()):
+        conn = db.connect(self.TEST_DB)
+        try:
+            return conn.execute(sql, params).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_a_folder_named_in_another_spelling_is_still_removed(self):
+        folder, _ = self.seed()
+        status, body = self.post("/api/folder/remove", {"folder_path": other_spelling(folder)})
+        self.assertEqual(status, 200, body)
+        self.assertEqual((body["photos_removed"], body["faces_removed"]), (1, 1))
+        self.assertEqual(self.count("SELECT COUNT(*) FROM photos"), 0)
+        self.assertEqual(self.count("SELECT COUNT(*) FROM faces"), 0)
+
+    def test_a_face_recorded_under_another_spelling_of_its_photo_goes_too(self):
+        """Faces used to be matched on their own photo_path, which could be spelled apart
+        from the photo row. A face points at its photo by id since migration 4; what is
+        left to pin is that one recorded under another spelling lands on the photo's
+        row, and goes with it."""
+        from tagpup.core import paths
+        from tagpup.store import db, faces as store_faces
+        if not paths.CASE_INSENSITIVE:
+            self.skipTest("two spellings of one file need a case-insensitive filesystem")
+        folder, photo = self.seed()
+        conn = db.connect(self.TEST_DB)
+        try:
+            store_faces.insert(conn, photo.swapcase(), [10, 10, 50, 50], unit_vector(911).tobytes(),
+                               name=face_rows.person_of(conn, "Tamsin Okafor"), model=FACE_MODEL)
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual(self.count("SELECT COUNT(*) FROM photos"), 1,
+                         "the face made a second row for its photo")
+
+        status, body = self.post("/api/folder/remove", {"folder_path": folder})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.count("SELECT COUNT(*) FROM faces"), 0,
+                         "a face of a removed photo was left behind")
+        self.assertEqual(body["faces_removed"], 2)
+
+    def test_a_sibling_folder_sharing_the_prefix_is_left_alone(self):
+        folder, _ = self.seed()
+        sibling = self.add_photo(folder + "_extra" + os.sep + "IMG_0002.jpg")
+        self.add_face(sibling, unit_vector(912), name="Tamsin Okafor")
+
+        self.post("/api/folder/remove", {"folder_path": folder})
+        self.assertEqual(self.count("SELECT COUNT(*) FROM photos"), 1)
+        self.assertEqual(self.count("SELECT COUNT(*) FROM faces"), 1)
+
+
+class TestFolderSpellingsReachingTheIndexer(TestFolderQueue):
+    """The indexer stores paths in the spelling it is handed, so it is handed one."""
+
+    def test_the_indexer_is_handed_the_stored_spelling_of_a_typed_folder(self):
+        from unittest.mock import patch, MagicMock
+        folder = self.make_folders(1)[0]
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.stdout.readline.side_effect = ["done\n", ""]
+        listed = []
+        from tagpup.services import indexing
+
+        def start(args, **_kwargs):
+            # The folders the child is handed, read as it would read them: the list is gone once the run ends.
+            with open(args[args.index(indexing.FOLDERS_FILE) + 1], encoding="utf-8") as handle:
+                listed.append(handle.read().splitlines())
+            return proc
+        with patch("subprocess.Popen", side_effect=start):
+            self.post_start([forward_slashes(folder)], block_runner=False)
+            self.wait_until_idle()
+        self.assertEqual([[folder]], listed)
+
+    def test_queued_and_running_jobs_name_the_folder_the_same_way(self):
+        from unittest.mock import patch
+        from tagpup.core.result import Result
+        folders = self.make_folders(2)
+        seen = []
+
+        def look(folder, report):
+            seen.append(self.index_queue().active())
+            return Result(changed=1)
+
+        with patch("tagpup.runtime.index_folder", return_value=look):
+            status, body = self.post_start([forward_slashes(f) for f in folders])
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["queued"], folders)
+
+        self.index_queue().run_pending()
+
+        first = seen[0]
+        self.assertEqual([a["folder"] for a in first["active"]], [folders[0]])
+        self.assertEqual([q["folder"] for q in first["queued"]], [folders[1]])
+        self.assertEqual(first["active"][0]["name"], os.path.basename(folders[0]))
+
+
+class TestSubfoldersOfATypedParent(TestSubfolderListing):
+    def test_children_of_a_parent_typed_with_forward_slashes_are_spelled_one_way(self):
+        child = self.make_child("shoot", images=1)
+        # The row as the indexer records it, its folder with it (the library's folders are the derived folders).
+        db.write_with_connection(self.TEST_DB, lambda conn: photo_rows.add_read(conn, os.path.join(child, "img0.jpg"), {}))
+        body = self.get("/api/folder/subfolders?path=%s"
+                        % urllib.parse.quote(other_spelling(self.parent)))
+        self.assertEqual(body["folders"][0]["indexed"], 1)
+        from tagpup.core import paths
+        self.assertTrue(paths.same(body["folders"][0]["path"], child))
+        self.assertEqual(body["folders"][0]["path"],
+                         os.path.join(body["parent"], "shoot"))
+        self.assertEqual(body["parent"], os.path.abspath(body["parent"]),
+                         "the parent came back with mixed separators")

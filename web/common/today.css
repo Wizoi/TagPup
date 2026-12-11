@@ -1,0 +1,188 @@
+/* On This Day's desktop page (web/tagpup/today-page.js; docs/plans/on-this-day.md, cut 5a). Colours are the theme's
+   tokens; the photo's treatment -- tilt, depth, vignette, Ken Burns, the frame -- reaches the page as the
+   variables today-treatment.js's cssOf sets on #today-page (decided #3944), and the hero's colours and fill as the ones
+   today-stage.js sets from its thumbnail. The defaults below are what shows before they are set. Captions are in the
+   system font (DECISIONS 2026-12-07, TODAY'S CAPTIONS USE THE SYSTEM FONT). */
+
+body.today-open .app-content { display: none; }
+
+.today-page {
+    --today-tilt-on: 1;
+    --today-depth: none;
+    --today-vignette: none;
+    --today-kb-from: 1;
+    --today-kb-to: 1;
+    --today-kb-time: 16s;
+    --today-pad: 3cqw;
+    --today-band: var(--scrim);
+    --today-words: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    flex: 1;
+    overflow-y: auto;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+}
+.today-page[hidden] { display: none; }
+
+/* The stage: full bleed, the hero's year words on its bottom band's colour. */
+.today-stage { position: relative; height: min(68vh, 640px); min-height: 380px; overflow: hidden;
+    background: var(--photo-canvas); color: var(--on-scrim); }
+.today-slides { position: absolute; inset: 0; }
+.today-slide { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
+.today-slide.on { opacity: 1; }
+.today-fill { position: absolute; inset: 0; background-image: var(--today-fill, none); background-size: cover;
+    background-position: center; image-rendering: auto; }
+.today-hero { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    object-position: var(--focus-x, 50%) var(--focus-y, 50%); transform-origin: var(--focus-x, 50%) var(--focus-y, 50%); }
+.today-slide.on .today-hero { animation: today-kb var(--today-kb-time) ease-in-out infinite alternate; }
+@keyframes today-kb { from { transform: scale(var(--today-kb-from)); } to { transform: scale(var(--today-kb-to)); } }
+.today-slide::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--today-vignette); }
+.today-stage.empty { height: auto; min-height: 9rem; }
+
+.today-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px;
+    align-items: center; padding: 14px 20px; }
+.today-scopes { display: inline-flex; gap: 6px; }
+.today-pill { height: 36px; padding: 0 14px; border-radius: var(--radius-pill); border: 1px solid
+    color-mix(in srgb, var(--on-scrim) 25%, transparent); background: var(--scrim); color: var(--on-scrim);
+    font: inherit; cursor: pointer; }
+.today-pill[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.today-pill[hidden] { display: none; }
+/* The date's calendar mark is drawn by the page's color-scheme (no page stylesheet sets one), dark in the Light set, but
+   the pill is the scrim in both: in Light the mark is turned light, as the pill's words are (#3952). */
+:root[data-theme="light"] .today-pill::-webkit-calendar-picker-indicator { filter: invert(1); }
+
+.today-words { position: absolute; left: max(20px, 4vw); bottom: 44px; z-index: 3; max-width: min(46rem, 80%);
+    padding: 12px 16px; border-radius: var(--radius); background: color-mix(in srgb, var(--today-band) 82%, transparent);
+    font-family: var(--today-words); pointer-events: none; }
+.today-stage.empty .today-words { display: none; }
+.today-ago { margin: 0; font-size: var(--text-small); letter-spacing: .12em; text-transform: uppercase; }
+.today-title { margin: 4px 0; font-size: clamp(1.6rem, 4vw, 2.8rem); font-weight: var(--weight-regular); line-height: 1.05; }
+.today-line { margin: 0; font-size: var(--text-title); }
+
+.today-dots { position: absolute; left: max(20px, 4vw); right: max(20px, 4vw); bottom: 14px; z-index: 3; display: flex; gap: 6px; }
+.today-dots button { flex: 1; max-width: 90px; height: 20px; padding: 8px 0; border: 0; background: transparent; cursor: pointer; }
+.today-dots span { position: relative; display: block; height: 3px; border-radius: var(--radius-pill); overflow: hidden;
+    background: color-mix(in srgb, var(--on-scrim) 35%, transparent); }
+.today-dots span::after { content: ""; position: absolute; inset: 0; width: 0; background: var(--on-scrim); }
+.today-dots .done span::after { width: 100%; }
+.today-dots .on span::after { animation: today-dot var(--today-slide, 0ms) linear both; }
+.today-page.calm .today-dots .on span::after { animation: none; width: 100%; }
+@keyframes today-dot { to { width: 100%; } }
+
+/* The fallback's reason, or the failure. */
+.today-said { margin: 0; padding: 12px max(20px, 4vw) 0; color: var(--text-secondary); font-size: var(--text-small); }
+.today-said:empty { display: none; }
+.today-said.problem { color: var(--danger); }
+.today-said .today-pill { height: 30px; margin-left: 6px; }
+
+/* The wall: a collage card a year. */
+.today-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px;
+    padding: 18px max(20px, 4vw) 40px; }
+.today-card { padding: 12px 12px 10px; border: 1px solid var(--border-color); border-radius: var(--radius);
+    background: var(--bg-secondary); }
+.today-card header { display: flex; align-items: baseline; gap: 10px; padding: 2px 4px 12px; font-family: var(--today-words); }
+.today-card header b { font-size: 1.6rem; font-weight: var(--weight-regular); }
+.today-card header span { color: var(--text-secondary); font-size: var(--text-small); }
+.today-card .today-caption { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-collage { display: grid; gap: calc(6px + var(--today-tilt-on) * 6px); }
+/* The paper's margin is the picture's inset (cqw of the print itself, a container): a padding of the print in cqw would be
+   of the container above it, none, so of the viewport, and left a small print a sliver of picture (#3956). */
+.today-print { position: relative; margin: 0; container-type: inline-size; padding: 0;
+    border-radius: var(--radius); background: var(--today-paper, var(--on-scrim));
+    filter: var(--today-depth); transform: rotate(calc(var(--tilt, 0deg) * var(--today-tilt-on)));
+    transition: transform var(--motion-standard) var(--ease-out); }
+.today-print:hover { transform: rotate(0deg) scale(1.03); z-index: 2; }
+.today-page.calm .today-print:hover { transform: none; }
+/* The paper, the tape and its torn edge are today-treatment.js's (TAPE, PAPER_TINT), which the export paints too; no
+   tape until cssOf has set them (openToday, before the page shows). */
+.today-print::before { content: ""; position: absolute; z-index: 3; top: var(--today-tape-top, 0); left: 50%;
+    width: var(--today-tape-width, 0); height: var(--today-tape-height, 0); min-height: 12px;
+    transform: translateX(-50%) rotate(calc(var(--tilt, 0deg) * var(--today-tape-turn, 0))); pointer-events: none;
+    background: var(--today-tape, transparent); clip-path: var(--today-tape-edge, none); }
+.today-pic { position: absolute; inset: var(--today-pad); overflow: hidden; background: var(--bg-tertiary); }
+.today-pic::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--today-vignette); }
+.today-pic img, .today-clip { display: block; width: 100%; height: 100%; object-fit: cover; }
+.today-print.playing .today-pic::after { display: none; }
+.today-more { position: absolute; inset: var(--today-pad); z-index: 2; display: grid; place-items: center;
+    background: var(--scrim); color: var(--on-scrim); font-size: 1.5rem; font-weight: var(--weight-strong); pointer-events: none; }
+.today-play { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: var(--tap); height: var(--tap);
+    border: 0; border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); cursor: pointer; }
+.today-play::before { content: ""; display: block; width: 0; height: 0; margin-left: 4px; margin-inline: auto;
+    border-style: solid; border-width: 8px 0 8px 13px; border-color: transparent transparent transparent var(--on-scrim); }
+.today-print.playing .today-play { display: none; }
+.today-see-all { margin: 12px 4px 2px; padding: 0; border: 0; background: none; color: var(--accent-text);
+    font: inherit; font-size: var(--text-small); cursor: pointer; }
+.today-see-all:hover { text-decoration: underline; }
+.today-pic { cursor: zoom-in; }
+.today-print.playing .today-pic { cursor: auto; }
+.today-hide { position: absolute; top: 8px; right: 8px; z-index: 4; display: grid; place-items: center; width: 32px; height: 32px;
+    padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); cursor: pointer;
+    opacity: 0; transition: opacity var(--motion-standard) var(--ease-out); }
+.today-print:hover .today-hide, .today-hide:focus-visible { opacity: 1; }
+
+/* The bar's end: hiding the day, and what is hidden. */
+.today-bar-end { display: inline-flex; gap: 6px; margin-left: auto; }
+/* Hide this day and Hidden, out of the bar's pills: a menu under its "..." (owner 2026-12-11). */
+.today-more { position: relative; display: inline-flex; }
+.today-more-open { padding: 0 10px; font-size: 1.2rem; line-height: 1; }
+.today-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; display: grid; min-width: 12rem; padding: 4px;
+    border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-primary); }
+.today-more-menu[hidden], .today-more-menu button[hidden] { display: none; }
+.today-more-menu button { padding: 8px 12px; border: 0; border-radius: var(--radius); background: none; color: var(--text-primary);
+    font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+.today-more-menu button:hover, .today-more-menu button:focus-visible { background: var(--bg-secondary); }
+
+/* The cloud (today-cloud.js): each item the larger the more particular to these photos (--weight, 0 to 1). */
+.today-cloud { padding: 14px max(20px, 4vw) 0; }
+.today-cloud[hidden] { display: none; }
+.today-cloud header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.today-cloud h3 { margin: 0; color: var(--text-secondary); font-size: var(--text-small); font-weight: var(--weight-regular); }
+.today-chip { padding: 2px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-pill); background: none;
+    color: var(--text-secondary); font: inherit; font-size: var(--text-caption); cursor: pointer; }
+.today-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.today-cloud-items { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.today-cloud-sort { display: inline-flex; align-items: baseline; gap: 6px; color: var(--text-secondary); font-size: var(--text-small); }
+/* A person's hide mark sits over the gap after the name, out of the flow: the gaps stay even (owner, 2026-12-11). */
+.today-cloud-item { position: relative; display: inline-flex; align-items: baseline; }
+.today-cloud-open { --weight: 0; padding: 0; border: 0; background: none; color: var(--text-primary); font: inherit;
+    font-size: calc(0.85rem + var(--weight) * 0.95rem); cursor: pointer; }
+.today-cloud-item.is-person .today-cloud-open { color: var(--accent-text); }
+.today-cloud-open:hover { text-decoration: underline; }
+.today-cloud-item .today-cloud-open[aria-pressed="true"] { padding: 0 8px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); }
+.today-cloud-open[aria-pressed="true"] .today-cloud-count { color: inherit; }
+.today-chip[hidden] { display: none; }
+.today-cloud-count { color: var(--text-secondary); font-size: var(--text-caption); }
+.today-cloud-hide { position: absolute; left: 100%; top: 0; padding: 0 2px; border: 0; background: none;
+    color: var(--text-secondary); font-size: 0.7rem; cursor: pointer; opacity: 0; pointer-events: none; }
+.today-cloud-item:hover .today-cloud-hide, .today-cloud-hide:focus-visible { opacity: 1; pointer-events: auto; }
+.today-cloud-said { margin: 0; color: var(--danger); font-size: var(--text-small); }
+
+/* A print shown large (today-lightbox.js), on the photo's canvas. */
+.today-lightbox { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; justify-items: center;
+    background: var(--photo-canvas); color: var(--on-scrim); }
+.today-lb-figure { margin: 0; display: grid; justify-items: center; gap: 12px; }
+.today-lb-pic img, .today-lb-pic video { display: block; max-width: min(86vw, 1600px); max-height: 76vh; object-fit: contain; }
+.today-lb-said { font-family: var(--today-words); font-size: var(--text-small); }
+.today-lb-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.today-lb-count { margin-left: 12px; color: color-mix(in srgb, var(--on-scrim) 60%, transparent); }
+.today-lb-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+    border-radius: var(--radius-pill); background: var(--scrim); color: var(--on-scrim); font-size: 1.2rem; cursor: pointer; }
+.today-lb-button[hidden] { visibility: hidden; }
+.today-lb-close { position: absolute; top: 14px; right: 14px; }
+.modal-header .today-lb-button { background: none; color: var(--text-primary); }
+
+/* What is hidden (today-hidden.js), a dialog of the page's. */
+.today-hidden-body { padding: 8px 24px 20px; overflow-y: auto; }
+.today-hidden-body h3 { margin: 14px 0 6px; font-size: var(--text-small); color: var(--text-secondary); }
+.today-hidden-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.today-hidden-row { display: flex; align-items: center; gap: 12px; }
+.today-hidden-row span { flex: 1; }
+.today-hidden-row img { width: 56px; height: 56px; object-fit: cover; border-radius: var(--radius); }
+.today-hidden-row .today-pill, .today-toast .today-pill { height: 30px; }
+.today-hidden-body .today-said { padding: 12px 0 0; }
+
+/* What a hide did, with Undo (today-hiding.js): above the dialogs, which it answers too. */
+.today-toast { position: fixed; left: 50%; bottom: 24px; z-index: 1001; display: flex; align-items: center; gap: 12px;
+    max-width: min(40rem, 90vw); padding: 10px 14px; transform: translateX(-50%); border-radius: var(--radius);
+    background: var(--surface-3); color: var(--text-primary); border: 1px solid var(--border-color); font-size: var(--text-small); }
+.today-toast[hidden] { display: none; }
+.today-toast.problem { color: var(--danger); }

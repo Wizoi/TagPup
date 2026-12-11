@@ -1,0 +1,335 @@
+/* The header every desktop page wears (web/common/chrome.js): the mark, the page's name, the library pill and its list
+   of the page's own (#909), then the page's own controls in `.chrome-page`. One row; the page's controls give way.
+   The rail beside it is at the end of this sheet.
+   It stays at the top as the page scrolls: Status scrolls the document; TagPup and TagTuner scroll panes inside a shell
+   that fills the window, where it sits at the top anyway. Here only: a page's own rule lost to this one (#3947).
+   44 px at the least: a page whose own controls wrap (Status's sections on a phone) makes it taller (#3949). */
+.chrome {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+    min-height: 44px;
+    padding: 0 12px 0 0;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.chrome-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    align-self: stretch;
+    width: 52px;
+    border-right: 1px solid var(--border-color);
+}
+
+.chrome-mark img {
+    width: 28px;
+    height: 28px;
+}
+
+.chrome-name {
+    margin: 0;
+    font: var(--weight-strong) 15px var(--font-sans);
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.chrome-page {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+}
+
+.chrome-pill {
+    position: relative;
+    min-width: 0;
+}
+
+.chrome-pill-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    max-width: 240px;
+    padding: 0 10px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    font: var(--weight-strong) 13px var(--font-sans);
+    cursor: pointer;
+}
+
+.chrome-pill-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chrome-pill-button:focus-visible,
+.chrome-pill-menu ul:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.chrome-pill-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 1000;
+    width: 260px;
+    max-width: calc(100vw - 16px);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    font: 13px var(--font-sans);
+}
+
+.chrome-pill-menu.hidden,
+.chrome-pill-retry.hidden {
+    display: none;
+}
+
+.chrome-pill-menu ul {
+    max-height: min(320px, 60vh);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.chrome-pill-option {
+    padding: 8px 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--line-soft);
+    cursor: pointer;
+}
+
+.chrome-pill-option.active,
+.chrome-pill-option:hover {
+    background: var(--bg-secondary);
+}
+
+.chrome-pill-option[aria-selected="true"] {
+    font-weight: var(--weight-strong);
+    border-left: 3px solid var(--accent);
+}
+
+.chrome-pill-new {
+    color: var(--accent-text);
+    border-bottom: none;
+}
+
+.chrome-pill-note {
+    margin: 0;
+    padding: 0 12px;
+    color: var(--text-secondary);
+}
+
+.chrome-pill-note:not(:empty) {
+    padding: 8px 12px;
+}
+
+.chrome-pill-retry {
+    margin: 0 12px 8px;
+}
+
+/* The running job (web/common/job-line.js): what runs now, how far, a link to Status; Cancel queue beside it. While the
+   server does not answer the line keeps its last words, fainter, with the time they were true. */
+.chrome-job {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 380px;
+    font: 12px var(--font-sans);
+    color: var(--text-secondary);
+}
+
+.chrome-job.hidden,
+.chrome-job-bar.hidden,
+.chrome-job-cancel.hidden {
+    display: none;
+}
+
+.chrome-job-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+a.chrome-job-link:hover {
+    color: var(--text-primary);
+}
+
+a.chrome-job-link:focus-visible,
+.chrome-job-cancel:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.chrome-job-link .icon {
+    flex: none;
+    color: var(--accent-text);
+}
+
+.chrome-job-words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chrome-job-bar {
+    flex: none;
+    width: 70px;
+    height: 3px;
+    background: var(--border-color);
+}
+
+.chrome-job-bar i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.chrome-job-figure {
+    flex: none;
+    font-family: var(--font-mono);
+}
+
+.chrome-job.old,
+.chrome-job.old .chrome-job-link .icon {
+    color: var(--text-secondary);
+}
+
+.chrome-job.old .chrome-job-bar i {
+    background: var(--text-muted);
+}
+
+.chrome-job-cancel {
+    flex: none;
+    height: 24px;
+    padding: 0 8px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    font: inherit;
+    cursor: pointer;
+}
+
+/* The rail (web/common/rail.js, cut 3a): a column of the pages there are, fixed at the window's left, the page beside it.
+   Here, not in a sheet of its own: chrome.css is the one every desktop page already links, and the pages' markup is
+   not the rail's (docs/plans/workbench-cut-3-the-rail.md, decision 3). TagPup's and TagTuner's shells fill the room
+   the body leaves (`width: auto`), so under the rail they are as wide as the room left. A narrow window keeps the icons, their names in their
+   titles. */
+body.with-rail {
+    --rail-width: 56px;
+    margin-left: var(--rail-width);
+}
+
+.rail {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    box-sizing: border-box;
+    width: var(--rail-width);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 0;
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border-color);
+}
+
+.rail-entry {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 52px;
+    padding: 4px 2px;
+    color: var(--text-secondary);
+    font: 10px/1.15 var(--font-sans);
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.rail-entry .icon {
+    width: 20px;
+    height: 20px;
+}
+
+.rail-entry:hover,
+.rail-entry[aria-current="page"] {
+    color: var(--text-primary);
+}
+
+.rail-entry[aria-current="page"] {
+    cursor: default;
+}
+
+.rail-entry[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    width: 2px;
+    background: var(--accent);
+}
+
+.rail-entry[aria-disabled="true"] {
+    color: var(--text-secondary);
+    cursor: not-allowed;
+}
+
+.rail-entry.going {
+    color: var(--accent-text);
+}
+
+.rail-entry:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+/* The foot's entries are gathered at the bottom: the first takes the free height, the rest follow it (#4085). */
+.rail-entry:not(.rail-foot) + .rail-foot {
+    margin-top: auto;
+}
+
+@media (max-width: 900px) {
+    body.with-rail {
+        --rail-width: 44px;
+    }
+
+    .rail-label {
+        display: none;
+    }
+
+    .rail-entry {
+        min-height: 44px;
+    }
+}

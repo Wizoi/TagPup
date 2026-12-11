@@ -1,0 +1,606 @@
+{
+ "version": "1b5098155452",
+ "blank": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
+ "kinds": {
+  "tag": {
+   "rules": [
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "A tag cannot contain a tab, a line break or another control character."
+    },
+    {
+     "rule": "forbid_text",
+     "text": "|",
+     "message": "A tag cannot contain \"|\": other programs read it as a break between levels. Use \"/\" instead."
+    },
+    {
+     "rule": "forbid_text",
+     "text": "\\",
+     "message": "A tag cannot contain \"\\\": other programs read it as a break between levels. Use \"/\" instead."
+    },
+    {
+     "rule": "required",
+     "message": "A tag cannot be empty."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "(?:^|/)\\s*(?:/|$)",
+     "message": "A tag cannot have an empty level, as in \"A//B\" or \"A/\"."
+    }
+   ]
+  },
+  "name": {
+   "rules": [
+    {
+     "rule": "reserved",
+     "names": [
+      "excluded",
+      "ungrouped",
+      "unknown faces",
+      "unmatched"
+     ],
+     "message": "'{value}' is the name of one of TagTuner's lists, not a person's."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "A name cannot contain a tab, a line break or another control character."
+    },
+    {
+     "rule": "forbid_text",
+     "text": "|",
+     "message": "A name cannot contain \"|\": other programs read it as a break between levels."
+    },
+    {
+     "rule": "forbid_text",
+     "text": "\\",
+     "message": "A name cannot contain \"\\\": other programs read it as a break between levels."
+    },
+    {
+     "rule": "required",
+     "message": "A name cannot be empty."
+    },
+    {
+     "rule": "forbid_text",
+     "text": "/",
+     "message": "A name cannot contain \"/\": it separates the levels of a tag."
+    }
+   ]
+  },
+  "caption": {
+   "rules": [
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ufffe\\uffff]",
+     "message": "A caption cannot contain a control character other than a tab or a line break."
+    },
+    {
+     "rule": "max_bytes",
+     "max": 2000,
+     "message": "A caption cannot be longer than 2,000 bytes, the most IPTC keeps."
+    }
+   ]
+  },
+  "title": {
+   "rules": [
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ufffe\\uffff]",
+     "message": "A title cannot contain a control character other than a tab or a line break."
+    }
+   ]
+  },
+  "library name": {
+   "rules": [
+    {
+     "rule": "required",
+     "message": "A library needs a name."
+    },
+    {
+     "rule": "pattern",
+     "pattern": "[A-Za-z0-9_-]+",
+     "message": "A library's name can hold only letters, numbers, underscores and hyphens."
+    },
+    {
+     "rule": "reserved",
+     "names": [
+      "activity",
+      "api",
+      "common",
+      "gui",
+      "gui_tagpup",
+      "workbench"
+     ],
+     "message": "'{value}' is the name of one of the app's own pages; choose another"
+    }
+   ]
+  },
+  "grouping": {
+   "rules": [
+    {
+     "rule": "required",
+     "message": "Enter a grouping name to rename by"
+    },
+    {
+     "rule": "forbid_text",
+     "text": " - ",
+     "message": "A grouping cannot contain \" - \": it separates the parts of a photo's name. A dash without spaces, as in 2019-06, is fine."
+    }
+   ]
+  },
+  "folder": {
+   "rules": [
+    {
+     "rule": "required",
+     "message": "Choose a folder."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "A folder's path cannot contain a tab, a line break or another control character."
+    },
+    {
+     "rule": "pattern",
+     "pattern": "(?:[A-Za-z]:[/\\\\]|[/\\\\]{2}[^/\\\\]|/)[\\s\\S]*",
+     "message": "A folder is named by its full path, as in D:/Photos."
+    }
+   ]
+  },
+  "folders": {
+   "rules": [
+    {
+     "rule": "optional"
+    },
+    {
+     "rule": "list",
+     "separator": "\n",
+     "skip_empty": true,
+     "each": [
+      {
+       "rule": "forbid_pattern",
+       "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+       "message": "A folder's path cannot contain a tab, a line break or another control character."
+      },
+      {
+       "rule": "pattern",
+       "pattern": "(?:[A-Za-z]:[/\\\\]|[/\\\\]{2}[^/\\\\]|/)[\\s\\S]*",
+       "message": "Each folder is named by its full path, one a line, as in D:/Photos."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "[\"<>|?*]",
+       "message": "A folder's path cannot contain \" < > | ? or *: Windows allows none of them in a name."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "^\\s*(?:[A-Za-z]:[/\\\\]?|[/\\\\]{1,2})\\s*$",
+       "message": "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos."
+      }
+     ]
+    }
+   ]
+  },
+  "time shift": {
+   "rules": [
+    {
+     "rule": "integer",
+     "message": "A time shift is a whole number of minutes."
+    },
+    {
+     "rule": "range",
+     "min": -52560000,
+     "max": 52560000,
+     "message": "A time shift must be between -52560000 and 52560000."
+    }
+   ]
+  },
+  "exclusion reason": {
+   "rules": [
+    {
+     "rule": "one_of",
+     "choices": [
+      "not a person",
+      "stranger",
+      "bad crop",
+      "duplicate",
+      "ignored cluster"
+     ],
+     "message": "'{value}' is not a reason to exclude a face: use one of not a person, stranger, bad crop, duplicate, ignored cluster."
+    }
+   ]
+  },
+  "rotate direction": {
+   "rules": [
+    {
+     "rule": "one_of",
+     "choices": [
+      "left",
+      "right",
+      "mirror"
+     ],
+     "message": "Direction must be 'left', 'right' or 'mirror'"
+    }
+   ]
+  },
+  "setting model.name": {
+   "group": "clip",
+   "label": "Model",
+   "type": "text",
+   "default": "ViT-SO400M-14-SigLIP2",
+   "info": "The photo model Suggest and search compare photos and words with (an open_clip model name; SigLIP 2 SO400M, every library's since phase 5). Every photo's vector is made with it when its folder is indexed.",
+   "locked": true,
+   "consequences": [
+    "Each photo's vector is kept under the settings that made it, and Suggest and search compare by the vectors of the settings the library has: a change is refused, with the counts, while too many of the library's photos hold no vector under the new settings. Make the new model's vectors first; the old ones stay.",
+    "Indexing a folder again makes a vector for each of its photos with the new model; on a large library that takes hours."
+   ],
+   "rules": [
+    {
+     "rule": "required",
+     "message": "The photo model cannot be empty."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "The photo model cannot contain a tab, a line break or another control character."
+    }
+   ]
+  },
+  "setting model.pretrained": {
+   "group": "clip",
+   "label": "Weights",
+   "type": "text",
+   "default": "webli",
+   "info": "The trained weights the model is loaded with (an open_clip pretrained tag for the model above).",
+   "locked": true,
+   "consequences": [
+    "Each photo's vector is kept under the settings that made it, and Suggest and search compare by the vectors of the settings the library has: a change is refused, with the counts, while too many of the library's photos hold no vector under the new settings. Make the new model's vectors first; the old ones stay.",
+    "Indexing a folder again makes a vector for each of its photos with the new model; on a large library that takes hours."
+   ],
+   "rules": [
+    {
+     "rule": "required",
+     "message": "The photo model's weights cannot be empty."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "The photo model's weights cannot contain a tab, a line break or another control character."
+    }
+   ]
+  },
+  "setting model.preserve_full_frame": {
+   "group": "clip",
+   "label": "Keep the full frame",
+   "type": "boolean",
+   "default": "true",
+   "info": "Show the model the whole photo, padded to the widest aspect ratio below, rather than the square crop from its middle.",
+   "locked": true,
+   "consequences": [
+    "Each photo's vector is kept under the settings that made it, and Suggest and search compare by the vectors of the settings the library has: a change is refused, with the counts, while too many of the library's photos hold no vector under the new settings. Make the new model's vectors first; the old ones stay.",
+    "Indexing a folder again makes a vector for each of its photos with the new model; on a large library that takes hours."
+   ],
+   "rules": [
+    {
+     "rule": "boolean",
+     "message": "Keep the full frame is true or false."
+    }
+   ]
+  },
+  "setting model.max_aspect_ratio": {
+   "group": "clip",
+   "label": "Widest aspect ratio",
+   "type": "number",
+   "default": "1.4",
+   "info": "With the full frame kept, how far a photo is padded towards square: 1 is square.",
+   "locked": true,
+   "consequences": [
+    "Each photo's vector is kept under the settings that made it, and Suggest and search compare by the vectors of the settings the library has: a change is refused, with the counts, while too many of the library's photos hold no vector under the new settings. Make the new model's vectors first; the old ones stay.",
+    "Indexing a folder again makes a vector for each of its photos with the new model; on a large library that takes hours."
+   ],
+   "rules": [
+    {
+     "rule": "number",
+     "message": "The widest aspect ratio is a number."
+    },
+    {
+     "rule": "range",
+     "min": 1,
+     "max": 4,
+     "message": "The widest aspect ratio must be between 1 and 4."
+    }
+   ]
+  },
+  "setting model.force_image_size": {
+   "group": "clip",
+   "label": "Image size",
+   "type": "integer",
+   "default": "",
+   "info": "The size in pixels a photo is scaled to before the model sees it. Empty is the model's own size.",
+   "locked": true,
+   "consequences": [
+    "Each photo's vector is kept under the settings that made it, and Suggest and search compare by the vectors of the settings the library has: a change is refused, with the counts, while too many of the library's photos hold no vector under the new settings. Make the new model's vectors first; the old ones stay.",
+    "Indexing a folder again makes a vector for each of its photos with the new model; on a large library that takes hours."
+   ],
+   "rules": [
+    {
+     "rule": "optional"
+    },
+    {
+     "rule": "integer",
+     "message": "The image size is a whole number of pixels."
+    },
+    {
+     "rule": "range",
+     "min": 32,
+     "max": 2048,
+     "message": "The image size must be between 32 and 2048."
+    }
+   ]
+  },
+  "setting faces.model": {
+   "group": "face-model",
+   "label": "Face model",
+   "type": "text",
+   "default": "scrfd-adaface",
+   "info": "The models indexing and Suggest find faces and make their vectors with: scrfd-adaface (SCRFD and AdaFace, every library's since phase 3), the one face model; mtcnn-facenet (MTCNN and FaceNet, which made the libraries' first face vectors) is deleted. Every reader compares a face by its vector under this model (docs/AI_PIPELINE.md, phase 3).",
+   "locked": true,
+   "consequences": [
+    "Set to scrfd-adaface, Identify, cluster-faces, New Person and Suggest compare faces by the new model's vectors, with its own cuts for naming and offering a person; photos indexed after it find faces with the new model.",
+    "It is the one face model: mtcnn-facenet (MTCNN and FaceNet) is deleted, and a switch to the new model is not undone."
+   ],
+   "rules": [
+    {
+     "rule": "one_of",
+     "choices": [
+      "scrfd-adaface"
+     ],
+     "message": "The face model is scrfd-adaface; mtcnn-facenet (MTCNN and FaceNet) is deleted."
+    }
+   ]
+  },
+  "setting library.roots": {
+   "group": "library",
+   "label": "Root folders",
+   "type": "folders",
+   "default": "",
+   "info": "The folders the library's photos live under, one a line. Sync walks them: new photos in a folder already indexed are indexed; a new folder under a root is listed for you to include or ignore. Empty (until you set them) keeps the folders the library holds in step, new subfolders included, and offers nothing to review.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "optional"
+    },
+    {
+     "rule": "list",
+     "separator": "\n",
+     "skip_empty": true,
+     "each": [
+      {
+       "rule": "forbid_pattern",
+       "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+       "message": "A folder's path cannot contain a tab, a line break or another control character."
+      },
+      {
+       "rule": "pattern",
+       "pattern": "(?:[A-Za-z]:[/\\\\]|[/\\\\]{2}[^/\\\\]|/)[\\s\\S]*",
+       "message": "Each folder is named by its full path, one a line, as in D:/Photos."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "[\"<>|?*]",
+       "message": "A folder's path cannot contain \" < > | ? or *: Windows allows none of them in a name."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "^\\s*(?:[A-Za-z]:[/\\\\]?|[/\\\\]{1,2})\\s*$",
+       "message": "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos."
+      }
+     ]
+    }
+   ]
+  },
+  "setting library.ignored": {
+   "group": "library",
+   "label": "Ignored folders",
+   "type": "folders",
+   "default": "",
+   "info": "Folders under a root that sync never offers to include, nor any folder under them, one a line. Photos already indexed in one stay in the library, and in step.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "optional"
+    },
+    {
+     "rule": "list",
+     "separator": "\n",
+     "skip_empty": true,
+     "each": [
+      {
+       "rule": "forbid_pattern",
+       "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+       "message": "A folder's path cannot contain a tab, a line break or another control character."
+      },
+      {
+       "rule": "pattern",
+       "pattern": "(?:[A-Za-z]:[/\\\\]|[/\\\\]{2}[^/\\\\]|/)[\\s\\S]*",
+       "message": "Each folder is named by its full path, one a line, as in D:/Photos."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "[\"<>|?*]",
+       "message": "A folder's path cannot contain \" < > | ? or *: Windows allows none of them in a name."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "^\\s*(?:[A-Za-z]:[/\\\\]?|[/\\\\]{1,2})\\s*$",
+       "message": "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos."
+      }
+     ]
+    }
+   ]
+  },
+  "setting candidates.tags": {
+   "group": "suggest",
+   "label": "Candidate words",
+   "type": "list",
+   "default": "Landscape, Portrait, Nature, Urban, Sunset, Sunrise, Night, Ocean, Mountain, Forest, Animal, Cat, Dog, Food, Indoor, Outdoor, Vehicle, Flower, Architecture, Party, Wedding, Beach, Sports, Concert",
+   "info": "Words Suggest asks CLIP about each photo, beside every tag in the tree that is not a person, separated by commas. Accepted, a word is written as a tag. From the next Suggest.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "list",
+     "separator": ",",
+     "skip_empty": true,
+     "each": [
+      {
+       "rule": "forbid_pattern",
+       "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+       "message": "A tag cannot contain a tab, a line break or another control character."
+      },
+      {
+       "rule": "forbid_text",
+       "text": "|",
+       "message": "A tag cannot contain \"|\": other programs read it as a break between levels. Use \"/\" instead."
+      },
+      {
+       "rule": "forbid_text",
+       "text": "\\",
+       "message": "A tag cannot contain \"\\\": other programs read it as a break between levels. Use \"/\" instead."
+      },
+      {
+       "rule": "required",
+       "message": "A tag cannot be empty."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "(?:^|/)\\s*(?:/|$)",
+       "message": "A tag cannot have an empty level, as in \"A//B\" or \"A/\"."
+      }
+     ]
+    }
+   ]
+  },
+  "setting renaming.format": {
+   "group": "renaming",
+   "label": "Rename format",
+   "type": "text",
+   "default": "{grouping} - {index} - {caption}",
+   "info": "The name Smart Rename gives each photo: {grouping} is the name you type, {index} the photo's number, {caption} its caption. From the next rename.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "required",
+     "message": "The rename format cannot be empty."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "The rename format cannot contain a tab, a line break or another control character."
+    },
+    {
+     "rule": "must_contain",
+     "text": "{index}",
+     "message": "The rename format must hold {index}, or every photo is given the same name."
+    }
+   ]
+  },
+  "setting audit.cap_gb": {
+   "group": "audit",
+   "label": "Write audit's size",
+   "type": "integer",
+   "default": "50",
+   "info": "How many GB the record of the library's file writes may take, in data/audit: each photo written keeps its header's bytes before and after and a checksum of its picture. Past it, the oldest file of the record (1 GB) is removed when the next is started.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "required",
+     "message": "The write audit's size cannot be empty."
+    },
+    {
+     "rule": "integer",
+     "message": "The write audit's size is a whole number of GB."
+    },
+    {
+     "rule": "range",
+     "min": 1,
+     "max": 10000,
+     "message": "The write audit's size must be between 1 and 10000."
+    }
+   ]
+  },
+  "setting today.hidden_photos": {
+   "group": "today",
+   "label": "Hidden photos",
+   "type": "list",
+   "default": "",
+   "info": "The photos Today never shows, by id. They stay in the Library.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "list",
+     "separator": ",",
+     "skip_empty": true,
+     "each": [
+      {
+       "rule": "pattern",
+       "pattern": "[1-9][0-9]*",
+       "message": "A hidden photo is named by its id, a whole number."
+      }
+     ]
+    }
+   ]
+  },
+  "setting today.hidden_people": {
+   "group": "today",
+   "label": "Hidden people",
+   "type": "list",
+   "default": "",
+   "info": "The people Today never shows, by the id of their node in the tag tree: every photo tagged with one, group photos too. A face of theirs no tag names can still show.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "list",
+     "separator": ",",
+     "skip_empty": true,
+     "each": [
+      {
+       "rule": "pattern",
+       "pattern": "[1-9][0-9]*",
+       "message": "A hidden person is named by their id, a whole number."
+      }
+     ]
+    }
+   ]
+  },
+  "setting today.hidden_days": {
+   "group": "today",
+   "label": "Hidden days",
+   "type": "list",
+   "default": "",
+   "info": "The days of the year Today never shows, in any year, as MM-DD.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "list",
+     "separator": ",",
+     "skip_empty": true,
+     "each": [
+      {
+       "rule": "pattern",
+       "pattern": "(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|[12][0-9]))",
+       "message": "A hidden day is a day of the year as MM-DD, as 06-14."
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

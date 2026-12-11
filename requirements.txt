@@ -1,0 +1,36 @@
+torch --index-url https://download.pytorch.org/whl/cu121
+torchvision --index-url https://download.pytorch.org/whl/cu121
+open-clip-torch
+# SigLIP 2's tokenizer, read from the model's tokenizer.json (tagpup.ml.clip): the same token ids as open_clip's
+# transformers.AutoTokenizer for every tag prompt of the three libraries (5,086 compared, 2026-10-24), without
+# transformers. 0.22.1 is the version compared.
+tokenizers==0.22.1
+# Reads SigLIP 2's tokenizer files from the Hugging Face cache (tagpup.ml.clip.tokenizer_of); open_clip's own
+# requirement, named here because TagPup imports it.
+huggingface_hub
+faiss-cpu
+# the tests' oracle only (tests/oracle.py, tools/metadata_check.py); nothing in tagpup/ imports it
+pyexiftool
+rich
+click
+tqdm
+# Pinned: a photo's fingerprint is a hash of Pillow's decode (tagpup.files.images.fingerprint), and a
+# decoder that changes its output changes every fingerprint. A new Pillow is a new FINGERPRINT_KEY.
+Pillow==12.2.0
+safetensors
+scikit-learn
+# The web layer (tagpup.web): the apps' routes, and the server that runs both.
+flask
+waitress
+# The MCP server Claude works with a library through (tagpup.mcp), over stdio.
+mcp
+# The always-on process watches each library's folders (tagpup.jobs.watching). Its Windows
+# emitter is extended there to be told of an overflow, from watchdog's own functions: a
+# major version is checked before it is taken.
+watchdog>=6,<7
+# Drives the real app in a real browser: screenshots, and the end-to-end
+# click-latency measurements in scripts/measure_identify_faces.py.
+playwright
+# Samples a running server's threads without restarting it (`py-spy dump --pid N`):
+# the reloader makes attaching the only way to look inside one that is misbehaving.
+py-spy

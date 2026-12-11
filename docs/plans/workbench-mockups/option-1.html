@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Option 1: Workbench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23161616'/%3E%3Cpath d='M7 9l5 5h8l5-5v14H7z' fill='%23F2B134'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Option 1, Workbench: a darkroom tool. Graphite neutrals so the photos are the only colour; one amber signal (a
+   darkroom safelight) for selection, focus and the one thing to act on. Corners 2px, photos square-cornered. */
+:root {
+    --bg: #E8E8E5; --panel: #F3F3F1; --raised: #FFFFFF; --line: #CBCBC6; --line-soft: #DDDDD9;
+    --text: #18181A; --muted: #5B5B57; --faint: #8A8A85;
+    --canvas: #D3D3CF;           /* the grid's ground: a mid grey, so a photo is neither swallowed nor glaring */
+    --accent: #A8690A; --accent-fill: #F2B134; --on-accent: #18181A;
+    --ok: #3E7D3A; --warn: #A8690A; --danger: #B3261E; --out: #6B6B66;
+    --r: 2px;
+    --sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', Consolas, monospace;
+    color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --bg: #121212; --panel: #1A1A1A; --raised: #232323; --line: #333333; --line-soft: #272727;
+        --text: #E7E7E4; --muted: #A2A29D; --faint: #6E6E6A;
+        --canvas: #0C0C0C; --accent: #F2B134; --accent-fill: #F2B134; --on-accent: #18181A;
+        --ok: #7DC274; --warn: #F2B134; --danger: #FF6B5E; --out: #8F8F8A; color-scheme: dark;
+    }
+}
+:root[data-theme="dark"] {
+    --bg: #121212; --panel: #1A1A1A; --raised: #232323; --line: #333333; --line-soft: #272727;
+    --text: #E7E7E4; --muted: #A2A29D; --faint: #6E6E6A;
+    --canvas: #0C0C0C; --accent: #F2B134; --accent-fill: #F2B134; --on-accent: #18181A;
+    --ok: #7DC274; --warn: #F2B134; --danger: #FF6B5E; --out: #8F8F8A; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 var(--sans); overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; flex: none; }
+.mono { font-family: var(--mono); }
+
+.app { display: grid; height: 100vh; grid-template-columns: 52px 248px 1fr 300px; grid-template-rows: 44px minmax(0,1fr) 26px;
+       grid-template-areas: "top top top top" "rail src main insp" "rail src foot insp"; }
+.app.settings { grid-template-areas: "top top top top" "rail set set set" "rail set set set"; }
+/* top bar */
+.top { grid-area: top; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+.mark { width: 52px; height: 44px; display: grid; place-items: center; border-right: 1px solid var(--line); }
+.lib { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); position: relative; }
+.lib b { font-weight: 600; } .lib .mono { color: var(--muted); font-size: 11px; }
+.libmenu { position: absolute; top: 34px; left: 0; width: 260px; background: var(--raised); border: 1px solid var(--line); z-index: 20; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: none; text-align: left; }
+.lib[aria-expanded="true"] .libmenu { display: block; }
+.libmenu div { padding: 8px 12px; display: flex; justify-content: space-between; border-bottom: 1px solid var(--line-soft); }
+.libmenu div.cur { box-shadow: inset 3px 0 0 var(--accent-fill); font-weight: 600; }
+.libmenu div.new { color: var(--accent); }
+.crumbs { display: flex; gap: 6px; align-items: center; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.crumbs b { color: var(--text); font-weight: 500; }
+.omni { margin-left: auto; white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: 8px; width: 340px; height: 30px; padding: 0 10px; border: 1px solid var(--line); background: var(--bg); color: var(--faint); border-radius: var(--r); }
+.omni kbd { margin-left: auto; font: 11px var(--mono); border: 1px solid var(--line); padding: 0 4px; }
+.job { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.job .bar { width: 70px; height: 3px; background: var(--line); } .job .bar i { display: block; height: 100%; width: 62%; background: var(--accent-fill); }
+/* rail */
+.rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; padding: 6px 0; gap: 2px; background: var(--panel); border-right: 1px solid var(--line); }
+.rail button { width: 52px; height: 48px; display: grid; place-items: center; color: var(--muted); position: relative; }
+.rail button span { font-size: 9.5px; letter-spacing: .02em; margin-top: -10px; }
+.rail button:hover { color: var(--text); }
+.rail button[aria-current="page"] { color: var(--text); box-shadow: inset 2px 0 0 var(--accent-fill); }
+.rail .sp { flex: 1; }
+.rail .dot::after { content: ""; position: absolute; top: 10px; right: 13px; width: 6px; height: 6px; background: var(--accent-fill); }
+/* sources */
+.src { grid-area: src; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding-bottom: 20px; }
+.sec { padding: 12px 12px 4px; font: 600 10.5px/1 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--faint); display: flex; justify-content: space-between; }
+.row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 calc(10px + var(--d, 0) * 14px); cursor: pointer; white-space: nowrap; }
+.row:hover { background: var(--line-soft); }
+.row.on { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent-fill); }
+.row .n { margin-left: auto; font: 11px var(--mono); color: var(--faint); }
+.row .nm { overflow: hidden; text-overflow: ellipsis; }
+.st { width: 9px; height: 9px; flex: none; border: 1.5px solid var(--muted); }
+.st.in { background: var(--muted); } .st.out { background: transparent; border-style: dashed; }
+.st.indexing { background: linear-gradient(90deg, var(--accent-fill) 62%, transparent 62%); border-color: var(--accent-fill); }
+.st.new { background: var(--muted); box-shadow: 3px -3px 0 -1px var(--accent-fill); }
+.st.ignored { border-color: var(--faint); opacity: .5; }
+.row.ign { color: var(--faint); text-decoration: line-through; }
+.tag { font-size: 12px; }
+.legend { padding: 10px 12px; color: var(--faint); font-size: 11px; display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; }
+/* main */
+.main { grid-area: main; min-height: 0; display: flex; flex-direction: column; min-width: 0; background: var(--canvas); }
+.head { background: var(--bg); border-bottom: 1px solid var(--line); padding: 12px 16px 10px; }
+.title { display: flex; align-items: baseline; gap: 12px; }
+.title h1 { font: 600 20px/1.2 var(--sans); margin: 0; letter-spacing: -.01em; }
+.facts { font: 11.5px var(--mono); color: var(--muted); }
+.state { margin-top: 10px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--panel); }
+.state.out { border-color: var(--accent); border-style: dashed; }
+.state .msg { color: var(--muted); } .state .msg b { color: var(--text); }
+.state .act { margin-left: auto; display: flex; gap: 6px; }
+.tools { display: flex; align-items: center; gap: 4px; margin-top: 10px; flex-wrap: wrap; }
+.btn { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.pri { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.tools .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+.tools .right { margin-left: auto; display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.grid { flex: 1; overflow: auto; padding: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
+.grid::after { content: ""; flex: 9999 1 0; }
+.cell { position: relative; cursor: pointer; }
+.cell img { display: block; width: 100%; height: 150px; object-fit: cover; }
+.cell .cap { display: flex; gap: 6px; font: 10.5px var(--mono); color: var(--muted); padding: 3px 1px 0; white-space: nowrap; overflow: hidden; }
+.cell .cap b { color: var(--faint); font-weight: 400; }
+.cell.sel img { outline: 2px solid var(--accent-fill); outline-offset: 2px; }
+.cell.sel::before { content: ""; position: absolute; top: 6px; left: 6px; width: 16px; height: 16px; background: var(--accent-fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' stroke='%23181818' stroke-width='2' fill='none'/%3E%3C/svg%3E"); z-index: 1; }
+.badge { position: absolute; top: 6px; right: 6px; font: 500 10.5px var(--mono); background: rgba(0,0,0,.72); color: #fff; padding: 1px 5px; }
+.foot { grid-area: foot; display: flex; align-items: center; gap: 16px; padding: 0 12px; font: 11px var(--mono); color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
+/* inspector */
+.insp { grid-area: insp; overflow: auto; background: var(--panel); border-left: 1px solid var(--line); }
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1; height: 36px; color: var(--muted); font-weight: 500; }
+.tabs button[aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-fill); }
+.blk { padding: 10px 12px 12px; border-bottom: 1px solid var(--line-soft); }
+.blk h3 { margin: 0 0 8px; font: 600 10.5px/1 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--faint); display: flex; justify-content: space-between; }
+.kv { display: grid; grid-template-columns: 84px 1fr; gap: 4px 8px; font-size: 12px; } .kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); font-size: 11.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border: 1px solid var(--line); background: var(--raised); font-size: 12px; border-radius: var(--r); }
+.chip .x { color: var(--faint); } .chip.part { border-style: dashed; color: var(--muted); }
+.chip.sug { border-color: var(--accent); color: var(--accent); }
+.field { display: flex; height: 28px; border: 1px solid var(--line); background: var(--bg); margin-top: 6px; }
+.field input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); padding: 0 8px; font: inherit; outline: none; }
+.thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.note { font-size: 12px; color: var(--muted); }
+.note b { color: var(--text); }
+/* settings page */
+.set { grid-area: set; display: none; grid-template-columns: 220px 1fr; min-height: 0; background: var(--bg); }
+.app.settings .set { display: grid; }
+.app.settings .src, .app.settings .main, .app.settings .insp, .app.settings .foot { display: none; }
+.setnav { border-right: 1px solid var(--line); background: var(--panel); padding: 12px 0; overflow: auto; }
+.setnav .row { height: 30px; }
+.setbody { overflow: auto; padding: 24px 32px 80px; max-width: 860px; }
+.setbody h1 { font: 600 22px/1.2 var(--sans); margin: 0 0 4px; }
+.setbody .lede { color: var(--muted); margin: 0 0 20px; }
+.setgrp { border-top: 1px solid var(--line); padding: 16px 0; display: grid; grid-template-columns: 200px 1fr; gap: 12px 24px; }
+.setgrp > div:first-child b { display: block; font-weight: 600; } .setgrp > div:first-child span { color: var(--muted); font-size: 12px; }
+.setgrp input[type=text] { width: 100%; height: 30px; border: 1px solid var(--line); background: var(--raised); color: var(--text); padding: 0 8px; font: 12.5px var(--mono); border-radius: var(--r); }
+.preview { margin-top: 6px; font: 11.5px var(--mono); color: var(--muted); }
+.preview b { color: var(--accent); font-weight: 500; }
+.savebar { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.savebar span { color: var(--muted); margin-right: auto; }
+.rootrow { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+/* phone */
+.phonebar, .phonetabs, .sheet { display: none; }
+@media (max-width: 760px) {
+    body { overflow: auto; }
+    .app { display: block; height: auto; padding-bottom: 60px; }
+    .top { position: sticky; top: 0; z-index: 5; padding: 0 8px; gap: 8px; }
+    .mark, .crumbs, .omni, .job, .rail, .src, .insp, .foot, #themeTop { display: none; }
+    .top .phone-search { margin-left: auto; display: grid !important; }
+    .head { padding: 10px 12px; }
+    .title { flex-direction: column; gap: 2px; } .title h1 { font-size: 17px; }
+    .tools .right, .tools .sep, .tools .wide { display: none; }
+    .tools { flex-wrap: nowrap; overflow-x: auto; }
+    .grid { padding: 3px; gap: 3px; }
+    .grid::after { display: none; }
+    .cell { flex: 0 0 calc(33.333% - 2px) !important; }
+    .cell img { height: auto; aspect-ratio: 1; }
+    .cell .cap { display: none; }
+    .state { flex-wrap: wrap; } .state > .st { display: none; } .state .act { margin-left: 0; }
+    .phonetabs { display: flex; position: fixed; bottom: 0; left: 0; right: 0; height: 56px; background: var(--panel); border-top: 1px solid var(--line); z-index: 6; }
+    .phonetabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--muted); }
+    .phonetabs button[aria-current="page"] { color: var(--text); box-shadow: inset 0 2px 0 var(--accent-fill); }
+    .sheet.on { display: block; position: fixed; left: 0; right: 0; bottom: 56px; z-index: 6; background: var(--panel); border-top: 2px solid var(--accent-fill); padding: 10px 12px; }
+    .sheet .acts { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; }
+    .app.settings .set { display: block; } .setnav { display: none; } .setbody { padding: 16px 12px 90px; }
+    .setgrp { grid-template-columns: 1fr; }
+}
+.phone-search { display: none !important; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></symbol>
+  <symbol id="i-browse" viewBox="0 0 24 24"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.8 3.2-6 6.5-6s5.9 2.2 6.5 6M16 4.8a3.4 3.4 0 010 6.4M18 14.4c2 .8 3.2 2.7 3.5 5.6"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1.3"/></symbol>
+  <symbol id="i-suggest" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
+  <symbol id="i-status" viewBox="0 0 24 24"><path d="M2 12h4l3-7 6 14 3-7h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><path d="M14 4v4M8 10v4M16 16v4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+  <symbol id="i-rename" viewBox="0 0 24 24"><path d="M4 7h11M4 12h7M4 17h9M17 5v14M15 5h4M15 19h4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-face" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="11" r="3"/><path d="M7.5 18c.8-2 2.4-3 4.5-3s3.7 1 4.5 3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M5 12a7 7 0 107-7H8M10 2L7 5l3 3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 5h6l2 2h10v12H3z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <header class="top">
+    <div class="mark" title="TagPup"><svg viewBox="0 0 32 32" width="22" height="22"><path d="M7 9l5 5h8l5-5v14H7z" fill="var(--accent-fill)"/></svg></div>
+    <!-- (a) the library pill is the switcher: the libraries, then New library. -->
+    <button class="lib" id="lib" aria-expanded="false" aria-haspopup="menu"><b>Home photos</b><span class="mono">61,204</span><svg class="i" style="width:14px"><use href="#i-down"/></svg>
+      <div class="libmenu" role="menu"></div></button>
+    <nav class="crumbs" id="crumbs"></nav>
+    <div class="omni"><svg class="i"><use href="#i-search"/></svg>Search or go to anything<kbd>Ctrl K</kbd></div>
+    <div class="job" title="The indexer: Recital is being read"><span>Indexing Recital</span><span class="bar"><i></i></span><span class="mono">62%</span></div>
+    <button class="btn ghost" id="themeTop" title="Light or dark"><svg class="i"><use href="#i-moon"/></svg></button>
+    <button class="btn ghost phone-search" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+  </header>
+
+  <nav class="rail" aria-label="Pages">
+    <button title="Home: on this day"><svg class="i"><use href="#i-home"/></svg></button>
+    <button aria-current="page" data-go="browse" title="Browse: folders, keywords, people, dates"><svg class="i"><use href="#i-browse"/></svg><span>Browse</span></button>
+    <button title="People: identify and review faces (TagTuner's work, in this app)"><svg class="i"><use href="#i-people"/></svg><span>People</span></button>
+    <button title="Tags: the tag tree"><svg class="i"><use href="#i-tag"/></svg><span>Tags</span></button>
+    <button title="Suggest: what the model proposes, library-wide"><svg class="i"><use href="#i-suggest"/></svg><span>Suggest</span></button>
+    <div class="sp"></div>
+    <button class="dot" title="Status: jobs, sync, snapshots, logs (one job running)"><svg class="i"><use href="#i-status"/></svg><span>Status</span></button>
+    <button data-go="settings" title="Settings of this library"><svg class="i"><use href="#i-settings"/></svg><span>Settings</span></button>
+  </nav>
+
+  <aside class="src" aria-label="Sources">
+    <div class="sec"><span>Folders</span><span class="mono">\\homeserver</span></div>
+    <div id="tree"></div>
+    <div class="legend">
+      <span class="st in"></span><span>In the library</span>
+      <span class="st out"></span><span>On disk, not in the library</span>
+      <span class="st indexing"></span><span>Being indexed</span>
+      <span class="st new"></span><span>New files on disk</span>
+    </div>
+    <div class="sec"><span>Keywords</span><span>+</span></div><div id="kw"></div>
+    <div class="sec"><span>People</span><span class="mono">214</span></div><div id="ppl"></div>
+    <div class="sec"><span>Dates</span></div>
+    <div class="row" style="--d:0"><span class="nm">2026</span><span class="n">4,118</span></div>
+    <div class="row" style="--d:0"><span class="nm">2025</span><span class="n">6,902</span></div>
+  </aside>
+
+  <main class="main">
+    <div class="head">
+      <div class="title"><h1 id="fname"></h1><span class="facts" id="facts"></span></div>
+      <div class="state" id="state"></div>
+      <div class="tools" id="tools"></div>
+    </div>
+    <div class="grid" id="grid" role="listbox" aria-multiselectable="true"></div>
+  </main>
+  <div class="foot" id="foot"></div>
+
+  <aside class="insp" id="insp" aria-label="Inspector"></aside>
+
+  <section class="set" aria-label="Settings">
+    <nav class="setnav">
+      <div class="sec"><span>This library</span></div>
+      <div class="row on">General and roots</div><div class="row">Folders</div><div class="row">Smart Rename</div><div class="row">Suggest</div>
+      <div class="row">Photo model</div><div class="row">Faces</div><div class="row">ExifTool</div><div class="row">Write audit</div>
+      <div class="sec"><span>Elsewhere</span></div>
+      <div class="row">History and undo</div><div class="row">Tag tree <span class="n">Tags page</span></div><div class="row">Libraries</div><div class="row">About and updates</div>
+    </nav>
+    <div class="setbody">
+      <h1>Settings</h1>
+      <p class="lede">Home photos. Stored in the library and changed as a journaled change: History can put any of these back.</p>
+      <div class="setgrp"><div><b>Roots</b><span>Where this computer keeps the folders the library holds.</span></div>
+        <div>
+          <div class="rootrow"><span class="mono">Pictures</span><span class="mono">\\homeserver\Pictures</span><button class="btn">Move...</button></div>
+          <div class="rootrow"><span class="mono">Scans</span><span class="mono" style="color:var(--danger)">not set on this computer</span><button class="btn pri">Set...</button></div>
+        </div></div>
+      <div class="setgrp"><div><b>Smart Rename format</b><span>{grouping} is what you type, {index} the number, {caption} the title.</span></div>
+        <div><input type="text" value="{grouping} - {index} - {caption}">
+          <div class="preview">Harvest supper - 07 - Lanterns.jpg <b>(preview)</b></div></div></div>
+      <div class="setgrp"><div><b>Suggest's words</b><span>Asked of every photo beside the tag tree's own.</span></div>
+        <div><div class="chips"><span class="chip">Landscape</span><span class="chip">Portrait</span><span class="chip">Sunset</span><span class="chip">Beach</span><span class="chip">Party</span><span class="chip">Concert</span><span class="chip">Dog</span><span class="chip">+ 17</span></div></div></div>
+      <div class="setgrp"><div><b>Photo model</b><span>Changing it re-reads every photo's vector.</span></div>
+        <div><input type="text" value="ViT-SO400M-14-SigLIP2  /  webli"></div></div>
+      <div class="setgrp"><div><b>Write audit size</b><span>GB kept of the record of file writes.</span></div><div><input type="text" value="50" style="width:90px"></div></div>
+      <div class="savebar"><span>1 change not saved</span><button class="btn">Discard</button><button class="btn pri">Save</button></div>
+    </div>
+  </section>
+
+  <div class="sheet" id="sheet"></div>
+  <nav class="phonetabs" aria-label="Pages">
+    <button><svg class="i"><use href="#i-home"/></svg>Home</button>
+    <button aria-current="page" data-go="browse"><svg class="i"><use href="#i-browse"/></svg>Browse</button>
+    <button><svg class="i"><use href="#i-people"/></svg>People</button>
+    <button><svg class="i"><use href="#i-tag"/></svg>Tags</button>
+    <button data-go="settings"><svg class="i"><use href="#i-more"/></svg>More</button>
+  </nav>
+</div>
+
+<script>
+/* Shared by every option mock-up (inlined at build time by build.mjs, so each option-N.html is self-contained).
+   Fictional data only: the names, folders and pictures are made up; the pictures are drawn as SVG. */
+
+function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+/* Naturalistic scenes: sky, sun, far and near ground, water, trees, people. Not purple. */
+const SKIES = [
+    ['#7fb4e6', '#d9ecf7'], ['#f3a35b', '#fbe2b0'], ['#5c86b8', '#aac8e4'], ['#e98b63', '#f6cf9a'],
+    ['#9cc7d8', '#eef4f2'], ['#2d4a73', '#7f9cc0'], ['#c9d6de', '#f1f1ec'], ['#87b7c9', '#f5e7c6'],
+];
+const GROUNDS = [
+    ['#5f7f3a', '#3f5a26'], ['#8a7a4e', '#5d5233'], ['#4e7a5a', '#2f4f3a'], ['#b59a62', '#7d6a42'],
+    ['#6d8f4a', '#46622e'], ['#9a8f7a', '#5e574a'],
+];
+const CLOTHES = ['#c0392b', '#2e6da4', '#e2b33c', '#3d7d4f', '#ececec', '#283845', '#d9773b', '#7a4b8a'];
+const SKIN = ['#f1c9a5', '#d9a47e', '#a86f4a', '#7a4a2e', '#e8bd96'];
+
+function scene(seed, w, h) {
+    const r = rng(seed * 7919 + 13);
+    const sky = SKIES[Math.floor(r() * SKIES.length)];
+    const gr = GROUNDS[Math.floor(r() * GROUNDS.length)];
+    const horizon = h * (0.45 + r() * 0.2);
+    const sunX = w * (0.15 + r() * 0.7), sunY = horizon * (0.25 + r() * 0.5), sunR = Math.min(w, h) * (0.05 + r() * 0.06);
+    const water = r() < 0.35;
+    const indoor = r() < 0.18;
+    let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice">`;
+    s += `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>`;
+    s += `<radialGradient id="g"><stop offset="0" stop-color="#fff8e0" stop-opacity=".95"/><stop offset=".35" stop-color="#ffe9a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient></defs>`;
+    if (indoor) {
+        const wall = ['#d8c8b0', '#b9c4c9', '#e6dccb', '#a9b59a'][Math.floor(r() * 4)];
+        s += `<rect width="${w}" height="${h}" fill="${wall}"/>`;
+        s += `<rect x="${w * 0.6}" y="${h * 0.12}" width="${w * 0.28}" height="${h * 0.38}" fill="url(#s)" stroke="#f4f1ea" stroke-width="${w * 0.015}"/>`;
+        s += `<rect y="${h * 0.72}" width="${w}" height="${h * 0.28}" fill="#7b5a3c"/>`;
+        s += `<rect x="${w * 0.08}" y="${h * 0.62}" width="${w * 0.42}" height="${h * 0.06}" fill="#5a3f28"/>`;
+    } else {
+        s += `<rect width="${w}" height="${h}" fill="url(#s)"/>`;
+        s += `<circle cx="${sunX}" cy="${sunY}" r="${sunR * 4}" fill="url(#g)"/><circle cx="${sunX}" cy="${sunY}" r="${sunR}" fill="#fff6d8" opacity=".9"/>`;
+        // far hills
+        let p = `M0 ${horizon}`;
+        for (let x = 0; x <= w; x += w / 6) p += ` Q${x + w / 12} ${horizon - h * (0.04 + r() * 0.12)} ${x + w / 6} ${horizon}`;
+        s += `<path d="${p} V${h} H0Z" fill="${gr[0]}" opacity=".55"/>`;
+        if (water) {
+            s += `<rect y="${horizon}" width="${w}" height="${h - horizon}" fill="#3f6f8f"/>`;
+            s += `<rect y="${horizon}" width="${w}" height="${(h - horizon) * 0.5}" fill="${sky[1]}" opacity=".35"/>`;
+            s += `<path d="M0 ${h * 0.86} Q${w * 0.5} ${h * 0.78} ${w} ${h * 0.84} V${h} H0Z" fill="#c9b48a"/>`;
+        } else {
+            s += `<path d="M0 ${horizon + h * 0.05} Q${w * 0.35} ${horizon - h * 0.04} ${w * 0.7} ${horizon + h * 0.03} T${w} ${horizon + h * 0.02} V${h} H0Z" fill="${gr[0]}"/>`;
+            s += `<path d="M0 ${h * 0.82} Q${w * 0.5} ${h * 0.74} ${w} ${h * 0.8} V${h} H0Z" fill="${gr[1]}"/>`;
+        }
+        const trees = Math.floor(r() * 4);
+        for (let i = 0; i < trees; i++) {
+            const tx = w * r(), th = h * (0.15 + r() * 0.2), ty = horizon + h * 0.04;
+            s += `<rect x="${tx - w * 0.006}" y="${ty - th * 0.3}" width="${w * 0.012}" height="${th * 0.3}" fill="#4a3424"/>`;
+            s += `<ellipse cx="${tx}" cy="${ty - th * 0.55}" rx="${th * 0.28}" ry="${th * 0.42}" fill="${gr[1]}"/>`;
+        }
+    }
+    const people = Math.floor(r() * 4);
+    for (let i = 0; i < people; i++) {
+        const ph = h * (0.28 + r() * 0.22), px = w * (0.18 + (i + r() * 0.6) / Math.max(people, 1) * 0.64), base = h * (0.9 + r() * 0.06);
+        const c = CLOTHES[Math.floor(r() * CLOTHES.length)], k = SKIN[Math.floor(r() * SKIN.length)];
+        s += `<rect x="${px - ph * 0.17}" y="${base - ph * 0.72}" width="${ph * 0.34}" height="${ph * 0.72}" rx="${ph * 0.12}" fill="${c}"/>`;
+        s += `<circle cx="${px}" cy="${base - ph * 0.84}" r="${ph * 0.13}" fill="${k}"/>`;
+        s += `<path d="M${px - ph * 0.13} ${base - ph * 0.86} a${ph * 0.13} ${ph * 0.13} 0 0 1 ${ph * 0.26} 0z" fill="#3b2a20" opacity=".85"/>`;
+    }
+    s += `</svg>`;
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(s);
+}
+
+/* The library and its folders. state: in (in the library), out (not in the library), indexing, new (in, with files on disk
+   the library does not hold yet), ignored. */
+const DATA = {
+    libraries: [
+        { name: 'Home photos', photos: '61,204' },
+        { name: 'Track team', photos: '8,410' },
+        { name: 'Scans 1990s', photos: '2,977' },
+    ],
+    root: 'Pictures',
+    rootPath: '\\\\homeserver\\Pictures',
+    tree: [
+        { name: '2019', kids: [
+            { name: '2019-06-14 Lakeside picnic', state: 'in', n: 48 },
+            { name: '2019-08-02 Coast trip', state: 'in', n: 212 },
+        ] },
+        { name: '2020', kids: [
+            { name: '2020-12-06 Garden', state: 'in', n: 42 },
+            { name: '2020-12-24 Winter fair', state: 'new', n: 33, extra: 3 },
+        ] },
+        { name: '2026', open: true, kids: [
+            { name: '2026-11-28 Harvest supper', state: 'in', n: 64, id: 'in' },
+            { name: '2026-12-01 Phone dump', state: 'out', n: 131, id: 'out' },
+            { name: '2026-12-05 Recital', state: 'indexing', n: 40, pct: 62 },
+        ] },
+        { name: 'Scanned negatives', state: 'ignored', kids: [] },
+    ],
+    people: ['Maren Ostby', 'Theo Lindqvist', 'Ada Penhallow', 'Jonah Kestrel', 'Wren Albright', 'Ivo Saltmarsh'],
+    keywords: ['Events/Harvest supper', 'Events/Recital', 'Places/Lake Harrow', 'Nature/Sunset', 'Pets/Dog', 'Food'],
+    folders: {
+        in: { name: '2026-11-28 Harvest supper', path: 'Pictures › 2026 › 2026-11-28 Harvest supper', n: 64, state: 'in',
+              prefix: 'Harvest supper', seed: 100 },
+        out: { name: '2026-12-01 Phone dump', path: 'Pictures › 2026 › 2026-12-01 Phone dump', n: 131, state: 'out',
+               prefix: 'IMG_', seed: 300 },
+    },
+    selection: [2, 3, 4, 7],
+};
+
+/* A folder's photos: name, aspect, date, people, tags, a clip now and then. */
+function photosOf(folderId, count) {
+    const f = DATA.folders[folderId];
+    const r = rng(f.seed);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+        const wide = r();
+        const aspect = wide < 0.62 ? 1.5 : (wide < 0.85 ? 0.667 : (wide < 0.95 ? 1.333 : 1));
+        const clip = r() < 0.08;
+        const people = f.state === 'in' ? DATA.people.filter(() => r() < 0.28).slice(0, 3) : [];
+        const tags = f.state === 'in' ? ['Events/Harvest supper'].concat(r() < 0.3 ? ['Food'] : []) : [];
+        const num = String(i + 1).padStart(2, '0');
+        const name = f.state === 'in'
+            ? `${f.prefix} - ${num}${r() < 0.4 ? ' - ' + ['Table', 'Kitchen', 'Porch', 'Dessert', 'Toast', 'Lanterns'][Math.floor(r() * 6)] : ''}.${clip ? 'mp4' : 'jpg'}`
+            : `${f.prefix}${2400 + i * 3}.${clip ? 'MOV' : 'HEIC'}`;
+        const min = 17 * 60 + 5 + i * 4;
+        out.push({
+            i, name, aspect, clip, people, tags,
+            dur: clip ? `0:${String(8 + Math.floor(r() * 50)).padStart(2, '0')}` : '',
+            taken: `${folderId === 'in' ? '28 Nov 2026' : '1 Dec 2026'} ${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`,
+            faces: f.state === 'in' ? Math.floor(r() * 3) : 0,
+            src: scene(f.seed + i, Math.round(300 * aspect), 300),
+        });
+    }
+    return out;
+}
+
+/* ?theme=dark|light, ?folder=in|out, ?view=browse|settings|photo, ?phone=1 (for screenshots). */
+function query() {
+    const q = new URLSearchParams(location.search);
+    return { theme: q.get('theme'), folder: q.get('folder') || 'in', view: q.get('view') || 'browse' };
+}
+function applyTheme(t) {
+    if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+}
+function toggleTheme() {
+    const cur = document.documentElement.dataset.theme
+        || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = cur === 'dark' ? 'light' : 'dark';
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function leaf(tag) { return tag.split('/').pop(); }
+
+
+const q = query(); applyTheme(q.theme);
+let folder = q.folder; let sel = new Set(DATA.selection);
+const app = document.getElementById('app');
+const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
+
+function renderTree() {
+    let h = `<div class="row" style="--d:0">${icon('folder')}<span class="nm">${DATA.root}</span></div>`;
+    for (const y of DATA.tree) {
+        if (y.state === 'ignored') { h += `<div class="row ign" style="--d:1" title="Ignored: sync never offers it"><span class="st ignored"></span><span class="nm">${y.name}</span><span class="n">ignored</span></div>`; continue; }
+        h += `<div class="row" style="--d:1"><span class="nm">${y.name}</span></div>`;
+        for (const k of y.kids) {
+            const on = k.id && k.id === folder ? ' on' : '';
+            const n = k.state === 'indexing' ? `${k.pct}%` : k.state === 'new' ? `${k.n} +${k.extra}` : k.state === 'out' ? `${k.n} on disk` : k.n;
+            h += `<div class="row${on}" style="--d:2" data-f="${k.id || ''}"><span class="st ${k.state}"></span><span class="nm">${esc(k.name.slice(11))}</span><span class="n">${n}</span></div>`;
+        }
+    }
+    document.getElementById('tree').innerHTML = h;
+    document.getElementById('kw').innerHTML = DATA.keywords.map(k => `<div class="row tag" style="--d:0">${icon('tag')}<span class="nm">${esc(k)}</span></div>`).join('');
+    document.getElementById('ppl').innerHTML = DATA.people.slice(0, 4).map(p => `<div class="row" style="--d:0"><span class="nm">${esc(p)}</span></div>`).join('');
+}
+
+function render() {
+    const f = DATA.folders[folder], inLib = f.state === 'in';
+    const photos = photosOf(folder, inLib ? 30 : 36);
+    document.getElementById('crumbs').innerHTML = f.path.split(' › ').map((p, i, a) => i === a.length - 1 ? `<b>${esc(p)}</b>` : esc(p)).join(' <span>/</span> ');
+    document.getElementById('fname').textContent = f.name;
+    document.getElementById('facts').textContent = inLib ? `${f.n} photos · 3 clips · 28 Nov 2026 · by date taken` : `${f.n} files on disk · 1 Dec 2026 · by file name`;
+    const st = document.getElementById('state');
+    st.className = 'state ' + (inLib ? 'in' : 'out');
+    st.innerHTML = inLib
+        ? `<span class="st in"></span><span class="msg"><b>In the library.</b> In step with the disk 2 minutes ago.</span><span class="act"><button class="btn ghost">Include subfolders</button></span>`
+        : `<span class="st out"></span><span class="msg"><b>Not in the library.</b> Edits are written to the files. Faces, Suggest and search wait until it is added.</span><span class="act"><button class="btn pri">${icon('plus')}Add to library</button><button class="btn">Ignore</button></span>`;
+    const need = inLib ? '' : ' disabled title="Needs the folder in the library"';
+    document.getElementById('tools').innerHTML =
+        `<button class="btn">${icon('rename')}Smart Rename...</button><button class="btn">${icon('clock')}Time shift...</button>` +
+        `<button class="btn"${need}>${icon('face')}Name faces</button><button class="btn"${need}>${icon('suggest')}Suggest</button>` +
+        `<span class="sep"></span><button class="btn wide">${icon('rotate')}</button><button class="btn wide">${icon('trash')}</button>` +
+        `<span class="right"><button class="btn ghost">Show: All</button><button class="btn ghost">Sort: ${inLib ? 'Date taken' : 'File name'}</button><span class="mono">S M L</span></span>`;
+    document.getElementById('grid').innerHTML = photos.map(p =>
+        `<div class="cell${sel.has(p.i) ? ' sel' : ''}" data-i="${p.i}" style="flex:${p.aspect} 1 ${Math.round(150 * p.aspect)}px" role="option" aria-selected="${sel.has(p.i)}">` +
+        `<img src="${p.src}" alt="">${p.clip ? `<span class="badge">▶ ${p.dur}</span>` : ''}` +
+        `<div class="cap"><b>${String(p.i + 1).padStart(3, '0')}</b>${esc(p.name)}</div></div>`).join('');
+    document.getElementById('foot').innerHTML = `<span>${sel.size} of ${photos.length} selected</span><span>Saving 2 of 5...</span><span style="margin-left:auto">${DATA.rootPath}\\2026\\${esc(f.name)}</span>`;
+    const picked = photos.filter(p => sel.has(p.i));
+    const people = [...new Set(picked.flatMap(p => p.people))];
+    document.getElementById('insp').innerHTML =
+        `<div class="tabs" role="tablist"><button role="tab" aria-selected="true">Selection · ${sel.size}</button><button role="tab" aria-selected="false">Photo</button><button role="tab" aria-selected="false">Folder</button></div>` +
+        `<div class="blk"><div class="thumbs">${picked.slice(0, 4).map(p => `<img src="${p.src}" alt="">`).join('')}</div></div>` +
+        `<div class="blk"><h3>Facts</h3><dl class="kv"><dt>Taken</dt><dd>${picked[0] ? picked[0].taken.slice(-5) : ''}–${picked.length ? picked[picked.length - 1].taken.slice(-5) : ''}</dd><dt>Camera</dt><dd>${inLib ? 'Pixel 9 · 2, X-T5 · 2' : 'iPhone 15'}</dd><dt>Folder</dt><dd>${esc(f.name.slice(11))}</dd></dl></div>` +
+        `<div class="blk"><h3>People<span>${inLib ? '' : 'needs the library'}</span></h3><div class="chips">${people.map((p, i) => `<span class="chip${i ? ' part' : ''}">${esc(p)}<span class="x">×</span></span>`).join('') || '<span class="note">None named.</span>'}</div>` +
+        `<div class="field"><input placeholder="Add a person to all ${sel.size}"></div></div>` +
+        `<div class="blk"><h3>Keywords</h3><div class="chips">${inLib ? '<span class="chip">Harvest supper<span class="x">×</span></span><span class="chip part">Food<span class="x">×</span></span>' : '<span class="note">None in the files.</span>'}</div>` +
+        `<div class="field"><input placeholder="Add a keyword to all ${sel.size}"></div></div>` +
+        `<div class="blk"><h3>Title</h3><div class="field" style="margin:0"><input placeholder="${sel.size} titles differ: type to set all"></div></div>` +
+        (inLib ? `<div class="blk"><h3>Suggested<span>accept ✓</span></h3><div class="chips"><span class="chip sug">+ Lanterns</span><span class="chip sug">+ Ivo Saltmarsh</span><span class="chip sug">+ Night</span></div></div>`
+               : `<div class="blk"><p class="note"><b>Suggest and faces</b> read the library's index of these photos. Add the folder and they appear here, as in every other folder.</p></div>`);
+    const sh = document.getElementById('sheet');
+    sh.className = 'sheet' + (sel.size ? ' on' : '');
+    sh.innerHTML = `<b>${sel.size} selected</b><span class="note"> · ${people.length ? esc(people.join(', ')) : 'no people'}</span><div class="acts"><button class="btn">${icon('tag')}Tag</button><button class="btn">${icon('people')}Person</button><button class="btn">${icon('rename')}Rename</button><button class="btn">${icon('clock')}Shift</button><button class="btn">${icon('trash')}</button></div>`;
+    renderTree();
+}
+
+document.addEventListener('click', e => {
+    const t = e.target.closest('[data-f],[data-i],[data-go],#lib,#themeTop');
+    if (!t) return;
+    if (t.id === 'lib') { t.setAttribute('aria-expanded', t.getAttribute('aria-expanded') === 'true' ? 'false' : 'true'); return; }
+    if (t.id === 'themeTop') { toggleTheme(); return; }
+    if (t.dataset.go) { app.classList.toggle('settings', t.dataset.go === 'settings');
+        document.querySelectorAll('[data-go]').forEach(b => b.toggleAttribute('aria-current', b.dataset.go === t.dataset.go)); return; }
+    if (t.dataset.f) { folder = t.dataset.f; sel = new Set(folder === 'in' ? DATA.selection : [0, 1]); render(); return; }
+    const i = +t.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); render();
+});
+document.querySelector('.libmenu').innerHTML = DATA.libraries.map((l, i) => `<div class="${i ? '' : 'cur'}"><span>${l.name}</span><span class="mono">${l.photos}</span></div>`).join('') + '<div class="new">+ New library...</div>';
+if (q.folder === 'out') sel = new Set([0, 1]);
+render();
+if (q.view === 'settings') document.querySelector('[data-go="settings"]').click();
+</script>
+</body>
+</html>

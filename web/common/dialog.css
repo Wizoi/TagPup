@@ -1,0 +1,109 @@
+/* The keyboard's focus on the buttons, both pages (web/common/dialog.js keeps the keys).
+   The pages' .btn drops the browser's outline; a button reached by Tab shows it again. */
+.btn:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+}
+
+/* In a dialog the focused button is the one Enter presses, and looks it: the accent fill. On
+   :focus, not only :focus-visible: a dialog opened by a click puts the focus on its button from
+   the script (Just look, Cancel), which a browser does not mark focus-visible, and the primary
+   gives up its look below all the same. Only the footer and header buttons: a tree row's icon button keeps its own colour. */
+:is(.modal-footer, .tag-editor-footer, .modal-header) button:focus {
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+:is(.modal-overlay, .modal, .tag-editor) button:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+}
+
+/* The footer's primary carries the Enter look while no other button has the focus... */
+:is(.modal-footer, .tag-editor-footer) .btn-primary:not(:disabled) {
+    box-shadow: 0 0 0 2px var(--text-primary);
+}
+
+/* ...and gives it up to the button that has it. */
+:is(.modal-footer, .tag-editor-footer):has(button:focus:not(.btn-primary)) .btn-primary:not(:disabled) {
+    box-shadow: none;
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+/* The page's own questions (web/common/dialog.js askOwner, tellOwner, askName): framed here whole, the same on every page that
+   links this sheet, since TagTuner's and the workbench's stylesheets have no .modal-overlay of TagPup's. */
+.page-question {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--scrim);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.page-question .modal-container {
+    box-sizing: border-box;
+    width: 420px;
+    max-width: 92vw;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.page-question .modal-header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.page-question .modal-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.page-question .modal-body {
+    padding: 20px 24px;
+    overflow-y: auto;
+}
+
+/* An alert's or a question's words keep the lines they were written in. */
+.page-question-text {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.page-question-field {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 12px;
+    padding: 8px 12px;
+    color: var(--text-primary);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    font: inherit;
+}
+
+.page-question .modal-body > .page-question-field:first-child {
+    margin-top: 0;
+}
+
+.page-question .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 16px 24px;
+    border-top: 1px solid var(--border-color);
+}

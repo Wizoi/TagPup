@@ -1,0 +1,85 @@
+/* History, a view of the workbench page (history.js): the library's last changes, Undo beside each, Show more. */
+
+.history-page {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 760px;
+}
+
+.history-page h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.history-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.history-change {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.history-what {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.history-operation {
+    font-weight: 600;
+    flex: 1;
+}
+
+.history-id,
+.history-detail,
+.history-why,
+.history-end {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.history-detail {
+    display: flex;
+    gap: 12px;
+}
+
+.history-status-undone,
+.history-status-failed,
+.history-status-pruned {
+    font-style: italic;
+}
+
+.history-note {
+    font-size: 12px;
+    color: var(--text-primary);
+}
+
+.history-note:empty,
+.history-status-line:empty,
+.history-end:empty {
+    display: none;
+}
+
+.history-status-line {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.history-foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}

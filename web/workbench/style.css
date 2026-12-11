@@ -1,0 +1,57 @@
+/* The workbench page: a library's Settings, History and Tags, each a view (views.js), in the look of the other pages
+   (web/common/theme.css, both its colour sets). Each view's own stylesheet comes with it. */
+@import url("common/theme.css");
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+}
+
+.view { padding: 12px 20px 40px; max-width: 1100px; }
+.view-missing { color: var(--text-secondary); }
+
+/* A view's header: its name, and the actions of the whole view at its right. */
+.view-header { display: flex; align-items: center; gap: 16px; max-width: 760px; margin-bottom: 12px; }
+.view-header h2 { margin: 0; font-size: 20px; font-weight: 600; flex: 1; }
+
+/* The page's buttons, every view's and its dialogs' (the values of the apps' pages). */
+.btn {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    border: none;
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background-color 0.15s;
+}
+.btn-primary { background-color: var(--accent); color: var(--on-accent); }
+.btn-primary:hover:not(:disabled) { background-color: var(--accent-hover); }
+.btn-primary:disabled { background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border-color); cursor: not-allowed; }
+.btn-secondary { background-color: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); }
+.btn-secondary:hover { background-color: var(--surface-3); border-color: var(--text-muted); }
+
+.hidden { display: none !important; }
+
+/* The buttons of the views and of the dialogs opened over them (Manage folders, Roots, New library), as TagTuner's. */
+.btn {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: var(--radius);
+    border: none;
+    cursor: pointer;
+}
+.btn-sm { font-size: 11px; padding: 4px 8px; }
+.btn-primary { background-color: var(--accent); color: var(--on-accent); }
+.btn-primary:hover { background-color: var(--accent-hover); }
+.btn-primary:disabled { background-color: var(--text-muted); cursor: not-allowed; opacity: 0.5; }
+.btn-secondary { background-color: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); }
+.btn-secondary:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+.btn-secondary:disabled { opacity: 0.5; cursor: default; }

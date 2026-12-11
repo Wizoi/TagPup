@@ -1,0 +1,83 @@
+# Plans for features across two domains
+
+A feature that touches two domains has a short plan here before any worker starts (DECISIONS 2026-11-13, the retro
+amended; #2925). Convert was briefed as two halves the same morning, and a script and a service were built for one
+mechanism. Each worker launched for the feature cites the plan as a line `Plan: docs/plans/<name>.md`;
+`.claude/hooks/plan-first.mjs` refuses a `tagpup-worker` launch naming two `Domain:` lines, or the integration owner,
+without one. The plan is written by the main session with the owners of the domains it touches, and committed before
+the first launch. It is a page, not a design log: what it decides, not how it was argued.
+
+Copy this outline into `docs/plans/<feature>.md`:
+
+```
+# <Feature>: <one sentence: what the owner can do afterwards>
+Live count: <rows or cases in the three libraries, counted read-only, with the date>
+Domains: <the owners it touches>; integration reviews the seams
+
+| Mechanism | The ONE place it lives (module, function) | Its owner | New or existing |
+| <e.g. write a clip's tags> | <tagpup/services/...> | <Files> | <existing: reuse> |
+
+Steady-state writer: a photo or clip added or changed afterwards: which writer keeps it right, with no command run.
+One-offs: each script (or CLI command) run once, the service it calls (never its own copy of the mechanism), its dry
+  run, and the count at which it is deleted (its dry run says 0 left).
+Cuts: the merges in order, each worker's brief (one domain each), each within the branch budget.
+```
+
+A row with two places for one mechanism, or a one-off that does the work itself, is the plan's defect: fix the plan
+before any worker starts.
+
+## The plans and where they stand
+
+Checked against the trunk on 2026-12-09: a cut is called built only with a merge or commit hash seen in `git log`,
+named in the plan's own status line. This table is the one place to read what is left.
+
+| Plan | Status | What remains |
+|---|---|---|
+| [advanced-filtering.md](advanced-filtering.md) | shelved after cut 1 (owner, 2026-12-09) | nothing, unless the owner asks again |
+| [bulk-write-connections.md](bulk-write-connections.md) | built | nothing |
+| [camera-column.md](camera-column.md) | built | nothing |
+| [clip-by-path.md](clip-by-path.md) | built; cut 3 optional | cut 3 posters by path (optional, not asked) |
+| [clip-date-from-name.md](clip-date-from-name.md) | built; one-off ran and deleted | nothing |
+| [clip-date-in-quicktime-headers.md](clip-date-in-quicktime-headers.md) | built; one-off ran and deleted | nothing |
+| [clip-identity.md](clip-identity.md) | built; the K1 one-off ran and was deleted (dry run 0 left, 2026-12-10) | nothing |
+| [date-undated-by-folder.md](date-undated-by-folder.md) | closed | nothing |
+| [dialogs-keyboard.md](dialogs-keyboard.md) | built | nothing |
+| [faces-strip-follows-the-reply.md](faces-strip-follows-the-reply.md) | built | nothing |
+| [family-read-only-access-over-tailscale.md](family-read-only-access-over-tailscale.md) | superseded by logins-roles-and-public-access.md (2026-12-11) | nothing |
+| [logins-roles-and-public-access.md](logins-roles-and-public-access.md) | design, nothing built, owner's questions open | phase one cuts 1-5, phase two; the owner has not chosen to build |
+| [fast-trustworthy-test-suite.md](fast-trustworthy-test-suite.md) | partly built | cut 4 (split what bounds the wall), cut 6 (charters and the map), cut 7 except 7b |
+| [folder-refresh-syncs-the-folder.md](folder-refresh-syncs-the-folder.md) | built | nothing |
+| [installer-hand-over-never-hangs.md](installer-hand-over-never-hangs.md) | built | nothing |
+| [manage-folders.md](manage-folders.md) | built; cut 3 optional | cut 3 (optional) |
+| [metadata-step-x.md](metadata-step-x.md) | built | nothing |
+| [mirror-beside-rotate.md](mirror-beside-rotate.md) | built | nothing |
+| [new-work-first.md](new-work-first.md) | built | nothing |
+| [on-this-day.md](on-this-day.md) | built | nothing |
+| [one-queue-for-tag-changes.md](one-queue-for-tag-changes.md) | built, then superseded by Workbench cut 4 | nothing |
+| [one-root-map-per-run.md](one-root-map-per-run.md) | built | nothing |
+| [one-write-path-and-durable-queue.md](one-write-path-and-durable-queue.md) | closed | nothing (cuts 4 and 5 decided not to build) |
+| [one-write-path.md](one-write-path.md) | built | nothing |
+| [organize-deletes-the-selected-photos.md](organize-deletes-the-selected-photos.md) | built; cut 3 optional | cut 3 (optional) |
+| [own-metadata-library.md](own-metadata-library.md) | built; the B1 and K1 one-offs ran and were deleted (dry run 0 left, 2026-12-10) | nothing |
+| [own-metadata-t1.md](own-metadata-t1.md) | built | nothing |
+| [own-writer-flip.md](own-writer-flip.md) | built | nothing |
+| [phone-redesign.md](phone-redesign.md) | built; cut 5 optional | cut 5 (optional, the owner's call) |
+| [phone-viewer.md](phone-viewer.md) | built; cut 4 optional | cut 4 (optional) |
+| [photo-caption-field.md](photo-caption-field.md) | built | nothing |
+| [photos-written.md](photos-written.md) | built (2026-11-22) | nothing |
+| [server-side-queue-review.md](server-side-queue-review.md) | review, decided | nothing |
+| [set-roots-for-a-library.md](set-roots-for-a-library.md) | built (cuts A-C merged 2026-12-04, D the docs) | nothing |
+| [stopped-change-follows-faces.md](stopped-change-follows-faces.md) | built | nothing |
+| [suggest-for-clips.md](suggest-for-clips.md) | built | nothing |
+| [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
+| [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
+| [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |
+| [workbench-cut-4-one-bulk-edit-path.md](workbench-cut-4-one-bulk-edit-path.md) | built | nothing |
+| [workbench-cut-5-inspector-and-dialogs.md](workbench-cut-5-inspector-and-dialogs.md) | built | nothing |
+| [workbench-first-slice.md](workbench-first-slice.md) | built | nothing |
+| [working-on-a-new-folder.md](working-on-a-new-folder.md) | built (cuts A-G, 2026-11-26) | nothing |
+| [write-audit-and-picture-scrub.md](write-audit-and-picture-scrub.md) | partly built | cut 3 the one-off (no script or merge found) |
+| [PHASE6_DESIGN.md](../PHASE6_DESIGN.md) | built, superseded | nothing |
+| [PLAN_ACTIVITY.md](../PLAN_ACTIVITY.md) | built; B6 decided | nothing |
+| [PLAN_KEEP_IN_STEP.md](../PLAN_KEEP_IN_STEP.md) | built | nothing |
+| [PLAN_OWN_METADATA.md](../PLAN_OWN_METADATA.md) | built, superseded | nothing |

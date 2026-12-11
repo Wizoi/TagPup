@@ -1,0 +1,1760 @@
+@import url("common/theme.css");
+
+/* The phone's page (web/tagpup/mobile.html; docs/plans/phone-viewer.md, docs/plans/phone-redesign.md): touch first,
+   type in rem so the phone's large-text setting scales it, a tap target at least 44 px (--tap), inputs at 16 px or
+   more so the browser does not zoom into them, and the screen's safe area kept clear: the top bar pads the top inset,
+   the bar of tabs, the sheets and a screen without tabs the bottom one, the page the sides. No hover rules: a phone has
+   no pointer that rests. Every colour, corner, type size and motion is a token of web/common/theme.css, the one place
+   they live; a card is told apart by its tone, not by a border or a shadow. */
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+/* The page is a column: the bar, the screen, the bar of tabs at the foot of the screen however short the screen is. */
+body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    /* The phone's own font (Roboto on Android): nothing is fetched for it. */
+    font-family: system-ui, -apple-system, Roboto, "Segoe UI", sans-serif;
+    font-size: var(--text-body);
+    font-weight: var(--weight-regular);
+    line-height: 1.4;
+}
+
+main {
+    flex: 1 0 auto;
+}
+
+.hidden {
+    display: none !important;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    font-size: max(16px, var(--text-body));
+    color: inherit;
+}
+
+button {
+    min-height: var(--tap);
+    min-width: var(--tap);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+    cursor: default;
+}
+
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Buttons: one primary style (the one thing a screen is for: Search, Show these photos, Save, Try again), one tonal
+   style for everything else. Pressed, each dims; nothing but its opacity moves. */
+.problem-retry,
+.browse-search-go,
+.browse-show,
+.edit-actions .edit-save {
+    padding: 0 1.25rem;
+    font-weight: var(--weight-strong);
+    color: var(--on-accent);
+    background-color: var(--accent-hover);
+    border: none;
+    border-radius: var(--radius-pill);
+}
+
+.photo-edit,
+.edit-actions button,
+.edit-match,
+.edit-undo {
+    padding: 0 1.25rem;
+    color: var(--text-primary);
+    background-color: var(--bg-tertiary);
+    border: none;
+    border-radius: var(--radius-pill);
+}
+
+.problem-retry,
+.browse-search-go,
+.browse-show,
+.photo-edit,
+.edit-actions button,
+.edit-match,
+.edit-undo,
+.library-choice,
+.browse-section,
+.browse-item,
+.browse-up,
+.phone-card,
+.bar button {
+    transition: opacity var(--motion-quick) var(--ease-out);
+}
+
+.problem-retry:active,
+.browse-search-go:active,
+.browse-show:active,
+.photo-edit:active,
+.edit-actions button:active,
+.edit-match:active,
+.edit-undo:active,
+.library-choice:active,
+.browse-section:active,
+.browse-item:active,
+.browse-up:active,
+.bar button:active {
+    opacity: 0.7;
+}
+
+/* The top bar: Back when there is one, and the library pill (mobile-library.js), the library this page works in, its
+   caret turned up while the list of libraries is shown. */
+.bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: calc(0.25rem + env(safe-area-inset-top)) 0.5rem 0.25rem;
+    background-color: var(--bg-secondary);
+}
+
+.roots-banner:not(.hidden) {
+    padding-top: calc(10px + env(safe-area-inset-top));
+}
+
+.roots-banner:not(.hidden) + .bar {
+    padding-top: 0.25rem;
+}
+
+.bar button {
+    color: var(--text-primary);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-pill);
+}
+
+.bar-back {
+    font-size: max(16px, var(--text-title));
+}
+
+.bar-title {
+    flex: 1;
+    min-width: 0;
+    padding: 0 0.25rem;
+    font-size: var(--text-title);
+    font-weight: var(--weight-strong);
+}
+
+.bar .bar-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    min-height: var(--tap);
+    padding: 0 0.75rem;
+    font: inherit;
+    background-color: var(--bg-tertiary);
+    border-radius: var(--radius);
+}
+
+.bar-pill-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bar-pill-caret {
+    flex: none;
+    color: var(--text-secondary);
+    font-size: var(--text-caption);
+    transition: transform var(--motion-quick) var(--ease-out);
+}
+
+.bar-pill[aria-expanded="true"] .bar-pill-caret {
+    transform: rotate(180deg);
+}
+
+/* The bar of tabs (mobile-tabs.js): equal tabs at the foot of the screen, icon over label, the lit one's icon on a
+   pill of the accent. In a phone turned on its side, icon beside label, to keep the screen's height for the photos. */
+.tabs {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    flex: none;
+    min-height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background-color: var(--bg-secondary);
+}
+
+.tab {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    min-width: 0;
+    padding: 0.375rem 0.25rem;
+    color: var(--text-secondary);
+    background: none;
+    border: none;
+}
+
+.tab-label {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--text-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tab-icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 2rem;
+}
+
+/* The lit tab's pill, behind its icon: it grows in from the middle. */
+.tab-icon::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--accent-hover);
+    border-radius: var(--radius-pill);
+    opacity: 0;
+    transform: scaleX(0.5);
+    transition: opacity var(--motion-standard) var(--ease-out), transform var(--motion-standard) var(--ease-out);
+}
+
+.tab-icon::after {
+    content: "";
+    position: relative;
+    width: 1.5rem;
+    height: 1.5rem;
+    background-color: currentColor;
+    -webkit-mask: var(--icon) center / contain no-repeat;
+    mask: var(--icon) center / contain no-repeat;
+}
+
+.tab[aria-current="page"] {
+    color: var(--text-primary);
+    font-weight: var(--weight-strong);
+}
+
+.tab[aria-current="page"] .tab-icon::before {
+    opacity: 1;
+    transform: scaleX(1);
+}
+
+.tab[aria-current="page"] .tab-icon::after {
+    background-color: var(--on-accent);
+}
+
+.tab:disabled {
+    opacity: 0.4;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+    .tabs {
+        min-height: calc(3rem + env(safe-area-inset-bottom));
+    }
+
+    .tab {
+        flex-direction: row;
+        gap: 0.5rem;
+        padding: 0.25rem;
+    }
+
+    .tab-icon {
+        width: 3rem;
+    }
+
+    .tab-label {
+        font-size: var(--text-small);
+    }
+}
+
+/* The icons, Material's shapes as masks, each in one place: the tabs' and Browse's four sections'. */
+.tab[data-tab="browse"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4l2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z'/%3E%3C/svg%3E");
+}
+
+.tab[data-tab="grid"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z'/%3E%3C/svg%3E");
+}
+
+.tab[data-tab="filter"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z'/%3E%3C/svg%3E");
+}
+
+.browse-section[data-section="folders"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'/%3E%3C/svg%3E");
+}
+
+.browse-section[data-section="keywords"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58s1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41s-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z'/%3E%3C/svg%3E");
+}
+
+.browse-section[data-section="people"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/%3E%3C/svg%3E");
+}
+
+.browse-section[data-section="dates"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM7 12h5v5H7z'/%3E%3C/svg%3E");
+}
+
+.screen {
+    padding: 1rem;
+}
+
+.screen-note {
+    color: var(--text-secondary);
+}
+
+/* The list of libraries (mobile-library.js): a card each, the one open marked by the accent. */
+.library-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.library-choice {
+    width: 100%;
+    padding: 0.875rem 1rem;
+    text-align: left;
+    font-size: max(16px, var(--text-body));
+    overflow-wrap: anywhere;
+    background-color: var(--bg-secondary);
+    border: none;
+    border-radius: var(--radius);
+}
+
+.library-choice.current {
+    font-weight: var(--weight-strong);
+    background-color: var(--bg-tertiary);
+    box-shadow: inset 4px 0 0 var(--accent);
+}
+
+.problem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1rem;
+    padding: 1rem;
+    color: var(--text-secondary);
+    background-color: var(--bg-secondary);
+    border-radius: var(--radius);
+}
+
+/* Browse (mobile-browse.js): the search box, the four sections as cards, then a section a level at a time, its rows
+   one card of lines, long names wrapping, a count at the right. */
+.browse-search {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.browse-words {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 1rem;
+    background-color: var(--bg-tertiary);
+    border: none;
+    border-radius: var(--radius-pill);
+}
+
+.browse-words::placeholder {
+    color: var(--text-secondary);
+}
+
+.browse-sections {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+}
+
+.browse-section {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 6rem;
+    padding: 1rem;
+    text-align: left;
+    font-size: max(16px, var(--text-title));
+    font-weight: var(--weight-strong);
+    overflow-wrap: anywhere;
+    background-color: var(--bg-tertiary);
+    border: none;
+    border-radius: var(--radius);
+}
+
+.browse-section::before {
+    content: "";
+    width: 1.75rem;
+    height: 1.75rem;
+    background-color: var(--text-secondary);
+    -webkit-mask: var(--icon) center / contain no-repeat;
+    mask: var(--icon) center / contain no-repeat;
+}
+
+.browse-rows {
+    display: flex;
+    flex-direction: column;
+    margin-top: 1rem;
+    overflow: hidden;
+    background-color: var(--bg-secondary);
+    border-radius: var(--radius);
+}
+
+.browse-rows:empty {
+    display: none;
+}
+
+.browse-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    background: none;
+    border: none;
+    border-top: 1px solid var(--border-color);
+}
+
+.browse-item:first-child {
+    border-top: none;
+}
+
+.browse-item-label {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* A folder the library's index queue holds: queued, indexing (the desktop's .nav-hint). */
+.browse-item-hint {
+    flex: none;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+}
+
+.browse-item-count {
+    margin-left: auto;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.browse-item.opens::after {
+    content: "\203A";
+    font-size: var(--text-title);
+    line-height: 1;
+    color: var(--text-secondary);
+}
+
+.browse-up {
+    width: 100%;
+    padding: 0.5rem 0.25rem;
+    text-align: left;
+    font-size: max(16px, var(--text-body));
+    font-weight: var(--weight-strong);
+    overflow-wrap: anywhere;
+    background: none;
+    border: none;
+}
+
+.browse-show {
+    width: 100%;
+    margin-top: 0.75rem;
+}
+
+#browse-level > .screen-note {
+    margin-top: 1rem;
+}
+
+/* The Grid (mobile-grid.js): its view, two choices, the count, and the cards in a windowed grid (vgrid.js). While it is
+   shown the page is the height of the screen and the Grid's section is the one that scrolls, so the grid can tell what is
+   in view and keep its place across a photo opened and Back. */
+body:has(> main > .grid-screen:not(.hidden)) {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+}
+
+body:has(> main > .grid-screen:not(.hidden)) > main {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.grid-screen {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.grid-heading {
+    font-size: max(16px, var(--text-title));
+    font-weight: var(--weight-strong);
+    overflow-wrap: anywhere;
+}
+
+.grid-count {
+    margin-top: 0.5rem;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+}
+
+/* Three columns at 390 px, two at large type: the grid reads them from here. Its padding is the rows not drawn. */
+.grid-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+    gap: 0.25rem;
+    margin-top: 0.75rem;
+    padding-top: var(--vgrid-before, 0px);
+    padding-bottom: calc(1rem + var(--vgrid-after, 0px));
+}
+
+.phone-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    background: none;
+    border: none;
+}
+
+/* A card's box is there before its picture: a square of the surface's tone, so nothing moves when the picture arrives. */
+.phone-card-picture {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    background-color: var(--bg-tertiary);
+    border-radius: var(--radius);
+}
+
+.phone-card:active .phone-card-picture {
+    outline: 2px solid var(--accent);
+}
+
+.phone-card-picture img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.phone-card-picture img:not([src]),
+.phone-card-picture img.failed {
+    visibility: hidden;
+}
+
+/* A card whose record is still being read: its box pulses until it comes. */
+.phone-card.placeholder .phone-card-picture:empty {
+    animation: skeleton 1.2s var(--ease-out) infinite alternate;
+}
+
+@keyframes skeleton {
+    to {
+        opacity: 0.5;
+    }
+}
+
+.phone-card.stale-missing img {
+    opacity: 0.4;
+}
+
+.phone-card-play,
+.phone-card-stale,
+.phone-card-note {
+    position: absolute;
+    padding: 0 0.375rem;
+    font-size: var(--text-caption);
+    color: var(--text-primary);
+    background-color: var(--scrim);
+    border-radius: var(--radius-pill);
+}
+
+.phone-card-play {
+    top: 0.25rem;
+    left: 0.25rem;
+}
+
+.phone-card-stale,
+.phone-card-note {
+    bottom: 0.25rem;
+    left: 0.25rem;
+}
+
+.phone-card-name {
+    overflow: hidden;
+    font-size: var(--text-caption);
+    color: var(--text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The Photo screen: the picture on the photo canvas, as wide as the screen and as tall as the space above its facts
+   allows, fitted (not measured), so a phone turned fits it again; a sideways swipe is the page's (web/common/swipe.js), a
+   pinch the browser's. It has no bar of tabs; its facts sheet pads the bottom inset. `--facts-peek` is how much of the
+   screen the facts sheet's first part may take; the picture keeps the rest. */
+body:has(> main > [data-screen="photo"]:not(.hidden)),
+body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
+    background-color: var(--photo-canvas);
+}
+
+[data-screen="photo"] {
+    --facts-peek: 40vh;
+    --facts-peek: 40dvh;
+    padding: 0;
+}
+
+.photo-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(100vh - var(--tap) - 0.5rem - var(--facts-peek));
+    min-height: calc(100dvh - var(--tap) - 0.5rem - var(--facts-peek));
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
+}
+
+.photo-picture,
+.photo-clip {
+    display: block;
+    width: 100%;
+    max-height: calc(100vh - var(--tap) - 0.5rem - var(--facts-peek));
+    max-height: calc(100dvh - var(--tap) - 0.5rem - var(--facts-peek));
+    object-fit: contain;
+}
+
+/* Where the photo is in the view: "12 of 212", over the picture's top corner. */
+.photo-place {
+    position: absolute;
+    top: 0.5rem;
+    right: calc(0.5rem + env(safe-area-inset-right));
+    padding: 0.125rem 0.625rem;
+    font-size: var(--text-caption);
+    color: var(--text-primary);
+    background-color: var(--scrim);
+    border-radius: var(--radius-pill);
+    pointer-events: none;
+}
+
+.photo-place:empty {
+    display: none;
+}
+
+/* The facts sheet: at the foot of the screen, its first part always shown; pulled up, the rest, scrolling inside. */
+.photo-facts {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 15;
+    max-height: var(--facts-peek);
+    overflow: hidden;
+    padding: 0 calc(1rem + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+    background-color: var(--bg-secondary);
+    border-radius: var(--radius) var(--radius) 0 0;
+    transition: max-height var(--motion-sheet) var(--ease-out);
+}
+
+.photo-facts.open {
+    max-height: 85vh;
+    max-height: 85dvh;
+    overflow-y: auto;
+}
+
+/* The handle: the whole width, 44 px to tap or pull, its mark in the middle. */
+.photo-facts-handle {
+    display: block;
+    width: 100%;
+    background: transparent;
+    border: none;
+    touch-action: none;
+}
+
+.photo-facts-handle::before {
+    content: "";
+    display: block;
+    width: 2.5rem;
+    height: 4px;
+    margin: 0 auto;
+    background-color: var(--surface-3);
+    border-radius: var(--radius-pill);
+}
+
+/* The first line under the handle: the date, and Edit beside it, so Edit is in reach with the sheet down however many
+   chips and lines of title the sheet's first part cuts off (40% of a 640 px phone is less than a crowded photo's facts). */
+.photo-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.photo-head .photo-edit {
+    flex: none;
+    margin-left: auto;
+}
+
+.photo-when {
+    min-width: 0;
+    font-size: var(--text-title);
+    font-weight: var(--weight-strong);
+}
+
+.photo-title {
+    margin-top: 0.25rem;
+    overflow-wrap: anywhere;
+}
+
+.photo-facts:not(.open) .photo-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+}
+
+.photo-title-more {
+    padding: 0;
+    color: var(--accent);
+    background: transparent;
+    border: none;
+}
+
+.photo-tagged {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+}
+
+.photo-tagged-head {
+    flex: none;
+    width: 5rem;
+    font-size: var(--text-small);
+    font-weight: var(--weight-strong);
+    color: var(--text-secondary);
+}
+
+/* The chips wrap; with the sheet down, two rows of them, the rest pulled up. */
+.photo-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    min-width: 0;
+}
+
+.photo-facts:not(.open) .photo-chips {
+    max-height: 4.25rem;
+    overflow: hidden;
+}
+
+.photo-chip {
+    max-width: 100%;
+    padding: 0.25rem 0.75rem;
+    font-size: var(--text-small);
+    overflow-wrap: anywhere;
+    background-color: var(--bg-tertiary);
+    border-radius: var(--radius-pill);
+}
+
+.photo-none {
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+}
+
+.photo-when.photo-none {
+    font-size: var(--text-title);
+}
+
+.photo-more {
+    margin-top: 1rem;
+}
+
+.photo-fact {
+    display: flex;
+    gap: 0.75rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--border-color);
+}
+
+.photo-fact dt {
+    flex: none;
+    width: 5rem;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+}
+
+.photo-fact dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* A phone on its side: the photo has the height, about 230 px; the facts go down to their handle, and pulled up stand
+   beside the picture, which keeps the rest of the width. */
+@media (orientation: landscape) and (max-height: 500px) {
+    [data-screen="photo"] {
+        --facts-peek: var(--tap);
+    }
+
+    .photo-facts:not(.open) > :not(.photo-facts-handle) {
+        display: none;
+    }
+
+    .photo-facts.open {
+        inset: calc(var(--tap) + 0.5rem + env(safe-area-inset-top)) 0 0 auto;
+        width: min(24rem, 45vw);
+        max-height: none;
+        border-radius: var(--radius) 0 0 var(--radius);
+    }
+
+    [data-screen="photo"]:has(.photo-facts.open) .photo-stage {
+        margin-right: min(24rem, 45vw);
+    }
+}
+
+/* The Edit sheet (mobile-edit.js): over the lower part of the photo, rising from the foot of the screen, scrolling
+   inside; its inputs take the page's size for every input, 16 px or more, so the browser does not zoom. */
+.edit-sheet {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    max-height: 75vh;
+    overflow-y: auto;
+    padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    background-color: var(--bg-secondary);
+    border-radius: var(--radius) var(--radius) 0 0;
+    animation: sheet-rise var(--motion-sheet) var(--ease-out);
+}
+
+/* The sheet's handle, a mark only: the sheet closes by Back or its Close. */
+.edit-sheet::before {
+    content: "";
+    display: block;
+    width: 2.5rem;
+    height: 4px;
+    margin: 0 auto 0.5rem;
+    background-color: var(--surface-3);
+    border-radius: var(--radius-pill);
+}
+
+@keyframes sheet-rise {
+    from {
+        transform: translateY(100%);
+    }
+}
+
+.edit-heading {
+    margin: 0.75rem 0 0.375rem;
+    font-size: var(--text-small);
+    font-weight: var(--weight-strong);
+    color: var(--text-secondary);
+}
+
+.edit-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+/* A chip is 36 px to see and 44 px to tap: its x is the 44 px target, the chip around it a little lower. */
+.edit-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 2.25rem;
+    padding-left: 0.875rem;
+    font-size: var(--text-small);
+    overflow-wrap: anywhere;
+    background-color: var(--bg-tertiary);
+    border-radius: var(--radius);
+    animation: appear var(--motion-quick) var(--ease-out);
+}
+
+@keyframes appear {
+    from {
+        opacity: 0;
+        transform: scale(0.9);
+    }
+}
+
+.edit-chip-x {
+    min-width: var(--tap);
+    min-height: var(--tap);
+    margin: -0.25rem 0;
+    font-size: var(--text-title);
+    color: var(--text-secondary);
+    background: none;
+    border: 0;
+}
+
+.edit-input {
+    width: 100%;
+    min-height: var(--tap);
+    margin-top: 0.5rem;
+    padding: 0 0.75rem;
+    color: var(--text-primary);
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.edit-matches {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+}
+
+.edit-match {
+    text-align: left;
+    border-radius: var(--radius);
+}
+
+.edit-match-path {
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+}
+
+.edit-label {
+    display: block;
+    margin-top: 0.75rem;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+}
+
+/* The Title label and, at its end, the toggle of the caption's box. */
+.edit-title-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.edit-toggle {
+    padding: 0 0.75rem;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+    background: none;
+    border: 0;
+}
+
+.edit-toggle[aria-expanded="true"] {
+    color: var(--text-primary);
+}
+
+/* The caption: three lines, growing with its text to about eight, then scrolling inside. Enter is a new line. */
+.edit-caption {
+    display: block;
+    min-height: calc(3lh + 1rem);
+    max-height: calc(8lh + 1rem);
+    padding: 0.5rem 0.75rem;
+    field-sizing: content;
+    resize: none;
+    overflow-y: auto;
+}
+
+.edit-problem {
+    margin: 0;
+    color: var(--danger);
+}
+
+.edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+/* A note with its Undo, above the bar of tabs when there is one. */
+.edit-toasts {
+    position: fixed;
+    inset: auto 0.5rem calc(0.5rem + env(safe-area-inset-bottom)) 0.5rem;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+body:has(> .tabs:not(.hidden)) > .edit-toasts {
+    bottom: calc(0.5rem + var(--tab-bar-height) + env(safe-area-inset-bottom));
+}
+
+.edit-toast {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.25rem 0.25rem 0.25rem 1rem;
+    color: var(--text-primary);
+    background-color: var(--surface-3);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    animation: appear var(--motion-standard) var(--ease-out);
+}
+
+/* The filter's chips (mobile-filter.js): one row that stays at the top of the Grid as it scrolls and scrolls sideways on its
+   own, never the page; a chip as wide as its words up to most of the screen, its whole a 44 px target. */
+.grid-chips {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+    max-width: 100%;
+    margin: 0.5rem -1rem 0;
+    padding: 0.5rem 1rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    background-color: var(--bg-primary);
+}
+
+.grid-chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 75vw;
+    min-height: var(--tap);
+    padding: 0 0.25rem 0 0.875rem;
+    font-size: var(--text-small);
+    white-space: nowrap;
+    background-color: var(--bg-tertiary);
+    border-radius: var(--radius-pill);
+}
+
+.grid-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.grid-chip-filter {
+    padding-right: 0.875rem;
+    font-weight: var(--weight-strong);
+    color: var(--on-accent);
+    background-color: var(--accent-hover);
+}
+
+.grid-chip-count {
+    min-width: 1.25rem;
+    padding: 0 0.375rem;
+    text-align: center;
+    color: var(--accent-hover);
+    background-color: var(--on-accent);
+    border-radius: var(--radius-pill);
+}
+
+.grid-chip-mark,
+.filter-row-sign {
+    font-weight: var(--weight-strong);
+}
+
+.grid-chip-any .grid-chip-mark,
+.filter-row-any {
+    color: var(--accent);
+}
+
+.grid-chip-must .grid-chip-mark,
+.filter-row-must {
+    color: var(--ok);
+}
+
+.grid-chip-not .grid-chip-mark,
+.filter-row-not {
+    color: var(--danger);
+}
+
+.grid-chip-x {
+    min-width: 2rem;
+    font-size: var(--text-title);
+    color: var(--text-secondary);
+    text-align: center;
+}
+
+/* A tag or a person the library no longer has, named by an address saved before. */
+.grid-chip-unknown .grid-chip-text {
+    color: var(--text-secondary);
+    text-decoration: line-through;
+}
+
+/* A filter that finds no photo: never an empty grid with no words. */
+.grid-none {
+    margin-top: 1.5rem;
+    text-align: center;
+}
+
+.grid-none-text {
+    font-size: var(--text-title);
+    font-weight: var(--weight-strong);
+}
+
+.grid-none-chips {
+    margin-top: 0.5rem;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.grid-none-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.grid-none-remove {
+    font-weight: var(--weight-strong);
+    color: var(--on-accent);
+    background-color: var(--accent-hover);
+}
+
+/* The Filter sheet: from the foot of the screen over a scrim, over the bar of tabs; its rows scroll inside it. On a phone on
+   its side it leaves a row of the grid in sight above it. */
+.filter-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background-color: var(--scrim);
+}
+
+.filter-sheet {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 41;
+    display: flex;
+    flex-direction: column;
+    max-height: 85vh;
+    max-height: 85dvh;
+    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+    background-color: var(--bg-secondary);
+    border-radius: var(--radius) var(--radius) 0 0;
+    animation: sheet-rise var(--motion-sheet) var(--ease-out);
+}
+
+.filter-sheet::before {
+    content: "";
+    display: block;
+    flex: none;
+    width: 2.5rem;
+    height: 4px;
+    margin: 0 auto 0.5rem;
+    background-color: var(--surface-3);
+    border-radius: var(--radius-pill);
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+    .filter-sheet {
+        max-height: calc(100vh - 8rem);
+        max-height: calc(100dvh - 8rem);
+    }
+}
+
+/* The order and Photos/Clips, each as wide as its words: "Date Taken, ascending" is read whole beside Both at 360 px. */
+.filter-head {
+    display: flex;
+    flex: none;
+    gap: 0.5rem;
+}
+
+.filter-choice {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 0.75rem;
+    background-color: var(--bg-tertiary);
+    border: none;
+    border-radius: var(--radius-pill);
+}
+
+.filter-clear {
+    flex: none;
+}
+
+.filter-tabs {
+    display: flex;
+    flex: none;
+    gap: 0.25rem;
+    margin-top: 0.75rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.filter-tab {
+    flex: 1 0 auto;
+    padding: 0 0.75rem;
+    color: var(--text-secondary);
+    background: none;
+    border-radius: var(--radius-pill);
+}
+
+.filter-tab[aria-selected="true"] {
+    font-weight: var(--weight-strong);
+    color: var(--on-accent);
+    background-color: var(--accent-hover);
+}
+
+.filter-whole,
+.filter-said {
+    font-size: var(--text-caption);
+    color: var(--text-secondary);
+}
+
+.filter-whole {
+    flex: none;
+    margin-top: 0.375rem;
+    text-align: center;
+}
+
+.filter-status {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.filter-said.problem-text {
+    color: var(--danger);
+}
+
+.filter-rows {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-top: 0.25rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* A row: its name and count, its mark at the end; a tap is the next mark. Indented by its level of the tree. */
+.filter-row {
+    display: flex;
+    align-items: stretch;
+    padding-left: calc(var(--level, 0) * 1rem);
+}
+
+.filter-row-mark {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0 0.5rem;
+    text-align: left;
+    background: none;
+    border-radius: var(--radius);
+}
+
+.filter-row-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.filter-row-count {
+    flex: none;
+    font-size: var(--text-small);
+    color: var(--text-secondary);
+}
+
+.filter-row-sign {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    line-height: 2rem;
+    text-align: center;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill);
+}
+
+.filter-row:not([data-sign=""]) .filter-row-mark {
+    background-color: var(--bg-tertiary);
+}
+
+.filter-row-open {
+    flex: none;
+    color: var(--text-secondary);
+    background: none;
+}
+
+.filter-show {
+    flex: none;
+    margin-top: 0.75rem;
+    font-weight: var(--weight-strong);
+    color: var(--on-accent);
+    background-color: var(--accent-hover);
+    border-radius: var(--radius-pill);
+}
+
+/* Motion is the page's ornament, never its meaning: a phone asked for less motion gets none. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* ---- Browse covers and the People strip (mobile-browse.js; docs/plans/phone-redesign.md, cut 2) ----
+   One block, the last: a row's cover is a square of fixed size with a tonal placeholder that is there before its
+   thumbnail, so nothing moves when one lands or never does; a thumbnail that fails shows the placeholder. The strip
+   scrolls sideways on its own; the page never does. */
+
+.browse-cover {
+    position: relative;
+    flex: none;
+    width: 3rem;
+    height: 3rem;
+    overflow: hidden;
+    background-color: var(--bg-tertiary);
+    border-radius: var(--radius);
+}
+
+.browse-cover-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.browse-cover-img.failed {
+    visibility: hidden;
+}
+
+.browse-people {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+
+.browse-people-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.browse-people-title {
+    font-size: var(--text-title);
+}
+
+.browse-people-all {
+    min-height: var(--tap);
+    padding: 0 0.5rem;
+    color: var(--accent);
+    background: none;
+    border: none;
+}
+
+.browse-people-row {
+    display: flex;
+    gap: 0.75rem;
+    padding-bottom: 0.25rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+}
+
+.browse-person {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    width: 5rem;
+    padding: 0;
+    background: none;
+    border: none;
+    scroll-snap-align: start;
+    touch-action: manipulation;
+}
+
+.browse-person-cover {
+    width: 4.5rem;
+    height: 4.5rem;
+    border-radius: var(--radius);
+}
+
+.browse-person:active .browse-person-cover {
+    opacity: 0.7;
+}
+
+.browse-person-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--text-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.browse-person-count {
+    font-size: var(--text-caption);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Today (mobile-today.js; docs/plans/on-this-day.md, cut 6): a tile a year, each its photo blurred until its story opens,
+   the cloud under them; a story over the whole page, its picture filling the screen when their shapes are close, else
+   fitted over its own colours (today-colours.js: three bands and the fill, the fill's scaling its blur). Words in the
+   system font (DECISIONS 2026-12-07); white words over the picture on a scrim. The blurs, the words' shade and the
+   gradients reach the screen as the variables today-treatment.js's cssOf and bandsOf set (decided #3944). */
+.tab[data-tab="today"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z'/%3E%3C/svg%3E");
+}
+
+.today-screen {
+    padding: 0.75rem 1rem 1.5rem;
+}
+
+.today-top,
+.today-status,
+.today-head,
+.today-scopes,
+.today-dates {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.today-heading {
+    flex: 1;
+    font-size: var(--text-title);
+    font-weight: var(--weight-strong);
+}
+
+.today-menu-open,
+.today-scopes button,
+.today-dates button,
+.today-hide,
+.today-unhide,
+.today-chip {
+    padding: 0 1rem;
+    color: var(--text-primary);
+    background-color: var(--bg-tertiary);
+    border: none;
+    border-radius: var(--radius-pill);
+}
+
+.today-scopes button[aria-pressed="true"] {
+    color: var(--on-accent);
+    background-color: var(--accent-hover);
+}
+
+.today-said {
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+}
+
+.today-said:empty {
+    display: none;
+}
+
+.today-years {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.today-tile {
+    position: relative;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    padding: 0;
+    background-color: var(--photo-canvas);
+    border: none;
+    border-radius: var(--radius);
+}
+
+.today-tile:first-child {
+    grid-column: 1 / -1;
+    aspect-ratio: 4 / 3;
+}
+
+/* Its thumbnail, then the copy sized for the tile in the same box: nothing moves when it lands. */
+.today-tile-pic {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.today-tile-words,
+.today-head,
+.today-caption {
+    color: var(--on-scrim);
+}
+
+.today-head > div,
+.today-caption {
+    filter: var(--today-shade, none);
+}
+
+.today-tile-words {
+    position: absolute;
+    inset: auto 0 0 0;
+    display: grid;
+    padding: 2rem 0.75rem 0.625rem;
+    text-align: left;
+    background: var(--today-foot, color-mix(in srgb, var(--scrim) 60%, transparent));
+}
+
+.today-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 1.25rem;
+}
+
+.today-chip-big {
+    font-weight: var(--weight-strong);
+    font-size: max(16px, var(--text-title));
+}
+
+.today-chip-small {
+    color: var(--text-secondary);
+}
+
+/* The story: over the bar and the tabs, the whole screen. */
+.today-story {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    overflow: hidden;
+    background: var(--today-bands, var(--photo-canvas));
+    user-select: none;
+}
+
+.today-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--today-fill, none) center / cover no-repeat;
+    opacity: 0;
+}
+
+.today-story.fit .today-fill {
+    opacity: 0.6;
+}
+
+.today-picture,
+.today-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.today-story.fit .today-picture {
+    object-fit: contain;
+}
+
+.today-picture.small {
+    filter: var(--today-veil-story, none);
+}
+
+/* Another pick's picture asked and not yet here: the story's ground, never the pick before under the words. */
+.today-picture.waiting {
+    visibility: hidden;
+}
+
+.today-video {
+    z-index: 4;
+    object-fit: contain;
+    background-color: var(--photo-canvas);
+}
+
+.today-clip:empty {
+    display: none;
+}
+
+.today-zones {
+    position: absolute;
+    inset: 5rem 0 5rem 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+}
+
+.today-zones button {
+    background: transparent;
+    border: none;
+}
+
+.today-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 3;
+    width: 4.5rem;
+    height: 4.5rem;
+    background-color: color-mix(in srgb, var(--scrim) 60%, transparent);
+    border: 2px solid var(--on-scrim);
+    border-radius: var(--radius-pill);
+    transform: translate(-50%, -50%);
+}
+
+.today-play::after {
+    content: "";
+    display: block;
+    margin-left: 0.25rem;
+    border-left: 1.25rem solid var(--on-scrim);
+    border-top: 0.75rem solid transparent;
+    border-bottom: 0.75rem solid transparent;
+    justify-self: center;
+    width: 0;
+    margin-inline: auto;
+}
+
+/* The segments and the head stay over a clip that plays (z-index 4), so its story can still be closed or its menu
+   opened; the clip's own controls are at its foot. */
+.today-segments {
+    position: absolute;
+    inset: calc(0.5rem + env(safe-area-inset-top)) 0.5rem auto 0.5rem;
+    z-index: 5;
+    display: flex;
+    gap: 0.25rem;
+}
+
+.today-segments span {
+    flex: 1;
+    height: 3px;
+    overflow: hidden;
+    background-color: color-mix(in srgb, var(--on-scrim) 35%, transparent);
+    border-radius: var(--radius-pill);
+}
+
+.today-segments i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background-color: var(--on-scrim);
+}
+
+.today-segments .done i,
+.today-story.calm .today-segments .on i {
+    width: 100%;
+}
+
+.today-segments .on i {
+    animation: today-segment var(--today-slide, 7s) linear forwards;
+}
+
+@keyframes today-segment {
+    to {
+        width: 100%;
+    }
+}
+
+.today-head {
+    position: absolute;
+    inset: calc(1rem + env(safe-area-inset-top)) 0.5rem auto 1rem;
+    z-index: 5;
+}
+
+.today-head > div {
+    flex: 1;
+}
+
+.today-head button {
+    color: var(--on-scrim);
+    background-color: color-mix(in srgb, var(--scrim) 45%, transparent);
+    border: none;
+    border-radius: var(--radius-pill);
+}
+
+.today-ago {
+    font-weight: var(--weight-strong);
+    font-size: var(--text-title);
+}
+
+.today-when {
+    font-size: var(--text-small);
+}
+
+.today-caption {
+    position: absolute;
+    inset: auto 1rem calc(1.25rem + env(safe-area-inset-bottom)) 1rem;
+    z-index: 3;
+    font-size: var(--text-title);
+    font-weight: var(--weight-strong);
+}
+
+.today-caption:empty {
+    display: none;
+}
+
+/* The menu: the Filter sheet's look, over the story too. */
+.today-sheet {
+    gap: 0.75rem;
+    overflow-y: auto;
+}
+
+.today-hides,
+.today-hidden {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.today-hidden-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.today-hidden-pic {
+    width: 3rem;
+    height: 3rem;
+    object-fit: cover;
+    border-radius: var(--radius);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .today-segments .on i {
+        animation: none;
+        width: 100%;
+    }
+}

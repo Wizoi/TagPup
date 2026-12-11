@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <script src="common/theme-early.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Faces - TagTuner</title>
+    <link rel="icon" href="common/icons/tagtuner.ico">
+    <link rel="stylesheet" href="common/fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="common/batch-strip.css">
+    <link rel="stylesheet" href="common/roots-banner.css">
+    <link rel="stylesheet" href="common/image-zoom.css">
+    <link rel="stylesheet" href="common/person-faces.css">
+    <link rel="stylesheet" href="common/person-choice.css">
+    <link rel="stylesheet" href="common/dark-select.css">
+    <link rel="stylesheet" href="common/chrome.css">
+    <link rel="stylesheet" href="common/icons.css">
+    <link rel="stylesheet" href="common/folder-manager.css">
+    <link rel="stylesheet" href="common/new-library.css">
+    <link rel="stylesheet" href="common/roots-dialog.css">
+    <link rel="stylesheet" href="common/dialog.css">
+</head>
+<body>
+    <div id="roots-banner" class="roots-banner hidden" role="alert">
+        <strong>This computer does not know where this library keeps its photos.</strong>
+        <span class="roots-banner-message"></span>
+    </div>
+    <div class="app-container">
+        <!-- The header (web/common/chrome.js): the mark, the name and the library pill go in front of the page's own. -->
+        <header id="chrome" class="chrome">
+            <div class="chrome-page">
+            <div class="controls-container">
+                <div class="control-group">
+                    <label for="tuner-mode">Tune target:</label>
+                    <select id="tuner-mode" class="mode-select">
+                        <option value="folder-match">Folder Matches</option>
+                        <option value="unmatched-faces">Identify Faces</option>
+                        <option value="face-matching">Review People</option>
+                    </select>
+                </div>
+                <div class="control-group" id="show-matched-container">
+                    <label class="switch-container">
+                        <input type="checkbox" id="show-matched-toggle" class="switch-input">
+                        <span class="switch-slider"></span>
+                        <span class="switch-label">Show Matched Photos</span>
+                    </label>
+                </div>
+                <!-- Folders to review (review.js): its button, and how many folders under the library's roots wait to be
+                     included or ignored, as the last sync counted them. -->
+                <div class="control-group">
+                    <button id="btn-review" type="button" class="btn btn-secondary btn-sm" title="Folders under the library's roots that hold photos not in it: include or ignore each">Folders to review...</button>
+                    <button id="review-notice" type="button" class="btn btn-secondary btn-sm review-notice hidden" title="Folders under the library's roots that hold photos not in it: include or ignore each"></button>
+                </div>
+            </div>
+            <!-- An ended index's sentence when it offers Re-examine (indexing.js); what runs is the header's line. -->
+            <span id="index-ending" class="index-ending hidden"></span>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="app-content">
+            <!-- Sidebar: Photo List -->
+            <aside class="sidebar">
+                <div class="search-container">
+                    <input type="text" id="photo-search" placeholder="Search photos..." class="search-input">
+                    <span class="search-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#search"/></svg></span>
+                </div>
+                <div class="people-view hidden" id="people-view" role="group" aria-label="Show the people">
+                    <button type="button" id="people-view-name" class="active" aria-pressed="true">By name</button>
+                    <button type="button" id="people-view-face" aria-pressed="false">By face</button>
+                </div>
+                <div class="sidebar-header-row">
+                    <div class="list-stats" id="list-stats">Loading...</div>
+                    <select id="people-sort" class="people-sort" title="How to order the list">
+                        <option value="name" selected>Name (A-Z)</option>
+                        <option value="count">Most photos first</option>
+                    </select>
+                    <button id="btn-refresh-list" class="btn btn-secondary btn-sm" title="Refresh photo list"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#refresh"/></svg> Refresh List</button>
+                </div>
+                <ul class="photo-list" id="photo-list">
+                    <!-- Photo items will be inserted here dynamically -->
+                </ul>
+            </aside>
+            <div class="sidebar-resizer" id="sidebar-resizer"></div>
+
+            <!-- Details Panel: Main View -->
+            <section class="details-panel" id="details-panel">
+                <div class="empty-state" id="empty-state">
+                    <div class="empty-state-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#photo"/></svg></div>
+                    <h2>No Photo Selected</h2>
+                    <p>Select a photo from the left sidebar to view details and begin tuning face tags.</p>
+                </div>
+                
+                <div class="panel-content hidden" id="panel-content">
+                    <!-- Top section: Original Image -->
+                    <div class="image-section">
+                        <div class="card-header">
+                            <h3>Original Image</h3>
+                        </div>
+                        <div class="image-viewer">
+                            <img id="main-image" class="zoomable" tabindex="0" role="button" title="Click to see the photo full size" src="" alt="Selected Photo">
+                        </div>
+                    </div>
+
+                    <!-- Middle section: Detected Faces Tuning -->
+                    <div class="faces-section">
+                        <div class="card-header faces-header-row">
+                            <h3>Detected Faces</h3>
+                            <div class="faces-actions-group">
+                                <button id="btn-automatch-all" class="btn btn-secondary btn-sm" title="Auto-match unmatched faces in this photo"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg> AutoMatch All</button>
+                                <button id="btn-unmatch-all" class="btn btn-danger btn-sm" title="Unmatch all faces in this photo"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#person-remove"/></svg> Unmatch All</button>
+                            </div>
+                        </div>
+                        <div class="faces-grid" id="faces-grid">
+                            <!-- Face crops will be rendered here dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- Bottom section: Image Details -->
+                    <div class="details-section">
+                        <div class="card-header">
+                            <h3>Image Details</h3>
+                        </div>
+                        <div class="details-grid">
+                            <div class="detail-item full-width">
+                                <span class="detail-label">File Path</span>
+                                <span class="detail-value clickable" id="detail-path"></span>
+                            </div>
+                            <div class="detail-item">
+                                <span class="detail-label">Filename</span>
+                                <span class="detail-value font-bold" id="detail-filename"></span>
+                            </div>
+                            <div class="detail-item">
+                                <span class="detail-label">Date Taken / Year</span>
+                                <span class="detail-value" id="detail-year"></span>
+                            </div>
+                            <div class="detail-item full-width">
+                                <span class="detail-label">Title / Caption</span>
+                                <span class="detail-value italic" id="detail-title"></span>
+                            </div>
+                            <div class="detail-item full-width">
+                                <span class="detail-label">Keywords / Tags</span>
+                                <div class="tags-container" id="detail-tags">
+                                    <!-- Tag pills will be inserted here -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Face Matching Content View -->
+                <div class="face-matching-content hidden" id="face-matching-content">
+                    <div class="matching-main-area">
+                        <!-- The banner: floats over the grid as it scrolls, so the selection's actions
+                             and the Undo of a removal are where the owner is, thousands of faces down. -->
+                        <div class="matching-banner">
+                        <div class="matching-header-card">
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+                                    <h2 id="matching-person-name">Selected Name</h2>
+                                    <button id="btn-rename-person" class="btn btn-secondary" style="padding: 2px 8px; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; margin-bottom: 0;" title="Rename this person tag"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg> Rename</button>
+                                </div>
+                                <p id="matching-person-count">0 faces matched</p>
+                            </div>
+                            <div class="matching-actions" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                                <div class="matching-reassign-container" style="display: flex; gap: 5px; align-items: center;">
+                                    <input type="text" id="input-reassign-name" class="reassign-name-input" placeholder="Assign to name..." list="people-datalist">
+                                    <button id="btn-reassign-selected" class="btn btn-primary" style="padding: 6px 12px;" disabled>Assign Selected</button>
+                                    <button id="btn-new-person" class="btn btn-secondary" style="padding: 6px 12px;" title="Create new person from selected face" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#person-add"/></svg></button>
+                                    <button id="btn-matching-select-all" class="btn btn-secondary" style="padding: 6px 12px;" title="Select all faces in current tab">Select All</button>
+                                </div>
+                                <button id="btn-unmatch-selected" class="btn btn-danger" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#person-remove"/></svg> Unmatch Selected (0)</button>
+                                <button id="btn-exclude-selected" class="btn btn-danger" title="Not a person: keep these faces out of matching entirely" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#exclude"/></svg> Exclude (0)</button>
+                                <button id="btn-restore-selected" class="btn btn-secondary hidden" title="Return these faces to matching" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#undo"/></svg> Restore (0)</button>
+                            </div>
+                        </div>
+                            <div id="assign-undo-bar" class="assign-undo-bar hidden">
+                                <span id="assign-undo-text"></span>
+                                <button id="btn-assign-undo" class="btn btn-secondary btn-sm">&#8630; Undo</button>
+                                <button id="btn-assign-undo-dismiss" class="assign-undo-dismiss" title="Dismiss">&times;</button>
+                            </div>
+                        </div>
+                        
+                        <div class="matching-grid-card">
+                            <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 20px;">
+                                <div class="matching-tabs" id="matching-tabs">
+                                    <button id="tab-matches" class="tab-btn active">Confirmed</button>
+                                    <button id="tab-outliers" class="tab-btn">Needs Review</button>
+                                    <button id="tab-low-conf" class="tab-btn hidden">Low Confidence</button>
+                                </div>
+                                <h3 id="matching-static-title" class="hidden">Identify Faces</h3>
+                                <div style="font-size: 12px; color: var(--text-secondary);">Click to select · Ctrl-click to add · Shift-click for a range</div>
+                            </div>
+                            <!-- Building a person's grid on a large library takes the
+                                 better part of a minute, nearly all of it grouping the
+                                 candidates. Rather than leave the panel blank, the page
+                                 polls the server for how far along it is. -->
+                            <div id="grid-build-progress" class="grid-build-progress hidden">
+                                <div class="grid-build-bar-outer">
+                                    <div id="grid-build-bar" class="grid-build-bar-inner"></div>
+                                </div>
+                                <span id="grid-build-text" class="grid-build-text"></span>
+                            </div>
+                            <div class="matching-faces-grid" id="matching-faces-grid">
+                                <!-- Face crops will be rendered here dynamically -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Details Pane Sidebar -->
+                    <div class="matching-details-sidebar" id="matching-details-sidebar">
+                        <div class="sidebar-placeholder" id="matching-details-placeholder">
+                            <div class="placeholder-icon" style="font-size: 48px; margin-bottom: 12px; opacity: 0.6;"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#person"/></svg></div>
+                            <h4 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 500;">No Face Selected</h4>
+                            <p style="margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.5; text-align: center;">Click a matched face crop to view its original photo, bounding box coordinates, parent tags, and matching diagnostics.</p>
+                        </div>
+                        <div class="sidebar-details-content hidden" id="matching-details-content">
+                            <div class="card-header" style="margin-bottom: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+                                <h3 style="margin: 0; font-size: 16px;">Face Crop Details</h3>
+                            </div>
+                            <div class="sidebar-face-preview-container" style="position: relative; width: 100%; border-radius: var(--radius); overflow: hidden; background: var(--bg-secondary); border: 1px solid var(--border-color); margin-bottom: 15px; max-height: 220px; display: flex; align-items: center; justify-content: center;">
+                                <img id="matching-detail-img" class="zoomable" tabindex="0" role="button" title="Click to see the photo full size, with the face boxed" src="" alt="Original Photo Preview" style="max-width: 100%; max-height: 220px; object-fit: contain; display: block;">
+                                <div id="matching-detail-bounding-box-overlay" class="bounding-box-overlay" style="position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px var(--scrim); pointer-events: none; transition: all 0.2s ease;"></div>
+                            </div>
+                            <div class="face-crop-row">
+                                <img id="matching-detail-crop" class="face-crop-thumb" src="" alt="The face as the matcher sees it">
+                                <div class="face-crop-caption">
+                                    <span class="detail-label">The crop being matched</span>
+                                    <span id="matching-detail-crop-size" class="face-crop-size"></span>
+                                </div>
+                            </div>
+                            <div class="details-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                                <div class="detail-item">
+                                    <span class="detail-label" style="display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 3px;">Face ID</span>
+                                    <span class="detail-value" id="matching-detail-id" style="font-weight: 600;"></span>
+                                </div>
+                                <div class="detail-item">
+                                    <span class="detail-label" style="display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 3px;">Detection Confidence</span>
+                                    <span class="detail-value" id="matching-detail-confidence" style="font-weight: 600; color: var(--ok);"></span>
+                                </div>
+                                <div class="detail-item full-width" style="grid-column: 1 / -1;">
+                                    <span class="detail-label" style="display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 3px;">Bounding Box [x1, y1, x2, y2]</span>
+                                    <span class="detail-value code" id="matching-detail-box" style="font-family: var(--font-mono); font-size: 12px; background: var(--bg-secondary); padding: 4px 8px; border-radius: var(--radius); border: 1px solid var(--border-color); display: block;"></span>
+                                </div>
+                                <div class="detail-item full-width" style="grid-column: 1 / -1;">
+                                    <span class="detail-label" style="display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 3px;">Original Photo File Path</span>
+                                    <span class="detail-value" style="font-size: 11px; word-break: break-all; background: var(--bg-secondary); padding: 6px 8px; border-radius: var(--radius); border: 1px solid var(--border-color); display: block;" id="matching-detail-path"></span>
+                                </div>
+                                <div class="detail-item full-width" style="grid-column: 1 / -1;">
+                                    <span class="detail-label" style="display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 3px;">Original Keywords / Tags</span>
+                                    <div class="tags-container" id="matching-detail-tags" style="display: flex; flex-wrap: wrap; gap: 4px;"></div>
+                                </div>
+                                <div class="detail-item full-width" style="grid-column: 1 / -1;">
+                                    <span class="detail-label" style="display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 3px;">Matched People in Photo</span>
+                                    <div class="tags-container" id="matching-detail-people" style="display: flex; flex-wrap: wrap; gap: 4px;"></div>
+                                </div>
+                                <div class="detail-item full-width" style="grid-column: 1 / -1;">
+                                    <span class="detail-label" style="display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 5px;">Top Matching Identities (Diagnostics)</span>
+                                    <div class="diagnostics-list" id="matching-detail-diagnostics" style="display: flex; flex-direction: column; gap: 6px; background: var(--bg-secondary); padding: 8px; border-radius: var(--radius); border: 1px solid var(--border-color);"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+    
+    <!-- New Person Popup Modal -->
+
+    <!-- Choose folders to index. A parent can be expanded into its subfolders so each
+         is queued on its own, which is what makes progress legible over a season's
+         worth of shoots. -->
+    <!-- Asked once, then remembered. A native confirm() cannot carry the checkbox
+         that makes "stop asking me" possible, and this is clicked constantly. -->
+    <!-- Why a face is being excluded. A picker rather than a text box: the reason is
+         only ever read back as a label, the same four answers cover everything, and
+         typing one of them hundreds of times is a tax on the fastest action here. -->
+    <div id="exclude-reason-modal" class="modal hidden">
+        <div class="modal-content ignore-confirm-content">
+            <div class="modal-header">
+                <h3 id="exclude-reason-title">Why exclude these faces?</h3>
+                <button id="btn-exclude-reason-close" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="ignore-confirm-note">
+                    Nothing is deleted. The faces move to the <strong>Excluded</strong>
+                    bucket, stop being offered as matches, and can be put back at any time.
+                </p>
+                <div class="exclude-reason-choices" id="exclude-reason-choices"></div>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-exclude-reason-cancel" class="btn btn-secondary">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="ignore-confirm-modal" class="modal hidden">
+        <div class="modal-content ignore-confirm-content">
+            <div class="modal-header">
+                <h3>Ignore this cluster?</h3>
+                <button id="btn-ignore-confirm-close" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p id="ignore-confirm-text"></p>
+                <p class="ignore-confirm-note">
+                    Nothing is deleted. The faces move to the <strong>Excluded</strong>
+                    bucket and can be put back at any time.
+                </p>
+                <label class="ignore-confirm-remember">
+                    <input type="checkbox" id="ignore-confirm-dont-ask">
+                    Don't ask again &mdash; just ignore, and offer me an undo
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-ignore-confirm-cancel" class="btn btn-secondary">Cancel</button>
+                <button id="btn-ignore-confirm-ok" class="btn btn-primary">Ignore cluster</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="new-person-modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Create New Person Profile</h3>
+                <button id="btn-close-modal" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="new-person-name">Person Name:</label>
+                    <input type="text" id="new-person-name" placeholder="Enter unique name..." class="modal-input" autocomplete="off">
+                    <div id="modal-name-error" class="validation-error hidden">Name must be unique and not empty.</div>
+                </div>
+                <div class="form-group">
+                    <label for="new-person-group">Group (optional):</label>
+                    <select id="new-person-group" class="modal-input">
+                        <option value="">The usual place</option>
+                    </select>
+                    <div id="new-person-note" class="form-note hidden"></div>
+                </div>
+                
+                <div class="matches-section">
+                    <div class="matches-header">
+                        <h4>Highly Similar Unmatched Faces</h4>
+                        <div class="matches-selection-actions">
+                            <button id="btn-match-select-all" class="btn btn-xs btn-secondary">Select All</button>
+                            <button id="btn-match-select-none" class="btn btn-xs btn-secondary">Select None</button>
+                        </div>
+                    </div>
+                    <div id="modal-matches-loading" class="matches-loading">Finding similar faces...</div>
+                    <div id="modal-matches-list" class="modal-matches-grid">
+                        <!-- Similar faces will be rendered here with checkboxes -->
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-modal-cancel" class="btn btn-secondary">Cancel</button>
+                <button id="btn-modal-save" class="btn btn-primary" disabled>Create & Tag Matches</button>
+            </div>
+        </div>
+    </div>
+
+    <datalist id="people-datalist"></datalist>
+    <script type="module" src="main.js"></script>
+</body>
+</html>

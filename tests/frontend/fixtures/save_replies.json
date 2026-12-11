@@ -1,0 +1,299 @@
+{
+ "caption_needs_title": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "error": "A caption needs a title: type the title first.",
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
+ },
+ "captioned": {
+  "attempted": 1,
+  "change": 9,
+  "changed": 1,
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": true,
+  "with_rows": 1,
+  "written": {
+   "PHOTO": {
+    "base": {
+     "caption": "Gulls over the slipway",
+     "tags": [
+      "Trips/Coast"
+     ],
+     "title": "A caption"
+    },
+    "mtime": 1,
+    "new_path": "IMG_0002.jpg",
+    "people": [],
+    "rename_failed": null,
+    "size": 1,
+    "tags": [
+     "Trips/Coast"
+    ],
+    "taken": null
+   }
+  }
+ },
+ "changed_on_disk": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "changed_on_disk": true,
+  "error": "This photo changed on disk since you opened it: reload it first.",
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
+ },
+ "dated": {
+  "attempted": 1,
+  "change": 8,
+  "changed": 1,
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": true,
+  "with_rows": 1,
+  "written": {
+   "PHOTO": {
+    "base": {
+     "caption": "",
+     "tags": [
+      "Trips/Coast"
+     ],
+     "title": "A caption"
+    },
+    "mtime": 1,
+    "new_path": "IMG_0002.jpg",
+    "order": "2019:03:02 09:15:00",
+    "people": [],
+    "rename_failed": null,
+    "size": 1,
+    "tags": [
+     "Trips/Coast"
+    ],
+    "taken": "2019:03:02 09:15:00"
+   }
+  }
+ },
+ "named_a_face": {
+  "attempted": 1,
+  "change": 10,
+  "changed": 1,
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "named_faces": [
+   {
+    "id": 1,
+    "name": "Marlo Pennick"
+   }
+  ],
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": true,
+  "with_rows": 1,
+  "written": {
+   "PHOTO": {
+    "base": {
+     "caption": "",
+     "tags": [
+      "Trips/Coast",
+      "Marlo Pennick"
+     ],
+     "title": ""
+    },
+    "mtime": 1,
+    "new_path": "IMG_0006.jpg",
+    "people": [
+     "Marlo Pennick"
+    ],
+    "rename_failed": null,
+    "size": 1,
+    "tags": [
+     "Trips/Coast",
+     "Marlo Pennick"
+    ],
+    "taken": null
+   }
+  }
+ },
+ "no_rename": {
+  "attempted": 1,
+  "change": 4,
+  "changed": 1,
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": true,
+  "with_rows": 1,
+  "written": {
+   "PHOTO": {
+    "base": {
+     "caption": "",
+     "tags": [
+      "Trips/Coast"
+     ],
+     "title": "A caption"
+    },
+    "mtime": 1,
+    "new_path": "IMG_0002.jpg",
+    "people": [],
+    "rename_failed": null,
+    "size": 1,
+    "tags": [
+     "Trips/Coast"
+    ],
+    "taken": null
+   }
+  }
+ },
+ "not_written": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "error_count": 1,
+  "errors": [
+   {
+    "id": 5,
+    "path": "PHOTO",
+    "why": "[WinError 5] its new file could not be put in place of it (Access is denied): the photo may be marked read-only or open in another program; the new file was removed and the photo is as it was"
+   }
+  ],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
+ },
+ "picture_changed": {
+  "attempted": 1,
+  "change": 5,
+  "changed": 1,
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "pictures_refused": 1,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": true,
+  "with_rows": 1,
+  "written": {
+   "PHOTO": {
+    "base": {
+     "caption": "",
+     "tags": [
+      "Trips/Coast"
+     ],
+     "title": "A caption"
+    },
+    "mtime": 1,
+    "new_path": "IMG_0003.jpg",
+    "people": [],
+    "rename_failed": null,
+    "size": 1,
+    "tags": [
+     "Trips/Coast"
+    ],
+    "taken": null
+   }
+  }
+ },
+ "rename_failed": {
+  "attempted": 1,
+  "change": 2,
+  "changed": 1,
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": true,
+  "with_rows": 1,
+  "written": {
+   "PHOTO": {
+    "base": {
+     "caption": "",
+     "tags": [
+      "Trips/Coast"
+     ],
+     "title": "Start line"
+    },
+    "mtime": 1,
+    "new_path": "Regatta - 1.jpg",
+    "people": [],
+    "rename_failed": "Could not rename: The file is open in another program (held by Viewer). Every photo was put back under its old name.",
+    "size": 1,
+    "tags": [
+     "Trips/Coast"
+    ],
+    "taken": null
+   }
+  }
+ },
+ "rotated_picture_changed": {
+  "file_only": 0,
+  "mtime": 1,
+  "pictures_refused": 1,
+  "size": 1,
+  "success": true,
+  "with_rows": 1
+ },
+ "status": {
+  "caption_needs_title": 400,
+  "captioned": 200,
+  "changed_on_disk": 409,
+  "dated": 200,
+  "named_a_face": 200,
+  "no_rename": 200,
+  "not_written": 200,
+  "picture_changed": 200,
+  "rename_failed": 200,
+  "rotated_picture_changed": 200,
+  "title_under_caption": 400
+ },
+ "title_under_caption": {
+  "attempted": 1,
+  "change": null,
+  "changed": 0,
+  "error": "A title cannot be cleared while the photo has a caption: clear the caption too, or give it a title.",
+  "error_count": 0,
+  "errors": [],
+  "file_only": 0,
+  "skipped": [],
+  "skipped_missing": 0,
+  "stopped": null,
+  "success": false,
+  "with_rows": 0,
+  "written": {}
+ }
+}

@@ -1,0 +1,134 @@
+/**
+ * The PreToolUse hook that refuses a worker launch for a feature across two domains citing no plan (finding #2925,
+ * DECISIONS 2026-11-13). The scenario is the one the retro found: Convert briefed as two worker halves the same
+ * morning, a Files half and a Media half, with no plan naming the one place of each mechanism. And a brief of more than
+ * three numbered work items (#4200): the 2026-12-09 retro found workers run past their commit point on 65 of 109 runs.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { WORKERS, citedPlans, crossesDomains, reasonToBlock, workItems } from "../../.claude/hooks/plan-first.mjs";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const HOOK = path.join(ROOT, ".claude", "hooks", "plan-first.mjs");
+
+const HALF = "Domain: Files (load .claude/agents/tagpup-owner-files.md).\nDomain: Media.\nBuild the convert service.";
+const ONE = "Domain: People (load .claude/agents/tagpup-owner-people.md).\nFix the face count on the Name page.";
+
+test("a brief across two domains, or naming the integration owner, crosses; one domain or none does not", () => {
+  assert.equal(crossesDomains(HALF), true);
+  assert.equal(crossesDomains("Domain: Integration (its charter).\nDomain: Files.\nA hook and a route."), true);
+  assert.equal(crossesDomains("Read .claude/agents/tagpup-owner-integration.md first.\nDomain: Media."), true);
+  assert.equal(crossesDomains("Domain: Integration shell (one hook).\nA hook."), false);
+  assert.equal(crossesDomains("Read .claude/agents/tagpup-owner-integration.md first."), false);
+  assert.equal(crossesDomains("Domain: Files and Media."), true);
+  assert.equal(crossesDomains("Domain: Files, Media (load the charters)."), true);
+  assert.equal(crossesDomains("Domain: Files / Media."), true);
+  assert.equal(crossesDomains("Domain: Files & Media."), true);
+  assert.equal(crossesDomains("Domain: Files/Media."), true);
+  assert.equal(crossesDomains("Domain: Files & Files."), false);
+  assert.equal(crossesDomains("Domain: Files.\nDomain: Files (again)."), false);
+  assert.equal(crossesDomains(ONE), false);
+  assert.equal(crossesDomains("Rename a test file."), false);
+  assert.equal(crossesDomains("Domain: Data.\nThe brief says two `Domain:` lines need a plan."), false);
+});
+
+test("the plans a brief cites: one per Plan line, the template is not a plan", () => {
+  assert.deepEqual(citedPlans("Plan: docs/plans/convert.md\nPlan: docs/plans/clip-saves.md"),
+                   ["docs/plans/convert.md", "docs/plans/clip-saves.md"]);
+  assert.deepEqual(citedPlans("Plan: docs/plans/README.md"), []);
+  assert.deepEqual(citedPlans("See the plan: docs/plans/convert.md, and Plan: docs/plans/../x.md"), []);
+});
+
+test("a worker half with no plan is refused; with a plan that is there it starts; a missing plan is named", () => {
+  const there = (rel) => rel === "docs/plans/convert.md";
+  assert.match(reasonToBlock("tagpup-worker", HALF, there), /cites no plan/);
+  assert.match(reasonToBlock("tagpup-worker-small", HALF, there), /Plan: docs\/plans\/<name>\.md/);
+  assert.equal(reasonToBlock("tagpup-worker", HALF + "\nPlan: docs/plans/convert.md", there), null);
+  assert.match(reasonToBlock("tagpup-worker", HALF + "\nPlan: docs/plans/convrt.md", there), /convrt\.md is not there/);
+  assert.match(reasonToBlock("tagpup-worker", HALF + "\nPlan: docs/plans/README.md", () => true), /cites no plan/);
+});
+
+test("one domain, an owner, a reviewer or another agent are let through", () => {
+  const none = () => false;
+  assert.equal(reasonToBlock("tagpup-worker", ONE, none), null);
+  assert.equal(reasonToBlock("tagpup-owner-files", HALF, none), null);
+  assert.equal(reasonToBlock("tagpup-reviewer", HALF, none), null);
+  assert.equal(reasonToBlock(undefined, HALF, none), null);
+});
+
+/** A brief of `n` numbered work items, each with what a real brief holds under it. */
+const itemized = (n) => "Worktree: C:/x/wt (branch b). Domain: Integration (the hooks).\n\n" +
+  Array.from({ length: n }, (_, i) => `${i + 1}. Item ${i + 1}: change the hook.\n   1. a nested step\n` +
+    "   - a bullet\n   2) another nested step").join("\n") +
+  "\n\nHow it fails: a hook that throws must not block every call.";
+
+test("a worker brief of more than three numbered work items is refused, whoever it is for", () => {
+  const none = () => false;
+  assert.equal(reasonToBlock("tagpup-worker", itemized(3), none), null);
+  const refused = reasonToBlock("tagpup-worker", itemized(4), none);
+  assert.match(refused, /4 numbered work items/);
+  assert.match(refused, /at most three numbered items, cut the rest into another brief/);
+  assert.match(reasonToBlock("tagpup-worker-small", itemized(5), none), /5 numbered work items/);
+  assert.equal(reasonToBlock("tagpup-reviewer", itemized(7), none), null);
+  assert.equal(reasonToBlock("tagpup-owner-integration", itemized(7), none), null);
+});
+
+test("work items are top-level numbered lines outside fenced code; nested numbers, bullets and numbers in prose are not", () => {
+  assert.equal(workItems(itemized(3)), 3);
+  assert.equal(workItems("1) one\n2) two\n3. three\n4. four"), 4);
+  assert.equal(workItems("- 1. a bullet\n * 2. another\n  3. indented\n\t4. tabbed"), 0);
+  assert.equal(workItems("1. one\n```\n2. in a fence\n3. still\n4. still\n```\n~~~\n5. tilde fence\n~~~\n2. two"), 2);
+  assert.equal(workItems("2026-12-09: a date\n3.5 seconds a run\n1.2.3 a version\n12 photos"), 0);
+  assert.equal(workItems(""), 0);
+  assert.equal(workItems(undefined), 0);
+});
+
+test("as a hook: refused with exit 2 until the plan is written, and a broken payload allows", () => {
+  const project = mkdtempSync(path.join(tmpdir(), "plan-first-"));
+  const git = (...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+                                     { cwd: project, encoding: "utf8" });
+  git("init", "-q");
+  const env = { ...process.env };
+  delete env.CLAUDE_PROJECT_DIR;
+  const run = (toolInput, input) => spawnSync(process.execPath, [HOOK], {
+    input: input ?? JSON.stringify({ tool_name: "Agent", cwd: project, tool_input: toolInput }), encoding: "utf8", env,
+  });
+  const launch = { subagent_type: "tagpup-worker", description: "Convert, the Files half",
+                   prompt: HALF + "\nPlan: docs/plans/convert.md" };
+  const refused = run(launch);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /docs\/plans\/convert\.md is not there/);
+
+  mkdirSync(path.join(project, "docs", "plans"), { recursive: true });
+  writeFileSync(path.join(project, "docs", "plans", "convert.md"), "# Convert\n");
+  const uncommitted = run(launch);
+  assert.equal(uncommitted.status, 2);
+  assert.match(uncommitted.stderr, /not committed/);
+  git("add", "docs/plans/convert.md");
+  git("commit", "-q", "-m", "plan");
+  assert.equal(run(launch).status, 0);
+  assert.equal(run({ ...launch, prompt: HALF }).status, 2);
+  assert.equal(run({ subagent_type: "tagpup-worker", prompt: ONE }).status, 0);
+  const tooMany = run({ subagent_type: "tagpup-worker", prompt: itemized(4) });
+  assert.equal(tooMany.status, 2);
+  assert.match(tooMany.stderr, /cut the rest into another brief/);
+  assert.equal(run({ subagent_type: "tagpup-worker", prompt: itemized(3) }).status, 0);
+  assert.equal(run({ subagent_type: "tagpup-worker", prompt: 42 }).status, 0);
+  assert.equal(run(null).status, 0);
+  assert.equal(run(undefined, "not json").status, 0);
+});
+
+test("the hook is registered on the Agent tool, and the agents it names are the project's", () => {
+  for (const name of [...WORKERS, "tagpup-owner-integration"]) {
+    assert.ok(existsSync(path.join(ROOT, ".claude", "agents", name + ".md")), `${name} is not an agent: the hook guards nothing`);
+  }
+  const settings = JSON.parse(readFileSync(path.join(ROOT, ".claude", "settings.json"), "utf8"));
+  const entry = settings.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes("plan-first.mjs")));
+  assert.ok(entry, "plan-first.mjs is not a PreToolUse hook");
+  assert.match("Agent", new RegExp(`^(?:${entry.matcher})$`));
+});

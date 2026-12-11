@@ -1,0 +1,431 @@
+"""Starting, running and stopping other processes: the one place that knows how.
+
+Every spawn used to call subprocess itself, and each decided on its own whether the
+child got a console window. Most did not decide at all, and on Windows a console
+program started by a process without a console -- a test run, the runner, the
+test-home reaper -- is given a new one: a terminal window on the desktop for every
+server a test started, and one for every test process's reaper, 140 a run. It took
+watching the desktop's process list to find which spawn it was (docs/findings.md,
+#124). So the flag lives here, once, and tests/test_processes_single_owner.py fails
+any other module that calls subprocess.Popen or run, or spells a creation flag or
+taskkill.
+
+    from tagpup.core import processes
+    processes.run(["git", "status"], capture_output=True, text=True)
+    server = processes.start([sys.executable, "tagpup_web.py"])
+    processes.kill_tree(server.pid)
+
+A child never gets a window of its own. A program that must show one -- Explorer, a
+dialog -- is a GUI program, which makes its own window regardless.
+
+A child outlives this process unless it is told not to: end_with_this_process(pid) for one
+that serves only this process (ExifTool). tools/run_tests.py gives it its own id, so that every process a test run
+starts, and theirs, ends with the run (job_members: the ones still running); and starts each test file into a Job
+of its own, so that what that file started can be told from another's and ended, its parent gone or not.
+
+What a child said is logged with its paths taken out (unnamed): a file's name can hold a caption, and so a name.
+"""
+import os
+import re
+import subprocess
+import threading
+
+#: Windows: a hidden console for the child, which its own children inherit. Not
+#: DETACHED_PROCESS, which gives none: the venv's python.exe is a launcher that starts
+#: the real interpreter as a child, and a child with no console to inherit is given a
+#: new, visible one.
+_HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+#: Windows: the child answers to Ctrl+C on its own, not with this process's group.
+_OWN_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+
+def _flags(own_group):
+    flags = _HIDDEN
+    if own_group:
+        flags |= _OWN_GROUP
+    return flags
+
+
+def start(args, own_group=False, job=None, **kwargs):
+    """subprocess.Popen, without a console window. `own_group` puts the child in a
+    process group of its own, for one meant to outlive this process. `job`, a Job, holds the child from its first
+    instruction, and so every process it starts: it is started suspended, put in the job, then let run (the venv's
+    python.exe is a launcher that starts the interpreter at once)."""
+    kwargs["creationflags"] = kwargs.get("creationflags", 0) | _flags(own_group)
+    if job is None or os.name != "nt":
+        return subprocess.Popen(args, **kwargs)
+    kwargs["creationflags"] |= _SUSPENDED
+    child = subprocess.Popen(args, **kwargs)
+    try:
+        job._hold(child.pid)
+        _resume(child.pid)
+    except BaseException:
+        child.kill()
+        child.wait()
+        raise
+    return child
+
+
+def run(args, **kwargs):
+    """subprocess.run, without a console window."""
+    kwargs["creationflags"] = kwargs.get("creationflags", 0) | _flags(False)
+    return subprocess.run(args, **kwargs)
+
+
+def unnamed(text, params=()):
+    """`text`, what a child said, with each file of its command, `params` (the arguments not starting with "-", bytes
+    or text), named "<file>": as given or with forward slashes, as a program may spell a path whichever it was given,
+    and then by its name alone (ffmpeg's words of a clip it could not read or convert, ExifTool's of a command it
+    failed)."""
+    for param in params:
+        name = param.decode("utf-8", "replace") if isinstance(param, bytes) else str(param or "")
+        if len(name) < 3 or name.startswith("-"):
+            continue
+        pattern = "".join("[\\\\/]" if c in "\\/" else re.escape(c) for c in name)
+        text = re.sub(pattern, "<file>", text, flags=re.IGNORECASE)
+        leaf = re.split(r"[\\/]", name)[-1]
+        if len(leaf) >= 3:
+            text = re.sub(re.escape(leaf), "<file>", text, flags=re.IGNORECASE)
+    return text
+
+
+def kill_tree(pid, timeout=30):
+    """End process `pid` and everything it started. On Windows through taskkill /T,
+    the one thing that reaches a server's indexer; elsewhere SIGTERM to the process."""
+    if os.name == "nt":
+        run(["taskkill", "/F", "/T", "/PID", str(pid)], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=timeout)
+        return
+    import signal
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+
+#: Windows: this process's job object that ends its members when it closes (end_with_this_process), made at first use.
+_job = None
+_job_lock = threading.Lock()
+
+#: Windows: SetInformationJobObject's class of extended limits, its limit that ends every member when the job's last
+#: handle closes, OpenProcess's rights that AssignProcessToJobObject needs, and QueryInformationJobObject's class of
+#: its members' ids.
+_EXTENDED_LIMIT_INFORMATION = 9
+_PROCESS_ID_LIST = 3
+_KILL_ON_JOB_CLOSE = 0x2000
+_SET_QUOTA_AND_TERMINATE = 0x0100 | 0x0001
+
+#: Windows: CreateProcess's flag that starts a child's first thread suspended (start's `job`), the thread snapshot
+#: of CreateToolhelp32Snapshot, and OpenThread's right to resume one.
+_SUSPENDED = 0x00000004
+_SNAP_THREADS = 0x00000004
+_SUSPEND_RESUME = 0x0002
+
+
+def end_with_this_process(pid):
+    """Have process `pid`, a child that serves only this process, end when this process ends, however it ends: killed
+    from Task Manager or by os._exit too, when nothing of this process runs to end it (#2660: an ExifTool left running
+    for two weeks by a writer killed hard). On Windows the child joins a job object of this process that ends its
+    members when the job's handle closes, which Windows does when this process ends; the child's own children join it
+    too; this process's own id puts this process in it, and with it every child it starts from then on, from its
+first instruction (a child joined after it started may have started its own already: the venv's python.exe is a
+launcher that starts the interpreter). Raises OSError when Windows refuses. Elsewhere nothing: the tests' oracle (tests/oracle.py) has pyexiftool ask the
+    kernel to end ExifTool with its parent (PR_SET_PDEATHSIG). Never for a child meant to outlive this process: the
+    server's indexer, the launcher's hand-over."""
+    if os.name != "nt":
+        return
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _assign(kernel32, _the_job(kernel32), pid)
+
+
+def _assign(kernel32, job, pid):
+    """Put process `pid` in the job `job` (a handle); raises OSError when Windows refuses."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(_SET_QUOTA_AND_TERMINATE, False, int(pid))
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not kernel32.AssignProcessToJobObject(job, handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def job_members():
+    """The ids of the processes in this process's job (end_with_this_process) still running, this one among them once
+    it joined: [int]. [] when it has made none, or elsewhere than Windows."""
+    if os.name != "nt" or _job is None:
+        return []
+    return _members(_job)
+
+
+def _members(job):
+    """The ids of the processes in the job `job` (a handle) and the jobs nested in it, still running: [int]."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Listed(ctypes.Structure):
+        _fields_ = [("NumberOfAssignedProcesses", wintypes.DWORD), ("NumberOfProcessIdsInList", wintypes.DWORD),
+                    ("ProcessIdList", ctypes.c_size_t * 4096)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.QueryInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+                                                   ctypes.POINTER(wintypes.DWORD))
+    listed = Listed()
+    if not kernel32.QueryInformationJobObject(job, _PROCESS_ID_LIST, ctypes.byref(listed), ctypes.sizeof(listed),
+                                              None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return [int(pid) for pid in listed.ProcessIdList[:listed.NumberOfProcessIdsInList]]
+
+
+def _the_job(kernel32):
+    """This process's job that ends its members when it closes; its handle is never closed (nor inherited): Windows
+    closes it when this process ends."""
+    global _job
+
+    with _job_lock:
+        if _job is not None:
+            return _job
+        _job = _new_job(kernel32, _KILL_ON_JOB_CLOSE)
+        return _job
+
+
+def _new_job(kernel32, limit_flags):
+    """A new job object, its handle, with the limits `limit_flags` (0: none)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", ctypes.c_uint64 * 6),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+    kernel32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if limit_flags:
+        limits = Extended()
+        limits.BasicLimitInformation.LimitFlags = limit_flags
+        if not kernel32.SetInformationJobObject(job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits),
+                                                ctypes.sizeof(limits)):
+            error = ctypes.WinError(ctypes.get_last_error())
+            kernel32.CloseHandle(job)
+            raise error
+    return job
+
+
+class Job:
+    """A job of processes (Windows; elsewhere it holds none): a child started into it (start's `job`), and every
+    process that child starts, wherever it is in the tree -- its parent ended or not -- listed (members) and ended (end)
+    apart from any other's. tools/run_tests.py starts each test file into one: a process a file left running is that
+    file's, never another lane's. Nested in this process's job when it has one (end_with_this_process), which still
+    ends them with this process; closing it (close) ends nothing."""
+
+    def __init__(self):
+        self._handle = None
+        if os.name == "nt":
+            import ctypes
+            self._handle = _new_job(ctypes.WinDLL("kernel32", use_last_error=True), 0)
+
+    def _hold(self, pid):
+        import ctypes
+        _assign(ctypes.WinDLL("kernel32", use_last_error=True), self._handle, pid)
+
+    def members(self):
+        """The ids of the processes in it still running: [int]."""
+        return _members(self._handle) if self._handle else []
+
+    def end(self):
+        """End every process in it; returns their ids, as listed just before."""
+        ended = self.members()
+        if ended:
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+            if not kernel32.TerminateJobObject(self._handle, 1):
+                raise ctypes.WinError(ctypes.get_last_error())
+        return ended
+
+    def close(self):
+        """Let go of it: what is left in it runs on."""
+        if self._handle:
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+            kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
+def _resume(pid):
+    """Let the threads of process `pid` run: the first, of one started suspended. Raises OSError when there is none."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
+                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG),
+                    ("tpDeltaPri", wintypes.LONG), ("dwFlags", wintypes.DWORD)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Thread32First.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel32.Thread32Next.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel32.OpenThread.restype = wintypes.HANDLE
+    kernel32.OpenThread.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.ResumeThread.restype = wintypes.DWORD
+    kernel32.ResumeThread.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_SNAP_THREADS, 0)
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    resumed = 0
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(entry)
+        more = kernel32.Thread32First(snapshot, ctypes.byref(entry))
+        while more:
+            if entry.th32OwnerProcessID == pid:
+                thread = kernel32.OpenThread(_SUSPEND_RESUME, False, entry.th32ThreadID)
+                if not thread:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                try:
+                    if kernel32.ResumeThread(thread) == 0xFFFFFFFF:
+                        raise ctypes.WinError(ctypes.get_last_error())
+                finally:
+                    kernel32.CloseHandle(thread)
+                resumed += 1
+            more = kernel32.Thread32Next(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    if not resumed:
+        raise OSError("process %d has no thread to resume" % pid)
+
+
+def is_alive(pid):
+    """Is there a process `pid`? Best effort; when in doubt, alive."""
+    try:
+        if os.name == "nt":
+            out = run(["tasklist", "/FI", "PID eq %d" % int(pid), "/NH"],
+                      capture_output=True, text=True, timeout=10).stdout
+            return str(int(pid)) in out
+        os.kill(int(pid), 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except Exception:
+        return True
+
+
+#: Windows: lists every python process's command line, as UTF-8.
+_PYTHON_COMMAND_LINES = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                         "Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" "
+                         "| ForEach-Object { $_.CommandLine }")
+
+
+def python_command_lines(timeout=30):
+    """The command line of every python process running now, [str] (a program's own folder is in its
+    command line, wherever it was started from); None when they cannot be listed. What an install
+    checks before it removes a version's folder: a server or a console program started before the
+    records existed, or by hand, has no record to find it by (docs/findings.md, #756). A caller that
+    gets None does not know that nothing runs, and must act as though something did."""
+    try:
+        if os.name == "nt":
+            done = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PYTHON_COMMAND_LINES],
+                       capture_output=True, timeout=timeout)
+            if done.returncode != 0:
+                return None
+            return [line.strip() for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+        lines = []
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                with open("/proc/%s/cmdline" % entry, "rb") as handle:
+                    words = handle.read().decode("utf-8", "replace").split("\0")
+            except OSError:
+                continue
+            if words and "python" in os.path.basename(words[0]).lower():
+                lines.append(" ".join(word for word in words if word))
+        return lines
+    except Exception:
+        return None
+
+
+def recorded_alive(record):
+    """Is the process a record names -- {"pid", "started"}: its id and when it started
+    (started()) -- still running? A record of an ended process whose id another now has is
+    not: Windows reuses an id soon. The one test of the launcher's and the
+    tests' records."""
+    if not isinstance(record, dict) or not record.get("pid"):
+        return False
+    now = started(record["pid"])
+    return now is not None and now == record.get("started")
+
+
+#: Windows: OpenProcess's right to read a process's times, and the exit code of one
+#: still running.
+_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE = 259
+
+
+def started(pid):
+    """When process `pid` started, as a whole number that two processes given the same id
+    one after the other do not share: Windows reuses an id soon after its process ends.
+    None when there is no such process running, or its start cannot be read."""
+    try:
+        if os.name == "nt":
+            return _started_on_windows(int(pid))
+        with open("/proc/%d/stat" % int(pid), encoding="ascii", errors="replace") as handle:
+            # The 22nd field, after the name in parentheses (which may hold spaces).
+            return int(handle.read().rpartition(")")[2].split()[19])
+    except Exception:
+        return None
+
+
+def _started_on_windows(pid):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        code = wintypes.DWORD()
+        # A process that has ended but whose handle another still holds is not running.
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != _STILL_ACTIVE:
+            return None
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)

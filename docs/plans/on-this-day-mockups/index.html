@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On This Day v2</title>
+<style>
+:root{--bg:#090d16;--card:#0f172a;--line:rgba(255,255,255,.08);--text:#f8fafc;--sub:#94a3b8;--accent:#6366f1;--amber:#f59e0b;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",sans-serif;padding:32px 16px}
+main{max-width:1100px;margin:0 auto}h1{margin:0 0 6px}h2{margin:32px 0 6px}p,li{color:var(--sub);line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:20px}
+.grid.lead{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;color:inherit;text-decoration:none}
+a.card:hover{border-color:var(--accent)}a.card img{width:100%;aspect-ratio:4/3;object-fit:cover;object-position:top;display:block;background:#1e293b}
+.card div{padding:12px 14px}.card b{display:block}.card span{color:var(--sub);font-size:.875rem}
+.tag{display:inline-block;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:#1c1206;background:var(--amber);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px}
+code{color:#c7d2fe}details{margin-top:28px;border:1px solid var(--line);border-radius:16px;padding:12px 16px;background:#0b1120}
+summary{cursor:pointer;font-weight:600}.changed{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 20px;margin-top:18px}
+</style></head>
+<body><main>
+<h1>On this day, v2</h1>
+<p>Updated with the owner's decisions of 2026-12-06. The first version is beside this folder (<code>on-this-day/</code>) for comparison.
+Every page is one file, works offline, and uses fictional data and generated pictures only. The notes, with the decisions and the open questions,
+are in <code>treatments-notes.md</code>.</p>
+
+<div class="changed"><p><b>What changed in v2</b></p><ul>
+<li><b>B and D lead.</b> The treatments page (B's memory wall and D's year story side by side) opens on the owner's start:
+taped prints, tilt 5&deg;, depth 1, vignette 5%, as shot, the hero full bleed over its own colours, Ken Burns and parallax on, a collage card a year
+(calm starts on when the device asks for reduced motion). Polaroid pile and Clean collage are marked best; the rest are under "More presets".</li>
+<li><b>Frames are set in code, not chosen in the UI.</b> The frame picker is hidden; <code>treatments.html?frames=1</code> (or <code>#frames=1</code>) brings it back.</li>
+<li><b>Share focuses what you choose:</b> one photo, one year, the day, the week or the month, drawn with the treatment on screen.
+"Share this photo" is in the lightbox too; a print in the preview narrows the share to that one.</li>
+<li><b>Navigation:</b> on the desktop, Today (Home) is the first tab, a house only, left of Library; its page fills the window.
+On the phone, Today is the first bottom tab: a <b>proposal, not confirmed</b>, and marked so.</li>
+<li><b>A cloud of people and tags</b> for the shown day, week or month, sized by how much each stands out against the whole library
+(or by raw count), filtered to one kind, a click opening the library grid (a stub). Names show only in the owner's view: the
+<b>Share preview</b> switch blanks them, and the share sheet never carries them. Galleries (folders) were dropped from the cloud by the owner.</li>
+</ul></div>
+
+<h2>The lead: B and D</h2>
+<div class="grid lead">
+<a class="card" href="treatments.html"><img src="shots/v2-start-desk.png" alt="The treatments page in the owner's start"><div><b>B + D with the treatments <span class="tag">start here</span></b><span>The memory wall, the year story at phone width, the cloud, share. Opens on the owner's start.</span></div></a>
+<a class="card" href="style-b.html"><img src="shots/b-desk.png" alt="Style B"><div><b>B. Memory wall</b><span>A cinematic stage, one hero a year with a slow pan and zoom, over a mosaic wall.</span></div></a>
+<a class="card" href="style-d.html"><img src="shots/d-desk.png" alt="Style D"><div><b>D. Year stories</b><span>Phone-first stories, a year each, tapped through; the natural thing to share.</span></div></a>
+</div>
+
+<h2>The two best presets, and the new pieces</h2>
+<div class="grid">
+<a class="card" href="treatments.html#preset=polaroid&amp;date=06-14"><img src="shots/v2-polaroid-desk.png" alt="Polaroid pile preset"><div><b>Polaroid pile <span class="tag">best</span></b><span>A deck over a blurred copy of the hero; the wall as piles of seven at most.</span></div></a>
+<a class="card" href="treatments.html#preset=clean&amp;date=06-14"><img src="shots/v2-clean-desk.png" alt="Clean collage preset"><div><b>Clean collage <span class="tag">best</span></b><span>The whole photo over its own colours; a collage card a year, five at most.</span></div></a>
+<a class="card" href="treatments.html#date=06-14&amp;scope=week&amp;panel=0"><img src="shots/v2-cloud-week-desk.png" alt="The cloud for a week"><div><b>The cloud</b><span>People and tags for the day, week or month; stand-out or count; a click opens the grid (stub).</span></div></a>
+<a class="card" href="treatments.html#date=06-14&amp;preview=1&amp;panel=0"><img src="shots/v2-preview-desk.png" alt="Share preview"><div><b>Share preview</b><span>The page as a shared view keeps it: no names, tags, folders or titles; the cloud blank.</span></div></a>
+<a class="card" href="treatments.html#date=06-14&amp;share=photo"><img src="shots/v2-share-photo-desk.png" alt="Share one photo"><div><b>Share one photo</b><span>One print with the page's treatment; choose the photo from the strip.</span></div></a>
+<a class="card" href="treatments.html#date=06-14&amp;share=week"><img src="shots/v2-share-week-desk.png" alt="Share the week"><div><b>Share a year, day, week or month</b><span>The same layout as the wall; captions say only the year.</span></div></a>
+</div>
+<p>Phone width: <code>shots/v2-start-phone.png</code>, <code>shots/v2-share-photo-phone.png</code>. A state can be linked:
+<code>treatments.html#preset=polaroid&amp;mode=busy&amp;date=06-14&amp;scope=week&amp;cloud=person&amp;size=count&amp;preview=1&amp;share=year</code>.
+To rebuild: <code>src/build.py</code>; screenshots <code>src/shoot.sh</code> and <code>src/shoot-v2.sh</code>; page errors <code>src/errcheck.sh</code>.</p>
+
+<details><summary>Also explored, not chosen: A and C</summary>
+<div class="grid">
+<a class="card" href="style-a.html"><img src="shots/a-desk.png" alt="Style A"><div><b>A. Years filmstrip</b><span>One row a year, a filmstrip each, a ribbon of nearby days showing where the photos are.</span></div></a>
+<a class="card" href="style-c.html"><img src="shots/c-desk.png" alt="Style C"><div><b>C. Year calendar</b><span>Every day of the year as a heat map of photos across all years; the chosen days opened beside it.</span></div></a>
+</div></details>
+</main></body></html>

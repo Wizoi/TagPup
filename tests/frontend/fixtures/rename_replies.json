@@ -1,0 +1,309 @@
+{
+ "chained": {
+  "reply": {
+   "file_only": 0,
+   "index_rows_moved": 3,
+   "index_skipped": [],
+   "success": true,
+   "updated_paths": {
+    "FOLDER\\IMG_0001.jpg": "FOLDER\\Regatta - 1.jpg",
+    "FOLDER\\Regatta - 1.jpg": "FOLDER\\Regatta - 2.jpg",
+    "FOLDER\\Regatta - 2.jpg": "FOLDER\\Regatta - 3.jpg"
+   },
+   "updated_photos": [
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "Regatta - 1.jpg",
+     "lens": "",
+     "media": "photo",
+     "mtime": 1,
+     "order": "2020:06:01 10:00:00",
+     "path": "FOLDER\\Regatta - 1.jpg",
+     "people": [],
+     "raw_metadata": {
+      "EXIF:DateTimeOriginal": "2020:06:01 10:00:00",
+      "SourceFile": "FOLDER/Regatta - 1.jpg",
+      "XMP:Subject": "Trips/Coast"
+     },
+     "size": 1,
+     "tags": [
+      "Trips/Coast"
+     ],
+     "taken": "2020:06:01 10:00:00",
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "date",
+      "rotate",
+      "name",
+      "caption"
+     ],
+     "year": "2020"
+    },
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "Regatta - 2.jpg",
+     "lens": "",
+     "media": "photo",
+     "mtime": 1,
+     "order": "2020:06:01 10:10:00",
+     "path": "FOLDER\\Regatta - 2.jpg",
+     "people": [],
+     "raw_metadata": {
+      "EXIF:DateTimeOriginal": "2020:06:01 10:10:00",
+      "SourceFile": "FOLDER/Regatta - 2.jpg",
+      "XMP:Subject": "Trips/Coast"
+     },
+     "size": 1,
+     "tags": [
+      "Trips/Coast"
+     ],
+     "taken": "2020:06:01 10:10:00",
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "date",
+      "rotate",
+      "name",
+      "caption"
+     ],
+     "year": "2020"
+    },
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "Regatta - 3.jpg",
+     "lens": "",
+     "media": "photo",
+     "mtime": 1,
+     "order": "2020:06:01 10:20:00",
+     "path": "FOLDER\\Regatta - 3.jpg",
+     "people": [],
+     "raw_metadata": {
+      "EXIF:DateTimeOriginal": "2020:06:01 10:20:00",
+      "SourceFile": "FOLDER/Regatta - 3.jpg",
+      "XMP:Subject": "Trips/Coast"
+     },
+     "size": 1,
+     "tags": [
+      "Trips/Coast"
+     ],
+     "taken": "2020:06:01 10:20:00",
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "date",
+      "rotate",
+      "name",
+      "caption"
+     ],
+     "year": "2020"
+    }
+   ],
+   "with_rows": 3
+  },
+  "status": 200
+ },
+ "part_way": {
+  "reply": {
+   "error": "TagPup changes only a video's tags, title, name and Date Taken, and only in a folder the library holds; it does not turn a video or shift its time with a camera: this video's file was left as it is.",
+   "success": false,
+   "updated_paths": {
+    "FOLDER\\Scans\\scan_01.jpg": "FOLDER\\Scans\\Harbour - 1.jpg"
+   },
+   "updated_photos": [
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "Harbour - 1.jpg",
+     "lens": "",
+     "media": "photo",
+     "mtime": 3,
+     "order": "2020:06:01 10:30:00",
+     "path": "FOLDER\\Scans\\Harbour - 1.jpg",
+     "people": [],
+     "raw_metadata": {
+      "EXIF:DateTimeOriginal": "2020:06:01 10:30:00",
+      "SourceFile": "FOLDER/Scans/scan_01.jpg"
+     },
+     "size": 3,
+     "tags": [],
+     "taken": "2020:06:01 10:30:00",
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "date",
+      "rotate",
+      "name",
+      "caption"
+     ],
+     "year": "2020"
+    },
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "scan_02.mp4",
+     "lens": "",
+     "media": "video",
+     "mtime": 3,
+     "order": "mtime_1591005600.0",
+     "path": "FOLDER\\Scans\\scan_02.mp4",
+     "people": [],
+     "raw_metadata": {
+      "QuickTime:CreateDate": "0000:00:00 00:00:00",
+      "SourceFile": "FOLDER/Scans/scan_02.mp4"
+     },
+     "size": 3,
+     "tags": [],
+     "taken": null,
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "name",
+      "date"
+     ],
+     "year": "Unknown"
+    }
+   ]
+  },
+  "status": 500
+ },
+ "swapped": {
+  "reply": {
+   "file_only": 0,
+   "index_rows_moved": 2,
+   "index_skipped": [],
+   "success": true,
+   "updated_paths": {
+    "FOLDER\\Regatta - 1.jpg": "FOLDER\\Regatta - 2.jpg",
+    "FOLDER\\Regatta - 2.jpg": "FOLDER\\Regatta - 1.jpg"
+   },
+   "updated_photos": [
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "Regatta - 1.jpg",
+     "lens": "",
+     "media": "photo",
+     "mtime": 2,
+     "order": "2020:06:01 10:05:00",
+     "path": "FOLDER\\Regatta - 1.jpg",
+     "people": [],
+     "raw_metadata": {
+      "EXIF:DateTimeOriginal": "2020:06:01 10:05:00",
+      "SourceFile": "FOLDER/Regatta - 1.jpg",
+      "XMP:Subject": "Trips/Coast"
+     },
+     "size": 2,
+     "tags": [
+      "Trips/Coast"
+     ],
+     "taken": "2020:06:01 10:05:00",
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "date",
+      "rotate",
+      "name",
+      "caption"
+     ],
+     "year": "2020"
+    },
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "Regatta - 2.jpg",
+     "lens": "",
+     "media": "photo",
+     "mtime": 2,
+     "order": "2020:06:01 10:15:00",
+     "path": "FOLDER\\Regatta - 2.jpg",
+     "people": [],
+     "raw_metadata": {
+      "EXIF:DateTimeOriginal": "2020:06:01 10:15:00",
+      "SourceFile": "FOLDER/Regatta - 2.jpg",
+      "XMP:Subject": "Trips/Coast"
+     },
+     "size": 2,
+     "tags": [
+      "Trips/Coast"
+     ],
+     "taken": "2020:06:01 10:15:00",
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "date",
+      "rotate",
+      "name",
+      "caption"
+     ],
+     "year": "2020"
+    },
+    {
+     "camera": "",
+     "caption": "",
+     "filename": "Regatta - 3.jpg",
+     "lens": "",
+     "media": "photo",
+     "mtime": 2,
+     "order": "2020:06:01 10:20:00",
+     "path": "FOLDER\\Regatta - 3.jpg",
+     "people": [],
+     "raw_metadata": {
+      "EXIF:DateTimeOriginal": "2020:06:01 10:20:00",
+      "SourceFile": "FOLDER/Regatta - 3.jpg",
+      "XMP:Subject": "Trips/Coast"
+     },
+     "size": 2,
+     "tags": [
+      "Trips/Coast"
+     ],
+     "taken": "2020:06:01 10:20:00",
+     "title": "",
+     "writes": [
+      "tags",
+      "title",
+      "date",
+      "rotate",
+      "name",
+      "caption"
+     ],
+     "year": "2020"
+    }
+   ],
+   "with_rows": 2
+  },
+  "status": 200
+ },
+ "two_folders": {
+  "reply": {
+   "error": "Smart Rename numbers one folder's photos at a time: the selection is in 2 folders. Select the photos of one folder.",
+   "success": false
+  },
+  "status": 400
+ },
+ "viewed": {
+  "reply": {
+   "file_only": 0,
+   "index_rows_moved": 3,
+   "index_skipped": [],
+   "success": true,
+   "updated_paths": {
+    "FOLDER\\Regatta - 1.jpg": "FOLDER\\Harbour - 1.jpg",
+    "FOLDER\\Regatta - 2.jpg": "FOLDER\\Harbour - 2.jpg",
+    "FOLDER\\Regatta - 3.jpg": "FOLDER\\Harbour - 3.jpg"
+   },
+   "with_rows": 3
+  },
+  "status": 200
+ }
+}

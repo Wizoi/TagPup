@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <script src="common/theme-early.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TagPup - Library</title>
+    <link rel="icon" href="common/icons/tagpup.ico">
+    <link rel="stylesheet" href="common/fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="common/chrome.css">
+    <link rel="stylesheet" href="common/icons.css">
+    <link rel="stylesheet" href="common/dark-select.css">
+    <link rel="stylesheet" href="common/roots-banner.css">
+    <link rel="stylesheet" href="common/dialog.css">
+    <link rel="stylesheet" href="common/new-library.css">
+    <link rel="stylesheet" href="common/folder-manager.css">
+    <link rel="stylesheet" href="common/roots-dialog.css">
+    <link rel="stylesheet" href="settings.css">
+    <link rel="stylesheet" href="history.css">
+    <link rel="stylesheet" href="common/tag-editor.css">
+</head>
+<body>
+    <div id="roots-banner" class="roots-banner hidden" role="alert">
+        <strong>This computer does not know where this library keeps its photos.</strong>
+        <span class="roots-banner-message"></span>
+    </div>
+    <!-- The header (web/common/chrome.js): the mark, the page's name, the library pill and the running job. -->
+    <header id="chrome" class="chrome">
+        <div class="chrome-page"></div>
+    </header>
+    <!-- The view the address's hash names (views.js): Settings, History or Tags. -->
+    <main id="view" class="view"></main>
+    <script type="module" src="main.js"></script>
+</body>
+</html>

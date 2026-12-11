@@ -1,0 +1,408 @@
+"""Unit tests for metadata parsing, people resolution and caption derivation.
+
+Everything the index stores comes through these functions, so a defect here is
+persisted into the database and then written back into photo files by later edits.
+They take plain dictionaries -- the shape ExifTool returns -- so no image, no ExifTool
+and no model is needed.
+
+People resolution is the subtle part: a name arrives as the leaf of a hierarchical tag
+under a face-matching root, or as a flat tag that the taxonomy marks as a person (a
+file's PersonInImage and RegionName are not read: owner, 2026-10-15). Both paths are
+covered, including the database-backed ones using a temporary taxonomy.
+"""
+import os
+import sys
+import tempfile
+import unittest
+
+WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, WORKSPACE_DIR)
+sys.path.insert(0, os.path.join(WORKSPACE_DIR, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import photo_rows  # noqa: E402
+
+from tagpup.core.dates import photo_year
+from tagpup.core.suggesting import caption_from_tags as _derive_caption
+from tagpup.core.fields import extract_captions
+from tagpup.core.vocabulary import extract_people, extract_tags
+from tagpup.files.metadata import clean_metadata_value, sanitize_filename
+from tagpup.services.photos import page_record
+from tagpup.store.taxonomy import people_vocabulary
+from tagpup.store import db  # noqa: E402
+
+
+def derive_caption_from_tags(tags):
+    """The caption for `tags` in a library whose tree flags Family and Friends as holding
+    faces (docs/findings.md, #66)."""
+    return _derive_caption(tags, {"family", "friends"})
+
+
+class TestCleanMetadataValue(unittest.TestCase):
+    def test_passes_scalars_through(self):
+        self.assertEqual(clean_metadata_value("hello"), "hello")
+        self.assertEqual(clean_metadata_value(42), 42)
+
+    def test_none_stays_none(self):
+        self.assertIsNone(clean_metadata_value(None))
+
+    def test_collapses_single_element_lists(self):
+        self.assertEqual(clean_metadata_value(["only"]), "only")
+
+    def test_keeps_multi_element_lists(self):
+        self.assertEqual(clean_metadata_value(["a", "b"]), ["a", "b"])
+
+    def test_drops_none_entries_and_empties_become_none(self):
+        self.assertIsNone(clean_metadata_value([None, None]))
+
+    def test_unwraps_exiftool_value_structs(self):
+        self.assertEqual(clean_metadata_value({"value": "inner"}), "inner")
+
+    def test_decodes_bytes(self):
+        self.assertEqual(clean_metadata_value(b"caption"), "caption")
+
+    def test_survives_undecodable_bytes(self):
+        self.assertIsInstance(clean_metadata_value(b"\xff\xfe bad"), str)
+
+
+class TestExtractTags(unittest.TestCase):
+    def test_reads_a_keyword_by_its_groups_name_never_a_bare_name_another_group_answered(self):
+        # A clip's bare Subject is its QuickTime Subject when it holds no XMP:Subject (#2662).
+        self.assertEqual(extract_tags({"XMP:Subject": ["Alpha"]}), ["Alpha"])
+        self.assertEqual(extract_tags({"QuickTime:Subject": "a0 a1", "Subject": "a0 a1"}), [])
+        self.assertEqual(extract_tags({"IPTC:Keywords": ["Gamma"]}), ["Gamma"])
+
+    def test_accepts_a_bare_string_as_well_as_a_list(self):
+        self.assertEqual(extract_tags({"XMP:Subject": "Alpha"}), ["Alpha"])
+
+    def test_deduplicates_across_keys(self):
+        meta = {"XMP:Subject": ["Alpha"], "IPTC:Keywords": ["Alpha"]}
+        self.assertEqual(extract_tags(meta), ["Alpha"])
+
+    def test_drops_flat_fragments_of_a_hierarchical_tag(self):
+        """Windows writes both 'Trips/Texas' and its parts; only the path is meaningful."""
+        meta = {
+            "XMP:Subject": ["Trips", "Texas", "Holidays"],
+            "XMP:HierarchicalSubject": ["Trips/Texas"],
+        }
+        tags = extract_tags(meta)
+        self.assertIn("Trips/Texas", tags)
+        self.assertNotIn("Trips", tags)
+        self.assertNotIn("Texas", tags)
+        self.assertIn("Holidays", tags, "an unrelated flat tag was discarded")
+
+    def test_ignores_empty_values(self):
+        self.assertEqual(extract_tags({"XMP:Subject": ["", None, "Alpha"]}), ["Alpha"])
+
+    def test_missing_keys_yield_no_tags(self):
+        self.assertEqual(extract_tags({}), [])
+
+
+class TestExtractCaptions(unittest.TestCase):
+    def test_blank_captions_are_dropped(self):
+        self.assertEqual(extract_captions({"XMP:Description": "   "}), [])
+
+    def test_a_blank_xmp_copy_holds_none_so_iptcs_is_read(self):
+        """A whitespace-only XMP value, or a list of them, is no caption and no keyword: IPTC's copy is the one read."""
+        self.assertEqual(["abstract"], extract_captions({"XMP:Description": "  ", "IPTC:Caption-Abstract": "abstract"}))
+        self.assertEqual(["Beach"], extract_tags({"XMP:Subject": [" ", ""], "IPTC:Keywords": ["Beach"]}))
+        self.assertEqual(["Beach"], extract_tags({"XMP:Subject": " ", "IPTC:Keywords": "Beach"}))
+
+    def test_smart_rename_names_a_photo_by_the_title_the_index_shows(self):
+        """The title, XMP's else IPTC's ObjectName; the description only when the photo holds no title, XMP's winning over
+        IPTC's whichever ExifTool answered first (DECISIONS 2026-11-06)."""
+        from tagpup.files.names import caption_for_name
+        self.assertEqual("xmp", caption_for_name({"IPTC:Caption-Abstract": "iptc", "XMP:Description": "xmp"}))
+        self.assertEqual("title", caption_for_name({"XMP:Title": "title", "IPTC:Caption-Abstract": "iptc"}))
+        self.assertEqual("object", caption_for_name({"XMP:Description": "xmp", "IPTC:ObjectName": "object"}))
+        self.assertEqual("title", caption_for_name({"XMP:Title": " title "}))
+        self.assertEqual("", caption_for_name({"XMP:Description": " "}))
+
+
+class TestExtractPeopleWithoutADatabase(unittest.TestCase):
+    """Without a library the one face root is People, the root a new library is given.
+    Family and Friends were assumed as well, whatever a library's tree said
+    (docs/findings.md, #66)."""
+
+    def test_takes_the_leaf_of_a_hierarchical_people_tag(self):
+        people = extract_people(["People/Immediate/Jane Doe"], people_vocabulary(""))
+        self.assertEqual(people, ["Jane Doe"])
+
+    def test_family_and_friends_are_not_face_roots_without_a_library(self):
+        # docs/findings.md, #66: only a library's tree says Family or Friends hold faces.
+        self.assertEqual(extract_people(["Family/Immediate/Jane Doe"], people_vocabulary("")), [])
+        self.assertEqual(extract_people(["Friends/Bob Roe"], people_vocabulary("")), [])
+
+    def test_handles_backslash_and_pipe_separators(self):
+        self.assertEqual(extract_people([r"People\Jane Doe"], people_vocabulary("")), ["Jane Doe"])
+        self.assertEqual(extract_people(["People|Bob Roe"], people_vocabulary("")), ["Bob Roe"])
+
+    def test_ignores_non_people_hierarchies(self):
+        self.assertEqual(extract_people(["Trips/Texas"], people_vocabulary("")), [])
+
+    def test_ignores_a_bare_root_with_no_leaf(self):
+        self.assertEqual(extract_people(["People"], people_vocabulary("")), [])
+
+    def test_no_database_means_no_taxonomy_resolution(self):
+        """Without a database there must be no implicit fallback to another library.
+
+        extract_people used to default to data/photo_index.db, so a caller working on
+        one database silently resolved people against the default library's taxonomy.
+        """
+        self.assertEqual(extract_people(["Some Person"], people_vocabulary("")), [])
+        self.assertEqual(extract_people(["Some Person"]), [])
+
+
+
+class TestExtractPeopleWithATaxonomy(unittest.TestCase):
+    """Custom face roots and flat person tags require the taxonomy database."""
+
+    def setUp(self):
+        fd, self.db_path = tempfile.mkstemp(suffix=".db", prefix="tagpup_meta_")
+        os.close(fd)
+        self.addCleanup(self._remove_db)
+
+        conn = db.connect(self.db_path)
+        conn.execute(
+            """CREATE TABLE tag_taxonomy (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tag TEXT UNIQUE,
+                parent_id INTEGER,
+                name TEXT,
+                has_face INTEGER DEFAULT 0,
+                hidden_from_autocomplete INTEGER DEFAULT 0
+            )"""
+        )
+        conn.commit()
+        conn.close()
+
+    def _remove_db(self):
+        try:
+            os.remove(self.db_path)
+        except Exception:
+            pass
+
+    def add_tag(self, tag, name, has_face):
+        """A node under its parent's node, as the tree files it (a path whose parent is not in the tree has none: 0 live)."""
+        conn = db.connect(self.db_path)
+        parent = conn.execute("SELECT id FROM tag_taxonomy WHERE tag = ?", (tag.rpartition("/")[0],)).fetchone()
+        conn.execute(
+            "INSERT INTO tag_taxonomy (tag, parent_id, name, has_face) VALUES (?, ?, ?, ?)",
+            (tag, parent[0] if parent else None, name, has_face),
+        )
+        conn.commit()
+        conn.close()
+
+    def test_only_the_roots_the_tree_flags_are_face_roots(self):
+        # docs/findings.md, #66: family, friends and people were added to whatever the
+        # tree said. A root holds faces when the tree flags it, whatever its name.
+        self.add_tag("People", "People", has_face=1)
+        self.add_tag("Family", "Family", has_face=0)
+        self.assertEqual({"people"}, people_vocabulary(self.db_path).roots)
+
+    def test_a_custom_root_marked_as_a_face_category_is_honoured(self):
+        self.add_tag("Crew", "Crew", has_face=1)
+        self.assertIn("crew", people_vocabulary(self.db_path).roots)
+
+    def test_a_root_not_marked_as_a_face_category_is_not(self):
+        self.add_tag("Trips", "Trips", has_face=0)
+        self.assertNotIn("trips", people_vocabulary(self.db_path).roots)
+
+    def test_people_are_extracted_under_a_custom_face_root(self):
+        self.add_tag("Crew", "Crew", has_face=1)
+        people = extract_people(["Crew/Jane Doe"], people_vocabulary(self.db_path))
+        self.assertEqual(people, ["Jane Doe"])
+
+    def test_a_flat_tag_marked_as_a_person_resolves_to_that_person(self):
+        """'Cora Ingersoll' with no hierarchy is the person of that path, if the taxonomy says it is a person; the same name
+        filed under a branch is named by its own path alone (owner, 2026-10-11)."""
+        self.add_tag("People", "People", has_face=1)
+        self.add_tag("People/Cora Ingersoll", "Cora Ingersoll", has_face=1)
+        self.add_tag("Tamsin Marlowe", "Tamsin Marlowe", has_face=1)
+        known = people_vocabulary(self.db_path)
+        self.assertEqual(extract_people(["Tamsin Marlowe"], known), ["Tamsin Marlowe"])
+        self.assertEqual(extract_people(["Cora Ingersoll"], known), [])
+        self.assertEqual(extract_people(["People/Cora Ingersoll"], known), ["Cora Ingersoll"])
+
+    def test_a_face_root_category_never_resolves_as_a_person(self):
+        """"Family" is a category -- a face root with tags under it; a photo tagged with it gains no person named Family.
+        (One with nothing under it is a person of the top level: tests/test_top_level_person.py.)"""
+        self.add_tag("Family", "Family", has_face=1)
+        self.add_tag("Family/Jane Doe", "Jane Doe", has_face=1)
+        self.assertEqual(extract_people(["Family"], people_vocabulary(self.db_path)), [])
+
+    def test_a_person_under_a_face_root_still_resolves(self):
+        self.add_tag("Family", "Family", has_face=1)
+        self.add_tag("Family/Jane Doe", "Jane Doe", has_face=1)
+        self.assertEqual(
+            extract_people(["Family/Jane Doe"], people_vocabulary(self.db_path)), ["Jane Doe"]
+        )
+
+    def test_a_flat_tag_that_is_not_a_person_is_ignored(self):
+        self.add_tag("Trips/Texas", "Texas", has_face=0)
+        self.assertEqual(extract_people(["Texas"], people_vocabulary(self.db_path)), [])
+
+    def test_an_existing_connection_is_reused_instead_of_opening_another(self):
+        """Opening a second connection inside a write transaction deadlocks SQLite."""
+        self.add_tag("Crew", "Crew", has_face=1)
+        conn = db.connect(self.db_path)
+        try:
+            conn.execute("BEGIN EXCLUSIVE")
+            conn.execute(
+                "INSERT INTO tag_taxonomy (tag, parent_id, name, has_face) VALUES (?, ?, ?, ?)",
+                ("Crew/Temp", None, "Temp", 1),
+            )
+            people = extract_people(["Crew/Jane Doe"], people_vocabulary(conn=conn))
+            self.assertEqual(people, ["Jane Doe"])
+        finally:
+            conn.rollback()
+            conn.close()
+
+
+class TestParseYearFromMetadata(unittest.TestCase):
+    """dates.photo_year of a photo: its Date Taken, else a year in its names."""
+
+    def year(self, raw=None, path=None):
+        return photo_year(raw, path, "photo")
+
+    def test_prefers_the_exif_capture_date(self):
+        self.assertEqual(self.year({"EXIF:DateTimeOriginal": "2014:07:04 10:00:00"}), 2014)
+
+    def test_falls_back_through_the_documented_key_order(self):
+        self.assertEqual(self.year({"EXIF:CreateDate": "2011:01:01 00:00:00"}), 2011)
+
+    def test_rejects_implausible_years(self):
+        self.assertIsNone(self.year({"EXIF:DateTimeOriginal": "0000:00:00 00:00:00"}))
+
+    def test_falls_back_to_a_year_in_the_filename(self):
+        self.assertEqual(self.year(path=r"D:\Library\misc\1998 birthday.jpg"), 1998)
+
+    def test_falls_back_to_a_year_in_a_folder_name(self):
+        self.assertEqual(self.year(path=r"D:\Library\1998\Christmas\IMG_0001.jpg"), 1998)
+
+    def test_the_filename_wins_over_a_folder(self):
+        self.assertEqual(self.year(path=r"D:\Library\1998\2001 party.jpg"), 2001)
+
+    def test_the_nearest_folder_wins_over_a_distant_one(self):
+        self.assertEqual(self.year(path=r"D:\1990\2005 Trip\IMG_0001.jpg"), 2005)
+
+    def test_exif_wins_over_the_path(self):
+        self.assertEqual(self.year({"EXIF:DateTimeOriginal": "2014:07:04 10:00:00"},
+                                   r"D:\Library\1998\IMG_0001.jpg"), 2014)
+
+    def test_returns_none_when_nothing_is_datable(self):
+        self.assertIsNone(self.year(path=r"D:\Library\IMG_0001.jpg"))
+
+    def test_tolerates_a_list_valued_date_tag(self):
+        self.assertEqual(self.year({"EXIF:DateTimeOriginal": ["2014:07:04 10:00:00"]}), 2014)
+
+    def test_a_four_digit_number_that_is_not_a_year_is_skipped(self):
+        self.assertIsNone(self.year(path=r"D:\Library\IMG_9999.jpg"))
+
+
+class TestBuildPhotoUIRecord(unittest.TestCase):
+    def test_carries_the_core_fields_through(self):
+        meta = {
+            "tags": ["Trips/Texas"],
+            "people": ["Jane Doe"],
+            "captions": ["A trip"],
+            # The title is read from what the file holds (fields.title_of), as the save compares it (#2582).
+            "raw_metadata": {"EXIF:DateTimeOriginal": "2014:07:04 10:00:00", "XMP:Title": "A trip"},
+        }
+        rec = page_record(r"D:\Library\a.jpg", meta, mtime=123.0, size=456)
+        self.assertEqual(rec["filename"], "a.jpg")
+        self.assertEqual(rec["tags"], ["Trips/Texas"])
+        self.assertEqual(rec["people"], ["Jane Doe"])
+        self.assertEqual(rec["title"], "A trip")
+        self.assertEqual(rec["mtime"], 123.0)
+        self.assertEqual(rec["size"], 456)
+        self.assertEqual(rec["year"], "2014")
+
+    def test_the_camera_and_the_lens_are_named_as_a_search_finds_them(self):
+        read = photo_rows.as_read(r"D:\Library\a.jpg", {
+            "EXIF:Make": "Lanternfly", "EXIF:Model": "Pixel 8 Pro", "EXIF:LensModel": "Objectif Elan 35mm"})
+        rec = page_record(r"D:\Library\a.jpg", read)
+        self.assertEqual(("Lanternfly Pixel 8 Pro", "Objectif Elan 35mm"), (rec["camera"], rec["lens"]))
+
+    def test_a_photo_that_names_no_camera_has_empty_text_not_none(self):
+        """The page joins what there is: a scan, and a record built of a row never read."""
+        for meta in ({}, {"raw_metadata": {"XMP:Subject": ["a"]}}):
+            rec = page_record(r"D:\Library\a.jpg", meta)
+            self.assertEqual(("", ""), (rec["camera"], rec["lens"]))
+
+    def test_year_is_the_string_unknown_when_undatable(self):
+        """Callers compare this field, so it must never be None or an int."""
+        rec = page_record(r"D:\Library\a.jpg", {})
+        self.assertEqual(rec["year"], "Unknown")
+        self.assertIsInstance(rec["year"], str)
+
+    def test_missing_captions_give_an_empty_title(self):
+        self.assertEqual(page_record(r"D:\a.jpg", {})["title"], "")
+
+
+class TestSanitizeFilename(unittest.TestCase):
+    def test_replaces_every_reserved_character(self):
+        cleaned = sanitize_filename('a<b>c:d"e/f\\g|h?i*j')
+        for bad in '<>:"/\\|?*':
+            self.assertNotIn(bad, cleaned)
+
+    def test_strips_surrounding_whitespace(self):
+        self.assertEqual(sanitize_filename("  name  "), "name")
+
+    def test_removes_unprintable_characters(self):
+        self.assertEqual(sanitize_filename("na\x00me"), "name")
+
+    def test_leaves_an_ordinary_name_alone(self):
+        self.assertEqual(sanitize_filename("2014 - 01 - Beach day"), "2014 - 01 - Beach day")
+
+
+class TestDeriveCaptionFromTags(unittest.TestCase):
+    def test_no_tags_gives_no_caption(self):
+        self.assertIsNone(derive_caption_from_tags([]))
+
+    def test_a_single_person(self):
+        self.assertEqual(derive_caption_from_tags(["Family/Jane Doe"]), "Jane Doe")
+
+    def test_two_people_are_joined_with_and(self):
+        caption = derive_caption_from_tags(["Family/Jane Doe", "Family/Bob Roe"])
+        self.assertEqual(caption, "Bob Roe and Jane Doe")
+
+    def test_three_people_use_an_oxford_comma(self):
+        """Ordering follows the full tag path, so Family/* precedes Friends/*."""
+        caption = derive_caption_from_tags(
+            ["Family/Jane Doe", "Family/Bob Roe", "Friends/Amy Poe"]
+        )
+        self.assertEqual(caption, "Bob Roe, Jane Doe, and Amy Poe")
+
+    def test_activity_follows_people_after_a_dash(self):
+        caption = derive_caption_from_tags(["Family/Jane Doe", "Activity/Birthday"])
+        self.assertEqual(caption, "Jane Doe - Birthday")
+
+    def test_location_follows_after_a_comma(self):
+        caption = derive_caption_from_tags(
+            ["Family/Jane Doe", "Activity/Birthday", "Trips/Texas"]
+        )
+        self.assertEqual(caption, "Jane Doe - Birthday, Texas")
+
+    def test_activity_alone_becomes_the_caption(self):
+        self.assertEqual(derive_caption_from_tags(["Activity/Birthday"]), "Birthday")
+
+    def test_location_alone_becomes_the_caption(self):
+        self.assertEqual(derive_caption_from_tags(["Trips/Texas"]), "Texas")
+
+    def test_other_tags_are_used_as_a_last_resort(self):
+        self.assertEqual(derive_caption_from_tags(["Holidays/Christmas"]), "Christmas")
+
+    def test_output_is_deterministic_regardless_of_input_order(self):
+        a = derive_caption_from_tags(["Family/Jane Doe", "Family/Bob Roe"])
+        b = derive_caption_from_tags(["Family/Bob Roe", "Family/Jane Doe"])
+        self.assertEqual(a, b)
+
+    def test_duplicate_tags_appear_once(self):
+        caption = derive_caption_from_tags(["Family/Jane Doe", "Family/Jane Doe"])
+        self.assertEqual(caption, "Jane Doe")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

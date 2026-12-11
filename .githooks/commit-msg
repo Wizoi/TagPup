@@ -1,0 +1,16 @@
+#!/bin/sh
+# git's commit-msg hook (`git config core.hooksPath .githooks`; DECISIONS 2026-12-09, #4206): the merge budget,
+# judged on the commit that makes a merge, however the merge was typed (.claude/hooks/merge-budget.mjs says the rules).
+# Git runs it at the top of the working tree (a worktree's own), the final message in $1.
+#
+# A commit that makes no merge (no MERGE_HEAD, found where git keeps it: a worktree's .git is a file) is not looked
+# at, and never needs node. A merge with no node to judge it is refused, loudly: a guard that cannot run must not let
+# the merge through unseen.
+merge_head=$(git rev-parse --git-path MERGE_HEAD)
+[ -f "$merge_head" ] || exit 0
+if ! command -v node >/dev/null 2>&1; then
+  echo "The merge budget cannot judge this merge: node is not on the PATH of git's hook shell (.githooks/commit-msg)." >&2
+  echo "The merge is not committed and is still in progress: put node on the PATH and git commit again, or git merge --abort." >&2
+  exit 1
+fi
+exec node "$(dirname "$0")/../.claude/hooks/merge-budget.mjs" --commit-msg "$1"

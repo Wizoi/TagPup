@@ -1,0 +1,146 @@
+// What every feature uses: the address bar, the names the library knows.
+import { api } from './common/api.js';
+import { choosePerson } from './common/person-choice.js';
+import { PeopleDirectory, personTitle, sortedTags } from './common/vocabulary.js';
+import { state } from './state.js';
+import { upper } from './hooks.js';
+import { modeSelect, showMatchedToggle } from './elements.js';
+
+// ------------------------------------------------------------------ paths --
+// Every photo and folder path the server sends is already in one spelling -- the
+// native absolute path, exactly as the database holds it -- so server paths can
+// be compared with `===` and are never rewritten here. pathKey and samePath
+// (web/common/paths.js) are for paths from anywhere else: the ?photo= in the URL,
+// or what the native Browse dialog returned (forward slashes). tests/frontend/
+// path-helpers.test.mjs fails on a separator conversion anywhere else.
+
+export function updateURLParams() {
+    const params = new URLSearchParams(window.location.search);
+    params.set('mode', modeSelect.value);
+    const mode = modeSelect.value;
+    if (mode === 'face-matching' || mode === 'unmatched-faces') {
+        if (state.activePersonName) {
+            params.set('person', state.activePersonName);
+        } else {
+            params.delete('person');
+        }
+        if (state.activePersonName && state.activePersonId !== null) {
+            params.set('person_id', String(state.activePersonId));
+        } else {
+            params.delete('person_id');
+        }
+        params.delete('photo');
+        params.delete('show_matched');
+    } else {
+        if (state.activePhotoPath) {
+            params.set('photo', state.activePhotoPath);
+        } else {
+            params.delete('photo');
+        }
+        params.delete('person');
+        if (showMatchedToggle && showMatchedToggle.checked) {
+            params.set('show_matched', 'true');
+        } else {
+            params.delete('show_matched');
+        }
+    }
+    window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+}
+
+// ------------------------------------------------------------ the sidebar's groups --
+// A year or folder of Folder Matches, opened or closed: its list shown, the chevron, and
+// what its toggle button tells the keyboard (aria-expanded). Every place that opens a
+// group comes here: the header's click, the search, and the photo the page selects.
+export function showGroup(header, content, open) {
+    content.style.display = open ? 'block' : 'none';
+    const chevron = header.querySelector('.chevron-icon');
+    if (chevron) chevron.textContent = open ? '\u25BE' : '\u25B8';
+    const toggle = header.querySelector('.tree-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', String(open));
+}
+
+// The people with a tag, by id: everyone, hidden from autocomplete or not -- who a typed name is and the label of each
+// (identity by id) -- and, read apart, those not hidden: what is offered while typing.
+export function fetchKnownPeople() {
+    const read = (url) => api.fetch(url).then(res => (res.ok ? res.json() : []));
+    read('/api/people?include_hidden=1')
+        .then(data => { state.people = new PeopleDirectory(data); })
+        .catch(err => console.error('Error fetching the people:', err));
+    read('/api/people')
+        .then(data => {
+            state.offeredPeople = new PeopleDirectory(data);
+            updatePeopleDatalist();
+        })
+        .catch(err => console.error('Error fetching the people offered:', err));
+}
+
+/**
+ * Who typed text means: the person (their id with them), after asking which when two people have the name, or a name no tag has.
+ * Resolves to {person}, or {name} -- a new person: every person has a tag, the hidden ones too -- or null when nothing was typed
+ * or the question was declined.
+ */
+export function resolveTyped(text, title = 'Which person?') {
+    const found = state.people.match(text);
+    if (found.kind === 'person') return Promise.resolve({ person: found.person });
+    if (found.kind === 'new') {
+        return Promise.resolve({ name: found.name });
+    }
+    if (found.kind === 'choose') {
+        return choosePerson(found.people, {
+            title, about: `${found.people.length} people are called ${found.people[0].name}.`,
+        }).then(person => (person ? { person } : null));
+    }
+    return Promise.resolve(null);
+}
+
+/**
+ * A write refused with 404 says the person it named is gone (merged or deleted in another window; identity by id never makes
+ * anyone of a stale id): what this page holds of the people is out of date, so it reads the lists again. The refusal's own words
+ * are the caller's to show.
+ */
+export function personGone(status) {
+    if (status !== 404) return;
+    fetchKnownPeople();
+    if (upper.fetchPeopleWithCounts) upper.fetchPeopleWithCounts(true, true);
+}
+
+/** The name of the person a list row names (its nested `person`, else the id looked up, else the name). */
+export function labelOfPerson(name, personId = null, person = null) {
+    const found = person || (personId !== null && personId !== undefined ? state.people.ofId(personId) : null);
+    return found ? found.name : String(name ?? '');
+}
+
+/** The person a face's suggestion names, as a request names them: {id, name} (the id when the server sent it). */
+export function suggestedWho(face) {
+    const id = face.suggested_person_id !== undefined ? face.suggested_person_id : null;
+    const known = id !== null ? state.people.ofId(id) : null;
+    return known || { id, name: face.suggested_name };
+}
+
+/** What shows for a face's suggested person: their name. */
+export function suggestedLabel(face) {
+    return labelOfPerson(face.suggested_name, face.suggested_person_id !== undefined ? face.suggested_person_id : null);
+}
+
+/** The hover text for the same: the full tag. */
+export function titleOfPerson(name, personId = null, person = null) {
+    const found = person || (personId !== null && personId !== undefined ? state.people.ofId(personId) : null);
+    return found ? personTitle(found) : String(name ?? '');
+}
+
+// Update global datalist elements with known people: a name (two people who share it are one entry: typing it asks which).
+function updatePeopleDatalist() {
+    const datalist = document.getElementById('people-datalist');
+    if (!datalist) return;
+    datalist.innerHTML = '';
+    const offered = new Map();
+    // A person is offered by their name, with their tag as the hover; one hidden from autocomplete is not offered.
+    for (const person of state.offeredPeople.all()) offered.set(person.name, person);
+    sortedTags(offered.keys()).forEach(text => {
+        const option = document.createElement('option');
+        option.value = text;
+        const person = offered.get(text);
+        if (person) option.title = personTitle(person);
+        datalist.appendChild(option);
+    });
+}

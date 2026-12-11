@@ -1,0 +1,331 @@
+/* The tag editor (web/common/tag-editor.js): the Tags page of the workbench (.tag-editor-page) and its delete question
+   (.tag-editor-conflict, a dialog over it). Its own class names, so no page's .modal-* rules reach it; the palette is
+   the theme's (--bg-*, --text-*, --accent, --border-color) and the buttons the page's .btn. */
+
+.tag-editor {
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+}
+
+.tag-editor-page {
+    display: flex;
+    flex-direction: column;
+    max-width: 760px;
+}
+
+/* The tree fills the window below the header and the controls; it scrolls, the page does not. */
+.tag-editor-page .tag-editor-tree {
+    max-height: calc(100vh - 240px);
+}
+
+.tag-editor-problem {
+    color: var(--danger);
+    margin: 0 0 8px;
+}
+
+.tag-editor-conflict {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: var(--scrim);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+    opacity: 0;
+    pointer-events: none;
+    /* Closed, it is out of the Tab order too, not only out of sight: visibility hidden, once the fade is done. */
+    visibility: hidden;
+    transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+
+.tag-editor-conflict.active {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
+    transition: opacity 0.2s ease;
+}
+
+.tag-editor-dialog {
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    width: 90%;
+    max-width: 650px;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+}
+
+.tag-editor-header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.tag-editor-header h2 {
+    font-family: var(--font-sans);
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+}
+
+.tag-editor-close {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 24px;
+    cursor: pointer;
+    transition: color 0.2s;
+}
+
+.tag-editor-close:hover {
+    color: var(--text-primary);
+}
+
+.tag-editor-body {
+    padding: 24px;
+    overflow-y: auto;
+    flex: 1;
+}
+
+.tag-editor-tree {
+    min-height: 200px;
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 10px;
+    background: var(--bg-primary);
+    border-radius: var(--radius);
+}
+
+.tag-editor-footer {
+    padding: 16px 24px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+}
+
+/* Where the editor says what it is doing. */
+.tag-editor-status {
+    min-height: 18px;
+    margin: 8px 0 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+/* The tree */
+.tag-editor .taxonomy-controls {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.tag-editor .taxonomy-search-input {
+    flex: 1;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 8px 14px;
+    border-radius: var(--radius);
+    font-family: var(--font-sans);
+    outline: none;
+}
+
+.tag-editor .taxonomy-search-input:focus {
+    border-color: var(--accent);
+}
+
+.tag-editor .taxonomy-tree-list {
+    list-style-type: none;
+    padding-left: 0;
+}
+
+.tag-editor .taxonomy-node {
+    margin: 6px 0;
+}
+
+.tag-editor .taxonomy-node-content {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    transition: background-color 0.2s, border-color 0.2s;
+}
+
+.tag-editor .taxonomy-node-content:hover {
+    background-color: var(--line-soft);
+    border-color: var(--border-color);
+}
+
+.tag-editor .taxonomy-node-expander {
+    cursor: pointer;
+    font-size: 12px;
+    width: 16px;
+    display: inline-flex;
+    justify-content: center;
+    color: var(--text-secondary);
+    user-select: none;
+}
+
+.tag-editor .taxonomy-node-name {
+    font-weight: 500;
+    flex: 1;
+}
+
+.tag-editor .taxonomy-node-meta {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-right: 8px;
+}
+
+.tag-editor .taxonomy-node-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tag-editor .taxonomy-node-badge {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: var(--radius);
+    font-weight: 600;
+}
+
+.tag-editor .badge-people {
+    background-color: var(--surface-3);
+    color: var(--text-primary);
+}
+
+.tag-editor .taxonomy-sublist {
+    list-style-type: none;
+    padding-left: 20px;
+    border-left: 1px dashed var(--border-color);
+    margin-left: 7px;
+}
+
+.tag-editor .taxonomy-sublist.hidden {
+    display: none;
+}
+
+/* The delete check's choices */
+.tag-editor .placement-options {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 16px 0;
+}
+
+.tag-editor .placement-option-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s;
+    font-size: 14px;
+}
+
+.tag-editor .placement-option-label:hover {
+    background-color: var(--surface-3);
+}
+
+.tag-editor .placement-option-label input[type="radio"]:checked + span {
+    color: var(--accent-text);
+    font-weight: 600;
+}
+
+/* A root's Face Matching switch */
+.tag-editor .switch {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 20px;
+}
+
+.tag-editor .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.tag-editor .slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    transition: .3s;
+    border-radius: var(--radius-pill);
+}
+
+.tag-editor .slider:before {
+    position: absolute;
+    content: "";
+    height: 12px;
+    width: 12px;
+    left: 3px;
+    bottom: 3px;
+    background-color: var(--text-primary);
+    transition: .3s;
+    border-radius: var(--radius-pill);
+}
+
+.tag-editor input:checked + .slider {
+    background-color: var(--accent);
+    border-color: var(--accent);
+}
+
+.tag-editor input:checked + .slider:before {
+    transform: translateX(14px);
+}
+
+/* What an action in flight, a tag just made or moved, and a note to the person look like.
+   [hidden] is said again because the rows set their own display. */
+.tag-editor [hidden] {
+    display: none !important;
+}
+
+.tag-editor .taxonomy-node-busy {
+    font-size: 12px;
+    font-style: italic;
+    color: var(--accent-text);
+    margin-right: 8px;
+}
+
+.tag-editor .taxonomy-busy > .taxonomy-node-content {
+    border-color: var(--accent);
+}
+
+.tag-editor .taxonomy-node-content.taxonomy-flash {
+    background-color: var(--surface-3);
+    border-color: var(--accent);
+}
+
+.tag-editor .tag-editor-empty {
+    color: var(--text-secondary);
+    text-align: center;
+    padding: 20px;
+}
+
+.tag-editor .tag-editor-notice {
+    min-height: 18px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}

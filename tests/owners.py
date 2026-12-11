@@ -1,0 +1,793 @@
+"""Which domain owner each test file belongs to, which scenario a scenario file runs, and each file's size. Read by
+tools/run_tests.py (--owner, --scenarios, --size, the per-owner line), tests/test_the_test_map.py; written like tests/tiers.py, by hand, in the commit that adds a test file.
+
+    OWNERS     the six domain owners (docs/OWNERS.md): their charters are .claude/agents/tagpup-owner-<data, people,
+               files, media, views-ai, integration>.md; `apps` is Integration and apps.
+    SCENARIOS  {id: (owner, one sentence)}: a flow a person lives through. The letter of an id is its owner's (D data,
+               P people, F files, C media (clips), V views, I apps). A charter lists its ids; a scenario file names the ones it runs,
+               one or more (its owner is the owner of its first; test_roots_scenarios is D7 and I6).
+    FILES      {test file: (owner, kind, scenario ids)} for every tests/test_*.py (the module name) and every
+               tests/frontend/*.test.mjs (the file name).
+    SIZES      {test file: size} for every tests/test_*.py: the most its tests reach for, in SIZE_ORDER: pure
+               (Python only), sqlite (a database), subprocess (a process, or a Flask app: its routes start
+               ExifTool), browser (a real server under a real page). Derived from the names the file uses and
+               kept by tests/test_every_test_file_has_its_size.py, which prints the _SIZES to paste; a page
+               test (node) counts as browser.
+    kind       scenario (runs a flow, names its ids), unit (one module's behaviour), migration (a schema step), guard (a
+               rule about the source text), unmapped (legacy: no import or name placed it; apps owns it until it is
+               placed; the count may only go down, tests/test_the_test_map.py).
+
+A file got its owner from the module of tagpup/ (or the page module of web/) it imports most, through the Scope in the
+owner charter that lists it; a file naming no scope module was placed by its name or by hand. A new test file is added
+to _FILES below under its owner; the guard names a file that is not.
+"""
+OWNERS = ("data", "people", "files", "media", "views", "apps")
+KINDS = ("scenario", "unit", "migration", "guard", "unmapped")
+#: Finding numbers a test file once cited and may stop citing: only a number listed here may leave tests/findings_cited.txt's set.
+RETIRED = frozenset({
+    745,   # the supervisor's hung-path finding: the supervisor is deleted (DECISIONS 2026-10-11); its test went with it
+    80,    # migration below the baseline deleted (migration 4's face counter); its test went with it (owner, 2026-10-15)
+    81,    # migration below the baseline deleted (migration 4's photo id counter); its test went with it
+    82,    # migration below the baseline deleted (migration 4's stored form of a never-indexed photo); its test went with it
+    83,    # migration below the baseline deleted (migration 4 with foreign keys on); its test went with it
+    96,    # migration below the baseline deleted (migration 7's saved suggestions under two folders); its test went with it
+    753,   # migration below the baseline deleted (migration 24's word index being made, answered 503); its test went with it
+    250,   # refresh_rows' planner reading a row never read: the planner is deleted (DECISIONS 2026-10-28); its test went with it
+    2427,  # the JPEG segment census's count of a LONG Orientation: the census is retired (owner, 2026-12-07); its test went with it
+    1490,  # ExifTool's batch read refused then read a photo at a time: ExifTool's read arm left the product (X2); its test went with it
+    271,   # a journaled write's values and clears in one ExifTool command: ExifTool's write left the product (P1 cut 2b, X5)
+    282,   # the DocumentID in the same ExifTool command as the fields: ExifTool's write left the product (P1 cut 2b, X5)
+    1355,  # an ExifTool write retried with -m for a minor fault: ExifTool's write left the product (P1 cut 2b, X5)
+    2009,  # a photo whose XMP ExifTool calls minor takes ExifTool's write (-m): ExifTool's write left the product (X5)
+    2015,  # a failed ExifTool bake logged its error below its warning: the bake is the library's, no ExifTool (X5); the
+           # session's logging is the tests' oracle's alone (tests/oracle.py)
+})
+
+SCENARIOS = {
+    "D1": ("data", "A library one migration behind, or newer than the code, is served or refused at start without losing a row."),
+    "D2": ("data", "A change is one journaled step and Undo puts every row of it back."),
+    "D3": ("data", "A crash between writing and done, or a restart part-way through a write, is finished at the next start."),
+    "D4": ("data", "A snapshot restore puts the library back as it was, a monthly from before the library had roots included, under a running index; one below the baseline is refused."),
+    "D5": ("data", "Every writer rebuilds the derived rows in its own transaction."),
+    "D6": ("data", "A library's settings are its own: stamped, changed, undone, and read by the next run."),
+    "D7": ("data", "The folders a library holds (roots) are stored, verified and followed through the same flows with and without them."),
+    "D9": ("data", "A run nests under the run of its library that queued it and says how far it got, at most every 10 s, skipped while the library is written, never a path; one gone or another process's is left alone."),
+    "D10": ("data", "A folder removed from either app takes its rows and faces and leaves its files; it is refused while it, a folder above it or a folder below it waits or is indexed in that library, never in another library holding it."),
+    "D8": ("data", "A library kept at the baseline meets an additive and a destructive step: interrupted, two openers, a failing check, a backup, an older app, undoable; one below the baseline is refused untouched; the owner's library at 32 meets the real 33, at 33 the real 34, at 34 the real 35, at 35 the real 36, at 36 the real 37, and at 37 the real 38."),
+    "D11": ("data", "The write audit's files read back whole after a kill cut a record short, a byte gone bad (that record passed over and said, the next ones read) and a newer format refused; a review's record read back beside the writes', what is owed a review by time and path, never by change id, and a record of a kind a newer TagPup wrote read and left out, never raised; two processes keep one library's at once, none interleaved; an audit folder that cannot be written raises nothing; the library's cap, lowered by a journaled change and undone, removes the oldest files at the next new file, never the one being written; years of saves hold only each path's stamps since its newest trusted record."),
+    "D12": ("data", "Undoing a change on the library's History page: twenty lines at a time and Show more on a long journal, rehearsed then confirmed, two presses ask one undo, a group's writes newest first, stopped part-way it says what the server put back and the list shows what is left; leaving drops a rehearsal and waits for an undo being made; the page left (TagPup, TagTuner, either port) reads again on return (a tab, Back from the browser's cache) only after an undo of its library that changed something, and once beside a tag edit made since; on TagPup, Ctrl+Z and the header's Undo take back the last Ctrl+D copy or Apply All (each attempt of a Retry, newest first) by the same route, one ask to apply each that the server rehearses, a refusal or the server's error said with nothing written and Undo offered again, stopped at an earlier attempt saying what it put back, two presses one undo, Ctrl+Z while the copy's write is out waiting for it, an answer that never came said and the folder read again, another folder opened between still the same change, and a write to files only offering no Undo, saying why."),
+    "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
+    "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
+    "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
+    "P4": ("people", "Name faces from tags runs as a resumable job: a restart in the middle settles, a second click does not repeat."),
+    "P5": ("people", "A tree edit (new, rename, merge, move) keeps every photo, face and filing in step."),
+    "P6": ("people", "Two cousins called alike under two groups are named by id; a typed bare name that fits both is refused, naming both paths."),
+    "P7": ("people", "Identify Faces: ignore, assign, restore and undo, against the real server."),
+    "P10": ("people", "A library on its face model: a new photo is indexed and Suggested by it, the face under the floor not made, and Name faces from tags reads its vectors by its own cuts."),
+    "P11": ("people", "The same face gets the same nearest person in Suggest, Identify, the strip, the boxes and Name faces from tags, a person who changed over the years by the faces of the face's own years, an undated face by every year."),
+    "P12": ("people", "A face in the background of its picture (under 2% of the shorter side the photo's row stores) is hidden by the strip and offered or named by none of Organize, Suggest, Name faces from tags and cluster-faces; on a photo of no stored size it is in the background nowhere."),
+    "P14": ("people", "Editing the tags on their page (the workbench's #tags): reached by the rail on either app's port, Name "
+            "faces from tags pressed twice starts one job, an edit under way goes on while another view is shown and leaving "
+            "asks, and TagPup and TagTuner read their tag lists again when looked at again (a tab shown, a window beside it focused), never with no edit made, nor in a browser keeping no cookies."),
+    "P13": ("people", "A clip's people are the people its frames show: seen in one frame or four, offered once by the one matrix, Apply All writes the tag and the clip's photo_people row follows, nothing of a face is stored, frames unreadable is tags only, a cancel keeps nothing."),
+    "V19": ("people", "Somebody tags the open photo while its faces are shown: the strip keeps its cards, never 'Loading', until the new answer replaces them in one step, and is read again only when the save's reply lists a face of it (named by the one-face rule, unnamed by a person taken off, named again), never for a reply that lists none; a face named by its card, its person then taken off by the pill; two quick saves, another photo chosen meanwhile, back to the grid and the same photo again, an undo of the open photo, a failed read, the focus on a card, a save during a naming or during the first read."),
+    "F1": ("files", "A photo write is journaled, one at a time, read back; a click three times writes once."),
+    "F2": ("files", "The indexer writes nothing into a photo that does not decode; nothing is written into a folder the library does not hold."),
+    "F3": ("files", "A bulk edit over many photos: dry run first, a crash or a share that stops answering part-way, then resume."),
+    "F4": ("files", "A folder renamed or a photo moved is followed by sync and the watcher; sync never writes a file, and removes only a row it looked for and did not find, its root confirmed there."),
+    "F5": ("files", "Two libraries holding one folder stay each their own."),
+    "F6": ("files", "A row never claims more than was read: an index or a partial write stamps only what described the file."),
+    "F7": ("files", "A share asleep is not missing."),
+    "F8": ("files", "Just look edits a file only, and delete, rename and the recycle bin keep their rules."),
+    "F9": ("files", "A run holds one map of the roots; a root moved meanwhile stops a write with a sentence."),
+    "F10": ("files", "One photo whatever its path's spelling."),
+    "F11": ("files", "Add a folder: it is queued, indexed by the CLI with progress, its photos' bakes read from their files under the library's keys, followed from every entry point, when it recorded a photo, by a matching of the faces it made that writes nothing, and a second run reads nothing."),
+    "F12": ("files", "A photo's or a clip's fields read and written as the oracle reads them: every corpus item read, each operation written, read back, written again and undone, and a file cut short, not a photo, held open, read-only or on a share that does not answer."),
+    "F13": ("files", "Every photo file a write marks done or undone leaves one audit record: a patch's header before and after, a rewrite's picture checksum from the picture check, the stamps the write's reply carries; a kill between the file and its row leaves none, and the next start's settle records it, its bytes not seen; a write that fails leaves none; a full disk writes the photo and says the record was not kept; a long save keeps its records a chunk at a time."),
+    "F14": ("files", "Once a day each file a write changed since its last review is read through: a picture damaged after its write at a 64-byte stride found damaged once, said with its path and counted by the doctor until a later write's review finds it whole; one reviewed whole not read again until a newer write; a run stopped or killed part way keeps what it reviewed; a share slow to wake is waited for once and every file reviewed; a share asleep or a file busy or renamed is not reached and stays owed; two runs at once, the second refused by the job's claim; an update stops it at its next file; each library reviews its own; a big first day stops at its hour; a file another program changed, its picture as long or not, is changed and decoded, never damaged on its CRC, and tagged by a patch after is decoded, never held to the CRC from before; a clip read through, its boxes walked."),
+    "F15": ("files", "A library read before reads were by grouped names alone, and one read since, read alike: an old row (each field grouped and again bare, as the rows read before 2026-11-29 held them) and a new read of the same photo and clip give the page and the gear search the same date, title, captions, tags, DocumentID, camera and lens, and so does a library of both (an index stopped part way); a clip's title and camera in QuickTime alone and a photo's camera in XMP alone are read by name; Smart Rename and the caption check read a clip's QuickTime title by field; a bulk tag, a save and its undo on an old row leave every reader as a fresh read."),
+    "F16": ("files", "Somebody writes a photo's caption beside its title: a photo holding one opens its box and shows it, "
+            "and is no edit (stored with CRLF too); edited and saved it names the caption the page read, and an undo from "
+            "History shows it back, in a folder or a library view; a titled photo's box opens by its pencil, Enter is a new "
+            "line, the pencil does not close over text typed however fast it is pressed, Ctrl+S writes it; an untitled "
+            "photo's caption waits for a title the same save may give, and a title (the panel's or a card's) is not cleared "
+            "under a caption, in the server's words, the two cleared together going; a caption or a title typed while a save "
+            "that renames the photo is out is kept; moving off asks; a save refused as changed on disk keeps the text; a "
+            "clip's box is inert; a refresh bringing a caption opens the box without taking the title being typed."),
+    "C1": ("media", "A clip in a folder is indexed as a row of kind video, dated by its XMP dates first, then its QuickTime ones, its vector made of its frames after the photos; the owed scan never queues it again, the folder view lists it beside its photos, and the photos beside it are indexed as before; sync follows a clip moved or renamed and reads again one whose copy went on; a clip cut short is a row never decoded, tried again by every index; an index stopped part-way makes the rest next time; two libraries holding one folder of clips keep their own rows."),
+    "C2": ("media", "A clip's tags and title are written in place into its XMP, never by ExifTool's rewrite: a selection of photos and clips tagged writes both, a clip the patch cannot place is refused before anything is written, a cleared title frees its QuickTime title and its undo gives it back, a tag save undone from History puts its XMP back; a clip's Windows Tags moved into its XMP free its Windows Xtra in the same patch, a second move and a clip with no Windows Tags write nothing, and its undo gives the Xtra back; the one-time move over a library (a dry run reads and writes nothing, nor settles a change left half done; --apply refused while the app runs, --limit, Ctrl+C and a re-run continuing, a clip open in a player refused while the others go, a share away left for the next run, a tag not in the tree left as it is, the tags a clip holds kept); a write cut short is settled by its bytes at the next start (written again, cut back, recorded, or a conflict), two writes of one clip run one after the other, and the player streams it at its new size; a turn naming a clip, or a time shift over its folder, leaves its file as it was with a sentence, the photos beside it written."),
+    "C3": ("media", "A clip of a folder the library holds is Smart Renamed with the photos (a day's selection, its button, a Save after its title), the name it had kept first in its XMP, undone from History; a clip the patch cannot place keeps its name with a sentence while the photos beside it are renamed, a rename stopped part-way and run again renames with the names kept, a second library finds it by the name it kept, and a clip of a folder the library does not hold keeps its name."),
+    "C4": ("media", "A clip of up to 2 GiB is deleted as a photo is (from a share through this PC, its copy whole, its vector, frames and poster with it, other writers let in after each clip of a bulk delete, its stream refused while it is deleted); a larger one, or a file its own drive's Recycle Bin would not keep, or one from a share whose copy this PC's Recycle Bin would not keep (full: 'The Recycle Bin is full: delete permanently instead?'; the Bin still keeps what it has room for), is deleted for good only once the owner confirmed the warning naming it (no copy made or counted; unconfirmed, or a question that did not name it, nothing touched), the reply saying for good; one held open, or whose size cannot be read, is left with its row and a sentence."),
+    "C5": ("media", "A clip's Date Taken is written into its XMP dates (xmp:CreateDate only where it holds one), every QuickTime header's creation time (movie, each track, each media; at its own width, local time written as UTC) set with it in the one patch, each box given back by the undo, and no header written without its XMP date; a date no header holds (before 1904, after early 2040, not to the second) refused with a sentence, nothing written; its row and the library's order following; undone from History, the old xmp:CreateDate given back; refused outside the library while the held clip is dated; a date save cut short settled by its bytes at the next start; a clip whose file holds no date dated by the date in its file name (never its folder's, never a photo's), a real date or a date saved winning, and a clip with no date at all keeping no year (the owner dates it by hand); the one-off that wrote the name's date into the clips' XMP is deleted (change 8261, undone from History as a save is); the one-off writing each clip's Date Taken into its headers (a zero header, or one the owner's list names, the 8 to 10 hours it keeps left out; a dry run, --limit, Ctrl+C and a re-run continuing, refused while an app runs, a clip dated since its listing or holding the date already not counted written, a gone file and a share away said, a date no header holds refused and counted, one change undone from History)."),
+    "C6": ("media", "A tag-tree rename, merge or retire of a tag a clip holds rewrites the clip's XMP with the photos, its row following, and the tree moves once every file is rewritten."),
+    "C7": ("media", "A clip of an old format (.wmv, .mpg, .avi; an .mp4 of MPEG-4 Part 2 under its own name) is converted to H.264 and AAC in an MP4 as one change of History that is never undone: its row followed to the MP4, its title, tags and the name it had carried into the copy (its Windows Tags the tag tree holds among its tags, the copy holding no Xtra and read back before a renamed original goes; a Windows tag it cannot carry refuses it, named), its Date Taken kept in the copy's XMP and every QuickTime header, ffmpeg carrying none (a camera's .mov; an iPhone's dated with its zone, the zone in the XMP alone; an .mp4 or a .wmv dated in its XMP, its headers zero after ffmpeg; a .wmv's creation time never made one), the original deleted for good last (never binned); a conversion cut short at any step is settled at the next start, its copy on its disk before it was recorded (a power cut finds it whole); ffmpeg failing, or a copy its disk will not take, leaves the original and no temp; an original that cannot be deleted is kept, the copy in place, for the next settle; a second conversion of one clip is refused before ffmpeg runs; a clip another program writes while Convert reads it is refused CHANGED, nothing planned; the panel's Convert and Make smaller (MP4) by id answer at once with a ticket the Activity strip lists and Cancel stops, a second click and a stale stamp are refused, a shrink no smaller is withdrawn, a button that is not the clip's plan is refused."),
+    "C8": ("media", "A video played in the browser: a range answered with its bytes and capped, one that cannot be answered refused with the size, sought back and forth quickly, closed half way without holding the file, renamed while it plays ending every stream short, a share that stops answering ending the stream within its wait and the next ask answered 503 at once, an id a video in one library and a photo in another; the cards and the record say which are videos; a clip the browser cannot play (an older format, a picture it does not decode) says what it needs to play, ffprobe bounded on a share gone silent."),
+    "C9": ("media", "A clip in the grid shows its poster frame, its middle frame, kept as a photo's thumbnail is: made once (two cards at once one ffmpeg run, a folder scrolled fast at most three at once), found again by its stamp, made again once renamed or changed, its last poster shown once its file is gone; a clip cut short or a machine with no ffmpeg answered the placeholder and nothing kept, a share asleep one bounded look and no ffmpeg; `thumbs warm` making the posters ahead."),
+    "C10": ("media", "A clip's fields are read by the library from its boxes as ExifTool reads them: the shapes live clips hold (a packet with no wrapper, two item lists, headers of zeros, Apple's eng-US keys beside a udta copy) and a title in udta's (c)nam, a clip cut short or holding a box that does not fit read up to it with a sentence, a share that stops answering deciding nothing, a clip over 4 GB read by its headers alone; the camera's make, model and EXIF of each census class and each camera box (CNTH, Canon's uuid, MVTG); nothing written."),
+    "C11": ("media", "A folder of clips indexed and a clip's save read take every field the clip reader reads from its boxes, ExifTool reading no clip: a file whose first bytes tell a clip and whose name tells none (a HEIC saved as .jpg) is refused alone, an older format refused with one sentence; each class of the libraries' clips indexed as ExifTool's read recorded it, a save's read sending ExifTool nothing; a share that stops answering mid-index leaves that clip and every later one unread after one wait; a clip the reader cannot read whole, or whose XMP is in RDF's old form, fails alone, saying why, the clips beside it read."),
+    "V1": ("views", "A view lists each photo once, in the owner's order, with its count; a clip by its XMP date first, then its QuickTime one, a date of zeros no date; under the Photos / Videos filter its photos or its clips alone, the source's whole count beside."),
+    "V2": ("views", "A typed search ANDs its words and ranks nothing."),
+    "V3": ("views", "Suggest, and the analyse-only run, from start to end: a folder's photos and its clips, a clip offered tags alone (its frames read when it has no vector, why it could not be said on its entry and tried again), Apply All patching a held clip's XMP in place and Undo taking it off, a clip only looked at kept nowhere and left unwritten beside the photos written."),
+    "V4": ("views", "One process at a time has a model on the graphics card; the waiter is told who holds it."),
+    "V5": ("views", "The navigator's counts are the photos under a node, each once."),
+    "V6": ("views", "The server goes idle: models, vectors and caches are let go, and the next ask loads them again."),
+    "V7": ("views", "Select all minus the excluded: the tally, the folders and a bulk edit read the same photos under the caps, and under the Photos / Videos filter the same clips."),
+    "V8": ("views", "A write elsewhere makes the open view and the cached scan read again."),
+    "V9": ("views", "Vectors and suggestions follow their photo through rename, settle, rotate, delete and undo."),
+    "V11": ("views", "A library made on the new face model is refused the old one, nothing written, nor in a dry run."),
+    "V12": ("views", "A library switches to SigLIP 2 SO400M once the new model's vectors are made for its photos, refused with the counts before, and its undo held to the same share; each library then searches by its own model's vectors, a run on the model it began with."),
+    "V13": ("views", "The new photo model's vectors are made for a library beside its own (embed-photos): a dry run that writes nothing, a run stopped and run again that makes only the rest, a batch one write, a photo removed meanwhile given no row back, a photo edited meanwhile stamped as it was opened, a file that does not decode tried again, a drive not connected stopping the run with a sentence, two libraries holding one folder each by its own run, the turn on the card taken before the list is read, a running server giving its kept turn to the run and its next Suggest on the switched model; then the switch from the command line (set-photo-model), refused before, passes as one change of the journal, and its undo puts the old model back."),
+    "V14": ("views", "After the switch, the old photo model's vectors and Suggest's words under it are retired (retire-photo-vectors): a dry run that writes nothing, the own key's vectors and words kept byte for byte, one change a key whose undo is refused and the undo of the switch refused with the switch's sentence, a run stopped (or an app started) and run again as the same change, a switch back beside the run ending it, a photo removed meanwhile, and a library whose own model does not hold its photos refused."),
+    "V17": ("views", "The owner measures Suggest's neighbour cut for clips on a copy of a library, nothing written to it and no model loaded: a clip matched on its best of five frames against its frame 0 alone, the share of the neighbour slots clips take and the tags offered at each cut, held out by photo and by folder, ids and counts only."),
+    "V20": ("views", "Somebody takes tags off the open photo by its pills: each x is one write of the photo in the queue, asking nothing, one at a time in the order clicked; the pill stays until its write answers, then goes; a removal and a save around it keep both; a failed write keeps its pill, says why without the next write saying over it, and offers Retry while the next removal still goes; another photo opens once the photo's write answers, showing its own tags; Ctrl+D copies what the photo before holds; the photo's Delete waits for its removal; a pill taken off by the keyboard leaves the focus on the next pill or the add box."),
+    "V27": ("views", "Somebody moves on from a photo while its save is still out: the move waits, and a wait longer than a moment says so over the photo, never flashing for a save answered at once and never taking the focus; presses made meanwhile move once, the last asked; the note clears itself when the save is written and the move goes once; a save that failed with its text still in the panel asks as before and does not move; Escape or Stay here lets the waiting move go."),
+    "V18": ("views", "Somebody works the main page by the keyboard alone: Tab reaches every control the mouse does, in reading order, nothing unseen (a closed dialog), the file list one stop, an opened dialog holds the focus and gives it back."),
+    "V21": ("views", "Somebody presses Refresh on an open folder: it is synced first and its list read again once, the status line saying what was found and whether the full check that removes a gone file started, ran already, or could not; three presses during a slow answer send one, another folder opened meanwhile drops the answer, a sync that fails or is refused still reads the list and says so, and unsaved edits are asked about before anything is sent."),
+    "V22": ("views", "Somebody edits a folder's selection in Organize -- Add tag, a pill's Apply or Remove, a suggestion chip -- as a library view's: asked every time by name and count, Cancel sending nothing; one request of the paths as the folder lists them, the folder read again after; while one is out the controls say the busy sentence and a click asks nothing; a click while the question is open asks nothing more, two clicks on one pill make one request; a photo changed meanwhile is among its errors; a folder the library does not hold says files only in the question and the end sentence; more than 5,000 refused with the sentence; an answer that never comes says the edit may still be written."),
+    "V23": ("views", "On the phone page somebody walks Folders, Keywords, People or Dates down one level at a time and Back up one at a time, to the list of libraries at the top and never off the page; Show these photos and a search of words open the grid on that view (a folder with its subfolders); a section that could not be read says so with Try again, a slow reply never draws over a newer one, two quick taps open one level, an empty search does nothing, and an address naming a view opens its photos."),
+    "V24": ("views", "On the phone page somebody opens a view of tens of thousands of photos and scrolls through its thumbnails: only the window in view has its cards asked, the next as it is scrolled to; the order or Photos/Clips chosen reads the view again from the top and a reply for the order left is dropped; a clip shows its play mark and a stale photo its badge; a tap opens the photo, two quick taps one step, and Back is the grid where it was left with nothing asked again; ids or cards that could not be read say so with a Try again that works, and an empty view says why."),
+    "V25": ("views", "On the phone page somebody taps a thumbnail and looks at the photo large, swiping left and right through the view: rapid swipes go as many photos on in one step of history, the first and last go no further, a photo whose card is still being read waits for it and a reply for one swiped past is dropped, a tap zooms the file whole, and Back after the swipes is the grid with the card swiped to in view; a missing file, a picture or card that could not be read and a clip that will not play each say so and the swipe goes on; under the picture its facts (Date Taken, a title clamped to three lines with more, the people and keywords as chips, Edit) and, pulled up, the rest: a photo with no date or no keywords, 40 keywords, a clip and a record that could not be read each say what they hold, a swipe is refused while the sheet is up, rapid swipes read the facts one at a time, and a phone on its side keeps the picture's height."),
+    "V26": ("views", "On the phone page somebody opens a photo's Edit sheet and adds and takes off people and keywords, "
+            "each one path's change with no stamp; rapid x taps each have their own Undo and an Undo in time sends "
+            "nothing; a swipe, Back or the page going sends a removal still waiting, even one "
+            "behind a Save still out; the title and Date Taken save with the stamp read, a Save refused while the "
+            "folder indexes is read again and sent once more (not one with a Date Taken), the photo left meanwhile or "
+            "not, a file changed on the PC is "
+            "never written over and the text typed is kept, a dropped connection says so, a title or date left by "
+            "Back is put back when the sheet opens again, and Close with text typed asks."),
+    "V28": ("views", "Somebody marks rows of the navigator's tabs in Filter mode, any of, must or not: the marks are one "
+            "search the server reads as said (two people ANDed, one NOT another, a tab's any of ANDed with a year, a folder "
+            "with its subfolders, nothing found), the address read back (Back, a bookmark, one naming a tag deleted since) "
+            "gives the same marks, and a search made elsewhere (words, an Any-of list, Within's union of two tabs) marks no row."),
+    "V29": ("views", "Somebody turns Filter mode on and clicks rows: off it is Browse, on is remembered; rapid clicks on one "
+            "row cycle its mark in one place of the history and the last leaves it once; Ctrl-click sets any of; Back and a "
+            "bookmark give the marks and chips, a tag deleted since struck through; a filter finding nothing keeps its chips; "
+            "Clear all, the search box's Clear or the toggle clicked twice before Back arrives goes back once; a list past "
+            "the server's cap is refused with a sentence; unsaved edits in the open photo ask before any mark."),
+    "V33": ("views", "Somebody tags the photos of a folder just added while the index writes its own fields into their files: a save refused as changed on disk is read again and sent once more naming what the page read, the server writing it when the file's tags and caption are as that, the status line saying so; tags changed by someone else meanwhile, or the bake writing again before the second send, are refused again: the refusal as before, nothing merged and no third send; a photo the page no longer lists, or read again gone or unreadable, is not sent again; the next photo or folder opened meanwhile waits for it; from the refusal until the second send is answered it waits in the page, the write line saying so and closing the tab asking, refused again it waits for Retry until written or dismissed; a caption that renames the file follows the rename; two refusals in a row each go once more; a library view's photo, a grid card's title, Carry forward, a suggestion taken and the Edit Date Taken dialog's (its base naming the date the page read; another program's date refused, #3425) the same."),
+    "V34": ("views", "Somebody edits a folder's selection and moves on while it is written: another folder asks nothing and the edit's end leaves it as it is; another page asks Stay (first) or Leave, a second way out while it is asked waits its turn, and Stay says how the edit ended."),
+    "V30": ("views", "On the phone page somebody moves between its screens by the bar of tabs at the foot: a page on a "
+            "library opens on Library, one on none shows the list with no bar; each tab is one step of history however "
+            "fast it is pressed and none for the tab shown, Back walks back through the tabs to the page's first step, "
+            "Library from a level of Browse opens its top, Photos the view the Grid showed last or the whole library, the "
+            "Photo screen has no bar, Filter opens its sheet over the Grid (Back closes it, a second Back leaves the Grid), "
+            "and a phone turned keeps the bar and the screen."),
+    "V31": ("views", "On the phone page somebody filters the library from the Filter sheet over the Grid: two people and a "
+            "keyword marked any of and a keyword tapped round to not are one search, its chips above the grid; rapid taps "
+            "on one row cycle it in one place of history and a reply for a mark left is dropped; Filter over a group's, a "
+            "keyword's or a person's photos opens over the same view, its rows marked any of, nothing read again, the first "
+            "mark making it a search in the same place; Back closes the sheet "
+            "keeping the filter, a second Back leaves the Grid and Forward gives the marks back; a chip taken off after "
+            "the sheet closed stays off through Forward and Back; a reload on the sheet's step and Back keeps its marks; a "
+            "row tapped as Show closes the sheet keeps its mark; a filter finding nothing "
+            "says so with Remove and Clear all, 0 photos and Show not pressable, and Videos over marks that find only photos "
+            "says the kind finds none and offers Both; an address naming a deleted keyword gives "
+            "a struck chip; another library is another page with no chip of the first; a section that could not be read "
+            "says so with Try again; a filter at the server's cap refuses one more with its sentence and reads nothing; no "
+            "cover is asked under the sheet; six chips at 320 px are one row scrolled sideways."),
+    "V32": ("views", "Somebody adds a folder from Organize, or from Manage folders in either app, and works on it at once: "
+            "the page follows the library's queue whoever queued it from what the header's job line reads of what runs "
+            "(its reads the only reads while the index runs; at its end the index's status asked once), a Suggest run "
+            "meanwhile carrying the index's progress; it "
+            "follows on in a view of the library and back in the folder, where the list kept from before the index is not "
+            "shown; when the index ends the Library pane's folders, the open folder and the open view are read again and "
+            "the status line keeps the index's closing sentence; rapid folder switches send one ask at a time and read "
+            "again only a folder the index holds, a scan out at the end reads again as it lands, a reply for the library "
+            "left is dropped, the open folder second in line is read again at its own end only, an index that starts and "
+            "ends between two reads is seen to end by its run, a cancelled index reads nothing again, and what runs refused "
+            "mid-index says nothing wrong and the end is seen at the next answer; TagTuner reads its list again and keeps "
+            "the closing sentence with its Re-examine. The Folders tab names the folder at once, under the folder above it, marked queued "
+            "with 0, then indexing with its count filling while the tab is on screen, then its count alone on the same "
+            "row; a cancel takes it off, another library's queue never shows, and the filter and a click find it as any "
+            "folder."),
+    "V36": ("views", "On the phone page somebody writes a photo's caption from the Edit sheet: a captioned photo opens "
+            "the box under the Caption toggle, a caption stored with CRLF no edit (Close asks nothing, Save sends "
+            "nothing); a caption typed is sent with the caption read as its base, a title saved alone leaves the caption "
+            "as the file holds it; a caption changed on the PC is refused twice, the text kept, its box open; Back keeps "
+            "a caption typed as a draft that Edit puts back with its box open, the toggle tapped twice does not close it "
+            "over the text, Close asks; a clip has no toggle; a caption with no title and a title cleared under a "
+            "caption show the server's sentences, nothing checked before sending; emptying both is saved; text typed "
+            "while a Save is out is kept."),
+    "V37": ("views", "The owner opens On This Day's window of a date in every past year and its grid: Feb 28 of a year with no "
+            "29th shows a leap year's 29th, the week of Dec 30 runs into the next January, a pile of scans dated to a 1st "
+            "leaves the day and the week and stays in the month, a window in a search or a union is read as the grid reads "
+            "it, an empty one is empty, and the count is the list."),
+    "V38": ("views", "The owner opens Today on the device's date: one card a past year, newest first, a burst one pick, the "
+            "photo with most faces first and the hero (never a clip), five picks and how many more, the year's most common "
+            "title; the same date twice the same; a sparse library widens to the week, the month, the nearest day, a library "
+            "of this year alone its busiest days in turn, each saying why; two libraries each their own; a date or scope "
+            "that is none refused; TagPup opens on it as Home when its address names nothing else, a reload stays, a deep "
+            "link opens its own page, a slow first reply leaves the page usable, Back from a grid opened from it returns."),
+    "V39": ("views", "The owner looks at Today's cloud: each person and keyword counts what its grid opens (the window and "
+            "the item), what is particular to the day leads and the counts toggle puts the most photos first, an item on "
+            "one photo shows nothing, a group of people and a hidden tag stay out, 30 on the desktop and 15 on the phone, "
+            "a tag new since the last ask is weighed against the library as it is now; two libraries each their own."),
+    "V40": ("views", "Somebody opens a branch of the Folders tab: each folder on disk under it, or the library's roots, listed "
+            "once with its mark -- held, new files, on disk only (a folder of folders too, its count 0), ignored, queued then "
+            "indexing then held as the queue moves, a folder spelled in another case held --, nothing added by looking; a "
+            "share that does not answer refuses the branch with its sentence, a folder that stops answering is marked so "
+            "and the share is waited for once; Windows refusing it 403, a folder gone 400; another library's rows and "
+            "queue are not this one's marks; a folder of 1,200 folders is one listing each and one read of the library."),
+    "V41": ("views", "Somebody goes down the Folders tab of a library with roots: it starts from the roots, a branch opens "
+            "from the disk with each folder's mark and count, the library's tree merged under the same rows (one row for "
+            "two spellings, a year holding held folders counted, a folder outside the roots still a top); a library with "
+            "no roots keeps its tree; opening a branch three times while it is read is one read; a share that does not "
+            "answer keeps what was drawn and says so, opened again it asks again; the queue moving reads the open branches "
+            "again; 2,000 folders drawn through the cap; a folder on disk only opens from the disk, the year its view; "
+            "All photos above the tree opens the whole library, highlighted while open, and Back returns."),
+    "V42": ("views", "The owner shares a day of Today as one picture: a photo, a year or the window, square, phone or wide, "
+            "the year and how long ago alone unless the date, the caption or names are ticked for that share, the file "
+            "named with neither name nor caption, a clip its poster, tilted as the wall (none under Calm), nothing written "
+            "on the server; a picture that cannot be read or opened makes no file; rapid changes paint the last, rapid "
+            "presses share once, a share sheet closed is not a failure, the print shown large stays under it; the phone shares the "
+            "story's year and Back closes the sheet."),
+    "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
+    "I2": ("apps", "A write through a server update is waited out and not repeated."),
+    "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
+    "I4": ("apps", "A library one migration behind is served at start, and a request for one being migrated gets 503 at once."),
+    "I5": ("apps", "A page loaded against the real server, not a fake one."),
+    "I6": ("apps", "The same flows with and without roots, end to end."),
+    "I7": ("apps", "The CLI, the MCP server and the server act on one library at once."),
+    "I8": ("apps", "A page save from a stale record is refused, not overwritten."),
+    "I9": ("apps", "A page's saved scan of an older shape is read again, not trusted; a write's reply reaches every scan "
+                   "this browser keeps of its photos (a subfolder's, a parent's), and one that cannot be written back is forgotten."),
+    "I10": ("apps", "A background run that failed overnight says, from its row, what happened and what to do next; TagPup's own work in the way never asks."),
+    "I11": ("apps", "On a machine without ffmpeg (or with one that does not run) the server and the CLI's index runs start nothing and say what to install; an install says so and leaves the old server running."),
+    "I12": ("apps", "Refresh on a folder syncs it through the library's walk, and a file it finds gone starts the whole sync once, which removes it or follows its move; pressed again while that walks, a share that does not answer, another process's run and a server with no runner each sync or start nothing more and say why in Run now's words."),
+    "I13": ("apps", "In Organize somebody selects photos and clips of a folder and clicks Delete: the library view's delete, by path, asked once by the server's count; the folder is read again, the deleted leave the list and the selection and the open photo among them closes onto the next; one a share or an error left stays, a clip stopped for it plays again only if it stayed, another folder or view opened meanwhile is untouched, one delete at a time on the page, and in Just look the button is inert with its sentence."),
+    "I14": ("apps", "On a phone the owner opens TagPup's phone page: an address naming no library opens the one this browser opened last while the server lists it, else the list; Back goes up a screen; another library is the phone's page on it; a server updated meanwhile says so in the banner; a list that could not be read says so with Try again; a slow first reply never draws over a newer one."),
+    "I15": ("apps", "Somebody tags photos, saves one photo's title and tags, or shifts photos' Date Taken by some minutes, "
+            "and the page sends it to the one entry point of a write of photo files: one envelope whatever the op, a "
+            "shift journaled as a time shift; an update stopping the batches begins nothing; two "
+            "writes at once both land, one after the other; a photo on a share that does not answer is its error at "
+            "once and the others are written (one that stops answering part-way ends the change there, what landed listed); a stale record, or an id now naming another file, is refused 409 and nothing is written; a photo "
+            "of a folder the library does not hold is named by its path alone."),
+    "I16": ("apps", "The test runner answers an ExifTool command it has seen for the same bytes, arguments and ExifTool from "
+            "what it kept, starting no process, with the same answer and bytes as ExifTool's; a changed ExifTool, config "
+            "or scratch in the way is a miss; two processes at once, an entry cut off by a kill, the cache deleted "
+            "mid-run each end with one whole entry; a file's dates are never kept; the kept answers stay within a cap; "
+            "TagPup itself never replays."),
+    "I17": ("apps", "Light chosen in one page's Settings holds on every page of this browser: TagTuner on the other port, "
+            "the Activity page and the page loaded again open light, a tab already open keeps its look until loaded "
+            "again, the phone's host keeps its own; no cookie or any other value is dark, the system never asked."),
+    "I18": ("apps", "Switching library from the header's pill: rapid clicks open one list and one read, a read that fails "
+            "says so with Try again, the list waits out an update, two choices before the page leaves make one "
+            "navigation, a folder open is asked about once and does not go with the switch; Status has no pill."),
+    "I19": ("apps", "The running job in the header: a job that starts while a page is open shows on the line and its end "
+            "clears it, the page's own library first and another's by its name, a read that fails leaves the last line "
+            "marked old, a hidden tab asks nothing, Cancel queue forgets what waits; Status names each library."),
+    "I20": ("apps", "Opening a library's workbench page (/<library>/workbench/) on either app's port: the header names "
+            "the library of the address and every request goes under it, the hash chooses the view and Back changes it, "
+            "a hash or a library naming nothing says so, an address naming no library goes to the page that chooses "
+            "one, the page's files are never kept so a reload after an update is the new version's, whose banner says "
+            "so; no library may be called workbench."),
+    "I21": ("apps", "Moving between pages by the rail: TagPup, TagTuner and Status show the pages there are, the one shown "
+            "current, each app where the server says; a move to another page asks what the pill asks, No stays, rapid clicks "
+            "and a click while it asks make one navigation to the last; Home (On This Day) is the first entry, opens over "
+            "TagPup's page by its address, and is TagPup's from TagTuner and Status; the phone has no rail."),
+    "I22": ("apps", "Changing a library's settings on its Settings page: every group of the library on either port, "
+            "a locked group opened by ticking each consequence, rapid saves post once, a read that fails says so with "
+            "Try again and a late reply is dropped; leaving with a change not saved (another library, the rail, Back) "
+            "asks Save, Discard or Stay, a save in flight is waited for; a library just made opens on it, Manage "
+            "folders over it once."),
+    "I23": ("apps", "The page asks the owner something in TagPup's own dialog, never the browser's: a question with "
+            "choices, a sentence, a name typed; Enter takes the primary, Escape cancels, the focus goes back to what "
+            "opened it, rapid clicks ask once, a second question cancels the first, the page left sends nothing."),
+    "I24": ("apps", "Agents start the test suite in several worktrees at once, on a machine short of commit: one run at a "
+            "time, the next waiting and saying for whom; at most four files at once, fewer as the free commit shrinks, "
+            "none below its floor; a test hung is ended at its timeout; the run killed mid-file leaves nothing running; "
+            "a test process that loads the search code holds megabytes, not gigabytes."),
+}
+
+#: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
+_SCENARIO_FILES = {
+    "D1": "test_a_library_from_a_newer_tagpup test_newer_library_guard_in_a_long_lived_process",
+    "D2": (
+        "test_journal test_maintenance test_undo_after_every_later_kind test_a_chunked_tag_write_is_one_line_of_history "
+        "test_setting_a_root"
+    ),
+    # test_a_photo_written_by_its_own_editors runs F1 too (the own writer's saves); its crash settles are D3's.
+    "D3": (
+        "test_journal test_a_crash_part_way_is_settled_at_the_next_start test_a_photo_written_by_its_own_editors "
+        "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_long_change_cut_off_is_settled_in_chunks"
+    ),
+    "D4": "test_snapshots",
+    "D5": "test_derived_follow_writes test_photo_people_follow_their_sources test_a_tag_typed_into_a_bulk_edit_is_in_the_tree",
+    "D6": "test_a_librarys_settings_are_its_own test_hiding_from_today",
+    "D8": "test_migrations",
+    # test_an_index_is_one_run_under_its_sync is Data's file (D9, the row); its index-queue scenarios (F11) are reviewed by
+    # the Files owner with the integration owner.
+    "D9": "test_runs_nest_and_say_how_far_they_got test_an_index_is_one_run_under_its_sync",
+    "D10": "test_removing_a_folder_from_either_app",
+    "D11": "test_a_write_audit_kept_and_read_back",
+    "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
+    "D7": (
+        "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
+        "test_roots_store test_setting_a_root test_an_add_keeps_the_roots_other_folders_ignored"
+    ),
+    "F1": (
+        "test_a_file_holds_what_exiftool_kept test_a_jpegs_bake_is_the_librarys_write test_a_jpeg_written_with_no_exiftool "
+        "test_a_keyword_save_beside_an_ifd0_out_of_order "
+        "test_a_photo_patched_in_place "
+        "test_a_rename_stopped_part_way test_smart_rename_of_a_selection test_smart_rename_one_photo smart-rename-one-photo "
+        "test_file_changes_one_at_a_time test_file_journal test_rotate_crash_settles_with_the_boxes test_rotate_is_journaled test_rotate_keeps_the_photo "
+        "test_tag_a_photo_read_it_back_and_undo test_time_shift scenario-shifting-a-folders-date-taken test_xmp_packet_edits_what_it_owns "
+        "test_iptc_block_edits_what_it_owns test_exif_block_edits_what_it_owns test_segment_edits_choose_what_to_write "
+        "test_a_photo_written_by_its_own_editors test_a_library_checked_on_copies_against_exiftool "
+        "test_a_photos_title_and_caption test_tag_writes_keep_the_index_true test_a_tag_added_touches_its_file_no_more_than_it_must"
+    ),
+    "F2": "test_no_writes_to_damaged_photos test_rows_only_in_folders_added test_an_index_reads_the_next_photos_ahead",
+    "F3": (
+        "test_batches test_bulk_edits test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
+        "test_a_folders_selection_in_the_bulk_edit "
+        "test_bulk_writes_start_from_the_file test_a_bake_is_planned_from_the_library "
+        "test_an_index_reads_a_bake "
+        "test_the_index_writes_the_bake test_a_caption_repeating_the_title_is_cleared "
+        "test_a_long_change_cut_off_is_settled_in_chunks "
+        "test_a_new_clip_is_given_an_identity"
+    ),
+    "F4": "test_folder_watcher test_one_walk_of_a_library_at_a_time test_sync",
+    "F5": "test_scenario_two_libraries_share_a_folder",
+    "F6": "test_index_progress_end_to_end test_partial_writes_leave_rows_unread",
+    "F7": "test_a_share_asleep test_a_share_that_drops_mid_walk test_a_share_that_wakes",
+    "F8": (
+        "test_bulk_delete test_delete_a_photo test_just_look_bin_and_long_names test_just_look_delete_and_rename_rules "
+        "test_just_look_edits test_a_delete_cut_short test_a_bulk_delete_stopped_part_way"
+    ),
+    "F9": "test_roots_old_place test_roots_pinned_runs test_a_root_moved_during_a_long_undo_or_settle",
+    "F10": "test_one_photo_whatever_its_spelling",
+    "F11": (
+        "test_an_index_is_one_run_under_its_sync test_index_progress_end_to_end test_new_faces_are_matched_after_an_index test_an_index_reads_the_next_photos_ahead "
+        "test_an_index_reads_a_bake test_a_machine_without_a_card test_new_photos_are_indexed_first "
+        "test_new_folders_are_indexed_before_a_recheck test_a_file_of_no_format_the_library_reads_is_listed_and_refused"
+    ),
+    "F12": ("test_a_photos_fields_read_and_written test_a_png_or_tiff_read_by_the_library test_a_png_written_by_the_library "
+            "test_a_tiff_written_by_the_library"),
+    "F13": "test_every_file_write_leaves_its_audit_record",
+    "F14": "test_a_daily_review_of_what_writes_changed",
+    "F15": "test_a_library_read_by_grouped_names",
+    "F16": "scenario-writing-a-caption-beside-the-title",
+    "C1": "test_a_clip_is_indexed_as_a_video",
+    "C2": (
+        "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "
+        "test_a_clip_tagged_through_the_journal test_a_clip_titled_in_quicktime test_a_clip_tag_undone "
+        "test_a_clip_patch_cut_short test_a_clip_is_not_turned"
+    ),
+    "C3": "test_a_clip_renamed",
+    "C4": "test_a_clip_deleted test_a_delete_when_the_recycle_bin_is_full",
+    "C5": "test_a_clip_dated_through_the_journal test_a_clip_dated_by_its_name",
+    "C6": "test_a_tag_tree_edit_of_a_tag_a_clip_holds",
+    "C7": "test_a_clip_converted clip-convert",
+    "C8": "test_playing_a_video test_what_a_clip_needs_to_play",
+    "C9": "test_a_clip_shows_its_poster",
+    "C10": "test_a_clips_fields_read_from_its_boxes",
+    "C11": "test_an_index_reads_a_clips_fields_from_its_boxes",
+    "I1": "scenario-switching-library-mid-folder",
+    "I2": "scenario-write-through-a-server-update test_server_drain",
+    "I3": "test_install_app test_install_hands_over test_launcher_hands_over",
+    "I4": "test_server_migrates_at_start",
+    "I5": "test_pages_against_the_real_server",
+    "I6": "test_roots_scenarios test_setting_a_root_from_either_page test_adding_a_folder_says_its_root",
+    "I7": "test_mcp_server test_one_library_three_programs",
+    "I8": "test_stale_record_precondition test_what_the_server_keeps_follows_a_rename",
+    "I9": "scenario-a-scan-kept-by-an-older-page scenario-a-write-reaches-every-scan-kept",
+    "I10": "test_a_failed_run_says_what_to_do",
+    "I11": "test_ffmpeg_is_a_prerequisite",
+    "I12": "test_a_folders_refresh_syncs_it",
+    "I13": "scenario-deleting-the-selected-photos-of-a-folder",
+    "I14": "scenario-opening-the-phone-page",
+    "I15": "test_a_write_through_the_one_entry_point",
+    "I16": "test_exiftool_answers_kept_for_tests",
+    "I17": "scenario-a-theme-chosen-holds-on-every-page",
+    "I18": "scenario-switching-library-from-the-pill",
+    "I19": "scenario-the-running-job-in-the-header",
+    "I20": "test_workbench_routes scenario-opening-the-workbench-page",
+    "I21": "scenario-using-the-rail",
+    "I22": "scenario-changing-a-librarys-settings scenario-making-a-library",
+    "I23": "scenario-answering-the-pages-own-question",
+    "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
+    "P1": "test_people_by_id_at_once",
+    "P2": (
+        "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
+        "test_face_people_follow_file_changes "
+        "test_faces_and_tags_in_step test_faces_from_tags_in_a_folder test_person_filing_table "
+        "test_tags_from_faces_in_a_folder"
+    ),
+    "P3": "test_reexamine_folder",
+    "P4": "test_a_person_count_reads_only_their_photos test_name_faces_routes test_naming_faces_job",
+    "P5": "test_tag_tree_edits_are_batches test_taxonomy_lifecycle test_a_merge_keeps_who_today_hides",
+    "P6": "test_two_cousins_called_alike",
+    "P7": "test_identify_ignore_assign_restore_undo",
+    "P10": "test_a_library_indexes_and_suggests_with_its_face_model",
+    "P11": "test_a_face_gets_one_nearest_person_everywhere",
+    "P12": "test_a_face_in_the_background_is_one_answer",
+    "P13": "test_a_clips_people_are_the_people_its_frames_show",
+    "P14": "scenario-editing-the-tags-on-their-page",
+    "V19": "scenario-tagging-keeps-the-faces-in-place",
+    "V1": "test_library_views_scenarios test_a_view_of_photos_or_videos_alone scenario-a-view-of-photos-or-videos-alone "
+          "test_photos_with_no_tag",
+    "V2": "test_library_search",
+    # test_a_clip_is_matched_on_its_best_frame: Suggest's neighbours, a clip among them at its best frame (M2).
+    "V3": "test_analyse_only_looks_are_kept test_analyse_only_suggest test_suggest_then_apply_all "
+          "test_a_clip_is_matched_on_its_best_frame",
+    "V4": "test_one_gpu_at_a_time test_one_gpu_jobs",
+    "V5": "test_selection_scenarios test_photos_with_no_tag",
+    "V6": "test_models_released_when_idle",
+    "V7": "test_selection_scenarios test_bulk_edits test_a_view_of_photos_or_videos_alone scenario-a-view-of-photos-or-videos-alone",
+    "V8": "test_library_views_scenarios",
+    "V9": "test_suggest_then_apply_all",
+    "V11": "test_switching_a_librarys_face_model",
+    "V12": "test_switching_a_librarys_photo_model",
+    "V13": "test_making_a_new_photo_models_vectors",
+    "V14": "test_retiring_the_old_photo_models_vectors",
+    "V17": "test_measuring_the_neighbour_cut_for_clips",
+    "V18": "scenario-tabbing-through-the-main-page",
+    "V20": "scenario-taking-tags-off-the-open-photo",
+    "V21": "scenario-refreshing-a-folder",
+    "V22": "scenario-editing-a-folders-selection",
+    "V23": "scenario-browsing-on-the-phone",
+    "V24": "scenario-looking-through-photos-on-the-phone",
+    "V25": "scenario-looking-at-a-photo-on-the-phone",
+    "V26": "scenario-editing-a-photo-on-the-phone",
+    "V27": "scenario-moving-on-while-a-photo-saves scenario-dating-a-photo-in-its-details",
+    "V28": "test_filtering_the_library_by_rows scenario-filtering-the-library-by-rows",
+    "V29": "scenario-filtering-the-library-in-filter-mode",
+    "V30": "scenario-moving-between-tabs-on-the-phone",
+    "V31": "scenario-filtering-on-the-phone",
+    "V32": "scenario-working-on-a-new-folder test_queued_folders_in_the_folders_tab "
+           "scenario-queued-folders-in-the-folders-tab scenario-what-a-folder-offers scenario-suggesting-in-a-folders-view",
+    "V33": "scenario-saving-while-the-index-writes scenario-dating-a-photo-in-its-details",
+    "V34": "scenario-editing-a-folders-selection",
+    "V36": "scenario-writing-a-caption-on-the-phone",
+    "V37": "test_today_across_the_years",
+    "V38": "test_today_across_the_years test_opening_today scenario-opening-today scenario-today-on-the-phone scenario-hiding-from-today",
+    "V39": "test_the_today_cloud_opens_its_grid scenario-hiding-from-today",
+    "V40": "test_the_folders_tab_lists_the_disk",
+    "V41": "scenario-opening-folders-on-disk-in-the-folders-tab",
+    "V42": "scenario-sharing-a-day",
+}
+
+#: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
+_FILES = {
+    "data": {
+        "unit": (
+            "tag-rules "
+            "test_backups_are_kept_to_five test_bulk_scripts_back_up "
+            "test_compact_gives_back_free_space test_derived_batches test_derived_tables test_doctor "
+            "test_every_face_has_a_photo_row test_face_save_retries_a_lock "
+            "test_faces_detected_record "
+            "test_folder_membership test_journal_undo_refusals "
+            "test_mcp_photo_against_file test_path_locker "
+            "test_roots_sample test_roots_unplaced test_search_words "
+            "test_services_refuse_what_the_rules_refuse "
+            "test_sync_records test_the_tree_is_the_librarys test_validation test_view_indexes"
+        ),
+        "migration": "test_a_library_that_cannot_be_migrated_is_still_served test_schema",
+        "guard": (
+            "test_db_access test_derived_writers test_every_change_kind_has_an_undo_check test_journal_keys_and_cascades "
+            "test_photo_rows test_sandbox_roots"
+        ),
+    },
+    "people": {
+        "unit": (
+            "face-strip grid-build-progress identify-faces identify-faces-cluster-buttons identify-faces-counts "
+            "identify-faces-in-place-removal library-sort-and-organize-header organize-faces person-directory "
+            "person-faces person-filing-table person-names person-tag-form review-dialog review-from-activity "
+            "selection-suggests-who-the-faces-look-like show-matched-toggle tag-editor-in-place tag-order tag-vocabulary tagpup-people-by-id "
+            "tagpup-people-lists-by-id tags-shown-alphabetical "
+            "test_answers_carry_their_person test_automatch_references test_automatch_writes_once test_cluster_candidates "
+            "test_clustering_evidence test_every_tag_has_an_id "
+            "test_excluded_faces_stay_unnamed test_face_click_reads_named_faces_once test_face_clustering_rules "
+            "test_face_exclusion test_face_roots_are_the_trees "
+            "test_faces_from_tags test_folder_scope_roots test_group_tag_is_not_a_person "
+            "test_clustering_keeps_a_name_the_tags_confirm "
+            "test_identify_cache_keeps_others_writes test_identify_cache_sees_every_change test_identify_queries "
+            "test_index_resolves_people test_journal_through_the_services "
+            "test_new_person_reads_the_pool_once test_organize_faces test_people_by_id_tree "
+            "test_people_representative_faces "
+            "test_person_face_samples test_person_ids "
+            "test_person_rename_reaches_the_files "
+            "test_reindex_keeps_face_decisions test_server_lists_are_alphabetical test_service_faces test_service_tags "
+            "test_shared_taxonomy_routes test_store_taxonomy_add_path test_tag_order "
+            "test_tag_sort_key_edges test_a_tag_merged_through_its_route test_tags_are_checked_where_they_are_set test_tags_from_faces "
+            "test_taxonomy_edits_report_what_they_wrote "
+            "test_trace_file_per_library test_tuner_photo_copy_upright test_tuner_reads "
+            "test_tuner_server_api test_vocabulary tuner-assign-label-tells-the-truth "
+            "tuner-face-zoom tuner-hidden-people-exist tuner-lists-alphabetical tuner-new-person-group "
+            "tuner-people-by-face tuner-people-by-id tuner-reexamine-folder tuner-refresh-keeps-the-grid-loading "
+            "tuner-select-all-is-linear tuner-starts-last tuner-suggestions-belong-to-their-grid "
+            "tuner-undo-puts-faces-back"
+        ),
+        "guard": (
+            "common-modules test_face_values_have_one_owner test_face_writes_go_through_the_assignment "
+            "test_no_person_row_without_an_id test_person_ids_single_owner test_write_routes_are_classified"
+        ),
+    },
+    "files": {
+        "unit": (
+            "bulk-edit just-look-edits path-helpers photo-write-queue picture-check-says-so rename-failed retried-save "
+            "rotate-refreshes-thumbnails smart-rename-count "
+            "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
+            "test_a_photo_is_known_by_its_picture "
+            "test_a_row_describes_its_file_one_way "
+            "test_batches_go_through_the_model "
+            "test_dates test_derived_file_changes "
+            "test_exiftool_encoding test_the_oracles_exiftool_answers_or_is_ended "
+            "test_index_adds_the_folder_it_is_given "
+            "test_index_startup_reads test_jobs_indexing "
+            "test_keyword_fields test_lock_owners "
+            "test_metadata_extraction test_one_answer_to_the_librarys_folders "
+            "test_paths "
+            "test_paths_roots test_photo_identity test_photo_meta "
+            "test_relink_checks_the_destination test_remove_folder_lists_the_library "
+            "test_renaming "
+            "test_service_indexing test_service_page_images "
+            "test_service_smart_rename "
+            "test_settling_carries_vectors "
+            "test_thumbnails "
+            "test_what_counts_as_a_photo "
+            "unsaved-edits write-queue-status"
+        ),
+        "guard": "test_photo_looks_have_one_owner test_the_block_editors_have_one_caller the-write-line-has-one-writer",
+    },
+    "media": {
+        "unit": (
+            "test_container_layout test_frames_of_a_video test_the_clip_layouts_hold_no_value_of_a_clip "
+            "video-viewer"
+        ),
+    },
+    "views": {
+        "unit": (
+            "details-panel folder-view-clips grid-keys grid-window library-header-strip-toolbar library-moves library-photo-back organize-step-keeps-clear-of-header "
+            "library-selection library-selection-jumps library-tally library-view looking-suggestions navigator "
+            "navigator-multi photo-camera photo-details-layout photo-position photo-suggestions-panel search-page selection "
+            "selection-follows-the-photo selection-panel selection-suggestions stale-cards suggest-cancel suggest-stale-press suggestions-follow-a-saved-photo "
+            "today-look-is-the-same-each-time "
+            "tagging-by-keyboard tagging-flow carry-tags-forward-clips tuner-from-the-keyboard "
+            "test_a_search_keeps_no_thread_buffers "
+            "test_camera_words test_caption_order test_chip_keys_follow_the_server test_view_rules_follow_the_server "
+            "test_clip_sees_photos_upright test_embeddings_follow_their_photo "
+            "test_every_library_keeps_its_saved_suggestions "
+            "test_index_reload_reuses_its_connection test_jobs_suggestions "
+            "test_library_covers test_library_union_and_order test_library_view test_library_view_plans "
+            "test_models_in_use_survive_an_unload "
+            "test_one_value_for_a_suggested_tag "
+            "test_person_tag_edges test_photo_index_keeps_only_vectors test_pipeline_measurements "
+            "test_selection test_selection_tally "
+            "test_suggest_index_stays_current test_suggest_reads_people_once test_suggest_respects_face_decisions "
+            "test_suggest_status_poll_is_a_snapshot test_suggest_status_replies test_suggester_scoring "
+            "test_suggestions_keep_hierarchy test_tag_usage_from_photo_tags "
+            "test_scrfd_adaface_faces "
+            "test_the_runtime_keeps_models_by_settings test_the_runtime_reaches_suggest test_thumbs_cli test_vector_index "
+            "test_thumbnail_routes test_zero_shot_skips_people vgrid"
+        ),
+        "guard": "a-written-photos-copies-have-one-writer test_gpu_single_owner test_no_test_loads_a_model the-index-queue-has-one-follower "
+                 "write-replies",
+    },
+    "apps": {
+        "unit": (
+            "activity-page add-folder-dialog banner-cost batch-strip cache-version database-routing "
+            "delete-key delete-while-folder-changes dialog-frames dialogs-keep-the-keys dom-output video-keys folder-keeps-history-position "
+            "folder-manager folder-opening image-zoom images-after-an-update library-memory "
+            "open-photo page-state progress-polling roots-dialog server-replaced server-update "
+            "stale-record test_a_request_is_decoded_once "
+            "test_activity_page_replies test_activity_routes test_add_findings test_retro_metrics test_stale_findings test_an_empty_folder_is_scanned_again test_background_tasks "
+            "test_background_work_is_waited_for test_batch_strip_replies test_browser_opens_once test_config test_page_record_fields "
+            "test_database_context_isolation test_folder_scan_follows_the_library test_gzip_json "
+            "test_heavy_imports_stay_lazy test_history_routes test_indexing_names_a_real_control "
+            "test_inspect_reads_only_the_photos_asked_about test_inspect_uses_the_stores_mtime_rule "
+            "test_library "
+            "test_library_registry_race test_local_server_socket test_log_runs test_logs "
+            "test_mcp_config_resolves "
+            "test_code_tool test_coverage_map test_patch_tool test_photo_open test_recurring_jobs test_result "
+            "test_every_route_answers_this_pc_or_says_why test_roots_ingress_keys_cover_the_routes test_roots_map "
+            "test_a_photo_made_once_is_copied_for_each_test test_run_tests_keeps_failures test_server_startup test_serving_photos test_suggest_thread_keeps_its_library test_tagpup_routes "
+            "test_web_app validation"
+        ),
+        "guard": (
+            "context-budget dom-contract icons merge-budget no-git-stash no-heredoc-escapes no-native-dialogs page-modules page-shape plan-first pre-push read-budget "
+            "test_config_single_owner test_database_axis_guard test_every_test_file_has_its_size "
+            "test_fixtures_make_photo_rows_like_the_indexer test_layers test_lint test_no_test_waits_a_fixed_time "
+            "test_no_colour_or_corner_outside_the_theme "
+            "test_page_module_names test_processes_single_owner test_rules_have_one_owner test_sandbox_has_all_the_code "
+            "test_spec_accuracy test_sync_entry_points "
+            "test_tests_have_homes_of_their_own test_the_repository_names_no_real_machine "
+            "test_every_file_a_page_links_is_served test_every_rail_destination_is_served test_the_pages_wear_one_theme test_the_test_map "
+            "test_verify_workflow_is_sandboxed"
+        ),
+    },
+}
+
+def _build():
+    files = {}
+
+    def put(names, owner, kind, ids=()):
+        for name in names.split():
+            name = name if name.startswith("test_") else name + ".test.mjs"
+            # A second scenario of one file: the owner stays its first scenario's. The name's own, never carried onto
+            # the names after it in the string.
+            first, before = (files[name][0], files[name][2]) if name in files and kind == "scenario" else (owner, ())
+            files[name] = (first, kind, before + ids)
+    for owner, kinds in _FILES.items():
+        for kind, names in kinds.items():
+            put(names, owner, kind)
+    for sid, names in _SCENARIO_FILES.items():
+        put(names, SCENARIOS[sid][0], "scenario", (sid,))
+    return files
+
+
+FILES = _build()
+
+#: The sizes, smallest first: `tools/run_tests.py --size sqlite` runs pure and sqlite.
+SIZE_ORDER = ("pure", "sqlite", "subprocess", "browser")
+#: size -> the test files of it (tests/test_every_test_file_has_its_size.py prints these lines to paste).
+_SIZES = {
+    "pure": (
+        "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
+        "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
+        "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "
+        "test_clip_sees_photos_upright test_cluster_candidates test_code_tool test_config "
+        "test_config_single_owner test_container_layout test_derived_writers "
+        "test_every_change_kind_has_an_undo_check test_every_test_file_has_its_size "
+        "test_exif_block_edits_what_it_owns test_face_values_have_one_owner "
+        "test_face_writes_go_through_the_assignment test_gpu_single_owner test_indexing_names_a_real_control "
+        "test_iptc_block_edits_what_it_owns test_keyword_fields test_layers test_library_registry_race "
+        "test_local_server_socket test_models_in_use_survive_an_unload test_no_colour_or_corner_outside_the_theme "
+        "test_no_test_loads_a_model test_no_test_waits_a_fixed_time test_one_value_for_a_suggested_tag "
+        "test_page_module_names test_page_record_fields test_patch_tool test_path_locker "
+        "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
+        "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "
+        "test_segment_edits_choose_what_to_write test_stale_findings test_suggest_status_poll_is_a_snapshot "
+        "test_tag_order test_tag_sort_key_edges test_the_block_editors_have_one_caller "
+        "test_the_clip_layouts_hold_no_value_of_a_clip test_the_test_map test_trace_file_per_library "
+        "test_vector_index test_view_rules_follow_the_server test_vocabulary test_what_counts_as_a_photo "
+        "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
+    ),
+    "sqlite": (
+        "test_a_clip_is_matched_on_its_best_frame "
+        "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
+        "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
+        "test_an_add_keeps_the_roots_other_folders_ignored test_automatch_references test_automatch_writes_once "
+        "test_background_tasks test_backups_are_kept_to_five test_bulk_scripts_back_up test_camera_words "
+        "test_chip_keys_follow_the_server test_cluster_faces_on_a_crowded_library test_clustering_evidence "
+        "test_clustering_keeps_a_name_the_tags_confirm test_clustering_meets_naming "
+        "test_compact_gives_back_free_space test_dates test_db_access test_derived_batches "
+        "test_derived_follow_writes test_derived_tables test_doctor test_embeddings_follow_their_photo "
+        "test_every_face_has_a_photo_row test_every_tag_has_an_id test_face_clustering_rules "
+        "test_face_roots_are_the_trees test_face_save_retries_a_lock test_faces_detected_record "
+        "test_faces_from_tags test_fixtures_make_photo_rows_like_the_indexer test_folder_scope_roots "
+        "test_group_tag_is_not_a_person test_identify_cache_sees_every_change "
+        "test_index_adds_the_folder_it_is_given test_index_reload_reuses_its_connection "
+        "test_index_resolves_people test_inspect_reads_only_the_photos_asked_about "
+        "test_inspect_uses_the_stores_mtime_rule test_jobs_indexing test_jobs_suggestions test_journal "
+        "test_journal_keys_and_cascades test_journal_through_the_services test_library test_library_roots "
+        "test_library_view test_library_view_plans test_lock_owners test_maintenance "
+        "test_making_a_new_photo_models_vectors test_mcp_photo_against_file "
+        "test_measuring_the_neighbour_cut_for_clips test_metadata_extraction test_naming_faces_job "
+        "test_one_walk_of_a_library_at_a_time test_paths test_people_by_id_tree test_person_ids "
+        "test_photo_index_keeps_only_vectors test_photo_people_follow_their_sources test_photo_rows "
+        "test_relink_checks_the_destination test_retiring_the_old_photo_models_vectors test_roots_at_scale "
+        "test_roots_sample test_roots_unplaced test_rules_have_one_owner test_runs_nest_and_say_how_far_they_got "
+        "test_sandbox_roots test_scenario_two_libraries_share_a_folder test_schema test_search_words "
+        "test_server_lists_are_alphabetical test_service_faces test_service_page_images test_service_smart_rename "
+        "test_service_tags test_setting_a_root test_snapshots test_store_taxonomy_add_path "
+        "test_suggest_index_stays_current test_suggest_reads_people_once test_suggest_respects_face_decisions "
+        "test_suggest_status_replies test_suggester_scoring test_suggestions_keep_hierarchy "
+        "test_switching_a_librarys_face_model test_sync_records test_the_runtime_keeps_models_by_settings "
+        "test_the_tree_is_the_librarys test_thumbnails test_thumbs_cli test_today_across_the_years "
+        "test_view_indexes "
+    ),
+    "subprocess": (
+        "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
+        "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
+        "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "
+        "test_a_caption_repeating_the_title_is_cleared test_a_chunked_tag_write_is_one_line_of_history "
+        "test_a_clip_converted test_a_clip_dated_by_its_name test_a_clip_dated_through_the_journal "
+        "test_a_clip_deleted test_a_clip_is_indexed_as_a_video test_a_clip_is_not_turned "
+        "test_a_clip_patch_cut_short test_a_clip_patched_in_place test_a_clip_renamed "
+        "test_a_clip_shows_its_poster test_a_clip_tag_undone test_a_clip_tagged_through_the_journal "
+        "test_a_clip_titled_in_quicktime test_a_clips_fields_read_from_its_boxes "
+        "test_a_clips_people_are_the_people_its_frames_show test_a_crash_part_way_is_settled_at_the_next_start "
+        "test_a_cropped_picture_gets_new_faces test_a_daily_review_of_what_writes_changed test_a_delete_cut_short "
+        "test_a_delete_when_the_recycle_bin_is_full test_a_face_gets_one_nearest_person_everywhere "
+        "test_a_face_in_the_background_is_one_answer test_a_failed_run_says_what_to_do "
+        "test_a_file_holds_what_exiftool_kept test_a_folders_refresh_syncs_it "
+        "test_a_folders_selection_in_the_bulk_edit test_a_jpeg_written_with_no_exiftool "
+        "test_a_jpegs_bake_is_the_librarys_write test_a_keyword_save_beside_an_ifd0_out_of_order "
+        "test_a_library_checked_on_copies_against_exiftool test_a_library_from_a_newer_tagpup "
+        "test_a_library_indexes_and_suggests_with_its_face_model test_a_library_read_by_grouped_names "
+        "test_a_library_that_cannot_be_migrated_is_still_served test_a_librarys_settings_are_its_own "
+        "test_a_long_change_cut_off_is_settled_in_chunks test_a_merge_keeps_who_today_hides "
+        "test_a_new_clip_is_given_an_identity test_a_photo_made_once_is_copied_for_each_test "
+        "test_a_photo_patched_in_place test_a_photo_written_by_its_own_editors "
+        "test_a_photos_fields_read_and_written test_a_photos_title_and_caption "
+        "test_a_png_or_tiff_read_by_the_library test_a_png_written_by_the_library test_a_rename_stopped_part_way "
+        "test_a_request_is_decoded_once test_a_root_moved_during_a_long_undo_or_settle "
+        "test_a_row_describes_its_file_one_way test_a_share_asleep "
+        "test_a_tag_added_touches_its_file_no_more_than_it_must test_a_tag_tree_edit_of_a_tag_a_clip_holds "
+        "test_a_tiff_written_by_the_library test_a_view_of_photos_or_videos_alone "
+        "test_a_write_audit_kept_and_read_back test_a_write_through_the_one_entry_point "
+        "test_activity_page_replies test_activity_routes test_add_findings test_adding_a_folder_says_its_root "
+        "test_an_adobe_clip_packet_edited_and_read_back test_an_empty_folder_is_scanned_again "
+        "test_an_index_is_one_run_under_its_sync test_an_index_reads_a_bake "
+        "test_an_index_reads_a_clips_fields_from_its_boxes test_an_index_reads_the_next_photos_ahead "
+        "test_analyse_only_looks_are_kept test_analyse_only_suggest test_answers_carry_their_person "
+        "test_batch_strip_replies test_batches test_batches_go_through_the_model test_bulk_delete test_bulk_edits "
+        "test_bulk_faces_and_tags test_bulk_writes_start_from_the_file test_caption_order test_coverage_map "
+        "test_database_axis_guard test_database_context_isolation test_delete_a_photo test_derived_file_changes "
+        "test_every_file_a_page_links_is_served test_every_file_write_leaves_its_audit_record "
+        "test_every_library_keeps_its_saved_suggestions test_every_rail_destination_is_served "
+        "test_every_route_answers_this_pc_or_says_why test_excluded_faces_stay_unnamed "
+        "test_exiftool_answers_kept_for_tests test_exiftool_encoding test_face_click_reads_named_faces_once "
+        "test_face_exclusion test_face_people_follow_file_changes test_faces_and_tags_in_step "
+        "test_faces_from_tags_in_a_folder test_ffmpeg_is_a_prerequisite test_file_changes_one_at_a_time "
+        "test_file_journal test_filtering_the_library_by_rows test_folder_membership "
+        "test_folder_scan_follows_the_library test_folder_watcher test_frames_of_a_video test_gzip_json "
+        "test_heavy_imports_stay_lazy test_hiding_from_today test_history_routes "
+        "test_identify_cache_keeps_others_writes test_identify_ignore_assign_restore_undo test_identify_queries "
+        "test_index_progress_end_to_end test_index_startup_reads test_install_app test_install_hands_over "
+        "test_journal_undo_refusals test_just_look_bin_and_long_names test_just_look_delete_and_rename_rules "
+        "test_just_look_edits test_launcher_hands_over test_library_covers test_library_search "
+        "test_library_union_and_order test_library_views_scenarios test_lint test_log_runs test_logs "
+        "test_making_a_library_with_a_root test_mcp_config_resolves test_mcp_server test_migrations "
+        "test_models_released_when_idle test_name_faces_routes test_new_faces_are_matched_after_an_index "
+        "test_new_folders_are_indexed_before_a_recheck test_new_person_reads_the_pool_once "
+        "test_new_photos_are_indexed_first test_newer_library_guard_in_a_long_lived_process "
+        "test_no_person_row_without_an_id test_no_writes_to_damaged_photos "
+        "test_one_answer_to_the_librarys_folders test_one_gpu_at_a_time test_one_gpu_jobs "
+        "test_one_library_three_programs test_one_photo_whatever_its_spelling test_opening_today "
+        "test_organize_faces test_partial_writes_leave_rows_unread test_paths_roots test_people_by_id_at_once "
+        "test_people_representative_faces test_person_face_samples test_person_filing_table "
+        "test_person_rename_reaches_the_files test_photo_open "
+        "test_photos_with_no_tag test_pipeline_measurements test_playing_a_video test_processes_single_owner "
+        "test_queued_folders_in_the_folders_tab test_recurring_jobs test_reexamine_folder "
+        "test_reindex_keeps_face_decisions test_remove_folder_lists_the_library "
+        "test_removing_a_folder_from_either_app test_renaming test_retro_metrics test_roots_ingress "
+        "test_roots_ingress_keys_cover_the_routes test_roots_location test_roots_old_place test_roots_pinned_runs "
+        "test_roots_scenarios test_roots_store test_rotate_crash_settles_with_the_boxes test_rotate_is_journaled "
+        "test_rotate_keeps_the_photo test_rows_only_in_folders_added test_run_tests_keeps_failures "
+        "test_sandbox_has_all_the_code test_selection test_selection_scenarios test_selection_tally "
+        "test_server_drain test_server_migrates_at_start test_server_startup test_service_indexing "
+        "test_services_refuse_what_the_rules_refuse test_serving_photos test_setting_a_root_from_either_page "
+        "test_settling_carries_vectors test_shared_taxonomy_routes test_smart_rename_of_a_selection "
+        "test_smart_rename_one_photo test_spec_accuracy test_stale_record_precondition "
+        "test_suggest_then_apply_all test_suggest_thread_keeps_its_library test_switching_a_librarys_photo_model "
+        "test_sync test_sync_entry_points test_a_tag_typed_into_a_bulk_edit_is_in_the_tree test_tag_a_photo_read_it_back_and_undo "
+        "test_tag_tree_edits_are_batches "
+        "test_tag_usage_from_photo_tags test_a_tag_merged_through_its_route test_tag_writes_keep_the_index_true test_tagpup_routes "
+        "test_tags_are_checked_where_they_are_set test_tags_from_faces test_tags_from_faces_in_a_folder "
+        "test_taxonomy_edits_report_what_they_wrote test_taxonomy_lifecycle test_tests_have_homes_of_their_own "
+        "test_the_folders_tab_lists_the_disk test_the_index_writes_the_bake "
+        "test_the_oracles_exiftool_answers_or_is_ended test_the_pages_wear_one_theme "
+        "test_the_runtime_reaches_suggest test_the_today_cloud_opens_its_grid test_thumbnail_routes "
+        "test_time_shift test_tuner_photo_copy_upright test_tuner_reads test_tuner_server_api "
+        "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
+        "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
+        "test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+    ),
+    "browser": (
+        "test_pages_against_the_real_server "
+    ),
+}
+SIZES = {name: size for size, names in _SIZES.items() for name in names.split()}
+
+
+def files_of(owner, kind=None):
+    """The Python test modules (test_x) of an owner, or of one kind of it, sorted."""
+    return sorted(n for n, (o, k, _ids) in FILES.items() if o == owner and n.startswith("test_") and kind in (None, k))
+
+
+def page_files_of(owner):
+    """The .test.mjs files of an owner, sorted."""
+    return sorted(n for n, (o, _k, _ids) in FILES.items() if o == owner and n.endswith(".test.mjs"))
+
+
+def size_of(name):
+    """A test file's size (a module test_x, or a page test x.test.mjs: browser); a file not in SIZES is browser
+    until the guard gives it its line."""
+    return SIZES.get(name, "browser")
+
+
+def within(name, size):
+    """Is the file `name` of `size` or smaller?"""
+    return SIZE_ORDER.index(size_of(name)) <= SIZE_ORDER.index(size)

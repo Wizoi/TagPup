@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <script src="common/theme-early.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TagPup GUI - Folder Tagging & Metadata Editor</title>
+    <link rel="icon" href="common/icons/tagpup.ico">
+    <link rel="stylesheet" href="common/fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="common/batch-strip.css">
+    <link rel="stylesheet" href="common/roots-banner.css">
+    <link rel="stylesheet" href="common/image-zoom.css">
+    <link rel="stylesheet" href="common/person-faces.css">
+    <link rel="stylesheet" href="common/person-choice.css">
+    <link rel="stylesheet" href="common/dark-select.css">
+    <link rel="stylesheet" href="common/chrome.css">
+    <link rel="stylesheet" href="common/icons.css">
+    <link rel="stylesheet" href="common/folder-manager.css">
+    <link rel="stylesheet" href="common/new-library.css">
+    <link rel="stylesheet" href="common/roots-dialog.css">
+    <link rel="stylesheet" href="common/dialog.css">
+    <link rel="stylesheet" href="common/today.css">
+    <link rel="stylesheet" href="common/today-export.css">
+</head>
+<body>
+    <div id="roots-banner" class="roots-banner hidden" role="alert">
+        <strong>This computer does not know where this library keeps its photos.</strong>
+        <span class="roots-banner-message"></span>
+    </div>
+    <div class="app-container">
+        <!-- The header (web/common/chrome.js): the mark, the name and the library pill go in front of the page's own. -->
+        <header id="chrome" class="chrome">
+            <div class="chrome-page">
+                <div class="header-status">
+                    <span class="status-indicator-dot" id="status-dot"></span>
+                    <span class="status-text" id="status-text">Ready</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="app-content">
+            <!-- Sidebar: Folder Control & File list -->
+            <aside class="sidebar">
+                <!-- The library's search and its navigator. The search (web/tagpup/search.js, phase 9e-2), as Windows Live Photo
+                     Gallery's: words in one box, Enter searches; beside it the filters -- All of, Any of, None of, each a list of
+                     the library's tags and people (search.js builds them) -- and Within the sidebar's selection. A search opens in
+                     the grid as a view. Under it the navigator: Folders, Keywords, People and Dates, each built by navigator.js on
+                     first use. -->
+                <div id="sidebar-pane-library" class="sidebar-pane">
+                    <div id="library-search" class="library-search" role="search" aria-label="Search the library">
+                        <div class="library-search-box">
+                            <input type="search" id="library-search-words" class="library-search-words" placeholder="Search the library..." aria-label="Words to search for: captions, tags, people, file and folder names" title="Words in captions, tags, people's names and file and folder names; press Enter to search" autocomplete="off" spellcheck="false" enterkeyhint="search">
+                            <button type="button" id="btn-library-search" class="btn btn-primary btn-sm">Search</button>
+                            <button type="button" id="btn-library-search-clear" class="btn btn-secondary btn-sm btn-icon hidden" aria-label="Clear the search" title="Clear the search: back to the view before it"><span aria-hidden="true">&#x2715;</span></button>
+                        </div>
+                        <!-- Shown while rows of the navigator are the view open: the search then looks only at their photos. -->
+                        <label id="library-search-within-row" class="library-search-within hidden" title="Search only the photos of the rows selected in the navigator below">
+                            <input type="checkbox" id="library-search-within">
+                            <span>Within the sidebar&rsquo;s selection:</span>
+                            <span id="library-search-within-name" class="library-search-within-name"></span>
+                        </label>
+                        <button type="button" id="btn-library-search-filters" class="library-search-toggle" aria-expanded="false" aria-controls="library-search-filters">Filters</button>
+                        <div id="library-search-filters" class="library-search-filters hidden">
+                            <!-- Tree filter (web/tagpup/filter-bar.js): a chip for each row marked in the navigator, shown while the view
+                                 open is the filter; a chip clicked takes its row off, Clear all leaves the filter. -->
+                            <div id="filter-bar" class="filter-bar hidden">
+                                <span class="filter-bar-label">Tree filter</span>
+                                <div id="filter-bar-chips" class="filter-bar-chips" role="list" aria-label="The rows the tree filter marks"></div>
+                                <button type="button" id="btn-filter-bar-clear" class="btn btn-secondary btn-sm" title="Take every mark off: back to the view before the filter">Clear all</button>
+                            </div>
+                        </div>
+
+                        <p id="library-search-note" class="library-search-note hidden" role="status"></p>
+                    </div>
+                </div>
+            </aside>
+            <div class="sidebar-resizer" id="sidebar-resizer"></div>
+
+            <!-- Details Panel: Right Content Pane -->
+            <section class="details-panel" id="details-panel">
+                <!-- A folder opened from the disk (web/tagpup/folder.js): the folder's files. It sits over whatever the panel
+                     shows, the grid or an open photo: a photo open hides the grid (photo.js showPhoto), not this, as the pane
+                     it replaced stood beside the photo. A view of the library hides it (library-view.js). -->
+                <!-- Suggest's progress and its Cancel, over whatever the panel shows -- the grid or an open photo, in a folder from
+                     the disk or a held folder's view -- so Cancel stays in reach with a photo open (suggestions.js shows it). -->
+                <div id="suggest-progress-container" class="suggest-progress-container hidden">
+                    <div class="progress-bar-bg">
+                        <div id="suggest-progress-bar" class="progress-bar-fill" style="width: 0%"></div>
+                    </div>
+                    <div id="suggest-progress-text" class="progress-text">Processing: 0 / 0 (0%)</div>
+                    <button id="btn-suggest-cancel" class="btn btn-secondary suggest-cancel" type="button"
+                            title="Stop this Suggest: at once while it waits for the folder's index or the graphics card">Cancel</button>
+                </div>
+                <div id="folder-strip" class="folder-strip hidden">
+                    <details id="folder-files" class="folder-files">
+                        <summary><span class="list-stats" id="list-stats">0 files loaded</span></summary>
+                        <div class="search-container">
+                            <input type="text" id="photo-search" placeholder="Filter files..." class="search-input">
+                            <span class="search-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#search"/></svg></span>
+                        </div>
+                        <ul class="photo-list" id="photo-list"></ul>
+                    </details>
+                </div>
+                <!-- Empty State -->
+                <div class="empty-state" id="empty-state">
+                    <div class="empty-state-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#folder"/></svg></div>
+                    <h2>No Folder Open</h2>
+                    <p>Choose a folder in the Folders tab: one the library holds opens its view, one on disk only opens from the disk.</p>
+                </div>
+
+                <!-- Single Photo Content View -->
+                <div class="panel-content hidden" id="panel-content">
+                    <!-- Top section: Original Image -->
+                    <div class="image-section">
+                        <div class="card-header">
+                            <!-- In a library view only: back to the grid as it was left (web/tagpup/view-left.js, #780). Escape and the browser's Back do the same. -->
+                            <button type="button" id="btn-photo-back" class="btn btn-secondary btn-sm" title="Back to the view as you left it (Escape)">&larr; Back to the view</button>
+                            <h3>Original Image <span id="photo-position" class="photo-position hidden" title="Where this photo is in the list"></span></h3>
+                            <!-- data-writes names the field of a record's `writes` a control changes (web/tagpup/stale.js); the delete is
+                                 no write of a field: a photo's and a clip's alike, inert only for a missing file (data-deletes). -->
+                            <div class="image-rotation-controls">
+                                <span class="rotation-buttons" data-writes="rotate">
+                                    <button id="btn-rotate-left" class="btn btn-secondary btn-sm" title="Rotate 90° Left"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rotate"/></svg> Rotate Left</button>
+                                    <button id="btn-rotate-right" class="btn btn-secondary btn-sm" title="Rotate 90° Right"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rotate-right"/></svg> Rotate Right</button>
+                                    <button id="btn-mirror" class="btn btn-secondary btn-sm" title="Mirror (flip left/right)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#mirror"/></svg> Mirror</button>
+                                </span>
+                                <!-- A clip's conversion to an MP4, each button shown when its plan offers it (web/tagpup/clip-convert.js). -->
+                                <button id="btn-clip-convert" class="btn btn-secondary btn-sm hidden" title="Convert this clip to an MP4 this browser plays">Convert</button>
+                                <button id="btn-clip-shrink" class="btn btn-secondary btn-sm hidden" title="Convert this clip to a smaller MP4">Make smaller (MP4)</button>
+                                <span id="clip-convert-note" class="clip-convert-note hidden" role="status"></span>
+                                <button id="btn-clip-convert-cancel" class="btn btn-secondary btn-sm hidden" title="Stop this conversion: the clip is left as it is">Cancel</button>
+                                <button id="btn-delete-photo" data-deletes class="btn btn-danger btn-sm" title="Delete (Move to Recycle Bin)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg> Delete</button>
+                            </div>
+                        </div>
+                        <!-- This photo's file is gone: it is shown as the library holds it, and cannot be edited (web/tagpup/stale.js). -->
+                        <p id="photo-missing-note" class="photo-missing-note hidden" role="alert"></p>
+                        <div class="image-viewer" id="image-viewer">
+                            <img id="main-image" src="" alt="Selected Photo">
+                            <!-- A video of the library, in the image's place (web/tagpup/media.js). -->
+                            <video id="main-video" class="hidden" controls disablepictureinpicture preload="metadata" playsinline></video>
+                            <!-- Over the picture exactly: the face icon, the boxes and the panel of the face clicked (web/tagpup/face-boxes.js). -->
+                            <div id="face-layer" class="face-layer hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Bottom section: Image Details and AI Suggestions -->
+                    <div class="details-and-suggestions-row">
+                        <div class="details-section">
+                            <div class="card-header">
+                                <h3>Image Details</h3>
+                                <button id="btn-save-details" class="btn btn-primary btn-sm" disabled title="Save (Ctrl+S)">Save</button>
+                            </div>
+                            <div class="details-grid">
+                                <div class="detail-item">
+                                    <span class="detail-label">File Path</span>
+                                    <!-- The folder's name and the photo's, each a link, and a button that copies the whole path (web/tagpup/photo-path.js). -->
+                                    <div class="detail-path-line">
+                                        <button type="button" class="detail-value clickable one-line" id="detail-folder"></button>
+                                        <span class="detail-path-between" aria-hidden="true">&rsaquo;</span>
+                                        <button type="button" class="detail-value clickable one-line" id="detail-file-name"></button>
+                                        <button type="button" class="detail-path-copy" id="btn-copy-path" title="Copy the full path" aria-label="Copy the full path"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#copy"/></svg></button>
+                                    </div>
+                                    <!-- Smart Rename of this photo alone: the grouping its name holds, to edit; its number is kept (web/tagpup/rename-one.js). -->
+                                    <div class="title-edit-container" data-writes="name">
+                                        <input type="text" id="input-smart-rename-one" placeholder="Grouping" title="The grouping of this photo's name: change it and press Smart Rename. The photo keeps its number.">
+                                        <button type="button" id="btn-smart-rename-one" class="btn btn-secondary btn-sm" title="Rename this photo by the grouping beside it, keeping its number">Smart Rename</button>
+                                    </div>
+                                </div>
+                                <!-- What the file is, a labelled line each (photo.js showPhoto): when it was taken, a field written by the
+                                     one Save with the title (edits.js; empty for a photo with none, and left empty it writes nothing), its size
+                                     as the library last read it (what Sort by's File size orders by), a photo's and a clip's alike, and the
+                                     camera and lens, read only, hidden when the file names neither. -->
+                                <div class="detail-item">
+                                    <div class="detail-fact">
+                                        <label class="detail-fact-label" for="input-date-taken">Date taken:</label>
+                                        <input type="datetime-local" id="input-date-taken" data-writes="date" step="1" title="When it was taken: change it, then Save (Enter in the field, or Ctrl+S)">
+                                    </div>
+                                    <div class="detail-fact">
+                                        <span class="detail-fact-label">Size:</span>
+                                        <span class="detail-value" id="detail-size"></span>
+                                    </div>
+                                    <div class="detail-fact hidden" id="detail-camera-item">
+                                        <span class="detail-fact-label">Camera:</span>
+                                        <span class="detail-value one-line" id="detail-camera"></span>
+                                    </div>
+                                </div>
+                                <div class="detail-item full-width">
+                                    <!-- The title, and under the pencil the caption, the longer text (caption-box.js): closed until the pencil
+                                         opens it or the photo holds one; a clip's is not edited (its `writes` leave the caption out: stale.js). -->
+                                    <div class="detail-label-row">
+                                        <span class="detail-label">Title / Caption</span>
+                                        <button type="button" id="btn-edit-caption" data-writes="caption" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="caption-edit-group" title="Write a caption"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
+                                    </div>
+                                    <div class="title-edit-container" data-writes="title">
+                                        <input type="text" id="input-photo-title" placeholder="Set photo title..." aria-label="Title">
+                                        <button id="btn-save-title" class="btn btn-secondary btn-sm">Save</button>
+                                        <button id="btn-suggest-title-wand" class="btn btn-secondary btn-sm wand-btn" title="No AI title suggested" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg></button>
+                                    </div>
+                                    <div class="caption-edit-group hidden" id="caption-edit-group" data-writes="caption">
+                                        <textarea id="input-photo-caption" rows="3" placeholder="Caption..." aria-label="Caption"></textarea>
+                                        <div class="caption-edit-row">
+                                            <span class="caption-note hidden" id="caption-note" role="status"></span>
+                                            <button type="button" id="btn-save-caption" class="btn btn-secondary btn-sm">Save</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="detail-item full-width">
+                                    <div class="detail-label-row">
+                                        <span class="detail-label">People Tags</span>
+                                        <button type="button" id="btn-edit-people" data-writes="tags" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="add-people-group" title="Add a person"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
+                                    </div>
+                                    <div class="tags-edit-wrapper" data-writes="tags">
+                                        <div class="tags-container" id="detail-people">
+                                            <!-- People pills inserted here -->
+                                        </div>
+                                        <div class="add-tag-group hidden" id="add-people-group">
+                                            <input type="text" id="input-add-person" placeholder="Add person..." list="people-datalist">
+                                            <button id="btn-add-person" class="btn btn-secondary btn-sm">Add Person</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="detail-item full-width">
+                                    <div class="detail-label-row">
+                                        <span class="detail-label">Keywords / Tags</span>
+                                        <button type="button" id="btn-edit-tags" data-writes="tags" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="add-tags-group" title="Add a keyword"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
+                                    </div>
+                                    <div class="tags-edit-wrapper" data-writes="tags">
+                                        <div class="tags-container" id="detail-tags">
+                                            <!-- Tag pills inserted here -->
+                                        </div>
+                                        <div class="add-tag-group hidden" id="add-tags-group">
+                                            <input type="text" id="input-add-tag" placeholder="Add tag..." list="tags-datalist">
+                                            <button id="btn-add-tag" class="btn btn-secondary btn-sm">Add Tag</button>
+                                            <button id="btn-carry-forward" class="btn btn-secondary btn-sm" disabled title="Copy the previous photo's tags onto this one (Ctrl+D)">&#8676; Same as previous</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- What the analysis found, side by side: what it proposes on the
+                         left, the faces it detected on the right. Suggestions come
+                         first because they are the thing to act on; the faces are
+                         reference, and the place to pick up a match the suggester was
+                         not confident enough to propose. -->
+                    <div class="analysis-row">
+                        <div id="suggestions-section" class="suggestions-section hidden" data-writes="tags">
+                            <div class="suggestions-header-row">
+                                <h3><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg> AI Suggestions</h3>
+                                <button id="btn-apply-all-single-sugg" class="btn btn-secondary btn-sm">Apply All</button>
+                            </div>
+                            <div class="suggestions-content">
+                                <div class="suggestion-item">
+                                    <span class="suggestion-label">Suggested People</span>
+                                    <div id="suggested-people-container" class="suggestions-chips-container">
+                                        <!-- Chips here -->
+                                    </div>
+                                </div>
+                                <div class="suggestion-item">
+                                    <span class="suggestion-label">Suggested Tags</span>
+                                    <div id="suggested-tags-container" class="suggestions-chips-container">
+                                        <!-- Chips here -->
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="faces-section" class="faces-section hidden">
+                            <div class="faces-section-header">
+                                <span class="detail-label">Detected Faces</span>
+                                <button type="button" id="btn-add-all-faces" data-writes="tags" class="btn btn-secondary btn-sm hidden" title="Name every face below that has a name or a closest match, and put those people on the photo">Add all</button>
+                                <span id="faces-summary" class="faces-summary"></span>
+                            </div>
+                            <div id="faces-strip" class="faces-strip"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Folder View Content -->
+                <div class="folder-view-content hidden" id="folder-view-content">
+                    <div class="folder-view-main" id="folder-view-main">
+                        <!-- The top of the grid. In a library view it is ONE floating header (#713; web/tagpup/library-view.js
+                             showChrome): which view is open and how many photos it holds, Refresh view, and the view's actions --
+                             the selection's and the thumbnails' size -- always at hand while the grid scrolls. When the library was
+                             last in step is said only when something is wrong (sync-state.js, #670). A folder read from the disk
+                             opens in the same header (library-view.js folderChanged; docs/plans/workbench-cut-1-tree-lists-the-disk.md,
+                             cut 1-4). -->
+                        <div id="folder-view-top" class="folder-view-top">
+                            <!-- Row one: which view (a folder by its last name, the whole path its tooltip), its count and where
+                                 it stands, muted on the same line; Add to the library at its end when it is offered. -->
+                            <div id="library-strip" class="library-strip hidden">
+                                <div class="library-strip-says" role="status">
+                                    <span class="library-strip-name">
+                                        <h2 id="library-strip-source" class="library-strip-source"></h2>
+                                        <span id="library-strip-total" class="library-strip-total"></span>
+                                    </span>
+                                    <span id="library-strip-status" class="library-strip-status"></span>
+                                    <!-- Something wrong with when the library was last in step: an icon and the date last synced; the whole sentence
+                                         shows below it on hover, focus or a click (sync-state.js). -->
+                                    <span id="library-strip-sync" class="library-strip-sync hidden">
+                                        <button id="btn-sync-state" type="button" class="sync-state" aria-expanded="false" aria-describedby="sync-state-tip"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#stale"/></svg><span id="sync-state-label"></span></button>
+                                        <span id="sync-state-tip" class="sync-state-tip" role="tooltip"></span>
+                                    </span>
+                                </div>
+                                <span class="library-strip-actions">
+                                    <!-- The one Add to the library, beside the line saying what it does not hold: the folder looked at, or the
+                                         photos of a folder (or a folder's view) in folders the library holds none of (web/tagpup/verbs.js). -->
+                                    <button id="btn-add-open-folder" type="button" class="btn btn-accent btn-sm hidden" title="Add this folder to the library: you are shown what it holds and asked first">Add to library</button>
+                                    <button id="btn-moves-dismiss" type="button" class="btn btn-secondary btn-sm hidden" title="Stop offering to add this folder's photos while this page is open">Dismiss</button>
+                                </span>
+                            </div>
+                            <!-- Row two, the one toolbar: the selection on the left (one checkbox for all or none; Delete and the
+                                 count only while something is selected), Actions, then how the grid is shown on the right. -->
+                            <div class="folder-view-actions">
+                                <div class="selection-actions">
+                                    <!-- Ticked while everything shown is selected, half while some is: a click selects all, or none when all were (grid.js). -->
+                                    <label class="select-all-box" title="Select all, or none when all are selected">
+                                        <input type="checkbox" id="select-all-thumbnails" aria-label="Select all">
+                                    </label>
+                                    <span id="selected-thumbnails-count" class="selected-count-label hidden"></span>
+                                    <!-- Delete the selected photos, files and rows (web/tagpup/bulk-edit.js, #674): shown while something is selected; inert in a folder looked at without adding it (bulk-run.js paintDeleteSelection). -->
+                                    <button id="btn-delete-selection" type="button" class="btn btn-danger btn-sm btn-icon hidden" aria-label="Delete" title="Delete the selected photos: their files go to the Recycle Bin (for good where there is none, and you are asked first) and their rows leave the library"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg></button>
+                                    <!-- In a narrow window only (style.css): the Selection Details panel is collapsed behind this, and opened lies over the grid (web/tagpup/details-panel.js, #720). -->
+                                    <button id="btn-details-toggle" type="button" class="btn btn-secondary btn-sm details-toggle" aria-expanded="false" aria-controls="folder-selection-sidebar" title="Show or hide the Selection Details panel">Details</button>
+                                </div>
+                                <!-- Actions: what the folder or view offers, each shown, held or hidden by web/tagpup/verbs.js's table (and Suggest's
+                                     by suggestions.js); the button is not shown when none is (style.css). Opened and closed by actions-menu.js. -->
+                                <span class="radio-menu-anchor view-actions">
+                                    <button id="btn-view-actions" type="button" class="btn btn-secondary btn-sm" aria-haspopup="menu" aria-expanded="false" aria-controls="view-actions-menu">Actions <span aria-hidden="true">&#x25BE;</span></button>
+                                    <div id="view-actions-menu" class="radio-menu actions-menu hidden" role="menu" aria-label="Actions" data-own-keys>
+                                        <!-- Suggest's start, in the head of a folder from the disk or a held folder's view (web/tagpup/suggestions.js).
+                                             Its progress is over the panel (#suggest-progress-container). -->
+                                        <button id="btn-suggest-tags" type="button" role="menuitem" class="hidden" disabled>Start Photo Analysis</button>
+                                        <button id="btn-show-in-library" type="button" role="menuitem" class="hidden" title="Open this folder's photos as the library holds them: by Date Taken, from the index, with the folder's subfolders">Show in library</button>
+                                        <button id="btn-toggle-rename" type="button" role="menuitem" title="Smart Rename Files" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rename"/></svg> Smart Rename</button>
+                                    </div>
+                                </span>
+                                <span class="view-tools">
+                                    <button id="btn-library-refresh" type="button" class="btn btn-secondary btn-sm btn-icon" aria-label="Refresh view" title="Refresh view: ask the library for this view's photos again; the place in the view is kept. In a folder's view, also look on disk for photos the library does not hold yet"><span aria-hidden="true">&#x21BB;</span></button>
+                                    <!-- Show: the view's photos and videos, its photos alone or its videos alone (web/tagpup/filter-menu.js; a radio menu, radio-menu.js). -->
+                                    <span class="radio-menu-anchor">
+                                        <button id="btn-filter-media" type="button" class="btn btn-secondary btn-sm" aria-haspopup="menu" aria-expanded="false" aria-controls="filter-menu" data-own-keys>Show: <span id="filter-media-current" class="radio-menu-current"></span> <span aria-hidden="true">&#x25BE;</span></button>
+                                        <div id="filter-menu" class="radio-menu hidden" role="menu" aria-label="Show" data-own-keys>
+                                            <div role="group" aria-labelledby="filter-menu-heading">
+                                                <div id="filter-menu-heading" class="radio-menu-heading" role="presentation">Show</div>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-media="both">Both</button>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-media="photo">Photos</button>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-media="video">Videos</button>
+                                            </div>
+                                        </div>
+                                    </span>
+                                    <!-- Sort by: the field and the direction, each a group of radio items (web/tagpup/sort-menu.js, #714; a radio menu, radio-menu.js). -->
+                                    <span class="radio-menu-anchor">
+                                        <button id="btn-sort-by" type="button" class="btn btn-secondary btn-sm" aria-haspopup="menu" aria-expanded="false" aria-controls="sort-menu" data-own-keys>Sort by: <span id="sort-by-current" class="radio-menu-current"></span> <span aria-hidden="true">&#x25BE;</span></button>
+                                        <div id="sort-menu" class="radio-menu hidden" role="menu" aria-label="Sort by" data-own-keys>
+                                            <div role="group" aria-labelledby="sort-menu-field">
+                                                <div id="sort-menu-field" class="radio-menu-heading" role="presentation">Sort by</div>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="taken">Date Taken</button>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="caption">Title</button>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="name">File name</button>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-field="size">File size</button>
+                                            </div>
+                                            <div role="separator" class="radio-menu-separator"></div>
+                                            <div role="group" aria-labelledby="sort-menu-direction">
+                                                <div id="sort-menu-direction" class="radio-menu-heading" role="presentation">Order</div>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-direction="asc">Ascending</button>
+                                                <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-direction="desc">Descending</button>
+                                            </div>
+                                        </div>
+                                    </span>
+                                    <div class="thumbnail-size-toggle">
+                                        <button id="btn-size-small" class="btn-size-toggle" title="Small Thumbnails">S</button>
+                                        <button id="btn-size-medium" class="btn-size-toggle active" title="Medium Thumbnails">M</button>
+                                        <button id="btn-size-large" class="btn-size-toggle" title="Large Thumbnails">L</button>
+                                    </div>
+                                    <!-- Where it is offered is web/tagpup/verbs.js's table. -->
+                                    <button id="btn-toggle-timeshift" class="btn btn-secondary btn-sm btn-icon" aria-label="Camera Time Shift" title="Camera Time Shift" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></button>
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Smart Rename Panel -->
+                        <div class="folder-view-timeshift-card hidden" id="rename-panel" style="margin-bottom: 16px;">
+                            <div class="timeshift-header-row">
+                                <div class="timeshift-title-group">
+                                    <span class="timeshift-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#rename"/></svg></span>
+                                    <h4>Smart Rename Files</h4>
+                                </div>
+                                <span class="timeshift-description">Rename selected files sequentially sorted by Date Taken. E.g., Grouping - 01 - Caption.jpg</span>
+                            </div>
+                            <div class="timeshift-controls-row">
+                                <div class="timeshift-field" style="flex: 1;">
+                                    <label for="rename-grouping-input">Grouping Name:</label>
+                                    <input type="text" id="rename-grouping-input" placeholder="e.g. Graduation Ceremony" style="width: 100%; max-width: 400px; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary);">
+                                </div>
+                                <button id="btn-apply-rename" class="btn btn-secondary btn-sm" disabled>Apply Smart Rename</button>
+                            </div>
+                        </div>
+
+                        <!-- Time Shift Panel -->
+                        <div class="folder-view-timeshift-card hidden" id="timeshift-panel">
+                            <div class="timeshift-header-row">
+                                <div class="timeshift-title-group">
+                                    <span class="timeshift-icon"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#clock"/></svg></span>
+                                    <h4>Camera Time Shift</h4>
+                                </div>
+                                <span class="timeshift-description">Shift Date Taken forward or backward to correct clock drift between multiple cameras.</span>
+                            </div>
+                            <div class="timeshift-controls-row">
+                                <div class="timeshift-field">
+                                    <label for="timeshift-camera-select">Camera Model:</label>
+                                    <select id="timeshift-camera-select">
+                                        <!-- Dynamically populated -->
+                                    </select>
+                                </div>
+                                <div class="timeshift-field">
+                                    <label for="timeshift-minutes-input">Shift (Minutes):</label>
+                                    <input type="number" id="timeshift-minutes-input" value="0" step="1" style="width: 80px;">
+                                </div>
+                                <button id="btn-apply-timeshift" class="btn btn-secondary btn-sm">Apply Time Shift</button>
+                            </div>
+                        </div>
+                        
+                        <!-- Thumbnails Grid -->
+                        <div class="thumbnails-grid" id="thumbnails-grid" role="listbox" aria-multiselectable="true" aria-label="Photos" tabindex="-1" data-own-keys>
+                            <!-- Thumbnails loaded dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- Selection Details / Bulk Editor Sidebar -->
+                    <div class="folder-view-sidebar hidden" id="folder-selection-sidebar">
+                        <div class="sidebar-card-header">
+                            <h3>Selection Details</h3>
+                            <span id="selection-summary-count" class="selected-count-badge">Selected: 0</span>
+                            <!-- In a narrow window only: the opened panel lies over the grid's header, and the Details button with it (details-panel.js, #720). -->
+                            <button id="btn-details-close" type="button" class="btn btn-secondary btn-sm details-close" aria-label="Hide Selection Details" title="Hide Selection Details">&times;</button>
+                        </div>
+                        
+                        <div class="selection-empty-hint hidden" id="selection-empty-hint">
+                            <p>Nothing selected.</p>
+                            <p class="hint-detail">Click a thumbnail to select it, Shift-click for a range, or right-click the grid for selection actions.</p>
+                        </div>
+
+                        <div class="selection-summary-scroll">
+                            <!-- Why the selection cannot be edited as it is, when it cannot (selection.js). -->
+                            <div id="selection-note" class="selection-missing-note hidden" role="status"></div>
+
+                            <!-- In a library view only: the NAVIGATION half of the panel (web/tagpup/selection-panel.js, #781). Each
+                                 link changes the view as a click in the sidebar does; the selection stays behind. -->
+                            <div id="selection-navigation" class="selection-navigation hidden">
+                                <!-- The folders the selected photos are in, each opening in Organize, when there
+                                     are 10 or fewer; more are counted (web/tagpup/tally.js, #675). -->
+                                <div class="selection-summary-group" id="selection-people-jump-group">
+                                    <span class="detail-label" id="selection-people-jump-label">People jump</span>
+                                    <div id="selection-people-jump" class="selection-jump-list" role="list" aria-labelledby="selection-people-jump-label"></div>
+                                </div>
+                                <div class="selection-summary-group" id="selection-keyword-jump-group">
+                                    <span class="detail-label" id="selection-keyword-jump-label">Keyword jump</span>
+                                    <div id="selection-keyword-jump" class="selection-jump-list" role="list" aria-labelledby="selection-keyword-jump-label"></div>
+                                </div>
+                            </div>
+
+                            <!-- Organize only: a library view's panel has no Date Taken (#675). -->
+                            <div class="selection-date-group" id="selection-date-group" style="padding: 12px 20px; border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 4px;">
+                                <span class="detail-label" id="selection-date-label">Date Taken</span>
+                                <span class="detail-value" id="selection-date-value" style="font-size: 13px; font-weight: 500;">Unknown</span>
+                            </div>
+                            
+                            <!-- The TAGGING half. In a library view it is a section that starts closed, and the choice is kept in this
+                                 browser (selection-panel.js); in Organize there is no button and the section is the panel it always was. -->
+                            <button type="button" id="btn-selection-tagging" class="selection-tagging-toggle hidden" aria-expanded="false" aria-controls="selection-tagging-body">
+                                <span class="selection-tagging-arrow" aria-hidden="true">&#x25B8;</span> Tagging
+                            </button>
+                            <div id="selection-tagging-body" class="selection-tagging-body">
+                            <div class="selection-summary-group">
+                                <span class="detail-label">People in Selection</span>
+                                <div id="selection-people-list" class="selection-summary-chips">
+                                    <!-- Rendered dynamically -->
+                                </div>
+                            </div>
+                            
+                            <div class="selection-summary-group">
+                                <span class="detail-label">Tags in Selection</span>
+                                <div id="selection-tags-list" class="selection-summary-chips">
+                                    <!-- Rendered dynamically -->
+                                </div>
+                            </div>
+
+                            <div class="selection-summary-group">
+                                <span class="detail-label">Suggested People — not yet on these photos</span>
+                                <div id="selection-suggested-people-list" class="selection-summary-chips">
+                                    <!-- Rendered dynamically -->
+                                </div>
+                            </div>
+                            
+                            <div class="selection-summary-group">
+                                <span class="detail-label">Suggested Tags — not yet on these photos</span>
+                                <div id="selection-suggested-tags-list" class="selection-summary-chips">
+                                    <!-- Rendered dynamically -->
+                                </div>
+                            </div>
+
+                            <div class="bulk-editor-divider"></div>
+
+                            <div class="bulk-edit-section">
+                                <h4>Bulk Editor</h4>
+                                <div class="bulk-edit-inputs">
+                                    <div class="bulk-input-group">
+                                        <span>Add People to Selection:</span>
+                                        <div class="bulk-add-row">
+                                            <input type="text" id="bulk-add-people-input" placeholder="Add person..." list="people-datalist">
+                                            <button id="btn-bulk-add-people" class="btn btn-secondary btn-sm">Add</button>
+                                        </div>
+                                    </div>
+                                    <div class="bulk-input-group">
+                                        <span>Add Tags to Selection:</span>
+                                        <div class="bulk-add-row">
+                                            <input type="text" id="bulk-add-tags-input" placeholder="Add tag..." list="tags-datalist">
+                                            <button id="btn-bulk-add-tags" class="btn btn-secondary btn-sm">Add</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Organize only: Suggest's auto-apply is not a library view's (selection-panel.js). -->
+                            <div id="selection-auto-apply" style="padding: 12px 20px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 8px;">
+                                <button id="btn-folder-auto-apply" class="btn btn-accent btn-sm" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg> Auto-Apply AI Suggestions</button>
+                            </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- On This Day (web/tagpup/today-page.js; docs/plans/on-this-day.md, cuts 5a and 8): Home, the rail's first entry. -->
+        <section id="today-page" class="today-page" aria-label="On This Day" hidden>
+            <div class="today-stage" id="today-stage">
+                <div class="today-slides" id="today-slides"></div>
+                <div class="today-bar">
+                    <input type="date" class="today-pill" id="today-date" aria-label="The day">
+                    <button type="button" class="today-pill" id="today-now" hidden>Today</button>
+                    <span class="today-scopes" role="group" aria-label="How wide">
+                        <button type="button" class="today-pill" data-scope="day" aria-pressed="true">Day</button>
+                        <button type="button" class="today-pill" data-scope="week" aria-pressed="false">Week</button>
+                        <button type="button" class="today-pill" data-scope="month" aria-pressed="false">Month</button>
+                    </span>
+                    <span class="today-bar-end">
+                        <button type="button" class="today-pill" id="today-share" title="Share what Today shows as a picture" hidden>Share</button>
+                        <span class="today-more">
+                            <button type="button" class="today-pill today-more-open" id="today-more-open" aria-label="More" title="More: hide this day, what is hidden" aria-haspopup="menu" aria-expanded="false">&#x22EF;</button>
+                            <span class="today-more-menu" id="today-more-menu" role="menu" hidden>
+                                <button type="button" role="menuitem" id="today-hide-day" hidden></button>
+                                <button type="button" role="menuitem" id="today-hidden-open" title="What this library hides from Today">Hidden from Today...</button>
+                            </span>
+                        </span>
+                    </span>
+                </div>
+                <div class="today-words">
+                    <p class="today-ago" id="today-ago"></p>
+                    <h2 class="today-title" id="today-title"></h2>
+                    <p class="today-line" id="today-line"></p>
+                </div>
+                <div class="today-dots" id="today-dots" aria-label="Years"></div>
+            </div>
+            <p class="today-said" id="today-said" role="status"></p>
+            <!-- The cloud (today-cloud.js): the people and keywords of the photos shown. -->
+            <section class="today-cloud" id="today-cloud" aria-label="Who and what is on these photos" hidden>
+                <header>
+                    <h3>On these photos</h3>
+                    <span class="today-cloud-sort" role="group" aria-label="Sort the cloud">Sort:
+                        <button type="button" class="today-chip" id="today-cloud-by-score" aria-pressed="true" title="What stands out on these photos, beside the rest of the library, first and largest">Stands out</button>
+                        <button type="button" class="today-chip" id="today-cloud-by-count" aria-pressed="false" title="What is on the most of these photos first and largest">Most photos</button>
+                    </span>
+                    <button type="button" class="today-chip" id="today-cloud-all" title="Show every photo of the day again" hidden></button>
+                </header>
+                <div class="today-cloud-items" id="today-cloud-items"></div>
+            </section>
+            <div class="today-wall" id="today-wall"></div>
+            <!-- A print shown large (today-lightbox.js). -->
+            <div class="modal-overlay today-lightbox" id="today-lightbox" role="dialog" aria-modal="true" aria-label="Photo">
+                <button type="button" class="today-lb-button today-lb-close" id="today-lb-close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#close"/></svg></button>
+                <button type="button" class="today-lb-button" id="today-lb-prev" aria-label="Previous"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#back"/></svg></button>
+                <figure class="today-lb-figure">
+                    <div class="today-lb-pic" id="today-lb-pic"></div>
+                    <figcaption class="today-lb-said" id="today-lb-said"></figcaption>
+                    <div class="today-lb-actions">
+                        <button type="button" class="today-pill" id="today-lb-library" title="Open this photo in the Library, in its folder">Open in the Library</button>
+                        <button type="button" class="today-pill" id="today-lb-folder"></button>
+                        <button type="button" class="today-pill" id="today-lb-hide"></button>
+                        <button type="button" class="today-pill" id="today-lb-share">Share</button>
+                    </div>
+                </figure>
+                <button type="button" class="today-lb-button" id="today-lb-next" aria-label="Next"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#forward"/></svg></button>
+            </div>
+            <!-- What the library hides from Today (today-hidden.js). -->
+            <div class="modal-overlay" id="today-hidden" role="dialog" aria-modal="true" aria-labelledby="today-hidden-title">
+                <div class="modal-container today-hidden">
+                    <div class="modal-header">
+                        <h2 id="today-hidden-title">Hidden from Today</h2>
+                        <button type="button" class="today-lb-button" id="today-hidden-close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#close"/></svg></button>
+                    </div>
+                    <div class="today-hidden-body" id="today-hidden-body"></div>
+                </div>
+            </div>
+            <!-- What a hide or an unhide did, with Undo (today-hiding.js). -->
+            <div class="today-toast" id="today-toast" role="status" hidden></div>
+        </section>
+    </div>
+
+    <!-- Autocomplete lists -->
+
+    <!-- Right-click menu for the thumbnail grid. The selection toolbar scrolls out of
+         view in a long folder; this keeps the actions reachable at the cursor. -->
+    <div class="context-menu hidden" id="grid-context-menu">
+        <div class="context-menu-header" id="context-menu-count">Nothing selected</div>
+        <div class="context-menu-item" data-action="select-all">Select all</div>
+        <div class="context-menu-item" data-action="select-none">Select none</div>
+        <div class="context-menu-item" data-action="invert">Invert selection</div>
+        <div class="context-menu-separator"></div>
+        <div class="context-menu-item" data-action="select-range">Extend selection to here</div>
+        <div class="context-menu-item" data-action="open">Open in details panel</div>
+        <div class="context-menu-separator"></div>
+        <div class="context-menu-item" data-action="explorer">Show in File Explorer</div>
+    </div>
+
+    <datalist id="people-datalist"></datalist>
+    <datalist id="tags-datalist"></datalist>
+
+    <!-- Add this folder to the library? Asked when a folder opened holds photos in folders
+         the library does not hold, before anything can make them its own
+         (web/tagpup/membership.js). Escape is Just look. -->
+    <div id="add-folder-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="add-folder-title">
+        <div class="modal-container add-folder-container">
+            <div class="modal-header">
+                <h2 id="add-folder-title">Add this folder to <span id="add-folder-library" class="add-folder-library"></span>?</h2>
+            </div>
+            <div class="modal-body add-folder-body">
+                <div id="add-folder-path" class="add-folder-path"></div>
+                <ul id="add-folder-facts" class="add-folder-facts"></ul>
+            </div>
+            <div class="modal-footer add-folder-footer">
+                <button class="btn btn-secondary" id="btn-just-look" title="Leave the folder as it is: nothing is added">Not now</button>
+                <button class="btn btn-primary" id="btn-add-folder">Add</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- The photo write queue: "Saving 2 of 5...", its entries on hover (write-queue.js). -->
+    <div id="write-queue" class="write-queue" hidden></div>
+
+    <script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+# Virtual environments
+.venv/
+
+# Local data files and cache directories
+data/
+
+# An older installation's settings: read by nothing since phase 7.6, kept out of the tree.
+config.ini
+
+# Python compilation and cache files
+__pycache__/
+*.py[cod]
+*$py.class
+suggestions.json
+
+# ExifTool backups
+*_original
+
+# Server log files
+*.log
+
+# Frontend test tooling (dev only; the apps ship no JS dependencies)
+node_modules/
+package-lock.json
+
+# Database backups
+backups/
+
+# Each test file's and each test's last time, kept by tools/run_tests.py (with its lock and its half-written copy)
+tests/.durations.json*
+tests/.test_durations.json*
+
+# Where this machine keeps each library's roots (tagpup.config.machine_roots_path): per machine
+machine_roots.json
+.claude/worktrees/
+
+# Local working output and notes (they name files and folders of real people): never committed
+reports/
+research_notes/

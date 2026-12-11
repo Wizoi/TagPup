@@ -1,0 +1,13 @@
+/* An icon of the sprite (web/common/icons/icons.svg, web/common/icons.js): the size of the words beside it, drawn in
+   their colour. Words after it are set off by a space (a margin here would count no text: an icon alone in a button
+   would sit off its middle). */
+.icon {
+    width: 1.2em;
+    height: 1.2em;
+    flex: none;
+    vertical-align: -0.25em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: square;
+}

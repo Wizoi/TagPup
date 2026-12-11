@@ -1,0 +1,142 @@
+"""The Just-look review's findings #520-#525 (docs/findings.md).
+
+#520  (Delete sends only an existing regular photo FILE to the Recycle Bin, and says the truth about a network share:
+      tests/test_delete_a_photo.py, with the other delete tests of this file and test_just_look_bin_and_long_names.)
+#521  A folder with a row directly in it is held whatever the ignored list says.
+#523  (A photo of a folder not held that ExifTool cannot read or write refuses the whole Smart Rename:
+      tests/test_just_look_edits.py, ASmartRename.)
+#524  Smart Rename splits held from not-held once. (Its mixed rename that failed part-way has no instance since a
+      rename is one folder's, photos.ONE_FOLDER: tests/test_a_rename_stopped_part_way.py, SmartRenameStaysPut.)
+#525  The failure of a folder not held says how to recover.
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import damaged_photos  # noqa: E402
+import library_dump  # noqa: E402
+import page_writes  # noqa: E402
+import test_just_look_edits as jl  # noqa: E402
+
+from tagpup.files import field_values  # noqa: E402
+from tagpup.files import images  # noqa: E402
+from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import photos as photo_actions  # noqa: E402
+from tagpup.services import settings as settings_service  # noqa: E402
+
+
+class AFolderWithRowsIsHeldWhateverIsIgnored(jl.Base):
+    def setUp(self):
+        super().setUp()
+        settings_service.of(self.library)
+        # A library ignoring a folder it holds rows in, as one ignored before the rule (settings.ignores_refusal)
+        # refused it: photo_index holds 19 photos in 4 folders under its ignored folders (counted 2026-12-04).
+        with mock.patch.object(settings_service, "ignores_refusal", return_value=None):
+            self.assertTrue(settings_service.change(self.library, {settings_service.IGNORED: self.regatta}).ok)
+        self.before = library_dump.dump(self.library.path)
+
+    def test_split_holds_it_and_an_ignored_folder_without_rows_stays_not_held(self):
+        held, loose = library_actions.split(self.library, [self.held[0], self.scan])
+        self.assertEqual(([self.held[0]], [self.scan]), (held, loose))
+        ignored_empty = os.path.join(self.home.root, "Pictures", "Empty")
+        photo = damaged_photos.whole_jpeg(os.path.join(ignored_empty, "e.jpg")) and os.path.join(ignored_empty, "e.jpg")
+        self.assertTrue(settings_service.change(
+            self.library, {settings_service.IGNORED: "%s\n%s" % (self.regatta, ignored_empty)}).ok)
+        self.assertEqual(([], [photo]), library_actions.split(self.library, [photo]))
+
+    def test_save_rename_rotate_and_delete_act_as_held(self):
+        photo = self.held[0]
+        body = self.assertWrote(self.save(photo, "Start", ["A/B"]))
+        self.assertEqual((0, 1), (body["file_only"], body["with_rows"]), body)
+        self.assertIn("A/B", self.rows("SELECT tags FROM photos WHERE path = ?", (photo,))[0][0])
+        body = self.post("/photo/rotate", {"path": photo, "direction": "left"}).get_json()
+        self.assertEqual((0, 1), (body["file_only"], body["with_rows"]), body)
+        reply = self.post("/folder/rename-photos", {"grouping": "Regatta",
+                                                   "selection": {"paths": self.held}})
+        self.assertEqual(200, reply.status_code, reply.data)
+        self.assertEqual((0, 2, 2), (reply.get_json()["file_only"], reply.get_json()["with_rows"],
+                                     reply.get_json()["index_rows_moved"]))
+        names = sorted(os.path.basename(row[0]) for row in self.rows("SELECT path FROM photos"))
+        self.assertTrue(names[0].startswith("Regatta - 1") and names[1].startswith("Regatta - 2"), names)
+        on_disk = sorted(n for n in os.listdir(self.regatta) if n.endswith(".jpg"))
+        self.assertEqual(names, on_disk, "the rows do not follow the files")
+        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=lambda p: os.remove(p) or True):
+            body = self.post("/photo/delete", {"path": os.path.join(self.regatta, names[0])}).get_json()
+        self.assertEqual((0, 1), (body["file_only"], body["with_rows"]))
+        self.assertEqual(1, self.rows("SELECT COUNT(*) FROM photos")[0][0], "the row outlived the file")
+
+
+class AFileOnlyWriteDecodesNothing(jl.Base):
+    def test_a_save_a_tag_write_a_shift_a_rename_and_a_rotate_decode_nothing(self):
+        save = page_writes.save(self.library, self.loose[0], "x", ["A/B"])       # the page's record, read before
+        shift = page_writes.shift_all(self.library, self.lighthouse, 5)                 # the folder's, read before
+        with mock.patch.object(images, "opened", side_effect=AssertionError("decoded in full")):
+            self.assertWrote(self.post("/photos/write", save))
+            self.assertWrote(self.tag(self.loose, ["C/D"]))
+            self.assertEqual(200, self.post("/photo/rotate", {"path": self.loose[1], "direction": "left"}).status_code)
+            self.assertWrote(self.post("/library/bulk-edit", shift))
+            self.assertEqual(200, self.post("/folder/rename-photos", {
+                "grouping": "Lighthouse", "selection": {"paths": self.loose}}).status_code)
+
+
+class ASmartRenameSplitsOnce(jl.Base):
+    def test_one_split_and_the_folder_added_between_calls_leaves_no_orphan(self):
+        real = library_actions.split
+        calls = []
+
+        def adding_after_the_first(library, photo_paths):
+            calls.append(list(photo_paths))
+            found = real(library, photo_paths)
+            if len(calls) == 1:
+                library_actions.record_added(library, [self.lighthouse])
+            return found
+
+        with mock.patch.object(library_actions, "split", adding_after_the_first):
+            result = photo_actions.smart_rename(self.library, self.loose, "Lighthouse", "{grouping} - {index} - {caption}",
+                                                field_values.opened())
+        self.assertEqual(1, len(calls), "Smart Rename split more than once")
+        self.assertTrue(result.ok, result.message())
+        self.assertEqual(0, result.details["with_rows"])
+        self.assertEqual(3, result.details["file_only"])
+        self.assertEqual(0, self.rows("SELECT COUNT(*) FROM changes WHERE operation LIKE 'smart rename%'")[0][0],
+                         "a change was journaled for file-only photos")
+
+    def test_a_folder_not_held_failing_part_way_puts_every_photo_back_and_says_how_to_recover(self):
+        from tagpup.files import names as file_names
+        real, calls = os.rename, []
+
+        def second_fails(source, target):
+            calls.append(source)
+            if len(calls) == 2:
+                raise OSError("the share went away")
+            return real(source, target)
+
+        with mock.patch.object(file_names.os, "rename", second_fails):
+            reply = self.post("/folder/rename-photos", {"grouping": "Lighthouse",
+                                                       "selection": {"paths": self.loose}})
+        self.assertEqual(500, reply.status_code, reply.data)
+        error = reply.get_json()["error"]
+        self.assertIn("run Smart Rename on the folder again", error)
+        self.assertIn("tmp_rename_", error)
+        self.assertEqual(sorted(os.path.basename(p) for p in self.loose), sorted(os.listdir(self.lighthouse)),
+                         "a photo was left renamed")
+
+
+class TheDialogTellsTheTruth(unittest.TestCase):
+    def test_the_note_does_not_say_nothing_changes(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "tagpup",
+                               "verbs.js"), encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertNotIn("changes nothing", source)
+        # Suggest runs (analysing in memory, 2026-10-03); only face naming stays off. The sentence is
+        # verbs.js's lookedAtSaid, beside the table of what each verb offers (cut 2b-2; #4064).
+        self.assertIn("without adding them", source)
+        self.assertIn("face naming is off", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,116 @@
+# TagpupCLI — Quick Start & Usage Examples
+
+---
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+---
+
+This guide walks you through setting up TagpupCLI and running common photo organization workflows.
+
+---
+
+## 🚀 Key Commands Cheat Sheet
+
+Here is a quick reference table of the most common commands you will use in TagpupCLI:
+
+| Workflow / Task | Command | Description |
+| :--- | :--- | :--- |
+| **Index Library** | `run.bat index "path/to/photos"` | Scans photos, extracts CLIP vectors, and detects faces in a single pass. |
+| **Start TagTuner UI** | `python tagpup_web.py --open tuner` | Launches the local server and web browser client for manual face matching. |
+
+
+> [!TIP]
+> **Safe Testing Mode:** Prefix any database command with the global `--test` flag (e.g. `run.bat --test index "test_library\Tagged"`) to run operations on a temporary test database index (`test_photo_index.db`) without touching production archives.
+
+---
+
+## 1. Initial Setup
+
+### Step 1: Install Dependencies
+Open a terminal in your project directory (e.g. `C:\src\TagPup`) and run:
+```powershell
+# Using PowerShell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+Or use the batch script:
+```cmd
+# Using Command Prompt
+setup.bat
+```
+This automatically sets up a Python virtual environment (`.venv`), upgrades pip, installs PyTorch (with NVIDIA GPU/CUDA support), CLIP, FAISS, and the ExifTool bindings the tests use, and creates the `data` directory.
+
+### Step 2: Configure ExifTool
+Ensure ExifTool is installed on your machine.
+- Default expected path: `%USERPROFILE%\AppData\Local\Programs\ExifTool\exiftool.exe`
+- Otherwise the one on PATH is used. TagPup reads and writes the photos' metadata without it: only the tests use it, as the oracle they check TagPup's writes against (`tests/oracle.py`).
+
+---
+
+## 1.5 Testing & Validation Mode
+
+If you want to run tests, validate commands, or experiment without cluttering your actual production index database, you can prefix any of the database-access commands (`index`) with the global `--test` flag.
+
+```cmd
+# Build a test index using test folders (generates test_photo_index.db)
+run.bat --test index "test_library\Tagged"
+
+```
+This guarantees your production library (`photo_index.db`, with its tag tree) remains clean and unaffected by testing.
+
+---
+
+## 2. Common Scenarios & Workflows
+
+### Scenario A: Indexing Your Tagged Library
+Before you can tag new photos, you must build the "knowledge base" from your already-tagged photos.
+
+```cmd
+# Index the directory recursively (CLIP + Face detection in a single pass)
+run.bat index "D:\Photos\Tagged_Archive"
+
+# Index the directory, but skip extracting face embeddings
+run.bat index "D:\Photos\Tagged_Archive" --skip-faces
+
+# Force indexing and recreate all embeddings from scratch
+run.bat index "D:\Photos\Tagged_Archive" --force-reembed
+
+# Clear the database entirely and start a fresh index
+run.bat index "D:\Photos\Tagged_Archive" --reset
+```
+* **Smart Skipping (Incremental Indexing)**: The tool automatically compares the size and modification time of each file in your folders with what is already saved in the database. If a file hasn't changed, it skips reading its metadata and CLIP re-embedding entirely, making incremental runs lightning-fast.
+* **What happens**: The tool extracts existing keywords/people/captions from new or changed files, runs them through the CLIP model to produce vectors, runs SCRFD and AdaFace to find faces and make their vectors (unless `--skip-faces` is specified), and commits everything to the SQLite database.
+
+---
+
+## Scenario B: Self-Tuning Face Identity Resolution
+An index matches the new faces it made with the faces already named and writes nothing (Scenario A); naming faces from
+the photos' people tags is done when you ask: **Name faces from tags** in TagPup or TagTuner, or this command:
+
+```cmd
+# Cluster and assign identities using photo-level tags (Self-Tuning)
+run.bat cluster-faces
+```
+* **What happens**: The clustering command maps similar face vectors into visual groups using DBSCAN and matches them with people tags (e.g. `Family/John Doe`). TagPup's Suggest will then match faces on untagged photos and boost recognized people tags to 1.0 (highest) confidence.
+
+---
+
+### Scenario D: Reviewing and Applying Suggestions
+Suggest and apply tags in TagPup's pages: open a folder, run **Suggest**, review what it offers, and apply. The write is one change of the library's History; `run.bat undo <change>` shows what undoing it would put back, and `--apply` does.
+
+---
+
+### Scenario G: Cleaning up the Index
+A photo's row goes when its file does: `run.bat sync` says how many rows a whole sync would remove, and
+`run.bat sync --apply` removes them as one change that `undo` takes back. There is no `remove` command.
+
+---
+
+### Scenario H: Interactive Tuning (TagTuner Web UI)
+Start the interactive web interface in your browser to inspect metadata, tune tags, auto-match faces, and manage face identities.
+
+```cmd
+# Start TagTuner Web UI (Recommended: runs server inside the virtual environment)
+.venv\Scripts\python tagpup_web.py --open tuner
+```
+
+---
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)

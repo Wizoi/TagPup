@@ -1,0 +1,3258 @@
+/* style.css - Standalone TagPup GUI styling */
+
+/* The dark theme's colours and fonts, shared with the phone's page (web/common/theme.css). */
+@import url("common/theme.css");
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    overflow: hidden;
+    height: 100vh;
+    width: auto;
+}
+
+/* App Layout */
+.app-container {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: auto;
+}
+
+/* The page's status in the header (web/common/chrome.js's .chrome-page): it gives way, and its sentence is cut with an
+   ellipsis, when an index's closing sentence (two folders' at once) is longer than the room: it ran out of the window
+   (#3667). */
+.header-status {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    padding: 4px 12px;
+    border-radius: var(--radius);
+}
+
+.status-indicator-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background-color: var(--ok);
+}
+
+.status-indicator-dot.busy {
+    background-color: var(--warn);
+}
+
+.status-text {
+    color: var(--text-secondary);
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* An index's closing sentence's Re-examine: TagTuner's, for the index's folder (web/tagpup/suggestions.js). */
+.status-reexamine {
+    color: var(--accent-text);
+}
+
+/* Main Split View */
+.app-content {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    min-height: 0;
+}
+
+/* Sidebar */
+.sidebar {
+    width: 360px;
+    background-color: var(--bg-secondary);
+    border-right: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.sidebar-resizer {
+    width: 4px;
+    background: transparent;
+    cursor: col-resize;
+    position: relative;
+    z-index: 10;
+    transition: background 0.2s;
+}
+
+.sidebar-resizer:hover, .sidebar-resizer.resizing {
+    background: var(--accent);
+}
+
+/* Folder Picker Section */
+.folder-control-panel {
+    padding: 16px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.folder-control-panel h3 {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.folder-input-group {
+    display: flex;
+    gap: 8px;
+}
+
+.folder-input-group input {
+    flex: 1;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    outline: none;
+}
+
+/* The field with the focus says so, as the others do: the accent border in place of the outline taken away. */
+.folder-input-group input:focus,
+#input-date-taken:focus {
+    border-color: var(--accent-text);
+}
+
+/* The Date Taken in the photo's details: a field on its line, as small as the line's words (edits.js writes it). */
+#input-date-taken {
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    padding: 1px 4px;
+    outline: none;
+}
+
+.folder-action-buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.folder-action-buttons button {
+    flex: 1;
+}
+
+/* Background Suggestions Progress Bar */
+.suggest-progress-container {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.progress-bar-bg {
+    width: 100%;
+    height: 8px;
+    background-color: var(--bg-tertiary);
+    border-radius: var(--radius);
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+}
+
+.progress-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: var(--radius);
+    transition: width 0.3s ease;
+}
+
+.progress-text {
+    font-size: 11px;
+    color: var(--text-secondary);
+    text-align: center;
+    font-weight: 500;
+}
+
+/* Stops a Suggest (suggestions.js cancelSuggestions). */
+.suggest-cancel {
+    align-self: center;
+    padding: 2px 10px;
+    font-size: 11px;
+}
+
+/* Search Box */
+.search-container {
+    padding: 12px 16px;
+    position: relative;
+}
+
+.search-input {
+    width: 100%;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px 12px 8px 36px;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.search-input:focus {
+    border-color: var(--accent-text);
+}
+
+.search-icon {
+    position: absolute;
+    left: 26px;
+    top: 18px;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.sidebar-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 16px 8px 16px;
+}
+
+.list-stats {
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+/* Buttons */
+.btn {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    border: none;
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background-color 0.15s;
+    outline: none;
+}
+
+.btn-primary {
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+}
+
+/* Image Details' Save is disabled whenever there is nothing to save, and has to
+   read as disabled -- not as a live button that ignores you. */
+.btn-primary:disabled {
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-color);
+    cursor: not-allowed;
+}
+
+.btn-secondary {
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.btn-secondary:hover {
+    background-color: var(--surface-3);
+    border-color: var(--text-muted);
+}
+
+.btn-accent {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.btn-accent:hover:not(:disabled) {
+    background: var(--accent-hover);
+}
+
+.btn-accent:disabled {
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-color);
+    cursor: not-allowed;
+}
+
+.btn-danger {
+    background: transparent;
+    color: var(--danger);
+    border: 1px solid var(--danger);
+}
+
+.btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 15%, transparent);
+}
+
+
+.btn-sm {
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: var(--radius);
+}
+
+.btn-xs {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: var(--radius);
+}
+
+/* File list */
+.photo-list {
+    flex: 1;
+    overflow-y: auto;
+    list-style: none;
+    padding-bottom: 20px;
+}
+
+.photo-item {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line-soft);
+    cursor: pointer;
+    transition: background-color 0.15s, border-left 0.15s;
+    border-left: 3px solid transparent;
+    font-size: 13px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.photo-item:hover {
+    background-color: var(--bg-tertiary);
+}
+
+.photo-item.active {
+    background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-left-color: var(--accent-text);
+}
+
+.photo-item-name {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+}
+
+.photo-item-has-sugg {
+    font-size: 11px;
+    background: color-mix(in srgb, var(--ok) 15%, transparent);
+    color: var(--ok);
+    padding: 1px 4px;
+    border-radius: var(--radius);
+    border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+}
+
+.folder-header-item {
+    border-left-color: var(--accent-text);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    font-weight: 600;
+}
+
+/* Details Panel (Right Pane) */
+/* A column: the folder's strip (#folder-strip) over whichever fills the rest -- nothing open, a photo, or the grid. */
+.details-panel {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--bg-primary);
+    overflow-y: auto;
+    position: relative;
+    min-width: 0;
+}
+
+/* A folder's own strip, over the grid and over an open photo alike: the folder's files. It stays at the top while a photo's fields scroll under it. The files open below it in a list of their
+   own height, so the strip stays a strip over a folder of 300 photos (the list scrolls, not the page). */
+.folder-strip {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 8px 20px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+}
+
+/* Suggest's progress over the panel, the grid or an open photo alike (suggestions.js): it stays at the top while they scroll. */
+.details-panel > .suggest-progress-container {
+    position: sticky;
+    top: 0;
+    z-index: 7;
+    flex: none;
+    margin-top: 0;
+    padding: 8px 20px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.folder-files {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+
+.folder-files .photo-list {
+    flex: none;
+    max-height: min(30vh, 16rem);
+    overflow-y: auto;
+    padding-bottom: 0;
+}
+
+/* Empty State Card */
+.empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 40px;
+    text-align: center;
+}
+
+.empty-state-icon {
+    font-size: 64px;
+    margin-bottom: 16px;
+    opacity: 0.3;
+}
+
+.empty-state h2 {
+    font-family: var(--font-sans);
+    font-size: 20px;
+    margin-bottom: 8px;
+}
+
+.empty-state p {
+    color: var(--text-secondary);
+    font-size: 14px;
+    max-width: 320px;
+    line-height: 1.5;
+}
+
+.panel-content {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    width: 100%;          /* the panel is a column: without it, its auto margins would shrink the photo to its content */
+    max-width: 1000px;
+    margin: 0 auto;
+}
+
+/* Sections */
+.image-section, .details-section, .suggestions-section {
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+.card-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.card-header h3 {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.image-rotation-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+/* The two turn buttons, one group to be made inert for a clip (stale.js), laid out as the delete beside them. */
+.rotation-buttons {
+    display: contents;
+}
+
+/* "12 of 48" beside the Original Image heading: how far through the list you are. */
+.photo-position {
+    margin-left: 8px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Image section */
+.image-viewer {
+    padding: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--photo-canvas);
+    min-height: 250px;
+    max-height: 500px;
+}
+
+.image-viewer img,
+.image-viewer video {
+    max-width: 100%;
+    max-height: 460px;
+    object-fit: contain;
+    border-radius: var(--radius);
+}
+
+/* Details Section Grid */
+.details-grid {
+    padding: 20px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+}
+
+.detail-item {
+    /* A grid item is as wide as its widest content unless told it may shrink: a camera and lens line that cannot wrap made
+       the grid scroll sideways (#720's cause; tests/frontend/photo-camera.test.mjs reads this rule). */
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.detail-item.full-width {
+    grid-column: 1 / -1;
+}
+
+.detail-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.detail-value {
+    font-size: 14px;
+    color: var(--text-primary);
+}
+
+/* One line however narrow the panel is: the rest is in the tooltip (the camera and lens, photo.js). */
+.detail-value.one-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.detail-value.font-bold {
+    font-weight: 600;
+}
+
+.detail-value.italic {
+    font-style: italic;
+}
+
+.detail-value.clickable {
+    cursor: pointer;
+    word-break: break-all;
+}
+
+.detail-value.clickable:hover {
+    color: var(--accent-text);
+    text-decoration: underline;
+}
+
+/* A labelled line of Image Details' second column: "Date taken: 3/27/21 12:00 AM", "Size: 820 KB", the camera (index.html).
+   It may shrink, so a long camera and lens line is cut with an ellipsis rather than widening the column. */
+.detail-fact {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.detail-fact-label {
+    flex: none;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* The folder's name, the photo's and the copy button on one line (photo-path.js): each name gives way to an ellipsis rather
+   than widening the column, the folder's first, and the button stays whole. */
+.detail-path-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.detail-path-line > .one-line {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.detail-path-line > #detail-folder {
+    flex-shrink: 4;
+}
+
+.detail-path-between {
+    flex: none;
+    color: var(--text-secondary);
+}
+
+.detail-path-copy {
+    flex: none;
+    background: none;
+    border: none;
+    padding: 0 2px;
+    cursor: pointer;
+    font-size: 13px;
+    opacity: 0.7;
+}
+
+.detail-path-copy:hover,
+.detail-path-copy:focus-visible {
+    opacity: 1;
+}
+
+/* The two names are buttons (Tab reaches them) drawn as text. */
+button.detail-value.clickable {
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    font-family: inherit;
+    text-align: left;
+}
+
+/* Edit container inputs */
+.title-edit-container {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.title-edit-container input {
+    flex: 1;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    color: var(--text-primary);
+    outline: none;
+    font-size: 13px;
+    transition: border-color 0.2s;
+}
+
+.title-edit-container input:focus {
+    border-color: var(--accent-text);
+}
+
+/* The caption's box under the title (caption-box.js): a few lines, taller when dragged. */
+.caption-edit-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.caption-edit-group textarea {
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    color: var(--text-primary);
+    outline: none;
+    font: inherit;
+    font-size: 13px;
+    resize: vertical;
+    min-height: 60px;
+}
+
+.caption-edit-group textarea:focus {
+    border-color: var(--accent-text);
+}
+
+.caption-edit-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.caption-note {
+    flex: 1;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* Tags edit block */
+.tags-edit-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.tags-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 24px;
+}
+
+.tag-pill {
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    padding: 6px 12px;
+    border-radius: var(--radius);
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    font-weight: 500;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+    user-select: none;
+}
+
+.tag-pill:hover {
+    background-color: color-mix(in srgb, var(--danger) 12%, transparent);
+    border-color: var(--danger);
+    color: var(--danger);
+    text-decoration: line-through;
+}
+
+.detail-label-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.edit-toggle {
+    padding: 2px 6px;
+    font-size: 11px;
+    line-height: 1;
+}
+
+.add-tag-group {
+    display: flex;
+    gap: 8px;
+    max-width: 400px;
+}
+
+.add-tag-group input {
+    flex: 1;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 6px 12px;
+    color: var(--text-primary);
+    outline: none;
+    font-size: 12px;
+    transition: border-color 0.2s;
+}
+
+.add-tag-group input:focus {
+    border-color: var(--accent-text);
+}
+
+/* AI Suggestions Section */
+.suggestions-section {
+    padding: 20px;
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.suggestions-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--line-soft);
+    padding-bottom: 10px;
+}
+
+.suggestions-header-row h3 {
+    margin: 0;
+    font-family: var(--font-sans);
+    color: var(--accent-text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+}
+
+.suggestions-content {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.suggestion-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.suggestion-label {
+    font-size: 10px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.suggestions-chips-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.suggestion-chip {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.suggestion-chip:hover {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: var(--accent-text);
+}
+
+/* Folder View Content */
+.folder-view-content {
+    position: relative;   /* the opened details panel lies over it in a narrow window (#720) */
+    display: flex;
+    flex-direction: row;
+    height: 100%;
+    overflow: hidden;
+    width: 100%;
+}
+
+.folder-view-main {
+    flex: 1;
+    /* A flex item is as wide as its widest content unless told it may shrink: the header's buttons made the grid's
+       scroller scroll sideways in a narrow window (#720). */
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    height: 100%;
+    overflow-y: auto;
+    /* The grid changes its own padding as the window moves; the browser must not "help". */
+    overflow-anchor: none;
+    padding: 20px;
+}
+
+.folder-view-sidebar {
+    width: 340px;
+    min-width: 340px;
+    background-color: var(--bg-secondary);
+    border-left: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+}
+
+/* A view of the library or a folder: ONE floating header above the grid (#713) -- the strip that says which view and holds
+   Refresh view and Sort by, and beside it the view's actions. It sticks at the very top of the scroller (top: minus the
+   scroller's 20 px padding), so no card shows above it; a card scrolled to by the keys is put below it (grid.js topInset).
+   Its background is opaque, so the grid does not show through it. Everything in it wraps: never a page that scrolls
+   sideways. */
+.folder-view-top {
+    position: sticky;
+    top: -20px;
+    z-index: 5;
+}
+
+.folder-view-top.in-library-view {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px 12px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--accent-text);
+    border-radius: var(--radius);
+}
+
+.folder-view-top.in-library-view .folder-view-actions,
+.folder-view-top.in-library-view .selection-actions {
+    flex-wrap: wrap;
+    row-gap: 6px;
+}
+
+/* The toolbar's right side: Refresh, Show, Sort, the size and Time shift, pushed to the end of the row. */
+.view-tools {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* The one checkbox for all, some or none (grid.js paintSelectAll). */
+.select-all-box {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px;
+    cursor: pointer;
+}
+
+.select-all-box input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+/* Actions: not shown when nothing in it is (each item's offer is verbs.js's). Its menu hangs from its left edge. */
+.view-actions:not(:has(.actions-menu > [role="menuitem"]:not(.hidden))) {
+    display: none;
+}
+
+.actions-menu {
+    left: 0;
+    right: auto;
+}
+
+.actions-menu [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 12px;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.actions-menu [role="menuitem"].hidden {
+    display: none;
+}
+
+.actions-menu [role="menuitem"]:disabled {
+    color: var(--text-secondary);
+    cursor: default;
+}
+
+.actions-menu [role="menuitem"]:not(:disabled):hover,
+.actions-menu [role="menuitem"]:focus {
+    background-color: var(--surface-3);
+    outline: none;
+}
+
+.actions-menu [role="menuitem"].active {
+    color: var(--accent-text);
+}
+
+/* Row one is one line: the name, its count, and where it stands, each cut short with its tooltip the whole; Add at its end. */
+.library-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px 12px;
+    min-width: 0;
+    font-size: 13px;
+}
+
+.library-strip-says {
+    display: flex;
+    align-items: baseline;
+    gap: 6px 10px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The view and its total, one line: a long name is cut short (its tooltip is the whole), never put on a line of its own. */
+.library-strip-name {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* The count, muted beside the name: no badge. */
+.library-strip-total {
+    flex: none;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.library-strip-source {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 16px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* A radio menu in a view's header (web/tagpup/radio-menu.js): Sort by (#714, sort-menu.js) and Show (filter-menu.js). The menu
+   hangs below its button, right-aligned, groups of radio items, each showing its choice with a filled dot. */
+.radio-menu-anchor {
+    position: relative;
+    display: inline-flex;
+}
+
+.radio-menu-current {
+    font-weight: 600;
+}
+
+.radio-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 900;
+    min-width: 190px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.radio-menu [role="group"] {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.radio-menu-heading {
+    padding: 4px 12px 2px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.radio-menu [role="menuitemradio"] {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 12px;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.radio-menu [role="menuitemradio"]::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--text-secondary);
+}
+
+.radio-menu [role="menuitemradio"][aria-checked="true"]::before {
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.radio-menu [role="menuitemradio"]:hover,
+.radio-menu [role="menuitemradio"]:focus {
+    background-color: var(--surface-3);
+    outline: none;
+}
+
+.radio-menu [role="menuitemradio"]:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent-text);
+}
+
+.radio-menu-separator {
+    height: 1px;
+    margin: 4px 6px;
+    background-color: var(--border-color);
+}
+
+/* A button that is an icon: its name is its aria-label, its tooltip says what it does. */
+.btn-icon {
+    min-width: 28px;
+    justify-content: center;
+    font-size: 15px;
+    line-height: 1;
+}
+
+/* Where it stands gives way before the name does. */
+.library-strip-status {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.library-strip-status {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.library-strip-status.library-strip-problem {
+    color: var(--warn);
+}
+
+.library-strip-actions {
+    margin-left: auto;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+/* The place of a card not fetched yet: a card's shape, quiet, with nothing to click. */
+.thumbnail-card.placeholder {
+    cursor: default;
+    opacity: 0.5;
+}
+
+.thumbnail-card.placeholder:hover {
+    transform: none;
+    border-color: var(--border-color);
+}
+
+.thumbnail-placeholder-note {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.folder-view-actions {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.selection-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+/* The Selection Details panel in a narrow window (#720): the sidebar (360 px) and the panel (340 px) kept their widths and
+   left the grid 296 px at 1,000 and 40 at 720. Under 1,100 px (below it the grid cannot hold two cards beside both: 360 +
+   340 + 2 x 150 + the gap and the padding) the panel is out of the row, behind this button (aria-expanded, aria-controls),
+   and opened lies over the grid's right edge: the grid keeps the width, and nothing scrolls sideways either way.
+   details-panel.js sets .details-open and the button's aria-expanded; a wide window ignores both. */
+.details-toggle,
+.details-close {
+    display: none;
+}
+
+@media (max-width: 1099px) {
+    .details-toggle,
+    .folder-view-sidebar.details-open .details-close {
+        display: inline-flex;
+    }
+
+    .folder-view-sidebar {
+        display: none;
+    }
+
+    .folder-view-sidebar.details-open {
+        display: flex;
+        position: absolute;
+        top: 0;
+        right: 0;
+        z-index: 20;
+        max-width: 100%;
+        border-left: 1px solid var(--border-color);
+    }
+}
+
+.selected-count-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Selection Details Sidebar & Bulk Tag editing */
+.sidebar-card-header {
+    padding: 20px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.sidebar-card-header h3 {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.selected-count-badge {
+    background-color: var(--accent);
+    color: var(--on-accent);
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.selection-summary-scroll {
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow-y: auto;
+    flex: 1;
+}
+
+/* How many of the selected photos a keyword or a person of the selection panel holds (selection-panel.js). */
+.selection-folder-count {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+/* The selection's details in a library view, in two halves (#781): navigation (Folders to Organize, People jump, Keyword jump:
+   links that open a view) above, and below it Tagging, a section that starts closed. */
+.selection-navigation,
+.selection-tagging-body {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.selection-navigation.hidden,
+.selection-tagging-body.hidden {
+    display: none;
+}
+
+.selection-jump-list {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.selection-jump-link,
+.selection-jump-more {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: 13px;
+    color: var(--accent-text);
+    cursor: pointer;
+    text-align: left;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.selection-jump-link:hover,
+.selection-jump-link:focus-visible,
+.selection-jump-more:hover,
+.selection-jump-more:focus-visible {
+    text-decoration: underline;
+}
+
+.selection-jump-more {
+    color: var(--text-secondary);
+}
+
+.selection-tagging-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 0;
+    background: none;
+    border: none;
+    border-top: 1px solid var(--border-color);
+    color: var(--accent-text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+.selection-tagging-toggle.hidden {
+    display: none;
+}
+
+.selection-tagging-toggle:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+}
+
+.selection-tagging-arrow {
+    display: inline-block;
+    transition: transform 0.15s;
+}
+
+.selection-tagging-toggle.open .selection-tagging-arrow {
+    transform: rotate(90deg);
+}
+
+.selection-summary-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.selection-summary-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.selection-summary-chip {
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+    user-select: none;
+}
+
+.selection-summary-chip-apply {
+    cursor: pointer;
+    color: var(--accent-text);
+    font-weight: bold;
+    font-size: 13px;
+    transition: color 0.15s;
+    user-select: none;
+}
+
+.selection-summary-chip-apply:hover {
+    color: var(--ok);
+}
+
+.selection-summary-chip-remove {
+    cursor: pointer;
+    color: var(--danger);
+    font-size: 13px;
+    font-weight: bold;
+    transition: color 0.15s, transform 0.1s;
+    user-select: none;
+    padding-left: 2px;
+}
+
+.selection-summary-chip-remove:hover {
+    color: var(--danger);
+    transform: scale(1.15);
+}
+
+.bulk-add-row {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+}
+
+.bulk-add-row input {
+    flex: 1;
+}
+
+.bulk-editor-divider {
+    border-top: 1px solid var(--border-color);
+    margin: 10px 0;
+}
+
+.bulk-edit-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.bulk-edit-section h4 {
+    margin: 0;
+    font-family: var(--font-sans);
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.bulk-edit-inputs {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.bulk-input-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.bulk-input-group span {
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.bulk-input-group input {
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    color: var(--text-primary);
+    outline: none;
+    font-size: 13px;
+    transition: border-color 0.2s;
+}
+
+.bulk-input-group input:focus {
+    border-color: var(--accent-text);
+}
+
+/* Thumbnail Grid. Only the rows in view are in the DOM (vgrid.js); the rows above and below
+   are this padding, so the scroll bar is right for every card. */
+.thumbnails-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 16px;
+    position: relative;
+    padding-top: var(--vgrid-before, 0px);
+    padding-bottom: calc(40px + var(--vgrid-after, 0px));
+}
+
+.thumbnail-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    cursor: pointer;
+    position: relative;
+    transition: transform 0.2s, border-color 0.2s;
+    user-select: none;
+}
+
+.thumbnail-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent-text);
+}
+
+.thumbnail-card.selected {
+    border-color: var(--accent-text);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    box-shadow: 0 0 0 2px var(--accent-text);
+}
+
+.thumbnail-card.timeshift-highlighted {
+    outline: 3px dashed var(--accent-text);
+    outline-offset: -3px;
+}
+
+.thumbnail-img-wrapper {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--bg-tertiary);
+    position: relative;
+    border: 1px solid var(--line-soft);
+}
+
+.thumbnail-img-wrapper img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.thumbnail-checkbox-container {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 2;
+    background: var(--scrim);
+    border-radius: var(--radius);
+    padding: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-color);
+}
+
+.thumbnail-checkbox {
+    cursor: pointer;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+}
+
+.thumbnail-filename {
+    font-size: 11px;
+    color: var(--text-primary);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.thumbnail-date {
+    font-size: 10px;
+    color: var(--text-secondary);
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: var(--radius);
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+}
+
+/* A video's card (grid.js): the AI badge's look, at the other corner. */
+.thumbnail-play-mark {
+    position: absolute;
+    bottom: 8px;
+    left: 8px;
+    background-color: var(--accent);
+    color: var(--on-accent);
+    padding: 2px 6px;
+    border-radius: var(--radius);
+    font-size: 10px;
+    font-weight: bold;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.thumbnail-has-sugg {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background-color: var(--accent);
+    color: var(--on-accent);
+    padding: 2px 6px;
+    border-radius: var(--radius);
+    font-size: 10px;
+    font-weight: bold;
+    z-index: 2;
+    pointer-events: none;
+}
+
+/* Image Details alone, as wide as the picture's box above it and the analysis row below: the suggestions that once sat beside
+   it (2fr 1fr) are in the analysis row, and the details had kept two thirds of the width. */
+.details-and-suggestions-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 24px;
+    align-items: start;
+}
+
+/* A grid item's minimum width is its content by default, so one wide child can
+   force its whole track open and squeeze the others to nothing. A photo of a start
+   line with thirty detected faces did exactly that: the face strip pushed its column
+   wide and left Image Details a single character per line. */
+.details-and-suggestions-row > *,
+.analysis-row > * {
+    min-width: 0;
+}
+
+/* What the analysis found: what it proposes on the left, the faces it detected on the
+   right, half and half. Suggestions lead because they are the thing to act on; the
+   faces are reference, and where you pick up a match the suggester was not confident
+   enough to offer. */
+.analysis-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: start;
+    margin-top: 20px;
+}
+
+/* Either half can be empty -- no suggestions left to apply, or no faces found -- and
+   the other should then have the width to itself rather than sitting in half of it. */
+.analysis-row:has(#suggestions-section.hidden),
+.analysis-row:has(#faces-section.hidden) {
+    grid-template-columns: 1fr;
+}
+
+@media (max-width: 900px) {
+    .analysis-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+
+/* Camera Time Shift Panel */
+.folder-view-timeshift-card {
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin-bottom: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.timeshift-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 10px;
+}
+
+.timeshift-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.timeshift-title-group h4 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.timeshift-icon {
+    font-size: 16px;
+}
+
+.timeshift-description {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.timeshift-controls-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+}
+
+.timeshift-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.timeshift-field label {
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.timeshift-field select {
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    border-radius: var(--radius);
+    padding: 6px 12px;
+    font-size: 13px;
+    outline: none;
+    cursor: pointer;
+    min-width: 200px;
+}
+
+.timeshift-field select:focus {
+    border-color: var(--accent-text);
+}
+
+.timeshift-field input[type="number"] {
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    border-radius: var(--radius);
+    padding: 6px 10px;
+    font-size: 13px;
+    outline: none;
+    text-align: center;
+}
+
+.timeshift-field input[type="number"]:focus {
+    border-color: var(--accent-text);
+}
+
+/* Thumbnail Size Controls */
+.thumbnail-size-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 2px;
+    gap: 2px;
+}
+
+.btn-size-toggle {
+    border: none !important;
+    background: transparent !important;
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.btn-size-toggle:hover {
+    color: var(--text-primary);
+    background: var(--surface-3) !important;
+}
+
+.btn-size-toggle.active {
+    background: var(--bg-secondary) !important;
+    box-shadow: 0 0 0 2px var(--accent-text);
+    color: var(--accent-text) !important;
+}
+
+.thumbnails-grid.size-smaller {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 12px;
+}
+
+.thumbnails-grid.size-larger {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 20px;
+}
+
+.thumbnail-info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+.thumbnail-text-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.btn-thumbnail-detail {
+    border: none !important;
+    background: transparent !important;
+    color: var(--text-secondary) !important;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius);
+    transition: background 0.15s, color 0.15s, transform 0.15s;
+    user-select: none;
+}
+
+.btn-thumbnail-detail:hover {
+    color: var(--accent-text) !important;
+    background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+    transform: scale(1.1);
+}
+
+.editable-title {
+    cursor: text;
+    border-bottom: 1px dotted var(--text-muted);
+    transition: border-color 0.15s, color 0.15s;
+    padding-bottom: 1px;
+}
+
+.editable-title:hover {
+    color: var(--accent-text);
+    border-bottom-color: var(--accent-text);
+}
+
+.editable-title.has-title {
+    font-style: italic;
+    color: var(--accent-text) !important; /* amber: a title of its own */
+}
+
+.thumbnail-filename-input {
+    width: 100%;
+    background: var(--bg-primary);
+    border: 1px solid var(--accent-text);
+    border-radius: var(--radius);
+    padding: 2px 6px;
+    font-size: 11px;
+    color: var(--text-primary);
+    outline: none;
+    font-family: inherit;
+}
+
+.btn-secondary.active {
+    background: var(--accent) !important;
+    color: var(--on-accent) !important;
+    border-color: var(--accent) !important;
+}
+
+/* Utilities */
+.hidden {
+    display: none !important;
+}
+
+/* Add this folder to the library? (membership.js) */
+.add-folder-container {
+    max-width: 560px;
+}
+
+.add-folder-library {
+    color: var(--accent-text);
+    font-weight: 700;
+}
+
+.add-folder-body {
+    padding: 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.add-folder-path {
+    font-family: monospace;
+    font-size: 12px;
+    color: var(--text-primary);
+    word-break: break-all;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+}
+
+.add-folder-facts {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.add-folder-facts .add-folder-warning {
+    color: var(--warn);
+}
+
+.add-folder-facts .add-folder-note {
+    color: var(--text-secondary);
+    list-style: none;
+    margin-left: -18px;
+}
+
+.add-folder-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 12px 24px;
+}
+
+/* Just looking at a folder the library does not hold: what would change it is off, and a click on it flashes the head's
+   sentence that says so (membership.js). */
+.just-looking-flash {
+    animation: just-looking-flash 0.6s ease;
+}
+
+@keyframes just-looking-flash {
+    0%, 100% { background: color-mix(in srgb, var(--warn) 8%, transparent); }
+    50% { background: color-mix(in srgb, var(--warn) 35%, transparent); }
+}
+
+#faces-strip.verb-held-back {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* Modal overlay classes. A closed one is hidden from the keyboard as well as the eye (visibility), or Tab walks
+   through its controls unseen after the page's last; it turns visible at once on open, so holdFocus can focus in it. */
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: var(--scrim);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+    opacity: 0;
+    pointer-events: none;
+    /* Closed, it is out of the Tab order too, not only out of sight: visibility hidden, once the fade is done. */
+    visibility: hidden;
+    transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+
+.modal-overlay.active {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
+    transition: opacity 0.2s ease;
+}
+
+.modal-container {
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    width: 90%;
+    max-width: 600px;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    transform: scale(0.97);
+    transition: transform 0.2s ease;
+}
+
+.modal-overlay.active .modal-container {
+    transform: scale(1);
+}
+
+.modal-header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.modal-header h2 {
+    font-family: var(--font-sans);
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+}
+
+.modal-close-btn {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 24px;
+    cursor: pointer;
+    transition: color 0.2s;
+}
+
+.modal-close-btn:hover {
+    color: var(--text-primary);
+}
+
+.modal-body {
+    padding: 24px;
+    overflow-y: auto;
+    flex: 1;
+}
+
+.modal-footer {
+    padding: 16px 24px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+/* The tag tree's look is web/common/tag-editor.css; this search box is also the
+   placement dialog's (tags.js) */
+.taxonomy-search-input {
+    flex: 1;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 8px 14px;
+    border-radius: var(--radius);
+    font-family: var(--font-sans);
+    outline: none;
+}
+
+.taxonomy-search-input:focus {
+    border-color: var(--accent-text);
+}
+
+/* Radio placement option styling */
+.placement-options {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 16px 0;
+}
+
+.placement-option-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s;
+    font-size: 14px;
+}
+
+.placement-option-label:hover {
+    background-color: var(--surface-3);
+}
+
+.placement-option-label input[type="radio"]:checked + span {
+    color: var(--accent-text);
+    font-weight: 600;
+}
+
+/* The drop-down lists are dark, in web/common/dark-select.css (#782). */
+
+/* ---- Grid context menu ------------------------------------------------- */
+.context-menu {
+    position: fixed;
+    z-index: 4000;
+    min-width: 220px;
+    padding: 6px;
+    border-radius: var(--radius);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    font-size: 13px;
+    user-select: none;
+}
+
+.context-menu-header {
+    padding: 6px 12px 8px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.context-menu-item {
+    padding: 7px 12px;
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.context-menu-item:hover { background: var(--surface-3); }
+
+.context-menu-item.disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.context-menu-item.disabled:hover { background: transparent; }
+
+.context-menu-separator {
+    height: 1px;
+    margin: 5px 8px;
+    background: var(--border-color);
+}
+
+/* ---- Empty state for the selection panel -------------------------------- */
+.selection-empty-hint {
+    padding: 24px 20px;
+    color: var(--text-secondary);
+    text-align: center;
+}
+
+.selection-empty-hint p { margin: 0 0 8px; }
+
+.selection-empty-hint .hint-detail {
+    font-size: 12px;
+    line-height: 1.5;
+    opacity: 0.8;
+}
+
+
+/* ---- Detected faces strip ---------------------------------------------- */
+/* One half of the analysis row. A crowd photo yields dozens of faces, so the strip
+   wraps and scrolls within its half rather than pushing the row wider. */
+.faces-section {
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.faces-section-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.faces-section-header .faces-summary {
+    margin-left: auto;
+}
+
+.faces-summary {
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+/* Wrap rather than scroll sideways. Thirty faces on one horizontal line means
+   dragging a scrollbar to find the one you want; in rows they are all in view, and
+   the height is capped so the strip never pushes the tagging fields off screen. */
+.faces-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    max-height: 320px;
+    overflow-y: auto;
+    padding-bottom: 6px;
+}
+
+/* The suggestions box's one line while its folder's run waits or is under way, or for a photo it could not read. */
+.suggestions-note {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* The strip's one line while the faces load, or when they could not be loaded. */
+.faces-note {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.face-card {
+    flex: 0 0 auto;
+    width: 72px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.face-card-img {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: var(--radius);
+    border: 2px solid transparent;
+    background: var(--bg-tertiary);
+}
+
+.face-card.unmatched .face-card-img { border-color: var(--warn); }
+.face-card.excluded .face-card-img { opacity: 0.4; border-color: var(--border-color); }
+
+.face-card-label {
+    max-width: 72px;
+    font-size: 10px;
+    line-height: 1.3;
+    text-align: center;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.face-card-suggestion { color: var(--accent-text); }
+
+.face-card-actionable { cursor: pointer; }
+.face-card-actionable:hover .face-card-img { border-color: var(--text-primary); }
+
+/* Tagged or not, at a glance. The dot is the first thing scanned when picking a
+   folder back up, so it sits ahead of the filename rather than after it. */
+.photo-item-done {
+    font-size: 9px;
+    line-height: 1;
+    margin-right: 7px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.photo-item-file.is-tagged .photo-item-done {
+    color: var(--ok);
+}
+
+.photo-item-tagcount {
+    margin-left: auto;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-3);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+/* Which folder is open, by the name you know it by. The full path is in the box
+   above and on every photo; what is wanted at a glance is which shoot this is. */
+.current-folder-name {
+    margin: 2px 0 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The image handles horizontal drags itself, so the browser must not claim them as
+   a pan. Vertical scrolling is left alone. */
+#main-image {
+    touch-action: pan-y;
+    cursor: zoom-in;
+}
+
+/* A field the app has objected to. The message is on the status line and in the
+   tooltip; this is what points at which field it meant. */
+.field-invalid {
+    border-color: var(--danger) !important;
+}
+
+/* A suggestion the auto-apply pass left alone because it was not confident enough.
+   Without this the panel showed low-confidence leftovers identically to everything
+   else, so Apply All looked like it had silently skipped them. */
+.suggestion-chip-unsure {
+    opacity: 0.75;
+    border-style: dashed;
+}
+
+/* A face whose person is already tagged on this photo. Dimmed rather than removed:
+   the strip's job is to show who was detected, and a face vanishing once acted on
+   would make the count disagree with what is on screen. Not clickable, and its
+   tooltip says why -- a card that looks live and does nothing is worse than a
+   card that plainly has nothing left to do. */
+.face-card-settled .face-card-img {
+    opacity: 0.55;
+}
+
+.face-card-settled .face-card-label {
+    color: var(--text-secondary);
+}
+
+/* The crop and what is drawn over it. A positioned parent so the confidence badge has
+   something to sit in the corner of. */
+.face-card-frame {
+    position: relative;
+    line-height: 0;
+}
+
+/* How sure a match is, in the corner of the face it is about.
+   
+   It used to be appended to the name inside a 72px label -- "Saskia Wren? 72%" rendered
+   as "Saskia Wren? ..." and the number, the part that decides whether to trust the
+   match, was the first thing the ellipsis took. On the crop it has room, and it reads
+   against both a dark and a bright face because the pill carries its own ground. */
+.face-card-confidence {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    padding: 1px 5px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.5;
+    border-radius: var(--radius-pill);
+    background: var(--scrim);
+    color: var(--on-scrim);
+    pointer-events: none;
+}
+
+/* The photo write queue's status, bottom right (write-queue.js): quiet when all is
+   saved, clear when something failed, its entries on hover, focus or a click. */
+.write-queue {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    z-index: 900;
+    font-size: 12px;
+    font-family: var(--font-sans);
+    color: var(--text-secondary);
+    transition: opacity 0.6s ease;
+    /* The status, and the line under it, on the right edge. */
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+}
+.write-queue[hidden] { display: none; }
+.write-queue-idle { opacity: 0.55; }
+.write-queue:hover, .write-queue:focus-within, .write-queue.open { opacity: 1; }
+.write-queue-status {
+    background: var(--bg-secondary);
+    color: inherit;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    font: inherit;
+    cursor: pointer;
+}
+.write-queue-busy .write-queue-status { color: var(--text-primary); }
+.write-queue-failed .write-queue-status {
+    color: var(--danger);
+    border-color: var(--danger);
+    font-weight: 600;
+}
+/* What leaving does now (write-queue.js leaveSaid): under the status, on the right, read without hovering. */
+.write-queue-leave {
+    max-width: 340px;
+    margin-top: 4px;
+    padding: 3px 8px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    text-align: right;
+}
+.write-queue-leave[hidden] { display: none; }
+.write-queue-panel {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    width: 340px;
+    max-height: 50vh;
+    overflow-y: auto;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+.write-queue:hover .write-queue-panel,
+.write-queue.open .write-queue-panel { display: block; }
+.write-queue-list { list-style: none; margin: 0; padding: 4px 0; }
+.write-queue-entry {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border-color);
+}
+.write-queue-entry:last-child { border-bottom: none; }
+.write-queue-label { color: var(--text-primary); overflow-wrap: anywhere; }
+.write-queue-time { color: var(--text-secondary); text-align: right; }
+.write-queue-state { grid-column: 1 / -1; color: var(--text-secondary); overflow-wrap: anywhere; }
+.write-queue-entry[data-status="writing"] .write-queue-state { color: var(--accent-text); }
+.write-queue-entry[data-status="failed"] .write-queue-state { color: var(--danger); }
+.write-queue-actions { grid-column: 1 / -1; display: flex; gap: 6px; }
+.write-queue-actions button {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 2px 8px;
+    font: inherit;
+    cursor: pointer;
+}
+
+/* ---- Phase 9c: the navigator beside the grid, the move between a folder and its view, staleness, the grid's keys ---- */
+
+/* The sidebar is the navigator (web/tagpup/navigator.js). */
+.nav-tab:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 1px;
+}
+
+.sidebar-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* The search box of the Library pane (search.js, phase 9e-2): words, Search, Clear; the filters under it. */
+.library-search {
+    padding: 10px 12px 6px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: none;
+}
+
+.library-search-box {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.library-search-words,
+.library-search-pick {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 10px;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    outline: none;
+}
+
+.library-search-words:focus,
+.library-search-pick:focus {
+    border-color: var(--accent-text);
+}
+
+.library-search-toggle {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    padding: 2px 0;
+    color: var(--accent-text);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.library-search-toggle::before {
+    content: '\25B8  ';
+}
+
+.library-search-toggle[aria-expanded="true"]::before {
+    content: '\25BE  ';
+}
+
+.library-search-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 40vh;
+    overflow-y: auto;
+}
+
+.library-search-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.library-search-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+}
+
+.library-search-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.library-search-chips:empty {
+    display: none;
+}
+
+.library-search-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    padding: 2px 4px 2px 8px;
+    border-radius: var(--radius);
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    font-size: 12px;
+}
+
+.library-search-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.library-search-chip-unknown {
+    border-style: dashed;
+    color: var(--text-secondary);
+    text-decoration: line-through;
+}
+
+.library-search-chip-remove {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0 4px;
+}
+
+.library-search-chip-remove:hover,
+.library-search-chip-remove:focus-visible {
+    color: var(--text-primary);
+}
+
+.library-search-more {
+    font-size: 12px;
+    color: var(--text-secondary);
+    align-self: center;
+}
+
+.library-search-pick-wrap {
+    position: relative;
+    display: flex;
+}
+
+.library-search-options {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    max-height: 260px;
+    overflow-y: auto;
+    margin-top: 2px;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.library-search-option {
+    display: flex;
+    flex-direction: column;
+    padding: 5px 10px;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.library-search-option.active,
+.library-search-option:hover {
+    background-color: var(--bg-tertiary);
+}
+
+.library-search-option-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.library-search-option-what,
+.library-search-option-note {
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.library-search-option-note {
+    padding: 5px 10px;
+}
+
+.library-search-within {
+    display: flex;
+    cursor: pointer;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.library-search-within-name {
+    flex-basis: 100%;
+    padding-left: 20px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+}
+
+.library-search-note {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.library-search-note.library-search-problem {
+    color: var(--warn);
+}
+
+/* The navigator: four tabs, and for each a filter, a line that says what is going on, the rows, a note. */
+.nav-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 8px 12px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.nav-tab {
+    flex: 1;
+    padding: 6px 4px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+}
+
+.nav-tab.active {
+    color: var(--text-primary);
+    border-bottom-color: var(--accent-text);
+}
+
+.nav-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.nav-filter {
+    margin: 10px 12px 6px;
+    padding: 7px 10px;
+    background-color: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    outline: none;
+}
+
+.nav-filter:focus {
+    border-color: var(--accent-text);
+}
+
+.nav-status,
+.nav-note {
+    padding: 4px 16px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.nav-status.nav-problem {
+    color: var(--warn);
+}
+
+.nav-tree {
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 16px;
+}
+
+.nav-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px 5px calc(10px + (var(--nav-level, 1) - 1) * 16px);
+    border-left: 3px solid transparent;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+}
+
+/* The Folders tab's All photos (navigator.js): a row above the tree, as a button. */
+.nav-row.nav-all {
+    width: 100%;
+    background: none;
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    text-align: left;
+}
+
+.nav-row:hover {
+    background-color: var(--bg-tertiary);
+}
+
+.nav-row.current {
+    background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-left-color: var(--accent-text);
+}
+
+.nav-row:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: -2px;
+}
+
+.nav-row.grouping .nav-label {
+    color: var(--text-secondary);
+    font-style: italic;
+}
+
+/* A folder on disk holding no photo of its own and none the library holds: listed, dimmed, no count (navigator-model.js). */
+.nav-row.dim .nav-label {
+    color: var(--text-secondary);
+}
+
+/* Filter mode (filter-bar.js): the toggle above the tabs, and each row's mark -- + any of, & must, - not. */
+.nav-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px 0;
+}
+
+.nav-filter-toggle {
+    padding: 2px 10px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.nav-filter-toggle.active {
+    color: var(--text-primary);
+    background-color: color-mix(in srgb, var(--accent) 20%, transparent);
+    border-color: var(--accent-text);
+}
+
+.nav-filter-toggle:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 1px;
+}
+
+.nav-filter-help {
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.nav-mark {
+    flex: none;
+    width: 12px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.nav-mark:empty {
+    display: none;
+}
+
+.filter-mode .nav-mark:empty {
+    display: inline-block;
+}
+
+.nav-row.mark-any .nav-mark,
+.filter-chip-any .filter-chip-mark {
+    color: var(--accent-text);
+}
+
+.nav-row.mark-must .nav-mark,
+.filter-chip-must .filter-chip-mark {
+    color: var(--ok);
+}
+
+.nav-row.mark-not .nav-mark,
+.filter-chip-not .filter-chip-mark {
+    color: var(--danger);
+}
+
+.nav-row.mark-not .nav-label {
+    text-decoration: line-through;
+}
+
+/* The filter's chips, under the view's strip: the search box's chips (.library-search-chip), each one button. */
+.filter-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.filter-bar-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+}
+
+.filter-bar-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+}
+
+.filter-chip {
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    cursor: pointer;
+}
+
+.filter-chip-mark {
+    font-weight: 700;
+    margin-right: 2px;
+}
+
+.nav-twisty {
+    flex: none;
+    width: 14px;
+    color: var(--text-secondary);
+    text-align: center;
+}
+
+.nav-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nav-hint {
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.nav-count {
+    flex: none;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+/* A view of a folder: when the library last was in step with its folders, and the disk holding more than the library. */
+/* Said only when something is wrong (#670), on the strip's one line: an icon and the date last synced; the sentence hangs
+   below it while it is hovered or focused, or after a click (owner, 2026-12-11). */
+.library-strip-sync {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    color: var(--text-secondary);
+}
+
+.sync-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 6px;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: inherit;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.sync-state .icon {
+    font-size: 15px;
+}
+
+.sync-state:hover,
+.sync-state:focus-visible {
+    background: var(--surface-3);
+    outline: none;
+}
+
+.sync-state-tip {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 900;
+    width: max-content;
+    max-width: 380px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.library-strip-sync:hover .sync-state-tip,
+.library-strip-sync:focus-within .sync-state-tip,
+.library-strip-sync.open .sync-state-tip {
+    display: block;
+}
+
+.library-strip-sync.hidden {
+    display: none;
+}
+
+.library-strip-sync.library-strip-problem {
+    color: var(--warn);
+}
+
+/* A card whose file is not as the library says, and a photo whose file is gone. */
+.thumbnail-stale {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    padding: 1px 6px;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.thumbnail-card.stale-missing .thumbnail-stale {
+    background: var(--scrim);
+    color: var(--on-scrim);
+    border: 1px solid var(--danger);
+}
+
+.thumbnail-card.stale-missing .thumbnail-img-wrapper {
+    opacity: 0.6;
+}
+
+.thumbnail-img-wrapper img.failed {
+    visibility: hidden;
+}
+
+.photo-missing-note {
+    margin: 0 0 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
+    font-size: 13px;
+}
+
+/* While a bulk edit runs, the controls that would start another say so and do nothing; so does the selection's Delete
+   in a folder looked at without adding it (bulk-run.js paintDeleteSelection). */
+.selection-summary-chip-remove[aria-disabled="true"],
+.selection-summary-chip-apply[aria-disabled="true"],
+#btn-delete-selection[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.selection-missing-note {
+    margin: 0 20px 8px;
+    font-size: 12px;
+    color: var(--warn);
+}
+
+[data-writes][inert],
+[data-writes][aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* The grid is one tab stop: the card the arrow keys are on shows it. */
+.thumbnail-card:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+}
+
+.thumbnails-grid:focus {
+    outline: none;
+}
+
+/* ---- The faces on the open photo (web/tagpup/face-boxes.js) ---------------------------------
+   A layer exactly over the picture. It takes no pointer itself, so a click on the photo still
+   zooms it; only the icon, the boxes and the panel do. */
+
+.image-viewer {
+    position: relative;
+}
+
+/* A move off the photo waiting for its save (move-waits.js): over the photo only, above the face layer. */
+.move-waiting {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 90%;
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    font-size: 14px;
+}
+
+.face-layer {
+    position: absolute;
+    pointer-events: none;
+    z-index: 5;
+}
+
+.face-layer.hidden {
+    display: none !important;
+}
+
+.face-layer.is-busy,
+.image-zoom-layer.is-busy {
+    cursor: progress;
+}
+
+/* The same boxes over the picture in the full-window zoom (#859): a holder exactly over the picture, in the zoom's own
+   layer, which takes no pointer; the icon, the boxes and the panel in it do. */
+.face-zoom-picture {
+    position: absolute;
+    pointer-events: none;
+}
+
+.face-boxes-toggle {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    pointer-events: auto;
+    padding: 3px 9px;
+    border-radius: var(--radius);
+    background: var(--scrim);
+    color: var(--on-scrim);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.face-boxes-toggle:hover,
+.face-boxes-toggle.is-on {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.face-boxes-toggle:focus-visible,
+.face-box:focus-visible {
+    outline: 2px solid var(--on-scrim);
+    outline-offset: 2px;
+}
+
+.face-box {
+    position: absolute;
+    box-sizing: border-box;
+    padding: 0;
+    pointer-events: auto;
+    border: 2px solid var(--accent);
+    border-radius: var(--radius);
+    background: transparent;
+    cursor: pointer;
+    overflow: visible;
+}
+
+.face-box.is-named {
+    border-color: var(--ok);
+}
+
+.face-box:hover,
+.face-box.is-open {
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    border-width: 3px;
+}
+
+.face-box-name {
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    bottom: 100%;
+    padding: 1px 4px;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--scrim);
+    color: var(--on-scrim);
+    font-size: 11px;
+    line-height: 1.3;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+
+.face-panel {
+    position: fixed;
+    z-index: 2400;
+    box-sizing: border-box;
+    width: 280px;
+    max-width: calc(100vw - 16px);
+    padding: 10px;
+    pointer-events: auto;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: 12px;
+}
+
+.face-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.face-panel-crop {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: var(--radius);
+    background: var(--surface-3);
+}
+
+.face-panel-title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.face-panel-who {
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.face-panel-sub,
+.face-panel-muted {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+.face-panel-close {
+    align-self: flex-start;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.face-panel-section {
+    margin: 10px 0 4px;
+    color: var(--text-secondary);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.face-panel-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.face-panel-suggestion {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-color);
+    background: var(--bg-tertiary);
+    color: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.face-panel-suggestion:hover,
+.face-panel-suggestion:focus-visible {
+    border-color: var(--accent-text);
+}
+
+.face-panel-suggestion.is-likely .face-panel-suggestion-percent {
+    color: var(--ok);
+}
+
+.face-panel-suggestion.is-possible .face-panel-suggestion-percent {
+    color: var(--warn);
+}
+
+.face-panel-suggestion-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.face-panel-row {
+    display: flex;
+    gap: 6px;
+}
+
+.face-panel-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px 6px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-color);
+    background: var(--bg-tertiary);
+    color: inherit;
+}
+
+.face-panel-message {
+    min-height: 14px;
+    margin-top: 6px;
+    color: var(--danger);
+    font-size: 11px;
+}
+
+.face-panel-foot {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+}

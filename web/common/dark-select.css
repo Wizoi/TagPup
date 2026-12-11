@@ -1,0 +1,21 @@
+/* Every page's drop-down lists (#782). A select's list is an operating-system popup, drawn by the select's own
+   computed style and nothing else of the page. Its scheme is the theme's: `color-scheme` is set with each colour set
+   in web/common/theme.css (dark, or light where this browser chose it) and a select inherits it; no other stylesheet
+   sets one. Without it Windows drew the list light under a dark page, with a white strip under options
+   styled dark (beaadb2). The scheme alone left a hairline of the select's own colour under the last option, because
+   the options were a different dark from the select: the popup's rows are whole device pixels, a list is rarely
+   a whole number of them at a fractional display scale, and what is left over shows the select's background.
+   So an option is the select's colour (`inherit`), and nothing can differ from it. What is left is the popup
+   window's own bottom row (one device pixel, light, at 125%, 150% and 175% on Chrome and Edge 154): Chromium rounds
+   the window's height up, and no style of the page reaches it (measured with a taller line-height and a
+   min-height on the options: the window did not change). A page that adds a select needs nothing; one that links
+   this file has every list in its theme. tests/test_the_pages_wear_one_theme.py holds every page to it.
+
+   The library pill is no native list at all (#909: Chrome drew ~45 px of blank under its last option, which no style
+   reaches): its list is the page's own, web/common/chrome.js and .css. */
+select option,
+select optgroup {
+    background-color: inherit;
+    color: inherit;
+    font-family: inherit;
+}

@@ -1,0 +1,436 @@
+"""The Activity page and what it asks: the background work of every library, in one place
+(docs/ARCHITECTURE.md, phase 8.5). Both apps serve it alike, at /activity/ -- not under a
+library's address: it covers every library in the home's data folder.
+
+Modelled on how Immich (Jobs), Jellyfin (Scheduled Tasks, Logs), Hangfire and Sidekiq
+(history, failures kept in view, run now) and Home Assistant (logs by source, filtered,
+raw, downloaded) show background work. What it asks:
+
+- GET /api/activity/now, which the page asks every few seconds while it is in view: what
+  runs now (activity.runs_now: the runs running in any process -- their `running` rows, an
+  index the CLI runs among them, each with its parent, how far it got and whether it is
+  stuck -- with what this process's index queue and folder watcher add), each library's
+  Suggest runs, and whether the server takes work or waits to move onto a new version,
+  serialised as the page reads it. Cheap: memory, and small reads of each library's `job_runs`. Each library also lists its batches of photo files, running or
+  waiting (tagpup.services.batches), with the counts of their files.
+- GET /api/activity/batches: those batches alone, of every library; POST
+  /api/activity/batches/cancel stops one of this process's at its chunk, or never starts it.
+- GET /api/activity/jobs: each recurring job, why it is scheduled, and for each library
+  its last runs, what each changed as counts and why a failed one failed, and when it is
+  due; and Needs you (activity.needs_you): each job whose failures ask the owner to act, with
+  what happened and the next step; POST /api/activity/jobs/run runs one now, on the
+  recurring jobs' runner.
+- POST /api/activity/models/unload: Unload models now (the server's section); /server says
+  what is loaded.
+- GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
+  watched folders, its snapshots, the server, and one timeline of what was done.
+- GET /api/activity/logs and /api/activity/logs/<name>[/raw|/download]: the logs in
+  data/logs, each in its group (a program's own, a run's: tagpup.logs.group_of), read from the end and never whole
+  (tagpup.logs.read).
+
+It answers this PC alone: a request from any other address is refused 403 whatever
+address the server listens on (it listens on loopback: tagpup.web.app.bind; the refusal is
+tagpup.web.security.THIS_PC_ONLY's). What it
+shows names folders -- the watched roots, the log lines, a failed run's error -- as
+TagTuner's own dialogs do.
+"""
+import logging
+import os
+import time
+import urllib.parse
+
+from flask import Response, abort, current_app, jsonify, request, send_file
+
+from tagpup import logs
+from tagpup import runtime as runtimes
+from tagpup.core import library as libraries
+from tagpup.core import paths, runs
+from tagpup.jobs import recurring
+from tagpup.jobs import suggestions as suggestion_jobs
+from tagpup.services import activity, batches
+from tagpup.services import indexing
+from tagpup.services import job_runs
+from tagpup.web import lifecycle as lifecycles
+from tagpup.web import responses
+from tagpup.web.libraries import NO_CACHE, page_blueprint
+
+logger = logging.getLogger(__name__)
+
+#: The page's folder, beside the other pages, and its route (tagpup.core.library.ROUTES).
+PAGE = libraries.ACTIVITY_PAGE
+routes = page_blueprint(PAGE)      # the page, its modules and the shared files: one server of them for every page
+
+#: A job's runs listed when the page asks for no number, and the most; the same for the timeline.
+RUNS, MOST_RUNS = 10, 50
+TIMELINE, MOST_TIMELINE = 50, 500
+#: Log records when the page asks for no number, and the most.
+LINES, MOST_LINES = 200, 1000
+
+
+# ---- What it reads from -------------------------------------------------------------------
+
+def _libraries():
+    """Every library in the home's data folder: the test libraries for a server started on
+    one, as the picker offers them."""
+    startup = current_app.config.get("STARTUP_LIBRARY")
+    test_mode = startup is not None and libraries.is_test_library(os.path.basename(startup.path))
+    return runtimes.home_libraries(test_mode)
+
+
+def _library_named(name):
+    for library in _libraries():
+        if library.name.lower() == str(name or "").lower():
+            return library
+    return None
+
+
+def _lifecycle():
+    return current_app.config["LIFECYCLE"]
+
+
+def _task(name):
+    background = _lifecycle().background
+    return background.task(name) if background is not None else None
+
+
+def recurring_runner():
+    """This process's runner of the recurring jobs (tagpup.jobs.recurring.Runner), or None when it runs none (a server a
+    test started, TAGPUP_NO_JOBS): Run now's, and the whole sync a folder's Refresh starts (tagpup.web.sync_routes)."""
+    return _task(runtimes.RECURRING_JOBS)
+
+
+def is_syncing(library):
+    """Is this process's folder watcher syncing `library` right now? False when it runs none (a test server, a
+    TagPup started without its jobs): the answer is what this process knows, not the library's."""
+    return any(work.kind == lifecycles.SYNC for work in _lifecycle().under_way(library))
+
+
+def _stamp(seconds):
+    return job_runs.stamp(seconds) if seconds else None
+
+
+def _int_arg(name, default, most):
+    try:
+        value = int(request.args.get(name, default))
+    except (TypeError, ValueError):
+        abort(400, description="%s is a number" % name)
+    return max(1, min(value, most))
+
+
+def _app_url(kind, library_name, query=""):
+    """The page of app `kind` for a library on this machine, or None for an app this process
+    does not serve (the ports it was told: create_app's `ports`)."""
+    port = current_app.config["PORTS"].get(kind)
+    if not port:
+        return None
+    host = urllib.parse.urlsplit(request.host_url).hostname or "localhost"
+    if ":" in host:
+        host = "[%s]" % host
+    return "%s://%s:%d/%s/%s" % (request.scheme, host, port, urllib.parse.quote(library_name), query)
+
+
+def _logs_for(run, children=None):
+    """The logs a run's lines are in, as the page is to read them, the first its own: a run
+    of the indexer's own file, then this server's; any other run, this server's, then the
+    own files of the runs of the indexer it queued (`children`, activity.index_runs_under). [] for
+    none. Named by tagpup.logs alone: the page never spells a log's name."""
+    if not run:
+        return []
+    if run.startswith("index:"):
+        return [logs.run_log(indexing.INDEXER_LOG, run), logs.SERVER_LOG]
+    return [logs.SERVER_LOG] + [logs.run_log(indexing.INDEXER_LOG, child) for child in (children or {}).get(run, [])]
+
+
+# ---- Now -----------------------------------------------------------------------------------
+
+def _row(run):
+    """A run that has a row, as Now's `jobs` lists it: the run without what this process holds of it."""
+    return {key: value for key, value in run.items() if key != "here"}
+
+
+@routes.get("/api/activity/now")
+def now():
+    """What runs now, in this process and any (activity.runs_now), by library: its rows (`jobs`, but this process's own
+    index), this process's index (`indexing`: the run under way and the folders waiting), its Suggest runs and its
+    batches; the folder watcher's sync (`syncing`). `indexing.ended` names the last runs of this process's index that
+    ended (IndexQueue.now), by which a page sees an index end that started and ended between two of its asks, each by its
+    `seq`, and `ended_count` and `ended_from` how many ended since which run: what a page did not hear beyond them. A library
+    whose runs could not be read is said by /api/activity/jobs' `error`, which its card reads: Now does not say it a
+    second time."""
+    every = _libraries()
+    watcher = _lifecycle().watcher()
+    watching = watcher.status() if watcher is not None else None
+    queues = current_app.config["RUNTIME"].index_queues.values()     # this process's runtime's
+    here = activity.Here(queues={queue.library.lower(): queue.now() for queue in queues if queue.library},
+                         syncing=watching["syncing"] if watching else None, sync_job=recurring.SYNC, logs_of=_logs_for)
+    told = activity.runs_now(every, here)
+    suggesting = suggestion_jobs.under_way()
+    found = []
+    for library in every:
+        mine = [run for run in told["runs"] if run["library"] == library.name]
+        own = [run for run in mine if run["source"] == activity.QUEUE]
+        queue = here.queues.get(library.name.lower()) or {}   # none: no index asked of it since this server started
+        found.append({"name": library.name,
+                      "indexing": {"running": next((run["here"] for run in own if run["state"] != activity.QUEUED), None),
+                                   "queued": [run["here"] for run in own if run["state"] == activity.QUEUED],
+                                   "ended": queue.get("ended", []), "ended_count": queue.get("ended_count", 0),
+                                   "ended_from": queue.get("ended_from")},
+                      "suggesting": [run for run in suggesting if run["library"].lower() == library.name.lower()],
+                      "jobs": [_row(run) for run in mine if run["run_id"] is not None and run["source"] != activity.QUEUE],
+                      "batches": batches.listing(library)})
+    status = _lifecycle().status()
+    return jsonify({"at": _stamp(time.time()), "libraries": found,
+                    "syncing": next((run["here"] for run in told["runs"] if run["source"] == activity.WATCHER), None),
+                    "watching": bool(watching and watching["running"]),
+                    "server": {"version": status["version"], "taking_work": status["taking_work"],
+                               "requests": status["requests"], "busy": status["busy"]}})
+
+
+@routes.get("/api/activity/batches")
+def batches_now():
+    """The batches of photo files running or waiting in every library, whichever process runs them."""
+    return jsonify({"batches": [row for library in _libraries() for row in batches.listing(library)]})
+
+
+@routes.post("/api/activity/batches/cancel")
+def cancel_batch():
+    """Stop a batch of this process, by the `ticket` /api/activity/batches gives it: a running one ends after its chunk with what
+    it wrote applied (History can undo it), a waiting one never starts."""
+    body = request.get_json(silent=True) or {}
+    library = _library_named(body.get("library"))
+    if library is None:
+        return responses.error(404, "There is no library called %s" % (body.get("library"),))
+    ticket = body.get("ticket")
+    if type(ticket) is not int:
+        return responses.error(400, "ticket must be a whole number")
+    if not batches.cancel(library, ticket):
+        return responses.error(404, "This server has no such batch (it may have finished, or another program runs it)")
+    return jsonify({"success": True})
+
+
+# ---- The recurring jobs ------------------------------------------------------------------
+
+@routes.get("/api/activity/jobs")
+def jobs():
+    limit = _int_arg("runs", RUNS, MOST_RUNS)
+    runner = recurring_runner()
+    listed = []
+    libraries = _libraries()
+    # Run now is the recurring runner's (POST /api/activity/jobs/run): an index, say, is not one of its jobs.
+    needs_you = activity.needs_you(libraries, runner.registry.names() if runner is not None else ())
+    for library in libraries:
+        try:
+            done, children = activity.timeline_and_children(library, TIMELINE)
+            listed.append({"name": library.name, "jobs": recurring.overview(library, limit=limit),
+                           "last_finished": activity.last_finished(done)})
+            for job in listed[-1]["jobs"]:
+                for run in job["runs"]:
+                    run["logs"] = _logs_for(run["run"], children)
+        except Exception as e:
+            logger.warning("Could not read the jobs of %s: %s", library.name, e)
+            listed.append({"name": library.name, "jobs": [], "last_finished": None, "error": str(e)})
+    return jsonify({"runs_jobs": runner is not None, "check_every": recurring.CHECK_EVERY, "libraries": listed,
+                    "needs_you": needs_you})
+
+
+@routes.post("/api/activity/jobs/run")
+def run_job():
+    """Run a recurring job now for a library, on the runner of this process's recurring
+    jobs: answered once the run has started or been refused (a run holds it already)."""
+    body = request.get_json(silent=True) or {}
+    runner = recurring_runner()
+    if runner is None:
+        return responses.error(409, recurring.said("no runner"))
+    job = runner.registry.get(body.get("job") or "")
+    if job is None:
+        return responses.error(404, "There is no recurring job called %s" % (body.get("job"),))
+    library = _library_named(body.get("library"))
+    if job.per_library and library is None:
+        return responses.error(404, "There is no library called %s" % (body.get("library"),))
+    outcome = runner.start_job(job.name, library)
+    if outcome is None:
+        return jsonify({"success": True, "started": None, "run_id": None, "why": recurring.said("not yet")})
+    if outcome.ran:
+        return jsonify({"success": True, "started": True, "run_id": outcome.run_id,
+                        "run": runs.job_tag(outcome.library, outcome.run_id)})
+    why = recurring.said(outcome.why)
+    return jsonify({"success": False, "started": False, "run_id": None, "why": why,
+                    "error": "Not started: %s." % why})
+
+
+# ---- Sync and the watcher -----------------------------------------------------------------
+
+@routes.get("/api/activity/sync")
+def sync_state():
+    watcher = _lifecycle().watcher()
+    watching = watcher.status() if watcher is not None else None
+    listed = []
+    for library in _libraries():
+        entry = {"name": library.name, "review_url": _app_url("tuner", library.name, "?review=1")}
+        try:
+            entry.update(activity.sync_state(library))
+            children = activity.index_runs_under(library)
+            for which in ("last_whole", "last_folder"):
+                if entry.get(which):
+                    entry[which]["logs"] = _logs_for(entry[which]["run"], children)
+        except Exception as e:
+            logger.warning("Could not read the syncs of %s: %s", library.name, e)
+            entry["error"] = str(e)
+        try:
+            roots = runtimes.peek_settings(library).roots
+        except Exception:
+            roots = []
+        watched = {}
+        for root in (watching or {}).get("roots", []):
+            if library.name in root["libraries"]:
+                watched[paths.key(root["path"])] = root
+        entry["roots"] = [dict(each, watched=bool(watched.get(paths.key(each["path"]), {}).get("watched")))
+                          for each in activity.roots_there(roots)]
+        entry["watches"] = sorted({root["path"] for root in watched.values() if root["watched"]}, key=paths.key)
+        entry["watcher"] = (watching or {}).get("libraries", {}).get(library.name)
+        listed.append(entry)
+    return jsonify({"watching": bool(watching and watching["running"]), "libraries": listed})
+
+
+# ---- Snapshots ----------------------------------------------------------------------------
+
+@routes.get("/api/activity/snapshots")
+def snapshot_list():
+    listed = []
+    for library in _libraries():
+        try:
+            listed.append(dict(activity.snapshot_list(library), name=library.name))
+        except Exception as e:
+            listed.append({"name": library.name, "snapshots": [], "bytes": 0, "error": str(e)})
+    return jsonify({"libraries": listed, "bytes": sum(each["bytes"] for each in listed)})
+
+
+# ---- The server ----------------------------------------------------------------------------
+
+def _models():
+    """What the server has loaded, for the page: names, whether a run uses them, and since when."""
+    state = current_app.config["RUNTIME"].models_state()
+    after = state["release_after"]
+    if state["loaded"]:
+        used = state["last_used"]
+        text = "Loaded: %s." % " and ".join(state["loaded"])
+        if state["in_use"]:
+            text += " In use by %s." % " and ".join(state["held_by"])
+        elif used is not None:
+            text += " Last used %s ago." % _span(used)
+            if after:
+                text += " Let go after %d minutes unused." % round(after / 60)
+    else:
+        text = "Not loaded; loads when Suggest or indexing needs it."
+    return {"loaded": state["loaded"], "in_use": state["in_use"], "held_by": state["held_by"],
+            "last_used_seconds": state["last_used"],
+            "release_after_minutes": round(after / 60, 2) if after else None, "text": text}
+
+
+def _span(seconds):
+    if seconds < 90:
+        return "%d seconds" % round(seconds)
+    return "%d minutes" % round(seconds / 60)
+
+
+@routes.post("/api/activity/models/unload")
+def unload_models():
+    """Unload models now: every model let go and the graphics card given up at once, unless
+    a run is using them (a Suggest, the startup warm-up), which is named in a sentence and nothing touched."""
+    done = current_app.config["RUNTIME"].unload_models_now()
+    if done["busy"]:
+        return responses.error(409, "In use by %s: they are let go when it ends." % " and ".join(done["held_by"]),
+                               unloaded=[])
+    names = done["unloaded"]
+    return jsonify({"success": True, "unloaded": names, "models": _models(),
+                    "message": ("Unloaded %s; the graphics card is free." % " and ".join(names)) if names
+                    else "Nothing was loaded."})
+
+
+@routes.get("/api/activity/server")
+def server():
+    lifecycle = _lifecycle()
+    status = lifecycle.status()
+    background = lifecycle.background
+    return jsonify({"models": _models(), "version": status["version"],
+                    "taking_work": status["taking_work"], "busy": status["busy"],
+                    "running_since": _stamp(lifecycle.started), "pid": os.getpid(),
+                    "background": background.names() if background is not None else []})
+
+
+# ---- What was done ---------------------------------------------------------------------------
+
+@routes.get("/api/activity/timeline")
+def timeline():
+    limit = _int_arg("limit", TIMELINE, MOST_TIMELINE)
+    entries, children, unreadable = [], {}, []
+    for library in _libraries():
+        try:
+            found, children[library.name] = activity.timeline_and_children(library, limit)
+            entries += found
+        except Exception as e:
+            logger.warning("Could not read what was done in %s: %s", library.name, e)
+            unreadable.append({"library": library.name, "error": str(e)})
+    entries.sort(key=lambda entry: entry["time"] or "", reverse=True)
+    for entry in entries[:limit]:
+        entry["logs"] = _logs_for(entry["run"], children.get(entry["library"]))
+    return jsonify({"limit": limit, "entries": entries[:limit], "more": len(entries) > limit,
+                    "unreadable": unreadable})
+
+
+# ---- The logs --------------------------------------------------------------------------------
+
+@routes.get("/api/activity/logs")
+def log_list():
+    """The logs in data/logs, each with its group, a run's kind and library, and the section the Activity page lists it
+    in; the sections in order, each in words and whether it is set aside at first (tagpup.logs.SECTIONS), and how many
+    runs' logs of a library and kind are kept. The page groups the logs from it and holds no copy of a section."""
+    return jsonify({"folder": logs.log_dir(), "server": logs.SERVER_LOG, "logs": logs.log_files(),
+                    "levels": list(logs.LEVELS), "groups": [logs.SYSTEM, logs.RUN], "keep_runs": logs.KEEP_RUN_LOGS,
+                    "sections": [{"section": section, "words": words, "aside": aside}
+                                 for section, words, aside in logs.SECTIONS]})
+
+
+def _offset(name, value):
+    if value in (None, ""):
+        return None
+    try:
+        return max(0, int(value))
+    except ValueError:
+        abort(400, description="%s is an offset in the file, a number" % name)
+
+
+@routes.get("/api/activity/logs/<name>")
+def log_lines(name):
+    level = request.args.get("level") or None
+    if level is not None and level.upper() not in logs.LEVELS:
+        return responses.error(400, "level is one of %s" % ", ".join(logs.LEVELS))
+    run = request.args.get("run") or None
+    if run is not None and not runs.is_tag(run):
+        return responses.error(400, "run is a run's tag, as job:<library>:<id>")
+    found = logs.read(name, limit=_int_arg("limit", LINES, MOST_LINES), level=level,
+                      text=request.args.get("text") or None, run=run,
+                      before=_offset("before", request.args.get("before")),
+                      after=_offset("after", request.args.get("after")))
+    if found is None:
+        why, removed = logs.why_missing(name)
+        return responses.error(404, why, removed=removed)
+    for record in found["records"]:
+        record.pop("text", None)
+    return jsonify(found)
+
+
+@routes.get("/api/activity/logs/<name>/raw")
+def log_raw(name):
+    data = logs.tail(name)
+    if data is None:
+        abort(404, description="There is no log called %s in data/logs" % name)
+    return Response(data, content_type="text/plain; charset=utf-8", headers=NO_CACHE)
+
+
+@routes.get("/api/activity/logs/<name>/download")
+def log_download(name):
+    path = logs.log_path(name)
+    if path is None:
+        abort(404, description="There is no log called %s in data/logs" % name)
+    return send_file(path, mimetype="text/plain", as_attachment=True, download_name=name, max_age=0)

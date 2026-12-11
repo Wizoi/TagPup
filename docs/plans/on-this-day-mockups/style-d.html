@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Year Stories</title>
+<style>
+/* Shared by the four mock-ups: TagPup's dark tokens (web/common/theme.css), a light set for comparison only (the app
+   is dark only by the owner's decision of 2026-11-23), the lightbox, the share sheet and the empty state. */
+:root {
+  --bg-primary: #090d16; --bg-secondary: #0f172a; --bg-tertiary: #1e293b; --surface-3: #334155;
+  --border-color: rgba(255,255,255,.08); --text-primary: #f8fafc; --text-secondary: #94a3b8; --text-muted: #64748b;
+  --accent: #6366f1; --accent-hover: #4f46e5; --accent-glow: rgba(99,102,241,.15); --on-accent: #fff;
+  --scrim: rgba(0,0,0,.6); --photo-canvas: #000;
+  --radius-small: 8px; --radius-card: 16px; --radius-sheet: 28px; --radius-pill: 999px;
+  --text-caption: .75rem; --text-small: .875rem; --text-body: 1rem; --text-title: 1.25rem; --text-display: 1.75rem;
+  --tap: max(44px, 2.75rem);
+  --motion-quick: 150ms; --motion-standard: 200ms; --motion-sheet: 250ms; --ease-out: cubic-bezier(.2,0,0,1);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg-primary: #f6f7fb; --bg-secondary: #ffffff; --bg-tertiary: #eef1f6; --surface-3: #dfe4ee;
+  --border-color: rgba(15,23,42,.1); --text-primary: #0f172a; --text-secondary: #475569; --text-muted: #64748b;
+  --accent: #4f46e5; --accent-hover: #4338ca; --accent-glow: rgba(79,70,229,.12); --scrim: rgba(15,23,42,.45);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg-primary); color: var(--text-primary); font-family: var(--font); font-size: var(--text-body);
+  -webkit-font-smoothing: antialiased; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* A tile: a generated picture. A clip carries a play mark. */
+.tile { position: relative; border-radius: var(--radius-small); overflow: hidden; background: var(--bg-tertiary);
+  cursor: zoom-in; transition: transform var(--motion-standard) var(--ease-out), box-shadow var(--motion-standard); }
+.tile:hover { transform: translateY(-2px) scale(1.015); box-shadow: 0 10px 24px -8px rgba(0,0,0,.55); z-index: 2; }
+.is-clip::after { content: ""; position: absolute; right: 8px; bottom: 8px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--scrim) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7l9 5-9 5z' fill='white'/%3E%3C/svg%3E") center/16px no-repeat; }
+.tile .time { position: absolute; left: 6px; bottom: 6px; font-size: var(--text-caption); padding: 2px 6px;
+  border-radius: var(--radius-pill); background: var(--scrim); color: #fff; opacity: 0; transition: opacity var(--motion-quick); }
+.tile:hover .time, .tile:focus-visible .time { opacity: 1; }
+
+/* The lightbox */
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.92); display: grid;
+  grid-template-columns: 64px 1fr 64px; align-items: center; color: #f8fafc; }
+.lightbox[hidden], .share[hidden] { display: none; }
+.lb-fig { margin: 0; display: grid; justify-items: center; gap: 14px; }
+.lb-pic { width: min(86vw, 1100px); aspect-ratio: 3/2; max-height: 72vh; border-radius: 4px; position: relative; }
+.lb-pic[data-shape="p"] { aspect-ratio: 2/3; width: auto; height: 72vh; }
+.lb-pic[data-shape="s"] { aspect-ratio: 1; width: auto; height: 70vh; }
+.lb-cap { text-align: center; font-size: var(--text-small); line-height: 1.6; color: #cbd5e1; }
+.lb-cap strong { color: #fff; font-size: var(--text-body); }
+.lb-who { color: #94a3b8; }
+.lb-count { display: block; color: #64748b; font-size: var(--text-caption); }
+.lb-nav, .lb-close { background: rgba(255,255,255,.08); border: 0; color: #fff; width: 48px; height: 48px;
+  border-radius: 50%; font-size: 28px; justify-self: center; }
+.lb-close { position: absolute; top: 14px; right: 14px; font-size: 18px; }
+@media (max-width: 640px) {
+  .lightbox { grid-template-columns: 1fr; }
+  .lb-nav { display: none; }
+  .lb-pic, .lb-pic[data-shape] { width: 100vw; height: auto; max-height: 70vh; border-radius: 0; }
+  .lb-pic[data-shape="p"] { width: auto; height: 66vh; }
+}
+
+/* The share sheet */
+.share { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: grid; place-items: center; padding: 16px; }
+.sh-panel { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--bg-secondary);
+  color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-card); padding: 20px; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; }
+.sh-head h2 { margin: 0; font-size: var(--text-title); }
+.sh-close { background: var(--bg-tertiary); border: 0; width: 36px; height: 36px; border-radius: 50%; }
+.sh-what { color: var(--text-secondary); margin: 6px 0 12px; font-size: var(--text-small); }
+.sh-preview { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; border-radius: var(--radius-small); overflow: hidden; }
+.sh-tile { aspect-ratio: 1; }
+.sh-rules { border: 1px solid var(--border-color); border-radius: var(--radius-small); margin: 12px 0 0; padding: 8px 12px;
+  display: grid; gap: 6px; font-size: var(--text-small); }
+.sh-rules legend { color: var(--text-secondary); font-size: var(--text-caption); padding: 0 4px; }
+.sh-faces { color: var(--text-muted); }
+.sh-out { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; font-size: var(--text-small); }
+.sh-later { color: var(--text-muted); }
+.sh-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: var(--text-caption);
+  color: var(--text-secondary); flex-wrap: wrap; }
+.sh-make { background: var(--accent-hover); color: var(--on-accent); border: 0; border-radius: var(--radius-pill);
+  padding: 10px 18px; min-height: 44px; }
+.sh-preview.one { grid-template-columns: 1fr; }
+.sh-preview.one .sh-tile { aspect-ratio: 3/2; }
+.sh-preview [data-id] { cursor: pointer; }
+.sh-focus { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+.sh-focus button, .sh-year { border: 1px solid var(--border-color); background: var(--bg-tertiary); border-radius: var(--radius-pill);
+  padding: 6px 14px; min-height: 36px; font-size: var(--text-small); }
+.sh-focus button[aria-pressed="true"], .sh-year[aria-pressed="true"] { background: var(--text-primary); color: var(--bg-primary); }
+.sh-pick { display: flex; gap: 6px; overflow-x: auto; padding: 10px 2px 4px; scrollbar-width: thin; }
+.sh-pick[hidden], .sh-tip[hidden] { display: none; }
+.sh-thumb { flex: none; width: 54px; height: 54px; border-radius: 8px; border: 2px solid transparent; background-size: cover; background-position: center; opacity: .7; padding: 0; }
+.sh-thumb[aria-pressed="true"] { border-color: var(--accent); opacity: 1; }
+.sh-year { flex: none; }
+.sh-tip, .sh-note { color: var(--text-muted); font-size: var(--text-caption); margin: 8px 0 0; }
+.sh-note:empty { display: none; }
+.lb-share { justify-self: center; background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.2);
+  border-radius: var(--radius-pill); padding: 8px 16px; min-height: 40px; }
+@media (max-width: 640px) {
+  .share { place-items: end stretch; padding: 0; }
+  .sh-panel { border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; max-height: 92vh; }
+  .sh-preview { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* An empty range */
+.empty { text-align: center; padding: 48px 16px; color: var(--text-secondary); }
+.empty-head { font-size: var(--text-title); color: var(--text-primary); margin: 0 0 6px; }
+.empty-sub { margin: 0 0 12px; }
+.empty-near { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 16px; }
+.empty-near button, .empty-widen { border: 1px solid var(--border-color); background: var(--bg-tertiary);
+  border-radius: var(--radius-pill); padding: 8px 14px; min-height: 40px; }
+.empty-widen { background: transparent; color: var(--accent); }
+
+.mock-note { font-size: var(--text-caption); color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important; }
+}
+
+/* Style D: a story a year, tapped through like a phone's stories; on a wide screen, the chapters and the year's
+   photos sit beside the player. Built to be the thing that is shared. */
+:root { --story-w: min(420px, 100vw); --display: "Segoe UI Variable Display", system-ui, sans-serif; }
+body { min-height: 100vh; background: radial-gradient(ellipse at 50% -20%, color-mix(in srgb, var(--accent) 22%, var(--bg-primary)), var(--bg-primary) 60%); }
+.shell { display: grid; grid-template-columns: 1fr var(--story-w) 1fr; gap: 28px; padding: 20px 24px 32px; align-items: start; max-width: 1400px; margin: 0 auto; }
+.side { min-width: 0; }
+.side h2 { margin: 0 0 10px; font-size: var(--text-small); text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); }
+.datebar { grid-column: 1 / -1; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip, .datebar input, .datebar select { height: 38px; border-radius: var(--radius-pill); border: 1px solid var(--border-color);
+  background: var(--bg-secondary); padding: 0 14px; }
+.chip.icon { width: 38px; padding: 0; font-size: 18px; }
+.chip[aria-pressed="true"] { background: var(--text-primary); color: var(--bg-primary); }
+.chip.primary { background: var(--accent-hover); color: var(--on-accent); border-color: transparent; }
+.chapters { display: grid; gap: 6px; }
+.chapters button { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: center; text-align: left; border: 1px solid transparent;
+  background: transparent; border-radius: var(--radius-card); padding: 6px; min-height: 64px; }
+.chapters button:hover { background: var(--bg-secondary); }
+.chapters button.on { background: var(--bg-secondary); border-color: var(--accent); }
+.chapters .ring { width: 52px; height: 52px; border-radius: 50%; padding: 2px; background: conic-gradient(var(--accent), #ec4899, var(--accent)); }
+.chapters button.seen .ring { background: var(--surface-3); }
+.chapters .ring i { display: block; width: 100%; height: 100%; border-radius: 50%; border: 2px solid var(--bg-primary); }
+.chapters b { display: block; } .chapters span { color: var(--text-muted); font-size: var(--text-caption); }
+
+/* The player */
+.player { position: relative; width: var(--story-w); aspect-ratio: 9 / 16; max-height: calc(100vh - 110px); border-radius: 22px; overflow: hidden;
+  background: var(--photo-canvas); color: #fff; box-shadow: 0 30px 60px -20px rgba(0,0,0,.6); touch-action: manipulation; user-select: none; }
+.pic { position: absolute; inset: -3%; }
+.pic { background-size: 260% 100% !important; }
+.pic.kb { animation: kb 6s ease-out both; }
+@keyframes kb { from { transform: scale(1.12) translate(var(--fx), var(--fy)); } to { transform: scale(1.02) translate(0, 0); } }
+.veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.6), transparent 26%, transparent 55%, rgba(0,0,0,.82)); pointer-events: none; }
+.segs { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 4px; z-index: 3; }
+.segs span { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.32); overflow: hidden; }
+.segs i { display: block; height: 100%; width: 0; background: #fff; }
+.head { position: absolute; top: 22px; left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: center; z-index: 3; }
+.head .ago { font-family: var(--display); font-weight: 700; font-size: 1.05rem; }
+.head .when { font-size: var(--text-caption); opacity: .8; }
+.head button { background: rgba(255,255,255,.14); border: 0; color: #fff; width: 36px; height: 36px; border-radius: 50%; }
+.foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 16px 16px; z-index: 3; }
+.foot h1 { margin: 0; font-family: var(--display); font-weight: 750; font-size: 2rem; line-height: 1.05; letter-spacing: -.01em; text-wrap: balance; }
+.foot p { margin: 6px 0 12px; opacity: .85; font-size: var(--text-small); }
+.film { display: flex; gap: 5px; }
+.film i { width: 34px; height: 34px; border-radius: 8px; opacity: .55; border: 2px solid transparent; cursor: pointer; }
+.film i.on { opacity: 1; border-color: #fff; }
+.zones { position: absolute; inset: 70px 0 120px; display: grid; grid-template-columns: 1fr 2fr; z-index: 2; }
+.zones button { background: transparent; border: 0; cursor: pointer; }
+.card { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 14px; padding: 28px; z-index: 4;
+  background: radial-gradient(ellipse at 50% 0%, #4338ca, #0b1020 70%); }
+.card[hidden] { display: none; }
+.card h1 { margin: 0; font-family: var(--display); font-size: 2.1rem; line-height: 1.05; }
+.card p { margin: 0; opacity: .85; }
+.card .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.card button { border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: #fff; border-radius: var(--radius-pill); padding: 10px 16px; min-height: 44px; }
+.card button.go { background: #fff; color: #0f172a; border-color: #fff; }
+.card .empty-near button { border-color: rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: #fff; }
+.card .empty { color: #cbd5e1; padding: 0; } .card .empty-head { color: #fff; font-family: var(--display); font-size: 1.6rem; }
+.card .empty-widen { color: #c7d2fe; }
+.paused-mark { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 3; background: rgba(0,0,0,.45);
+  border-radius: 50%; width: 64px; height: 64px; display: grid; place-items: center; font-size: 22px; opacity: 0; transition: opacity var(--motion-quick); pointer-events: none; }
+.player.paused .paused-mark { opacity: 1; }
+
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.grid .tile { aspect-ratio: 1; border-radius: 6px; }
+.panel { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-card); padding: 14px; }
+.panel + .panel { margin-top: 12px; }
+.panel p { margin: 0 0 10px; color: var(--text-secondary); font-size: var(--text-small); }
+.mock-note { text-align: center; grid-column: 1 / -1; }
+
+@media (max-width: 980px) {
+  .shell { grid-template-columns: minmax(0, 1fr); padding: 0; gap: 0; }
+  .side { display: none; }
+  .datebar { position: sticky; top: 0; z-index: 10; padding: 8px 10px; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto;
+    background: var(--bg-primary); scrollbar-width: none; }
+  .datebar > * { flex: none; }
+  .player { width: 100vw; border-radius: 0; aspect-ratio: auto; height: calc(100svh - 54px); max-height: none; box-shadow: none; }
+  .mock-note { padding: 12px 16px 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .pic.kb { animation: none; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="datebar" aria-label="Date">
+    <button class="chip icon" data-act="prev" aria-label="Earlier">&#8249;</button>
+    <input type="date" id="date" aria-label="Day of the year">
+    <button class="chip icon" data-act="next" aria-label="Later">&#8250;</button>
+    <button class="chip" data-act="today">Today</button>
+    <button class="chip" data-scope="day">Day</button><button class="chip" data-scope="week">Week</button><button class="chip" data-scope="month">Month</button>
+    <select id="mode" aria-label="Mock-up data"><option value="typical">Typical day</option><option value="empty">Empty day</option><option value="busy">Busy day (400+)</option></select>
+    <button class="chip primary" data-act="share">Share</button>
+    <button class="chip icon" data-act="theme" aria-label="Light or dark">&#9680;</button>
+  </nav>
+  <aside class="side"><h2 data-say="title"></h2><div class="chapters" id="chapters"></div></aside>
+  <section class="player" id="player" aria-label="Stories, a year each" aria-roledescription="carousel">
+    <div class="pic" id="pic"></div>
+    <div class="veil"></div>
+    <div class="segs" id="segs"></div>
+    <div class="head"><div><div class="ago" id="ago"></div><div class="when" id="when"></div></div>
+      <button id="pp" aria-label="Pause">&#10074;&#10074;</button></div>
+    <div class="zones"><button id="back" aria-label="Previous photo"></button><button id="fwd" aria-label="Next photo"></button></div>
+    <div class="paused-mark">&#10074;&#10074;</div>
+    <div class="foot"><h1 id="event"></h1><p id="meta"></p><div class="film" id="film"></div></div>
+    <div class="card" id="card" hidden></div>
+  </section>
+  <aside class="side">
+    <div class="panel"><h2>This year's photos</h2><p id="yearnote"></p><div class="grid" id="grid"></div></div>
+    <div class="panel"><h2>Share this story</h2><p>A family member sees it without TagPup: a picture or a single web page you send, with no names and no location.</p>
+      <button class="chip primary" data-act="share">Share&hellip;</button></div>
+  </aside>
+  <p class="mock-note">Mock-up D, year stories. Fictional data and generated pictures. Tap the right of the picture for the next photo, the left for the one before; hold to pause. Keys: &larr; &rarr; step the story, [ and ] change the day, D W M the width, space pauses.</p>
+</div>
+<script>
+'use strict';
+/* On this day mock-ups: the shared core (fictional data, date navigation, lightbox, share sheet, theme).
+   Everything here is invented: the names are fictional, the "photos" are generated gradients. No request leaves
+   the page. The numbers are shaped on the read-only census of the real library (counts only): a month-day holds
+   photos in about 11 of the years, a median of 9 photos a date, a long tail to about 200. */
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'];
+const MON = MONTHS.map(m => m.slice(0, 3));
+const NOW = new Date();
+const THIS_YEAR = NOW.getFullYear();
+const TODAY_KEY = key(THIS_YEAR, NOW.getMonth() + 1, NOW.getDate());
+const FIRST_YEAR = 1999;
+const PEOPLE = ['Rowan', 'Ada', 'Mina', 'Theo', 'Juniper', 'Elsie', 'Otto', 'Wren'];
+const PET = 'Pip (dog)';
+/* v2: people come and go, so a cloud has something to say: a child born later, a friend who moved away, a grandparent
+   seen mostly in the summer holidays and at Christmas. The random stream is consumed exactly as before. */
+const SINCE = { Juniper: 2008, Wren: 2013 };
+const UNTIL = { Otto: 2016 };
+function around(n, y) { return y >= (SINCE[n] || 0) && y <= (UNTIL[n] || 9999); }
+function castChance(n, m) { return n === 'Elsie' && ![7, 8, 12].includes(m) ? 0.05 : n === 'Elsie' ? 0.6 : 0.35; }
+const SEASON_EVENTS = {
+  1: ['Snow day', 'New Year walk'], 2: ['Sledging', 'Half-term trip'], 3: ['Kite flying', 'Muddy hike'],
+  4: ['Egg hunt', 'Blossom walk'], 5: ['Allotment', 'Bluebell wood'], 6: ['Beach day', 'Sports day'],
+  7: ['Camping', 'Lake swim'], 8: ['Road trip', 'Seaside holiday'], 9: ['First day of school', 'Harvest fair'],
+  10: ['Pumpkin patch', 'Leaf piles'], 11: ['Bonfire night', 'Rainy museum day'], 12: ['Tree decorating', 'Winter fair'],
+};
+const ANY_EVENTS = ['Birthday party', 'Parkrun', 'Dance recital', 'Garden', "Grandparents' visit", 'Football match',
+  'Park', 'Picnic'];
+const SEASON_HUE = { 1: 210, 2: 220, 3: 120, 4: 105, 5: 95, 6: 195, 7: 40, 8: 30, 9: 60, 10: 25, 11: 15, 12: 225 };
+
+function key(y, m, d) { return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
+function hash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function normal(r) { return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()); }
+function utc(y, m, d) { return new Date(Date.UTC(y, m - 1, d)); }
+function parts(date) { return { y: date.getUTCFullYear(), m: date.getUTCMonth() + 1, d: date.getUTCDate() }; }
+function addDays(p, n) { return parts(new Date(utc(p.y, p.m, p.d).getTime() + n * 86400000)); }
+function daysIn(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+function isFuture(y, m, d) { return key(y, m, d) > TODAY_KEY; }
+function sameMD(a, b) { return a.m === b.m && a.d === b.d; }
+function fmtDay(p) { return `${p.d} ${MONTHS[p.m - 1]}`; }
+function fmtShort(p) { return `${p.d} ${MON[p.m - 1]}`; }
+function agoSaid(n) { return n === 0 ? 'This year' : n === 1 ? '1 year ago' : `${n} years ago`; }
+function plural(n, one, many) { return `${n.toLocaleString()} ${n === 1 ? one : (many || one + 's')}`; }
+
+/* How many photos one calendar date holds. `mode` bends the anchor's month-day: 'empty' holds none in any year,
+   'busy' holds about 420 across the years, the shape of the library's busiest days (947 at the most). */
+function dayCount(y, m, d, mode, anchor) {
+  if (isFuture(y, m, d)) return 0;
+  const r = rng(hash('n' + key(y, m, d)));
+  const isAnchor = anchor && m === anchor.m && d === anchor.d;
+  if (isAnchor && mode === 'empty') return 0;
+  const chance = y < 2004 ? 0.18 : 0.4;
+  if (isAnchor && mode === 'busy') {
+    const big = (hash('busy' + y) % 7) === 0;
+    return r() < 0.62 ? Math.min(220, Math.round((big ? 90 : 14) * Math.exp(0.6 * normal(r)))) : 0;
+  }
+  if (r() >= chance) return 0;
+  return Math.max(1, Math.min(208, Math.round(9 * Math.exp(1.05 * normal(r)))));
+}
+
+const cache = new Map();
+function dayPhotos(y, m, d, mode, anchor) {
+  const id = `${mode}|${anchor ? anchor.m + '-' + anchor.d : ''}|${key(y, m, d)}`;
+  if (cache.has(id)) return cache.get(id);
+  const n = dayCount(y, m, d, mode, anchor);
+  const r = rng(hash('p' + key(y, m, d)));
+  const pool = r() < 0.55 ? SEASON_EVENTS[m] : ANY_EVENTS;
+  const event = pool[Math.floor(r() * pool.length)];
+  const cast = PEOPLE.filter(n => { const roll = r(); return roll < castChance(n, m) && around(n, y); });
+  const here = PEOPLE.filter(n => around(n, y) && n !== 'Elsie');
+  if (!cast.length) cast.push(here[Math.floor(r() * here.length)]);
+  const baseHue = SEASON_HUE[m] + Math.round(normal(r) * 14);
+  let minute = 9 * 60 + Math.floor(r() * 9 * 60);
+  const list = [];
+  for (let i = 0; i < n; i++) {
+    if (i && r() > 0.32) minute += 1 + Math.floor(r() * 9);   // else: a burst, the same minute
+    const facesRoll = r();
+    const faces = facesRoll < 0.3 ? 0 : facesRoll < 0.55 ? 1 : facesRoll < 0.73 ? 2 : facesRoll < 0.85 ? 3 : 4 + Math.floor(r() * 5);
+    const shapeRoll = r();
+    const p = {
+      id: hash(key(y, m, d) + ':' + i), y, m, d, i,
+      minute, time: `${String(Math.floor(minute / 60) % 24).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
+      hue: baseHue + Math.round(normal(r) * 24), hue2: baseHue + 40 + Math.round(r() * 90), light: Math.round(normal(r) * 7),
+      sun: [15 + Math.round(r() * 70), 12 + Math.round(r() * 30)], horizon: 50 + Math.round(r() * 25),
+      shape: shapeRoll < 0.6 ? 'l' : shapeRoll < 0.9 ? 'p' : 's',
+      faces, sharp: r(), video: r() < 0.04, event,
+      people: faces ? cast.slice(0, Math.min(cast.length, faces)).concat(r() < 0.08 ? [PET] : []) : [],
+      unnamed: Math.max(0, faces - cast.length),
+    };
+    list.push(p);
+  }
+  score(list);
+  cache.set(id, list);
+  return list;
+}
+
+/* The hero rule the mock-ups show (the report's "how a hero is chosen"): bursts collapse to their best frame
+   (photos sharing a minute), then a photo with one to five clear faces, sharp, wide, not a clip, wins. */
+function score(list) {
+  const best = new Map();
+  for (const p of list) {
+    const faceScore = p.faces === 0 ? 0 : p.faces <= 5 ? 2 + 0.3 * Math.min(p.faces, 3) : 1;
+    p.score = faceScore + 2 * p.sharp + (p.shape === 'l' ? 0.4 : 0) - (p.video ? 0.6 : 0);
+    const k = `${p.y}-${p.m}-${p.d}-${p.minute}`;
+    if (!best.has(k) || best.get(k).score < p.score) best.set(k, p);
+  }
+  for (const p of list) {
+    const k = `${p.y}-${p.m}-${p.d}-${p.minute}`;
+    p.dupOf = best.get(k) === p ? null : best.get(k).id;
+  }
+}
+
+/* Every year's photos for the anchor's day, week (three days either side) or month, newest year first. */
+function gather(anchor, scope, mode) {
+  const years = [];
+  let total = 0, clips = 0;
+  for (let y = THIS_YEAR; y >= FIRST_YEAR; y--) {
+    const dates = [];
+    if (scope === 'day') { if (anchor.d <= daysIn(y, anchor.m)) dates.push({ y, m: anchor.m, d: anchor.d }); }
+    else if (scope === 'week') for (let k = -3; k <= 3; k++) dates.push(addDays({ y, m: anchor.m, d: Math.min(anchor.d, daysIn(y, anchor.m)) }, k));
+    else for (let d = 1; d <= daysIn(y, anchor.m); d++) dates.push({ y, m: anchor.m, d });
+    const photos = [];
+    for (const p of dates) photos.push(...dayPhotos(p.y, p.m, p.d, mode, anchor));
+    if (!photos.length) continue;
+    const picks = photos.filter(p => !p.dupOf).sort((a, b) => b.score - a.score);
+    const events = [...new Set(photos.map(p => p.event))];
+    const people = [...new Set(photos.flatMap(p => p.people))];
+    total += photos.length;
+    clips += photos.filter(p => p.video).length;
+    years.push({ year: y, ago: THIS_YEAR - y, photos, picks, hero: picks[0], events, people,
+      bursts: photos.length - picks.length });
+  }
+  return { anchor, scope, mode, years, total, clips };
+}
+
+/* The nearest month-days that hold photos, for an empty day: up to `n`, nearest first. */
+function nearest(anchor, mode, n = 3) {
+  const found = [];
+  for (let k = 1; k <= 20 && found.length < n; k++) {
+    for (const s of [-k, k]) {
+      const p = addDays({ y: 2024, m: anchor.m, d: anchor.d }, s);
+      const c = countAcrossYears(p.m, p.d, mode, anchor);
+      if (c.count) found.push({ m: p.m, d: p.d, offset: s, ...c });
+      if (found.length >= n) break;
+    }
+  }
+  return found;
+}
+function countAcrossYears(m, d, mode, anchor) {
+  let count = 0, years = 0;
+  for (let y = FIRST_YEAR; y <= THIS_YEAR; y++) {
+    if (d > daysIn(y, m)) continue;
+    const c = dayCount(y, m, d, mode, anchor);
+    count += c; years += c ? 1 : 0;
+  }
+  return { count, years };
+}
+
+/* A generated placeholder "photo": sky, a sun, a horizon and soft figures for faces. Nothing real. */
+function tileBackground(p) {
+  const dark = document.documentElement.dataset.theme !== 'light';
+  const l = (dark ? 0 : 6) + (p.light || 0);
+  const figs = [];
+  for (let k = 0; k < Math.min(p.faces, 4); k++) {
+    const x = 22 + ((k * 23 + p.id % 13) % 60);
+    figs.push(`radial-gradient(ellipse 4.5% 7% at ${x}% ${p.horizon - 2}%, hsla(${p.hue2 + 160},25%,${70 + l}%,.75) 0 60%, transparent 62%)`,
+      `radial-gradient(ellipse 7.5% 16% at ${x}% ${p.horizon + 13}%, hsla(${p.hue2 + 140},35%,${38 + l}%,.85) 0 60%, transparent 62%)`);
+  }
+  return [
+    ...figs,
+    `radial-gradient(circle at ${p.sun[0]}% ${p.sun[1]}%, hsla(${p.hue + 30},95%,88%,.95) 0 3.5%, hsla(${p.hue + 30},90%,75%,.3) 7%, transparent 15%)`,
+    `linear-gradient(180deg, hsl(${p.hue},${55}%,${62 + l}%) 0%, hsl(${p.hue + 18},50%,${44 + l}%) ${p.horizon}%, ` +
+    `hsl(${p.hue2},38%,${30 + l}%) ${p.horizon + 0.5}%, hsl(${p.hue2 + 10},34%,${18 + l}%) 100%)`,
+  ].join(',');
+}
+function paintTile(el, p) {
+  el.style.background = tileBackground(p);
+  el.dataset.id = p.id;
+  if (p.video) el.classList.add('is-clip');
+}
+
+/* State, controls and keys every style shares. A style calls App.start(render). */
+const App = {
+  state: { anchor: { m: NOW.getMonth() + 1, d: NOW.getDate() }, scope: 'day', mode: 'typical', data: null },
+  render: null,
+  byId: new Map(),
+  start(render) {
+    this.render = render;
+    const saved = (() => { try { return localStorage.getItem('otd-theme'); } catch (e) { return null; } })();
+    document.documentElement.dataset.theme = saved || 'dark';
+    bind('[data-act=prev]', () => this.move(-1));
+    bind('[data-act=next]', () => this.move(1));
+    bind('[data-act=today]', () => this.go({ m: NOW.getMonth() + 1, d: NOW.getDate() }));
+    bind('[data-act=theme]', () => {
+      const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+      try { localStorage.setItem('otd-theme', t); } catch (e) { /* a private window */ }
+      this.refresh();
+    });
+    bind('[data-act=share]', () => Share.open());
+    document.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => this.set({ scope: b.dataset.scope })));
+    const mode = document.querySelector('#mode');
+    if (mode) mode.addEventListener('change', () => this.set({ mode: mode.value }));
+    const picker = document.querySelector('#date');
+    if (picker) picker.addEventListener('change', () => {
+      if (!picker.value) return;
+      const [, m, d] = picker.value.split('-').map(Number);
+      this.go({ m, d });
+    });
+    document.addEventListener('keydown', e => {
+      if (e.target.closest('input,select,textarea') || Lightbox.open_ || Share.open_) return;
+      if (e.key === 'ArrowLeft') this.move(-1);
+      else if (e.key === 'ArrowRight') this.move(1);
+      else if (e.key === 'd') this.set({ scope: 'day' });
+      else if (e.key === 'w') this.set({ scope: 'week' });
+      else if (e.key === 'm') this.set({ scope: 'month' });
+    });
+    document.addEventListener('click', e => {
+      const tile = e.target.closest('[data-id]');
+      if (tile && !e.target.closest('.lightbox,.share')) Lightbox.show(Number(tile.dataset.id));
+    });
+    const asked = new URLSearchParams(location.hash.slice(1));
+    if (['typical', 'empty', 'busy'].includes(asked.get('mode'))) this.state.mode = asked.get('mode');
+    if (['day', 'week', 'month'].includes(asked.get('scope'))) this.state.scope = asked.get('scope');
+    const md = /^(\d\d)-(\d\d)$/.exec(asked.get('date') || '');
+    if (md) this.state.anchor = { m: Number(md[1]), d: Number(md[2]) };
+    if (mode) mode.value = this.state.mode;
+    this.refresh();
+  },
+  move(n) {
+    const a = this.state.anchor;
+    const step = this.state.scope === 'month' ? null : (this.state.scope === 'week' ? 7 : 1);
+    if (step === null) {
+      const m = ((a.m - 1 + n + 12) % 12) + 1;
+      this.go({ m, d: Math.min(a.d, daysIn(2024, m)) });
+    } else this.go(addDays({ y: 2024, m: a.m, d: a.d }, n * step));
+  },
+  go(anchor) { this.set({ anchor: { m: anchor.m, d: anchor.d } }); },
+  set(change) { Object.assign(this.state, change); this.refresh(); },
+  refresh() {
+    const s = this.state;
+    s.data = gather(s.anchor, s.scope, s.mode);
+    this.byId = new Map();
+    for (const y of s.data.years) for (const p of y.photos) this.byId.set(p.id, p);
+    document.querySelectorAll('[data-scope]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scope === s.scope)));
+    const picker = document.querySelector('#date');
+    if (picker) picker.value = key(THIS_YEAR, s.anchor.m, Math.min(s.anchor.d, daysIn(THIS_YEAR, s.anchor.m)));
+    document.querySelectorAll('[data-say=title]').forEach(el => { el.textContent = scopeTitle(s); });
+    document.querySelectorAll('[data-say=summary]').forEach(el => { el.textContent = summary(s.data); });
+    this.render(s);
+  },
+};
+function bind(sel, fn) { document.querySelectorAll(sel).forEach(el => el.addEventListener('click', fn)); }
+function scopeTitle(s) {
+  const a = s.anchor;
+  if (s.scope === 'day') return fmtDay(a);
+  if (s.scope === 'month') return MONTHS[a.m - 1];
+  const lo = addDays({ y: 2024, m: a.m, d: a.d }, -3), hi = addDays({ y: 2024, m: a.m, d: a.d }, 3);
+  return lo.m === hi.m ? `${lo.d}–${hi.d} ${MONTHS[lo.m - 1]}` : `${fmtShort(lo)} – ${fmtShort(hi)}`;
+}
+function summary(data) {
+  if (!data.total) return 'No photos in any year';
+  const span = data.years.length ? `${data.years[data.years.length - 1].year}–${data.years[0].year}` : '';
+  return `${plural(data.total, 'photo')} · ${plural(data.years.length, 'year')} · ${span}` +
+    (data.clips ? ` · ${plural(data.clips, 'clip')}` : '');
+}
+function seeAllSaid(n) { return `See all ${n.toLocaleString()} in the library`; }
+
+/* One photo large, with its facts; arrows go through the photos of the open set. */
+const Lightbox = {
+  open_: false, list: [], at: 0,
+  show(id) {
+    const p = App.byId.get(id);
+    if (!p) return;
+    this.list = App.state.data.years.flatMap(y => y.picks);
+    this.at = Math.max(0, this.list.findIndex(x => x.id === id));
+    if (!this.el) this.build();
+    this.open_ = true;
+    this.el.hidden = false;
+    this.draw();
+    this.el.querySelector('.lb-close').focus();
+  },
+  build() {
+    const el = document.createElement('div');
+    el.className = 'lightbox';
+    el.hidden = true;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Photo');
+    el.innerHTML = `<button class="lb-close" aria-label="Close">✕</button>
+      <button class="lb-nav lb-prev" aria-label="Previous">‹</button>
+      <figure class="lb-fig"><div class="lb-pic"></div><figcaption class="lb-cap"></figcaption>
+        <button class="lb-share">Share this photo…</button></figure>
+      <button class="lb-nav lb-next" aria-label="Next">›</button>`;
+    document.body.append(el);
+    el.querySelector('.lb-close').onclick = () => this.close();
+    el.querySelector('.lb-prev').onclick = () => this.step(-1);
+    el.querySelector('.lb-next').onclick = () => this.step(1);
+    el.querySelector('.lb-share').onclick = () => Share.open({ kind: 'photo', id: this.list[this.at].id });
+    el.addEventListener('click', e => { if (e.target === el) this.close(); });
+    document.addEventListener('keydown', e => {
+      if (!this.open_ || Share.open_) return;
+      if (e.key === 'Escape') this.close();
+      if (e.key === 'ArrowLeft') this.step(-1);
+      if (e.key === 'ArrowRight') this.step(1);
+    });
+    let x0 = null;
+    el.addEventListener('pointerdown', e => { x0 = e.clientX; });
+    el.addEventListener('pointerup', e => { if (x0 !== null && !Share.open_ && Math.abs(e.clientX - x0) > 50) this.step(e.clientX < x0 ? 1 : -1); x0 = null; });
+    this.el = el;
+  },
+  step(n) { this.at = (this.at + n + this.list.length) % this.list.length; this.draw(); },
+  draw() {
+    const p = this.list[this.at];
+    const pic = this.el.querySelector('.lb-pic');
+    pic.style.background = tileBackground(p);
+    pic.dataset.shape = p.shape;
+    pic.classList.toggle('is-clip', p.video);
+    const who = p.people.length ? p.people.join(', ') + (p.unnamed ? ` + ${p.unnamed} unnamed` : '') : 'Nobody named';
+    this.el.querySelector('.lb-cap').innerHTML =
+      `<strong>${fmtDay(p)} ${p.y}</strong> · ${p.time} · ${agoSaid(THIS_YEAR - p.y)}<br>
+       <span>${p.event}${p.video ? ' · clip' : ''}</span><br>
+       <span class="lb-who">People (this PC only): ${who}</span>
+       <span class="lb-count">${this.at + 1} of ${this.list.length}</span>`;
+  },
+  close() { this.open_ = false; this.el.hidden = true; },
+};
+
+/* What a shared view would hold: the door the design keeps open. Nothing here sends anything.
+   v2: the owner chooses what to share: ONE photo, one year, or the day, week or month (every year). A style can paint
+   the preview its own way (Share.renderPreview, Share.paintThumb, Share.note): the treatments page draws it with the
+   treatment on screen. A shared view never carries a name, keyword, title or folder. */
+const SHARE_KINDS = [['photo', 'One photo'], ['year', 'One year'], ['day', 'The day'], ['week', 'The week'], ['month', 'The month']];
+const Share = {
+  open_: false, focus: null, pool: new Map(),
+  open(focus) {
+    if (!this.el) this.build();
+    this.open_ = true;
+    this.el.hidden = false;
+    this.focus = focus && focus.kind ? focus : { kind: App.state.scope };
+    this.draw();
+    this.el.querySelector('.sh-close').focus();
+  },
+  /* The data for a range kind: the page's own when it matches, else gathered for the same anchor. */
+  range(kind) {
+    const s = App.state;
+    const data = kind === s.scope ? s.data : gather(s.anchor, kind, s.mode);
+    for (const y of data.years) for (const p of y.photos) this.pool.set(p.id, p);
+    return data;
+  },
+  /* What is chosen: { kind, title, years: [{ year, ago, picks, photos, events }], total } */
+  chosen() {
+    const s = App.state, f = this.focus;
+    const here = this.range(s.scope);
+    if (f.kind === 'photo') {
+      const p = this.pool.get(f.id) || App.byId.get(f.id) || (here.years[0] && here.years[0].hero);
+      if (!p) return { kind: 'photo', title: 'One photo', years: [], total: 0 };
+      f.id = p.id;
+      const y = { year: p.y, ago: THIS_YEAR - p.y, picks: [p], photos: [p], events: [p.event], hero: p };
+      return { kind: 'photo', title: `One photo · ${fmtDay(p)} ${p.y}`, years: [y], total: 1, photo: p };
+    }
+    if (f.kind === 'year') {
+      const y = here.years.find(v => v.year === f.year) || here.years[0];
+      if (!y) return { kind: 'year', title: 'One year', years: [], total: 0 };
+      f.year = y.year;
+      return { kind: 'year', title: `${scopeTitle(s)} ${y.year}`, years: [y], total: y.photos.length };
+    }
+    const data = this.range(f.kind);
+    return { kind: f.kind, title: `${scopeTitle({ anchor: s.anchor, scope: f.kind })}, every year`, years: data.years, total: data.total };
+  },
+  draw() {
+    const c = this.chosen(), el = this.el, f = this.focus;
+    el.querySelectorAll('[data-focus]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.focus === f.kind)));
+    el.querySelector('.sh-title').textContent = `Share ${c.title}`;
+    const picks = c.years.flatMap(y => y.picks);
+    el.querySelector('.sh-what').textContent = !c.total ? 'Nothing to share: no photos here.'
+      : c.kind === 'photo' ? 'Just this photo, as you see it.'
+      : c.kind === 'year' ? `${plural(Math.min(picks.length, 5), 'photo')} chosen from ${plural(c.total, 'photo')} that year`
+      : `The best of ${plural(c.years.length, 'year')}, chosen from ${plural(c.total, 'photo')}`;
+    this.drawPick(c);
+    const box = el.querySelector('.sh-preview');
+    box.innerHTML = '';
+    if (c.total) this.renderPreview(box, c);
+    el.querySelector('.sh-tip').hidden = !c.total || c.kind === 'photo';
+    const shown = c.kind === 'photo' ? [c.photo] : c.years.flatMap(y => y.picks.slice(0, 5));
+    el.querySelector('.sh-faces').textContent = c.total ? `(${shown.filter(p => p.faces > 0).length} of ${shown.length} show faces)` : '';
+    el.querySelector('.sh-note').textContent = this.note(c);
+  },
+  /* One photo: a strip of the range's picks to choose from. One year: a chip a year. */
+  drawPick(c) {
+    const row = this.el.querySelector('.sh-pick');
+    row.innerHTML = '';
+    const here = this.range(App.state.scope);
+    if (this.focus.kind === 'photo') {
+      const list = here.years.flatMap(y => y.picks.slice(0, 6)).slice(0, 40);
+      if (c.photo && !list.includes(c.photo)) list.unshift(c.photo);
+      for (const p of list) {
+        const b = document.createElement('button');
+        b.className = 'sh-thumb';
+        b.setAttribute('aria-label', `${fmtDay(p)} ${p.y}`);
+        b.setAttribute('aria-pressed', String(p === c.photo));
+        this.paintThumb(b, p);
+        b.onclick = () => { this.focus = { kind: 'photo', id: p.id }; this.draw(); };
+        row.append(b);
+      }
+    } else if (this.focus.kind === 'year') {
+      for (const y of here.years) {
+        const b = document.createElement('button');
+        b.className = 'sh-year';
+        b.textContent = y.year;
+        b.setAttribute('aria-pressed', String(c.years[0] && y.year === c.years[0].year));
+        b.onclick = () => { this.focus = { kind: 'year', year: y.year }; this.draw(); };
+        row.append(b);
+      }
+    }
+    row.hidden = !row.childElementCount;
+  },
+  /* The default preview: generated tiles; a style may draw its own. */
+  renderPreview(box, c) {
+    const list = c.kind === 'photo' ? [c.photo] : c.years.flatMap(y => y.picks.slice(0, 3)).slice(0, 12);
+    box.classList.toggle('one', c.kind === 'photo');
+    for (const p of list) {
+      const t = document.createElement('div');
+      t.className = 'sh-tile';
+      t.dataset.id = p.id;
+      t.style.background = tileBackground(p);
+      box.append(t);
+    }
+  },
+  paintThumb(el, p) { el.style.background = tileBackground(p); },
+  note() { return ''; },
+  build() {
+    const el = document.createElement('div');
+    el.className = 'share';
+    el.hidden = true;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Share');
+    el.innerHTML = `<div class="sh-panel">
+      <div class="sh-head"><h2 class="sh-title">Share</h2><button class="sh-close" aria-label="Close">✕</button></div>
+      <div class="sh-focus" role="group" aria-label="What to share">${SHARE_KINDS.map(([k, t]) => `<button data-focus="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
+      <div class="sh-pick"></div>
+      <p class="sh-what"></p>
+      <div class="sh-preview"></div>
+      <p class="sh-tip">Click a print in the preview to share just that one.</p>
+      <p class="sh-note"></p>
+      <fieldset class="sh-rules"><legend>Always, and not a choice</legend>
+        <label><input type="checkbox" checked disabled> No names, keywords, titles, folders or file names</label>
+        <label><input type="checkbox" checked disabled> Pictures re-made from pixels: no location, camera, faces or vectors from the file</label>
+        <label><input type="checkbox" checked disabled> Photos tagged <em>Private</em> are never chosen</label></fieldset>
+      <fieldset class="sh-rules"><legend>Yours to choose</legend>
+        <label><input type="checkbox" checked> Let me remove photos before it is made <span class="sh-faces"></span></label>
+        <label><input type="checkbox"> Include clips (as a still frame)</label>
+        <label><input type="checkbox" checked> Say the years ("12 years ago"), not the dates</label></fieldset>
+      <div class="sh-out" role="radiogroup" aria-label="As">
+        <label><input type="radio" name="sh-as" checked> Picture (JPEG)</label>
+        <label><input type="radio" name="sh-as"> One web page (a single file)</label>
+        <label class="sh-later"><input type="radio" name="sh-as" disabled> Family link over Tailscale (later)</label></div>
+      <div class="sh-foot"><span>Nothing leaves this PC until you save the file and send it yourself.</span>
+        <button class="sh-make">Make the file…</button></div></div>`;
+    document.body.append(el);
+    el.querySelector('.sh-close').onclick = () => this.close();
+    el.querySelector('.sh-make').onclick = () => {
+      el.querySelector('.sh-make').textContent = 'Mock-up: nothing is made';
+    };
+    el.querySelectorAll('[data-focus]').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.focus, c = this.chosen();
+      if (k === 'photo') this.focus = { kind: 'photo', id: c.photo ? c.photo.id : (c.years[0] && c.years[0].picks[0].id) };
+      else if (k === 'year') this.focus = { kind: 'year', year: c.years[0] && c.years[0].year };
+      else this.focus = { kind: k };
+      this.draw();
+    }));
+    /* A print in the preview narrows the share to that one photo. */
+    el.querySelector('.sh-preview').addEventListener('click', e => {
+      const t = e.target.closest('[data-id]');
+      if (!t || this.focus.kind === 'photo') return;
+      this.focus = { kind: 'photo', id: Number(t.dataset.id) };
+      this.draw();
+    });
+    el.addEventListener('click', e => { if (e.target === el) this.close(); });
+    document.addEventListener('keydown', e => { if (this.open_ && e.key === 'Escape') this.close(); });
+    this.el = el;
+  },
+  close() { this.open_ = false; this.el.hidden = true; },
+};
+
+/* An empty range's words and the nearest days that hold photos, for every style. */
+function emptyState(container, cls) {
+  const s = App.state;
+  const near = nearest({ m: s.anchor.m, d: s.anchor.d }, s.mode);
+  const box = document.createElement('div');
+  box.className = cls || 'empty';
+  box.innerHTML = `<p class="empty-head">No photos on ${scopeTitle(s)} in any year.</p>
+    <p class="empty-sub">The nearest days that have some:</p><div class="empty-near"></div>
+    ${s.scope === 'day' ? '<button class="empty-widen">Show the whole week instead</button>' : ''}`;
+  const row = box.querySelector('.empty-near');
+  for (const n of near) {
+    const b = document.createElement('button');
+    b.textContent = `${fmtShort(n)} · ${plural(n.count, 'photo')} in ${plural(n.years, 'year')}`;
+    b.onclick = () => App.go(n);
+    row.append(b);
+  }
+  const widen = box.querySelector('.empty-widen');
+  if (widen) widen.onclick = () => App.set({ scope: 'week' });
+  container.append(box);
+}
+
+/* Style D */
+const D = { ch: 0, sl: 0, timer: null, paused: false, chapters: [], started: 0, left: 0 };
+const PER_YEAR = 5, SLIDE_MS = 4500;
+const reduceD = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function renderD(s) {
+  D.chapters = s.data.years.map(y => ({ y, slides: y.picks.slice(0, PER_YEAR) }));
+  const segs = document.getElementById('segs');
+  segs.innerHTML = '';
+  D.chapters.forEach(() => { const sp = document.createElement('span'); sp.innerHTML = '<i></i>'; segs.append(sp); });
+  chaptersList();
+  if (!D.chapters.length) { endCard(true); return; }
+  go(0, 0);
+}
+function chaptersList() {
+  const box = document.getElementById('chapters');
+  box.innerHTML = '';
+  D.chapters.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = (i === D.ch ? 'on' : '') + (i < D.ch ? ' seen' : '');
+    b.innerHTML = `<span class="ring"><i></i></span><span><b>${agoSaid(c.y.ago)}</b><span>${c.y.year} · ${c.y.events[0]} · ${plural(c.y.photos.length, 'photo')}</span></span>`;
+    b.querySelector('.ring i').style.background = tileBackground(c.y.hero);
+    b.onclick = () => go(i, 0);
+    box.append(b);
+  });
+}
+function go(ch, sl) {
+  document.getElementById('card').hidden = true;
+  D.ch = ch; D.sl = sl;
+  const c = D.chapters[ch], p = c.slides[sl];
+  const pic = document.getElementById('pic');
+  pic.style.background = tileBackground(p);
+  // A tall frame crops a wide photo: towards its first face (the hero rule's crop), else its sun.
+  pic.style.backgroundPosition = `${p.faces ? 22 + (p.id % 13) % 60 : p.sun[0]}% 50%`;
+  pic.dataset.id = p.id;
+  const r = rng(p.id);
+  pic.style.setProperty('--fx', `${(r() - .5) * 5}%`); pic.style.setProperty('--fy', `${(r() - .5) * 5}%`);
+  pic.classList.remove('kb'); void pic.offsetWidth; if (!reduceD) pic.classList.add('kb');
+  document.getElementById('ago').textContent = agoSaid(c.y.ago);
+  const wd = utc(p.y, p.m, p.d).toLocaleDateString(undefined, { weekday: 'long', timeZone: 'UTC' });
+  document.getElementById('when').textContent = `${wd} ${fmtDay(p)} ${p.y}`;
+  document.getElementById('event').textContent = c.y.events[0];
+  document.getElementById('meta').textContent = `${sl + 1} of ${c.slides.length} chosen from ${plural(c.y.photos.length, 'photo')}`;
+  const film = document.getElementById('film');
+  film.innerHTML = '';
+  c.slides.forEach((q, k) => {
+    const i = document.createElement('i');
+    i.style.background = tileBackground(q);
+    i.className = k === sl ? 'on' : '';
+    i.onclick = e => { e.stopPropagation(); go(ch, k); };
+    film.append(i);
+  });
+  document.querySelectorAll('#segs span i').forEach((bar, k) => {
+    bar.style.transition = 'none';
+    bar.style.width = k < ch ? '100%' : k > ch ? '0%' : (100 * sl / c.slides.length) + '%';
+  });
+  chaptersList();
+  sideGrid(c);
+  D.left = SLIDE_MS;
+  tick();
+}
+function tick() {
+  clearTimeout(D.timer);
+  if (reduceD || D.paused) return;
+  const c = D.chapters[D.ch];
+  const bar = document.querySelectorAll('#segs span i')[D.ch];
+  const to = 100 * (D.sl + 1) / c.slides.length;
+  requestAnimationFrame(() => { bar.style.transition = `width ${D.left}ms linear`; bar.style.width = to + '%'; });
+  D.started = performance.now();
+  D.timer = setTimeout(() => step(1), D.left);
+}
+function step(n) {
+  const c = D.chapters[D.ch];
+  if (!c) return;
+  let ch = D.ch, sl = D.sl + n;
+  if (sl >= c.slides.length) { ch++; sl = 0; }
+  if (sl < 0) { ch--; sl = ch >= 0 ? D.chapters[ch].slides.length - 1 : 0; }
+  if (ch < 0) { ch = 0; sl = 0; }
+  if (ch >= D.chapters.length) { endCard(false); return; }
+  go(ch, sl);
+}
+function pause(on) {
+  D.paused = on;
+  document.getElementById('player').classList.toggle('paused', on);
+  document.getElementById('pp').innerHTML = on ? '&#9654;' : '&#10074;&#10074;';
+  const pic = document.getElementById('pic');
+  pic.style.animationPlayState = on ? 'paused' : 'running';
+  const bar = document.querySelectorAll('#segs span i')[D.ch];
+  if (on) {
+    clearTimeout(D.timer);
+    D.left = Math.max(300, D.left - (performance.now() - D.started));
+    if (bar) { const w = getComputedStyle(bar).width; bar.style.transition = 'none'; bar.style.width = w; }
+  } else if (!document.getElementById('card').hidden) { /* the end card waits */ } else tick();
+}
+function endCard(empty) {
+  clearTimeout(D.timer);
+  const card = document.getElementById('card');
+  card.hidden = false;
+  card.innerHTML = '';
+  const s = App.state;
+  if (empty) { emptyState(card); return; }
+  card.innerHTML = `<p>That was</p><h1>${scopeTitle(s)}</h1><p>${summary(s.data)}</p>
+    <div class="row"><button data-k="again">Watch again</button><button class="go" data-k="share">Share this story</button></div>
+    <div class="row"><button data-k="prev">&#8249; The day before</button><button data-k="next">The day after &#8250;</button></div>`;
+  card.querySelector('[data-k=again]').onclick = () => go(0, 0);
+  card.querySelector('[data-k=share]').onclick = () => Share.open();
+  card.querySelector('[data-k=prev]').onclick = () => App.move(-1);
+  card.querySelector('[data-k=next]').onclick = () => App.move(1);
+  document.querySelectorAll('#segs span i').forEach(b => { b.style.transition = 'none'; b.style.width = '100%'; });
+}
+function sideGrid(c) {
+  const g = document.getElementById('grid');
+  g.innerHTML = '';
+  document.getElementById('yearnote').textContent = `${c.y.year}: ${plural(c.y.picks.length, 'moment')} after folding ${plural(c.y.bursts, 'burst frame')}`;
+  c.y.picks.slice(0, 12).forEach(p => {
+    const t = document.createElement('div');
+    t.className = 'tile'; t.tabIndex = 0;
+    paintTile(t, p);
+    g.append(t);
+  });
+}
+/* Taps: left third back, the rest forward; a press held over 220 ms pauses until let go. */
+let held = null, wasPaused = false, longPress = false;
+const zones = document.querySelector('.zones');
+zones.addEventListener('pointerdown', () => { longPress = false; wasPaused = D.paused; held = setTimeout(() => { longPress = true; pause(true); }, 220); });
+zones.addEventListener('pointerup', e => {
+  clearTimeout(held);
+  if (longPress) { if (!wasPaused) pause(false); return; }
+  step(e.target.id === 'back' ? -1 : 1);
+});
+zones.addEventListener('pointerleave', () => clearTimeout(held));
+document.getElementById('pp').onclick = () => pause(!D.paused);
+document.getElementById('pic').addEventListener('click', () => {});
+window.addEventListener('keydown', e => {
+  if (e.target.closest('input,select') || Lightbox.open_ || Share.open_) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.stopImmediatePropagation(); e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); }
+  else if (e.key === '[' || e.key === ']') App.move(e.key === '[' ? -1 : 1);
+  else if (e.key === ' ') { e.preventDefault(); pause(!D.paused); }
+}, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden && !D.paused) pause(true); });
+App.start(renderD);
+</script>
+</body>
+</html>

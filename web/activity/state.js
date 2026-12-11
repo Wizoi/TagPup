@@ -1,0 +1,67 @@
+// The Activity page's mutable state, in one object: a module that imports a binding cannot
+// reassign it.
+export const state = {
+    //: How often Now is asked again while the page is in view, and the rest of the page
+    //: (jobs, syncs, snapshots, the server, the timeline), in milliseconds.
+    //: `?every=<ms>` sets the first, for a test or a measurement; the rest follow it.
+    every: 3000,
+    slowEvery: 30000,
+    //: What each section last read, as the server answered it.
+    now: null,
+    jobs: null,
+    sync: null,
+    snapshots: null,
+    server: null,
+    //: Unload models now under way (its button disabled), and what it last answered: { text, ok } or null.
+    unloading: false,
+    unloaded: null,
+    //: What happened, as far back as asked, and the libraries whose timeline could not be read: [{ library, error }].
+    timeline: { limit: 50, entries: [], more: false, unreadable: [] },
+    //: The Run now asked and waiting for its confirmation: { job, library, where } or null; `where` is the section
+    //: whose button was clicked ('jobs' or 'needs'), the only one that shows it.
+    confirming: null,
+    //: The last Run now's answer, shown beside the button clicked: { job, library, where, text, ok }.
+    ranNow: null,
+    //: The Run now whose POST is on its way: "job|library" -> true. Its button is
+    //: disabled, and a second click -- a double click on Run -- sends nothing.
+    asking: {},
+    //: Which jobs have their last runs unfolded: "job|library" -> true.
+    unfolded: {},
+    //: What Needs you last drew (its groups and the Run now state, as JSON): drawn again only when it changes.
+    needsDrawn: '',
+    logs: {
+        files: [],
+        //: The web server's own log, as the server names it: the one shown first.
+        server: null,
+        //: How many runs' logs of each library and kind the server keeps.
+        keepRuns: null,
+        //: The sections the list is in, as the server sends them: [{ section, words, aside }] (tagpup.logs.SECTIONS).
+        sections: [],
+        //: Each section the owner opened or folded (section -> open), and each whose older logs are shown: kept as the
+        //: list is drawn again.
+        opened: {},
+        older: {},
+        name: null,
+        //: The chosen log's size as the last read of it found it (the listing's is from the page's opening), or null.
+        bytes: null,
+        //: The log chosen is shown in place of the list (Back to the list hides it).
+        viewing: false,
+        //: The run's title and how it ended, as the button that asked for its lines said them: { title, outcome } or null.
+        about: null,
+        //: Why the chosen log could not be read (the server's sentence: removed, or not written yet), or ''.
+        why: '',
+        //: INFO and worse, as the files are written: a long run's progress lines are INFO.
+        level: 'INFO',
+        text: '',
+        //: A run's tag: only its lines ("Logs for this run").
+        run: null,
+        follow: false,
+        records: [],
+        //: Where the oldest record read begins, and where the file ended when read.
+        start: null,
+        end: null,
+        complete: false,
+        //: The request under way, so a newer one is not answered by an older.
+        asked: 0,
+    },
+};

@@ -1,0 +1,31 @@
+/* The desktop pages' type: IBM Plex Sans (400, 600) and IBM Plex Mono (400), bundled in web/common/fonts/ as IBM ships
+   them (@ibm/plex-sans 2.0.0 and @ibm/plex-mono 2.5.0, fonts/complete/woff2), under the SIL Open Font License 1.1 in
+   fonts/OFL.txt. Served by the pages' own server (tagpup.web.app, /common/fonts/<name>.woff2; the Activity page's at
+   /activity/common/fonts/), so the desktop needs no internet for its type. Linked by TagPup's, TagTuner's and the
+   Activity page's html; not by the phone's, which keeps the system font (DECISIONS 2026-11-23). The families are named
+   by --font-sans and --font-mono (web/common/theme.css); a weight a stylesheet asks for that is not here is drawn from
+   the nearest, and a file that does not load falls back to Segoe UI. */
+
+@font-face {
+    font-family: 'IBM Plex Sans';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("fonts/IBMPlexSans-Regular.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: 'IBM Plex Sans';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: 'IBM Plex Mono';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("fonts/IBMPlexMono-Regular.woff2") format("woff2");
+}

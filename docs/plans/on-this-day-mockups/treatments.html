@@ -1,0 +1,1921 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hero Treatments</title>
+<style>
+/* Shared by the four mock-ups: TagPup's dark tokens (web/common/theme.css), a light set for comparison only (the app
+   is dark only by the owner's decision of 2026-11-23), the lightbox, the share sheet and the empty state. */
+:root {
+  --bg-primary: #090d16; --bg-secondary: #0f172a; --bg-tertiary: #1e293b; --surface-3: #334155;
+  --border-color: rgba(255,255,255,.08); --text-primary: #f8fafc; --text-secondary: #94a3b8; --text-muted: #64748b;
+  --accent: #6366f1; --accent-hover: #4f46e5; --accent-glow: rgba(99,102,241,.15); --on-accent: #fff;
+  --scrim: rgba(0,0,0,.6); --photo-canvas: #000;
+  --radius-small: 8px; --radius-card: 16px; --radius-sheet: 28px; --radius-pill: 999px;
+  --text-caption: .75rem; --text-small: .875rem; --text-body: 1rem; --text-title: 1.25rem; --text-display: 1.75rem;
+  --tap: max(44px, 2.75rem);
+  --motion-quick: 150ms; --motion-standard: 200ms; --motion-sheet: 250ms; --ease-out: cubic-bezier(.2,0,0,1);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg-primary: #f6f7fb; --bg-secondary: #ffffff; --bg-tertiary: #eef1f6; --surface-3: #dfe4ee;
+  --border-color: rgba(15,23,42,.1); --text-primary: #0f172a; --text-secondary: #475569; --text-muted: #64748b;
+  --accent: #4f46e5; --accent-hover: #4338ca; --accent-glow: rgba(79,70,229,.12); --scrim: rgba(15,23,42,.45);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg-primary); color: var(--text-primary); font-family: var(--font); font-size: var(--text-body);
+  -webkit-font-smoothing: antialiased; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* A tile: a generated picture. A clip carries a play mark. */
+.tile { position: relative; border-radius: var(--radius-small); overflow: hidden; background: var(--bg-tertiary);
+  cursor: zoom-in; transition: transform var(--motion-standard) var(--ease-out), box-shadow var(--motion-standard); }
+.tile:hover { transform: translateY(-2px) scale(1.015); box-shadow: 0 10px 24px -8px rgba(0,0,0,.55); z-index: 2; }
+.is-clip::after { content: ""; position: absolute; right: 8px; bottom: 8px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--scrim) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7l9 5-9 5z' fill='white'/%3E%3C/svg%3E") center/16px no-repeat; }
+.tile .time { position: absolute; left: 6px; bottom: 6px; font-size: var(--text-caption); padding: 2px 6px;
+  border-radius: var(--radius-pill); background: var(--scrim); color: #fff; opacity: 0; transition: opacity var(--motion-quick); }
+.tile:hover .time, .tile:focus-visible .time { opacity: 1; }
+
+/* The lightbox */
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.92); display: grid;
+  grid-template-columns: 64px 1fr 64px; align-items: center; color: #f8fafc; }
+.lightbox[hidden], .share[hidden] { display: none; }
+.lb-fig { margin: 0; display: grid; justify-items: center; gap: 14px; }
+.lb-pic { width: min(86vw, 1100px); aspect-ratio: 3/2; max-height: 72vh; border-radius: 4px; position: relative; }
+.lb-pic[data-shape="p"] { aspect-ratio: 2/3; width: auto; height: 72vh; }
+.lb-pic[data-shape="s"] { aspect-ratio: 1; width: auto; height: 70vh; }
+.lb-cap { text-align: center; font-size: var(--text-small); line-height: 1.6; color: #cbd5e1; }
+.lb-cap strong { color: #fff; font-size: var(--text-body); }
+.lb-who { color: #94a3b8; }
+.lb-count { display: block; color: #64748b; font-size: var(--text-caption); }
+.lb-nav, .lb-close { background: rgba(255,255,255,.08); border: 0; color: #fff; width: 48px; height: 48px;
+  border-radius: 50%; font-size: 28px; justify-self: center; }
+.lb-close { position: absolute; top: 14px; right: 14px; font-size: 18px; }
+@media (max-width: 640px) {
+  .lightbox { grid-template-columns: 1fr; }
+  .lb-nav { display: none; }
+  .lb-pic, .lb-pic[data-shape] { width: 100vw; height: auto; max-height: 70vh; border-radius: 0; }
+  .lb-pic[data-shape="p"] { width: auto; height: 66vh; }
+}
+
+/* The share sheet */
+.share { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: grid; place-items: center; padding: 16px; }
+.sh-panel { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--bg-secondary);
+  color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-card); padding: 20px; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; }
+.sh-head h2 { margin: 0; font-size: var(--text-title); }
+.sh-close { background: var(--bg-tertiary); border: 0; width: 36px; height: 36px; border-radius: 50%; }
+.sh-what { color: var(--text-secondary); margin: 6px 0 12px; font-size: var(--text-small); }
+.sh-preview { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; border-radius: var(--radius-small); overflow: hidden; }
+.sh-tile { aspect-ratio: 1; }
+.sh-rules { border: 1px solid var(--border-color); border-radius: var(--radius-small); margin: 12px 0 0; padding: 8px 12px;
+  display: grid; gap: 6px; font-size: var(--text-small); }
+.sh-rules legend { color: var(--text-secondary); font-size: var(--text-caption); padding: 0 4px; }
+.sh-faces { color: var(--text-muted); }
+.sh-out { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; font-size: var(--text-small); }
+.sh-later { color: var(--text-muted); }
+.sh-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: var(--text-caption);
+  color: var(--text-secondary); flex-wrap: wrap; }
+.sh-make { background: var(--accent-hover); color: var(--on-accent); border: 0; border-radius: var(--radius-pill);
+  padding: 10px 18px; min-height: 44px; }
+.sh-preview.one { grid-template-columns: 1fr; }
+.sh-preview.one .sh-tile { aspect-ratio: 3/2; }
+.sh-preview [data-id] { cursor: pointer; }
+.sh-focus { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+.sh-focus button, .sh-year { border: 1px solid var(--border-color); background: var(--bg-tertiary); border-radius: var(--radius-pill);
+  padding: 6px 14px; min-height: 36px; font-size: var(--text-small); }
+.sh-focus button[aria-pressed="true"], .sh-year[aria-pressed="true"] { background: var(--text-primary); color: var(--bg-primary); }
+.sh-pick { display: flex; gap: 6px; overflow-x: auto; padding: 10px 2px 4px; scrollbar-width: thin; }
+.sh-pick[hidden], .sh-tip[hidden] { display: none; }
+.sh-thumb { flex: none; width: 54px; height: 54px; border-radius: 8px; border: 2px solid transparent; background-size: cover; background-position: center; opacity: .7; padding: 0; }
+.sh-thumb[aria-pressed="true"] { border-color: var(--accent); opacity: 1; }
+.sh-year { flex: none; }
+.sh-tip, .sh-note { color: var(--text-muted); font-size: var(--text-caption); margin: 8px 0 0; }
+.sh-note:empty { display: none; }
+.lb-share { justify-self: center; background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.2);
+  border-radius: var(--radius-pill); padding: 8px 16px; min-height: 40px; }
+@media (max-width: 640px) {
+  .share { place-items: end stretch; padding: 0; }
+  .sh-panel { border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; max-height: 92vh; }
+  .sh-preview { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* An empty range */
+.empty { text-align: center; padding: 48px 16px; color: var(--text-secondary); }
+.empty-head { font-size: var(--text-title); color: var(--text-primary); margin: 0 0 6px; }
+.empty-sub { margin: 0 0 12px; }
+.empty-near { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 16px; }
+.empty-near button, .empty-widen { border: 1px solid var(--border-color); background: var(--bg-tertiary);
+  border-radius: var(--radius-pill); padding: 8px 14px; min-height: 40px; }
+.empty-widen { background: transparent; color: var(--accent); }
+
+.mock-note { font-size: var(--text-caption); color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important; }
+}
+
+/* Treatments: the memory wall (B) and a year story (D) with each hero treatment switchable. Every treatment is CSS
+   on an <img>; the only canvas is the mock-up's own picture generator (the real app has real JPEGs). */
+:root { --display: Georgia, "Iowan Old Style", "Times New Roman", serif; --hand: "Segoe Print", "Bradley Hand", "Marker Felt", "Comic Sans MS", cursive;
+  --paper: #e9dfcb; --paper-ink: #3a3024; --table: transparent; }
+:root[data-theme="dark"], :root:not([data-theme]) { --paper: #2e2822; --paper-ink: #efe6d6; }
+body { --tilt-eff: 0; --vig: 0; --gap: 4px; }
+
+/* Bar */
+.bar { position: sticky; top: 0; z-index: 40; display: flex; gap: 8px; align-items: center; padding: 8px 16px; flex-wrap: wrap;
+  background: color-mix(in srgb, var(--bg-primary) 90%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border-color); }
+.bar .brand { font-weight: 650; margin-right: auto; }
+.bar .brand span { color: var(--text-muted); font-weight: 400; }
+.chip, .bar input, .bar select { height: 36px; border-radius: var(--radius-pill); border: 1px solid var(--border-color); background: var(--bg-secondary); padding: 0 12px; }
+.chip.icon { width: 36px; padding: 0; }
+.chip.primary { background: var(--accent-hover); color: var(--on-accent); border-color: transparent; }
+.chip[aria-pressed="true"] { background: var(--text-primary); color: var(--bg-primary); }
+
+.layout { display: flex; gap: 20px; padding: 16px; align-items: flex-start; }
+.panel { flex: 0 0 292px; position: sticky; top: 68px; max-height: calc(100vh - 84px); overflow: auto; display: none;
+  background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-card); padding: 14px; }
+body.panel-open .panel { display: block; }
+.wallview { flex: 1 1 0; min-width: 0; }
+.phoneview { flex: 0 0 410px; position: sticky; top: 68px; }
+body[data-view="wall"] .phoneview, body[data-view="story"] .wallview { display: none; }
+body[data-view="story"] .phoneview { flex: 1 1 0; display: grid; justify-items: center; }
+
+/* Panel */
+.panel h2 { font-size: var(--text-caption); text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); margin: 14px 0 8px; }
+.panel h2:first-child { margin-top: 0; }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.presets button { text-align: left; border: 1px solid var(--border-color); background: var(--bg-tertiary); border-radius: 10px; padding: 8px 10px; min-height: 44px; font-size: var(--text-small); }
+.presets button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.presets button small { display: block; color: var(--text-muted); font-size: var(--text-caption); }
+.presets.lead button:first-child { grid-column: 1 / -1; }
+.presets button { position: relative; }
+.presets .best { position: absolute; top: 4px; right: 6px; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: #f59e0b; }
+.more-presets { margin-top: 8px; font-size: var(--text-small); }
+.more-presets summary { cursor: pointer; color: var(--text-secondary); padding: 4px 0; }
+.more-presets .presets { margin-top: 6px; }
+.ctl { display: grid; grid-template-columns: 96px 1fr auto; gap: 8px; align-items: center; min-height: 36px; font-size: var(--text-small); }
+.ctl label { color: var(--text-secondary); }
+.ctl select { height: 32px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-tertiary); padding: 0 6px; grid-column: 2 / 4; min-width: 0; }
+.ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+.ctl output { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: var(--text-caption); min-width: 32px; text-align: right; }
+.ctl.check { grid-template-columns: 1fr auto; }
+.ctl.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.ctl.off { opacity: .45; }
+.panel .hint { color: var(--text-muted); font-size: var(--text-caption); line-height: 1.45; margin: 6px 0 0; }
+.panel .caps { background: var(--bg-tertiary); border-radius: 10px; padding: 10px; color: var(--text-secondary); font-size: var(--text-caption); line-height: 1.5; margin-top: 12px; }
+.panel-close { display: none; }
+
+/* A photo: <figure class="ph"> <div class="pic"><img><i class="tone"></div> <figcaption> */
+.ph { --fbg: transparent; --fpt: 0px; --fps: 0px; --fpb: 0px; --rad: 3px; --frad: var(--rad);
+  --rot: calc(var(--r, 0) * var(--tilt-eff) * var(--damp, 1) * 1deg);
+  position: relative; margin: 0; display: flow-root; container-type: inline-size; cursor: zoom-in;
+  background: var(--fbg); border-radius: var(--frad); box-shadow: var(--shadow, none);
+  transform: translate(var(--tx, 0px), var(--ty, 0px)) rotate(var(--rot)) scale(var(--sc, 1));
+  transition: transform 320ms var(--ease-out), box-shadow 320ms var(--ease-out); }
+.ph .pic { position: absolute; inset: var(--fpt) var(--fps) var(--fpb); overflow: hidden; border-radius: var(--rad); background: #1a2030; }
+.ph.flow .pic { position: relative; inset: auto; aspect-ratio: var(--ar); margin: var(--fpt) var(--fps) var(--fpb); }
+.ph img, .hero-img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: var(--fx) var(--fy); -webkit-user-drag: none; }
+.ph figcaption { display: none; }
+.ph:hover, .ph:focus-visible { --rot: 0deg; --sc: 1.045; z-index: 60; box-shadow: var(--shadow-lift); }
+.ph:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.clip-mark { position: absolute; right: 6px; bottom: 6px; width: 22px; height: 22px; border-radius: 50%; z-index: 3;
+  background: var(--scrim) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7l9 5-9 5z' fill='white'/%3E%3C/svg%3E") center/16px no-repeat; }
+
+/* Frames: the padding is in cqw, a share of the photo's own width, so a frame scales with its print. */
+body[data-frame="rounded"] .ph { --rad: 14px; }
+body[data-frame="rounded"] .ph.cell { --rad: 12px; }
+body[data-frame="white"] .ph { --fbg: #fff; --fpt: 3.5cqw; --fps: 3.5cqw; --fpb: 3.5cqw; --rad: 1px; --frad: 2px; }
+body[data-frame="polaroid"] .ph { --fbg: #fbfaf4; --fpt: 5cqw; --fps: 5cqw; --fpb: 19cqw; --rad: 1px; --frad: 2px; }
+body[data-frame="polaroid"] .ph figcaption { display: block; position: absolute; left: 7cqw; right: 7cqw; bottom: 4.5cqw; color: #2c2c3a;
+  font-family: var(--hand); font-size: max(10px, 6.4cqw); line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body[data-frame="film"] .ph { --fbg: #121110; --fpt: 9cqw; --fps: 2.4cqw; --fpb: 9cqw; --rad: 1.2cqw; --frad: 1.5cqw; }
+body[data-frame="film"] .ph::before, body[data-frame="film"] .ph::after { content: ""; position: absolute; left: 2cqw; right: 2cqw; height: 4cqw; z-index: 1;
+  background: repeating-linear-gradient(90deg, transparent 0 2.4cqw, rgba(236,228,214,.88) 2.4cqw 5.6cqw, transparent 5.6cqw 8cqw); border-radius: .6cqw; }
+body[data-frame="film"] .ph::before { top: 2.5cqw; }
+body[data-frame="film"] .ph::after { bottom: 2.5cqw; }
+body[data-frame="film"] .ph figcaption { display: block; position: absolute; right: 3cqw; top: 6.3cqw; font: 600 max(7px, 2.6cqw)/1 ui-monospace, Consolas, monospace;
+  color: #f29b38; letter-spacing: .12em; z-index: 2; }
+body[data-frame="tape"] .ph { --fbg: #fffdf7; --fpt: 3cqw; --fps: 3cqw; --fpb: 3cqw; --rad: 1px; --frad: 1px; }
+body[data-frame="tape"] .ph::before { content: ""; position: absolute; z-index: 3; top: -4cqw; left: 50%; width: 36cqw; height: 9cqw; min-height: 14px;
+  transform: translateX(-50%) rotate(calc(var(--r, 0) * -9deg)); background: rgba(246,236,196,.7); box-shadow: 0 1px 2px rgba(0,0,0,.14);
+  clip-path: polygon(3% 0, 97% 4%, 100% 20%, 97% 40%, 100% 62%, 97% 82%, 99% 100%, 2% 96%, 0 78%, 3% 58%, 0 38%, 3% 18%); }
+body[data-frame="tape"] .ph:nth-child(3n)::before { background: rgba(198,224,236,.66); }
+body[data-frame="tape"] .ph:nth-child(4n+1)::before { background: rgba(240,200,210,.62); }
+
+/* Depth */
+body[data-depth="0"] { --shadow: none; --shadow-lift: 0 10px 24px -8px rgba(0,0,0,.5); }
+body[data-depth="1"] { --shadow: 0 1px 2px rgba(0,0,0,.18), 0 4px 12px -3px rgba(0,0,0,.3); --shadow-lift: 0 12px 28px -8px rgba(0,0,0,.55); }
+body[data-depth="2"] { --shadow: 0 2px 4px rgba(0,0,0,.2), 0 12px 26px -8px rgba(0,0,0,.45); --shadow-lift: 0 18px 38px -10px rgba(0,0,0,.6); }
+body[data-depth="3"] { --shadow: 0 3px 6px rgba(0,0,0,.22), 0 20px 40px -12px rgba(0,0,0,.6), 0 34px 60px -24px rgba(0,0,0,.45); --shadow-lift: 0 30px 60px -16px rgba(0,0,0,.7); }
+
+/* Vignette: centred on the photo's focal point (its faces), so it darkens away from the people, never across them. */
+.ph .pic::after, .hero-img::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: radial-gradient(circle farthest-corner at var(--fx) var(--fy), transparent calc(70% - var(--vig) * 40%), rgba(0,0,0,calc(var(--vig) * .82)) 100%); }
+
+/* Colour grade: a filter on the <img>, plus one tone layer for duotone, cinema and faded. */
+.tone { position: absolute; inset: 0; pointer-events: none; display: none; }
+.tone::before, .tone::after { content: ""; position: absolute; inset: 0; }
+body[data-grade="warm"] :is(.ph, .hero-img) img { filter: sepia(.22) saturate(1.25) contrast(1.04); }
+body[data-grade="faded"] :is(.ph, .hero-img) img { filter: contrast(.84) saturate(.72) brightness(1.08) sepia(.12); }
+body[data-grade="faded"] .tone { display: block; } body[data-grade="faded"] .tone::before { background: rgba(70,50,110,.2); mix-blend-mode: screen; }
+body[data-grade="mono"] :is(.ph, .hero-img) img { filter: grayscale(1) contrast(1.1) brightness(1.04); }
+body[data-grade="duotone"] :is(.ph, .hero-img) img { filter: grayscale(1) contrast(1.18) brightness(1.06); }
+body[data-grade="duotone"] .tone { display: block; }
+body[data-grade="duotone"] .tone::before { background: #ffd6a6; mix-blend-mode: multiply; }
+body[data-grade="duotone"] .tone::after { background: #1d2a5c; mix-blend-mode: lighten; }
+body[data-grade="cine"] :is(.ph, .hero-img) img { filter: contrast(1.14) saturate(1.12) brightness(.98); }
+body[data-grade="cine"] .tone { display: block; }
+body[data-grade="cine"] .tone::before { background: linear-gradient(180deg, rgba(0,118,140,.42), rgba(255,150,60,.34)); mix-blend-mode: soft-light; }
+
+/* Grain: one shared 128 px noise tile over a whole surface, never a layer per photo. */
+.grain { position: absolute; inset: 0; pointer-events: none; z-index: 70; display: none; background: var(--noise); opacity: .17; mix-blend-mode: overlay; }
+body[data-grain="on"] .grain { display: block; }
+
+/* Backdrops behind the hero: blurred fill (a 30 px copy scaled up), colours read from the photo, paper. */
+.bd { position: absolute; inset: -10%; background: var(--photo-canvas); transition: transform 700ms var(--ease-out); }
+body[data-backdrop="blur"] .bd { background: #000 var(--blur) center / cover; filter: blur(26px) saturate(1.35) brightness(.6); }
+body[data-backdrop="color"] .bd { background:
+  radial-gradient(80% 65% at 22% 18%, color-mix(in oklab, var(--c1) 78%, #000) 0, transparent 72%),
+  radial-gradient(75% 70% at 86% 92%, color-mix(in oklab, var(--c3) 72%, #000) 0, transparent 70%),
+  color-mix(in oklab, var(--c2) 50%, #0b0d14); filter: saturate(1.6); }
+body[data-backdrop="paper"] .bd, body[data-backdrop="paper"] .wall { background: var(--fibre), radial-gradient(120% 90% at 20% 0%, color-mix(in srgb, var(--paper) 80%, #fff) 0, transparent 60%), var(--paper); }
+body[data-backdrop="paper"] .wall { border-radius: 14px; padding: 18px; }
+:root[data-theme="light"] body[data-backdrop="paper"] .stage, :root[data-theme="light"] body[data-backdrop="paper"] .story { --ink: var(--paper-ink); --veil: 0; }
+
+/* The stage (B) */
+.stage { --ink: #fff; --veil: 1; position: relative; height: clamp(380px, 58vh, 580px); overflow: hidden; border-radius: 18px; background: #000; color: var(--ink); isolation: isolate; }
+.hb-area { position: absolute; left: 40%; right: 3%; top: 8%; bottom: 8%; transition: transform 700ms var(--ease-out); }
+body:is([data-hero="bleed"], [data-hero="fit"]) .stage .hb-area { inset: 0; }
+.stage .shade { position: absolute; inset: 0; pointer-events: none; z-index: 5; opacity: var(--veil);
+  background: linear-gradient(90deg, rgba(0,0,0,.55) 0, rgba(0,0,0,.2) 38%, transparent 60%), linear-gradient(180deg, rgba(0,0,0,.35) 0, transparent 25%, transparent 55%, rgba(0,0,0,.55) 100%); }
+.stage-text { position: absolute; left: 0; bottom: 52px; width: min(46%, 520px); padding: 0 28px; z-index: 6; pointer-events: none; }
+body:is([data-hero="bleed"], [data-hero="fit"]) .stage-text { width: 70%; }
+.stage .ago { margin: 0; font-size: var(--text-small); letter-spacing: .14em; text-transform: uppercase; opacity: .85; }
+.stage h1 { margin: 6px 0 4px; font-family: var(--display); font-weight: 400; font-size: clamp(2.4rem, 5vw, 4.6rem); line-height: .95; text-shadow: 0 2px 18px rgba(0,0,0,calc(var(--veil) * .35)); }
+.stage .line { margin: 0; font-family: var(--display); font-style: italic; font-size: var(--text-title); }
+.stage .sum { margin: 8px 0 0; font-size: var(--text-small); opacity: .8; }
+.dots { position: absolute; left: 28px; right: 28px; bottom: 18px; display: flex; gap: 6px; z-index: 6; }
+.dots button { flex: 1; max-width: 70px; height: 22px; border: 0; background: transparent; padding: 9px 0; }
+.dots button span { display: block; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 35%, transparent); overflow: hidden; }
+.dots button span i { display: block; height: 100%; width: 0; background: var(--ink); }
+.dots button.done span i { width: 100%; }
+.dots button.on span i { animation: fill 7000ms linear both; }
+body[data-calm="on"] .dots button.on span i { animation: none; width: 100%; }
+@keyframes fill { to { width: 100%; } }
+.edge { position: absolute; top: 50%; translate: 0 -50%; z-index: 7; width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(15,23,42,.4); color: #fff; font-size: 26px; }
+.edge.l { left: 12px; } .edge.r { right: 12px; }
+.stage .empty { position: absolute; inset: 0; display: grid; place-content: center; z-index: 6; color: #cbd5e1; background: radial-gradient(ellipse at 30% 20%, #1e293b, #020617 70%); }
+.stage .empty-head { color: #fff; font-family: var(--display); font-size: 1.8rem; }
+
+/* Hero layers */
+.hero-img { position: absolute; inset: 0; overflow: hidden; cursor: zoom-in; }
+.hero-img.fit { inset: auto; }
+body[data-edge="on"] .hero-img.bleed { -webkit-mask-image: radial-gradient(ellipse 78% 82% at 50% 46%, #000 58%, transparent 100%); mask-image: radial-gradient(ellipse 78% 82% at 50% 46%, #000 58%, transparent 100%); }
+body[data-edge="on"] .hero-img.fit.narrow { -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
+body[data-edge="on"] .hero-img.fit.wide { -webkit-mask-image: linear-gradient(180deg, transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(180deg, transparent, #000 9%, #000 91%, transparent); }
+.hb-area > .ph { position: absolute; left: 50%; top: 50%; --tx: -50%; --ty: -50%; }
+.hero-box > .ph.top { --rot: calc(var(--r, 0) * var(--tilt-eff) * .6deg); z-index: 3; }
+.backs > .b0 { --tx: -76%; --ty: -42%; --rot: calc(var(--tilt-eff) * -1.5deg); }
+.backs > .b1 { --tx: -24%; --ty: -60%; --rot: calc(var(--tilt-eff) * 1.3deg); }
+.backs > .ph { filter: brightness(.86); }
+.hb-area > .ph:hover, .hb-area > .ph:focus-visible { --sc: 1.02; }
+/* Ken Burns: a slow zoom towards the faces, inside the photo's own box (transform only: the compositor does it). */
+body[data-kb="on"] :is(.hero-img, .hero-box > .ph.top) img { animation: kb 16s ease-in-out infinite alternate; transform-origin: var(--fx) var(--fy); }
+@keyframes kb { from { transform: scale(1.02); } to { transform: scale(1.16); } }
+/* Parallax: three depths. The stage follows the pointer; the phone drifts on its own (a phone has no hover). */
+body[data-parallax="on"] .stage .bd { transform: translate3d(calc(var(--mx, 0) * -16px), calc(var(--my, 0) * -10px), 0); }
+body[data-parallax="on"] .stage .backs { transform: translate3d(calc(var(--mx, 0) * 7px), calc(var(--my, 0) * 5px), 0); }
+body[data-parallax="on"] .stage .hero-box { transform: translate3d(calc(var(--mx, 0) * 16px), calc(var(--my, 0) * 10px), 0); }
+body[data-parallax="on"] .story .bd { animation: driftB 13s ease-in-out infinite alternate; }
+body[data-parallax="on"] .story .backs { animation: driftM 13s ease-in-out infinite alternate; }
+body[data-parallax="on"] .story .hero-box { animation: driftF 13s ease-in-out infinite alternate; }
+@keyframes driftB { from { transform: translate3d(14px, 8px, 0); } to { transform: translate3d(-14px, -8px, 0); } }
+@keyframes driftM { from { transform: translate3d(-4px, -2px, 0); } to { transform: translate3d(5px, 3px, 0); } }
+@keyframes driftF { from { transform: translate3d(-10px, -5px, 0); } to { transform: translate3d(10px, 5px, 0); } }
+.hero-box.enter > * { animation: enter 520ms var(--ease-out) both; }
+.story .hero-box.enter > .ph.top { animation: deal 480ms var(--ease-out) both; }
+@keyframes enter { from { opacity: 0; scale: .97; } }
+@keyframes deal { from { opacity: 0; translate: 34% 4%; rotate: 7deg; } }
+.bd.enter { animation: fadeIn 700ms ease both; }
+@keyframes fadeIn { from { opacity: 0; } }
+body[data-calm="on"] .ph { transition: none; }
+body[data-calm="on"] .ph:hover, body[data-calm="on"] .ph:focus-visible { --sc: 1; }
+body[data-calm="on"] :is(.hero-box, .bd, .backs), body[data-calm="on"] .hero-box > * { animation: none !important; }
+
+/* The wall */
+.wall-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 20px 4px 10px; flex-wrap: wrap; }
+.wall-head h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.5rem; }
+.wall-head p { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
+.wall[hidden] { display: none; }
+.edge[hidden] { display: none; }
+.wall { position: relative; display: grid; gap: calc(var(--gap) + var(--tilt-eff) * 1.6px); isolation: isolate; }
+body[data-frame="rounded"] { --gap: 8px; }
+body:is([data-frame="white"], [data-frame="polaroid"], [data-frame="film"], [data-frame="tape"]) { --gap: 12px; }
+.yblock { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); grid-auto-rows: 148px; grid-auto-flow: dense; gap: calc(var(--gap) + var(--tilt-eff) * 2px); }
+.yblock .w2 { grid-column: span 2; } .yblock .h2 { grid-row: span 2; } .yblock .big { grid-column: span 2; grid-row: span 2; }
+.ymark { display: grid; align-content: end; padding: 12px; border-radius: 6px; background: var(--bg-tertiary); }
+.ymark b { font-family: var(--display); font-weight: 400; font-size: 2.4rem; line-height: 1; }
+.ymark span { color: var(--accent); font-size: var(--text-small); }
+.ymark em { color: var(--text-muted); font-size: var(--text-caption); font-style: normal; }
+body[data-backdrop="paper"] .ymark { background: transparent; color: var(--paper-ink); }
+body[data-backdrop="paper"] .ymark b, body[data-backdrop="paper"] .plabel b { font-family: var(--hand); }
+.more { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; font-size: 1.5rem; font-weight: 600; }
+/* Collage cards: a year each, the layout picked by the count and the hero's shape. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px; }
+.ycard { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 20px; padding: 12px 12px 14px; }
+body[data-backdrop="paper"] .ycard { background: color-mix(in srgb, var(--paper) 70%, #fff); border-color: transparent; }
+.ycard header { display: flex; align-items: baseline; gap: 10px; padding: 2px 4px 10px; }
+.ycard header b { font-family: var(--display); font-weight: 400; font-size: 1.6rem; }
+.ycard header span { color: var(--text-muted); font-size: var(--text-small); }
+body[data-backdrop="paper"] .ycard header span { color: color-mix(in srgb, var(--paper-ink) 70%, transparent); }
+.tpl { display: grid; gap: calc(6px + var(--tilt-eff) * 2px); }
+/* Piles: at most seven a year, the hero on top. */
+.piles { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px 22px; }
+.ypile { position: relative; height: 270px; }
+.ypile.few { height: 215px; }
+.in-pile { position: absolute; --tx: -50%; --ty: -50%; --rot: calc(var(--r, 0) * var(--tilt-eff) * 1.7deg); }
+.in-pile.s-l { width: 54%; } .in-pile.s-p { width: 31%; } .in-pile.s-s { width: 40%; }
+.in-pile:hover, .in-pile:focus-visible { --sc: 1.14; }
+.plabel { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0 6px 16px; }
+.plabel b { font-family: var(--display); font-weight: 400; font-size: 1.6rem; }
+.plabel span { color: var(--text-muted); font-size: var(--text-small); }
+body[data-backdrop="paper"] .plabel { color: var(--paper-ink); }
+body[data-backdrop="paper"] .plabel span { color: color-mix(in srgb, var(--paper-ink) 70%, transparent); }
+.plus { border: 1px solid var(--border-color); background: var(--bg-tertiary); border-radius: var(--radius-pill); padding: 4px 10px; font-size: var(--text-caption); white-space: nowrap; }
+.wall-foot { display: flex; justify-content: center; gap: 10px; padding: 16px 0 32px; flex-wrap: wrap; }
+.wall-foot button { border: 1px solid var(--border-color); background: var(--bg-tertiary); border-radius: var(--radius-pill); padding: 10px 18px; min-height: 44px; }
+
+/* The phone and its story (D) */
+.phone { width: 410px; height: 780px; padding: 10px; border-radius: 52px; background: #05070c; box-shadow: 0 0 0 2px #2a2f3a, 0 30px 60px -20px rgba(0,0,0,.6); }
+.story { --ink: #fff; --veil: 1; position: relative; width: 100%; height: 100%; border-radius: 42px; overflow: hidden; background: #000; color: var(--ink); isolation: isolate; user-select: none; }
+.story .hb-area { inset: 0; }
+body:is([data-hero="framed"], [data-hero="pile"]) .story .hb-area { top: 92px; bottom: 150px; left: 26px; right: 26px; }
+.story .veil { position: absolute; inset: 0; pointer-events: none; z-index: 5; opacity: var(--veil); background: linear-gradient(180deg, rgba(0,0,0,.55), transparent 22%, transparent 62%, rgba(0,0,0,.8)); }
+.segs { position: absolute; top: 18px; left: 18px; right: 18px; display: flex; gap: 4px; z-index: 6; }
+.segs span { flex: 1; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 32%, transparent); overflow: hidden; }
+.segs i { display: block; height: 100%; width: 0; background: var(--ink); }
+.story .head { position: absolute; top: 32px; left: 20px; right: 20px; z-index: 6; }
+.story .head b { display: block; font-weight: 700; font-size: 1.05rem; }
+.story .head span { font-size: var(--text-caption); opacity: .8; }
+.story .foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 20px 22px; z-index: 6; }
+.story .foot h1 { margin: 0; font-weight: 750; font-size: 1.9rem; line-height: 1.05; }
+body[data-frame="polaroid"] .story .foot h1, body[data-frame="tape"] .story .foot h1 { font-family: var(--hand); font-weight: 400; }
+.story .foot p { margin: 6px 0 12px; opacity: .85; font-size: var(--text-small); }
+.film { display: flex; gap: 6px; }
+.film img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; opacity: .55; border: 2px solid transparent; }
+.film img.on { opacity: 1; border-color: var(--ink); }
+.zones { position: absolute; inset: 80px 0 130px; display: grid; grid-template-columns: 1fr 2fr; z-index: 7; }
+.zones button { background: transparent; border: 0; cursor: pointer; }
+.story .card { position: absolute; inset: 0; z-index: 8; display: grid; place-content: center; text-align: center; padding: 28px;
+  background: radial-gradient(ellipse at 50% 0%, #312e81, #0b1020 70%); }
+.story .card[hidden] { display: none; }
+.story .card .empty { color: #cbd5e1; padding: 0; } .story .card .empty-head { color: #fff; font-size: 1.5rem; }
+.story .card .empty-near button { border-color: rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: #fff; }
+.phone-note { color: var(--text-muted); font-size: var(--text-caption); text-align: center; margin: 10px 0 0; }
+
+/* v2: the app's own tabs. Desktop: Today (Home) is the first tab, a house only, left of Library; its page fills the rest.
+   Phone: Today is a bottom tab (a proposal, not confirmed). */
+.apptabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--border-color); margin-right: 6px; }
+.apptabs button { height: 34px; border: 0; background: transparent; border-radius: 9px; padding: 0 14px; color: var(--text-secondary); font-size: var(--text-small); }
+.apptabs button[aria-current="page"] { background: var(--accent-hover); color: var(--on-accent); }
+.apptabs .home { width: 40px; padding: 0; display: grid; place-items: center; }
+.apptabs svg, .ptabs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bar .note { color: var(--text-muted); font-size: var(--text-caption); margin-right: auto; max-width: 150px; line-height: 1.3; }
+@media (max-width: 1500px) { .bar .note { display: none; } .bar .mock { margin-left: auto; } }
+.bar .mock { color: var(--text-muted); font-size: var(--text-caption); text-transform: uppercase; letter-spacing: .08em; }
+.chip#preview-toggle[aria-pressed="true"] { background: #f59e0b; color: #1c1206; border-color: transparent; }
+.phone { display: flex; flex-direction: column; }
+.phone .story { flex: 1 1 0; height: auto; min-height: 0; border-radius: 42px 42px 0 0; }
+.ptabs { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); height: 60px; background: #0b0f19; border-top: 1px solid rgba(255,255,255,.08);
+  border-radius: 0 0 42px 42px; padding: 0 14px 4px; position: relative; }
+.ptabs button { border: 0; background: transparent; color: #8a94a8; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 10.5px; position: relative; }
+.ptabs button[aria-current="page"] { color: #fff; }
+.ptabs .today { outline: 1.5px dashed #f59e0b; outline-offset: -5px; border-radius: 12px; }
+.ptabs .prop { position: absolute; top: -9px; left: 50%; translate: -50% 0; background: #f59e0b; color: #1c1206; font-size: 9px; font-weight: 700;
+  padding: 1px 6px; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+.toast { position: fixed; left: 50%; bottom: 84px; translate: -50% 0; z-index: 120; background: var(--text-primary); color: var(--bg-primary);
+  padding: 10px 16px; border-radius: 12px; font-size: var(--text-small); box-shadow: 0 10px 30px rgba(0,0,0,.4); max-width: calc(100vw - 32px); }
+.toast[hidden] { display: none; }
+.preview-banner { margin: 0 16px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, #f59e0b 16%, var(--bg-secondary));
+  border: 1px solid color-mix(in srgb, #f59e0b 50%, transparent); font-size: var(--text-small); }
+.preview-banner[hidden] { display: none; }
+
+/* v2: the cloud: who and what the shown range holds, sized by how much it stands out against the whole library. */
+.cloud { margin-top: 18px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 18px; padding: 14px 16px 16px; }
+.cl-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.cl-head h2 { margin: 0 auto 0 0; font-family: var(--display); font-weight: 400; font-size: 1.4rem; }
+.seg { display: inline-flex; border: 1px solid var(--border-color); border-radius: 999px; overflow: hidden; background: var(--bg-tertiary); }
+.seg button { border: 0; background: transparent; padding: 0 12px; height: 32px; font-size: var(--text-small); color: var(--text-secondary); }
+.seg button + button { border-left: 1px solid var(--border-color); }
+.seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--bg-primary); }
+.cl-note { margin: 10px 0 4px; color: var(--text-muted); font-size: var(--text-caption); line-height: 1.5; }
+.cl-items { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; padding: 14px 4px 6px; min-height: 90px; }
+.cl-item { --k: var(--accent); display: inline-flex; align-items: center; gap: .3em; border: 1px solid color-mix(in srgb, var(--k) 45%, transparent);
+  background: color-mix(in srgb, var(--k) 13%, transparent); color: color-mix(in srgb, var(--k) 70%, var(--text-primary)); border-radius: 999px;
+  padding: .12em .6em .14em .45em; line-height: 1.15; font-size: var(--fs, 1rem); white-space: nowrap; transition: transform 150ms var(--ease-out); }
+.cl-item:hover, .cl-item:focus-visible { transform: translateY(-1px); background: color-mix(in srgb, var(--k) 24%, transparent); }
+.cl-item svg { width: .85em; height: .85em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.cl-item small { font-size: max(10px, .55em); opacity: .7; font-variant-numeric: tabular-nums; }
+.cl-item.k-person { --k: #f59e0b; }
+.cl-item.k-keyword { --k: #818cf8; border-radius: 6px; }
+:root[data-theme="light"] .cl-item.k-person { --k: #b45309; } :root[data-theme="light"] .cl-item.k-keyword { --k: #4f46e5; }
+.cl-item.under { opacity: .55; }
+.cl-item.redacted { color: transparent; pointer-events: none; }
+.cl-item.redacted i { display: inline-block; height: .55em; width: var(--w); border-radius: 4px; background: color-mix(in srgb, var(--k) 45%, transparent); }
+.cl-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; color: var(--text-muted); font-size: var(--text-caption); margin-top: 8px; }
+.cl-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.cl-legend i { width: 10px; height: 10px; border-radius: 50%; background: var(--k); }
+.cl-empty { color: var(--text-muted); font-size: var(--text-small); }
+.cl-stub { position: fixed; right: 16px; top: 76px; z-index: 95; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 100px); overflow: auto;
+  background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 18px; padding: 16px; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
+.cl-stub[hidden] { display: none; }
+.cl-stub h3 { margin: 0 0 4px; font-size: var(--text-title); }
+.cl-stub .stub-tag { display: inline-block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; background: var(--bg-tertiary); border-radius: 999px; padding: 2px 8px; color: var(--text-muted); }
+.cl-stub dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: var(--text-small); margin: 12px 0; }
+.cl-stub dt { color: var(--text-muted); } .cl-stub dd { margin: 0; }
+.cl-stub .mini { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; border-radius: 8px; overflow: hidden; }
+.cl-stub .mini img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.cl-stub p { color: var(--text-secondary); font-size: var(--text-caption); line-height: 1.5; }
+.cl-stub .row { display: flex; gap: 8px; justify-content: flex-end; }
+.cl-stub .row button { border: 1px solid var(--border-color); background: var(--bg-tertiary); border-radius: 999px; padding: 8px 14px; }
+
+/* v2: the share sheet draws the treatment on screen (frame, tilt, depth, vignette, colour, backdrop). */
+.share .sh-panel { width: min(860px, 100%); }
+.share .sh-preview.tp { display: block; border-radius: 14px; overflow: visible; padding: 4px 0; }
+.sh-stage { position: relative; overflow: hidden; border-radius: 14px; background: #000; isolation: isolate; margin: 0 auto; }
+.sh-stage .hb-area { inset: 9% 9%; }
+.sh-wall.single .cards, .sh-wall.single .piles { grid-template-columns: minmax(0, 520px); justify-content: center; }
+.sh-wall.single .ypile { height: 330px; }
+.sh-wall.single .ycard .tpl { zoom: 1.45; }
+.sh-wall { position: relative; padding: 14px; border-radius: 14px; background: var(--bg-primary); isolation: isolate; }
+body[data-backdrop="color"] .sh-wall { background: var(--sh-bg, var(--bg-primary)); }
+body[data-backdrop="paper"] .sh-wall { background: var(--fibre), var(--paper); }
+.sh-wall .cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.sh-wall .piles { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.sh-wall .ypile { height: 230px; }
+.sh-wall .ph:hover { --sc: 1.02; }
+.sh-more { text-align: center; color: var(--text-muted); font-size: var(--text-caption); margin: 8px 0 0; }
+
+@media (max-width: 1279px) {
+  .panel { display: block; position: fixed; left: 0; top: 0; bottom: 0; z-index: 90; max-height: none; width: min(340px, 90vw); border-radius: 0 16px 16px 0;
+    transform: translateX(-104%); transition: transform var(--motion-sheet) var(--ease-out); box-shadow: 20px 0 40px rgba(0,0,0,.4); }
+  body.panel-open .panel { transform: none; }
+  .panel-close { display: block; margin-left: auto; }
+}
+@media (max-width: 899px) {
+  .layout { flex-direction: column; padding: 0 0 16px; gap: 0; }
+  .phoneview { order: -1; position: static; flex: none; width: 100%; }
+  .phone { width: 100%; height: calc(100svh - 54px - 60px); padding: 0; border-radius: 0; box-shadow: none; background: transparent; }
+  .story, .phone .story { border-radius: 0; }
+  body { padding-bottom: 60px; }
+  .ptabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; border-radius: 0; padding: 0 4px env(safe-area-inset-bottom); }
+  .apptabs, .bar .note { display: none; }
+  .cloud { padding: 12px; }
+  .cl-head h2 { flex: 1 0 100%; }
+  .cl-stub { left: 12px; right: 12px; top: auto; bottom: 72px; width: auto; max-height: 70vh; }
+  .preview-banner { margin: 8px 12px 0; }
+  .phone-note { display: none; }
+  .wallview { width: 100%; padding: 0 12px; }
+  .stage { display: none; }
+  .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 8px 10px; }
+  .bar > * { flex: none; }
+  .bar .brand { display: none; }
+  .panel { left: 0; right: 0; top: auto; width: auto; max-height: 72vh; border-radius: 20px 20px 0 0; transform: translateY(104%); box-shadow: 0 -20px 40px rgba(0,0,0,.45); }
+  .yblock { grid-template-columns: repeat(3, 1fr); grid-auto-rows: 30vw; }
+  .ymark b { font-size: 1.7rem; }
+  .cards { grid-template-columns: 1fr; }
+  .piles { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <nav class="apptabs" aria-label="Screens">
+    <button class="home" aria-current="page" aria-label="Today" title="Today (Home)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg></button>
+    <button data-stub="Library">Library</button>
+    <button data-stub="Organize">Organize</button>
+  </nav>
+  <span class="note">Home: the first tab; its page fills the window</span>
+  <span class="mock">Mock-up:</span>
+  <button class="chip primary" id="panel-toggle" aria-controls="panel" aria-expanded="false">Treatments</button>
+  <button class="chip icon" data-act="prev" aria-label="Earlier">&#8249;</button>
+  <input type="date" id="date" aria-label="Day of the year">
+  <button class="chip icon" data-act="next" aria-label="Later">&#8250;</button>
+  <button class="chip" data-act="today">Today</button>
+  <select id="mode" aria-label="Mock-up data"><option value="typical">Typical day</option><option value="empty">Empty day</option><option value="busy">Busy day (400+)</option></select>
+  <select id="view" aria-label="What to show"><option value="both">Wall and story</option><option value="wall">Wall only</option><option value="story">Story only</option></select>
+  <button class="chip" data-act="share">Share</button>
+  <button class="chip" id="preview-toggle" aria-pressed="false" title="See the page as a shared view would: no names, keywords, folders or titles">Share preview</button>
+  <button class="chip icon" data-act="theme" aria-label="Light or dark">&#9680;</button>
+</header>
+<p class="preview-banner" id="preview-banner" hidden><b>Share preview.</b> This is what a shared view keeps: the pictures and the years. Every name, tag, folder and title is gone, the cloud included. Your own view shows them.</p>
+<div class="layout">
+  <aside class="panel" id="panel" aria-label="Treatments"></aside>
+  <section class="wallview" aria-label="Style B, the memory wall">
+    <section class="stage" id="stage" aria-label="One photo a year">
+      <div class="bd"></div>
+      <div class="hb-area backs"></div>
+      <div class="hb-area hero-box"></div>
+      <div class="shade"></div>
+      <div class="grain"></div>
+      <button class="edge l" id="st-prev" aria-label="The year after">&#8249;</button>
+      <button class="edge r" id="st-next" aria-label="The year before">&#8250;</button>
+      <div class="stage-text"><p class="ago" id="st-ago"></p><h1 data-say="title"></h1><p class="line" id="st-line"></p><p class="sum" data-say="summary"></p></div>
+      <div class="dots" id="dots"></div>
+    </section>
+    <section class="cloud" id="cloud" aria-labelledby="cl-title">
+      <div class="cl-head">
+        <h2 id="cl-title">Who and what this day holds</h2>
+        <div class="seg" role="group" aria-label="Range"><button data-scope="day">Day</button><button data-scope="week">Week</button><button data-scope="month">Month</button></div>
+        <div class="seg" role="group" aria-label="Show"><button data-kind="all" aria-pressed="true">All</button><button data-kind="person" aria-pressed="false">People</button><button data-kind="keyword" aria-pressed="false">Tags</button></div>
+        <div class="seg" role="group" aria-label="Size by"><button data-size="lift" aria-pressed="true" title="How much more often than in the whole library, weighted by its photos">Stand-out</button><button data-size="count" aria-pressed="false" title="How many photos">Count</button></div>
+      </div>
+      <p class="cl-note" id="cl-note"></p>
+      <div class="cl-items" id="cl-items"></div>
+      <div class="cl-legend" id="cl-legend"></div>
+    </section>
+    <aside class="cl-stub" id="cl-stub" role="dialog" aria-label="Open in the library" hidden></aside>
+    <div class="wall-head"><h2 id="wall-title">Every year on this day</h2><p id="wall-note"></p></div>
+    <div class="wall" id="wall"></div>
+    <div class="wall-foot" id="wall-foot"></div>
+  </section>
+  <section class="phoneview" aria-label="Style D, a year story">
+    <div class="phone"><div class="story" id="story">
+      <div class="bd"></div>
+      <div class="hb-area backs"></div>
+      <div class="hb-area hero-box"></div>
+      <div class="veil"></div>
+      <div class="grain"></div>
+      <div class="segs" id="segs"></div>
+      <div class="head"><b id="sy-ago"></b><span id="sy-when"></span></div>
+      <div class="foot"><h1 id="sy-event"></h1><p id="sy-meta"></p><div class="film" id="sy-film"></div></div>
+      <div class="zones"><button id="sy-back" aria-label="Previous photo"></button><button id="sy-fwd" aria-label="Next photo"></button></div>
+      <div class="card" id="sy-card" hidden></div>
+    </div>
+    <nav class="ptabs" aria-label="Phone screens (proposal)">
+      <button class="today" aria-current="page"><span class="prop">proposal</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Today</button>
+      <button data-stub="Library (phone)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/></svg>Library</button>
+      <button data-stub="Photos (phone)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Photos</button>
+      <button data-stub="Filter (phone)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>Filter</button>
+      <button data-stub="Libraries (phone)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Libraries</button>
+    </nav></div>
+    <p class="phone-note">Year story at phone width (390 px). Tap the right of the picture for the next photo, the left for the one before.<br><b>Phone: Today as the first bottom tab is a proposal, not confirmed.</b></p>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+'use strict';
+/* On this day mock-ups: the shared core (fictional data, date navigation, lightbox, share sheet, theme).
+   Everything here is invented: the names are fictional, the "photos" are generated gradients. No request leaves
+   the page. The numbers are shaped on the read-only census of the real library (counts only): a month-day holds
+   photos in about 11 of the years, a median of 9 photos a date, a long tail to about 200. */
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'];
+const MON = MONTHS.map(m => m.slice(0, 3));
+const NOW = new Date();
+const THIS_YEAR = NOW.getFullYear();
+const TODAY_KEY = key(THIS_YEAR, NOW.getMonth() + 1, NOW.getDate());
+const FIRST_YEAR = 1999;
+const PEOPLE = ['Rowan', 'Ada', 'Mina', 'Theo', 'Juniper', 'Elsie', 'Otto', 'Wren'];
+const PET = 'Pip (dog)';
+/* v2: people come and go, so a cloud has something to say: a child born later, a friend who moved away, a grandparent
+   seen mostly in the summer holidays and at Christmas. The random stream is consumed exactly as before. */
+const SINCE = { Juniper: 2008, Wren: 2013 };
+const UNTIL = { Otto: 2016 };
+function around(n, y) { return y >= (SINCE[n] || 0) && y <= (UNTIL[n] || 9999); }
+function castChance(n, m) { return n === 'Elsie' && ![7, 8, 12].includes(m) ? 0.05 : n === 'Elsie' ? 0.6 : 0.35; }
+const SEASON_EVENTS = {
+  1: ['Snow day', 'New Year walk'], 2: ['Sledging', 'Half-term trip'], 3: ['Kite flying', 'Muddy hike'],
+  4: ['Egg hunt', 'Blossom walk'], 5: ['Allotment', 'Bluebell wood'], 6: ['Beach day', 'Sports day'],
+  7: ['Camping', 'Lake swim'], 8: ['Road trip', 'Seaside holiday'], 9: ['First day of school', 'Harvest fair'],
+  10: ['Pumpkin patch', 'Leaf piles'], 11: ['Bonfire night', 'Rainy museum day'], 12: ['Tree decorating', 'Winter fair'],
+};
+const ANY_EVENTS = ['Birthday party', 'Parkrun', 'Dance recital', 'Garden', "Grandparents' visit", 'Football match',
+  'Park', 'Picnic'];
+const SEASON_HUE = { 1: 210, 2: 220, 3: 120, 4: 105, 5: 95, 6: 195, 7: 40, 8: 30, 9: 60, 10: 25, 11: 15, 12: 225 };
+
+function key(y, m, d) { return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
+function hash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function normal(r) { return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()); }
+function utc(y, m, d) { return new Date(Date.UTC(y, m - 1, d)); }
+function parts(date) { return { y: date.getUTCFullYear(), m: date.getUTCMonth() + 1, d: date.getUTCDate() }; }
+function addDays(p, n) { return parts(new Date(utc(p.y, p.m, p.d).getTime() + n * 86400000)); }
+function daysIn(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+function isFuture(y, m, d) { return key(y, m, d) > TODAY_KEY; }
+function sameMD(a, b) { return a.m === b.m && a.d === b.d; }
+function fmtDay(p) { return `${p.d} ${MONTHS[p.m - 1]}`; }
+function fmtShort(p) { return `${p.d} ${MON[p.m - 1]}`; }
+function agoSaid(n) { return n === 0 ? 'This year' : n === 1 ? '1 year ago' : `${n} years ago`; }
+function plural(n, one, many) { return `${n.toLocaleString()} ${n === 1 ? one : (many || one + 's')}`; }
+
+/* How many photos one calendar date holds. `mode` bends the anchor's month-day: 'empty' holds none in any year,
+   'busy' holds about 420 across the years, the shape of the library's busiest days (947 at the most). */
+function dayCount(y, m, d, mode, anchor) {
+  if (isFuture(y, m, d)) return 0;
+  const r = rng(hash('n' + key(y, m, d)));
+  const isAnchor = anchor && m === anchor.m && d === anchor.d;
+  if (isAnchor && mode === 'empty') return 0;
+  const chance = y < 2004 ? 0.18 : 0.4;
+  if (isAnchor && mode === 'busy') {
+    const big = (hash('busy' + y) % 7) === 0;
+    return r() < 0.62 ? Math.min(220, Math.round((big ? 90 : 14) * Math.exp(0.6 * normal(r)))) : 0;
+  }
+  if (r() >= chance) return 0;
+  return Math.max(1, Math.min(208, Math.round(9 * Math.exp(1.05 * normal(r)))));
+}
+
+const cache = new Map();
+function dayPhotos(y, m, d, mode, anchor) {
+  const id = `${mode}|${anchor ? anchor.m + '-' + anchor.d : ''}|${key(y, m, d)}`;
+  if (cache.has(id)) return cache.get(id);
+  const n = dayCount(y, m, d, mode, anchor);
+  const r = rng(hash('p' + key(y, m, d)));
+  const pool = r() < 0.55 ? SEASON_EVENTS[m] : ANY_EVENTS;
+  const event = pool[Math.floor(r() * pool.length)];
+  const cast = PEOPLE.filter(n => { const roll = r(); return roll < castChance(n, m) && around(n, y); });
+  const here = PEOPLE.filter(n => around(n, y) && n !== 'Elsie');
+  if (!cast.length) cast.push(here[Math.floor(r() * here.length)]);
+  const baseHue = SEASON_HUE[m] + Math.round(normal(r) * 14);
+  let minute = 9 * 60 + Math.floor(r() * 9 * 60);
+  const list = [];
+  for (let i = 0; i < n; i++) {
+    if (i && r() > 0.32) minute += 1 + Math.floor(r() * 9);   // else: a burst, the same minute
+    const facesRoll = r();
+    const faces = facesRoll < 0.3 ? 0 : facesRoll < 0.55 ? 1 : facesRoll < 0.73 ? 2 : facesRoll < 0.85 ? 3 : 4 + Math.floor(r() * 5);
+    const shapeRoll = r();
+    const p = {
+      id: hash(key(y, m, d) + ':' + i), y, m, d, i,
+      minute, time: `${String(Math.floor(minute / 60) % 24).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
+      hue: baseHue + Math.round(normal(r) * 24), hue2: baseHue + 40 + Math.round(r() * 90), light: Math.round(normal(r) * 7),
+      sun: [15 + Math.round(r() * 70), 12 + Math.round(r() * 30)], horizon: 50 + Math.round(r() * 25),
+      shape: shapeRoll < 0.6 ? 'l' : shapeRoll < 0.9 ? 'p' : 's',
+      faces, sharp: r(), video: r() < 0.04, event,
+      people: faces ? cast.slice(0, Math.min(cast.length, faces)).concat(r() < 0.08 ? [PET] : []) : [],
+      unnamed: Math.max(0, faces - cast.length),
+    };
+    list.push(p);
+  }
+  score(list);
+  cache.set(id, list);
+  return list;
+}
+
+/* The hero rule the mock-ups show (the report's "how a hero is chosen"): bursts collapse to their best frame
+   (photos sharing a minute), then a photo with one to five clear faces, sharp, wide, not a clip, wins. */
+function score(list) {
+  const best = new Map();
+  for (const p of list) {
+    const faceScore = p.faces === 0 ? 0 : p.faces <= 5 ? 2 + 0.3 * Math.min(p.faces, 3) : 1;
+    p.score = faceScore + 2 * p.sharp + (p.shape === 'l' ? 0.4 : 0) - (p.video ? 0.6 : 0);
+    const k = `${p.y}-${p.m}-${p.d}-${p.minute}`;
+    if (!best.has(k) || best.get(k).score < p.score) best.set(k, p);
+  }
+  for (const p of list) {
+    const k = `${p.y}-${p.m}-${p.d}-${p.minute}`;
+    p.dupOf = best.get(k) === p ? null : best.get(k).id;
+  }
+}
+
+/* Every year's photos for the anchor's day, week (three days either side) or month, newest year first. */
+function gather(anchor, scope, mode) {
+  const years = [];
+  let total = 0, clips = 0;
+  for (let y = THIS_YEAR; y >= FIRST_YEAR; y--) {
+    const dates = [];
+    if (scope === 'day') { if (anchor.d <= daysIn(y, anchor.m)) dates.push({ y, m: anchor.m, d: anchor.d }); }
+    else if (scope === 'week') for (let k = -3; k <= 3; k++) dates.push(addDays({ y, m: anchor.m, d: Math.min(anchor.d, daysIn(y, anchor.m)) }, k));
+    else for (let d = 1; d <= daysIn(y, anchor.m); d++) dates.push({ y, m: anchor.m, d });
+    const photos = [];
+    for (const p of dates) photos.push(...dayPhotos(p.y, p.m, p.d, mode, anchor));
+    if (!photos.length) continue;
+    const picks = photos.filter(p => !p.dupOf).sort((a, b) => b.score - a.score);
+    const events = [...new Set(photos.map(p => p.event))];
+    const people = [...new Set(photos.flatMap(p => p.people))];
+    total += photos.length;
+    clips += photos.filter(p => p.video).length;
+    years.push({ year: y, ago: THIS_YEAR - y, photos, picks, hero: picks[0], events, people,
+      bursts: photos.length - picks.length });
+  }
+  return { anchor, scope, mode, years, total, clips };
+}
+
+/* The nearest month-days that hold photos, for an empty day: up to `n`, nearest first. */
+function nearest(anchor, mode, n = 3) {
+  const found = [];
+  for (let k = 1; k <= 20 && found.length < n; k++) {
+    for (const s of [-k, k]) {
+      const p = addDays({ y: 2024, m: anchor.m, d: anchor.d }, s);
+      const c = countAcrossYears(p.m, p.d, mode, anchor);
+      if (c.count) found.push({ m: p.m, d: p.d, offset: s, ...c });
+      if (found.length >= n) break;
+    }
+  }
+  return found;
+}
+function countAcrossYears(m, d, mode, anchor) {
+  let count = 0, years = 0;
+  for (let y = FIRST_YEAR; y <= THIS_YEAR; y++) {
+    if (d > daysIn(y, m)) continue;
+    const c = dayCount(y, m, d, mode, anchor);
+    count += c; years += c ? 1 : 0;
+  }
+  return { count, years };
+}
+
+/* A generated placeholder "photo": sky, a sun, a horizon and soft figures for faces. Nothing real. */
+function tileBackground(p) {
+  const dark = document.documentElement.dataset.theme !== 'light';
+  const l = (dark ? 0 : 6) + (p.light || 0);
+  const figs = [];
+  for (let k = 0; k < Math.min(p.faces, 4); k++) {
+    const x = 22 + ((k * 23 + p.id % 13) % 60);
+    figs.push(`radial-gradient(ellipse 4.5% 7% at ${x}% ${p.horizon - 2}%, hsla(${p.hue2 + 160},25%,${70 + l}%,.75) 0 60%, transparent 62%)`,
+      `radial-gradient(ellipse 7.5% 16% at ${x}% ${p.horizon + 13}%, hsla(${p.hue2 + 140},35%,${38 + l}%,.85) 0 60%, transparent 62%)`);
+  }
+  return [
+    ...figs,
+    `radial-gradient(circle at ${p.sun[0]}% ${p.sun[1]}%, hsla(${p.hue + 30},95%,88%,.95) 0 3.5%, hsla(${p.hue + 30},90%,75%,.3) 7%, transparent 15%)`,
+    `linear-gradient(180deg, hsl(${p.hue},${55}%,${62 + l}%) 0%, hsl(${p.hue + 18},50%,${44 + l}%) ${p.horizon}%, ` +
+    `hsl(${p.hue2},38%,${30 + l}%) ${p.horizon + 0.5}%, hsl(${p.hue2 + 10},34%,${18 + l}%) 100%)`,
+  ].join(',');
+}
+function paintTile(el, p) {
+  el.style.background = tileBackground(p);
+  el.dataset.id = p.id;
+  if (p.video) el.classList.add('is-clip');
+}
+
+/* State, controls and keys every style shares. A style calls App.start(render). */
+const App = {
+  state: { anchor: { m: NOW.getMonth() + 1, d: NOW.getDate() }, scope: 'day', mode: 'typical', data: null },
+  render: null,
+  byId: new Map(),
+  start(render) {
+    this.render = render;
+    const saved = (() => { try { return localStorage.getItem('otd-theme'); } catch (e) { return null; } })();
+    document.documentElement.dataset.theme = saved || 'dark';
+    bind('[data-act=prev]', () => this.move(-1));
+    bind('[data-act=next]', () => this.move(1));
+    bind('[data-act=today]', () => this.go({ m: NOW.getMonth() + 1, d: NOW.getDate() }));
+    bind('[data-act=theme]', () => {
+      const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+      try { localStorage.setItem('otd-theme', t); } catch (e) { /* a private window */ }
+      this.refresh();
+    });
+    bind('[data-act=share]', () => Share.open());
+    document.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => this.set({ scope: b.dataset.scope })));
+    const mode = document.querySelector('#mode');
+    if (mode) mode.addEventListener('change', () => this.set({ mode: mode.value }));
+    const picker = document.querySelector('#date');
+    if (picker) picker.addEventListener('change', () => {
+      if (!picker.value) return;
+      const [, m, d] = picker.value.split('-').map(Number);
+      this.go({ m, d });
+    });
+    document.addEventListener('keydown', e => {
+      if (e.target.closest('input,select,textarea') || Lightbox.open_ || Share.open_) return;
+      if (e.key === 'ArrowLeft') this.move(-1);
+      else if (e.key === 'ArrowRight') this.move(1);
+      else if (e.key === 'd') this.set({ scope: 'day' });
+      else if (e.key === 'w') this.set({ scope: 'week' });
+      else if (e.key === 'm') this.set({ scope: 'month' });
+    });
+    document.addEventListener('click', e => {
+      const tile = e.target.closest('[data-id]');
+      if (tile && !e.target.closest('.lightbox,.share')) Lightbox.show(Number(tile.dataset.id));
+    });
+    const asked = new URLSearchParams(location.hash.slice(1));
+    if (['typical', 'empty', 'busy'].includes(asked.get('mode'))) this.state.mode = asked.get('mode');
+    if (['day', 'week', 'month'].includes(asked.get('scope'))) this.state.scope = asked.get('scope');
+    const md = /^(\d\d)-(\d\d)$/.exec(asked.get('date') || '');
+    if (md) this.state.anchor = { m: Number(md[1]), d: Number(md[2]) };
+    if (mode) mode.value = this.state.mode;
+    this.refresh();
+  },
+  move(n) {
+    const a = this.state.anchor;
+    const step = this.state.scope === 'month' ? null : (this.state.scope === 'week' ? 7 : 1);
+    if (step === null) {
+      const m = ((a.m - 1 + n + 12) % 12) + 1;
+      this.go({ m, d: Math.min(a.d, daysIn(2024, m)) });
+    } else this.go(addDays({ y: 2024, m: a.m, d: a.d }, n * step));
+  },
+  go(anchor) { this.set({ anchor: { m: anchor.m, d: anchor.d } }); },
+  set(change) { Object.assign(this.state, change); this.refresh(); },
+  refresh() {
+    const s = this.state;
+    s.data = gather(s.anchor, s.scope, s.mode);
+    this.byId = new Map();
+    for (const y of s.data.years) for (const p of y.photos) this.byId.set(p.id, p);
+    document.querySelectorAll('[data-scope]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scope === s.scope)));
+    const picker = document.querySelector('#date');
+    if (picker) picker.value = key(THIS_YEAR, s.anchor.m, Math.min(s.anchor.d, daysIn(THIS_YEAR, s.anchor.m)));
+    document.querySelectorAll('[data-say=title]').forEach(el => { el.textContent = scopeTitle(s); });
+    document.querySelectorAll('[data-say=summary]').forEach(el => { el.textContent = summary(s.data); });
+    this.render(s);
+  },
+};
+function bind(sel, fn) { document.querySelectorAll(sel).forEach(el => el.addEventListener('click', fn)); }
+function scopeTitle(s) {
+  const a = s.anchor;
+  if (s.scope === 'day') return fmtDay(a);
+  if (s.scope === 'month') return MONTHS[a.m - 1];
+  const lo = addDays({ y: 2024, m: a.m, d: a.d }, -3), hi = addDays({ y: 2024, m: a.m, d: a.d }, 3);
+  return lo.m === hi.m ? `${lo.d}–${hi.d} ${MONTHS[lo.m - 1]}` : `${fmtShort(lo)} – ${fmtShort(hi)}`;
+}
+function summary(data) {
+  if (!data.total) return 'No photos in any year';
+  const span = data.years.length ? `${data.years[data.years.length - 1].year}–${data.years[0].year}` : '';
+  return `${plural(data.total, 'photo')} · ${plural(data.years.length, 'year')} · ${span}` +
+    (data.clips ? ` · ${plural(data.clips, 'clip')}` : '');
+}
+function seeAllSaid(n) { return `See all ${n.toLocaleString()} in the library`; }
+
+/* One photo large, with its facts; arrows go through the photos of the open set. */
+const Lightbox = {
+  open_: false, list: [], at: 0,
+  show(id) {
+    const p = App.byId.get(id);
+    if (!p) return;
+    this.list = App.state.data.years.flatMap(y => y.picks);
+    this.at = Math.max(0, this.list.findIndex(x => x.id === id));
+    if (!this.el) this.build();
+    this.open_ = true;
+    this.el.hidden = false;
+    this.draw();
+    this.el.querySelector('.lb-close').focus();
+  },
+  build() {
+    const el = document.createElement('div');
+    el.className = 'lightbox';
+    el.hidden = true;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Photo');
+    el.innerHTML = `<button class="lb-close" aria-label="Close">✕</button>
+      <button class="lb-nav lb-prev" aria-label="Previous">‹</button>
+      <figure class="lb-fig"><div class="lb-pic"></div><figcaption class="lb-cap"></figcaption>
+        <button class="lb-share">Share this photo…</button></figure>
+      <button class="lb-nav lb-next" aria-label="Next">›</button>`;
+    document.body.append(el);
+    el.querySelector('.lb-close').onclick = () => this.close();
+    el.querySelector('.lb-prev').onclick = () => this.step(-1);
+    el.querySelector('.lb-next').onclick = () => this.step(1);
+    el.querySelector('.lb-share').onclick = () => Share.open({ kind: 'photo', id: this.list[this.at].id });
+    el.addEventListener('click', e => { if (e.target === el) this.close(); });
+    document.addEventListener('keydown', e => {
+      if (!this.open_ || Share.open_) return;
+      if (e.key === 'Escape') this.close();
+      if (e.key === 'ArrowLeft') this.step(-1);
+      if (e.key === 'ArrowRight') this.step(1);
+    });
+    let x0 = null;
+    el.addEventListener('pointerdown', e => { x0 = e.clientX; });
+    el.addEventListener('pointerup', e => { if (x0 !== null && !Share.open_ && Math.abs(e.clientX - x0) > 50) this.step(e.clientX < x0 ? 1 : -1); x0 = null; });
+    this.el = el;
+  },
+  step(n) { this.at = (this.at + n + this.list.length) % this.list.length; this.draw(); },
+  draw() {
+    const p = this.list[this.at];
+    const pic = this.el.querySelector('.lb-pic');
+    pic.style.background = tileBackground(p);
+    pic.dataset.shape = p.shape;
+    pic.classList.toggle('is-clip', p.video);
+    const who = p.people.length ? p.people.join(', ') + (p.unnamed ? ` + ${p.unnamed} unnamed` : '') : 'Nobody named';
+    this.el.querySelector('.lb-cap').innerHTML =
+      `<strong>${fmtDay(p)} ${p.y}</strong> · ${p.time} · ${agoSaid(THIS_YEAR - p.y)}<br>
+       <span>${p.event}${p.video ? ' · clip' : ''}</span><br>
+       <span class="lb-who">People (this PC only): ${who}</span>
+       <span class="lb-count">${this.at + 1} of ${this.list.length}</span>`;
+  },
+  close() { this.open_ = false; this.el.hidden = true; },
+};
+
+/* What a shared view would hold: the door the design keeps open. Nothing here sends anything.
+   v2: the owner chooses what to share: ONE photo, one year, or the day, week or month (every year). A style can paint
+   the preview its own way (Share.renderPreview, Share.paintThumb, Share.note): the treatments page draws it with the
+   treatment on screen. A shared view never carries a name, keyword, title or folder. */
+const SHARE_KINDS = [['photo', 'One photo'], ['year', 'One year'], ['day', 'The day'], ['week', 'The week'], ['month', 'The month']];
+const Share = {
+  open_: false, focus: null, pool: new Map(),
+  open(focus) {
+    if (!this.el) this.build();
+    this.open_ = true;
+    this.el.hidden = false;
+    this.focus = focus && focus.kind ? focus : { kind: App.state.scope };
+    this.draw();
+    this.el.querySelector('.sh-close').focus();
+  },
+  /* The data for a range kind: the page's own when it matches, else gathered for the same anchor. */
+  range(kind) {
+    const s = App.state;
+    const data = kind === s.scope ? s.data : gather(s.anchor, kind, s.mode);
+    for (const y of data.years) for (const p of y.photos) this.pool.set(p.id, p);
+    return data;
+  },
+  /* What is chosen: { kind, title, years: [{ year, ago, picks, photos, events }], total } */
+  chosen() {
+    const s = App.state, f = this.focus;
+    const here = this.range(s.scope);
+    if (f.kind === 'photo') {
+      const p = this.pool.get(f.id) || App.byId.get(f.id) || (here.years[0] && here.years[0].hero);
+      if (!p) return { kind: 'photo', title: 'One photo', years: [], total: 0 };
+      f.id = p.id;
+      const y = { year: p.y, ago: THIS_YEAR - p.y, picks: [p], photos: [p], events: [p.event], hero: p };
+      return { kind: 'photo', title: `One photo · ${fmtDay(p)} ${p.y}`, years: [y], total: 1, photo: p };
+    }
+    if (f.kind === 'year') {
+      const y = here.years.find(v => v.year === f.year) || here.years[0];
+      if (!y) return { kind: 'year', title: 'One year', years: [], total: 0 };
+      f.year = y.year;
+      return { kind: 'year', title: `${scopeTitle(s)} ${y.year}`, years: [y], total: y.photos.length };
+    }
+    const data = this.range(f.kind);
+    return { kind: f.kind, title: `${scopeTitle({ anchor: s.anchor, scope: f.kind })}, every year`, years: data.years, total: data.total };
+  },
+  draw() {
+    const c = this.chosen(), el = this.el, f = this.focus;
+    el.querySelectorAll('[data-focus]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.focus === f.kind)));
+    el.querySelector('.sh-title').textContent = `Share ${c.title}`;
+    const picks = c.years.flatMap(y => y.picks);
+    el.querySelector('.sh-what').textContent = !c.total ? 'Nothing to share: no photos here.'
+      : c.kind === 'photo' ? 'Just this photo, as you see it.'
+      : c.kind === 'year' ? `${plural(Math.min(picks.length, 5), 'photo')} chosen from ${plural(c.total, 'photo')} that year`
+      : `The best of ${plural(c.years.length, 'year')}, chosen from ${plural(c.total, 'photo')}`;
+    this.drawPick(c);
+    const box = el.querySelector('.sh-preview');
+    box.innerHTML = '';
+    if (c.total) this.renderPreview(box, c);
+    el.querySelector('.sh-tip').hidden = !c.total || c.kind === 'photo';
+    const shown = c.kind === 'photo' ? [c.photo] : c.years.flatMap(y => y.picks.slice(0, 5));
+    el.querySelector('.sh-faces').textContent = c.total ? `(${shown.filter(p => p.faces > 0).length} of ${shown.length} show faces)` : '';
+    el.querySelector('.sh-note').textContent = this.note(c);
+  },
+  /* One photo: a strip of the range's picks to choose from. One year: a chip a year. */
+  drawPick(c) {
+    const row = this.el.querySelector('.sh-pick');
+    row.innerHTML = '';
+    const here = this.range(App.state.scope);
+    if (this.focus.kind === 'photo') {
+      const list = here.years.flatMap(y => y.picks.slice(0, 6)).slice(0, 40);
+      if (c.photo && !list.includes(c.photo)) list.unshift(c.photo);
+      for (const p of list) {
+        const b = document.createElement('button');
+        b.className = 'sh-thumb';
+        b.setAttribute('aria-label', `${fmtDay(p)} ${p.y}`);
+        b.setAttribute('aria-pressed', String(p === c.photo));
+        this.paintThumb(b, p);
+        b.onclick = () => { this.focus = { kind: 'photo', id: p.id }; this.draw(); };
+        row.append(b);
+      }
+    } else if (this.focus.kind === 'year') {
+      for (const y of here.years) {
+        const b = document.createElement('button');
+        b.className = 'sh-year';
+        b.textContent = y.year;
+        b.setAttribute('aria-pressed', String(c.years[0] && y.year === c.years[0].year));
+        b.onclick = () => { this.focus = { kind: 'year', year: y.year }; this.draw(); };
+        row.append(b);
+      }
+    }
+    row.hidden = !row.childElementCount;
+  },
+  /* The default preview: generated tiles; a style may draw its own. */
+  renderPreview(box, c) {
+    const list = c.kind === 'photo' ? [c.photo] : c.years.flatMap(y => y.picks.slice(0, 3)).slice(0, 12);
+    box.classList.toggle('one', c.kind === 'photo');
+    for (const p of list) {
+      const t = document.createElement('div');
+      t.className = 'sh-tile';
+      t.dataset.id = p.id;
+      t.style.background = tileBackground(p);
+      box.append(t);
+    }
+  },
+  paintThumb(el, p) { el.style.background = tileBackground(p); },
+  note() { return ''; },
+  build() {
+    const el = document.createElement('div');
+    el.className = 'share';
+    el.hidden = true;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Share');
+    el.innerHTML = `<div class="sh-panel">
+      <div class="sh-head"><h2 class="sh-title">Share</h2><button class="sh-close" aria-label="Close">✕</button></div>
+      <div class="sh-focus" role="group" aria-label="What to share">${SHARE_KINDS.map(([k, t]) => `<button data-focus="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
+      <div class="sh-pick"></div>
+      <p class="sh-what"></p>
+      <div class="sh-preview"></div>
+      <p class="sh-tip">Click a print in the preview to share just that one.</p>
+      <p class="sh-note"></p>
+      <fieldset class="sh-rules"><legend>Always, and not a choice</legend>
+        <label><input type="checkbox" checked disabled> No names, keywords, titles, folders or file names</label>
+        <label><input type="checkbox" checked disabled> Pictures re-made from pixels: no location, camera, faces or vectors from the file</label>
+        <label><input type="checkbox" checked disabled> Photos tagged <em>Private</em> are never chosen</label></fieldset>
+      <fieldset class="sh-rules"><legend>Yours to choose</legend>
+        <label><input type="checkbox" checked> Let me remove photos before it is made <span class="sh-faces"></span></label>
+        <label><input type="checkbox"> Include clips (as a still frame)</label>
+        <label><input type="checkbox" checked> Say the years ("12 years ago"), not the dates</label></fieldset>
+      <div class="sh-out" role="radiogroup" aria-label="As">
+        <label><input type="radio" name="sh-as" checked> Picture (JPEG)</label>
+        <label><input type="radio" name="sh-as"> One web page (a single file)</label>
+        <label class="sh-later"><input type="radio" name="sh-as" disabled> Family link over Tailscale (later)</label></div>
+      <div class="sh-foot"><span>Nothing leaves this PC until you save the file and send it yourself.</span>
+        <button class="sh-make">Make the file…</button></div></div>`;
+    document.body.append(el);
+    el.querySelector('.sh-close').onclick = () => this.close();
+    el.querySelector('.sh-make').onclick = () => {
+      el.querySelector('.sh-make').textContent = 'Mock-up: nothing is made';
+    };
+    el.querySelectorAll('[data-focus]').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.focus, c = this.chosen();
+      if (k === 'photo') this.focus = { kind: 'photo', id: c.photo ? c.photo.id : (c.years[0] && c.years[0].picks[0].id) };
+      else if (k === 'year') this.focus = { kind: 'year', year: c.years[0] && c.years[0].year };
+      else this.focus = { kind: k };
+      this.draw();
+    }));
+    /* A print in the preview narrows the share to that one photo. */
+    el.querySelector('.sh-preview').addEventListener('click', e => {
+      const t = e.target.closest('[data-id]');
+      if (!t || this.focus.kind === 'photo') return;
+      this.focus = { kind: 'photo', id: Number(t.dataset.id) };
+      this.draw();
+    });
+    el.addEventListener('click', e => { if (e.target === el) this.close(); });
+    document.addEventListener('keydown', e => { if (this.open_ && e.key === 'Escape') this.close(); });
+    this.el = el;
+  },
+  close() { this.open_ = false; this.el.hidden = true; },
+};
+
+/* An empty range's words and the nearest days that hold photos, for every style. */
+function emptyState(container, cls) {
+  const s = App.state;
+  const near = nearest({ m: s.anchor.m, d: s.anchor.d }, s.mode);
+  const box = document.createElement('div');
+  box.className = cls || 'empty';
+  box.innerHTML = `<p class="empty-head">No photos on ${scopeTitle(s)} in any year.</p>
+    <p class="empty-sub">The nearest days that have some:</p><div class="empty-near"></div>
+    ${s.scope === 'day' ? '<button class="empty-widen">Show the whole week instead</button>' : ''}`;
+  const row = box.querySelector('.empty-near');
+  for (const n of near) {
+    const b = document.createElement('button');
+    b.textContent = `${fmtShort(n)} · ${plural(n.count, 'photo')} in ${plural(n.years, 'year')}`;
+    b.onclick = () => App.go(n);
+    row.append(b);
+  }
+  const widen = box.querySelector('.empty-widen');
+  if (widen) widen.onclick = () => App.set({ scope: 'week' });
+  container.append(box);
+}
+
+/* ---------- Treatments ---------- */
+const $ = sel => document.querySelector(sel);
+const TAU = Math.PI * 2;
+const AR = { l: 1.5, p: 2 / 3, s: 1 };
+const SIZES = { sm: 400, lg: 1400, tiny: 30 };
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* v2 (owner, 2026-12-06): the page opens on the owner's start. Polaroid pile and Clean collage are the two best; the
+   rest are kept, folded under "More presets". */
+const PRESETS = {
+  start:     { name: 'Your start', note: 'taped prints, a collage a year', layout: 'collage', frame: 'tape', tilt: 5, depth: 1, vig: 5, grade: 'none', grain: false, hero: 'bleed', backdrop: 'color', edge: false, kb: true, parallax: true },
+  plain:     { name: 'Plain', note: 'B and D as they are', layout: 'grid', frame: 'none', tilt: 0, depth: 0, vig: 0, grade: 'none', grain: false, hero: 'bleed', backdrop: 'plain', edge: false, kb: true, parallax: false },
+  clean:     { name: 'Clean collage', note: 'OneDrive-like', layout: 'collage', frame: 'rounded', tilt: 0, depth: 1, vig: 0, grade: 'none', grain: false, hero: 'fit', backdrop: 'color', edge: true, kb: true, parallax: false },
+  scrapbook: { name: 'Scrapbook', note: 'taped prints on paper', layout: 'pile', frame: 'tape', tilt: 4, depth: 2, vig: 15, grade: 'warm', grain: true, hero: 'framed', backdrop: 'paper', edge: false, kb: false, parallax: true },
+  polaroid:  { name: 'Polaroid pile', note: 'a deck over a blur', layout: 'pile', frame: 'polaroid', tilt: 5, depth: 3, vig: 10, grade: 'faded', grain: false, hero: 'pile', backdrop: 'blur', edge: false, kb: false, parallax: true },
+  cinema:    { name: 'Cinema', note: 'full bleed, graded', layout: 'grid', frame: 'none', tilt: 0, depth: 1, vig: 55, grade: 'cine', grain: true, hero: 'bleed', backdrop: 'blur', edge: true, kb: true, parallax: false },
+};
+const LEAD_PRESETS = ['start', 'polaroid', 'clean'];
+const BEST = { polaroid: true, clean: true };
+const KEYS = ['layout', 'frame', 'tilt', 'depth', 'vig', 'grade', 'grain', 'hero', 'backdrop', 'edge', 'kb', 'parallax'];
+/* Frames are set in code (a preset, or DEFAULT_FRAME) and not offered in the UI (owner, 2026-12-06). The picker comes
+   back with ?frames=1 (or #frames=1) on the address, for later. */
+const SHOW_FRAMES = /(^|[?&#])frames=1([&#]|$)/.test(location.search + '#' + location.hash.slice(1));
+const FRAME_CONTROL = { k: 'frame', label: 'Frame', type: 'select', opts: [['none', 'None'], ['rounded', 'Rounded card'], ['white', 'White border'], ['polaroid', 'Polaroid'], ['film', 'Film border'], ['tape', 'Taped print']] };
+const CONTROLS = [
+  { group: 'Every photo', items: [
+    ...(SHOW_FRAMES ? [FRAME_CONTROL] : []),
+    { k: 'tilt', label: 'Tilt', type: 'range', min: 0, max: 8, step: .5, unit: '°' },
+    { k: 'depth', label: 'Depth', type: 'range', min: 0, max: 3, step: 1, unit: '' },
+    { k: 'vig', label: 'Vignette', type: 'range', min: 0, max: 100, step: 5, unit: '%' },
+    { k: 'grade', label: 'Colour', type: 'select', opts: [['none', 'As shot'], ['warm', 'Warm'], ['faded', 'Faded print'], ['cine', 'Cinema (teal and orange)'], ['mono', 'Black and white'], ['duotone', 'Duotone']] },
+    { k: 'grain', label: 'Film grain', type: 'check' },
+  ] },
+  { group: 'The hero', items: [
+    { k: 'hero', label: 'Shown as', type: 'select', opts: [['bleed', 'Full bleed (cropped)'], ['fit', 'Whole photo over a fill'], ['framed', 'A framed print'], ['pile', 'A pile: two peeking behind']] },
+    { k: 'backdrop', label: 'Backdrop', type: 'select', opts: [['plain', 'Black'], ['blur', 'Blurred copy of the hero'], ['color', "The hero's colours"], ['paper', 'Paper']] },
+    { k: 'edge', label: 'Edges fade into the backdrop', type: 'check' },
+    { k: 'kb', label: 'Ken Burns (slow zoom to the faces)', type: 'check', motion: true },
+    { k: 'parallax', label: 'Parallax (pointer; drifts on the phone)', type: 'check', motion: true },
+  ] },
+  { group: 'The wall', items: [
+    { k: 'layout', label: 'Layout', type: 'select', opts: [['grid', 'Mosaic (B)'], ['collage', 'Collage card a year'], ['pile', 'Scattered piles']] },
+  ] },
+];
+const T = { s: { ...PRESETS.start }, calm: reduceMotion, key: '', allYears: false, timers: {}, preview: false, inShare: false };
+/* Words a shared view never carries (an event is a title or keyword; a folder, a person). The owner's view shows them;
+   the share sheet and the "Share preview" switch do not. */
+function hideWords() { return T.preview || T.inShare; }
+function words(text) { return hideWords() ? '' : text; }
+function capOf(p) { return T.s.frame === 'film' ? `TP 400 &#9656; ${(p.i % 36) + 1}A` : hideWords() ? `${p.y}` : `${p.event}, ${p.y}`; }
+function altOf(p) { return hideWords() ? `${agoSaid(THIS_YEAR - p.y)}, ${p.y}` : `${p.event}, ${fmtDay(p)} ${p.y}, ${p.time}`; }
+function inShare(fn) { const was = T.inShare; T.inShare = true; try { return fn(); } finally { T.inShare = was; } }
+const ST = { at: 0, heroes: [] };
+const SY = { ch: 0, sl: 0, chapters: [] };
+
+/* ---------- The generated pictures: a sky, a sun, hills or water, and people with faces. Nothing real. ---------- */
+const SKIN = ['#f3cfb3', '#e8b896', '#d39b74', '#b07a52', '#8a5a3a', '#5e3b26'];
+const HAIR = ['#2a1d16', '#4a3020', '#7a5230', '#b98a4e', '#d9b77a', '#1b1b1f', '#8c8c8c'];
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function hsl(h, s, l, a = 1) { return `hsla(${h},${s}%,${l}%,${a})`; }
+function sceneOf(p) {
+  if (p._sc) return p._sc;
+  const r = rng(p.id ^ 0x5bd1e995);
+  const ev = p.event;
+  const kind = /Beach|Seaside|Lake/i.test(ev) ? 'water' : /Snow|Sledg|Winter|Tree dec|New Year/i.test(ev) ? 'snow' : /Bonfire|Rainy/i.test(ev) ? 'dusk' : 'land';
+  const roll = r();
+  const tod = kind === 'dusk' ? 'dusk' : roll < .58 ? 'day' : roll < .84 ? 'gold' : 'dusk';
+  const tall = p.shape === 'p';
+  const hz = (tall ? .5 : .44) + r() * .14;
+  const n = Math.min(p.faces, 5);
+  const Uh = tall ? 2 / 3 : 1;                  // the short side as a share of the height
+  const cx = n ? .3 + r() * .4 : .5;
+  const spread = n <= 1 ? 0 : Math.min(.66, .17 * n);
+  const people = [];
+  for (let k = 0; k < n; k++) {
+    const x = clamp(n === 1 ? cx : cx - spread / 2 + spread * k / (n - 1) + (r() - .5) * .035, .1, .9);
+    const s = (r() < .5 ? .6 : .84) * (.92 + r() * .16);
+    const H = Uh * (tall ? .95 : .72) * s, feet = 1 + .12 * Uh, hr = H * .14;
+    people.push({ x, s, hy: feet - H + hr, skin: SKIN[Math.floor(r() * SKIN.length)], hair: HAIR[Math.floor(r() * HAIR.length)],
+      long: r() < .45, shirt: [Math.floor(r() * 360), 45 + Math.floor(r() * 25), 40 + Math.floor(r() * 18)] });
+  }
+  const sunX = p.sun[0] / 100, sunY = Math.min(p.sun[1] / 100, hz - .1);
+  const xs = people.map(q => q.x), wide = n > 1 && Math.max(...xs) - Math.min(...xs) > .3;
+  const main = n ? people.reduce((a, q) => (q.s > a.s + .05 || (Math.abs(q.s - a.s) <= .05 && Math.abs(q.x - .5) < Math.abs(a.x - .5)) ? q : a)) : null;
+  const fx = !n ? sunX : wide ? main.x : xs.reduce((a, x) => a + x, 0) / n;
+  const fy = !n ? clamp(sunY + .08, .2, .7) : wide ? main.hy : people.reduce((a, q) => a + q.hy, 0) / n;
+  p._sc = { kind, tod, hz, people, dog: p.people.includes(PET), sunX, sunY, fx, fy, tall };
+  return p._sc;
+}
+function hill(ctx, w, h, base, amp, freq, phase, fill) {
+  ctx.beginPath(); ctx.moveTo(0, h);
+  const dx = Math.max(1, w / 90);
+  for (let x = 0; x <= w + dx; x += dx) {
+    const t = x / w;
+    ctx.lineTo(x, base - amp * (Math.sin(t * freq * TAU + phase) * .65 + Math.sin(t * freq * 2.3 * TAU + phase * 1.9) * .35));
+  }
+  ctx.lineTo(w, h); ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+}
+function blob(ctx, x, y, rad, rgb, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+  g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+}
+function drawPerson(ctx, w, h, q, sc) {
+  const U = Math.min(w, h);
+  const H = U * (sc.tall ? .95 : .72) * q.s;
+  const x = q.x * w, feet = h + .12 * U, hr = H * .14, hy = feet - H + hr;
+  const sy = hy + hr * 1.25, sw = hr * 3.4;
+  const lit = sc.sunX < q.x;
+  const [sh, ss, sl] = q.shirt;
+  ctx.beginPath();
+  ctx.moveTo(x - sw / 2, feet); ctx.lineTo(x - sw / 2, sy + hr * .7);
+  ctx.quadraticCurveTo(x - sw / 2, sy, x - sw / 4, sy); ctx.lineTo(x + sw / 4, sy);
+  ctx.quadraticCurveTo(x + sw / 2, sy, x + sw / 2, sy + hr * .7); ctx.lineTo(x + sw / 2, feet); ctx.closePath();
+  const g = ctx.createLinearGradient(x - sw / 2, 0, x + sw / 2, 0);
+  g.addColorStop(0, hsl(sh, ss, lit ? sl + 10 : sl - 10)); g.addColorStop(1, hsl(sh, ss, lit ? sl - 10 : sl + 10));
+  ctx.fillStyle = g; ctx.fill();
+  ctx.fillStyle = q.skin; ctx.fillRect(x - hr * .34, hy + hr * .6, hr * .68, sy - hy - hr * .4);
+  if (q.long) { ctx.fillStyle = q.hair; ctx.beginPath(); ctx.ellipse(x, hy + hr * .35, hr * 1.1, hr * 1.28, 0, 0, TAU); ctx.fill(); }
+  ctx.fillStyle = q.skin; ctx.beginPath(); ctx.ellipse(x, hy, hr * .9, hr, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = q.hair; ctx.beginPath(); ctx.ellipse(x, hy - hr * .28, hr * .97, hr * .78, 0, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fill();
+  if (hr > 3) {
+    ctx.fillStyle = 'rgba(35,22,18,.85)';
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + s * hr * .32, hy + hr * .08, hr * .08, hr * .11, 0, 0, TAU); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(120,50,40,.7)'; ctx.lineWidth = hr * .07; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(x, hy + hr * .3, hr * .32, Math.PI * .22, Math.PI * .78); ctx.stroke();
+    blob(ctx, x - hr * .5, hy + hr * .35, hr * .25, '235,120,120', .25); blob(ctx, x + hr * .5, hy + hr * .35, hr * .25, '235,120,120', .25);
+    ctx.strokeStyle = 'rgba(255,236,200,.5)'; ctx.lineWidth = hr * .12;
+    ctx.beginPath(); lit ? ctx.arc(x, hy, hr * .93, Math.PI * .7, Math.PI * 1.3) : ctx.arc(x, hy, hr * .93, -Math.PI * .3, Math.PI * .3); ctx.stroke();
+  }
+}
+function drawDog(ctx, w, h, x, sc) {
+  const d = Math.min(w, h) * .13, gy = h * .98;
+  ctx.fillStyle = '#7b5233';
+  ctx.beginPath(); ctx.ellipse(x, gy - d * .75, d * .9, d * .42, 0, 0, TAU); ctx.fill();
+  for (const lx of [-.6, -.3, .4, .7]) ctx.fillRect(x + lx * d, gy - d * .5, d * .16, d * .5);
+  ctx.beginPath(); ctx.ellipse(x + d * .95, gy - d * 1.15, d * .36, d * .32, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#4e331f'; ctx.beginPath(); ctx.ellipse(x + d * .8, gy - d * 1.05, d * .12, d * .26, .4, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#1b1210'; ctx.beginPath(); ctx.arc(x + d * 1.06, gy - d * 1.2, d * .05, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#7b5233'; ctx.lineWidth = d * .12; ctx.beginPath(); ctx.moveTo(x - d * .85, gy - d * .85); ctx.quadraticCurveTo(x - d * 1.2, gy - d * 1.3, x - d * 1.05, gy - d * 1.4); ctx.stroke();
+}
+function drawScene(ctx, w, h, p) {
+  const sc = sceneOf(p), r = rng(p.id ^ 0x1b873593), hz = sc.hz * h, U = Math.min(w, h);
+  const month = p.m, gh = [1, 2, 12].includes(month) ? [70, 20] : month <= 5 ? [102, 36] : month <= 8 ? [86, 38] : [30, 48];
+  const SK = sc.kind === 'snow' && sc.tod === 'day' ? [[210, 40, 58], [205, 38, 76], [200, 30, 90]]
+    : { day: [[212, 62, 44], [204, 62, 64], [194, 55, 84]], gold: [[224, 40, 40], [26, 68, 66], [40, 90, 80]], dusk: [[252, 42, 18], [318, 38, 40], [22, 84, 60]] }[sc.tod];
+  const dim = sc.tod === 'day' ? 0 : sc.tod === 'gold' ? -6 : -18;
+  let g = ctx.createLinearGradient(0, 0, 0, hz);
+  g.addColorStop(0, hsl(...SK[0])); g.addColorStop(.6, hsl(...SK[1])); g.addColorStop(1, hsl(...SK[2]));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, hz + 2);
+  if (sc.tod === 'dusk') { ctx.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 40; i++) ctx.fillRect(r() * w, r() * hz * .5, U * .004 + .4, U * .004 + .4); }
+  const sx = sc.sunX * w, sy = sc.sunY * h, sr = U * .055;
+  blob(ctx, sx, sy, sr * 8, sc.tod === 'day' ? '255,250,230' : '255,214,160', .55);
+  ctx.fillStyle = sc.tod === 'dusk' ? '#ffd0a0' : '#fff7e2'; ctx.beginPath(); ctx.arc(sx, sy, sr, 0, TAU); ctx.fill();
+  const clouds = 2 + Math.floor(r() * 4);
+  for (let i = 0; i < clouds; i++) {
+    const cx = r() * w, cy = (.08 + r() * .3) * hz * 1.4, cr = (.06 + r() * .07) * w;
+    for (let k = 0; k < 5; k++) blob(ctx, cx + (k - 2) * cr * .5, cy + (r() - .5) * cr * .25, cr * (.5 + r() * .4), sc.tod === 'dusk' ? '255,170,150' : '255,255,255', sc.tod === 'day' ? .5 : .32);
+  }
+  if (sc.kind === 'snow') {
+    hill(ctx, w, h, hz, h * .06, 1 + r(), r() * 6, hsl(212, 22, 74 + dim));
+    hill(ctx, w, h, hz + h * .07, h * .04, 1.5 + r(), r() * 6, hsl(210, 26, 86 + dim));
+    for (let i = 0; i < 7; i++) {
+      const tx = r() * w, ty = hz + h * (.02 + r() * .08), th = U * (.08 + r() * .1);
+      ctx.fillStyle = hsl(150, 24, 24 + dim / 2); ctx.beginPath(); ctx.moveTo(tx, ty - th); ctx.lineTo(tx + th * .32, ty); ctx.lineTo(tx - th * .32, ty); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.moveTo(tx, ty - th); ctx.lineTo(tx + th * .1, ty - th * .7); ctx.lineTo(tx - th * .1, ty - th * .7); ctx.fill();
+    }
+    hill(ctx, w, h, hz + h * .2, h * .03, 1 + r(), r() * 6, hsl(208, 32, 93 + dim));
+  } else if (sc.kind === 'water') {
+    hill(ctx, w, h, hz, h * .035, 1 + r(), r() * 6, hsl(gh[0] + 30, 16, 52 + dim));
+    g = ctx.createLinearGradient(0, hz, 0, hz + h * .2);
+    g.addColorStop(0, hsl(SK[1][0], 45, 52 + dim)); g.addColorStop(1, hsl(205, 50, 30 + dim));
+    ctx.fillStyle = g; ctx.fillRect(0, hz + h * .01, w, h * .22);
+    ctx.fillStyle = 'rgba(255,240,205,.55)';
+    for (let i = 0; i < 14; i++) { const ly = hz + h * (.02 + i * .012), len = U * (.18 - i * .009) * (.6 + r() * .6); ctx.fillRect(sx - len / 2 + (r() - .5) * U * .05, ly, len, Math.max(1, U * .004)); }
+    hill(ctx, w, h, hz + h * .24, h * .02, .8 + r(), r() * 6, hsl(38, 46, 72 + dim));
+  } else {
+    hill(ctx, w, h, hz, h * .07, 1 + r() * 1.4, r() * 6, hsl(gh[0] + 20, gh[1] * .55, 56 + dim));
+    hill(ctx, w, h, hz + h * .06, h * .05, 1.4 + r(), r() * 6, hsl(gh[0], gh[1], 38 + dim));
+    for (let i = 0; i < 5; i++) {
+      const tx = r() * w, ty = hz + h * (.04 + r() * .06), tr = U * (.025 + r() * .03);
+      ctx.fillStyle = hsl(30, 30, 22 + dim / 2); ctx.fillRect(tx - tr * .12, ty - tr * .4, tr * .24, tr * 1.4);
+      ctx.fillStyle = hsl(gh[0] - 6, gh[1] + 6, 28 + dim); for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(tx + (k - 1) * tr * .55, ty - tr * (.7 + (k % 2) * .4), tr * .75, 0, TAU); ctx.fill(); }
+    }
+    hill(ctx, w, h, hz + h * .2, h * .035, 1 + r(), r() * 6, hsl(gh[0] - 4, gh[1] + 4, 28 + dim));
+    if (sc.kind === 'dusk' || /Bonfire/.test(p.event)) blob(ctx, w * (.15 + r() * .2), hz + h * .2, U * .28, '255,150,60', .55);
+  }
+  sc.people.forEach(q => drawPerson(ctx, w, h, q, sc));
+  if (sc.dog) drawDog(ctx, w, h, clamp((sc.people.length ? Math.max(...sc.people.map(q => q.x)) + .14 : .6), .1, .85) * w, sc);
+  if (sc.tod !== 'day') {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = sc.tod === 'dusk' ? 'rgba(70,40,110,.32)' : 'rgba(255,190,120,.22)';
+    ctx.fillRect(0, 0, w, h); ctx.globalCompositeOperation = 'source-over';
+  }
+}
+const IMG = new Map();
+const canvases = {};
+function photo(p, size = 'sm') {
+  const k = p.id + size;
+  if (IMG.has(k)) return IMG.get(k);
+  const L = SIZES[size], a = AR[p.shape];
+  const w = a >= 1 ? L : Math.round(L * a), h = a >= 1 ? Math.round(L / a) : L;
+  const c = canvases[size + p.shape] || (canvases[size + p.shape] = document.createElement('canvas'));
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: size === 'tiny' });
+  drawScene(ctx, w, h, p);
+  if (size === 'tiny') {
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const band = (y0, y1) => { let R = 0, G = 0, B = 0, n = 0; for (let y = Math.floor(y0 * h); y < Math.ceil(y1 * h); y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; R += d[i]; G += d[i + 1]; B += d[i + 2]; n++; } return `rgb(${R / n | 0},${G / n | 0},${B / n | 0})`; };
+    p._c = [band(0, .35), band(.35, .65), band(.65, 1)];
+  }
+  const url = c.toDataURL('image/jpeg', size === 'lg' ? .86 : size === 'tiny' ? .7 : .8);
+  IMG.set(k, url);
+  return url;
+}
+function colorsOf(p) { if (!p._c) photo(p, 'tiny'); return p._c; }
+function noise(alphaMax, dark) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'), d = x.createImageData(128, 128), r = rng(dark ? 11 : 7);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = dark ? 60 + r() * 80 | 0 : r() * 255 | 0;
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = dark ? (r() < .5 ? r() * alphaMax | 0 : 0) : alphaMax;
+  }
+  x.putImageData(d, 0, 0);
+  return `url(${c.toDataURL('image/png')})`;
+}
+document.documentElement.style.setProperty('--noise', noise(255, false));
+document.documentElement.style.setProperty('--fibre', noise(40, true));
+
+/* ---------- One photo as a print ---------- */
+function ph(p, cls = '', size = 'sm') {
+  const sc = sceneOf(p);
+  const f = document.createElement('figure');
+  f.className = 'ph ' + cls;
+  f.tabIndex = 0;
+  f.dataset.id = p.id;
+  const r = rng(p.id ^ 0x2545f491);
+  f.style.setProperty('--r', (r() * 2 - 1).toFixed(3));
+  f.style.setProperty('--fx', (sc.fx * 100).toFixed(1) + '%');
+  f.style.setProperty('--fy', (sc.fy * 100).toFixed(1) + '%');
+  f.style.setProperty('--ar', p.shape === 'l' ? '3 / 2' : p.shape === 'p' ? '2 / 3' : '1');
+  f.innerHTML = `<div class="pic"><img alt="${altOf(p)}" src="${photo(p, size)}" draggable="false"><i class="tone"></i></div>` +
+    `<figcaption>${capOf(p)}</figcaption>` + (p.video ? '<i class="clip-mark" aria-label="clip"></i>' : '');
+  return f;
+}
+/* Frame padding as a share of the print's width: [top, side, bottom], the same numbers as the CSS. */
+const FRAME_PAD = { none: [0, 0, 0], rounded: [0, 0, 0], white: [.035, .035, .035], polaroid: [.05, .05, .19], film: [.09, .024, .09], tape: [.03, .03, .03] };
+function sizeTo(f, p, maxW, maxH) {
+  const [t, s, b] = FRAME_PAD[T.s.frame];
+  const perW = (1 - 2 * s) / AR[p.shape] + t + b;
+  f.style.width = Math.max(60, Math.min(maxW, maxH / perW)) + 'px';
+}
+
+/* ---------- The hero, on the stage (B) or in the story (D) ---------- */
+function compose(host, list, at, animate, force) {
+  const p = list[at];
+  const bd = host.querySelector('.bd'), backs = host.querySelector('.backs'), hb = host.querySelector('.hero-box');
+  const c = colorsOf(p);
+  bd.style.setProperty('--c1', c[0]); bd.style.setProperty('--c2', c[1]); bd.style.setProperty('--c3', c[2]);
+  bd.style.setProperty('--blur', `url(${photo(p, 'tiny')})`);
+  backs.innerHTML = ''; hb.innerHTML = '';
+  const box = hb.getBoundingClientRect();
+  const mode = force || T.s.hero, sc = sceneOf(p);
+  if (mode === 'bleed' || mode === 'fit') {
+    const f = document.createElement('div');
+    f.className = 'hero-img ' + mode;
+    f.dataset.id = p.id;
+    f.style.setProperty('--fx', (sc.fx * 100).toFixed(1) + '%'); f.style.setProperty('--fy', (sc.fy * 100).toFixed(1) + '%');
+    f.innerHTML = `<img alt="${altOf(p)}" src="${photo(p, 'lg')}" draggable="false"><i class="tone"></i>`;
+    if (mode === 'fit') {
+      const a = AR[p.shape];
+      let w = box.width, h = w / a;
+      if (h > box.height) { h = box.height; w = h * a; }
+      Object.assign(f.style, { left: (box.width - w) / 2 + 'px', top: (box.height - h) / 2 + 'px', width: w + 'px', height: h + 'px' });
+      f.classList.add(w < box.width - 2 ? 'narrow' : 'wide');
+    }
+    if (mode === 'bleed') {
+      const a = AR[p.shape], ba = box.width / box.height;
+      const cx = a > ba ? ba / a : 1, cy = a < ba ? a / ba : 1;
+      const pos = (f0, c) => c >= 1 ? 50 : clamp((f0 - c / 2) / (1 - c), 0, 1) * 100;
+      f.style.setProperty('--fx', pos(sc.fx, cx).toFixed(1) + '%'); f.style.setProperty('--fy', pos(sc.fy, cy).toFixed(1) + '%');
+    }
+    hb.append(f);
+  } else {
+    const k = mode === 'pile' ? .76 : .92;
+    const front = ph(p, 'flow top', 'lg');
+    sizeTo(front, p, box.width * k, box.height * k);
+    hb.append(front);
+    if (mode === 'pile') {
+      const others = [1, 2].map(n => list[(at + n) % list.length]).filter((q, i, arr) => q !== p && arr.indexOf(q) === i);
+      others.forEach((q, i) => { const b = ph(q, 'flow b' + i); b.tabIndex = -1; sizeTo(b, q, box.width * .66, box.height * .66); backs.append(b); });
+    }
+  }
+  for (const el of [hb, bd]) { el.classList.remove('enter'); if (animate && !T.calm) { void el.offsetWidth; el.classList.add('enter'); } }
+}
+
+/* ---------- B: the stage ---------- */
+function renderStage(s) {
+  const st = $('#stage');
+  st.querySelector('.empty')?.remove();
+  ST.heroes = s.data.years.slice(0, 10);
+  if (ST.at >= ST.heroes.length) ST.at = 0;
+  const dots = $('#dots');
+  dots.innerHTML = '';
+  clearTimeout(T.timers.stage);
+  if (!ST.heroes.length) {
+    st.querySelector('.hero-box').innerHTML = ''; st.querySelector('.backs').innerHTML = '';
+    $('#st-ago').textContent = ''; $('#st-line').textContent = '';
+    emptyState(st);
+    return;
+  }
+  ST.heroes.forEach((y, i) => {
+    const d = document.createElement('button');
+    d.innerHTML = '<span><i></i></span>';
+    d.setAttribute('aria-label', `${y.year}, ${agoSaid(y.ago)}`);
+    d.onclick = () => stageShow(i, true);
+    dots.append(d);
+  });
+  stageShow(ST.at, false);
+}
+function stageShow(i, animate) {
+  ST.at = (i + ST.heroes.length) % ST.heroes.length;
+  const y = ST.heroes[ST.at];
+  compose($('#stage'), y.picks, 0, animate);
+  $('#st-ago').textContent = agoSaid(y.ago);
+  $('#st-line').textContent = hideWords() ? `${y.year}` : `${y.year} · ${y.events.slice(0, 2).join(', ')}`;
+  document.querySelectorAll('#dots button').forEach((d, k) => { d.classList.toggle('on', k === ST.at); d.classList.toggle('done', k < ST.at); });
+  clearTimeout(T.timers.stage);
+  if (!T.calm && ST.heroes.length > 1) T.timers.stage = setTimeout(() => stageShow(ST.at + 1, true), 7000);
+}
+$('#st-prev').onclick = () => stageShow(ST.at - 1, true);
+$('#st-next').onclick = () => stageShow(ST.at + 1, true);
+let pend = null;
+$('#stage').addEventListener('pointermove', e => {
+  if (pend || T.s.parallax !== true || T.calm) return;
+  pend = requestAnimationFrame(() => {
+    pend = null;
+    const b = $('#stage').getBoundingClientRect();
+    $('#stage').style.setProperty('--mx', (((e.clientX - b.left) / b.width - .5) * 2).toFixed(3));
+    $('#stage').style.setProperty('--my', (((e.clientY - b.top) / b.height - .5) * 2).toFixed(3));
+  });
+});
+$('#stage').addEventListener('pointerleave', () => { $('#stage').style.setProperty('--mx', 0); $('#stage').style.setProperty('--my', 0); });
+
+/* ---------- D: the story ---------- */
+function renderStory(s) {
+  SY.chapters = s.data.years.map(y => ({ y, slides: y.picks.slice(0, 5) }));
+  const segs = $('#segs');
+  segs.innerHTML = '';
+  SY.chapters.forEach(() => { const sp = document.createElement('span'); sp.innerHTML = '<i></i>'; segs.append(sp); });
+  const card = $('#sy-card');
+  card.hidden = true; card.innerHTML = '';
+  clearTimeout(T.timers.story);
+  if (!SY.chapters.length) {
+    const st = $('#story');
+    st.querySelector('.hero-box').innerHTML = ''; st.querySelector('.backs').innerHTML = '';
+    card.hidden = false; emptyState(card);
+    return;
+  }
+  if (SY.ch >= SY.chapters.length) { SY.ch = 0; SY.sl = 0; }
+  storyGo(SY.ch, SY.sl, false);
+}
+function storyGo(ch, sl, animate) {
+  SY.ch = ch; SY.sl = sl;
+  const c = SY.chapters[ch], p = c.slides[sl];
+  compose($('#story'), c.slides, sl, animate);
+  $('#sy-ago').textContent = agoSaid(c.y.ago);
+  const wd = utc(p.y, p.m, p.d).toLocaleDateString(undefined, { weekday: 'long', timeZone: 'UTC' });
+  $('#sy-when').textContent = `${wd} ${fmtDay(p)} ${p.y}`;
+  $('#sy-event').textContent = hideWords() ? String(c.y.year) : c.y.events[0];
+  $('#sy-meta').textContent = `${sl + 1} of ${c.slides.length} chosen from ${plural(c.y.photos.length, 'photo')}`;
+  const film = $('#sy-film');
+  film.innerHTML = '';
+  c.slides.forEach((q, k) => {
+    const im = document.createElement('img');
+    im.src = photo(q, 'sm'); im.alt = ''; im.className = k === sl ? 'on' : '';
+    film.append(im);
+  });
+  document.querySelectorAll('#segs span i').forEach((bar, k) => { bar.style.width = k < ch ? '100%' : k > ch ? '0%' : (100 * (sl + 1) / c.slides.length) + '%'; });
+  clearTimeout(T.timers.story);
+  if (!T.calm) T.timers.story = setTimeout(() => storyStep(1), 5000);
+}
+function storyStep(n) {
+  if (!SY.chapters.length) return;
+  let ch = SY.ch, sl = SY.sl + n;
+  if (sl >= SY.chapters[ch].slides.length) { ch = (ch + 1) % SY.chapters.length; sl = 0; }
+  if (sl < 0) { ch = Math.max(0, ch - 1); sl = ch === SY.ch ? 0 : SY.chapters[ch].slides.length - 1; }
+  storyGo(ch, sl, true);
+}
+$('#sy-back').onclick = () => storyStep(-1);
+$('#sy-fwd').onclick = () => storyStep(1);
+
+/* ---------- B: the wall ---------- */
+function shareOut(years, budget) {
+  const per = years.map(() => []);
+  let total = 0;
+  const cursor = years.map(() => 0);
+  for (let round = 0; total < budget; round++) {
+    let moved = false;
+    years.forEach((y, i) => {
+      const take = round === 0 ? Math.min(3, y.picks.length) : 1;
+      for (let k = 0; k < take && cursor[i] < y.picks.length && total < budget; k++) { per[i].push(y.picks[cursor[i]++]); total++; moved = true; }
+    });
+    if (!moved) break;
+  }
+  return { per, total };
+}
+const PILE_MAX = 7, COLLAGE_MAX = 5, YEARS_MAX = 12, WALL_BUDGET = 60;
+function damp(n) { return clamp(1 - (n - 8) / 16, .4, 1); }
+function renderWall(s) {
+  const el = $('#wall'), foot = $('#wall-foot'), data = s.data, L = T.s.layout;
+  el.innerHTML = ''; foot.innerHTML = '';
+  $('#wall-title').textContent = data.total ? `Every year ${RANGE_SAID[s.scope]}` : '';
+  const picks = data.years.reduce((n, y) => n + y.picks.length, 0);
+  const years = L === 'grid' || T.allYears ? data.years : data.years.slice(0, YEARS_MAX);
+  let note = '', caps = '';
+  el.hidden = !data.total;
+  document.querySelectorAll('.edge').forEach(b => { b.hidden = !data.total; });
+  if (!data.total) {
+    note = '';
+    caps = 'An empty day: nothing to treat. The stage and the story show the nearest days instead, on a plain backdrop.';
+  } else if (L === 'grid') {
+    const shown = shareOut(data.years, WALL_BUDGET);
+    let least = 1;
+    data.years.forEach((y, yi) => {
+      const block = document.createElement('section');
+      block.className = 'yblock';
+      const dm = damp(shown.per[yi].length); least = Math.min(least, dm);
+      block.style.setProperty('--damp', dm);
+      el.append(yblock(y, shown.per[yi], dm));
+    });
+    note = `${shown.total} shown of ${data.total.toLocaleString()} · ${data.total - picks} burst frames folded`;
+    caps = `Mosaic: at most ${WALL_BUDGET} tiles, shared out a few a year. A year with more than 8 tiles tilts less` +
+      (least < 1 ? ` (the busiest here keeps ${Math.round(least * 100)}% of the tilt).` : '.');
+  } else if (L === 'collage') {
+    const wrap = document.createElement('div');
+    wrap.className = 'cards';
+    years.forEach(y => wrap.append(collageCard(y)));
+    el.append(wrap);
+    note = `${years.length} of ${data.years.length} years · at most ${COLLAGE_MAX} a year`;
+    caps = `Collage: at most ${COLLAGE_MAX} a year; the template follows the count and the hero's shape (a tall hero gets the tall slot). The rest is "+N", and after ${YEARS_MAX} years, "More years".`;
+  } else {
+    const wrap = document.createElement('div');
+    wrap.className = 'piles';
+    years.forEach(y => wrap.append(pile(y)));
+    el.append(wrap);
+    note = `${years.length} of ${data.years.length} years · at most ${PILE_MAX} a pile`;
+    caps = `Piles: at most ${PILE_MAX} a year, the hero on top and six peeking, so a pile never grows; the rest is a "+N" chip. After ${YEARS_MAX} piles, "More years". Hover or focus a print: it straightens and comes to the top.`;
+  }
+  if (data.total && L !== 'grid' && data.years.length > YEARS_MAX && !T.allYears) {
+    const more = document.createElement('button');
+    more.textContent = `More years (${data.years.length - YEARS_MAX})`;
+    more.onclick = () => { T.allYears = true; renderWall(App.state); };
+    foot.append(more);
+  }
+  if (data.total) { const lib = document.createElement('button'); lib.textContent = seeAllSaid(data.total); foot.append(lib); }
+  const g = document.createElement('div'); g.className = 'grain'; el.append(g);
+  $('#wall-note').textContent = note;
+  const busy = data.total ? `${plural(data.total, 'photo')} in ${plural(data.years.length, 'year')}; ${picks.toLocaleString()} moments after folding bursts. ` : '';
+  $('#caps').textContent = busy + caps;
+}
+const RANGE_SAID = { day: 'on this day', week: 'in this week', month: 'in this month' };
+function yblock(y, list, dm) {
+  const block = document.createElement('section');
+  block.className = 'yblock';
+  block.style.setProperty('--damp', dm);
+  const ev = words(`${y.events[0]}${y.events.length > 1 ? ' +' + (y.events.length - 1) : ''}`);
+  block.innerHTML = `<div class="ymark"><b>${y.year}</b><span>${agoSaid(y.ago)}</span><em>${ev}</em></div>`;
+  list.forEach((p, i) => {
+    const span = i === 0 && list.length >= 3 ? 'big' : p.shape === 'l' && i % 3 === 1 ? 'w2' : p.shape === 'p' && i % 4 === 2 ? 'h2' : '';
+    block.append(ph(p, 'cell ' + span));
+  });
+  return block;
+}
+function collageCard(y) {
+  const card = document.createElement('article');
+  card.className = 'ycard';
+  card.innerHTML = `<header><b>${y.year}</b><span>${agoSaid(y.ago)}${hideWords() ? '' : ' · ' + y.events[0]}</span></header>`;
+  const n = Math.min(COLLAGE_MAX, y.picks.length), shown = y.picks.slice(0, n), tall = shown[0].shape !== 'l';
+  const T5 = {
+    1: [[`"a"`], '1fr', shown[0].shape === 'p' ? '340px' : '230px'],
+    2: [[`"a b"`], tall ? '1fr 1fr' : '3fr 2fr', '210px'],
+    3: tall ? [[`"a b"`, `"a c"`], '1fr 1fr', '120px 120px'] : [[`"a a"`, `"b c"`], '1fr 1fr', '160px 110px'],
+    4: tall ? [[`"a b"`, `"a c"`, `"a d"`], '3fr 2fr', '84px 84px 84px'] : [[`"a a a"`, `"b c d"`], '1fr 1fr 1fr', '170px 96px'],
+    5: tall ? [[`"a b c"`, `"a d e"`], '2fr 1fr 1fr', '124px 124px'] : [[`"a a b"`, `"a a c"`, `"d e e"`], '1fr 1fr 1fr', '92px 92px 110px'],
+  }[n];
+  const grid = document.createElement('div');
+  grid.className = 'tpl';
+  Object.assign(grid.style, { gridTemplateAreas: T5[0].join(' '), gridTemplateColumns: T5[1], gridTemplateRows: T5[2] });
+  shown.forEach((p, i) => {
+    const f = ph(p, 'cell');
+    f.style.gridArea = 'abcde'[i];
+    if (i === n - 1 && y.picks.length > n) f.insertAdjacentHTML('beforeend', `<span class="more">+${y.picks.length - n}</span>`);
+    grid.append(f);
+  });
+  card.append(grid);
+  return card;
+}
+function pile(y) {
+  const wrap = document.createElement('section');
+  const box = document.createElement('div');
+  box.className = 'ypile' + (y.picks.length <= 2 ? ' few' : '');
+  const shown = y.picks.slice(0, PILE_MAX), r = rng(hash('pile' + y.year));
+  shown.forEach((p, i) => {
+    const f = ph(p, 'flow in-pile s-' + p.shape);
+    let x = 50, yy = 47;
+    if (i) { const a = i * 2.399 + r() * .5, rad = .75 + r() * .3; x = 50 + Math.cos(a) * 22 * rad; yy = 47 + Math.sin(a) * 15 * rad; }
+    Object.assign(f.style, { left: x + '%', top: yy + '%', zIndex: 20 - i });
+    box.append(f);
+  });
+  const extra = y.picks.length - shown.length;
+  wrap.append(box);
+  const label = document.createElement('div');
+  label.className = 'plabel';
+  label.innerHTML = `<b>${y.year}</b><span>${agoSaid(y.ago)}${hideWords() ? '' : ' · ' + y.events[0]}</span>` + (extra > 0 ? `<button class="plus" data-id="${y.picks[PILE_MAX].id}">+${extra} more</button>` : '');
+  wrap.append(label);
+  return wrap;
+}
+
+/* ---------- The panel ---------- */
+function buildPanel() {
+  const P = $('#panel');
+  const btn = (id, pr) => `<button data-preset="${id}" aria-pressed="false">${pr.name}${BEST[id] ? ' <span class="best">best</span>' : ''}<small>${pr.note}</small></button>`;
+  let h = `<button class="chip panel-close" id="panel-close" aria-label="Close the treatments">&#10005;</button><h2>Presets</h2><div class="presets lead">`;
+  for (const id of LEAD_PRESETS) h += btn(id, PRESETS[id]);
+  h += '</div><details class="more-presets"><summary>More presets</summary><div class="presets">';
+  for (const [id, pr] of Object.entries(PRESETS)) if (!LEAD_PRESETS.includes(id)) h += btn(id, pr);
+  h += '</div></details>';
+  for (const g of CONTROLS) {
+    h += `<h2>${g.group}</h2>`;
+    for (const c of g.items) {
+      const id = 'c-' + c.k;
+      if (c.type === 'select') h += `<div class="ctl"><label for="${id}">${c.label}</label><select id="${id}" data-k="${c.k}">${c.opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`;
+      else if (c.type === 'range') h += `<div class="ctl"><label for="${id}">${c.label}</label><input type="range" id="${id}" data-k="${c.k}" min="${c.min}" max="${c.max}" step="${c.step}"><output for="${id}" id="${id}-o"></output></div>`;
+      else h += `<div class="ctl check${c.motion ? ' motion' : ''}"><label for="${id}">${c.label}</label><input type="checkbox" id="${id}" data-k="${c.k}"></div>`;
+    }
+  }
+  h += `<h2>Comfort</h2><div class="ctl check"><label for="c-calm">Calm: no motion, no tilt</label><input type="checkbox" id="c-calm"></div>
+    <p class="hint">${reduceMotion ? 'This device asks for reduced motion, so calm started on.' : 'Calm starts on by itself when the device asks for reduced motion.'} Hover or focus a tilted print and it straightens.</p>
+    <div class="caps" id="caps"></div>`;
+  P.innerHTML = h;
+  P.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { T.s = { ...PRESETS[b.dataset.preset] }; T.allYears = false; render(App.state); });
+  P.querySelectorAll('[data-k]').forEach(inp => inp.addEventListener('input', () => {
+    const k = inp.dataset.k;
+    T.s[k] = inp.type === 'checkbox' ? inp.checked : inp.type === 'range' ? Number(inp.value) : inp.value;
+    if (inp.type === 'range') apply(); else render(App.state);
+  }));
+  $('#c-calm').addEventListener('input', e => { T.calm = e.target.checked; render(App.state); });
+  $('#panel-close').onclick = () => panel(false);
+}
+function panel(open) {
+  document.body.classList.toggle('panel-open', open);
+  $('#panel-toggle').setAttribute('aria-expanded', String(open));
+}
+$('#panel-toggle').onclick = () => panel(!document.body.classList.contains('panel-open'));
+$('#view').onchange = e => { document.body.dataset.view = e.target.value; render(App.state); };
+function apply() {
+  const b = document.body, s = T.s;
+  Object.assign(b.dataset, { layout: s.layout, frame: s.frame, depth: s.depth, grade: s.grade, grain: s.grain ? 'on' : 'off',
+    hero: s.hero, backdrop: s.backdrop, edge: s.edge ? 'on' : 'off', kb: s.kb && !T.calm ? 'on' : 'off',
+    parallax: s.parallax && !T.calm ? 'on' : 'off', calm: T.calm ? 'on' : 'off' });
+  b.style.setProperty('--tilt-eff', T.calm ? 0 : s.tilt);
+  b.style.setProperty('--vig', s.vig / 100);
+  for (const k of KEYS) {
+    const inp = document.querySelector(`[data-k="${k}"]`);
+    if (!inp) continue;
+    if (inp.type === 'checkbox') inp.checked = !!s[k]; else inp.value = s[k];
+    const o = document.getElementById('c-' + k + '-o');
+    if (o) o.textContent = s[k] + (CONTROLS.flatMap(g => g.items).find(c => c.k === k).unit || '');
+  }
+  $('#c-calm').checked = T.calm;
+  document.querySelectorAll('.ctl.motion, #c-tilt').forEach(el => (el.closest('.ctl') || el).classList.toggle('off', T.calm));
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    const pr = PRESETS[btn.dataset.preset];
+    btn.setAttribute('aria-pressed', String(KEYS.every(k => pr[k] === s[k])));
+  });
+}
+function render(s) {
+  const k = `${s.mode}|${s.anchor.m}-${s.anchor.d}|${s.scope}`;
+  if (k !== T.key) { T.key = k; ST.at = 0; SY.ch = 0; SY.sl = 0; T.allYears = false; }
+  apply();
+  $('#cl-stub').hidden = true;
+  renderStage(s);
+  renderStory(s);
+  renderCloud(s);
+  renderWall(s);
+}
+let resizeT = null;
+addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (ST.heroes.length) stageShow(ST.at, false); if (SY.chapters.length) storyGo(SY.ch, SY.sl, false); }, 160); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('.ph[data-id]')) Lightbox.show(Number(e.target.dataset.id));
+});
+/* The lightbox shows the generated picture, not the core's gradient. */
+Lightbox.draw = (orig => function () {
+  orig.call(this);
+  const p = this.list[this.at];
+  this.el.querySelector('.lb-pic').style.background = `#000 center / contain no-repeat url("${photo(p, 'lg')}")`;
+  if (hideWords()) this.el.querySelector('.lb-cap').innerHTML = `<strong>${p.y}</strong> · ${agoSaid(THIS_YEAR - p.y)}<span class="lb-count">${this.at + 1} of ${this.list.length}</span>`;
+})(Lightbox.draw);
+
+/* ---------- v2: the cloud of people and tags (keywords) for the shown day, week or month ----------
+   Each entry is sized by how much it stands out against the whole library: its share of the photos here over its share
+   of the library's photos (the "lift"), weighted by its photos here (count x log2 lift), so a rare guest seen all
+   Christmas outranks someone in every photo of every month. "Count" sizes by photos alone. Each kind is sized against
+   its own kind: a tag and a person are counted differently. Names show only in the owner's view. */
+const FULL_NAME = { Rowan: 'Rowan Thackeray', Ada: 'Ada Pemberton', Mina: 'Mina Alvarado', Theo: 'Theo Lindqvist',
+  Juniper: 'Juniper Okafor', Elsie: 'Elsie Marchetti', Otto: 'Otto Brennan', Wren: 'Wren Castellano' };
+const TAGS_OF = {
+  'Snow day': ['Seasons/Snow'], 'New Year walk': ['Events/New Year', 'Activities/Walking'], 'Sledging': ['Seasons/Snow', 'Activities/Sledging'],
+  'Half-term trip': ['Events/Trip'], 'Kite flying': ['Activities/Kites', 'Places/Park'], 'Muddy hike': ['Activities/Hiking'],
+  'Egg hunt': ['Events/Easter'], 'Blossom walk': ['Activities/Walking'], 'Allotment': ['Places/Allotment', 'Activities/Gardening'],
+  'Bluebell wood': ['Places/Woods', 'Activities/Hiking'], 'Beach day': ['Places/Beach'], 'Sports day': ['Events/School', 'Activities/Sport'],
+  'Camping': ['Activities/Camping'], 'Lake swim': ['Places/Lake', 'Activities/Swimming'], 'Road trip': ['Events/Trip'],
+  'Seaside holiday': ['Places/Beach', 'Events/Holiday'], 'First day of school': ['Events/School'], 'Harvest fair': ['Events/Fair'],
+  'Pumpkin patch': ['Events/Halloween'], 'Leaf piles': ['Seasons/Autumn'], 'Bonfire night': ['Events/Fireworks'],
+  'Rainy museum day': ['Places/Museum'], 'Tree decorating': ['Events/Christmas'], 'Winter fair': ['Events/Fair', 'Events/Christmas'],
+  'Birthday party': ['Events/Birthday'], 'Parkrun': ['Activities/Running'], 'Dance recital': ['Activities/Dance'], 'Garden': ['Activities/Gardening'],
+  "Grandparents' visit": ['Events/Family visit'], 'Football match': ['Activities/Football'], 'Park': ['Places/Park'], 'Picnic': ['Activities/Picnic'],
+};
+const KIND = {
+  person: { one: 'Person', many: 'People', icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>' },
+  keyword: { one: 'Tag', many: 'Tags', icon: '<path d="M3 12V3h9l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.2"/>' },
+};   /* Galleries (folders) were dropped by the owner, 2026-12-06: the cloud is people and tags only. */
+const CL = { kind: 'all', size: 'lift' };
+function esc(t) { return String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]); }
+function itemsOf(p) {
+  if (p._it) return p._it;
+  const it = [];
+  for (const n of p.people) it.push({ kind: 'person', key: 'p:' + n, label: n === PET ? PET : FULL_NAME[n] || n, path: n === PET ? 'Pets/Pip' : `People/${FULL_NAME[n] || n}` });
+  for (const t of TAGS_OF[p.event] || [`Events/${p.event}`]) it.push({ kind: 'keyword', key: 'k:' + t, label: t.split('/').pop(), path: t });
+  if (!p.faces && hash('l' + p.id) % 2) it.push({ kind: 'keyword', key: 'k:Subjects/Landscape', label: 'Landscape', path: 'Subjects/Landscape' });
+  return (p._it = it);
+}
+/* The whole library's counts, once: in the app, one grouped query per kind (or counts kept beside the index). */
+let BASE = null;
+function baseline() {
+  if (BASE) return BASE;
+  const counts = new Map();
+  let total = 0;
+  for (let y = FIRST_YEAR; y <= THIS_YEAR; y++) for (let m = 1; m <= 12; m++) for (let d = 1; d <= daysIn(y, m); d++) {
+    if (!dayCount(y, m, d, 'typical', null)) continue;
+    const id = `typical||${key(y, m, d)}`, had = cache.has(id);
+    for (const p of dayPhotos(y, m, d, 'typical', null)) { total++; for (const it of itemsOf(p)) counts.set(it.key, (counts.get(it.key) || 0) + 1); }
+    if (!had) cache.delete(id);
+  }
+  return (BASE = { counts, total });
+}
+function cloudItems(data) {
+  const base = baseline(), map = new Map();
+  for (const y of data.years) for (const p of y.photos) for (const it of itemsOf(p)) {
+    let e = map.get(it.key);
+    if (!e) map.set(it.key, e = { ...it, c: 0, photos: [], years: new Set() });
+    e.c++; e.photos.push(p); e.years.add(p.y);
+  }
+  for (const e of map.values()) {
+    const C = Math.max(base.counts.get(e.key) || 0, e.c);
+    e.lift = (e.c / data.total) / (C / base.total);
+    e.stand = e.c * Math.log2(Math.max(1, e.lift));
+  }
+  return [...map.values()];
+}
+function liftSaid(l) { return (l >= 10 ? Math.round(l) : l.toFixed(1)) + '×'; }
+function renderCloud(s) {
+  const span = s.scope === 'day' ? 'this day' : s.scope === 'week' ? 'this week' : 'this month';
+  $('#cl-title').textContent = `Who and what ${span} holds`;
+  document.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === CL.kind)));
+  document.querySelectorAll('[data-size]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.size === CL.size)));
+  const box = $('#cl-items'), legend = $('#cl-legend'), data = s.data;
+  box.innerHTML = ''; legend.innerHTML = '';
+  if (!data.total) {
+    box.innerHTML = `<p class="cl-empty">No photos ${span} in any year, so there is nothing to size.</p>`;
+    $('#cl-note').textContent = '';
+    return;
+  }
+  const all = cloudItems(data), minC = data.total >= 25 ? 2 : 1;
+  const kinds = CL.kind === 'all' ? ['person', 'keyword'] : [CL.kind];
+  const shown = [];
+  for (const k of kinds) {
+    const list = all.filter(e => e.kind === k && e.c >= minC).map(e => ({ ...e, w: CL.size === 'lift' ? e.stand : e.c }))
+      .sort((a, b) => b.w - a.w || b.c - a.c).slice(0, CL.kind === 'all' ? 12 : 30);
+    const top = Math.max(1e-9, ...list.map(e => e.w));
+    list.forEach(e => { e.t = e.w > 0 ? Math.sqrt(e.w / top) : 0; });
+    shown.push(...list);
+    const n = all.filter(e => e.kind === k).length;
+    legend.insertAdjacentHTML('beforeend', `<span class="cl-item k-${k}" style="border:0;background:none;padding:0"><i></i>${KIND[k].many}: ${list.length} of ${n}</span>`);
+  }
+  shown.sort((a, b) => b.t - a.t || b.c - a.c);
+  const arranged = [];
+  shown.forEach((e, i) => { if (i % 2) arranged.push(e); else arranged.unshift(e); });   // the biggest in the middle
+  const hide = hideWords();
+  for (const e of arranged) {
+    const b = document.createElement('button');
+    b.className = `cl-item k-${e.kind}` + (CL.size === 'lift' && e.lift < 1 ? ' under' : '');
+    b.style.setProperty('--fs', (0.78 + 1.45 * e.t).toFixed(2) + 'rem');
+    const icon = `<svg viewBox="0 0 24 24" aria-hidden="true">${KIND[e.kind].icon}</svg>`;
+    if (hide) {
+      b.classList.add('redacted');
+      b.setAttribute('aria-hidden', 'true');
+      b.tabIndex = -1;
+      b.innerHTML = `${icon}<i style="--w:${(2.5 + 4 * e.t).toFixed(1)}em"></i>`;
+    } else {
+      b.innerHTML = `${icon}${esc(e.label)}<small>${CL.size === 'lift' ? liftSaid(e.lift) : e.c}</small>`;
+      b.title = `${KIND[e.kind].one}: ${e.path}\n${plural(e.c, 'photo')} here, in ${plural(e.years.size, 'year')}\n${liftSaid(e.lift)} as often as across the whole library`;
+      b.onclick = () => openStub(e, s);
+    }
+    box.append(b);
+  }
+  $('#cl-note').textContent = hide
+    ? 'Share preview: a shared view never carries a name or tag, so the cloud is blank. Your own view shows them.'
+    : CL.size === 'lift'
+      ? `Sized by how much each stands out ${span} against the whole library: the small number is how many times as often it appears here as across all ${base().toLocaleString()} photos, and the size weights that by its photos. Each kind is sized against its own. Faded: seen here less than usual. Click one to open it in the library.`
+      : 'Sized by how many photos it is in here (the small number). Click one to open it in the library.';
+}
+function base() { return baseline().total; }
+function openStub(e, s) {
+  const st = $('#cl-stub');
+  const ys = [...e.years].sort((a, b) => b - a);
+  const range = s.scope === 'day' ? fmtDay(s.anchor) : s.scope === 'week' ? scopeTitle(s) : MONTHS[s.anchor.m - 1];
+  const picks = e.photos.filter(p => !p.dupOf).slice(0, 8);
+  st.innerHTML = `<span class="stub-tag">Mock-up stub</span><h3>Opens the library grid</h3>
+    <dl><dt>Dates</dt><dd>${range}, every year (${ys.length > 1 ? ys[ys.length - 1] + '–' + ys[0] : ys[0]})</dd>
+    <dt>${KIND[e.kind].one}</dt><dd>${esc(e.path)}</dd><dt>Photos</dt><dd>${plural(e.c, 'photo')} in ${plural(e.years.size, 'year')}</dd>
+    <dt>Stands out</dt><dd>${liftSaid(e.lift)} as often as across the library</dd></dl>
+    <div class="mini">${picks.map(p => `<img alt="" src="${photo(p, 'sm')}">`).join('')}</div>
+    <p>In the app this is the normal Library grid, filtered to these dates and this ${KIND[e.kind].one.toLowerCase()}, with every tool it already has. Nothing opens in the mock-up.</p>
+    <div class="row"><button id="stub-close">Close</button></div>`;
+  st.hidden = false;
+  $('#stub-close').onclick = () => { st.hidden = true; };
+  $('#stub-close').focus();
+}
+document.querySelectorAll('[data-kind]').forEach(b => { b.onclick = () => { CL.kind = b.dataset.kind; renderCloud(App.state); }; });
+document.querySelectorAll('[data-size]').forEach(b => { b.onclick = () => { CL.size = b.dataset.size; renderCloud(App.state); }; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#cl-stub').hidden = true; });
+
+/* ---------- v2: "Share preview": the page as a shared view would show it ---------- */
+function setPreview(on) {
+  T.preview = on;
+  $('#preview-toggle').setAttribute('aria-pressed', String(on));
+  $('#preview-banner').hidden = !on;
+  $('#cl-stub').hidden = true;
+}
+$('#preview-toggle').onclick = () => { setPreview(!T.preview); render(App.state); };
+
+/* ---------- v2: the share sheet draws the treatment on screen ---------- */
+function optSaid(k, v) {
+  const c = [FRAME_CONTROL, ...CONTROLS.flatMap(g => g.items)].find(x => x.k === k);
+  const o = c && c.opts && c.opts.find(x => x[0] === v);
+  return (o ? o[1] : String(v)).toLowerCase();
+}
+function treatmentSaid(kind) {
+  const s = T.s, one = kind === 'photo';
+  return [optSaid('frame', s.frame), T.calm ? 'no tilt (calm)' : `tilt ${s.tilt}°`, `depth ${s.depth}`, `vignette ${s.vig}%`,
+    optSaid('grade', s.grade), s.grain ? 'grain' : '', `backdrop ${optSaid('backdrop', s.backdrop)}`,
+    one ? 'one print' : optSaid('layout', s.layout)].filter(Boolean).join(' · ');
+}
+Share.paintThumb = (el, p) => { el.style.backgroundImage = `url("${photo(p, 'sm')}")`; };
+Share.note = c => c.total ? `Made as you see it: ${treatmentSaid(c.kind)}. The frame is set in code. Captions say only the year.` : '';
+Share.renderPreview = (box, c) => inShare(() => sharePreview(box, c));
+function sharePreview(box, c) {
+  box.classList.add('tp');
+  if (c.kind === 'photo') {
+    /* One photo is shared as a print: the page's frame, tilt, depth, vignette and colour, over its backdrop (a print
+       on black when the backdrop is black). Full bleed would drop every treatment but the vignette. */
+    const p = c.photo, ar = p.shape === 'p' ? 4 / 5 : p.shape === 's' ? 1 : 4 / 3;
+    const st = document.createElement('div');
+    st.className = 'sh-stage';
+    st.style.aspectRatio = String(ar);
+    st.style.width = `min(100%, ${Math.round(52 * ar)}vh)`;
+    st.innerHTML = '<div class="bd"></div><div class="hb-area backs"></div><div class="hb-area hero-box"></div><div class="grain"></div>';
+    box.append(st);
+    compose(st, [p], 0, false, 'framed');
+    return;
+  }
+  const wall = document.createElement('div');
+  wall.className = 'sh-wall' + (c.kind === 'year' || c.years.length === 1 ? ' single' : '');
+  const lead = c.years[0].hero || c.years[0].picks[0], cc = colorsOf(lead);
+  wall.style.setProperty('--sh-bg', `linear-gradient(160deg, color-mix(in oklab, ${cc[0]} 50%, #000), color-mix(in oklab, ${cc[2]} 40%, #000))`);
+  const years = c.years.slice(0, c.kind === 'year' ? 1 : 4), L = T.s.layout;
+  if (L === 'grid') years.forEach(y => wall.append(yblock(y, y.picks.slice(0, 8), damp(Math.min(8, y.picks.length)))));
+  else {
+    const w = document.createElement('div');
+    w.className = L === 'pile' ? 'piles' : 'cards';
+    years.forEach(y => w.append(L === 'pile' ? pile(y) : collageCard(y)));
+    wall.append(w);
+  }
+  wall.insertAdjacentHTML('beforeend', '<div class="grain"></div>');
+  box.append(wall);
+  if (c.years.length > years.length) box.insertAdjacentHTML('beforeend', `<p class="sh-more">The file holds all ${c.years.length} years; the preview shows the first ${years.length}.</p>`);
+}
+
+/* ---------- v2: the app's tabs (a stub: only Today is drawn) ---------- */
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(T.timers.toast);
+  T.timers.toast = setTimeout(() => { t.hidden = true; }, 2800);
+}
+document.querySelectorAll('[data-stub]').forEach(b => { b.onclick = () => toast(`Mock-up: this tab would open ${b.dataset.stub}. Today (Home) stays the first tab.`); });
+
+/* The link carries a preset and the switches: #preset=polaroid&mode=busy&date=06-14&view=story&theme=light&calm=1&panel=1
+   v2 adds: frames=1 (the frame picker), cloud=person|keyword, size=count, preview=1, share=photo|year|day|week|month,
+   stub=1 (opens the first cloud entry's stub). */
+(() => {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (['all', 'person', 'keyword'].includes(q.get('cloud'))) CL.kind = q.get('cloud');
+  if (['lift', 'count'].includes(q.get('size'))) CL.size = q.get('size');
+  if (q.get('preview') === '1') setPreview(true);
+  if (PRESETS[q.get('preset')]) T.s = { ...PRESETS[q.get('preset')] };
+  if (q.get('calm')) T.calm = q.get('calm') === '1';
+  if (['both', 'wall', 'story'].includes(q.get('view'))) { document.body.dataset.view = q.get('view'); $('#view').value = q.get('view'); }
+  else document.body.dataset.view = 'both';
+  if (['dark', 'light'].includes(q.get('theme'))) try { localStorage.setItem('otd-theme', q.get('theme')); } catch (e) { /* private window */ }
+  buildPanel();
+  panel(q.get('panel') ? q.get('panel') === '1' : innerWidth >= 1280);
+})();
+App.start(render);
+(() => {
+  const q = new URLSearchParams(location.hash.slice(1)), want = q.get('share');
+  if (SHARE_KINDS.some(k => k[0] === want)) {
+    const y = App.state.data.years[0];
+    Share.open(want === 'photo' && y ? { kind: 'photo', id: y.hero.id } : want === 'year' && y ? { kind: 'year', year: y.year } : { kind: want });
+  }
+  if (q.get('stub') === '1') { const first = $('#cl-items .cl-item:not(.redacted)'); if (first) first.click(); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <script src="common/theme-early.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TagPup - Status</title>
+    <link rel="icon" href="common/icons/status.ico">
+    <link rel="stylesheet" href="common/fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="common/chrome.css">
+    <link rel="stylesheet" href="common/icons.css">
+    <link rel="stylesheet" href="common/dark-select.css">
+    <link rel="stylesheet" href="common/roots-banner.css">
+    <link rel="stylesheet" href="common/dialog.css">
+</head>
+<body>
+    <div id="roots-banner" class="roots-banner hidden" role="alert">
+        <strong>This computer does not know where this library keeps its photos.</strong>
+        <span class="roots-banner-message"></span>
+    </div>
+    <!-- The header (web/common/chrome.js): every library's page, so no library pill. -->
+    <header id="chrome" class="chrome top">
+        <div class="chrome-page">
+        <nav aria-label="Sections">
+            <a href="#now">Now</a>
+            <a href="#needs">Needs you</a>
+            <a href="#jobs">Scheduled jobs</a>
+            <a href="#sync">Sync &amp; watcher</a>
+            <a href="#snapshots">Snapshots</a>
+            <a href="#server">Server</a>
+            <a href="#timeline">Recent activity</a>
+            <a href="#logs">Logs</a>
+        </nav>
+        <span id="updated" class="updated"></span>
+        </div>
+    </header>
+    <main>
+        <section id="now" aria-labelledby="now-title">
+            <h2 id="now-title">Now</h2>
+            <p id="now-summary" class="summary" aria-live="polite"></p>
+            <div id="now-body" class="body"><p class="none">Asking...</p></div>
+        </section>
+        <section id="needs" aria-labelledby="needs-title">
+            <h2 id="needs-title">Needs you</h2>
+            <div id="needs-body" class="body" aria-live="polite"><p class="none">Asking...</p></div>
+        </section>
+        <section id="jobs" aria-labelledby="jobs-title">
+            <details class="fold" data-fold="jobs">
+                <summary aria-describedby="jobs-folded jobs-status"><h2 id="jobs-title">Scheduled jobs</h2></summary>
+                <div id="jobs-body" class="body"><p class="none">Asking...</p></div>
+            </details>
+            <p id="jobs-folded" class="folded">Asking...</p>
+            <p id="jobs-status" class="poll-status" role="status"></p>
+        </section>
+        <section id="sync" aria-labelledby="sync-title">
+            <h2 id="sync-title">Sync &amp; watcher</h2>
+            <p id="sync-status" class="poll-status" role="status"></p>
+            <div id="sync-body" class="body"><p class="none">Asking...</p></div>
+        </section>
+        <section id="snapshots" aria-labelledby="snapshots-title">
+            <details class="fold" data-fold="snapshots">
+                <summary aria-describedby="snapshots-folded snapshots-status"><h2 id="snapshots-title">Snapshots</h2></summary>
+                <div id="snapshots-body" class="body"><p class="none">Asking...</p></div>
+            </details>
+            <p id="snapshots-folded" class="folded">Asking...</p>
+            <p id="snapshots-status" class="poll-status" role="status"></p>
+        </section>
+        <section id="server" aria-labelledby="server-title">
+            <details class="fold" data-fold="server">
+                <summary aria-describedby="server-folded server-status"><h2 id="server-title">Server</h2></summary>
+                <div id="server-body" class="body"><p class="none">Asking...</p></div>
+            </details>
+            <p id="server-folded" class="folded">Asking...</p>
+            <p id="server-status" class="poll-status" role="status"></p>
+        </section>
+        <section id="timeline" aria-labelledby="timeline-title">
+            <h2 id="timeline-title">Recent activity</h2>
+            <p id="timeline-status" class="poll-status" role="status"></p>
+            <div id="timeline-body" class="body"><p class="none">Asking...</p></div>
+            <button id="timeline-more" type="button" class="btn" disabled>More</button>
+        </section>
+        <section id="logs" aria-labelledby="logs-title">
+            <details class="fold" data-fold="logs">
+                <summary aria-describedby="logs-folded logs-status"><h2 id="logs-title">Logs</h2></summary>
+                <div id="log-list">
+                    <p id="log-kept" class="about"></p>
+                    <div id="log-sections"></div>
+                </div>
+                <div id="log-view" class="hidden">
+                    <div class="log-head">
+                        <button id="log-back" type="button" class="btn">Back to the list</button>
+                        <h3 id="log-title" class="log-title"></h3>
+                        <span id="log-state"></span>
+                        <span id="log-about" class="about"></span>
+                    </div>
+                    <div class="log-controls">
+                        <label>Level <select id="log-level"></select></label>
+                        <label>Text <input id="log-text" type="search" placeholder="Filter the lines" autocomplete="off"></label>
+                        <span id="log-run" class="chip hidden">Run <code id="log-run-tag"></code>
+                            <button id="log-run-clear" type="button" class="link" aria-label="Show every run's lines">x</button></span>
+                        <label><input id="log-follow" type="checkbox"> Follow</label>
+                        <button id="log-older" type="button" class="btn" disabled>Older</button>
+                        <a id="log-raw" class="btn" href="#" target="_blank" rel="noopener">Raw</a>
+                        <a id="log-download" class="btn" href="#" download>Download</a>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="log-table">
+                            <tbody id="log-records"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </details>
+            <p id="logs-folded" class="folded">Asking...</p>
+            <p id="logs-status" class="poll-status" role="status"></p>
+        </section>
+    </main>
+    <script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+/* The look every page shares (docs/plans/workbench-first-slice.md): TagPup's, TagTuner's, the Activity page's and the
+   phone's. Graphite with one amber accent, 2 px corners; dark by default, light as an option. Defined here once; each
+   page's stylesheet imports this file first and holds no colour set of its own.
+
+   :root is the dark set, the one a browser that chose nothing gets: no cookie is dark, and the system's preference is
+   not followed (owner, 2026-12-06). :root[data-theme="light"] is the light set, put on <html> before the first paint by
+   web/common/theme-early.js from this browser's choice (the Settings dialog's "This browser" row). `color-scheme` is set
+   with each set, and every select and its list inherits it (web/common/dark-select.css keeps an option the select's
+   colour).
+
+   Contrast, measured for both sets (WCAG ratio; phone-redesign.md's 4.5:1 for text), on --bg-primary, --bg-secondary,
+   --bg-tertiary and --surface-3:
+     dark   --text-primary 15.1, 14.1, 12.7, 11.3; --text-secondary 7.3, 6.8, 6.1, 5.5
+            --text-muted 3.7, 3.4, 3.1, 2.7 (under 4.5: a hint, never the only words)
+            --accent-text and --warn 9.9, 9.2, 8.3, 7.4; --ok 8.8, 8.2, 7.4, 6.5; --danger 6.7, 6.2, 5.6, 5.0
+     light  --text-primary 14.4, 16.0, 17.7, 13.0; --text-secondary 5.6, 6.1, 6.8, 5.0; --text-muted 2.8, 3.1, 3.5, 2.5
+            --accent-text and --warn 5.2, 5.8, 6.4, 4.7 (amber as words of any size, #3895); --danger 5.3, 5.9, 6.5, 4.8
+            --ok 5.2, 5.8, 6.4, 4.7 (#3931)
+     both   --on-accent on --accent 9.4, on --accent-hover 7.8 */
+
+:root {
+    color-scheme: dark;
+
+    /* Surfaces by height: the page's ground, a panel (the phone's bar, the manifest's theme colour), a raised card or
+       field, then --surface-3; a card is told from what is under it by its tone and its line, not by a shadow. */
+    --bg-primary: #121212;
+    --bg-secondary: #1A1A1A;
+    --bg-tertiary: #232323;
+    --surface-3: #2C2C2C;
+    --border-color: #333333;
+    --line-soft: #272727;
+
+    --text-primary: #E7E7E4;
+    --text-secondary: #A2A29D;
+    --text-muted: #6E6E6A;
+
+    /* The one accent: amber. --accent is its fill, with --on-accent on it; --accent-text is amber as text or a line,
+       which the light set darkens. */
+    --accent: #F2B134;
+    --accent-hover: #E0A11F;
+    --accent-text: #F2B134;
+    --on-accent: #18181A;
+
+    /* A state said beside its words: done or matched, waiting or unmatched, something gone wrong or about to be lost. */
+    --ok: #7DC274;
+    --warn: #F2B134;
+    --danger: #FF6B5E;
+
+    /* Under a mark drawn over a photo (a clip's play mark, a changed or missing file's note, a face's guess), and the
+       desktop's ground behind a dialog; the same in both sets, as a photo is. --on-scrim is the words on it. Not behind
+       a sheet: the phone's Edit sheet has none, so the photo stays visible above it. */
+    --scrim: rgba(0, 0, 0, 0.6);
+    --on-scrim: #FFFFFF;
+    /* Under the grid and a photo shown large: a ground a photo is neither swallowed by nor glaring on. */
+    --photo-canvas: #0C0C0C;
+
+    /* Type: the desktop's IBM Plex (web/common/fonts.css, linked by the desktop pages alone; the phone keeps the system
+       font, DECISIONS 2026-11-23); a font that does not load falls back to Segoe UI. Five steps in rem, so the phone's own
+       text size still scales them; two weights, the fonts' two. */
+    --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', Consolas, monospace;
+    --text-caption: 0.75rem;
+    --text-small: 0.875rem;
+    --text-body: 1rem;
+    --text-title: 1.25rem;
+    --weight-regular: 400;
+    --weight-strong: 600;
+
+    /* Corners: one, beside a dot's or a count's, round at both ends. */
+    --radius: 2px;
+    --radius-pill: 999px;
+
+    /* The smallest a thing to tap is, either way; the phone's bar of tabs, without the screen's bottom inset. */
+    --tap: max(44px, 2.75rem);
+    --tab-bar-height: 3.5rem;
+
+    /* Motion: a sheet rising, a chip appearing, a tab changing; transform and opacity only. A page's stylesheet turns
+       it off under prefers-reduced-motion. */
+    --motion-quick: 150ms;
+    --motion-standard: 200ms;
+    --motion-sheet: 250ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+
+    --bg-primary: #E8E8E5;
+    --bg-secondary: #F3F3F1;
+    --bg-tertiary: #FFFFFF;
+    --surface-3: #DDDDD9;
+    --border-color: #CBCBC6;
+    --line-soft: #DDDDD9;
+
+    --text-primary: #18181A;
+    --text-secondary: #5B5B57;
+    --text-muted: #8A8A85;
+
+    --accent: #F2B134;
+    --accent-hover: #E0A11F;
+    --accent-text: #875300;
+    --on-accent: #18181A;
+
+    --ok: #2F6B2C;
+    --warn: #875300;
+    --danger: #B3261E;
+
+    --photo-canvas: #D3D3CF;
+}

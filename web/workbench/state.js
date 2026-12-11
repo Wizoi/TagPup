@@ -1,0 +1,36 @@
+// The workbench page's state (docs/plans/workbench-cut-3-the-rail.md): one object, as every page's (page-state.test.mjs).
+export const state = {
+    /** The name of the view shown (views.js): '' while the address names none the page has. */
+    view: '',
+    /** Settings (settings.js), while its view is shown. */
+    settings: {
+        /** What /api/settings answered, last shown. */
+        data: null,
+        /** key -> { setting, input, problem } */
+        fields: new Map(),
+        /** The locked groups opened through Change..., by name -> their consequence boxes. */
+        opened: new Map(),
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        saving: false,
+        /** Saved, and the page going: nothing here is lost by leaving. */
+        left: false,
+        /** The view's controls: { save, discard, status, groups }. */
+        parts: null,
+    },
+    /** History (history.js), while its view is shown. */
+    history: {
+        /** The lines asked of /api/history: Show more asks more. */
+        limit: 20,
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        /** An undo asked (rehearsed or made): one at a time. */
+        busy: false,
+        /** An undo being made (Confirm undo pressed): the page is not left until it is answered. */
+        making: false,
+        /** The change whose undo was rehearsed and waits for Confirm undo, `{ id, drop }`, or null. */
+        confirming: null,
+        /** The view's parts: { status, body, more, end }. */
+        parts: null,
+    },
+};

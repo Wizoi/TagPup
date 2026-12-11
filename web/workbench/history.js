@@ -1,0 +1,359 @@
+/**
+ * History, a view of the workbench page (/<library>/workbench/#history; docs/plans/workbench-cut-3-the-rail.md, cut 3d):
+ * the library's last changes, and Undo beside each that can be undone (docs/findings.md, #266). It was the
+ * History dialog, written once in web/common for both pages; the page is either app's, as Settings is.
+ *
+ * Every bulk edit, file write, save and settings change is a change of the library's journal. This lists what
+ * /api/history answers -- each change's operation, when, and how many rows and photo files it touched; never its values,
+ * which can name people -- newest first, twenty at a time: Show more asks for twenty more, until the server answers fewer
+ * than asked (the journal's end, or the most the route lists; the CLI's `history --limit` reads the rest). One read at a
+ * time is shown: a reply to a read asked before the last is dropped.
+ *
+ * Undo asks the server to rehearse first (/api/history/<id>/undo, apply false): nothing is written, and the row says what
+ * would be put back and what is refused. The button becomes Confirm undo, and a second press makes it. A photo file
+ * changed since the change is refused, named by photo id, and never overwritten. One undo at a time: a press while one is
+ * asked is told to wait. The writes of one action sent in chunks are ONE line, "Tags on 50 photos (3 writes)"
+ * (/api/history's `members`, tagpup.services.journal.lines); its Undo posts each of them, newest first, through the same
+ * per-change route. What the page then says is what the server answered it put back, summed, and each refusal: stopped
+ * part-way (a server gone), the list read again shows what is left, and Undo makes the rest.
+ *
+ * An undo that changed something is stamped for the pages of this library open elsewhere (web/common/changed-elsewhere.js), which
+ * read again what they show when they are next shown. Leaving drops a rehearsal waiting for Confirm undo (no undo ran);
+ * leaving while an undo is being made stays, saying so, and closing the tab then is the browser's own question.
+ */
+import { api } from './common/api.js';
+import { buildElement, replaceContent } from './common/dom.js';
+import { stampChanged } from './common/changed-elsewhere.js';
+import { undoRefusal } from './common/undo-answer.js';
+import { state } from './state.js';
+
+/** Lines asked at the first read, and added by each Show more. */
+const HISTORY_PAGE = 20;
+
+function historySay(text) {
+    const parts = state.history.parts;
+    if (parts) parts.status.textContent = text || '';
+}
+
+function sumOf(counts) {
+    let sum = 0;
+    for (const value of Object.values(counts || {})) {
+        sum += typeof value === 'number' ? value : sumOf(value);
+    }
+    return sum;
+}
+
+/** What a change touched, by count: "3 photo file(s)", "12 row(s)". */
+function touchedBy(change) {
+    const parts = [];
+    const files = sumOf(change.files);
+    const rows = sumOf(change.rows);
+    if (files) parts.push(`${files} photo file(s)`);
+    if (rows) parts.push(`${rows} row(s)`);
+    return parts.join(', ');
+}
+
+/** A group's line, by what is left of it and what was written: "Tags on 50 photos (3 writes)". */
+function groupWords(change) {
+    const photos = sumOf(change.files);
+    return `Tags on ${photos} ${photos === 1 ? 'photo' : 'photos'} (${change.writes} ${change.writes === 1 ? 'write' : 'writes'})`;
+}
+
+/**
+ * Why `answer` was not made, or null: a rehearsal (`rehearsed`) by its refusal or failure; an undo made by the rule both
+ * pages read it by (web/common/undo-answer.js): begun and stopped part-way, it was made in part.
+ */
+function notMade(answer, rehearsed) {
+    if (!rehearsed) return undoRefusal(answer);
+    return answer.refused || !answer.success ? (answer.refused || answer.error) : null;
+}
+
+/** Whether an undo's answer changed what the library holds: a file put back, or an undo begun (the change is being undone). */
+function madeAny(answer) {
+    return Boolean(answer && (answer.changed || answer.begun));
+}
+
+/** What an undo's answer says, for a person to read. */
+function undoOutcome(answer, rehearsed) {
+    if (!answer) return 'The server did not answer.';
+    const why = notMade(answer, rehearsed);
+    if (why) return `Cannot be undone: ${why}`;
+    const refused = (answer.errors || []).map(e => `${e.what}: ${e.why}`);
+    const differences = answer.differences || [];
+    if (rehearsed) {
+        const would = `Undoing it would put back ${answer.would_put_back || 0} item(s)`;
+        const notes = differences.length ? `; not put back: ${differences.join('; ')}` : '';
+        return `${would}${notes}. Press Confirm undo to do it.`;
+    }
+    const done = `Undone: ${answer.changed || 0} put back${refused.length ? `; not undone: ${refused.join('; ')}` : ''}`;
+    // Begun and stopped part-way: the server's sentence says what it put back, and that the library's next settle puts
+    // the rest back; the list read again shows the change being undone.
+    return answer.refused ? `${done}; then it stopped: ${answer.refused}` : `${done}${refused.length ? '' : '.'}`;
+}
+
+/** What the answers to a group's undo ({id, answer} each) say, summed, for a person to read. */
+function groupOutcome(answers, rehearsed) {
+    const sum = key => answers.reduce((n, { answer }) => n + ((answer && answer[key]) || 0), 0);
+    const refused = answers.flatMap(({ id, answer }) => {
+        if (!answer) return [`#${id}: the server did not answer`];
+        const why = notMade(answer, rehearsed);
+        return why ? [`#${id}: ${why}`] : (answer.errors || []).map(e => `${e.what}: ${e.why}`);
+    });
+    if (rehearsed) {
+        const notes = refused.length ? `; not now: ${refused.join('; ')}` : '';
+        return `Undoing its ${answers.length} write(s) would put back ${sum('would_put_back')} item(s)${notes}. Press Confirm undo to do it.`;
+    }
+    const stopped = answers.filter(({ answer }) => answer && answer.begun && answer.refused)
+        .map(({ id, answer }) => `#${id}: ${answer.refused}`);
+    const done = `Undone: ${sum('changed')} put back${refused.length ? `; not undone: ${refused.join('; ')}` : ''}`;
+    return stopped.length ? `${done}; then it stopped: ${stopped.join('; ')}` : `${done}${refused.length ? '' : '.'}`;
+}
+
+/** Undo pressed while another is asked: one at a time. */
+function oneAtATime() {
+    if (!state.history.busy) return false;
+    historySay('An undo is being asked: wait for its answer.');
+    return true;
+}
+
+/** The rehearsal of another change waiting for Confirm undo is dropped: its button says Undo again. */
+function dropRehearsal(but) {
+    const waiting = state.history.confirming;
+    if (waiting && waiting.id !== but) waiting.drop();
+    if (!waiting || waiting.id !== but) state.history.confirming = null;
+}
+
+function historyRow(change) {
+    const grouped = Array.isArray(change.members);
+    const when = change.undone || change.applied || change.created || '';
+    const note = buildElement('div', { className: 'history-note', attrs: { role: 'status' } });
+    const row = buildElement('li', { className: 'history-change', data: { change: String(change.id) } }, [
+        buildElement('div', { className: 'history-what' }, [
+            buildElement('span', { className: 'history-operation', text: grouped ? groupWords(change) : change.operation }),
+            buildElement('span', { className: 'history-id', text: `#${change.id}` }),
+        ]),
+        buildElement('div', { className: 'history-detail' }, [
+            buildElement('span', { className: 'history-when', text: when }),
+            buildElement('span', { className: 'history-counts', text: touchedBy(change) }),
+            buildElement('span', { className: `history-status history-status-${change.status}`, text: change.status }),
+        ]),
+        note,
+    ]);
+    if (change.undoable) {
+        const button = buildElement('button', {
+            className: 'btn btn-secondary btn-sm history-undo',
+            text: 'Undo',
+            title: `Undo change ${change.id}: see what it would put back first`,
+            attrs: { type: 'button' },
+            data: { change: String(change.id) },
+        });
+        button.addEventListener('click', () => (grouped ? undoGroup : undoChange)(change, button, note));
+        row.querySelector('.history-what').append(button);
+    } else if (change.why_not) {
+        // Why not, as the server's undo would refuse it: no button to press in vain.
+        row.append(buildElement('div', { className: 'history-why', text: change.why_not }));
+    }
+    return row;
+}
+
+function renderHistory(data) {
+    const h = state.history;
+    h.confirming = null;
+    const changes = data.changes || [];
+    replaceContent(h.parts.body, changes.length
+        ? buildElement('ul', { className: 'history-list' }, changes.map(historyRow))
+        : buildElement('p', { className: 'history-empty', text: 'No changes yet.' }));
+    const all = changes.length < h.limit;
+    h.parts.more.classList.toggle('hidden', all);
+    h.parts.end.textContent = all && changes.length >= HISTORY_PAGE
+        ? 'No more are listed here. The CLI lists older changes: tagpup_cli.py history --limit 500.'
+        : '';
+}
+
+function historyFailed(text) {
+    const again = buildElement('button', { className: 'btn btn-secondary btn-sm', text: 'Try again', attrs: { type: 'button' } });
+    again.addEventListener('click', () => readHistory());
+    replaceContent(state.history.parts.body, buildElement('p', { className: 'validation-error', text }), again);
+    state.history.parts.more.classList.add('hidden');
+}
+
+/**
+ * Read the library's last `state.history.limit` lines and show them. A reply to a read asked before the last (Try again
+ * or Show more pressed twice, an undo's read again) is dropped. Resolves when it is shown, or dropped.
+ */
+function readHistory() {
+    const h = state.history;
+    const read = ++h.reads;
+    const current = () => read === h.reads;
+    return api.json(`/api/history?limit=${h.limit}`).then(data => {
+        if (!current()) return;
+        if (!data || !Array.isArray(data.changes)) historyFailed((data && data.error) || 'Could not read the history.');
+        else renderHistory(data);
+    }).catch(err => {
+        if (!current()) return;
+        console.error('Could not read the history:', err);
+        historyFailed('Could not read the history.');
+    });
+}
+
+function askUndo(change, apply) {
+    return api.json(`/api/history/${change.id}/undo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apply }),
+    });
+}
+
+/** An undo made: the list read again, then `text` said; an undo that changed something told to the other pages. */
+function afterUndo(text, changed) {
+    if (changed) stampChanged('undone');
+    return readHistory().then(() => historySay(text));
+}
+
+/**
+ * Undo, the first press: rehearsed, and the button becomes Confirm undo. The second press makes it, then the list is
+ * read again. A request that failed while making it may have been made: the list read again says.
+ */
+export function undoChange(change, button, note) {
+    if (oneAtATime()) return Promise.resolve(null);
+    const h = state.history;
+    dropRehearsal(change.id);
+    const making = Boolean(h.confirming);
+    const read = h.reads;
+    h.busy = true;
+    h.making = making;
+    button.disabled = true;
+    note.textContent = making ? 'Undoing...' : 'Checking what undoing it would do...';
+    const settle = () => {
+        h.busy = false;
+        h.making = false;
+        button.disabled = false;
+    };
+    return askUndo(change, making).then(answer => {
+        settle();
+        if (!making) {
+            if (read !== h.reads) return answer; // the list was read again: this button is gone, its row says Undo
+            if (!answer || answer.refused || !answer.success) {
+                note.textContent = undoOutcome(answer, false);
+                return answer;
+            }
+            h.confirming = { id: change.id, drop: () => { button.textContent = 'Undo'; note.textContent = ''; } };
+            button.textContent = 'Confirm undo';
+            note.textContent = undoOutcome(answer, true);
+            return answer;
+        }
+        h.confirming = null;
+        return afterUndo(undoOutcome(answer, false), madeAny(answer)).then(() => answer);
+    }).catch(err => {
+        settle();
+        console.error('Could not undo:', err);
+        note.textContent = 'Could not undo it.';
+        if (!making) return null;
+        h.confirming = null;
+        // Sent, and no answer: it may have been made. The list read again says which.
+        return afterUndo('Could not tell whether it was undone: the list shows what the library holds now.', true).then(() => null);
+    });
+}
+
+/**
+ * Undo of a group's line: each of its changes not undone posted newest first through the one per-change route (a newer
+ * write of a file is undone before an older one). The first press rehearses those the server offers now, the second makes
+ * every one; a refused one is said and the rest are made. Stopped part-way (a closed tab, a server gone), what was put
+ * back before it stopped is said, the list read again shows what is left, and Undo makes the rest.
+ */
+export function undoGroup(change, button, note) {
+    if (oneAtATime()) return Promise.resolve(null);
+    const h = state.history;
+    dropRehearsal(change.id);
+    const making = Boolean(h.confirming);
+    const read = h.reads;
+    h.busy = true;
+    h.making = making;
+    button.disabled = true;
+    const asked = making ? change.members : change.members.filter(member => !member.why_not);
+    const answers = [];
+    const next = index => {
+        if (index >= asked.length) return Promise.resolve();
+        note.textContent = `${making ? 'Undoing' : 'Checking'} write ${index + 1} of ${asked.length}...`;
+        return askUndo(asked[index], making).then(answer => {
+            answers.push({ id: asked[index].id, answer });
+            return next(index + 1);
+        });
+    };
+    const settle = () => {
+        h.busy = false;
+        h.making = false;
+        button.disabled = false;
+    };
+    return next(0).then(() => {
+        settle();
+        if (!making) {
+            if (read !== h.reads) return answers; // the list was read again: this button is gone, its row says Undo
+            note.textContent = groupOutcome(answers, true);
+            if (answers.some(({ answer }) => answer && answer.success && !answer.refused)) {
+                h.confirming = { id: change.id, drop: () => { button.textContent = 'Undo'; note.textContent = ''; } };
+                button.textContent = 'Confirm undo';
+            }
+            return answers;
+        }
+        h.confirming = null;
+        const changed = answers.some(({ answer }) => madeAny(answer));
+        return afterUndo(groupOutcome(answers, false), changed).then(() => answers);
+    }).catch(err => {
+        settle();
+        h.confirming = null;
+        console.error('Could not undo:', err);
+        note.textContent = 'Could not undo it.';
+        if (!making) return null;
+        // What the server answered before it stopped, and the one sent with no answer, which may have been made.
+        return afterUndo(`Could not undo all of it. ${groupOutcome(answers, false)} The list shows what is left; Undo makes the rest.`,
+            true).then(() => null);
+    });
+}
+
+/**
+ * The page's question before it is left, or the view changed (views.js `beforeLeaving`): an undo being made stays,
+ * saying so; anything else goes at once, a rehearsal waiting for Confirm undo dropped (no undo ran).
+ */
+function historyLeaving(go, stay) {
+    if (state.history.making) {
+        historySay('An undo is being made: wait for it before leaving.');
+        stay();
+        return;
+    }
+    go();
+}
+
+/** The view: the library's last changes, Show more, and the line of what an undo did. */
+function showHistory(main) {
+    const status = buildElement('p', { className: 'history-status-line', attrs: { role: 'status' } });
+    const body = buildElement('div', { className: 'history-body' },
+        [buildElement('p', { className: 'history-loading', text: 'Reading the history...' })]);
+    const more = buildElement('button', { className: 'btn btn-secondary hidden', text: 'Show more',
+        title: `The ${HISTORY_PAGE} changes before these`, attrs: { type: 'button' } });
+    const end = buildElement('p', { className: 'history-end' });
+    Object.assign(state.history, { parts: { status, body, more, end }, limit: HISTORY_PAGE, confirming: null, busy: false,
+        making: false });
+    more.addEventListener('click', () => {
+        state.history.limit += HISTORY_PAGE;
+        readHistory();
+    });
+    main.append(buildElement('div', { className: 'history-page' }, [
+        buildElement('h2', { text: 'History' }),
+        status,
+        body,
+        buildElement('div', { className: 'history-foot' }, [more, end]),
+    ]));
+    readHistory();
+}
+
+/** The browser's own question when the tab is closed or loaded again while an undo is being made. */
+export function wireHistory() {
+    window.addEventListener('beforeunload', (event) => {
+        if (!state.history.making) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+}
+
+export const historyView = { title: 'History', show: showHistory, leaving: historyLeaving };

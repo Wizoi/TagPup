@@ -1,0 +1,581 @@
+{
+ "cloud": {
+  "reply": {
+   "items": [
+    {
+     "count": 2,
+     "kind": "tag",
+     "score": 0.0,
+     "source": {
+      "kind": "keyword_only",
+      "recursive": false,
+      "value": "Trips/Coast"
+     },
+     "tag": "Trips/Coast"
+    },
+    {
+     "count": 2,
+     "kind": "person",
+     "name": "Wren Halloway",
+     "person": "id:6",
+     "score": 0.0,
+     "source": {
+      "kind": "person",
+      "recursive": false,
+      "value": "People/Wren Halloway"
+     },
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "raw": false,
+   "total": 4,
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-14..06-14,2019..2025"
+   }
+  },
+  "status": 200
+ },
+ "day": {
+  "reply": {
+   "fallback": null,
+   "hero": 1,
+   "people": [],
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-14..06-14,2019..2025"
+   },
+   "years": [
+    {
+     "ago": 7,
+     "more": 0,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 1,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/pier.jpg",
+       "people": [],
+       "taken": "2019:06:14 10:00:00",
+       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 2,
+       "kind": "video",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/swim.mp4",
+       "people": [],
+       "taken": "2019:06:14 11:00:00",
+       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "width": null
+      }
+     ],
+     "title": "Pier",
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-14..06-14,2019..2019"
+     },
+     "year": 2019
+    }
+   ]
+  },
+  "status": 200
+ },
+ "fallback": {
+  "reply": {
+   "fallback": {
+    "reason": "No photos from past years on June 14: showing the week of June 14.",
+    "shown": "week"
+   },
+   "hero": 1,
+   "people": [],
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-11..06-17,2021..2025"
+   },
+   "years": [
+    {
+     "ago": 5,
+     "more": 0,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 1,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2021/kite.jpg",
+       "people": [],
+       "taken": "2021:06:16 10:00:00",
+       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-11..06-17,2021..2021"
+     },
+     "year": 2021
+    }
+   ]
+  },
+  "status": 200
+ },
+ "hidden": {
+  "reply": {
+   "days": [],
+   "people": [
+    {
+     "id": 6,
+     "name": "Wren Halloway",
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "photos": [
+    {
+     "id": 1,
+     "kind": "photo",
+     "mtime": 0.0,
+     "thumb": "/api/photo-thumb?id=1&v=0.0"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "hide": {
+  "reply": {
+   "change": 2,
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ },
+ "hide_person": {
+  "reply": {
+   "change": 3,
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ },
+ "month": {
+  "reply": {
+   "fallback": null,
+   "hero": 1,
+   "people": [
+    {
+     "id": 7,
+     "name": "Ossian Brightwater",
+     "tag": "People/Ossian Brightwater"
+    },
+    {
+     "id": 6,
+     "name": "Wren Halloway",
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-01..06-30,2019..2025"
+   },
+   "years": [
+    {
+     "ago": 4,
+     "more": 1,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 19,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2022/june_03.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2022:06:03 10:00:00",
+       "thumb": "/api/photo-thumb?id=19&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 20,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2022/june_08.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2022:06:08 10:00:00",
+       "thumb": "/api/photo-thumb?id=20&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 21,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2022/june_13.jpg",
+       "people": [],
+       "taken": "2022:06:13 10:00:00",
+       "thumb": "/api/photo-thumb?id=21&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 22,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2022/june_18.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2022:06:18 10:00:00",
+       "thumb": "/api/photo-thumb?id=22&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 23,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2022/june_23.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2022:06:23 10:00:00",
+       "thumb": "/api/photo-thumb?id=23&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-01..06-30,2022..2022"
+     },
+     "year": 2022
+    },
+    {
+     "ago": 5,
+     "more": 1,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 13,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2021/june_03.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2021:06:03 10:00:00",
+       "thumb": "/api/photo-thumb?id=13&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 14,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2021/june_08.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2021:06:08 10:00:00",
+       "thumb": "/api/photo-thumb?id=14&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 15,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2021/june_13.jpg",
+       "people": [],
+       "taken": "2021:06:13 10:00:00",
+       "thumb": "/api/photo-thumb?id=15&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 16,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2021/june_18.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2021:06:18 10:00:00",
+       "thumb": "/api/photo-thumb?id=16&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 17,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2021/june_23.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2021:06:23 10:00:00",
+       "thumb": "/api/photo-thumb?id=17&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-01..06-30,2021..2021"
+     },
+     "year": 2021
+    },
+    {
+     "ago": 6,
+     "more": 1,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 7,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2020/june_03.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2020:06:03 10:00:00",
+       "thumb": "/api/photo-thumb?id=7&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 8,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2020/june_08.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2020:06:08 10:00:00",
+       "thumb": "/api/photo-thumb?id=8&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 9,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2020/june_13.jpg",
+       "people": [],
+       "taken": "2020:06:13 10:00:00",
+       "thumb": "/api/photo-thumb?id=9&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 10,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2020/june_18.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2020:06:18 10:00:00",
+       "thumb": "/api/photo-thumb?id=10&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 11,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2020/june_23.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2020:06:23 10:00:00",
+       "thumb": "/api/photo-thumb?id=11&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-01..06-30,2020..2020"
+     },
+     "year": 2020
+    },
+    {
+     "ago": 7,
+     "more": 1,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 1,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/june_03.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2019:06:03 10:00:00",
+       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 2,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/june_08.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2019:06:08 10:00:00",
+       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 3,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/june_13.jpg",
+       "people": [],
+       "taken": "2019:06:13 10:00:00",
+       "thumb": "/api/photo-thumb?id=3&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 4,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/june_18.jpg",
+       "people": [
+        6
+       ],
+       "taken": "2019:06:18 10:00:00",
+       "thumb": "/api/photo-thumb?id=4&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 5,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/june_23.jpg",
+       "people": [
+        7,
+        6
+       ],
+       "taken": "2019:06:23 10:00:00",
+       "thumb": "/api/photo-thumb?id=5&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-01..06-30,2019..2019"
+     },
+     "year": 2019
+    }
+   ]
+  },
+  "status": 200
+ },
+ "nothing": {
+  "reply": {
+   "fallback": {
+    "reason": "No photo in this library has a date.",
+    "shown": "none"
+   },
+   "hero": null,
+   "people": [],
+   "window": null,
+   "years": []
+  },
+  "status": 200
+ },
+ "refused": {
+  "reply": {
+   "error": "The date is md=MM-DD and year=YYYY, a day that year has, as md=06-14&year=2026.",
+   "success": false
+  },
+  "status": 400
+ },
+ "unhide": {
+  "reply": {
+   "change": 4,
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ }
+}

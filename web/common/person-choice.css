@@ -1,0 +1,28 @@
+/* "Which one?": the people listed in the question a page asks when a name is two people's (web/common/person-choice.js). The
+   question's frame is every page question's (web/common/dialog.css, .page-question). */
+.person-choice-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+.person-choice-option {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.person-choice-option:hover {
+    background: var(--bg-tertiary);
+}
+
+.person-choice-tag {
+    color: var(--text-secondary);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}

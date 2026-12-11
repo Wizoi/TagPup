@@ -1,0 +1,364 @@
+{
+ "cloud": {
+  "reply": {
+   "items": [
+    {
+     "count": 3,
+     "kind": "tag",
+     "score": 1.245,
+     "source": {
+      "kind": "keyword_only",
+      "recursive": false,
+      "value": "Trips/Coast"
+     },
+     "tag": "Trips/Coast"
+    },
+    {
+     "count": 2,
+     "kind": "person",
+     "name": "Wren Halloway",
+     "person": "id:7",
+     "score": 0.83,
+     "source": {
+      "kind": "person",
+      "recursive": false,
+      "value": "People/Wren Halloway"
+     },
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "raw": false,
+   "total": 3,
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-14..06-14,2019..2025"
+   }
+  },
+  "status": 200
+ },
+ "cloud_after": {
+  "reply": {
+   "items": [
+    {
+     "count": 2,
+     "kind": "tag",
+     "score": 0.83,
+     "source": {
+      "kind": "keyword_only",
+      "recursive": false,
+      "value": "Trips/Coast"
+     },
+     "tag": "Trips/Coast"
+    }
+   ],
+   "raw": false,
+   "total": 2,
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-14..06-14,2019..2025"
+   }
+  },
+  "status": 200
+ },
+ "hidden": {
+  "reply": {
+   "days": [
+    "06-14"
+   ],
+   "people": [
+    {
+     "id": 7,
+     "name": "Wren Halloway",
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "photos": [
+    {
+     "id": 1,
+     "kind": "photo",
+     "mtime": 0.0,
+     "thumb": "/api/photo-thumb?id=1&v=0.0"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "hide": {
+  "reply": {
+   "change": 2,
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ },
+ "hide_again": {
+  "reply": {
+   "change": null,
+   "changed": 0,
+   "success": true
+  },
+  "status": 200
+ },
+ "hide_day": {
+  "reply": {
+   "change": 4,
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ },
+ "hide_person": {
+  "reply": {
+   "change": 3,
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ },
+ "refused": {
+  "reply": {
+   "error": "This library has no photo 103.",
+   "success": false
+  },
+  "status": 404
+ },
+ "today": {
+  "reply": {
+   "fallback": null,
+   "hero": 1,
+   "people": [
+    {
+     "id": 7,
+     "name": "Wren Halloway",
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-14..06-14,2019..2025"
+   },
+   "years": [
+    {
+     "ago": 6,
+     "more": 0,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 3,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2020/kite.jpg",
+       "people": [],
+       "taken": "2020:06:14 10:00:00",
+       "thumb": "/api/photo-thumb?id=3&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-14..06-14,2020..2020"
+     },
+     "year": 2020
+    },
+    {
+     "ago": 7,
+     "more": 0,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 1,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/pier.jpg",
+       "people": [
+        7
+       ],
+       "taken": "2019:06:14 10:00:00",
+       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 2,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/dunes.jpg",
+       "people": [
+        7
+       ],
+       "taken": "2019:06:14 12:00:00",
+       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-14..06-14,2019..2019"
+     },
+     "year": 2019
+    }
+   ]
+  },
+  "status": 200
+ },
+ "today_after": {
+  "reply": {
+   "fallback": null,
+   "hero": 2,
+   "people": [
+    {
+     "id": 7,
+     "name": "Wren Halloway",
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-14..06-14,2019..2025"
+   },
+   "years": [
+    {
+     "ago": 6,
+     "more": 0,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 3,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2020/kite.jpg",
+       "people": [],
+       "taken": "2020:06:14 10:00:00",
+       "thumb": "/api/photo-thumb?id=3&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-14..06-14,2020..2020"
+     },
+     "year": 2020
+    },
+    {
+     "ago": 7,
+     "more": 0,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 2,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/dunes.jpg",
+       "people": [
+        7
+       ],
+       "taken": "2019:06:14 12:00:00",
+       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-14..06-14,2019..2019"
+     },
+     "year": 2019
+    }
+   ]
+  },
+  "status": 200
+ },
+ "today_wren": {
+  "reply": {
+   "fallback": null,
+   "hero": 1,
+   "people": [
+    {
+     "id": 7,
+     "name": "Wren Halloway",
+     "tag": "People/Wren Halloway"
+    }
+   ],
+   "window": {
+    "kind": "day",
+    "recursive": false,
+    "value": "06-14..06-14,2019..2025"
+   },
+   "years": [
+    {
+     "ago": 7,
+     "more": 0,
+     "picks": [
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 1,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/pier.jpg",
+       "people": [
+        7
+       ],
+       "taken": "2019:06:14 10:00:00",
+       "thumb": "/api/photo-thumb?id=1&v=0.0",
+       "width": null
+      },
+      {
+       "faces": 0,
+       "focus": null,
+       "height": null,
+       "id": 2,
+       "kind": "photo",
+       "mtime": 0.0,
+       "path": "D:/Photos/2019/dunes.jpg",
+       "people": [
+        7
+       ],
+       "taken": "2019:06:14 12:00:00",
+       "thumb": "/api/photo-thumb?id=2&v=0.0",
+       "width": null
+      }
+     ],
+     "title": null,
+     "window": {
+      "kind": "day",
+      "recursive": false,
+      "value": "06-14..06-14,2019..2019"
+     },
+     "year": 2019
+    }
+   ]
+  },
+  "status": 200
+ },
+ "unhide": {
+  "reply": {
+   "change": 5,
+   "changed": 1,
+   "success": true
+  },
+  "status": 200
+ }
+}

@@ -1,0 +1,48 @@
+/* On This Day's image export (web/common/today-export.js; docs/plans/on-this-day.md, cut 7): a sheet over the page, the
+   desktop's and the phone's, with the picture as it will be shared beside the choices. Colours are the theme's tokens;
+   the picture itself is painted, not styled. */
+
+.today-export { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+    background: var(--scrim); }
+.today-export-box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem); gap: 16px;
+    width: min(60rem, 100%); max-height: 100%; overflow: auto; padding: 16px; border-radius: var(--radius);
+    background: var(--bg-secondary); color: var(--text-primary); font-family: var(--font-sans); }
+.today-export-preview { grid-row: span 3; display: grid; place-items: center; min-height: 12rem;
+    background: var(--bg-tertiary); border-radius: var(--radius); }
+.today-export-preview canvas { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; }
+.today-export-form { display: grid; gap: 12px; align-content: start; }
+.today-export-form fieldset { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.today-export-form legend { margin-bottom: 4px; color: var(--text-secondary); font-size: var(--text-small); }
+.today-export-choice { display: flex; align-items: center; gap: 8px; min-height: var(--tap); cursor: pointer; }
+/* The years to tick (owner 2026-12-11): a picture of each, several at once, the ticked ones ringed. */
+.today-export-years { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr)); gap: 6px;
+    max-height: 15rem; overflow-y: auto; padding: 2px; }
+.today-export-tile { position: relative; display: block; border: 2px solid transparent; border-radius: var(--radius);
+    overflow: hidden; cursor: pointer; background: var(--bg-secondary); aspect-ratio: 1; }
+.today-export-tile input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.today-export-tile img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0.55; }
+.today-export-tile span { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 4px; background: var(--scrim);
+    color: var(--on-scrim); font-size: var(--text-caption); text-align: center; }
+.today-export-tile:has(input:checked) { border-color: var(--accent); }
+.today-export-tile:has(input:checked) img { opacity: 1; }
+.today-export-tile:has(input:disabled) { opacity: 0.4; cursor: default; }
+.today-export-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.today-export-all { display: flex; gap: 8px; }
+.today-export-all button { padding: 2px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-pill);
+    background: none; color: var(--text-primary); font: inherit; font-size: var(--text-small); cursor: pointer; }
+.today-export-said { margin: 0; color: var(--text-secondary); font-size: var(--text-small); }
+.today-export-said:empty { display: none; }
+.today-export-said.problem { color: var(--danger); }
+.today-export-buttons { display: flex; justify-content: flex-end; gap: 8px; align-self: end; }
+.today-export-buttons button { min-height: var(--tap); padding: 0 16px; border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill); background: var(--bg-tertiary); color: var(--text-primary); font: inherit; cursor: pointer; }
+.today-export-buttons .today-export-go { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.today-export-buttons button:disabled { opacity: 0.5; cursor: default; }
+
+/* The phone: the picture over the choices. */
+@media (max-width: 40rem) {
+    .today-export { padding: 0; align-items: end; }
+    .today-export-box { grid-template-columns: 1fr; border-radius: var(--radius) var(--radius) 0 0; }
+    .today-export-preview { grid-row: auto; }
+    .today-export-preview canvas { max-height: 40vh; }
+}
