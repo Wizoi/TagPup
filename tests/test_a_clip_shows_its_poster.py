@@ -1,8 +1,8 @@
 """A clip in the grid shows its poster frame, kept in the thumbnail cache as a photo's thumbnail is (scenario C9;
-tagpup.services.thumbnails, tagpup.files.thumbs.poster, tagpup.files.video_frames; owner, 2026-11-05: the middle frame,
-warmed ahead by `thumbs warm`).
+tagpup.services.thumbnails, tagpup.files.thumbs.poster, tagpup.files.video_frames; owner, 2026-11-05: warmed ahead by
+`thumbs warm`; 2026-12-11: the sharpest of five moments that is not dark).
 
-What the owner lives through: a folder of clips scrolled fast (one ffmpeg run a clip, two cards of one clip one run, never
+What the owner lives through: a folder of clips scrolled fast (one poster made a clip, two cards of one clip one, never
 more than thumbs.POSTER_RUNS at once), the same folder opened again (the poster kept, no ffmpeg), a clip renamed or
 edited by another program, a machine with no ffmpeg (a placeholder, nothing kept, ffmpeg seen once it is installed), a
 share asleep (one bounded look, no ffmpeg held on it), a clip cut short by a copy that failed (a placeholder, remembered),
@@ -54,13 +54,17 @@ def size_of(content):
 
 
 class Runs:
-    """Every ffmpeg (not ffprobe) run started through processes.start, with where it sought to."""
+    """Every poster made, by its one ffprobe run started through processes.start, and where each of its ffmpeg runs
+    sought to."""
 
     def __init__(self, testcase):
-        self.seeks, real = [], processes.start
+        self.seeks, self.posters, real = [], [], processes.start
 
         def start(args, *more, **kwargs):
-            if os.path.basename(args[0]).lower().startswith("ffmpeg"):
+            program = os.path.basename(args[0]).lower()
+            if program.startswith("ffprobe"):
+                self.posters.append(args)
+            elif program.startswith("ffmpeg"):
                 self.seeks.append(float(args[args.index("-ss") + 1]) if "-ss" in args else None)
             return real(args, *more, **kwargs)
 
@@ -70,7 +74,7 @@ class Runs:
 
     @property
     def count(self):
-        return len(self.seeks)
+        return len(self.posters)
 
 
 class Clips(unittest.TestCase):
@@ -95,18 +99,27 @@ class Clips(unittest.TestCase):
 
 @NEEDS_FFMPEG
 class APosterIsMadeOnceAndKept(Clips):
-    def test_the_first_card_makes_the_middle_frame_and_the_next_finds_it_kept(self):
+    def test_the_first_card_makes_the_poster_middle_first_and_the_next_finds_it_kept(self):
         runs = Runs(self)
         first = self.serve()
         self.assertEqual((thumbnails.OK, True), (first.kind, first.kept))
         self.assertEqual(thumbs.SIZE, max(size_of(first.content)), "a poster is a thumbnail's size")
         self.assertEqual(1, runs.count)
-        self.assertGreater(runs.seeks[0], 0.7, "the middle frame of two seconds, not the first")
+        self.assertGreater(runs.seeks[0], 0.7, "the middle frame of two seconds asked first")
         self.assertLess(runs.seeks[0], 1.3)
         self.assertEqual(1, len(entries_of(self.library)))
         again = self.serve()
         self.assertEqual((first.content, first.etag, True), (again.content, again.etag, again.kept))
         self.assertEqual(1, runs.count, "kept by its stamp: no ffmpeg the second time")
+
+    def test_a_poster_made_another_way_is_another_address_so_a_browser_asks_again(self):
+        first = self.serve()
+        address = thumbnails.url(self.clip, 1.5)
+        thumbs.remove(self.library.thumbs, self.clip)   # the kept posters made again, as the change of 2026-12-11 did
+        with mock.patch.object(thumbs, "MADE", thumbs.MADE + 1):
+            again = self.serve()
+            self.assertNotEqual(address, thumbnails.url(self.clip, 1.5), "a year-kept, immutable copy is not reused")
+        self.assertNotEqual(first.etag, again.etag, "a revalidation is answered the new picture, not a 304")
 
     def test_the_grid_is_answered_the_poster_by_id_and_the_browser_may_keep_it(self):
         app, home = web_client.app_for(self, "tagpup")

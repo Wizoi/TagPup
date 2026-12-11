@@ -34,12 +34,13 @@ import { libraryOfThePage, rememberedLibrary } from './library.js';
  * `/api/apps` names it, with `hash` the view of it), a view of this library's workbench page (`page`, `hash`), or an
  * address every app serves alike (`path`); `foot` at the rail's foot; `needs` what the person must be able to do
  * to be shown it (web/common/me.js: History a contributor's, the workbench's other views the admin's, the Status
- * page this PC's). A view of the workbench is shown by its page only to whom its entry is (web/workbench/views.js).
+ * page this PC's, and Faces this PC's too: TagTuner's address at the remote door is this PC's loopback port, which the
+ * proxy the person is at does not answer). A view of the workbench is shown by its page only to whom its entry is (web/workbench/views.js).
  */
 export const RAIL_ENTRIES = Object.freeze([
     { id: 'home', app: 'tagpup', hash: '#today', label: 'Home', title: 'Home: this date in every past year' },
     { id: 'browse', app: 'tagpup', hash: '', label: 'Browse', title: 'Browse: folders, keywords, people, dates' },
-    { id: 'faces', app: 'tuner', hash: '', needs: 'contribute', label: 'Faces', title: 'Faces: identify faces and match them to people (TagTuner)' },
+    { id: 'faces', app: 'tuner', hash: '', needs: 'this-pc', label: 'Faces', title: 'Faces: identify faces and match them to people (TagTuner)' },
     { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
     { id: 'status', path: '/activity/', foot: true, needs: 'this-pc', label: 'Status', title: 'Status: what runs and what ran, in every library' },
     { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', label: 'History', title: "History: the library's last changes, each undoable" },

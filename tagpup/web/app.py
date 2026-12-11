@@ -176,14 +176,20 @@ apps = Blueprint("apps", __name__)
 def app_urls():
     """Each app's page for the library this request names, on this machine: the rail's
     entries for the apps (web/common/rail.js appUrls). A page never spells a port; the ports
-    are the process's (create_app's `ports`), and an app told none names no page."""
+    are the process's (create_app's `ports`), and an app told none names no page.
+
+    At the remote door this app is its own path, on the page's own origin: the port and scheme a request arrives on there
+    are this PC's loopback and http, which the proxy the person is at does not answer (the workbench's Home and Browse
+    went to them). The other app keeps its port: the rail does not offer it there (rail.js, Faces needs this-pc)."""
+    this = current_app.config["APP_KIND"]
+    remote = security.door() == security.REMOTE_DOOR
     host = urllib.parse.urlsplit(request.host_url).hostname or "localhost"
     if ":" in host:
         host = "[%s]" % host   # an IPv6 address, as a URL spells it
     library = urllib.parse.quote(request.script_root)   # "/<name>", or "" for none
-    urls = {kind: "%s://%s:%d%s/" % (request.scheme, host, port, library)
+    urls = {kind: library + "/" if remote and kind == this else "%s://%s:%d%s/" % (request.scheme, host, port, library)
             for kind, port in current_app.config["PORTS"].items()}
-    return jsonify({"this": current_app.config["APP_KIND"], "apps": urls})
+    return jsonify({"this": this, "apps": urls})
 
 
 def _page_routes(app):

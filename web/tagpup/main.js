@@ -7,6 +7,7 @@ import { wireDialogKeys } from './common/dialog.js';
 import { wireBatchStrip } from './common/batch-strip.js';
 import { wireRootsBanner } from './common/roots-banner.js';
 import { wireMe } from './common/me.js';
+import { wireDetailsAsText } from './details-as-text.js';
 import { loadRules } from './common/validate.js';
 import { upper } from './hooks.js';
 import {
@@ -207,7 +208,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // A library whose root this computer does not place says so, at the top of the page.
     wireRootsBanner();
-    // What the person may do here: the rest is not shown (web/common/me.js).
+    // What the person may do here: the rest is not shown (web/common/me.js); a photo's details as words to whom may not change them.
+    wireDetailsAsText();
     wireMe();
 
     // The strip of the batches of photo files; it asks once, so a reload shows one still going. Dismiss leaves the focus on the grid.

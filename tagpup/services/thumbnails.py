@@ -25,7 +25,7 @@ a photo, 1.5-3 GB for photo_index), and nothing in it is the only copy of anythi
 * **A cache that cannot be written** (folder missing and not makeable, read-only, disk full) costs
   only the cache: the thumbnail is made and answered, not kept, and the first time is logged. A file that cannot
   be read is `Unavailable`, a sentence, never a traceback and never a placeholder that looks like a verdict.
-* **A clip** (a row of kind 'video') is drawn by its poster frame, its middle frame through ffmpeg
+* **A clip** (a row of kind 'video') is drawn by its poster frame, the sharpest of five that is not dark, through ffmpeg
   (tagpup.files.thumbs.poster), never by Pillow (a decode that fails reads the whole file, and a clip can be gigabytes),
   and kept as a photo's thumbnail is; warming makes them too. ffmpeg is found by the caller (`find_ffmpeg`, the entry
   point's tagpup.config.locate_ffmpeg: config is not this layer's), asked only for a clip, so an install is seen without
@@ -98,8 +98,9 @@ def _hash_of(row_path):
 def url(photo_id, mtime=None):
     """The URL a page asks a photo's thumbnail at, relative to the library (the page puts the library in front
     of /api/): by id, with the stamp the browser may cache it by (`v`: the photo's modified time as the row
-    holds it)."""
-    return "/api/photo-thumb?id=%d" % photo_id + ("&v=%s" % repr(float(mtime)) if mtime is not None else "")
+    holds it) and `m`, thumbs.MADE: a picture made another way is another address."""
+    return ("/api/photo-thumb?id=%d" % photo_id + ("&v=%s" % repr(float(mtime)) if mtime is not None else "")
+            + "&m=%d" % thumbs.MADE)
 
 
 def _look(library):

@@ -14,7 +14,9 @@
  *  - rapid date presses: each sends a request, and only the reply to the last is drawn, whichever lands last;
  *  - the library switched while a reply is out: the reply of the library left is dropped, never drawn over the new one;
  *  - a clip is a poster on its card with a play mark, never the stage's hero, and plays where it is on a tap;
- *  - a read that fails says so in a sentence (the server's own).
+ *  - a read that fails says so in a sentence (the server's own);
+ *  - at an address naming no library (the remote door's root while the pill goes to one), Today waits quietly: no
+ *    sentence, never that the server did not answer, and asks the server nothing.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -337,6 +339,13 @@ describe("opening Today and pressing through it", () => {
     assert.equal(said(document), REPLIES.refused.reply.error);
     assert.ok(document.getElementById("today-said").classList.contains("problem"));
     assert.deepEqual(wallYears(document), []);
+  });
+
+  test("at an address naming no library Today waits quietly, never saying the server did not answer", async (t) => {
+    const ctx = await openPage(t, { url: "http://localhost:8090/#today" });
+    assert.equal(said(ctx.document), "");
+    assert.equal(ctx.document.getElementById("today-page").getAttribute("aria-busy"), "true", "not a loading state");
+    assert.equal(ctx.out.length, 0, "Today was asked of the server with no library");
   });
 
   test("Calm under reduced motion: no tilt, the hero holds still", async (t) => {

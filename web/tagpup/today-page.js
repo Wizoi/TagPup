@@ -182,6 +182,14 @@ export function askToday() {
     const library = libraryIn(window.location.pathname);
     state.today.library = library;
     showControls();
+    if (!library) {
+        // No library known yet (the remote door's root while the pill goes to one, or asks): a quiet wait, no sentence.
+        state.today.reply = null;
+        state.today.failed = '';
+        drawToday();
+        byId('today-page').setAttribute('aria-busy', 'true');
+        return Promise.resolve();
+    }
     byId('today-page').setAttribute('aria-busy', 'true');
     const [year, month, day] = state.today.date.split('-');
     const { among } = state.today;

@@ -4,7 +4,7 @@
 // answer is not there or cannot be read; a 403 asks again, once however many arrive; this PC is shown everything.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FakeServer, advance, answer, click, flush, loadApp, testClock } from "./harness.mjs";
+import { FakeServer, advance, answer, click, flush, loadApp, openFolder, pageExports, photoRecord, testClock } from "./harness.mjs";
 
 const VIEWER = { success: true, this_pc: false, role: "viewer", can: ["view"] };
 const ADMIN = { success: true, this_pc: false, role: "admin", can: ["view", "contribute", "admin"] };
@@ -19,6 +19,14 @@ function shown(window, id, element = window.document.getElementById(id)) {
   return window.getComputedStyle(element).display !== "none";
 }
 
+/** Is the element drawn: neither it nor a box around it put away (display: none by me.js, or the page's `hidden`)? */
+function drawn(window, id) {
+  for (let at = window.document.getElementById(id); at; at = at.parentElement) {
+    if (window.getComputedStyle(at).display === "none" || at.classList.contains("hidden")) return false;
+  }
+  return true;
+}
+
 const EDITS = ["btn-save-details", "btn-edit-tags", "btn-delete-photo", "btn-suggest-tags", "btn-toggle-rename",
   "btn-toggle-timeshift", "today-more-open", "btn-delete-selection"];
 
@@ -27,11 +35,40 @@ test("a viewer's desktop page shows no edit, keeps the photo's words read only, 
   const { window, document } = await loadApp("tagpup", { server, t });
   assert.equal(document.documentElement.dataset.may, "view");
   for (const id of EDITS) assert.equal(shown(window, id), false, id);
-  assert.equal(document.getElementById("input-photo-title").readOnly, true);
   assert.equal(document.querySelector('[data-rail="settings"]').dataset.needs, "admin");
   click(window, document.getElementById("today-hidden-open"));
   await flush(window);
   assert.deepEqual(server.urls().filter((url) => url.includes("/api/today/hidden")), []);
+});
+
+test("a viewer reads a photo's date, title and caption as words, no field and no placeholder; an empty one is not shown", async (t) => {
+  for (const [who, me] of [["viewer", VIEWER], ["this PC", null]]) {
+    const titled = photoRecord({ filename: "pier.jpg", title: "The pier at dusk", caption: "", taken: "2019:06:14 15:42:00" });
+    const bare = photoRecord({ filename: "kite.jpg", title: "", caption: "", taken: null });
+    const server = new FakeServer().on("/api/folder/scan", [titled, bare]);
+    if (me) server.on("/api/me", me);
+    const ctx = await loadApp("tagpup", { server, t });
+    const { window, document } = ctx;
+    await openFolder(ctx, "D:/Library/2020");
+    const { showPhoto } = pageExports(window, "web/tagpup/photo.js");
+    showPhoto(titled.path);
+    await flush(window, 4);
+    const fields = ["input-photo-title", "input-date-taken", "input-photo-caption"];
+    if (me) {
+      for (const id of fields) assert.equal(drawn(window, id), false, `${who}: ${id} is a field`);
+      assert.equal(document.getElementById("detail-title-text").textContent, "The pier at dusk");
+      assert.equal(drawn(window, "detail-title-text"), true);
+      assert.equal(document.getElementById("detail-taken-text").textContent, "Fri, June 14, 2019, 3:42 PM");
+      assert.equal(drawn(window, "detail-caption-text"), false, "an empty caption is shown");
+      showPhoto(bare.path);
+      await flush(window, 4);
+      assert.equal(drawn(window, "detail-words"), false, "Title / Caption shown for a photo holding neither");
+      assert.equal(drawn(window, "detail-taken-fact"), false, "Date taken shown for a photo with none");
+    } else {
+      for (const id of ["input-photo-title", "input-date-taken"]) assert.equal(drawn(window, id), true, `${who}: ${id}`);
+      for (const id of ["detail-title-text", "detail-taken-text"]) assert.equal(drawn(window, id), false, `${who}: ${id}`);
+    }
+  }
 });
 
 test("this PC's page is as it was: every control there, the hidden list asked when opened", async (t) => {
@@ -150,6 +187,16 @@ test("at the remote door the rail's foot names who is signed in, and Sign out en
   const signouts = server.urls().filter((url) => url.includes("/api/signout"));
   assert.equal(signouts.length, 1);
   assert.ok(consoleErrors.some((e) => /navigation/i.test(e && e.message ? e.message : String(e))), "the page did not go to /signin");
+});
+
+test("at the remote door the rail offers no Faces, whatever the role; this PC's own door does", async (t) => {
+  for (const [who, me] of [["viewer", VIEWER], ["contributor", CONTRIBUTOR], ["admin", ADMIN], ["this PC", null]]) {
+    const server = new FakeServer();
+    if (me) server.on("/api/me", me);
+    const { window } = await loadApp("tagpup", { server, t });
+    await flush(window, 4);
+    assert.equal(railShown(window, "faces"), me === null, who);
+  }
 });
 
 test("at this PC's own door the rail's foot shows no name and no Sign out", async (t) => {

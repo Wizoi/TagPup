@@ -88,8 +88,8 @@ class FirstAsk(Cache):
                 thumbnails.serve(self.library, wanted, config.locate_ffmpeg)
 
     def test_the_url_names_the_photo_by_id_and_carries_the_stamp(self):
-        self.assertEqual("/api/photo-thumb?id=7&v=1717236000.5", thumbnails.url(7, 1717236000.5))
-        self.assertEqual("/api/photo-thumb?id=7", thumbnails.url(7))
+        self.assertEqual("/api/photo-thumb?id=7&v=1717236000.5&m=%d" % thumbs.MADE, thumbnails.url(7, 1717236000.5))
+        self.assertEqual("/api/photo-thumb?id=7&m=%d" % thumbs.MADE, thumbnails.url(7))
 
     def test_the_whole_library_is_not_decoded_for_one_ask(self):
         other = self.vl.photo("Regatta", "other.jpg", real=True)

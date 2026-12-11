@@ -171,7 +171,7 @@ describe("sharing a day as a picture", () => {
     assert.deepEqual(words(ctx), ["On This Day · " + TODAY_WORDS, "2019", "7 years ago"], "the title, no name, no path");
     const asked = ctx.server.calls.map((call) => call.url);
     assert.ok(asked.some((url) => url.startsWith("/photo_index/api/photo-file?id=1&")), "the photo's copy, by its id");
-    assert.ok(asked.includes("/photo_index/api/photo-thumb?id=2&v=0.0"), "the clip's poster");
+    assert.ok(asked.includes("/photo_index/api/photo-thumb?id=2&v=0.0&m=2"), "the clip's poster");
     assert.ok(!asked.some((url) => url.includes("video-file") || url.includes("library/photo")), "no clip, and names not even read");
     assert.equal(go(ctx).textContent, "Download");
 
