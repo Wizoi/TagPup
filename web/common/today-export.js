@@ -114,23 +114,52 @@ function exportBand([width, height]) {
     return { margin, unit, band: margin + Math.round(unit * 1.3) };
 }
 
-/**
- * How many years across a picture of `size` holds `count`: up to four, two across but on the phone's shape; more, as many
- * across as keeps each year's cell near the picture's own shape (the phone's, two).
- */
-function exportAcross(count, shape, [width, height]) {
-    if (count <= 4) return count < 2 || shape === 'mobile' ? 1 : 2;
-    if (shape === 'mobile') return 2;
-    return Math.min(count, Math.ceil(Math.sqrt(count * width / height)));
+/** The width of a card's collage on the wall, in rem: its rows are in rem (collageOf), so this gives it its own shape. */
+const COLLAGE_WIDTH_REM = 22;
+
+/** A year's collage's own shape (width / height), as the wall draws it: never stretched to a cell's (owner 2026-12-11). */
+function collageAspect(picks) {
+    const { rows } = collageOf(picks.length, shapeOf(picks[0]));
+    return COLLAGE_WIDTH_REM / rows.split(' ').reduce((sum, row) => sum + parseFloat(row), 0);
 }
 
-/** The cells [x, y, width, height] `count` years take in a picture of `size` under its title's `band` (exportAcross). */
-function exportCells(count, shape, [width, height], band) {
+/** The [width, height] of a box of `aspect` as large as fits in `w` x `h`. */
+function exportBox(w, h, aspect) {
+    return w / h > aspect ? [h * aspect, h] : [w, w / aspect];
+}
+
+/** The size of a year's words in a cell `w` x `h`, of `count` years. */
+function exportUnit(count, w, h) {
+    return Math.max(24, Math.round(Math.min(w, h) * (count > 1 ? 0.09 : 0.07)));
+}
+
+/** The cells' grid in a picture `width` x `height` under a title's `band`: `across`, its cells' size, its gaps. */
+function exportGrid(count, across, [width, height], band) {
     const margin = Math.round(Math.min(width, height) * 0.05);
-    const across = exportAcross(count, shape, [width, height]);
     const down = Math.ceil(count / across);
-    const w = (width - margin * (across + 1)) / across, h = (height - band - margin * (down + 1)) / down;
-    return Array.from({ length: count }, (_, i) => [margin + (i % across) * (w + margin), band + margin + Math.floor(i / across) * (h + margin), w, h]);
+    // Under the title half a margin, between the rows of years half a margin: the years take the room (owner 2026-12-11).
+    const gap = Math.round(margin / 2);
+    return { across, margin, gap, w: (width - margin * (across + 1)) / across, h: (height - band - gap * down - margin) / down };
+}
+
+/**
+ * The cells [x, y, width, height] the years of `aspects` (each its collage's shape) take in a picture of `size` under its
+ * title's `band`: as many across as draws the smallest collage largest, each shape laid out for itself (owner 2026-12-11:
+ * one layout squeezed into the wide shape made thin strips).
+ */
+function exportCells(aspects, size, band) {
+    const count = aspects.length;
+    const fitted = (grid) => {
+        const head = exportUnit(count, grid.w, grid.h) * 1.8;
+        return Math.min(...aspects.map(aspect => exportBox(grid.w, Math.max(1, grid.h - head), aspect)[0]));
+    };
+    let best = exportGrid(count, 1, size, band);
+    for (let across = 2; across <= count; across++) {
+        const grid = exportGrid(count, across, size, band);
+        if (fitted(grid) > fitted(best)) best = grid;
+    }
+    const { across, margin, gap, w, h } = best;
+    return Array.from({ length: count }, (_, i) => [margin + (i % across) * (w + margin), band + gap + Math.floor(i / across) * (h + gap), w, h]);
 }
 
 /** The slots of a card's prints in `area`: collageOf's grid, its tracks as weights, `gap` between. */
@@ -197,14 +226,19 @@ async function exportPlan(session) {
     if (!blocks.length) throw exportFailure('Today shows nothing to share here.');
     const size = EXPORT_SHAPES[choice.shape];
     const { margin, unit: titleUnit, band } = exportBand(size);
-    const cells = exportCells(blocks.length, choice.shape, size, band);
-    const unit = Math.max(24, Math.round(Math.min(cells[0][2], cells[0][3]) * (blocks.length > 1 ? 0.09 : 0.07)));
+    const photo = choice.focus === 'photo';
+    const aspects = blocks.map(block => (photo ? 1.5 : collageAspect(block.picks)));
+    const cells = exportCells(aspects, size, band);
+    const unit = exportUnit(blocks.length, cells[0][2], cells[0][3]);
     const laid = await Promise.all(blocks.map(async (block, i) => {
-        const [x, y, w, h] = cells[i];
+        const [cx, cy, cw, ch] = cells[i];
         const names = choice.details.names ? exportNames(session.reply, block) : [];
         const lines = exportLines(block, choice.focus, choice.details, session.words, names);
         const head = Math.round(unit * 1.3 + (lines.length - 1) * unit * 0.65 + unit * 0.5);
-        const area = [x, y + head, w, h - head];
+        // A collage keeps its own shape, its words over its left edge, the two in the middle of the cell.
+        const [w, boxH] = photo ? [cw, ch - head] : exportBox(cw, ch - head, aspects[i]);
+        const [x, y] = [cx + (cw - w) / 2, cy + (ch - head - boxH) / 2];
+        const area = [x, y + head, w, boxH];
         const tilts = tiltsOf(block.card.picks.slice(0, COLLAGE_MAX), session.md, session.treatment);
         const slots = choice.focus === 'photo' ? [area] : exportSlots(block.picks, area, unit * 0.5);
         const prints = await Promise.all(block.picks.map(async (pick, j) => {
@@ -241,10 +275,17 @@ function exportPaintWords(context, { lines, words: [x, y, w], unit }, look) {
     context.textBaseline = 'top';
     let at = y;
     lines.forEach((line, i) => {
-        const px = i === 0 ? unit : Math.round(unit * 0.5);
+        let px = i === 0 ? unit : Math.round(unit * 0.5);
         context.font = `${i === 0 ? 600 : 400} ${px}px ${EXPORT_FONT}`;
-        context.fillText(exportFit(context, line, w), x, at);
-        at += px * 1.3;
+        // The first line shrinks to fit, down to three fifths of its size, before it is cut (owner 2026-12-11: the
+        // title of a week, "On This Day · The week of December 10", was cut at its size).
+        const width = context.measureText(line).width;
+        if (i === 0 && width > w) {
+            px = Math.max(Math.round(unit * 0.6), Math.floor((px * w) / width));
+            context.font = `600 ${px}px ${EXPORT_FONT}`;
+        }
+        context.fillText(exportFit(context, line, w), x, at + (i === 0 ? (unit - px) / 2 : 0));
+        at += (i === 0 ? unit : px) * 1.3;
     });
     context.restore();
 }
