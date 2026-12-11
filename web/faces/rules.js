@@ -1,5 +1,5 @@
 // The page's copies of names the server owns.
-//: TagTuner's lists of faces that are not a person's, as the server names them
+//: The Faces page's lists of faces that are not a person's, as the server names them
 //: (tagpup.core.vocabulary.BUCKETS; tests/test_bucket_names_have_one_owner.py holds
 //: this copy to it). Nobody can be called one of them (#68).
 //: The grids' tabs for each band the server names (tagpup.core.clustering.band).

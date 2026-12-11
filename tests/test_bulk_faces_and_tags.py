@@ -528,7 +528,7 @@ class TheKeptPool(Bulk):
     record as well as the faces named (#2881). A write nobody asked of reads no fingerprint: the pool is then read again."""
 
     def open_new_person(self, seed):
-        reply = self.tuner_client.get("/library/api/face-matches-unmatched", query_string={"id": seed})
+        reply = self.faces_client.get("/library/api/face-matches-unmatched", query_string={"id": seed})
         self.assertEqual(200, reply.status_code, reply.get_json())
 
     def kept(self):

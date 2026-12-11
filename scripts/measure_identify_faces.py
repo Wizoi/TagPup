@@ -1,7 +1,7 @@
 """Time the Identify Faces screen the way a person uses it: in a browser, by clicking.
 
 Runs entirely inside a sandbox it builds and then deletes. Nothing it does is visible
-to a TagPup or TagTuner you have open:
+to a TagPup you have open:
 
 * the library is **copied**, with SQLite's own backup API so the copy is consistent
   even while the original is being written to, and the original is opened read-only.
@@ -94,7 +94,7 @@ def start_sandbox_server(sandbox, db_path, port):
     them, as the apps people start get. A launcher written here once served the apps bare."""
     process = processes.start(
         [sys.executable, os.path.join(sandbox, "tagpup_web.py"), "--db", db_path,
-         "--tuner-port", str(port), "--tagpup-port", str(free_port()), "--warm-up"],
+         "--tagpup-port", str(port), "--warm-up"],
         cwd=sandbox,
         # Its home is the sandbox, whatever TAGPUP_HOME this was run with.
         env=environment(sandbox, TAGPUP_NO_JOBS="1"),
@@ -329,12 +329,12 @@ def main():
         db_path = build_sandbox(args.source, sandbox)
 
         server = start_sandbox_server(sandbox, db_path, port)
-        url = ("http://127.0.0.1:%d/measured/?mode=unmatched-faces&person=%s"
+        url = ("http://127.0.0.1:%d/measured/faces/?mode=unmatched-faces&person=%s"
                % (port, args.person.replace(" ", "+")))
         print("  serving on port %d, isolated from anything else you have running" % port)
 
         if args.action == "people-by-face":
-            url = "http://127.0.0.1:%d/measured/?mode=face-matching" % port
+            url = "http://127.0.0.1:%d/measured/faces/?mode=face-matching" % port
             timings = drive_people_by_face(url, args)
             if len(timings) > 1:
                 print("\nclick to painted: first %.2fs (computes the faces); then median %.2fs, worst %.2fs,"

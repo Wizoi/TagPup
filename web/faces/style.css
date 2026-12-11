@@ -852,13 +852,13 @@ body {
     font-weight: normal;
 }
 
-/* A face of the open photo: its header is the keyboard's stop (web/tuner/faces-strip.js). */
+/* A face of the open photo: its header is the keyboard's stop (web/faces/faces-strip.js). */
 .face-card-header:focus-visible {
     outline: 2px solid var(--text-primary);
     outline-offset: 2px;
 }
 
-/* A year's or folder's toggle (web/tuner/sidebar.js, groupHeader): a button for the keyboard,
+/* A year's or folder's toggle (web/faces/sidebar.js, groupHeader): a button for the keyboard,
    looking as the header's chevron and title did before it held them. */
 .tree-toggle {
     flex: 1;
@@ -1136,7 +1136,7 @@ body {
     background-color: var(--text-primary);
 }
 
-/* The banner's Assign to name... field (web/tuner/index.html): the accent border the other fields show when focused. */
+/* The banner's Assign to name... field (web/faces/index.html): the accent border the other fields show when focused. */
 .reassign-name-input {
     width: 180px;
     padding: 6px 12px;
@@ -1436,7 +1436,7 @@ body {
 
 /* The drop-down lists are dark, in web/common/dark-select.css (#782). */
 
-/* ---- An ended index's sentence offering Re-examine (web/tuner/indexing.js); what runs is the header's line ---- */
+/* ---- An ended index's sentence offering Re-examine (web/faces/indexing.js); what runs is the header's line ---- */
 .index-ending {
     font-size: 12px;
     color: var(--text-secondary);
@@ -1451,7 +1451,7 @@ body {
     display: none;
 }
 
-/* The Re-examine an index's closing sentence offers, run on its folder (web/tuner/indexing.js): a word of the line. */
+/* The Re-examine an index's closing sentence offers, run on its folder (web/faces/indexing.js): a word of the line. */
 .btn-index-reexamine {
     background: none;
     border: none;

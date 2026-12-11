@@ -101,9 +101,9 @@ NEEDS = {
     # The Folders tab, people, the tag tree, and the state a page shows beside them: under the library's roots only
     # (OUTSIDE_ROOTS).
     **_each(VIEW, "/api/people-face-samples /api/people-faces /api/taxonomy/tree /api/sync /api/folder/index-status"),
-    # Where the other app is and which version answers, for a page signed in.
-    **_each(VIEW, "/api/apps /api/server"),
-    # Tag, caption, title, rating, Date Taken, rotate; name, unname and exclude faces; Identify (TagTuner's reads);
+    # Which version answers, for a page signed in.
+    **_each(VIEW, "/api/server"),
+    # Tag, caption, title, rating, Date Taken, rotate; name, unname and exclude faces; Identify (the Faces page's reads);
     # Suggest; add a tag to the tree (the plan's "Roles and what each may do").
     **_each(CONTRIBUTE, "/api/photos/write /api/library/bulk-edit /api/photo/rotate /api/face/match /api/face/unmatch "
                         "/api/faces/exclude /api/faces/restore /api/faces/match-bulk /api/faces/unmatch-bulk "
@@ -139,6 +139,10 @@ NEEDS = {
     **_each(CONTRIBUTE, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
                    "/workbench/common/<name>.css /workbench/common/fonts/<name>.woff2 /workbench/common/icons/<name>.ico "
                    "/workbench/common/icons/<name>.png /workbench/common/icons/<name>.svg"),
+    # The Faces page's files: a contributor's, as its reads and writes are (the rail's `needs`).
+    **_each(CONTRIBUTE, "/faces/ /faces/<name>.js /faces/<name>.css /faces/common/<name>.js /faces/common/<name>.css "
+                        "/faces/common/fonts/<name>.woff2 /faces/common/icons/<name>.ico /faces/common/icons/<name>.png "
+                        "/faces/common/icons/<name>.svg"),
 }
 
 #: A route whose need is what its body's `key` asks, by its value: (rule, method) -> (key, {value: need}). NEEDS holds
@@ -160,8 +164,8 @@ LOOKS = frozenset({"/api/library/folder-children"})
 #: The rules a signed-in person may ask naming no library: the pages' files (a page picks its library, as the
 #: workbench's do) and who they are. Every other rule at the remote door names one.
 LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
-                                                "/api/apps", "/api/server"]
-                         + [rule for rule, _method in NEEDS if rule.startswith("/workbench/")])
+                                                "/api/server"]
+                         + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 
 def need_of(rule, method):

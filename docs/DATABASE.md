@@ -552,7 +552,7 @@ flowchart TD
 
     subgraph Web App [TagTuner Interface]
         D["tagpup_web.py (the one server)"]
-        E["web/tuner/main.js (Web UI)"]
+        E["web/faces/main.js (Web UI)"]
     end
 
     subgraph DB [SQLite Database: photo_index.db]

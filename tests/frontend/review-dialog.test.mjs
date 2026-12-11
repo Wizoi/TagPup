@@ -1,5 +1,5 @@
 /**
- * Folders to review, in TagTuner (web/tuner/review.js; docs/ARCHITECTURE.md, phase 8).
+ * Folders to review, in TagTuner (web/faces/review.js; docs/ARCHITECTURE.md, phase 8).
  *
  * Sync walks the library's roots and never indexes a folder that holds no indexed photo
  * on its own: it lists it to review. A notice in the header says how many there are, as

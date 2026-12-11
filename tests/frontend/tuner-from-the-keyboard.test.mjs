@@ -119,7 +119,7 @@ const unseen = (document) => invisibleStops(document).map(nameOf);
 const DELEGATED = {
   "div.year-header": "its toggle button is the stop; the header's click covers its padding",
   "div.folder-header": "its toggle button is the stop; the header's click covers its padding",
-  "li.photo-item": "ArrowUp and ArrowDown step the rows from anywhere but a field (web/tuner/sidebar.js)",
+  "li.photo-item": "ArrowUp and ArrowDown step the rows from anywhere but a field (web/faces/sidebar.js)",
   "div.face-card": "its header is the stop (role button); the card's click covers the rest of it",
 };
 

@@ -1,4 +1,4 @@
-"""End-to-end verification of the TagPup / TagTuner workflow, in isolation.
+"""End-to-end verification of the TagPup workflow, Browse's and the Faces page's, in isolation.
 
 Runs the whole loop against a throwaway copy of a database, on its own ports, so it
 cannot disturb a live session and a live session cannot confound its results.
@@ -50,7 +50,7 @@ from tagpup.store import faces as store_faces  # noqa: E402
 
 #: Chosen when the run starts. They were fixed (9401, 9402), so two runs at once --
 #: or a run beside a test suite -- could reach each other's servers.
-TUNER_PORT = TAGPUP_PORT = None
+TAGPUP_PORT = None
 
 #: The home the run works in, a temporary one of its own (main): its libraries, records, logs,
 #: Downloads and recurring jobs are never the owner's checkout's (docs/findings.md, #817).
@@ -117,7 +117,7 @@ def start_servers(work_db):
     the working copy. It builds the runtime, Suggest's models, which the apps served bare lacked."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return processes.start([sys.executable, os.path.join(root, "tagpup_web.py"), "--db", os.path.abspath(work_db),
-                            "--tuner-port", str(TUNER_PORT), "--tagpup-port", str(TAGPUP_PORT)],
+                            "--tagpup-port", str(TAGPUP_PORT)],
                            env=environment(SANDBOX_HOME, TAGPUP_NO_JOBS="1"))
 
 
@@ -188,8 +188,8 @@ def main():
         args.folder = sandbox_folder(args.folder, photos_dir)
         print(f"working on a copy: {args.folder}\n")
 
-    global TUNER_PORT, TAGPUP_PORT
-    TUNER_PORT, TAGPUP_PORT = free_port(), free_port()
+    global TAGPUP_PORT
+    TAGPUP_PORT = free_port()
 
     server = start_servers(work_db)
     time.sleep(3.0)
@@ -245,9 +245,9 @@ def run_checks(report, work_db, args):
 
     folder = args.folder
     if folder and not args.no_index:
-        print("TagTuner: bring a folder into the index")
+        print("Faces: bring a folder into the index")
         t0 = time.time()
-        status, body = call(TUNER_PORT, "/api/folder/index-start", {"folder_path": folder})
+        status, body = call(TAGPUP_PORT, "/api/folder/index-start", {"folder_path": folder})
         report.check("index-start accepted", status == 200 and isinstance(body, dict)
                      and body.get("success"), str(body)[:70])
 
@@ -255,7 +255,7 @@ def run_checks(report, work_db, args):
         final = {}
         deadline = time.time() + 3600
         while time.time() < deadline:
-            _, final = call(TUNER_PORT, f"/api/folder/index-status?path={q}")
+            _, final = call(TAGPUP_PORT, f"/api/folder/index-status?path={q}")
             if isinstance(final, dict) and final.get("status") in ("completed", "failed"):
                 break
             time.sleep(2)
@@ -279,24 +279,24 @@ def run_checks(report, work_db, args):
         report.check("indexing assigned no names by itself", named1 == named0,
                      f"named {named0} -> {named1}")
 
-    print("\nTagTuner: the identify queue")
+    print("\nFaces: the identify queue")
     t0 = time.time()
-    _, queue = call(TUNER_PORT, "/api/unmatched-faces/people")
+    _, queue = call(TAGPUP_PORT, "/api/unmatched-faces/people")
     cold_ms = (time.time() - t0) * 1000
     report.check("queue is populated", isinstance(queue, list) and len(queue) > 0,
                  f"{len(queue) if isinstance(queue, list) else '?'} entries, {cold_ms:.0f}ms cold")
     t0 = time.time()
-    call(TUNER_PORT, "/api/unmatched-faces/people")
+    call(TAGPUP_PORT, "/api/unmatched-faces/people")
     report.check("queue is cached", (time.time() - t0) * 1000 < 500,
                  f"{(time.time() - t0) * 1000:.0f}ms warm")
 
-    print("\nTagTuner: exclude a face, then restore it")
+    print("\nFaces: exclude a face, then restore it")
     # Pick the face out of somebody's candidate list rather than taking whichever face
     # has the highest id. The check below is that an excluded face stops being offered;
     # a face nobody was being offered in the first place passes it without testing it.
     peer, face, offered_before = None, None, set()
     for candidate in read(work_db, store_faces.latest_unnamed_ids, 40):
-        _, cand = call(TUNER_PORT, f"/api/face-matches-unmatched?id={candidate}")
+        _, cand = call(TAGPUP_PORT, f"/api/face-matches-unmatched?id={candidate}")
         ids = {m["id"] for m in cand.get("matches", [])} if isinstance(cand, dict) else set()
         if ids:
             peer, offered_before, face = candidate, ids, max(ids)
@@ -305,17 +305,17 @@ def run_checks(report, work_db, args):
         report.check("a face was available to exclude", False,
                      "no unnamed face is offered as a candidate to any other")
     else:
-        status, body = call(TUNER_PORT, "/api/faces/exclude",
+        status, body = call(TAGPUP_PORT, "/api/faces/exclude",
                             {"face_ids": [face], "reason": "stranger"})
         report.check("exclude accepted", status == 200, str(body)[:60])
-        _, q2 = call(TUNER_PORT, "/api/unmatched-faces/people")
+        _, q2 = call(TAGPUP_PORT, "/api/unmatched-faces/people")
         report.check("Excluded bucket appears",
                      "Excluded" in {e["name"] for e in q2} if isinstance(q2, list) else False)
-        _, listing = call(TUNER_PORT, "/api/faces/excluded")
+        _, listing = call(TAGPUP_PORT, "/api/faces/excluded")
         report.check("bucket shows the reason",
                      any(f["id"] == face and f["reason"] == "stranger"
                          for f in listing.get("faces", [])))
-        _, offered = call(TUNER_PORT, f"/api/face-matches-unmatched?id={peer}")
+        _, offered = call(TAGPUP_PORT, f"/api/face-matches-unmatched?id={peer}")
         ids = {m["id"] for m in offered.get("matches", [])} if isinstance(offered, dict) else set()
         report.check(
             "excluded face is not offered to anyone",
@@ -323,7 +323,7 @@ def run_checks(report, work_db, args):
             f"face {peer} was offered {len(offered_before)} candidate(s) including {face}, "
             f"now {len(ids)}",
         )
-        call(TUNER_PORT, "/api/faces/restore", {"face_ids": [face]})
+        call(TAGPUP_PORT, "/api/faces/restore", {"face_ids": [face]})
         report.check("restore leaves no residue",
                      read(work_db, store_faces.is_excluded, face) is False)
 

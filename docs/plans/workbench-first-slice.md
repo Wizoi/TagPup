@@ -10,7 +10,7 @@ backend beside merge cuts 1-2, On This Day's pages and Home, then merge cuts 3-5
 Live count (2026-12-07, read-only; code on the trunk 39c88b9a, libraries through `tagpup.core.library.picker_names`, no
 name printed):
 - **6 libraries** in the picker of the owner's home; the longest name 14 characters, none with a space (the pill's width).
-- **4 HTML pages**: `web/tagpup/index.html` (TagPup, 8090), `web/tuner/index.html` (TagTuner, 8080),
+- **4 HTML pages**: `web/tagpup/index.html` (TagPup, 8090), `web/faces/index.html` (TagTuner, 8080),
   `web/activity/index.html` (Activity, `/activity/` on either port), `web/tagpup/mobile.html` (the phone).
 - **4 header implementations**: TagPup's `.app-header`, TagTuner's `.app-header` (other children, its own rules in
   `tuner/style.css`), Activity's `header.top`, the phone's `header.bar`. Choosing a library: **3 UIs** (TagPup's "Dog

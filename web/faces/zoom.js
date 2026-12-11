@@ -1,4 +1,4 @@
-// TagTuner's page: the photos that open the shared zoom (web/common/image-zoom.js) --
+// The Faces page: the photos that open the shared zoom (web/common/image-zoom.js) --
 // the Face Crop Details pane's photo, with the face's box drawn on it, and the Original
 // Image of the photo being tuned. Both show a small copy (512 and 1024 pixels); the zoom
 // asks for the file itself, from the same route, with no size.
@@ -9,7 +9,7 @@ import { state } from './state.js';
 /** Open `image` (a small copy on the page) in the zoom: its original, `box` over it. */
 function zoomPhoto(image, photoPath, box, mtime) {
     if (!image.getAttribute('src') || !photoPath) return;
-    openImageZoom(photoFileUrl({ path: photoPath, mtime }),
+    openImageZoom(photoFileUrl({ path: photoPath, mtime }, 0, { stored: true }),
         { preview: image.src, box, opener: image });
 }
 

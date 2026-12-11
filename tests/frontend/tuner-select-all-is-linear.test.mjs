@@ -13,7 +13,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, FakeServer, click, closeAllApps, pageSource } from "./harness.mjs";
 
-// The page is modules now (web/tuner/); the button and its label are in whichever
+// The page is modules now (web/faces/); the button and its label are in whichever
 // holds them.
 const SOURCE = pageSource("tagtuner");
 

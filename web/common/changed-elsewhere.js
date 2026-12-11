@@ -2,10 +2,10 @@
  * A change made on another page of this browser, followed by the pages that show what it changed when they are next
  * looked at (docs/plans/workbench-cut-3-the-rail.md, cuts 3d and 3e). Two kinds, one stamp and one follower for both:
  * - `tags`: the Tags page (web/workbench/tags.js, through web/common/tag-editor.js) stamps each tag edit it sends;
- *   TagPup and TagTuner read their tags and people again (followTagEdits, web/tagpup/tags.js and web/tuner/sidebar.js,
+ *   TagPup and TagTuner read their tags and people again (followTagEdits, web/tagpup/tags.js and web/faces/sidebar.js,
  *   called by each page's follow.js).
  * - `undone`: the History page (web/workbench/history.js) stamps each undo that changed something; TagPup and TagTuner
- *   read again what they show (web/tagpup/follow.js, web/tuner/follow.js). TagPup's header Undo (web/tagpup/undo.js)
+ *   read again what they show (web/tagpup/follow.js, web/faces/follow.js). TagPup's header Undo (web/tagpup/undo.js)
  *   stamps its own, and so reads again through the same follower.
  * A page looked at with nothing changed since it last looked reads nothing: an alt-tab back keeps what it shows, a name
  * half typed with it. Looked at is its tab shown again (visibilitychange), Back to it from the browser's cache of pages

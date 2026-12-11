@@ -7,15 +7,15 @@
 import { api } from './api.js';
 
 /**
- * The photo's file at `size` pixels on its long side (none: the file whole), for an img's src. TagPup's route turns it
- * upright always; TagTuner's route keeps the stored pixels its face boxes are in unless `upright` asks. Named by its id
+ * The photo's file at `size` pixels on its long side (none: the file whole), for an img's src: turned upright, unless
+ * `stored` asks for the pixels as stored, which the Faces page draws its face boxes over. Named by its id
  * when the index recorded it (a library card, a Today pick, the phone's), by its path only for a photo no library row
  * names (a folder's photo, Just look), which the server answers to this PC's own browser alone (#4293).
  */
-export function photoFileUrl(photo, size = 0, { upright = false } = {}) {
+export function photoFileUrl(photo, size = 0, { stored = false } = {}) {
     const named = Number.isInteger(photo.id) ? `id=${photo.id}` : `path=${encodeURIComponent(photo.path)}`;
     return api.image(`/api/photo-file?${named}${size ? `&size=${size}` : ''}`
-        + (upright ? '&upright=1' : '')
+        + (stored ? '&stored=1' : '')
         + `&v=${encodeURIComponent(photo.mtime || 0)}`);
 }
 

@@ -1,5 +1,8 @@
-"""TagTuner's routes (docs/SPEC_TAGTUNER.md): photos by folder, tag and person, faces
-and their matches, Identify Faces, indexing and the tag merges.
+"""The Faces page (docs/SPEC_FACES.md): the page itself at /<library>/faces/, and the routes only it reads -- photos
+by folder, tag and person, faces and their matches, Identify Faces and the tag merges. It was an app of its own,
+TagTuner, on a port of its own, until it became a page of TagPup's (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP):
+what it shares with the other pages -- a photo's file, a face's crop, the people, the folder dialog -- it asks the
+routes they ask.
 
 Each route is thin: it reads the request, calls a service, and shapes the reply. What a
 server keeps for a library between requests lives in `tagpup.web.state`: here, the
@@ -14,7 +17,7 @@ error pages, as send_error sent them.
 """
 import logging
 
-from flask import Blueprint, abort, jsonify, request
+from flask import Blueprint, abort, jsonify, redirect, request
 
 from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import naming_faces
@@ -22,13 +25,28 @@ from tagpup.services import face_assignment, face_people
 from tagpup.services import faces as faces_service
 from tagpup.services import identify as identify_service
 from tagpup.services import people as people_service
-from tagpup.services import photos as photo_actions
 from tagpup.services import tags as tags_service
-from tagpup.web import desktop, face_routes, responses, security, state
+from tagpup.core import library as libraries
+from tagpup.web import face_routes, responses, state
+from tagpup.web.libraries import page_blueprint
 
 logger = logging.getLogger(__name__)
 
-routes = Blueprint("tuner", __name__)
+routes = Blueprint("faces_page", __name__)
+
+#: The page's files at /<library>/faces/, as the workbench's are served (tagpup.web.libraries.page_blueprint). Its name
+#: is a route, so no library may take it (tagpup.core.library.ROUTES).
+PAGE = libraries.FACES_PAGE
+page = page_blueprint(PAGE, name="faces_page_files")   # "faces" is tagpup.web.face_routes' blueprint
+
+
+@page.before_request
+def a_library_is_named():
+    """The page asked at an address that names no library (/faces/) goes to the page that has one or asks for one, /:
+    opened there it would read its own name as the library's (web/common/api.js, libraryIn)."""
+    if not request.script_root:
+        return redirect("/")
+    return None
 
 #: Each library's cached Identify Faces answers (tagpup.jobs.identify.GridCache): the process's,
 #: kept in tagpup.web.face_routes, which the reads of faces both apps serve use.
@@ -39,7 +57,7 @@ identify_cache = face_routes.identify_cache
 #: another thread.
 identify_progress = state.PerLibrary(lambda library: identify_jobs.BuildProgress())
 
-#: The names this app's caches are kept under in the process's idle registry (idle_caches).
+#: The names the page's caches are kept under in the process's idle registry (idle_caches).
 POOL, IDENTIFY = "New Person pool", "identify caches"
 
 
@@ -53,7 +71,7 @@ def _building():
 
 
 def idle_caches(idle):
-    """Register what this app keeps only while it is used in the process's idle registry
+    """Register what the page keeps only while it is used in the process's idle registry
     (tagpup.core.idle.IdleCaches, the runtime's): New Person's pool of nameless faces --
     about 185 MB on photo_index -- and the rest of Identify Faces' caches -- the queue,
     each grid, the named faces' matrix -- each read again at its next use, never while a
@@ -88,9 +106,9 @@ NAMING_REFUSAL = "Names are being given from tags; this waits until it finishes.
 
 def naming_refusal(library):
     """The 409 a write that sets faces' names, tags or rows is answered with while names are being given from the tags in
-    `library` (tagpup.jobs.naming_faces.writing), or None. TagTuner's writes are refused here before each POST; the tree's
-    routes, which both apps serve, ask it for a rename and a delete, and tagpup.web.name_faces_routes for the writes of
-    TagPup that the naming must not be written over."""
+    `library` (tagpup.jobs.naming_faces.writing), or None. The Faces page's writes are refused here before each POST; the
+    tree's routes ask it for a rename and a delete, and tagpup.web.name_faces_routes for the other writes that the naming
+    must not be written over."""
     if library is not None and naming_faces.writing(library):
         return responses.error(409, NAMING_REFUSAL)
     return None
@@ -99,7 +117,7 @@ def naming_refusal(library):
 @routes.before_request
 def refuse_face_writes_while_naming():
     """A blueprint's before_request: a POST is refused while the library's names are given from tags (naming_refusal).
-    TagTuner's routes, and TagPup's writes of the faces on the open photo (photo_face_routes)."""
+    The Faces page's routes, and the writes of the faces on the open photo (photo_face_routes)."""
     if request.method != "POST":
         return None
     return naming_refusal(state.current())
@@ -131,43 +149,7 @@ def photo_details():
     return jsonify(identify_service.photo_details(library, photo_path, _named(library)))
 
 
-@routes.get("/api/photo-file")
-def photo_file():
-    # As stored, and not kept: the page draws face boxes over it in the stored pixels'
-    # coordinates (tagpup.web.responses.photo). `upright=1` turns a copy as a person
-    # sees it, for a view that draws no boxes: the Tags view's cards (#31). By its id, or
-    # by its path to this PC's own browser only (#4293).
-    return responses.photo(request.args.get("id"), request.args.get("path"), request.args.get("size"),
-                           upright=request.args.get("upright") == "1",
-                           library_of=state.require, own_browser=security.own_browser(), withheld=state.withheld())
-
-
-@routes.get("/api/face-crop")
-def face_crop():
-    """A face's crop (tagpup.services.photos.face_crop)."""
-    library = state.require()
-    face_id = _int_arg("id", "id")
-    try:
-        crop = photo_actions.face_crop(library, face_id, state.withheld())
-    except responses.ANSWERED as why:
-        return responses.of(why)
-    except Exception as e:
-        logger.error("Error serving face crop for ID %s: %s", face_id, e)
-        abort(500, description="Error cropping face: %s" % e)
-    return responses.image(crop, "image/jpeg")
-
-
 # ---- People and tags -----------------------------------------------------------------------
-
-@routes.get("/api/people")
-def people():
-    """The people with a person tag, each `{id, name, tag}` (tagpup.services.people.records); ?include_hidden=1 adds those
-    hidden from autocomplete: it answers "does this person exist?", which a hidden person does; without it, what is offered
-    while typing."""
-    library = state.require()
-    return jsonify(people_service.records(library, include_hidden=request.args.get("include_hidden", "0") == "1",
-                                          withheld=state.withheld()))
-
 
 @routes.get("/api/people-with-counts")
 def people_with_counts():
@@ -342,11 +324,8 @@ def unmatched_faces_build_status():
 
 # ---- Faces: the writes -------------------------------------------------------------------------
 
-# The writes of one face, which TagPup's Organize makes as well (tagpup.web.photo_face_routes): one view each
-# (tagpup.web.face_routes), registered in each app's blueprint, which refuses them while clustering.
-routes.add_url_rule("/api/face/match", view_func=face_routes.face_match, methods=["POST"])
-routes.add_url_rule("/api/face/unmatch", view_func=face_routes.face_unmatch, methods=["POST"])
-routes.add_url_rule("/api/faces/exclude", view_func=face_routes.faces_exclude, methods=["POST"])
+# The writes of one face, /api/face/match, /api/face/unmatch and /api/faces/exclude, are Organize's too: served once, by
+# tagpup.web.photo_face_routes, whose blueprint refuses them while names are given from tags as this one does.
 _faces_write = face_routes.faces_write
 
 
@@ -460,11 +439,5 @@ def faces_restore():
     result = _faces_write(library, lambda lib: faces_service.restore(lib, face_ids))
     return jsonify({"success": True, "restored": result.changed})
 
-
-# ---- Folders: browsing (adding and removing them: tagpup.web.folder_routes, both apps') ------------------
-
-@routes.post("/api/browse-folder")
-def browse_folder():
-    return jsonify({"path": desktop.ask_for_folder()})
 
 

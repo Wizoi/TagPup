@@ -206,7 +206,7 @@ class YesWritesTheChange(Case789):
         self.assertEqual(2, wait(job)["applied"]["changed"])
 
     def test_faces_are_held_against_other_writes_from_the_yes_to_the_end(self):
-        """`writing` is what the web layer refuses a face write by (tagpup.web.tuner_routes.naming_refusal)."""
+        """`writing` is what the web layer refuses a face write by (tagpup.web.faces_page_routes.naming_refusal)."""
         self.seed()
         seen = []
         real = faces_from_tags.faces_from_tags

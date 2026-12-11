@@ -9,7 +9,7 @@ seams. Source: the user-flow review of 2026-11-26 (findings #3407-#3409); owner 
 
 | Mechanism | The ONE place it lives (module, function) | Its owner | New or existing |
 |---|---|---|---|
-| Which folders are queued or indexing, and their order | `GET /api/folder/index-active` (`tagpup/web/folder_routes.py`) | Integration | existing: TagPup reads it as TagTuner does (`web/tuner/indexing.js`) |
+| Which folders are queued or indexing, and their order | `GET /api/folder/index-active` (`tagpup/web/folder_routes.py`) | Integration | existing: TagPup reads it as TagTuner does (`web/faces/indexing.js`) |
 | TagPup following an index (bar, its message, the end) | `web/tagpup/suggestions.js` `checkIndexingStatus` | Views | existing: made to resume on reopen and to say its end |
 | What an index's end refreshes | one hook `upper.indexEnded(folder)`: navigator counts (`navigatorCountsChanged`), the open folder (`scanFolder(true)`), the library view (`refreshLibraryView`) | Views | new hook, existing refreshers |
 | A folder's cached scan being out of date | `web/tagpup/folder.js` cache: not shown when the folder's index ended after it was taken, or is under way | Views | existing cache, one more condition |

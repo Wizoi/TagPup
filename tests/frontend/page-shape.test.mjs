@@ -12,7 +12,7 @@ import path from "node:path";
 import { REPO_ROOT, COMMON_DIR, pageModules } from "./harness.mjs";
 
 const LIMIT = 1000;
-const PAGES = { tagpup: path.join(REPO_ROOT, "web", "tagpup"), tuner: path.join(REPO_ROOT, "web", "tuner") };
+const PAGES = { tagpup: path.join(REPO_ROOT, "web", "tagpup"), tuner: path.join(REPO_ROOT, "web", "faces") };
 /** The stylesheets that import the one theme (web/common/theme.css), each [its page's folder, its name]. */
 const THEMED = [["tagpup", "style.css"], ["tagpup", "mobile.css"], ["tuner", "style.css"]];
 

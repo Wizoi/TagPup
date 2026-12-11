@@ -172,7 +172,7 @@ export async function reexamineFolder(folderGroup, btn = null) {
 
 /**
  * Re-examine `folder`, a path rather than a group of the list: what an index's closing sentence offers (its status's
- * `reexamine`), pressed on TagTuner's index line (indexing.js) or followed from TagPup's status line
+ * `reexamine`), pressed on the page's index line (indexing.js) or followed from Browse's status line
  * (reexamineFromAddress). Once it named faces the list is read again, whichever the page shows: the folder need not be
  * one of its groups (its photos may be in the folders under it), and the list may have been read before the names were.
  */
@@ -183,7 +183,7 @@ export async function reexamineFolderAt(folder, btn = null) {
 }
 
 /**
- * TagTuner opened onto Re-examine of a folder, `?reexamine=<folder>` (TagPup's link in an index's closing sentence,
+ * The page opened onto Re-examine of a folder, `?reexamine=<folder>` (Browse's link in an index's closing sentence,
  * web/tagpup/suggestions.js; with `mode=folder-match`, the list it names faces in). It asks as the button does, and
  * nothing is written before the question's Yes. Taken once: the address loses it, so a reload does not ask again.
  */

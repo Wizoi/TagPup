@@ -582,7 +582,7 @@ def scope(library, folder):
 
 def writing(library):
     """Is a job of this library writing names now? What the library's other writers of faces, tags and rows wait for
-    (tagpup.web.tuner_routes.naming_refusal): the plan was read, so a name given meanwhile would make it stale."""
+    (tagpup.web.faces_page_routes.naming_refusal): the plan was read, so a name given meanwhile would make it stale."""
     with _lock:
         return any(job.state == APPLYING for job in _held(library).values())
 

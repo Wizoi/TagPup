@@ -104,7 +104,7 @@ function renderPhotoDetails(details) {
     panelContent.classList.remove('hidden');
 
     // Main original image (loaded as optimized preview size to speed up UI)
-    mainImage.src = photoFileUrl(details, 1024);
+    mainImage.src = photoFileUrl(details, 1024, { stored: true });
     mainImage.alt = details.filename;
 
     // Metadata details

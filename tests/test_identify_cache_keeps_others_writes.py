@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tagpup.services.search import PhotoIndex  # noqa: E402
 from face_rows import add_face  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 
 from tagpup.store import db  # noqa: E402
 from tagpup.store import faces as store_faces  # noqa: E402
@@ -43,10 +43,10 @@ class IdentifyCacheKeepsOthersWrites(unittest.TestCase):
         self.faces = [add_face(conn, PHOTO, box="[1,2,3,4]") for _ in range(3)]
         conn.commit()
         conn.close()
-        tuner_client.forget(self.db)
-        self.addCleanup(tuner_client.forget, self.db)
-        self.cache = tuner_client.grid_cache(self.db)
-        self.requests = tuner_client.Requests(tuner_client.app_on(self.db))
+        faces_client.forget(self.db)
+        self.addCleanup(faces_client.forget, self.db)
+        self.cache = faces_client.grid_cache(self.db)
+        self.requests = faces_client.Requests(faces_client.app_on(self.db))
 
     def fingerprint(self):
         conn = db.connect(self.db)

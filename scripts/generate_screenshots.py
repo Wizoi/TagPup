@@ -20,7 +20,7 @@ from sandbox import environment, remove_sandbox  # noqa: E402
 from prepare_test_environment import main as prepare_env
 
 #: Ports of its own, so a run never answers the apps somebody has open.
-TAGPUP_PORT, TUNER_PORT = 8092, 8081
+TAGPUP_PORT = 8092
 
 #: The photos prepare_test_environment makes, in the repository's data/ -- where the screenshots
 #: look for them, from this checkout's own folder and not from a path typed into the script.
@@ -39,22 +39,22 @@ def run_screenshot_flow():
 
     server = None
     home = None
-    gui_port, tuner_port = TAGPUP_PORT, TUNER_PORT
+    gui_port = TAGPUP_PORT
 
     try:
         # One server for both pages (tagpup_web.py), logging where the apps log
         # (data/logs), not into whatever folder this was run from.
-        print(f"Starting the server: TagPup on port {gui_port}, TagTuner on port {tuner_port}...")
+        print(f"Starting the server: TagPup on port {gui_port}...")
         # A home of its own (unreachable today; copy the test library into its data/ when this is wired again).
         home = tempfile.mkdtemp(prefix="tagpup_screenshots_home_")
         server = processes.start(
             [sys.executable, os.path.join(PROJECT_ROOT, "tagpup_web.py"), "--db", "test_photo_index",
-             "--tagpup-port", str(gui_port), "--tuner-port", str(tuner_port)],
+             "--tagpup-port", str(gui_port)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=environment(home, TAGPUP_NO_JOBS="1"),
         )
         for _ in range(60):
             try:
-                with socket.create_connection(("127.0.0.1", tuner_port), timeout=1):
+                with socket.create_connection(("127.0.0.1", gui_port), timeout=1):
                     break
             except OSError:
                 if server.poll() is not None:
@@ -129,9 +129,9 @@ def run_screenshot_flow():
             page.click(".modal-overlay.active .btn-cancel")
             time.sleep(0.5)
             
-            # Navigate to TagTuner with show_matched=true enabled and select puppy2.png
-            print("Navigating to TagTuner...")
-            page.goto(f"http://localhost:{tuner_port}/?mode=folder-match&photo={quote(os.path.join(NEW_PHOTOS, 'puppy2.png'))}&show_matched=true")
+            # Navigate to the Faces page with show_matched=true enabled and select puppy2.png
+            print("Navigating to the Faces page...")
+            page.goto(f"http://localhost:{gui_port}/test_photo_index/faces/?mode=folder-match&photo={quote(os.path.join(NEW_PHOTOS, 'puppy2.png'))}&show_matched=true")
             page.wait_for_load_state("networkidle")
             
             # Wait for the unmatched puppy face card to render and click it to open edit details

@@ -193,7 +193,7 @@ a tree edit; two cousins called alike; ignore, assign, restore and undo) are in 
 - **`Ref` and `Person` stay two.** A `Person` is a node (always an id); a `Ref` is whom a keyword or a face names, and a
   keyword under a face root that no node holds names a `Ref` with no id: a photo read without its library
   (`PeopleVocabulary.defaults()`), which lists nobody for it (`people_rows`).
-- **#1466**, TagTuner's two people reads (`web/tuner/shared.js` `fetchKnownPeople`), is closed `decided:` (no instance;
+- **#1466**, TagTuner's two people reads (`web/faces/shared.js` `fetchKnownPeople`), is closed `decided:` (no instance;
   0 hidden people live).
 
 

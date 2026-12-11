@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import face_rows  # noqa: E402
 import own_home  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 from tests import oracle  # noqa: E402
 from tagpup.services.search import PhotoIndex  # noqa: E402
 
@@ -43,7 +43,7 @@ class PersonRenameReachesTheFiles(unittest.TestCase):
         self.execute("INSERT INTO tag_taxonomy (id, tag, name, parent_id, has_face) VALUES"
                      " (1, 'People', 'People', NULL, 1),"
                      " (2, 'People/%s', '%s', 1, 1)" % (OLD, OLD))
-        self.requests = tuner_client.Requests(tuner_client.app_on(self.db_path))
+        self.requests = faces_client.Requests(faces_client.app_on(self.db_path))
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)

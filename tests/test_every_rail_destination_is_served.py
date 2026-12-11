@@ -21,7 +21,7 @@ RAIL = os.path.join(ROOT, "web", "common", "rail.js")
 #: Where the launcher puts each app (tagpup_web.PORTS' shape): what /api/apps is told.
 PORTS = {"tagpup": 8090, "tuner": 8080}
 #: Each app's page folder, where a view's hash must be read.
-PAGE_FOLDERS = {"tagpup": os.path.join(ROOT, "web", "tagpup"), "tuner": os.path.join(ROOT, "web", "tuner")}
+PAGE_FOLDERS = {"tagpup": os.path.join(ROOT, "web", "tagpup"), "tuner": os.path.join(ROOT, "web", "faces")}
 FIELD = re.compile(r"(\w+): (?:'([^']*)'|\"([^\"]*)\"|(true|false))")
 
 

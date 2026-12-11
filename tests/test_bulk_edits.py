@@ -400,8 +400,8 @@ class TimeShift(Bulk):
     def test_a_shift_while_names_are_given_from_tags_is_refused_and_nothing_written(self):
         from flask import jsonify
 
-        from tagpup.web import tuner_routes
-        with mock.patch.object(tuner_routes, "naming_refusal",
+        from tagpup.web import faces_page_routes
+        with mock.patch.object(faces_page_routes, "naming_refusal",
                                side_effect=lambda _library: (jsonify(success=False, error="Names are being given."), 409)):
             self.edit("shift", params={"minutes": 30}, expect=409)
         self.assertEqual([], self.changes("time shift"))

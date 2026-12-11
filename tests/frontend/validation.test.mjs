@@ -68,7 +68,7 @@ describe("web/common/validate.js", () => {
 /** Every page module and shared module the server serves. */
 function pageFiles() {
   const files = [];
-  for (const dir of ["web/common", "web/tagpup", "web/tuner"]) {
+  for (const dir of ["web/common", "web/tagpup", "web/faces"]) {
     for (const name of fs.readdirSync(path.join(REPO_ROOT, dir))) {
       if (name.endsWith(".js")) files.push(path.join(REPO_ROOT, dir, name));
     }

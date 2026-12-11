@@ -31,7 +31,7 @@ ALLOWED = {
     "tagpup/services/face_people.py": "one face (or one photo's) with the photo's tag, the tag first or the face first as its docstring says",
     "tagpup/services/face_assignment.py": "the bulk door: the faces that carry no name write no photo (Unmatch, Ignore), the rest are the batch's",
     "tagpup/services/identities.py": "clustering gives automatic names, which are guesses with no decider and no tag",
-    "tagpup/web/tuner_routes.py": "Restore: a ruled-out face comes back unnamed and unclaimed, which writes no tag",
+    "tagpup/web/faces_page_routes.py": "Restore: a ruled-out face comes back unnamed and unclaimed, which writes no tag",
     "tagpup/services/libraries.py": "Remove a folder: its photos' rows and their faces go together, which names no face and writes "
                                    "no tag",
     "tagpup/store/face_batches.py": "the batch's own follower: faces written in the transaction that marks the photo's file done",

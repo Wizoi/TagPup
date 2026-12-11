@@ -26,7 +26,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 import web_client  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
@@ -180,7 +180,7 @@ class TheNavigatorAndThePickerCountAlike(unittest.TestCase):
         for folder, name in (("Season/Meet 1", "a.jpg"), ("Season/Meet 1", "b.jpg"), ("Season/Meet 2", "c.jpg"), ("", "own.jpg")):
             vl.photo(folder, name, real=True)
         navigator = {each["path"]: each for each in library_view.navigator(vl.library, "folders")["folders"]}
-        listing = tuner_client.Requests(tuner_client.app_on(vl.path)).get(
+        listing = faces_client.Requests(faces_client.app_on(vl.path)).get(
             "/api/folder/subfolders?path=" + urllib.parse.quote(vl.pictures))
         season = next(each for each in listing["folders"] if each["name"] == "Season")
         self.assertEqual(navigator[season["path"]]["recursive"], season["indexed"], "photos below the folder, not only in it")

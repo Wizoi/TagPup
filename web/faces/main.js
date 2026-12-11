@@ -1,4 +1,4 @@
-// The TagTuner page: start-up and wiring. Each feature is a module beside this one,
+// The Faces page: start-up and wiring. Each feature is a module beside this one,
 // its state in state.js; every request goes through api.js, which puts the library
 // in front of it (web/common/api.js).
 import { wireBatchStrip } from './common/batch-strip.js';
@@ -34,7 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     Object.assign(upper, { selectPhoto, fetchPeopleWithCounts, selectPerson, refreshSidebarQuietly });
 
     // The header and its library pill (web/common/chrome.js): another library is another page.
-    wireChrome({ page: 'tagtuner' });
+    wireChrome({ page: 'faces' });
     // An index, whoever started it, followed to each end from what the header's job line hears (indexing.js).
     onJobsHeard(indexesHeard);
 

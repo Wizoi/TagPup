@@ -428,7 +428,7 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   of this browser, a cookie per host: a tag edit sent from the Tags page, every library's, and an undo that changed
   something on the History page, its library's; TagPup and TagTuner follow both, reading again when looked at again
   after one: a tab shown, Back from the browser's cache, a window given the focus).
-- `web/activity/` is the Activity page; `web/tagpup/` and `web/tuner/` have a `main.js` that only wires the
+- `web/activity/` is the Activity page; `web/tagpup/` and `web/faces/` have a `main.js` that only wires the
   page, plus one module per feature, and their mutable state in one `state` object.
 - TagPup's page writes a photo two ways and no third: a selection's edit, a folder's or a library view's, is one request of
   the library's bulk edit (`bulk-edit.js` asks, `bulk-run.js` sends); a single photo's write goes through the write queue

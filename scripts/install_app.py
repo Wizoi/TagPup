@@ -1,6 +1,6 @@
 """Install the apps from this checkout, so what you run is not the code being edited.
 
-Run from the repository, TagPup and TagTuner restart whenever a .py file is saved: the
+Run from the repository, TagPup restarts whenever a .py file is saved: the
 reloader drops the folder queue and the identify cache and can orphan an indexer, and
 a half-made change is what is running. This copies the code into a version folder of
 its own and writes launchers that run that copy, with TAGPUP_HOME set to this checkout
@@ -12,13 +12,13 @@ to it; the two before it are kept, to go back to by editing current.txt.
     .venv/Scripts/python.exe scripts/install_app.py            # shows what it would do
     .venv/Scripts/python.exe scripts/install_app.py --apply
 
-Start the apps with the launchers it writes: TagPup.cmd and TagTuner.cmd (one server
-for both; the second started opens its page in the running one -- or, when the running
-one is another version, has it finish what it is doing and starts in its place:
-tagpup.launcher),
-and TagPup CLI.cmd for indexing and the other CLI commands.
+Start the app with the launchers it writes: TagPup.cmd (started again, it opens its page in the running server --
+or, when the running one is another version, has it finish what it is doing and starts in its place:
+tagpup.launcher), and TagPup CLI.cmd for indexing and the other CLI commands. TagTuner.cmd, and the TagTuner shortcuts,
+an install before the Faces page joined TagPup's wrote; the next install removes them (DECISIONS 2026-12-11, FACES IS A
+PAGE OF TAGPUP).
 
-It also makes shortcuts to TagPup and TagTuner, with their icons, on the Desktop and
+It also makes a shortcut to TagPup, with its icon, on the Desktop and
 in the Start menu: a .cmd cannot be pinned to the taskbar or given an icon, and a
 shortcut can.
 
@@ -38,7 +38,7 @@ own and no new browser tab; a page left open says TagPup was updated, and a relo
 shows the new version. When the new version does not start, the old one is started
 again. With nothing running it only installs. A server run from a checkout is left
 alone: the next launch replaces it. --no-restart installs only, leaving a
-running server for the next launch of TagPup or TagTuner to replace, as the launchers'
+running server for the next launch of TagPup to replace, as the launchers'
 own --if-changed install does. Two installs take turns (INSTALL_LOCK), and so do their
 hand-overs. An install never removes a version a running server runs from.
 """
@@ -70,13 +70,13 @@ INSTALL_WAIT = 600
 LAUNCHERS = {
     # --installed: this folder (the server has no use for it now; the launchers pass it).
     "TagPup.cmd": ("tagpup_web.py", '--open tagpup --installed "%~dp0."'),
-    "TagTuner.cmd": ("tagpup_web.py", '--open tuner --installed "%~dp0."'),
     "TagPup CLI.cmd": ("tagpup_cli.py", ""),
 }
 
 #: Launchers an earlier install wrote for a program that is gone (the Tk runner, retired
-#: 2026-10-09; the always-on process's, 2026-10-11). The next install removes one, but only a file this installer wrote.
-RETIRED_LAUNCHERS = ("TagPup Runner.cmd", "TagPup Background.pyw")
+#: 2026-10-09; the always-on process's, 2026-10-11; TagTuner's, a page of TagPup's since 2026-12-11). The next install
+#: removes one, but only a file this installer wrote.
+RETIRED_LAUNCHERS = ("TagPup Runner.cmd", "TagPup Background.pyw", "TagTuner.cmd")
 WRITTEN_BY = "Written by scripts/install_app.py"
 
 LAUNCHER = (
@@ -106,8 +106,12 @@ def launcher_text(home, python, script, args):
 #: Shortcut -> (the launcher it runs, its icon in web/common/icons, what it says).
 SHORTCUTS = {
     "TagPup.lnk": ("TagPup.cmd", "tagpup.ico", "Tag the photos of a folder"),
-    "TagTuner.lnk": ("TagTuner.cmd", "tagtuner.ico", "Tune a photo library's tags and faces"),
 }
+
+#: Shortcuts, and their icons beside the launchers, an earlier install made for a launcher that is gone (RETIRED_LAUNCHERS):
+#: removed where the shortcuts are made, a shortcut only when it runs that launcher of this destination.
+RETIRED_SHORTCUTS = {"TagTuner.lnk": "TagTuner.cmd"}
+RETIRED_ICONS = ("tagtuner.ico",)
 
 #: Makes one shortcut; its values come in the environment, so no path is quoted here.
 SHORTCUT_SCRIPT = (
@@ -153,6 +157,7 @@ def make_shortcuts(destination, folders, say=print):
     `folders`: cmd.exe running the launcher, which can be pinned to the taskbar.
     Returns the shortcuts made."""
     made = []
+    retire_shortcuts(destination, folders, say)
     for icon in {icon for _cmd, icon, _desc in SHORTCUTS.values()}:
         shutil.copyfile(os.path.join(REPO_ROOT, "web", "common", "icons", icon),
                         os.path.join(destination, icon))
@@ -166,6 +171,33 @@ def make_shortcuts(destination, folders, say=print):
             else:
                 say("could not make the shortcut %s" % link)
     return made
+
+
+def retire_shortcuts(destination, folders, say=print):
+    """Remove each shortcut of RETIRED_SHORTCUTS in `folders` that runs its launcher in `destination` (a shortcut names
+    its target in UTF-16), and the retired icons beside the launchers. One of that name the owner made stays."""
+    for folder in folders:
+        for name, launcher in RETIRED_SHORTCUTS.items():
+            link = os.path.join(folder, name)
+            try:
+                with open(link, "rb") as handle:
+                    content = handle.read()
+            except OSError:
+                continue
+            if os.path.join(destination, launcher).lower().encode("utf-16-le") not in content.lower():
+                say("left alone   %s (not a shortcut this installer made)" % link)
+                continue
+            try:
+                os.remove(link)
+            except OSError as error:
+                say("could not remove %s: %s" % (link, error))
+                continue
+            say("removed      %s (the launcher it ran is gone)" % link)
+    for icon in RETIRED_ICONS:
+        try:
+            os.remove(os.path.join(destination, icon))
+        except OSError:
+            pass   # not there
 
 
 def default_destination():
@@ -226,7 +258,7 @@ def update(destination, home, python, say=print):
     """Install the checkout's commit if the installed version is `stale`; what a
     launcher runs before it starts its app. Never stops the app from starting: a
     failed install leaves the version there was. Returns the version installed, or None.
-    One at a time: TagPup.cmd and TagTuner.cmd started together both run this, and the
+    One at a time: two launchers started together both run this, and the
     second, once the first is done, finds its version installed."""
     lock = byte_lock.Lock(os.path.join(destination, INSTALL_LOCK))
     if not lock.acquire(0):
@@ -440,10 +472,10 @@ def still_running(name, destination=None, hand_over=False):
             lines.append("running      %s: handing it over to %s, once it has finished what it is doing (below)"
                          % (where, name))
         elif kind == launches.REPLACE or not hand_over:
-            lines.append("running      %s: the next launch of TagPup or TagTuner replaces it with %s, once it has "
+            lines.append("running      %s: the next launch of TagPup replaces it with %s, once it has "
                          "finished what it is doing" % (where, name))
         else:
-            lines.append("running      %s: %s, so the install leaves it alone; the next launch of TagPup or TagTuner "
+            lines.append("running      %s: %s, so the install leaves it alone; the next launch of TagPup "
                          "replaces it with %s" % (where, "run from a checkout" if kind == launches.CHECKOUT
                                                   else "not a version of this installed app", name))
     return lines
@@ -466,7 +498,7 @@ def main(argv=None):
                         help="make no shortcuts on the Desktop or in the Start menu")
     parser.add_argument("--no-restart", action="store_true",
                         help="with --apply: install only, leaving a server of an earlier version running for the next "
-                             "launch of TagPup or TagTuner to replace")
+                             "launch of TagPup to replace")
     args = parser.parse_args(argv)
     destination, home = os.path.abspath(args.to), os.path.abspath(args.home)
     if args.if_changed and args.apply:

@@ -1,28 +1,21 @@
-"""One Flask app for each page, both served from one process by Waitress.
+"""TagPup's Flask app, served by Waitress: one app for each door.
 
-`create_app("tagpup")` and `create_app("tuner")` are two apps rather than one because
-the two pages ask for the same paths -- /api/people, /api/photo-file, /api/databases
-and five more -- and mean different things by them; one app would have to ask which
-port a request came in on at every such route. Instead `by_port` asks once, and hands
-the request to the app for its port -- the ports they always had (tagpup_web.PORTS)
--- *(decided 2026-09-24; docs/ARCHITECTURE.md, "Runtime")*.
+Every page is the one app's: TagPup's own (Home and Browse), the phone's, the Faces page (/<library>/faces/,
+tagpup.web.faces_page_routes), the workbench page (/<library>/workbench/: Tags, History, Users, Settings) and the
+Activity page. The Faces page was an app of its own, TagTuner, on a port of its own, until it became a page of this one
+(DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP): one server, one port, one table of what each route needs.
 
-What every app does alike is here: refuse a request from anywhere but this machine
+What the app does for every request is here: refuse a request from anywhere but this machine
 (tagpup.web.security), name the library the URL names (tagpup.web.libraries), serve
 its page's files, and log every request slower than a second and every one that
-failed, with its traceback, to the requests log (tagpup.logs). Each app's routes are
-its own blueprint; what both serve alike -- the picker, the tag tree, the rules of what
-may be set, the library's settings, its history of changes, when its recurring jobs ran,
-where each app is, which version answers, the Activity page over every library
-(tagpup.web.activity_routes) and a library's workbench page (tagpup.web.workbench_routes) -- is a blueprint each
-registers. Every
-request passes the process's gate (tagpup.web.lifecycle), which counts it while in
+failed, with its traceback, to the requests log (tagpup.logs). Each concern's routes are
+its own blueprint. Every request passes the process's gate (tagpup.web.lifecycle), which counts it while in
 flight and turns it away while the server moves onto a new version.
 
-Each app is one door's too (`door`; docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door on
-today's ports, this PC's; the remote door on ports of its own (tagpup_web.REMOTE_PORTS), bound on loopback for a proxy
-on this PC, where a person signs in (tagpup.web.auth) and the sign-in pages are served. `by_port` hands each request to
-its port's app, so no route asks which door it is on.
+The app is made once for each door (`door`; docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door
+on this PC's port; the remote door on a port of its own (tagpup_web.REMOTE_PORT), bound on loopback for a proxy on this
+PC, where a person signs in (tagpup.web.auth) and the sign-in pages are served. `by_port` hands each request to its
+port's app, so no route asks which door it is on.
 """
 import errno
 import gzip
@@ -30,29 +23,28 @@ import logging
 import os
 import socket
 import time
-import urllib.parse
 
 import waitress
-from flask import Blueprint, Flask, Response, abort, current_app, g, jsonify, request
+from flask import Flask, Response, abort, g, request
 
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.logs import REQUESTS
-from tagpup.web import (accounts_routes, activity_routes, auth, face_routes, folder_routes, history_routes, photo_face_routes, libraries, lifecycle as lifecycles,
-                        name_faces_routes, responses, roots_gate, roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes,
-                        tagpup_routes, taxonomy_routes, tuner_routes, workbench_routes)
+from tagpup.web import (accounts_routes, activity_routes, auth, face_routes, faces_page_routes, folder_routes, history_routes,
+                        photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
+                        roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
+                        taxonomy_routes, workbench_routes)
 
 logger = logging.getLogger(__name__)
 requests_log = logging.getLogger(REQUESTS)
 
-#: Each page's folder, beside the package in the code folder (tagpup.config knows
-#: where that is), and the modules both pages share, served to each at common/.
-PAGES = {"tagpup": os.path.join("web", "tagpup"), "tuner": os.path.join("web", "tuner")}
+#: The page's folder, beside the package in the code folder (tagpup.config knows
+#: where that is), and the modules the pages share, served to each at common/.
+PAGE = os.path.join("web", "tagpup")
 COMMON = "common"
 #: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome.
 SIGNIN = "signin"
 SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html"}
-ROUTES = {"tagpup": tagpup_routes.routes, "tuner": tuner_routes.routes}
 
 #: A page's own files and what they are sent as. They are never cached: a page that
 #: kept an old script after an install argued with its server for a day.
@@ -64,7 +56,7 @@ SCRIPT_TYPE = libraries.SCRIPT_TYPE
 STYLE_TYPE = libraries.STYLE_TYPE
 
 #: The phone's page beside TagPup's (docs/plans/phone-viewer.md): its html and style, the manifest that lets the phone
-#: keep it on its home screen, and that manifest's icons. TagPup's alone, and never cached, as the page's own files.
+#: keep it on its home screen, and that manifest's icons. Never cached, as the page's own files.
 #: Its modules are mobile*.js, served as every page module is.
 PHONE_FILES = {
     "mobile.html": PAGE_FILES["index.html"],
@@ -89,34 +81,25 @@ SLOW_REQUEST_SECONDS = 1.0
 THREADS = 16
 
 
-def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle=None, door=security.LOCAL_DOOR):
-    """The Flask app for `kind` ("tagpup" or "tuner"): its page from `pages` (the
-    page's folder, by default the one beside the package), `startup`, the Library a
-    request naming none is served, and `runtime`, the process's models
-    (tagpup.runtime.Runtime), which the routes take from app.config["RUNTIME"]: the two
-    apps of one process are given the same one. `ports` is {kind: port} for the
-    apps the process serves, which the launcher knows (tagpup_web.PORTS, or the ports
-    it was told): /api/apps tells a page where the other app is, and an app made
-    without them knows of none. `lifecycle` is the process's gate and version
-    (tagpup.web.lifecycle.Lifecycle), one for both apps; an app made without one has
-    its own. `door` is the door it answers (tagpup.web.security.LOCAL_DOOR, or REMOTE_DOOR: tagpup.web.auth), one app
-    for each (kind, door)."""
-    if kind not in PAGES:
-        raise ValueError("no such app: %r" % (kind,))
+def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=security.LOCAL_DOOR):
+    """TagPup's Flask app: its page from `pages` (the page's folder, by default the one beside the package), `startup`,
+    the Library a request naming none is served, and `runtime`, the process's models (tagpup.runtime.Runtime), which
+    the routes take from app.config["RUNTIME"]: the apps of one process, one a door, are given the same one.
+    `lifecycle` is the process's gate and version (tagpup.web.lifecycle.Lifecycle), one for every app; an app made
+    without one has its own. `door` is the door it answers (tagpup.web.security.LOCAL_DOOR, or REMOTE_DOOR:
+    tagpup.web.auth), one app for each."""
     if door not in security.DOORS:
         raise ValueError("no such door: %r" % (door,))
-    app = Flask("tagpup.web." + kind, static_folder=None)
-    app.config["APP_KIND"] = kind
+    app = Flask("tagpup.web.app", static_folder=None)
     app.config["DOOR"] = door
     app.config["STARTUP_LIBRARY"] = startup
     app.config["RUNTIME"] = runtime
     # What the pages keep only while used, let go on the runtime's idle timer.
     tagpup_routes.idle_caches(runtime.idle)
-    tuner_routes.idle_caches(runtime.idle)
-    app.config["PORTS"] = dict(ports or {})
+    faces_page_routes.idle_caches(runtime.idle)
     app.config["LIFECYCLE"] = lifecycle = lifecycle or lifecycles.Lifecycle(version=tagpup_config.code_version(),
                                                                                     runtime=runtime)
-    app.config["PAGES"] = pages or os.path.join(tagpup_config.CODE_ROOT, PAGES[kind])
+    app.config["PAGES"] = pages or os.path.join(tagpup_config.CODE_ROOT, PAGE)
     app.config["COMMON"] = os.path.join(os.path.dirname(app.config["PAGES"]), COMMON)
     app.json.sort_keys = False
 
@@ -144,15 +127,15 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     app.register_blueprint(lifecycles.routes)
     app.register_blueprint(activity_routes.routes)
     app.register_blueprint(workbench_routes.routes)
+    app.register_blueprint(faces_page_routes.page)
     app.register_blueprint(face_routes.routes)
     app.register_blueprint(name_faces_routes.routes)
     app.register_blueprint(folder_routes.routes)
     app.register_blueprint(roots_routes.routes)
     app.register_blueprint(accounts_routes.routes)
-    app.register_blueprint(apps)
-    app.register_blueprint(ROUTES[kind])
-    if kind == "tagpup":
-        app.register_blueprint(photo_face_routes.routes)
+    app.register_blueprint(tagpup_routes.routes)
+    app.register_blueprint(faces_page_routes.routes)
+    app.register_blueprint(photo_face_routes.routes)
     app.register_blueprint(auth.asking)
     if door == security.REMOTE_DOOR:
         app.register_blueprint(auth.routes)
@@ -167,30 +150,11 @@ def create_app(kind, startup=None, pages=None, *, runtime, ports=None, lifecycle
     return app
 
 
-# ---- Where each app is, which both serve alike ------------------------------------------
-
-apps = Blueprint("apps", __name__)
-
-
-@apps.get("/api/apps")
-def app_urls():
-    """Each app's page for the library this request names, on this machine: the rail's
-    entries for the apps (web/common/rail.js appUrls). A page never spells a port; the ports
-    are the process's (create_app's `ports`), and an app told none names no page."""
-    host = urllib.parse.urlsplit(request.host_url).hostname or "localhost"
-    if ":" in host:
-        host = "[%s]" % host   # an IPv6 address, as a URL spells it
-    library = urllib.parse.quote(request.script_root)   # "/<name>", or "" for none
-    urls = {kind: "%s://%s:%d%s/" % (request.scheme, host, port, library)
-            for kind, port in current_app.config["PORTS"].items()}
-    return jsonify({"this": current_app.config["APP_KIND"], "apps": urls})
-
-
 def _page_routes(app):
     """The page's index.html and style.css, its modules (/<name>.js) and the shared
     ones (/common/<name>.js), the shared stylesheets (/common/<name>.css: the theme, the
     tag editor's) and the shared files in a folder (/common/fonts/<name>.woff2,
-    /common/icons/<name>.ico or .svg: libraries.COMMON_FILES); TagPup's also the phone's page (PHONE_FILES).
+    /common/icons/<name>.ico or .svg: libraries.COMMON_FILES), and the phone's page (PHONE_FILES).
     The page asks for them relative to itself, so each is asked for under the
     library's URL like every other request."""
     def send(folder, name, content_type):
@@ -220,10 +184,9 @@ def _page_routes(app):
     app.add_url_rule("/", "index", lambda: send(page, "index.html", PAGE_FILES["index.html"]))
     app.add_url_rule("/index.html", "index_html", lambda: send(page, "index.html", PAGE_FILES["index.html"]))
     app.add_url_rule("/style.css", "style", lambda: send(page, "style.css", PAGE_FILES["style.css"]))
-    if app.config["APP_KIND"] == "tagpup":
-        for name, content_type in PHONE_FILES.items():
-            endpoint = "phone_" + name.replace(".", "_").replace("-", "_")
-            app.add_url_rule("/" + name, endpoint, lambda name=name, content_type=content_type: send(page, name, content_type))
+    for name, content_type in PHONE_FILES.items():
+        endpoint = "phone_" + name.replace(".", "_").replace("-", "_")
+        app.add_url_rule("/" + name, endpoint, lambda name=name, content_type=content_type: send(page, name, content_type))
     app.add_url_rule("/<name>.js", "script", lambda name: module(page, name))
     app.add_url_rule("/%s/<name>.js" % COMMON, "common_script", lambda name: module(app.config["COMMON"], name))
     app.add_url_rule("/%s/<name>.css" % COMMON, "common_style", lambda name: stylesheet(app.config["COMMON"], name))
@@ -336,7 +299,7 @@ def _log_failure(error):
         requests_log.error("a request failed: %s", _as_sent(), exc_info=error)
 
 
-# ---- One process, both ports ---------------------------------------------------------
+# ---- One process, a port for each door ---------------------------------------------------------
 
 def by_port(apps):
     """A WSGI app answering each request with the app for the port it arrived on:
@@ -460,7 +423,7 @@ def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
     if sockets is None:
         sockets = bind_all([port for port, app in apps.items() if app.config["DOOR"] == security.LOCAL_DOOR], listen,
                            remote=[port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR])
-    logger.info("Serving %s, %s", ", ".join("%s (%s door) on port %d" % (app.config["APP_KIND"], app.config["DOOR"], port)
+    logger.info("Serving %s, %s", ", ".join("TagPup (%s door) on port %d" % (app.config["DOOR"], port)
                                             for port, app in apps.items()),
                 "on this PC only" if listen == LOCAL else "on every interface")
     if ready is not None:

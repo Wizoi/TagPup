@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tagpup.services.search import PhotoIndex  # noqa: E402
 from face_rows import add_face  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 
 from tagpup.store import db  # noqa: E402
 
@@ -48,9 +48,9 @@ class FaceClickReadsNamedFacesOnce(unittest.TestCase):
         self.unnamed = add_face(conn, PHOTO, box="[5,6,7,8]", embedding=emb([0.8, 0.6, 0, 0]))
         conn.commit()
         conn.close()
-        tuner_client.forget(self.db)
-        self.addCleanup(tuner_client.forget, self.db)
-        self.requests = tuner_client.Requests(tuner_client.app_on(self.db))
+        faces_client.forget(self.db)
+        self.addCleanup(faces_client.forget, self.db)
+        self.requests = faces_client.Requests(faces_client.app_on(self.db))
 
     def test_two_clicks_read_the_named_faces_once(self):
         statements = []

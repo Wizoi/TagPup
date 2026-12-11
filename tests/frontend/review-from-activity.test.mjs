@@ -1,7 +1,7 @@
 /**
  * The Activity page's link to a library's folders to review opens TagTuner on it with
  * `?review=1`, and TagTuner opens its Folders to review dialog as it starts
- * (web/tuner/review.js). Opened without it, the dialog waits for its button or the notice.
+ * (web/faces/review.js). Opened without it, the dialog waits for its button or the notice.
  * And both pages' rail goes to the Activity page, its Status, under no library.
  */
 import { test, describe, afterEach } from "node:test";

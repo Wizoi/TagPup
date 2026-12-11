@@ -110,7 +110,7 @@ export function showFaceDetails(faceId) {
     matchingDetailImg.onload = () => placePaneBox(face);
 
     // Load original preview
-    matchingDetailImg.src = photoFileUrl({ path: face.photo_path, mtime: face.mtime }, 512);
+    matchingDetailImg.src = photoFileUrl({ path: face.photo_path, mtime: face.mtime }, 512, { stored: true });
     // A cached image can already be complete, in which case the load event never
     // arrives and the box stays zero-sized -- with its 9999px shadow dimming the
     // whole preview behind it. Position it directly when there is nothing to wait for.

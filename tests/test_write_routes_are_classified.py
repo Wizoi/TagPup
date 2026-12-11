@@ -1,7 +1,7 @@
 """Every route that writes is classified against "Name faces from tags" (docs/INVARIANTS.md; Integration-and-apps review 2026-10-09, C13).
 
 While the naming job writes names the writes its plan would be written over
-are answered 409 (tagpup.web.name_faces_routes.GUARDED, and TagTuner's own through tuner_routes.naming_refusal). The list was
+are answered 409 (tagpup.web.name_faces_routes.GUARDED, and TagTuner's own through faces_page_routes.naming_refusal). The list was
 kept by hand, and four routes were missing from it. Now a new POST route fails here until it is guarded, or listed below with the
 reason it need not be. The naming apply is itself guarded against the rows it read (journal `expect` on the face's name, tag and
 exclusion and on the photo's tags, tagpup.services.faces_from_tags._edits), so a route is safe when it changes none of those, and

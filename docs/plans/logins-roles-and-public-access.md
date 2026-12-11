@@ -5,7 +5,7 @@ benefit others), see "Sign-in: the native core and identity add-ons". Supersedes
 [family-read-only-access-over-tailscale.md](family-read-only-access-over-tailscale.md) (its route table and its "a new route
 is refused until classified" rule are kept; its trust in a header from a loopback address is replaced, see "Two doors").
 Live count: not a data feature. Accounts today: 0. The surface, counted from the code 2026-12-11: 119 route declarations
-in `tagpup/web/` (68 GET, 50 POST, 1 any), 41 of them in `tagpup_routes.py` and 21 in `tuner_routes.py`; 11 path prefixes
+in `tagpup/web/` (68 GET, 50 POST, 1 any), 41 of them in `tagpup_routes.py` and 21 in `faces_page_routes.py`; 11 path prefixes
 answer this PC only (`security.THIS_PC_ONLY`). Six library files in the owner's home.
 Domains: Integration (the servers, the doors, the guards, the routes, the pages' shell); Data (the accounts file, the
 journal's actor column, the one migration); Views (what a viewer's grid lists, the hidden tag); Files (the file-serving

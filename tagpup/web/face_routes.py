@@ -120,7 +120,7 @@ def people_face_samples():
 
 # ---- The writes of one face ------------------------------------------------------------------
 #
-# Views, not routes: TagTuner (tagpup.web.tuner_routes) and TagPup's Organize (tagpup.web.photo_face_routes)
+# Views, not routes: TagTuner (tagpup.web.faces_page_routes) and TagPup's Organize (tagpup.web.photo_face_routes)
 # each register them in their own blueprint, which refuses them while names are given from tags.
 
 

@@ -19,13 +19,13 @@ from test_faces_from_tags import ODA, WREN, Case, at, look  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.jobs import naming_faces  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
-from tagpup.web import name_faces_routes, tuner_routes  # noqa: E402
+from tagpup.web import name_faces_routes, faces_page_routes  # noqa: E402
 
 START, STATUS, CONFIRM, CANCEL, CURRENT = ("/harbour/api/name-faces/" + name
                                            for name in ("start", "status", "confirm", "cancel", "current"))
 SCOPE = "/harbour/api/name-faces/scope"
 #: The writes of faces' names outside name_faces_routes.GUARDED: refused by TagTuner's blueprint, TagPup's photo_face_routes and
-#: the tree's routes themselves (tuner_routes.naming_refusal).
+#: the tree's routes themselves (faces_page_routes.naming_refusal).
 NAMES_WRITTEN = ("/harbour/api/face/match", "/harbour/api/taxonomy/rename", "/harbour/api/taxonomy/delete-confirm")
 
 
@@ -179,7 +179,7 @@ class TwoClicksAndBusyLibraries(RoutesCase):
                     with self.subTest(kind=kind, url=url):
                         answer = client.post(url, json=body)
                         self.assertEqual(409, answer.status_code, url)
-                        self.assertEqual(tuner_routes.NAMING_REFUSAL, answer.get_json()["error"])
+                        self.assertEqual(faces_page_routes.NAMING_REFUSAL, answer.get_json()["error"])
             # Reads are not refused: a sync's rehearsal, a photo's faces, the status of the job itself.
             self.assertNotEqual(409, self.apps["tuner"].post("/harbour/api/sync", json={}).status_code)
             self.assertNotEqual(409, self.apps["tuner"].post("/harbour/api/history/1/undo", json={}).status_code, "a rehearsal")
@@ -191,7 +191,7 @@ class TwoClicksAndBusyLibraries(RoutesCase):
                 for url in NAMES_WRITTEN:
                     with self.subTest(kind=kind, url=url):
                         answer = client.post(url, json={"face_id": self.single_face, "person_name": WREN})
-                        self.assertEqual((409, tuner_routes.NAMING_REFUSAL), (answer.status_code, answer.get_json()["error"]))
+                        self.assertEqual((409, faces_page_routes.NAMING_REFUSAL), (answer.status_code, answer.get_json()["error"]))
             self.assertIsNone(look(self.path, "SELECT name FROM faces WHERE id = ?", (self.single_face,))[0][0],
                               "the face named by hand was not named")
             made = self.apps["tagpup"].post("/harbour/api/taxonomy/create", json={"name": "Places/Harbour", "parent_id": None,
@@ -199,7 +199,7 @@ class TwoClicksAndBusyLibraries(RoutesCase):
             self.assertEqual(200, made.status_code, made.data)
         for url, body in list(guarded.items()) + [(url, {}) for url in NAMES_WRITTEN]:
             answer = self.apps["tagpup"].post(url, json=body)
-            self.assertNotEqual(tuner_routes.NAMING_REFUSAL, (answer.get_json(silent=True) or {}).get("error"),
+            self.assertNotEqual(faces_page_routes.NAMING_REFUSAL, (answer.get_json(silent=True) or {}).get("error"),
                                 "and let go after: %s" % url)
 
     def test_an_applied_sync_does_not_run_while_names_are_given_however_it_is_asked(self):

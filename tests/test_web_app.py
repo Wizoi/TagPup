@@ -189,7 +189,7 @@ class TheLibraryAUrlNames(unittest.TestCase):
 
 class ThePage(unittest.TestCase):
     def test_each_app_serves_its_own_page_uncached(self):
-        for kind, folder in (("tagpup", os.path.join("web", "tagpup")), ("tuner", os.path.join("web", "tuner"))):
+        for kind, folder in (("tagpup", os.path.join("web", "tagpup")), ("tuner", os.path.join("web", "faces"))):
             app, _home = web_client.app_for(self, kind)
             reply = app.test_client().get("/library/")
             self.assertEqual(200, reply.status_code, kind)
@@ -362,7 +362,7 @@ class OneProcessTwoPorts(unittest.TestCase):
         tagpup, _home = web_client.app_for(self, "tagpup")
         tuner, _home2 = web_client.app_for(self, "tuner")
         both = Client(web.by_port({8090: tagpup, 8080: tuner}))
-        for port, folder in ((8090, os.path.join("web", "tagpup")), (8080, os.path.join("web", "tuner"))):
+        for port, folder in ((8090, os.path.join("web", "tagpup")), (8080, os.path.join("web", "faces"))):
             reply = both.get("/library/", environ_overrides={"SERVER_PORT": str(port)})
             self.assertEqual(200, reply.status_code, port)
             with open(os.path.join(tagpup_config.CODE_ROOT, folder, "index.html"), "rb") as handle:

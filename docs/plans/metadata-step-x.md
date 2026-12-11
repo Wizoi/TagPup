@@ -44,7 +44,7 @@ files, most of them comments naming a field as ExifTool answers it (kept: the or
 **Settings, routes, pages, docs.** The setting `paths.exiftool` and the group `exiftool` (core/validation.py :292-300,
 :362-366), the caption rule `LINE_BREAK_AND_MARK` (:113-117, :196-198; its reason is ExifTool's C string, and ExifTool
 writes nothing of the app's since P1 cut 2b), `web/common/settings-dialog.js` :5, :158-159, the Tuner menu's title
-(web/tuner/index.html :75), the MCP tool's words (mcp/server.py :155). Docs naming it: SPEC_TAGPUP_CLI (9), SPEC_TAGTUNER
+(web/faces/index.html :75), the MCP tool's words (mcp/server.py :155). Docs naming it: SPEC_TAGPUP_CLI (9), SPEC_TAGTUNER
 (5), SPEC_TAGPUP_GUI (8), INVARIANTS (:20, :44, :52), ARCHITECTURE (12), README (6), DEVELOPMENT (15), the Files (10),
 Media (5), integration (2) and worker (1) charters, CLAUDE.md (3). The installer, the launcher and the doctor: 0.
 

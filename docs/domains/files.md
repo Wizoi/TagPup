@@ -91,7 +91,7 @@ scenario tests cite.
    files, counted 2026-12-09: 73 scenario, 40 unit, 3 guard); `test_bulk_delete` is F8. The clip flows are Media's.
 7. **No open data or wrong finding, and every low fixed or by design.** Met for data and wrong
    (`tools/add_findings.py --open`, 2026-12-09: 2 open, both low). #4247 touches Files: an index run that ended more
-   than ten runs back is never announced to a page that heard nothing (`IndexQueue.now`, `web/tuner/indexing.js`).
+   than ten runs back is never announced to a page that heard nothing (`IndexQueue.now`, `web/faces/indexing.js`).
    The lows closed by design are below.
 
 ## The journaled path and its one named exception

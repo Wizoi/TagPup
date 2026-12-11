@@ -68,12 +68,12 @@ SCRIPT_TYPE = "application/javascript; charset=utf-8"
 STYLE_TYPE = "text/css; charset=utf-8"
 
 
-def page_blueprint(page):
-    """A Blueprint that serves the page in web/<page>/ at /<page>/, the same in both apps: its index.html, its stylesheets (/<page>/<name>.css),
+def page_blueprint(page, name=None):
+    """A Blueprint, called `name` (by default `page`), that serves the page in web/<page>/ at /<page>/: its index.html, its stylesheets (/<page>/<name>.css),
     its modules (/<page>/<name>.js), and the shared modules, stylesheets and COMMON_FILES at /<page>/common/, each
     named by MODULE_NAME and never cached. The page asks for them relative to itself, so a page opened under a library's
     address (/<library>/<page>/) asks for them under it, as every other request of the page."""
-    routes = Blueprint(page, __name__)
+    routes = Blueprint(name or page, __name__)
 
     def own(*parts):
         return os.path.join(os.path.dirname(current_app.config["PAGES"]), page, *parts)

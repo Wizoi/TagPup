@@ -145,15 +145,15 @@ class TwoSamsOnAPhoto(InStep):
     def test_a_persons_faces_are_asked_for_by_id_and_a_shared_name_is_refused_naming_the_paths(self):
         self.match(self.first, person_id=self.sam_t)
         self.match(self.second, person_id=self.sam_i)
-        found = self.tuner_client.get("/library/api/person-faces", query_string={"person_id": self.sam_i, "limit": -1}).get_json()
+        found = self.faces_client.get("/library/api/person-faces", query_string={"person_id": self.sam_i, "limit": -1}).get_json()
         self.assertEqual([self.second], [face["id"] for face in found["faces"]])
         # A page that has only the name is told which Sams there are (the page asks which one); nothing is read or linked.
-        by_name = self.tuner_client.get("/library/api/person-faces", query_string={"name": "Sam", "limit": -1})
+        by_name = self.faces_client.get("/library/api/person-faces", query_string={"name": "Sam", "limit": -1})
         self.assertEqual(400, by_name.status_code)
         self.assertIn(SAM_T, by_name.get_json()["error"])
         self.assertIn(SAM_I, by_name.get_json()["error"])
         self.assertEqual(self.sam_t, self.row(self.first)[3], "reading linked nobody")
-        stale = self.tuner_client.get("/library/api/person-faces", query_string={"person_id": 99999})
+        stale = self.faces_client.get("/library/api/person-faces", query_string={"person_id": 99999})
         self.assertEqual(404, stale.status_code)
 
     def test_an_old_page_with_only_a_name_one_person_has_still_works(self):
@@ -168,9 +168,9 @@ class TwoSamsOnAPhoto(InStep):
         written = self.match(self.first, person_name="Wren Halloway")
         self.assertEqual(200, written.status_code, written.get_json())
         self.assertEqual(node, self.row(self.first)[3])
-        read = self.tuner_client.get("/library/api/person-faces", query_string={"name": "Wren Halloway", "limit": -1})
+        read = self.faces_client.get("/library/api/person-faces", query_string={"name": "Wren Halloway", "limit": -1})
         self.assertEqual([self.first], [face["id"] for face in read.get_json()["faces"]])
-        by_name = self.tuner_client.get("/library/api/person-faces", query_string={"name": "Sam", "limit": -1})
+        by_name = self.faces_client.get("/library/api/person-faces", query_string={"name": "Sam", "limit": -1})
         self.assertEqual(400, by_name.status_code, "and asking for the name is asked which one")
 
     def test_inspect_finds_the_photos_of_the_one_person_a_path_names_and_of_everyone_a_name_names(self):
@@ -213,10 +213,10 @@ class TwoSamsOnAPhoto(InStep):
         for number in (1, 2, 3, 4):
             other = self.held("quay_%d.jpg" % number, [SAM_T] if number < 3 else [SAM_I])
             self.face(other)
-        queue = self.tuner_client.get("/library/api/unmatched-faces/people").get_json()
+        queue = self.faces_client.get("/library/api/unmatched-faces/people").get_json()
         sams = sorted((row["person"]["tag"], row["person_id"], row["count"]) for row in queue if row["name"] == "Sam")
         self.assertEqual([(SAM_I, self.sam_i, 2), (SAM_T, self.sam_t, 2)], sams)
-        grid = self.tuner_client.get("/library/api/unmatched-faces/person-matches", query_string={"person_id": self.sam_t}).get_json()
+        grid = self.faces_client.get("/library/api/unmatched-faces/person-matches", query_string={"person_id": self.sam_t}).get_json()
         self.assertEqual(2, grid["total_count"])
 
     def test_an_open_page_that_has_only_the_name_is_asked_which_one_for_a_name_two_people_have(self):
@@ -224,10 +224,10 @@ class TwoSamsOnAPhoto(InStep):
         never identity; a page asks which one and sends the id)."""
         for number in (1, 2, 3, 4):
             self.face(self.held("quay_%d.jpg" % number, [SAM_T] if number < 3 else [SAM_I]))
-        by_name = self.tuner_client.get("/library/api/unmatched-faces/person-matches", query_string={"name": "Sam"})
+        by_name = self.faces_client.get("/library/api/unmatched-faces/person-matches", query_string={"name": "Sam"})
         self.assertEqual(400, by_name.status_code, by_name.get_data(as_text=True))
         self.assertIn(SAM_I, by_name.get_json()["error"])
-        status = self.tuner_client.get("/library/api/unmatched-faces/build-status", query_string={"name": "Sam"})
+        status = self.faces_client.get("/library/api/unmatched-faces/build-status", query_string={"name": "Sam"})
         self.assertEqual(200, status.status_code)
         from tagpup.services import identify as identify_service
         faces_by_key = identify_service.for_pages(self.library, {self.sam_t: 11, self.sam_i: 12})

@@ -22,7 +22,7 @@ export const REPO_ROOT = path.resolve(HERE, "..", "..");
 
 export const APPS = {
   tagpup: { dir: "web/tagpup", defaultDb: "photo_index" },
-  tagtuner: { dir: "web/tuner", defaultDb: "photo_index" },
+  tagtuner: { dir: "web/faces", defaultDb: "photo_index" },
 };
 
 /** Every page: the two apps' pages, each on a library, the Activity page, on none (it covers every library:

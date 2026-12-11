@@ -1,5 +1,5 @@
 /**
- * Re-examine this folder, in TagTuner's Folder Matches list (web/tuner/reexamine.js).
+ * Re-examine this folder, in TagTuner's Folder Matches list (web/faces/reexamine.js).
  *
  * The folder's button named faces at once, with no word of how many or whose. Now it
  * asks the server for a dry run, puts what it found to the owner -- how many faces, in

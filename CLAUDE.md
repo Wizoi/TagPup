@@ -76,7 +76,7 @@ Each names its one owner and the guard that fails the build when it is broken.
   records what the file holds in its row (`photos.follow_fields`) in the transaction that marks it done
   (`tests/test_rules_have_one_owner.py`, `tests/test_derived_writers.py`).
 - **A page's `main.js` only wires it, and starts it at the very end**; each feature is a module in `web/tagpup/` or
-  `web/tuner/`, the page's mutable state is `state` in `state.js`, a call back up goes through `upper` (`hooks.js`)
+  `web/faces/`, the page's mutable state is `state` in `state.js`, a call back up goes through `upper` (`hooks.js`)
   (`tests/frontend/page-state.test.mjs`, `tag-vocabulary.test.mjs`, `tuner-starts-last.test.mjs`).
 - **A page's request goes through `web/common/api.js`** (`api.json`, `api.fetch`, `api.image`, `api.url`); a bare `fetch`
   reaches no library (`tests/frontend/database-routing.test.mjs`; one scope per module: `page-modules.test.mjs`).
