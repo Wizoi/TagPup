@@ -41,7 +41,7 @@ The **TagPup GUI** is a lightweight, responsive local web interface designed to 
 *   **Tag Taxonomy Tree Manager**: The library's Tags page (the rail's **Tags**), an interactive collapsible tree. Easily create sub-tags, toggle whether categories are autocomplete-hidden, mark folders as custom "People" roots, and safely check image usage before deleting tags. Supports dynamic renaming which cascades to descendant nodes and updates image tags on disk.
 *   **Interactive Tag Resolution**: When adding a new tag or person, TagPup displays placement prompts. It prompts which root category the tag belongs to, prevents duplicates, and resolves ambiguous leaf names.
 *   **Camera Time-Shifting**: Toggles a clock adjustment panel to offset capture timestamps recursively for specific camera models.
-*   **On a Phone**: `/<library>/mobile.html` is TagPup on a phone: Today, Library, Photos and Filter.
+*   **On a Phone**: `/<library>/mobile.html` is TagPup on a phone: Today, Library, Photos and Filter. A phone opening any link to TagPup lands there; Desktop view, at the foot of Library, opens the full page.
 
 *For details on the interface layout, shortcuts, and mechanics, refer to the [TagPup GUI Specification](docs/SPEC_TAGPUP_GUI.md).*
 

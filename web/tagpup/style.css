@@ -3271,3 +3271,19 @@ button.detail-value.clickable {
     gap: 6px;
     margin-top: 8px;
 }
+
+/* A phone that chose this page (web/common/phone-early.js): the way back to the phone's page, small, at the foot. */
+.phone-view-link {
+    position: fixed;
+    bottom: 0.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4100;
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--radius-pill);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+    text-decoration: none;
+}
