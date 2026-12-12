@@ -32,6 +32,9 @@ const HIDING = CAPABILITIES.map(capability => `:root:not([data-may~="${capabilit
 /** What the server said, the ask under way, and the timer of the next ask after a failure. */
 const known = { can: [], who: null, asking: null, again: null };
 
+/** The address of the person's own account (web/signin/account.html; the rail's Account, the phone's account button). */
+export const ACCOUNT_ADDRESS = '/account';
+
 /** Who is signed in at the remote door, `{ name }`; null at this PC's own door and until the server has said. */
 export function whoIsSignedIn() {
     return known.who;

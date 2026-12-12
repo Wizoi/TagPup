@@ -63,7 +63,7 @@ async function open(app, t, { url = PAGE_URL[app], remembered = LIBRARY } = {}) 
 }
 
 /** Where each entry goes, by its id. */
-const hrefs = (ctx) => Object.fromEntries([...ctx.document.querySelectorAll(".rail a")].map((a) => [a.dataset.rail, a.getAttribute("href")]));
+const hrefs = (ctx) => Object.fromEntries([...ctx.document.querySelectorAll(".rail > a")].map((a) => [a.dataset.rail, a.getAttribute("href")]));
 
 describe("every desktop page wears the rail, and the phone's does not", () => {
   for (const [app, current] of [["tagpup", "home"], ["faces", "faces"], ["activity", "status"]]) {
@@ -73,14 +73,19 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
       const ctx = await open(app, t, { remembered: app === "activity" ? LIBRARY : "cedar-yard" });
       const rail = ctx.document.querySelector("nav.rail");
       assert.equal(rail.getAttribute("aria-label"), "Pages");
-      assert.deepEqual([...rail.querySelectorAll("a")].map((a) => a.textContent), ["Home", "Recent", "Browse", "Faces", "Tags", "Status", "History", "Users", "Settings"]);
+      assert.deepEqual([...rail.querySelectorAll(":scope > a")].map((a) => a.textContent), ["Home", "Recent", "Browse", "Faces", "Tags", "Status", "History", "Users", "Settings"]);
       assert.deepEqual(ctx.current(), [current]);
       assert.ok(ctx.document.body.classList.contains("with-rail"));
       assert.ok(ctx.entry("status").classList.contains("rail-foot"));
-      // The foot is gathered: only its first entry takes the free height (#4085, the owner's screenshot).
+      // The foot is gathered, whichever of its entries a role shows: one spacer before its first takes the free height
+      // (#4085, the owner's screenshot); a viewer, shown none of Status, History, Users and Settings, still has Account
+      // and Sign out at the bottom.
       const css = fs.readFileSync(path.join(REPO_ROOT, "web", "common", "chrome.css"), "utf8");
-      assert.match(css, /\.rail-entry:not\(\.rail-foot\) \+ \.rail-foot \{\s*margin-top: auto;/);
+      assert.match(css, /\.rail-spacer \{\s*flex: 1 1 auto;/);
       assert.doesNotMatch(css, /(^|\n)\.rail-foot \{\s*margin-top: auto;/, "every foot entry pushed down spreads them");
+      const spacers = [...rail.querySelectorAll(":scope > .rail-spacer")];
+      assert.equal(spacers.length, 1);
+      assert.equal(spacers[0].nextElementSibling, ctx.entry("status"), "the spacer stands before the foot's first entry");
       // Home and Browse are TagPup's page of the library, with the view's hash, from every page.
       assert.deepEqual(hrefs(ctx), {
         home: `/${LIBRARY}/#today`, recent: `/${LIBRARY}/#recent`, browse: `/${LIBRARY}/`, faces: `/${LIBRARY}/faces/`, tags: `/${LIBRARY}/workbench/#tags`,
