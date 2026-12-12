@@ -143,10 +143,10 @@ class TheAdminSeesWhatWasLookedAt(Usage):
         people = {person["login"]: person for person in found["people"]}
         self.assertEqual({"warden", "wren", "tern", "heron", "plover"}, set(people))
         wren = people["wren"]
-        self.assertEqual((TODAY, 2, 3, 3, 65_000 - 5_000, "Cliffs"),
+        self.assertEqual((TODAY, 2, 2, 1, 65_000 - 5_000, "Cliffs"),
                          (wren["last_seen"], wren["active_days"], wren["seen"], wren["opened"], wren["ms"],
-                          wren["top_folder"]["name"]))
-        self.assertEqual([2, 3], wren["bars"][-1])
+                          wren["top_folder"]["name"]), "seen and opened are photos, each once, as Popular's totals")
+        self.assertEqual([1, 1], wren["bars"][-1], "today: one photo, seen and opened")
         self.assertEqual((1, "contributor"), (people["tern"]["edits"], people["tern"]["role"]))
         self.assertEqual(("disabled", "gone", ""), (people["heron"]["status"], people["plover"]["status"],
                                                     people["warden"]["status"]))
@@ -164,6 +164,16 @@ class TheAdminSeesWhatWasLookedAt(Usage):
             self.assertEqual(200, made[0], made[1])
         people = {person["login"]: person for person in self.ask("/library/api/usage/people", period="7")[1]["people"]}
         self.assertEqual(2, people["tern"]["edits"], "setUp's edit (now) and Jetty's, at the first instant; not Harbour's")
+
+    def test_a_photo_the_library_no_longer_has_counts_in_no_day_of_a_person(self):
+        gone = max(self.ids.values()) + 100
+        store_usage.write(self.place, lambda conn: store_usage.add_seen(conn, [
+            ("library.db", gone, "crake", TODAY, 4, 2, 9_000), ("library.db", gone, "wren", "2026-03-29", 1, 1, 10)]))
+        people = {person["login"]: person for person in self.ask("/library/api/usage/people", period="30")[1]["people"]}
+        crake, wren = people["crake"], people["wren"]
+        self.assertEqual((None, 0, 0, 0), (crake["last_seen"], crake["active_days"], crake["seen"], sum(map(sum, crake["bars"]))))
+        self.assertEqual((TODAY, 2, [0, 0]), (wren["last_seen"], wren["active_days"], wren["bars"][-2]),
+                         "wren's day of the gone photo alone is no day")
 
     def test_one_persons_folders_by_time_and_recently_opened(self):
         status, found = self.ask("/library/api/usage/person", period="30", login="wren")

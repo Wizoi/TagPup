@@ -508,7 +508,9 @@ def people(library, period, accounts):
     or its admin (`accounts`, tagpup.services.accounts.people), and each login the usage file or the journal names whom
     the accounts no longer hold (status GONE; a disabled person DISABLED), with role, last_seen (a day, or a month when
     only the monthly totals hold them, or None), active_days (days with a row in the period, of the detail kept), bars
-    (seen and opened each day of `days`), seen, opened, ms (the photos of the library they were shown), edits (their
+    (the photos seen and opened each day of `days`), seen, opened (the photos of the library they were shown and
+    opened, each once, as Popular's totals), ms (the time they were open), every count of the photos the library still
+    has, edits (their
     changes to the library in the period, changes.actor), top_folder (the folder they spent most time in, or None)},
     recording, detail_days. Refused for a period not offered; Unavailable when either file cannot be read."""
     since, key, place = _since(period), _key(library), file_of(library)
@@ -535,15 +537,18 @@ def people(library, period, accounts):
     for row in by_photo:
         if row[1] in folder_of:
             theirs.setdefault(row[0], []).append(row[1:])
-    for who, day, seen, opened, _ms in by_day:
-        daily.setdefault(who, {})[day] = (seen, opened)
+    for who, day, photo_id, seen, opened in by_day:
+        if photo_id in folder_of:
+            counts = daily.setdefault(who, {}).setdefault(day, [0, 0])
+            counts[0], counts[1] = counts[0] + seen, counts[1] + opened
     found = []
     for login, person in listed.items():
         rows, on = theirs.get(login, []), daily.get(login, {})
         last = max(on) if on else months.get(login)
         person.update(last_seen=last, active_days=sum(1 for day in on if day >= since),
                       bars=[list(on.get(day, (0, 0))) for day in days],
-                      seen=sum(row[1] for row in rows), opened=sum(row[2] for row in rows), ms=sum(row[3] for row in rows),
+                      seen=sum(1 for row in rows if row[1]), opened=sum(1 for row in rows if row[2]),
+                      ms=sum(row[3] for row in rows),
                       edits=edits.get(login, 0), top_folder=_top_folder(rows, folder_of, folders))
         found.append(person)
     found.sort(key=lambda person: (person["last_seen"] is None, _descending(person["last_seen"] or ""), person["login"]))

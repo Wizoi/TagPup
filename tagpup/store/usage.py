@@ -183,9 +183,10 @@ def by_person_photo(conn, library, since, who=None):
 
 
 def by_person_day(conn, library):
-    """(who, day, seen, opened, ms) of each person and day of `library` kept in detail."""
-    return conn.execute("SELECT who, day, SUM(seen), SUM(opened), SUM(ms) FROM seen_days WHERE library = ? "
-                        "GROUP BY who, day", (library,)).fetchall()
+    """(who, day, photo_id, seen, opened) of each row of `library` kept in detail, seen and opened 1 or 0: a person's
+    days counted by the photos the library still has (the caller knows which)."""
+    return conn.execute("SELECT who, day, photo_id, seen > 0, opened > 0 FROM seen_days WHERE library = ?",
+                        (library,)).fetchall()
 
 
 def months_of(conn, library):
