@@ -83,7 +83,7 @@ body {
     font-family: var(--font-mono);
     font-size: 12px;
     padding: 1px 6px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background-color: var(--bg-tertiary);
     color: var(--text-secondary);
 }
