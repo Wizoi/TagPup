@@ -91,6 +91,7 @@ jobs:
           $py -m pip install -c .github/ci-constraints.txt torch torchvision --index-url https://download.pytorch.org/whl/cpu
           grep -vE '^(torch|torchvision)\b' requirements.txt > "$RUNNER_TEMP/requirements.txt"
           $py -m pip install -c .github/ci-constraints.txt -r "$RUNNER_TEMP/requirements.txt" ruff
+          $py -m playwright install chromium
 
       - name: jsdom, for the page tests
         run: npm install --no-audit --no-fund

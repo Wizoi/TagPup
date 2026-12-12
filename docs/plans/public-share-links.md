@@ -96,13 +96,7 @@ foothold on the signed-in app.
 
 ## The viewer (mockups alongside)
 
-`/s/<token>` is a page of its own in the door's style: the evening-gold band with the pup on top, the title the sharer
-gave, "Shared by" and the sharer's display name (or "Shared from TagPup" if they untick it), the count and the date
-range if dates are shown. Below, a justified grid of square-cornered pictures; a tap opens a full-screen viewer that
-swipes, with Download when allowed and a Slideshow button (the slideshow module the Recent redesign is building, if it
-takes plain URLs; otherwise a small one in `web/share/`). A passcode screen and an "ended" screen wear the door's card.
-Phone first: one column of the band, three pictures a row, the viewer edge to edge. No sign-in link on the page, no
-library name, no menu.
+`/s/<token>` is a page of its own in the door's colours, built after Google Photos' and iCloud's shared albums (as built 2026-12-12): a slim gold strip with the TagPup mark, the title large, one line with the count and "Shared by" the sharer's display name (or "Shared from TagPup"), Slideshow beside the title (below it on a phone), then a justified grid that fills the width with each photo at its own shape (rows about 240 px, 130 on a phone; each shape read from the photo's upright grid picture, never from stored sizes). One to three photos are shown large and centred. A tap opens a lightbox on black: the photo fitted, "3 / 24", arrows and keys on a desktop, swipe on a phone, a slideshow fading every 4 s. The passcode and ended screens are one centred card with the pup and nothing else. No date range (the dates option is not offered), no sign-in link, no library name, no menu.
 
 In the app: the collection's menu gets **Share publicly** (the slot the collections thread keeps), a sheet with the
 link, Copy, the options of decisions 3 to 5 plus "show captions", "show my name" and an optional passcode, and the

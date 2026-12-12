@@ -1,9 +1,18 @@
-/* A public link's page (web/share/index.html): the door's look (web/signin/), a band of the evening-gold scene with
-   the pup on top, then the link's title, who shared it, its count and a justified grid of square-cornered pictures;
-   the passcode and ended cards in the door's card. Phone first: three a row (--row), the viewer edge to edge.
-   Colours and corners are the theme's alone (web/common/theme.css). */
+/* A public link's page (web/share/index.html), after how good public albums look: a slim evening-gold strip with the
+   TagPup mark, the title large with one line under it and Slideshow beside it, a justified grid filling the width
+   (share.js lays it out: each row's height, each photo's width), a small footer; a viewer on the photo's canvas. A
+   passcode or an ended link is one card on the page, the door's band and pup on top, and nothing else. Colours, fonts
+   and corners are the theme's alone (web/common/theme.css), the band's the door's (web/common/door.css). */
+
+/* Hidden is hidden: a class that sets display (.share-card's grid) would beat the browser's own [hidden] rule, and the
+   passcode and ended cards both showed beside an open link's grid (owner, 2026-12-12). */
+.share [hidden] {
+    display: none !important;
+}
 
 .share {
+    display: flex;
+    flex-direction: column;
     margin: 0;
     min-height: 100vh;
     min-height: 100dvh;
@@ -11,51 +20,78 @@
     color: var(--text-primary);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    --gap: 2px;
-    --row: calc((100vw - 2 * var(--gap)) / 3);
+    --edge: 2rem;
 }
 
-.share-band {
-    padding: 0.5rem 1rem 2.25rem;
+/* The strip: the door's gold, narrow, the mark at the left. */
+.share-top {
+    display: flex;
+    align-items: center;
+    min-height: 3rem;
+    padding: env(safe-area-inset-top) var(--edge) 0;
+    background-size: 100% 600%;
 }
 
-.share-pup {
-    width: auto;
-    height: min(22vh, 11rem);
+.share-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    color: var(--on-accent);
+    font-weight: var(--weight-strong);
+    letter-spacing: 0.01em;
 }
 
-.share-side {
-    position: relative;
-    margin-top: -1.75rem;
-    padding: 1.5rem 0 calc(1rem + env(safe-area-inset-bottom));
-    background: var(--bg-primary);
+.share-brand img {
+    width: 1.75rem;
+    height: 1.75rem;
+}
+
+.share-main {
+    flex: 1;
+    padding: 0 0 2rem;
 }
 
 .share-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+    padding: 2rem var(--edge) 1.5rem;
+}
+
+.share-titles {
     display: grid;
-    gap: 0.35rem;
-    padding: 0 1.25rem 1rem;
+    gap: 0.4rem;
+    min-width: 0;
 }
 
 .share h1 {
     margin: 0;
-    font-size: clamp(1.5rem, 3vw, 2.25rem);
+    font-size: clamp(1.6rem, 3.2vw, 2.5rem);
     font-weight: var(--weight-strong);
     line-height: 1.15;
     letter-spacing: -0.02em;
     overflow-wrap: anywhere;
 }
 
-.share-by,
-.share-count,
+.share-meta,
 .share-lede {
     margin: 0;
     color: var(--text-secondary);
     line-height: 1.5;
 }
 
+.share-dot {
+    padding: 0 0.5em;
+}
+
 .share-button {
-    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
     min-height: max(var(--tap), 2.75rem);
     padding: 0 1.25rem;
     border: 0;
@@ -71,31 +107,56 @@
     background: var(--accent-hover);
 }
 
+.share-button:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+}
+
 .share-button:disabled {
     opacity: 0.6;
     cursor: default;
 }
 
-/* The grid: rows of one height, each picture as wide as its shape asks, the last row left short. */
+.share-play-mark {
+    width: 1em;
+    height: 1em;
+}
+
+/* The grid: rows share.js lays out at --row tall, --gap apart (it reads both here), each photo sized to its row; the
+   rows not laid yet wrap at the rows' height. A link of a few: its rows centred, further apart. */
 .share-grid {
+    --row: 240px;
+    --gap: 4px;
+    display: grid;
+    gap: var(--gap);
+    margin: 0 var(--edge);
+}
+
+.share-row {
     display: flex;
-    flex-wrap: wrap;
     gap: var(--gap);
 }
 
-.share-grid::after {
-    content: "";
-    flex-grow: 1000;
+.share-rest {
+    flex-wrap: wrap;
+}
+
+.share-grid.share-few {
+    --gap: 12px;
+}
+
+.share-few .share-row {
+    justify-content: center;
 }
 
 .share-cell {
-    --ratio: 1;
-    flex: var(--ratio) 1 calc(var(--row) * var(--ratio));
-    height: var(--row);
+    flex: 0 1 auto;
+    min-width: 0;
     padding: 0;
     border: 0;
     background: var(--bg-tertiary);
-    cursor: pointer;
+    cursor: zoom-in;
+    overflow: hidden;
 }
 
 .share-cell img {
@@ -103,38 +164,80 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: opacity var(--motion-standard) var(--ease-out);
 }
 
 .share-cell img:not([src]) {
-    visibility: hidden;
+    opacity: 0;
 }
 
 .share-cell:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
-/* The passcode and ended cards: the door's card. */
-.share-card {
+.share-foot {
+    padding: 1.5rem var(--edge) calc(1.5rem + env(safe-area-inset-bottom));
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+    text-align: center;
+}
+
+/* A passcode or an ended link: its card alone, in the middle of the page. */
+.share:not([data-state="album"]) .share-top,
+.share:not([data-state="album"]) .share-foot {
+    display: none;
+}
+
+.share[data-state="card"] .share-main {
     display: grid;
-    gap: 1.25rem;
-    max-width: 23rem;
-    margin: 0 auto;
-    padding: 0 1.25rem;
+    place-items: center;
+    padding: 1.5rem 1rem calc(1.5rem + env(safe-area-inset-bottom));
+}
+
+.share-card {
+    width: min(100%, 24rem);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    overflow: hidden;
+}
+
+.share-card-band {
+    padding-top: 0.75rem;
+}
+
+.share-card-pup {
+    width: auto;
+    height: 8.5rem;
+}
+
+.share-card-body {
+    display: grid;
+    gap: 1rem;
+    padding: 1.5rem;
+}
+
+.share-card h1 {
+    font-size: 1.5rem;
 }
 
 .share-card form {
     display: grid;
-    gap: 1rem;
+    gap: 0.75rem;
+}
+
+.share-card .share-button {
+    width: 100%;
 }
 
 .share-said {
     margin: 0;
-    min-height: 1.5em;
+    min-height: 1.25em;
     color: var(--danger);
 }
 
-/* The viewer: one photo edge to edge over the photo's canvas, its controls over the scrim. */
+/* The viewer: one photo fitted on the photo's canvas, its controls on the scrim. */
 .share-viewing {
     overflow: hidden;
 }
@@ -143,22 +246,29 @@
     position: fixed;
     inset: 0;
     z-index: 10;
-    display: grid;
-    place-items: center;
     background: var(--photo-canvas);
+}
+
+.share-stage {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    padding: 3.75rem 4.5rem;
     touch-action: pan-y;
 }
 
-.share-viewer[hidden] {
-    display: none;
-}
-
 .share-large {
-    max-width: 100vw;
-    max-height: 100vh;
-    max-height: 100dvh;
+    width: 100%;
+    height: 100%;
     object-fit: contain;
     user-select: none;
+    -webkit-user-drag: none;
+    transition: opacity 400ms ease;
+}
+
+.share-large.share-dim {
+    opacity: 0;
 }
 
 .share-control,
@@ -179,19 +289,28 @@
     cursor: pointer;
 }
 
-.share-control:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--accent);
+.share-control:hover {
+    background: var(--surface-3);
 }
 
-.share-close {
+.share-control:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.share-tools {
+    position: absolute;
     top: calc(0.75rem + env(safe-area-inset-top));
     right: 0.75rem;
+    display: flex;
+    gap: 0.5rem;
+}
+
+.share-tools .share-control {
+    position: static;
 }
 
 .share-show {
-    top: calc(0.75rem + env(safe-area-inset-top));
-    left: 0.75rem;
     font-size: var(--text-small);
     font-weight: var(--weight-strong);
 }
@@ -200,6 +319,8 @@
 .share-next {
     top: 50%;
     transform: translateY(-50%);
+    font-size: 1.75rem;
+    line-height: 1;
 }
 
 .share-before {
@@ -211,31 +332,52 @@
 }
 
 .share-where {
-    bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    top: calc(0.75rem + env(safe-area-inset-top));
+    left: 0.75rem;
     margin: 0;
-    padding: 0.25rem 0.75rem;
+    padding: 0.55rem 0.9rem;
     font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
 }
 
-/* A wider window: the band's pup larger, the grid's rows taller than a third of it. */
-@media (min-width: 52rem) {
+/* A phone: the edges narrower, Slideshow under the title, the grid edge to edge, the photo edge to edge. */
+@media (max-width: 37.5rem) {
     .share {
-        --row: 13rem;
-    }
-
-    .share-pup {
-        height: min(26vh, 14rem);
+        --edge: 1rem;
     }
 
     .share-heading {
-        padding: 0 2rem 1.25rem;
+        flex-direction: column;
+        align-items: stretch;
+        padding: 1.25rem var(--edge) 1rem;
+    }
+
+    .share-heading .share-button {
+        align-self: flex-start;
+    }
+
+    .share-grid {
+        --row: 130px;
+        --gap: 2px;
+        margin: 0;
+    }
+
+    .share-stage {
+        padding: 3.75rem 0;
     }
 }
 
-/* A phone held so the arrows would cover the photo: the swipe steps instead. */
+/* A touch screen: the swipe steps; arrows would only cover the photo. */
 @media (hover: none) {
     .share-before,
     .share-next {
         display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .share-large,
+    .share-cell img {
+        transition: none;
     }
 }
