@@ -171,12 +171,14 @@ Four tabs in the header choose what is being worked on, one per job (`web/faces/
 three targets' values, `folder-match`, `unmatched-faces`, `face-matching`, are what the address and saved links read
 (`?mode=`), and are kept; **Unknown faces** is the `Unknown Faces` bucket of Identify Faces (`?mode=unmatched-faces&person=Unknown Faces`),
 and the rest of Identify Faces is **Suggestions**. The server builds each library's Unknown Faces grid before anyone
-asks for it, one library at a time, after it starts and after each index run of that library ends (the background task
+asks for it, one library at a time: after it starts, when that library's index queue has nothing left waiting (once
+for twenty folders added, never while they wait), when its migration at start ends, and after the server's own writes of
+its faces (an Undo, an Unmatch, a Restore from Excluded, Name faces from tags), asks made while it waits counting once (the background task
 "Unknown Faces built ahead", tagpup.jobs.identify.BuildAhead, through the route's own call, with no turn on the graphics
 card); the idle release keeps it. A click while it is built waits for that build and is answered with it, never a
 second build of the grid; a face named meanwhile is not on what it keeps. The grid is drawn a screenful at a time,
 whole groups, the next as the owner scrolls near the end; the cards not drawn yet are the grid's all the same: the
-heading counts them, Select All selects them, a naming takes them out and its Undo puts them back. An address naming
+heading counts them, Select All selects them, a naming takes them out. An address naming
 no mode opens Folders, as it did. Which tab is chosen
 follows the mode and the person chosen: a row of the Identify Faces list chosen marks Suggestions or Unknown faces. The tabs
 are a tablist: Tab reaches the chosen one, the arrows (and Home, End) step the others, Enter or Space opens the one with the

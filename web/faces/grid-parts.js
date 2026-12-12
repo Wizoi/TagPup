@@ -209,14 +209,9 @@ export function removeFacesFromGrid(faceIds) {
     leaving.forEach(id => {
         const card = matchingFacesGrid.querySelector(`[data-face-id="${id}"]`);
         if (!card) {
-            // Not drawn yet (a screenful at a time, grid.js): out of the grid's cards, so it is never drawn; Undo puts
-            // it back among them, to be drawn in its place.
-            if (inGrid.has(id)) {
-                state.removedFromGrid.set(id, {
-                    card: null, face: state.renderedFacesById.get(id), suggestion: state.suggestionByFaceId.get(id),
-                });
-                removed += 1;
-            }
+            // Not drawn yet (a screenful at a time, grid.js): out of the grid's cards, so it is never drawn. No Undo
+            // reaches it: the Undo bar is offered by a cluster's own buttons, which act on cards drawn.
+            if (inGrid.has(id)) removed += 1;
             return;
         }
         const section = card.closest('.matching-group-section');
@@ -303,14 +298,6 @@ export function putFacesBack(faceIds) {
         if (!saved) return;
         state.removedFromGrid.delete(id);
         const { card, grid, next, section, sectionParent, sectionNext, face, suggestion } = saved;
-        if (!card) {
-            // Taken out before it was drawn: back among the grid's cards, its group draws it.
-            windowTotalMoves(1);
-            if (face && !state.activePersonFaces.some(f => f.id === id)) state.activePersonFaces.push(face);
-            if (!state.renderedFaceOrder.includes(id)) state.renderedFaceOrder.push(id);
-            if (suggestion) state.suggestionByFaceId.set(id, suggestion);
-            return;
-        }
         if (section && !section.isConnected && sectionParent && sectionParent.isConnected) {
             sectionParent.insertBefore(section,
                 sectionNext && sectionNext.parentElement === sectionParent ? sectionNext : null);
