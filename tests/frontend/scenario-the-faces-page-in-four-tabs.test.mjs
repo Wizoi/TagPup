@@ -110,7 +110,7 @@ describe("the four tabs, opened", () => {
     assert.equal(countOf(document, "suggestions"), "2");
     assert.equal(countOf(document, "unknown"), (6805).toLocaleString());
     assert.equal(countOf(document, "people"), "2");
-    assert.match(tab(document, "unknown").title, /faces like nobody named, in 1,400 photos/);
+    assert.match(tab(document, "unknown").title, /^6,805 faces like nobody named$/);
   });
 
   test("a saved link opens its tab: each mode, and Unknown faces by its person", async (t) => {
@@ -204,6 +204,41 @@ describe("the four tabs, opened", () => {
     await flush(window, 6);
     assert.deepEqual(chosen(document), ["people"]);
     assert.deepEqual(listed(document), ["Rowan Thackeray", "Wren Halloway"]);
+  });
+});
+
+describe("the counts, read without a second build of the queue", () => {
+  const queueAsked = (fake) => fake.urls().filter((u) => u.includes("/api/unmatched-faces/people")).length;
+
+  test("a fresh load asks for the other lists only once its own has answered", async (t) => {
+    const fake = server();
+    let photos;
+    fake.first("/api/photos", () => new Promise((resolve) => { photos = () => resolve(PHOTOS); }));
+    const { window } = await open(t, "", fake);
+    assert.equal(queueAsked(fake), 0, "the queue was built before the list asked for first answered");
+    photos();
+    await flush(window, 6);
+    assert.equal(queueAsked(fake), 1);
+  });
+
+  test("Suggestions clicked while the count reads the queue: the read on its way is taken, not a second", async (t) => {
+    const fake = server();
+    let queue;
+    fake.first("/api/unmatched-faces/people", () => new Promise((resolve) => { queue = () => resolve(QUEUE); }));
+    const { window, document } = await open(t, "", fake);
+    click(window, tab(document, "suggestions"));
+    await flush(window, 4);
+    assert.equal(queueAsked(fake), 1, "the queue was asked for twice");
+    queue();
+    await flush(window, 6);
+    assert.deepEqual(listed(document), [UNKNOWN, "Rowan Thackeray", "Wren Halloway"]);
+  });
+
+  test("the Suggestions tab and its list's heading say the same number of people", async (t) => {
+    const { window, document } = await open(t, "mode=unmatched-faces");
+    await flush(window, 4);
+    assert.equal(document.getElementById("list-stats").textContent, "Found 2 person(s)");
+    assert.equal(countOf(document, "suggestions"), "2");
   });
 });
 

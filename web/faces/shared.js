@@ -5,7 +5,7 @@ import { PeopleDirectory, personTitle, sortedTags } from './common/vocabulary.js
 import { state } from './state.js';
 import { upper } from './hooks.js';
 import { showMatchedToggle } from './elements.js';
-import { paintTabs } from './tabs.js';
+import { listsPeople, paintTabs } from './tabs.js';
 
 /**
  * What naming a face does to its photo, said where a name is given (the selection bar, a face's Match): the person's tag is
@@ -53,7 +53,7 @@ export function updateURLParams() {
     const params = new URLSearchParams(window.location.search);
     params.set('mode', state.mode);
     const mode = state.mode;
-    if (mode === 'face-matching' || mode === 'unmatched-faces') {
+    if (listsPeople(mode)) {
         if (state.activePersonName) {
             params.set('person', state.activePersonName);
         } else {

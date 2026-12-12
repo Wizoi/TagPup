@@ -31,13 +31,9 @@
         <header id="chrome" class="chrome">
             <div class="chrome-page">
             <div class="controls-container">
-                <!-- The page's four jobs (tabs.js), each a link to its view as the address names it (`?mode=`), with its count. -->
-                <div class="task-tabs" id="task-tabs" role="tablist" aria-label="What to work on">
-                    <a role="tab" id="task-suggestions" class="task-tab" data-tab="suggestions" aria-selected="false" tabindex="-1">Suggestions <span class="task-count hidden"></span></a>
-                    <a role="tab" id="task-unknown" class="task-tab" data-tab="unknown" aria-selected="false" tabindex="-1">Unknown faces <span class="task-count hidden"></span></a>
-                    <a role="tab" id="task-people" class="task-tab" data-tab="people" aria-selected="false" tabindex="-1">People <span class="task-count hidden"></span></a>
-                    <a role="tab" id="task-folders" class="task-tab" data-tab="folders" aria-selected="false" tabindex="-1">Folders <span class="task-count hidden"></span></a>
-                </div>
+                <!-- The page's four jobs, drawn by tabs.js from its TABS: each a link to its view as the address names it
+                     (`?mode=`), with its count. -->
+                <div class="task-tabs" id="task-tabs" role="tablist" aria-label="What to work on"></div>
                 <div class="control-group" id="show-matched-container">
                     <label class="switch-container">
                         <input type="checkbox" id="show-matched-toggle" class="switch-input">
@@ -73,7 +69,7 @@
                     <div class="list-stats" id="list-stats">Loading...</div>
                     <!-- How the people list is ordered (people.js showPeopleSort): the count order's words are the list's. -->
                     <select id="people-sort" class="people-sort" title="How to order the list">
-                        <option value="count">Needs attention first</option>
+                        <option value="count"><!-- the list's words: tabs.js PEOPLE_LISTS --></option>
                         <option value="name">Name (A-Z)</option>
                     </select>
                     <button id="btn-refresh-list" class="btn btn-secondary btn-sm" title="Refresh photo list"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#refresh"/></svg> Refresh List</button>

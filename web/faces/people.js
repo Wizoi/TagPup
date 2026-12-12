@@ -12,7 +12,7 @@ import { updateURLParams } from './shared.js';
 import { clearFaceDetails, updateMatchingSelectionUI } from './selection.js';
 import { clearGridPlaceholders, showGridPlaceholders, tabNames, updateTabLabels } from './grid-parts.js';
 import { renderPersonFaces } from './grid.js';
-import { countPeople, countQueue } from './tabs.js';
+import { PEOPLE_LISTS, peopleIn, readPeopleList, readTabCounts } from './tabs.js';
 
 const matchingPersonName = document.getElementById('matching-person-name');
 const peopleView = document.getElementById('people-view');
@@ -53,9 +53,6 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
     }
     
     const mode = state.mode;
-    const apiPath = (mode === 'unmatched-faces')
-        ? '/api/unmatched-faces/people'
-        : '/api/people-with-counts';
 
     showPeopleSort();
     const signal = state.sidebarAbortController.signal;
@@ -68,20 +65,19 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
             .catch(() => ({}))
         : Promise.resolve(null);
 
-    api.fetch(apiPath, { signal })
-        .then(res => {
-            if (!res.ok) throw new Error('Network response was not ok');
-            return res.json();
-        })
+    // The list read by tabs.js, which counts its tab from it: one already on its way for the counts is taken, unless this
+    // is a read after a write (silent). A list asked for since -- another mode, the list again -- is the one drawn.
+    readPeopleList(mode, { fresh: isSilent })
         .then(data => faces.then(personFaces => {
+            if (signal.aborted) return;
             state.allPeopleWithCounts = data;
-            // The list is its tab's count (tabs.js); a request of the other mode's was cancelled with the mode.
-            (mode === 'unmatched-faces' ? countQueue : countPeople)(data);
             if (personFaces) state.personFaces = personFaces;
             renderPeopleList(keepTab);
+            // The other tabs' counts, once the list asked for first has answered.
+            readTabCounts();
         }))
         .catch(err => {
-            if (err.name === 'AbortError') return;
+            if (signal.aborted || err.name === 'AbortError') return;
             console.error('Error fetching people with counts:', err);
             listStats.textContent = 'Error loading people';
         });
@@ -92,15 +88,6 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
 //: {mode: 'count' | 'name'}, as JSON: one key, so storage keys stay constants (a-written-photos-copies-have-one-writer).
 const PEOPLE_SORTS_KEY = 'tagtuner.peopleSorts';
 const peopleSort = document.getElementById('people-sort');
-//: How each list starts before an order is chosen. Suggestions by who needs attention: the most faces waiting that may be
-//: them first (docs/plans/faces-four-tabs.md). People by name (#793): its list carries no count of the faces that may not
-//: be them, the attention it would want, only the named faces, which is its other order.
-const PEOPLE_SORT_FIRST = { 'unmatched-faces': 'count', 'face-matching': 'name' };
-//: The words of each list's count order: [the option, its title].
-const COUNT_ORDER_WORDS = {
-    'unmatched-faces': ['Needs attention first', 'The people with the most unnamed faces that may be them first'],
-    'face-matching': ['Most faces first', 'The people with the most named faces first'],
-};
 const PEOPLE_SORTS = ['count', 'name'];
 const PEOPLE_VIEW_KEY = 'tagtuner.peopleView';
 
@@ -155,23 +142,23 @@ function personFaceCard(person, li) {
     return crop;
 }
 
-/** The order of the mode's list: the one last chosen for it, else the list's first. */
+/** The order of the mode's list: the one last chosen for it, else the list's first (tabs.js PEOPLE_LISTS). */
 function currentPeopleSort(mode = state.mode) {
     try {
         const saved = (JSON.parse(localStorage.getItem(PEOPLE_SORTS_KEY)) || {})[mode];
         if (PEOPLE_SORTS.includes(saved)) return saved;
     } catch (e) { /* not remembered, then */ }
-    return PEOPLE_SORT_FIRST[mode] || 'name';
+    return PEOPLE_LISTS[mode].firstOrder;
 }
 
 /** The order select set for the mode's list -- its order, and its count order's words -- and hidden where photos are listed. */
 export function showPeopleSort() {
     if (!peopleSort) return;
-    const words = COUNT_ORDER_WORDS[state.mode];
-    peopleSort.classList.toggle('hidden', !words);
-    if (!words) return;
+    const list = PEOPLE_LISTS[state.mode];
+    peopleSort.classList.toggle('hidden', !list);
+    if (!list) return;
     const byCount = peopleSort.querySelector('option[value="count"]');
-    [byCount.textContent, byCount.title] = words;
+    [byCount.textContent, byCount.title] = list.countOrder;
     peopleSort.value = currentPeopleSort();
 }
 
@@ -213,7 +200,8 @@ function renderPeopleList(keepTab = false) {
         return;
     }
 
-    listStats.textContent = `Found ${state.allPeopleWithCounts.length} person(s)`;
+    // The people, less the buckets: the number the list's tab says (tabs.js peopleIn).
+    listStats.textContent = `Found ${peopleIn(state.allPeopleWithCounts)} person(s)`;
 
     // Apply filter directly in case search has value
     const query = photoSearch.value.toLowerCase();

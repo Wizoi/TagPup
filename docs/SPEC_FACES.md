@@ -178,9 +178,12 @@ row show the last one's; a person chosen is kept from People to Suggestions and 
 when the new list holds them, and asked for anew in it; leaving Unknown faces leaves nobody chosen.
 
 Each tab carries its count, as the list it opens last said: Suggestions the people with faces that may be them, Unknown
-faces the faces in the bucket, People the people with named faces, Folders the photos with a face left to name. The two
-people lists are read once at the start for the tabs the open view does not list; Folders' list is every such photo, megabytes
-on a large library, so its count shows once Folders has been opened.
+faces the faces in the bucket, People the people with named faces (the number a people list's heading says too: its rows
+less the buckets), Folders the photos with a face left to name. The people lists the open view does not list are read once,
+after its own list has answered, and a tab clicked while one is on its way takes that read rather than building the queue
+again. Folders' list is every such photo, megabytes on a large library, so its count shows once Folders has been opened.
+Another tab's count is not read again after a write (the queue is built again after every naming, seconds on a large
+library): it is brought up to date when that tab's list is read, opening it.
 
 The three targets are deliberately disjoint; this document calls them by their old names:
 

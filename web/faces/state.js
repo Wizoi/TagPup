@@ -11,6 +11,10 @@ export const state = {
     mode: 'folder-match',
     //: Each tab's count as the list it opens last said ({count, says}), null until one is read (tabs.js).
     tabCounts: { suggestions: null, unknown: null, people: null, folders: null },
+    //: Whether the other tabs' counts have been asked for (once, after the first list answered), and each people list's read
+    //: on its way, by mode, so a tab clicked meanwhile takes it rather than asking again (tabs.js readPeopleList).
+    tabCountsRead: false,
+    peopleListsReading: {},
     allPhotos: [],
     activePhotoPath: null,
     currentPhotoDetails: null,

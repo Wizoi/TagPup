@@ -14,7 +14,7 @@ import { fetchKnownPeople, paintFolderCount, paintPhotoCount, showGroup, updateU
 import {
     fetchPeopleWithCounts, selectPerson, showNoPerson, showPeopleSort, showPeopleViewChoice,
 } from './people.js';
-import { countPhotos, tabOf, wireTabs } from './tabs.js';
+import { countPhotos, listsPeople, readTabCounts, tabOf, wireTabs } from './tabs.js';
 import { selectPhoto } from './faces-strip.js';
 import { REEXAMINE_TITLE, reexamineFolder } from './reexamine.js';
 
@@ -72,12 +72,6 @@ export function followTagEdits() {
     });
 }
 
-/** Whether the mode's list is of people (Face Matching, Unmatched Faces), not of photos. */
-function listsPeople() {
-    const mode = state.mode;
-    return mode === 'face-matching' || mode === 'unmatched-faces';
-}
-
 export function refreshSidebarQuietly() {
     if (listsPeople()) {
         fetchPeopleWithCounts(true, true);
@@ -106,7 +100,7 @@ export function fetchPhotos() {
         state.loadingPersonName = null;
     }
 
-    if (mode === 'face-matching' || mode === 'unmatched-faces') {
+    if (listsPeople(mode)) {
         fetchPeopleWithCounts();
         return;
     }
@@ -134,6 +128,8 @@ export function fetchPhotos() {
             state.allPhotos = data;
             countPhotos(data);
             renderPhotoList();
+            // The people lists' counts, once the photos asked for first have answered (tabs.js).
+            readTabCounts();
         })
         .catch(err => {
             if (err.name === 'AbortError') return;
@@ -331,7 +327,7 @@ function filterPhotos() {
     const query = photoSearch.value.toLowerCase();
     const mode = state.mode;
 
-    if (mode === 'face-matching' || mode === 'unmatched-faces') {
+    if (listsPeople(mode)) {
         const items = Array.from(photoList.children);
         items.forEach(item => {
             if (item.personName) {
@@ -395,7 +391,7 @@ function updateEmptyState() {
     const picture = emptyState.querySelector('.empty-state-icon');
     const title = emptyState.querySelector('h2');
     const text = emptyState.querySelector('p');
-    if (state.mode === 'face-matching' || state.mode === 'unmatched-faces') {
+    if (listsPeople()) {
         if (picture) picture.replaceChildren(icon('person'));
         if (title) title.textContent = 'No Person Selected';
         if (text) text.textContent = 'Select a person from the left sidebar to view and manage potential unmatched face matches.';
@@ -539,7 +535,7 @@ export function wireSidebar() {
                 if (nextItem) {
                     if (mode === 'folder-match' && nextItem.photo) {
                         selectPhoto(nextItem.photo.path, nextItem);
-                    } else if ((mode === 'face-matching' || mode === 'unmatched-faces') && nextItem.personName) {
+                    } else if (listsPeople(mode) && nextItem.personName) {
                         selectPerson(nextItem.personName, nextItem);
                     }
                     nextItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
