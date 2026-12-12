@@ -8,7 +8,7 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, answerDialogs } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -120,6 +120,52 @@ describe("the selection's actions", () => {
     // A press elsewhere on the page closes it.
     document.body.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
     assert.ok(!shown(more(document)), "More stayed open after a press elsewhere");
+  });
+
+  test("in Review People: one face unmatched, then another: the second is sent too", async (t) => {
+    const fake = server().on("/api/faces/unmatch-bulk", { success: true });
+    const ctx = await loadApp("faces", { t, server: fake, url: "http://localhost:8090/ridge-track/faces/" });
+    const { window, document } = ctx;
+    answerDialogs(ctx, () => true);
+    const select = document.getElementById("tuner-mode");
+    select.value = "face-matching";
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await flush(window, 8);
+    click(window, document.querySelector("#photo-list .photo-item"));
+    await flush(window, 8);
+
+    for (const card of cards(document).slice(0, 2)) {
+      click(window, card);
+      await flush(window, 4);
+      click(window, document.getElementById("btn-more-actions"));
+      click(window, document.getElementById("btn-unmatch-selected"));
+      await flush(window, 8);
+    }
+    const sent = fake.calls.filter((c) => c.method === "POST" && c.url.includes("/api/faces/unmatch-bulk"));
+    assert.equal(sent.length, 2, "Unmatch worked once and then stayed disabled");
+  });
+
+  test("in Identify Faces: one face excluded, then another: the second is sent too", async (t) => {
+    const fake = server().on("/api/faces/exclude", { success: true, excluded: 1 });
+    const ctx = await loadApp("faces", { t, server: fake,
+      url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}` });
+    const { window, document } = ctx;
+    await flush(window, 8);
+    for (const id of [1, 2]) {
+      click(window, document.querySelector(`#matching-faces-grid [data-face-id="${id}"]`));
+      await flush(window, 4);
+      click(window, document.getElementById("btn-more-actions"));
+      // A browser sends no click to a disabled button; the page's own test of it is the property.
+      assert.equal(document.getElementById("btn-exclude-selected").disabled, false, `Exclude is disabled for face ${id}`);
+      click(window, document.getElementById("btn-exclude-selected"));
+      await flush(window, 6);
+      const reason = document.querySelector("#exclude-reason-choices button");
+      assert.ok(reason, `the reasons were not asked for face ${id}: Exclude stayed disabled`);
+      click(window, reason);
+      await flush(window, 8);
+    }
+    const sent = fake.calls.filter((c) => c.method === "POST" && c.url.includes("/api/faces/exclude"));
+    assert.deepEqual(sent.map((c) => c.body.face_ids), [[1], [2]]);
   });
 
   test("the Exclude question says a named face's tag comes off the photo file", async (t) => {

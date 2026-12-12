@@ -321,6 +321,8 @@ export function updateMatchingSelectionUI() {
     if (selectionBar) selectionBar.classList.toggle('hidden', count === 0);
     if (count === 0) showMoreActions(false);
     withIcon(btnUnmatchSelected, 'person-remove', `Unmatch (${count})`);
+    // Each write holds its button while it runs (assign.js) and calls this when it ends: here they are freed again.
+    btnUnmatchSelected.disabled = count === 0;
 
     // A selection whose faces each resemble somebody different cannot be assigned
     // to one typed name, and asking for one is what made this box confusing. The
@@ -386,10 +388,12 @@ export function updateMatchingSelectionUI() {
     if (btnExcludeSelected) {
         btnExcludeSelected.classList.toggle('hidden', viewingExcluded);
         withIcon(btnExcludeSelected, 'exclude', `Exclude (${count})`);
+        btnExcludeSelected.disabled = count === 0;
     }
     if (btnRestoreSelected) {
         btnRestoreSelected.classList.toggle('hidden', !viewingExcluded);
         withIcon(btnRestoreSelected, 'undo', `Restore (${count})`);
+        btnRestoreSelected.disabled = count === 0;
     }
     btnUnmatchSelected.classList.toggle('hidden', viewingExcluded || nameless);
     if (moreActionsWrap) moreActionsWrap.classList.toggle('hidden', viewingExcluded);
