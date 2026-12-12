@@ -336,16 +336,14 @@ def _by(by):
     return "by person %d" % by if by is not None else "by this PC"
 
 
-def viewing_event(path, kind, whose=None, detail=None, by=None, address=None):
+def viewing_event(path, kind, detail=None, by=None, address=None):
     """An event of what is recorded of people's viewing (tagpup.services.usage): `kind` VIEWING_CLEARED, RECORDING_ON or
-    RECORDING_OFF, of the person whose login is `whose` (its person_id; None for everyone, or a login the file no
-    longer holds), `detail` before who made it. Rows written."""
+    RECORDING_OFF, with `detail` of what was done, the person the admin of person id `by` who did it (None: this PC's
+    door, no person, its detail ending "by this PC"). Rows written."""
     now = _now()
 
     def run(conn):
-        found = store.person(conn, login=whose) if whose else None
-        _event(conn, now, found["id"] if found else None, kind, address,
-               "%s, %s" % (detail, _by(by)) if detail else _by(by))
+        _event(conn, now, by, kind, address, detail if by is not None else "%s, %s" % (detail, _by(by)) if detail else _by(by))
         return 1
     return store.write(path, run)
 

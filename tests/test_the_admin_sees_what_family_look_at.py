@@ -269,12 +269,20 @@ class ClearingAndRecording(Usage):
         self.assertEqual(0, self.post("/library/api/usage/recording", {"on": False})[1]["changed"])
         warden = accounts.people(self.accounts)
         warden_id = next(person["id"] for person in warden if person["login"] == "warden")
-        wren_id = next(person["id"] for person in warden if person["login"] == "wren")
         made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
-        self.assertEqual([(wren_id, accounts.VIEWING_CLEARED, "2 rows of login wren, by person %d" % warden_id),
-                          (None, accounts.VIEWING_CLEARED, "0 rows of everyone, by person %d" % warden_id),
-                          (None, accounts.RECORDING_OFF, "by person %d" % warden_id)], made,
-                         "a clear of nothing is still a clear; recording set as it was is no change")
+        self.assertEqual([(warden_id, accounts.VIEWING_CLEARED, "cleared 2 rows of wren"),
+                          (warden_id, accounts.VIEWING_CLEARED, "cleared 0 rows of everyone"),
+                          (warden_id, accounts.RECORDING_OFF, None)], made,
+                         "the admin who acted is the event's person; a clear of nothing is still a clear; recording "
+                         "set as it was is no change")
+
+    def test_a_change_made_at_this_pcs_door_has_no_person_and_says_so(self):
+        before = len(accounts.events(self.accounts))
+        usage.clear(self.place, "wren", self.accounts)
+        usage.set_recording(self.place, False, self.accounts)
+        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
+        self.assertEqual([(None, accounts.VIEWING_CLEARED, "cleared 0 rows of wren, by this PC"),
+                          (None, accounts.RECORDING_OFF, "by this PC")], made)
 
     def test_recording_names_whom_to_clear_in_any_library(self):
         self.seed(("Coast/dune.jpg", "wren", TODAY, 1, 0, 0))

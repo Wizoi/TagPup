@@ -29,7 +29,7 @@ past DETAIL_DAYS) counts its first month whole, from the monthly totals, so it m
 page labels the period "since <Mon YYYY>". Everything kept has no start. `clear` deletes a
 person's rows (or everyone's) in every library, after the writer's flush under way and with what is queued for them
 let go, so a clear is not undone by a report already sent. A clear, and recording turned on or off, is an event of the
-home's accounts file (tagpup.services.accounts.viewing_event: who, when, whose, how many rows), written after the change;
+home's accounts file (tagpup.services.accounts.viewing_event: the admin who did it, when, what and how many rows), written after the change;
 one that cannot be written is logged, and the answer still says what was changed.
 """
 import atexit
@@ -182,10 +182,10 @@ def recorded(place, accounts):
     return {"recording": setting != OFF, "detail_days": DETAIL_DAYS, "people": people}
 
 
-def _traced(accounts_file, kind, whose, detail, by, address):
+def _traced(accounts_file, kind, detail, by, address):
     """The event of a change to recorded viewing, in the accounts file `accounts_file`: logged when it cannot be written."""
     try:
-        accounts_service.viewing_event(accounts_file, kind, whose, detail, by, address)
+        accounts_service.viewing_event(accounts_file, kind, detail, by, address)
     except Unavailable as error:
         logger.warning("The event %r could not be written to the accounts file: %s", kind, error)
 
@@ -197,8 +197,7 @@ def set_recording(place, on, accounts_file, by=None, address=None):
     changed = store.write(place, lambda conn: store.set_setting(conn, RECORDING, ON if on else OFF))
     _writer(place).recording = bool(on)
     if changed:
-        _traced(accounts_file, accounts_service.RECORDING_ON if on else accounts_service.RECORDING_OFF, None, None, by,
-                address)
+        _traced(accounts_file, accounts_service.RECORDING_ON if on else accounts_service.RECORDING_OFF, None, by, address)
     return changed
 
 
@@ -208,8 +207,8 @@ def clear(place, who, accounts_file, by=None, address=None):
     when there was nothing, or a second clear came first. Each clear is an event of the accounts file `accounts_file`,
     its count in it, made by the person id `by` (None: this PC) from `address`."""
     cleared = _writer(place).clear(who)
-    _traced(accounts_file, accounts_service.VIEWING_CLEARED, who,
-            "%d rows of %s" % (cleared, "login " + who if who else "everyone"), by, address)
+    _traced(accounts_file, accounts_service.VIEWING_CLEARED,
+            "cleared %d rows of %s" % (cleared, who if who else "everyone"), by, address)
     return cleared
 
 
