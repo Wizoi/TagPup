@@ -74,12 +74,13 @@ const OTHER_EXPORT = /^export\s+(?!(?:async\s+)?function\b|class\b|const\b|let\b
 
 class PageModuleError extends Error {}
 
-/** The file a module URL names: the page's own folder, or web/common/ at common/. */
+/** The file a module URL names: the page's own folder (a public link's page serves its own at /s/:
+ *  tagpup/web/share_routes.py), or web/common/ at common/. */
 function fileFor(url, pageDir, commonDir) {
   const { pathname } = new URL(url);
   const common = pathname.match(/^\/common\/([\w-]+\.js)$/);
   if (common) return path.join(commonDir, common[1]);
-  const own = pathname.match(/^\/([\w-]+\.js)$/);
+  const own = pathname.match(/^\/(?:s\/)?([\w-]+\.js)$/);
   if (own) return path.join(pageDir, own[1]);
   throw new PageModuleError(`${pathname} is not a module the server serves (a page's own, or common/)`);
 }

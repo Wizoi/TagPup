@@ -59,10 +59,10 @@ export function markupWrites(source) {
   return found;
 }
 
-/** Every module the server serves the pages. */
+/** Every module the server serves the pages: the apps', and the doors' (a public link's, sign-in's) a stranger sees. */
 function pageModules() {
   const files = [];
-  for (const dir of ["web/common", "web/tagpup", "web/faces", "web/activity"]) {
+  for (const dir of ["web/common", "web/tagpup", "web/faces", "web/activity", "web/workbench", "web/share", "web/signin"]) {
     for (const name of fs.readdirSync(path.join(REPO_ROOT, dir))) {
       if (name.endsWith(".js")) files.push(path.join(REPO_ROOT, dir, name));
     }

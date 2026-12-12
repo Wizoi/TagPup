@@ -1,8 +1,13 @@
 // A stranger opens a public link on a slow phone (I35; web/share/share.js): a grid of sixty pictures never asks the
 // server more than its 30 a second from one address, nor more than a few at once; a picture refused for asking too fast
-// is asked again, and the photo open in the viewer goes ahead of the grid's.
+// is asked again, and the photo open in the viewer goes ahead of the grid's; a title or a name holding markup is shown as
+// the text it is.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { JSDOM } from 'jsdom';
+import { REPO_ROOT, pageScript, flush } from './harness.mjs';
 
 const { AT_ONCE, PER_SECOND, AGAIN_MS, addressesOf, pictureQueue, counted } = await import('../../web/share/share.js');
 
@@ -78,4 +83,27 @@ test('a picture refused for asking too fast is asked again, and the open photo g
 test('every address the page asks is under its own link', () => {
     const at = addressesOf('/s/Zx9_-token');
     for (const url of [at.data, at.passcode, at.grid(1), at.large(40)]) assert.match(url, /^\/s\/Zx9_-token\//);
+});
+
+test('a link titled with markup shows its title and its sharer as text, never as elements', async (t) => {
+    const share = path.join(REPO_ROOT, 'web', 'share');
+    const dom = new JSDOM(fs.readFileSync(path.join(share, 'index.html'), 'utf8'), {
+        url: 'https://photos.example.org/s/Zx9_-token', runScripts: 'outside-only', pretendToBeVisual: true });
+    const { window } = dom;
+    t.after(() => window.close());
+    window.IntersectionObserver = class { observe() {} unobserve() {} };
+    const title = 'Beach <img src="x" onerror="alert(1)"> days';
+    const told = { success: true, title, count: 2, shared_by: '<b>Tern</b> Holloway' };
+    window.fetch = async () => ({ status: 200, ok: true, json: async () => told });
+    window.eval(pageScript(share));
+    await flush(window, 8);
+    const heading = window.document.getElementById('share-title');
+    assert.equal(window.document.getElementById('share-album').hidden, false, 'the album did not open');
+    assert.equal(heading.textContent, title);
+    assert.equal(heading.children.length, 0, 'the title became an element');
+    assert.equal(window.document.title, title);
+    const by = window.document.getElementById('share-by');
+    assert.equal(by.textContent, 'Shared by <b>Tern</b> Holloway');
+    assert.equal(by.children.length, 0, 'the name became an element');
+    assert.equal(window.document.querySelectorAll('img[src="x"], b').length, 0);
 });
