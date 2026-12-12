@@ -3,6 +3,12 @@
    the passcode and ended cards in the door's card. Phone first: three a row (--row), the viewer edge to edge.
    Colours and corners are the theme's alone (web/common/theme.css). */
 
+/* Hidden is hidden: a class that sets display (.share-card's grid) would beat the browser's own [hidden] rule, and the
+   passcode and ended cards both showed beside an open link's grid (owner, 2026-12-12). */
+.share [hidden] {
+    display: none !important;
+}
+
 .share {
     margin: 0;
     min-height: 100vh;
@@ -147,10 +153,6 @@
     place-items: center;
     background: var(--photo-canvas);
     touch-action: pan-y;
-}
-
-.share-viewer[hidden] {
-    display: none;
 }
 
 .share-large {
