@@ -25,7 +25,7 @@ import { RECENT_LIMITS, folderExport, folderIds, folderPicture, hasPhotos, joine
     from './common/recent-folders.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { closeExport, openExport } from './common/today-export.js';
-import { treatmentFor } from './common/today-treatment.js';
+import { cssOf, treatmentFor } from './common/today-treatment.js';
 import { usage } from './common/usage.js';
 import { leafOf } from './common/vocabulary.js';
 import { countSaid, deviceDate } from './format.js';
@@ -216,7 +216,11 @@ function narrowRecent(among) {
 /** Recent shown (its tab, Back from a folder, a reload): what is held drawn at once, and read afresh as many as it holds. */
 export function showRecent() {
     const recent = state.recent;
-    if (!recent.treatment) recent.treatment = treatmentFor({ reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches });
+    if (!recent.treatment) {
+        // Today's look: the foot under the cover's words, the shade (cssOf), as Today's screen sets them.
+        recent.treatment = treatmentFor({ reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches });
+        Object.entries(cssOf(recent.treatment)).forEach(([name, value]) => byId('recent-screen').style.setProperty(name, value));
+    }
     if (recent.reply) drawRecent();
     return askRecent({ limit: recentLimitFor(recent.reply) });
 }
