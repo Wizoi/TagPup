@@ -104,12 +104,12 @@ function linkParts(link, made) {
 /** The options of a new link, and Make link. */
 function newLinkParts(kept) {
     const title = buildElement('input', { attrs: { type: 'text', maxlength: 80, value: kept.name, autocomplete: 'off' } });
-    const howLong = buildElement('select', {}, HOW_LONG.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === '30' } })));
+    const lasts = buildElement('select', {}, HOW_LONG.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === '30' } })));
     const showName = buildElement('input', { attrs: { type: 'checkbox' } });
     const passcode = buildElement('input', { attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'None' } });
     const row = (words, control) => buildElement('label', { className: 'share-field' }, [buildElement('span', { text: words }), control]);
-    const make = sheetButton('Make link', () => makeFromSheet(kept, { title, howLong, showName, passcode, make }), true);
-    return [row('Title', title), row('Lasts', howLong), row('Show my name', showName),
+    const make = sheetButton('Make link', () => makeFromSheet(kept, { title, lasts, showName, passcode, make }), true);
+    return [row('Title', title), row('Lasts', lasts), row('Show my name', showName),
         row(`Passcode (${SHORTEST_PASSCODE} characters or more, optional)`, passcode), buildElement('div', { className: 'share-actions' }, [make])];
 }
 
@@ -130,19 +130,19 @@ function redraw(kept, said, made = null) {
     });
 }
 
-function makeFromSheet(kept, { title, howLong, showName, passcode, make }) {
+function makeFromSheet(kept, { title, lasts, showName, passcode, make }) {
     const typed = passcode.value;
     if (typed && typed.length < SHORTEST_PASSCODE) {
         tell(`A passcode is ${SHORTEST_PASSCODE} characters or more, or none.`);
         return Promise.resolve(null);
     }
-    const never = howLong.value === 'never';
+    const never = lasts.value === 'never';
     return oneAtATime(() => {
         make.disabled = true;
         return (never ? askYes('A link that never ends works until you revoke it. Make it so?', { title: 'Share publicly', yes: 'Make link' })
             : Promise.resolve(true)).then(yes => {
             if (!yes) { make.disabled = false; return null; }
-            const body = { collection: kept.id, title: title.value, days: never ? null : Number(howLong.value), show_name: showName.checked,
+            const body = { collection: kept.id, title: title.value, days: never ? null : Number(lasts.value), show_name: showName.checked,
                 passcode: typed || null };
             return sendShares('make', body).then(made => redraw(kept, '', made),
                 err => { make.disabled = false; tell(failureSaid(err, 'The link could not be made.')); });
