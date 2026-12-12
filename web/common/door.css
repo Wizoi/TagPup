@@ -1,0 +1,54 @@
+/* What the door's pages share (web/signin/: sign in, welcome, About, Privacy, Terms; web/share/: a public link's page):
+   the evening-gold band the pup sits on, the TagPup brand line and a labelled field. Each page's own file keeps the rest.
+   Colours and corners are the theme's alone (theme.css); the band's colours are the drawing's (icons/welcome-glow.svg). */
+
+.door-band {
+    display: grid;
+    place-items: center;
+    background: var(--accent) url("icons/welcome-glow.svg") center / 100% 100% no-repeat;
+}
+
+.door-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: var(--weight-strong);
+    letter-spacing: 0.01em;
+    color: var(--text-primary);
+}
+
+.door-brand img {
+    width: 2rem;
+    height: 2rem;
+}
+
+.door-field {
+    display: grid;
+    gap: 0.4rem;
+    font-size: var(--text-small);
+    font-weight: var(--weight-strong);
+    color: var(--text-secondary);
+}
+
+.door-field input,
+.door-secret input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: max(var(--tap), 3rem);
+    padding: 0 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 1rem;
+    font-weight: var(--weight-regular);
+}
+
+.door-field input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+}

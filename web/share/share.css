@@ -16,10 +16,7 @@
 }
 
 .share-band {
-    display: grid;
-    place-items: center;
     padding: 0.5rem 1rem 2.25rem;
-    background: var(--accent) url("../common/icons/welcome-glow.svg") center / 100% 100% no-repeat;
 }
 
 .share-pup {
@@ -126,49 +123,9 @@
     padding: 0 1.25rem;
 }
 
-.share-brand {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin: 0;
-    font-weight: var(--weight-strong);
-}
-
-.share-brand img {
-    width: 2rem;
-    height: 2rem;
-}
-
 .share-card form {
     display: grid;
     gap: 1rem;
-}
-
-.share-field {
-    display: grid;
-    gap: 0.4rem;
-    font-size: var(--text-small);
-    font-weight: var(--weight-strong);
-    color: var(--text-secondary);
-}
-
-.share-field input {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: max(var(--tap), 3rem);
-    padding: 0 0.9rem;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
-    font: inherit;
-    font-size: 1rem;
-}
-
-.share-field input:focus-visible {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent);
 }
 
 .share-said {
