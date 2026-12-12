@@ -2,7 +2,8 @@
 viewer"): what jsdom cannot see, because it applies no stylesheet. An open link shows its title and its grid and neither
 the passcode card nor the ended card; a passcode link shows the passcode card alone; an ended link the ended card alone.
 The owner saw both cards beside the grid of a one-photo link (2026-12-12): `.share-card { display: grid }` beat the
-browser's own [hidden] rule. Chromium (Playwright) loads the page as a stranger's browser would, every request answered by
+browser's own [hidden] rule. A link of one photo shows it large and centred; a photo opens fitted to the window, the
+arrow keys step and Escape closes. Chromium (Playwright) loads the page as a stranger's browser would, every request answered by
 the public door through Flask's test client: no port, no thread. Each in a home of its own; fictional names only.
 """
 import os
@@ -99,6 +100,29 @@ class AStrangerSeesTheSharedPageInABrowser(InABrowser):
             page.locator(".share-cell img[src]").first.wait_for(timeout=SETTLED_MS)
             self.assertEqual({"share-album": True, "share-grid": True, "share-passcode": False, "share-ended": False},
                              self.visible(page, *CARDS), viewport)
+
+    def test_one_photo_is_large_and_centred_and_opens_fitted_and_the_keys_step(self):
+        _token, made = self.link(title="Pier at dusk", collection=self.one_photo())
+        page = self.page(made["path"])
+        page.locator(".share-cell img[src]").first.wait_for(timeout=SETTLED_MS)
+        page.wait_for_timeout(100)   # the frame the grid is laid out again in, its shape known
+        box = page.locator(".share-cell").bounding_box()
+        self.assertGreater(box["height"], 400, "one photo is large, not a grid's cell")
+        self.assertAlmostEqual(DESKTOP["width"] / 2, box["x"] + box["width"] / 2, delta=2, msg="and centred")
+        _token, made = self.link(title="Beach days", collection=self.another_beach())
+        page = self.page(made["path"])
+        page.locator(".share-cell img[src]").first.wait_for(timeout=SETTLED_MS)
+        page.locator(".share-cell").first.click()
+        page.wait_for_function("document.getElementById('share-large').getAttribute('src')", timeout=SETTLED_MS)
+        self.assertEqual("1 / 3", page.locator("#share-where").text_content())
+        shown = page.locator("#share-large").bounding_box()
+        self.assertTrue(shown["x"] >= 0 and shown["y"] >= 0 and shown["x"] + shown["width"] <= DESKTOP["width"]
+                        and shown["y"] + shown["height"] <= DESKTOP["height"], shown)
+        self.assertFalse(page.locator("#share-before").is_visible(), "no step back from the first")
+        page.keyboard.press("ArrowRight")
+        self.assertEqual("2 / 3", page.locator("#share-where").text_content())
+        page.keyboard.press("Escape")
+        self.assertFalse(page.locator("#share-viewer").is_visible())
 
     def test_a_passcode_link_shows_the_passcode_card_alone(self):
         _token, made = self.link(passcode="gull point")

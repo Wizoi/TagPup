@@ -1,7 +1,9 @@
 // A stranger opens a public link on a slow phone (I35; web/share/share.js): a grid of sixty pictures never asks the
 // server more than its 30 a second from one address, nor more than a few at once; a picture refused for asking too fast
 // is asked again, and the photo open in the viewer goes ahead of the grid's; a title or a name holding markup is shown as
-// the text it is.
+// the text it is; the grid's rows fill the width, a picture arriving never moves a row above it, and a link of a few
+// photos shows them large. What a stylesheet decides (a card hidden, a photo fitted) a real browser checks
+// (tests/test_a_stranger_sees_the_shared_page_in_a_browser.py).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +11,7 @@ import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import { REPO_ROOT, pageScript, flush } from './harness.mjs';
 
-const { AT_ONCE, PER_SECOND, AGAIN_MS, addressesOf, pictureQueue, counted } = await import('../../web/share/share.js');
+const { AT_ONCE, PER_SECOND, AGAIN_MS, addressesOf, pictureQueue, counted, justify, few } = await import('../../web/share/share.js');
 
 function clock() {
     let now = 0;
@@ -94,13 +96,43 @@ test('after Update link the pictures are asked at new addresses, so none a brows
     assert.equal(after.data, before.data, 'the data is asked where it always is');
 });
 
+test('each row of the grid fills its width, and a picture arriving never moves a row above it', () => {
+    const width = 1376;
+    const gap = 4;
+    const shapes = [1.5, 0.75, 3.33, 1, 1.5, 0.67, 1.78, 1.5, 0.75, 1.5, 2.4, 0.8];
+    const all = justify(shapes, width, 240, gap);
+    assert.ok(all.rows.length >= 2);
+    for (const row of all.rows) {
+        const used = shapes.slice(row.from, row.to).reduce((sum, r) => sum + r * row.height, 0) + gap * (row.to - row.from - 1);
+        assert.ok(Math.abs(used - width) < 0.01, `a row ${used} wide`);
+        assert.ok(row.height <= 240, 'no row taller than asked');
+    }
+    assert.ok(all.rest < shapes.length && all.rest === all.rows.at(-1).to, 'the short last row is left at the rows\' height');
+    const known = shapes.map((r, i) => (i < 7 ? r : null));
+    const early = justify(known, width, 240, gap);
+    assert.deepEqual(early.rows, all.rows.filter(row => row.to <= early.rest), 'the rows laid before stay as they were');
+    assert.ok(early.rest <= 7, 'nothing is laid past the first shape not known');
+});
+
+test('a link of one to three photos shows them large, centred rows no wider than the window', () => {
+    const [one] = few([0.75], 1376, 630, 12);
+    assert.deepEqual([one.from, one.to, one.height], [0, 1, 630], 'one portrait as tall as the window allows');
+    const three = few([1.5, 0.75, 3.33], 1376, 630, 12);
+    assert.deepEqual(three.map(row => [row.from, row.to]), [[0, 2], [2, 3]]);
+    assert.ok(three[1].height <= three[0].height, 'the last row no taller than the one above');
+    for (const row of three) assert.ok([1.5, 0.75, 3.33].slice(row.from, row.to).reduce((s, r) => s + r * row.height, 0) <= 1376.01);
+    const phone = few([1.5, 1.5, 1.5], 390, 590, 12);
+    assert.equal(phone.length, 3, 'on a phone each on a row of its own');
+    assert.ok(phone.every(row => Math.abs(row.height * 1.5 - 390) < 0.01), 'each as wide as the phone');
+});
+
 test('a link titled with markup shows its title and its sharer as text, never as elements', async (t) => {
     const share = path.join(REPO_ROOT, 'web', 'share');
     const dom = new JSDOM(fs.readFileSync(path.join(share, 'index.html'), 'utf8'), {
         url: 'https://photos.example.org/s/Zx9_-token', runScripts: 'outside-only', pretendToBeVisual: true });
     const { window } = dom;
     t.after(() => window.close());
-    window.IntersectionObserver = class { observe() {} unobserve() {} };
+    window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
     const title = 'Beach <img src="x" onerror="alert(1)"> days';
     const told = { success: true, title, count: 2, shared_by: '<b>Tern</b> Holloway' };
     window.fetch = async () => ({ status: 200, ok: true, json: async () => told });
