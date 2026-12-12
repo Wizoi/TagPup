@@ -2122,3 +2122,81 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     border: none;
     border-radius: var(--radius-pill);
 }
+
+/* Share publicly's sheet (web/common/share-sheet.js), framed on the phone: the desktop's frame is web/tagpup/style.css's
+   .modal-overlay, which this page does not load, so the sheet lay unframed under the tabs. As wide as the screen less a
+   margin, so the link's QR code is as wide as the sheet allows (web/common/dialog.css). */
+.share-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--scrim);
+}
+
+.share-sheet .modal-container {
+    box-sizing: border-box;
+    width: calc(100% - 1.5rem);
+    max-height: calc(100% - 1.5rem);
+    display: flex;
+    flex-direction: column;
+    color: var(--text-primary);
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.share-sheet .modal-header,
+.share-sheet .modal-body,
+.share-sheet .modal-footer {
+    padding: 0.75rem 1rem;
+}
+
+.share-sheet .modal-header h2 {
+    margin: 0;
+    font-size: var(--text-title);
+}
+
+.share-sheet .modal-body {
+    overflow-y: auto;
+}
+
+.share-sheet .share-body {
+    min-width: 0;
+}
+
+.share-sheet .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    border-top: 1px solid var(--border-color);
+}
+
+/* Its buttons, and those of the questions it asks (web/common/dialog.js), as the phone draws its own: a pill. */
+:is(.share-sheet, .page-question) .btn {
+    min-height: var(--tap);
+    padding: 0 1rem;
+    color: var(--text-primary);
+    background-color: var(--bg-tertiary);
+    border: none;
+    border-radius: var(--radius-pill);
+    font: inherit;
+}
+
+:is(.share-sheet, .page-question) .btn-primary {
+    color: var(--on-accent);
+    background-color: var(--accent);
+}
+
+.share-sheet :is(input:not([type="checkbox"]), select) {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 0.5rem;
+    color: var(--text-primary);
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    font: inherit;
+}
