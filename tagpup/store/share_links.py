@@ -5,9 +5,10 @@ A link names its collection by id; the collection's owner and library are read f
 stored as its SHA-256 alone. Its items are frozen when it is made: item `n` (from 1) is a photo id and its path.
 """
 
-#: The columns of a link a lookup reads, the collection's owner and library with them (None for a collection deleted).
+#: The columns of a link a lookup reads, the collection's owner and library with them (None for a collection deleted),
+#: then who made it and whether the page names them.
 _LINK = ("s.id, s.collection_id, s.expires_at, s.revoked_at, s.title, c.owner, c.library, "
-         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id)")
+         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.made_by, s.show_name")
 
 
 def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos):
@@ -22,8 +23,8 @@ def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos
 
 
 def by_hash(conn, token_hash):
-    """(id, collection id, expires_at, revoked_at, title, owner, library, count) of the link whose token hashes to
-    `token_hash`, or None."""
+    """(id, collection id, expires_at, revoked_at, title, owner, library, count, made_by, show_name) of the link whose
+    token hashes to `token_hash`, or None."""
     return conn.execute("SELECT %s FROM shares s LEFT JOIN collections c ON c.id = s.collection_id "
                         "WHERE s.token_hash = ?" % _LINK, (token_hash,)).fetchone()
 

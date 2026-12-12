@@ -1,0 +1,81 @@
+// A stranger opens a public link on a slow phone (I35; web/share/share.js): a grid of sixty pictures never asks the
+// server more than its 30 a second from one address, nor more than a few at once; a picture refused for asking too fast
+// is asked again, and the photo open in the viewer goes ahead of the grid's.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const { AT_ONCE, PER_SECOND, AGAIN_MS, addressesOf, pictureQueue, counted } = await import('../../web/share/share.js');
+
+function clock() {
+    let now = 0;
+    const timers = [];
+    return {
+        now: () => now,
+        later: (fn, ms) => timers.push({ at: now + ms, fn }),
+        async run(until) {
+            while (now <= until) {
+                for (const due of timers.filter(t => t.at <= now)) {
+                    timers.splice(timers.indexOf(due), 1);
+                    due.fn();
+                }
+                await new Promise(resolve => setImmediate(resolve));
+                now += 10;
+            }
+        },
+    };
+}
+
+test('a grid of sixty asks at most PER_SECOND a second and AT_ONCE at once, all of them in the end', async () => {
+    const time = clock();
+    const started = [];
+    let out = 0;
+    let most = 0;
+    const fetcher = (url) => {
+        started.push([time.now(), url]);
+        out += 1;
+        most = Math.max(most, out);
+        return new Promise(resolve => time.later(() => { out -= 1; resolve({ status: 200, ok: true }); }, 20));
+    };
+    const queue = pictureQueue(fetcher, time);
+    const asked = Array.from({ length: 60 }, (_, i) => queue.ask(addressesOf('/s/abc').grid(i + 1)));
+    await time.run(5000);
+    assert.equal((await Promise.all(asked)).length, 60);
+    assert.ok(most <= AT_ONCE, `${most} at once`);
+    for (const [at] of started) {
+        assert.ok(started.filter(([other]) => other > at - 1000 && other <= at).length <= PER_SECOND);
+    }
+    assert.ok(PER_SECOND < 30, 'under the server\'s own limit');
+});
+
+test('a picture refused for asking too fast is asked again, and the open photo goes first', async () => {
+    const time = clock();
+    const order = [];
+    let refuse = 1;
+    const fetcher = (url) => {
+        order.push(url);
+        if (url.endsWith('/t/1') && refuse-- > 0) return Promise.resolve({ status: 429, ok: false });
+        return Promise.resolve({ status: 200, ok: true });
+    };
+    const queue = pictureQueue(fetcher, time);
+    const grid = queue.ask('/s/abc/t/1');
+    await time.run(AGAIN_MS + 50);
+    assert.equal((await grid).status, 200);
+    assert.deepEqual(order, ['/s/abc/t/1', '/s/abc/t/1']);
+    const begun = [];
+    const held = pictureQueue((url) => {
+        begun.push(url);
+        return new Promise(resolve => time.later(() => resolve({ status: 200, ok: true }), 100));
+    }, time);
+    for (let n = 1; n <= AT_ONCE + 2; n++) held.ask(`/s/abc/t/${n}`);
+    held.ask('/s/abc/i/9', true);
+    await time.run(time.now() + 200);
+    assert.equal(begun[AT_ONCE], '/s/abc/i/9', 'the photo open in the viewer is asked before the rest of the grid');
+    assert.equal(addressesOf('/s/abc/').large(3), '/s/abc/i/3');
+    assert.equal(counted(1), '1 photo');
+    assert.equal(counted(1200), '1,200 photos');
+});
+
+test('every address the page asks is under its own link', () => {
+    const at = addressesOf('/s/Zx9_-token');
+    for (const url of [at.data, at.passcode, at.grid(1), at.large(40)]) assert.match(url, /^\/s\/Zx9_-token\//);
+});

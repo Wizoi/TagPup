@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow, noimageindex">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#F8C267">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Photos shared with you">
+    <meta property="og:image" content="{{origin}}/common/icons/tagpup-mark.png">
+    <meta property="og:image:alt" content="The TagPup pup">
+    <meta name="twitter:card" content="summary">
+    <title>Photos shared with you</title>
+    <link rel="icon" href="/common/icons/tagpup.ico">
+    <link rel="stylesheet" href="/common/fonts.css">
+    <link rel="stylesheet" href="/common/theme.css">
+    <link rel="stylesheet" href="/s/share.css">
+</head>
+<!-- A public link's page (tagpup/web/share_routes.py; share.js): the same for every link. It names no library, has no
+     sign-in and no menu; what it shows of the link it reads from /s/<token>/data, and nothing outside /s/ and the door's
+     /common/ theme. -->
+<body class="share">
+    <header class="share-band">
+        <img class="share-pup" src="/common/icons/welcome-pup.svg" alt="" width="520" height="520">
+    </header>
+    <main class="share-side">
+        <section id="share-album" class="share-album" hidden>
+            <div class="share-heading">
+                <h1 id="share-title">Photos shared with you</h1>
+                <p id="share-by" class="share-by">Shared from TagPup</p>
+                <p id="share-count" class="share-count"></p>
+                <button id="share-play" class="share-button" type="button">Slideshow</button>
+            </div>
+            <div id="share-grid" class="share-grid"></div>
+        </section>
+        <section id="share-passcode" class="share-card" hidden>
+            <p class="share-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+            <h1>This link has a passcode</h1>
+            <p class="share-lede">Type the passcode the person who shared it gave you.</p>
+            <form id="share-passcode-form">
+                <label class="share-field">Passcode
+                    <input id="share-passcode-input" name="passcode" type="password" autocomplete="off"
+                           autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="64">
+                </label>
+                <p id="share-passcode-said" class="share-said" role="alert"></p>
+                <button class="share-button" type="submit">Open</button>
+            </form>
+        </section>
+        <section id="share-ended" class="share-card" hidden>
+            <p class="share-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+            <h1 id="share-ended-title">This link has ended</h1>
+            <p id="share-ended-said" class="share-lede">Ask the person who shared it for a new link.</p>
+        </section>
+    </main>
+    <div id="share-viewer" class="share-viewer" role="dialog" aria-modal="true" aria-label="Photo" hidden>
+        <img id="share-large" class="share-large" alt="">
+        <p id="share-where" class="share-where"></p>
+        <button id="share-close" class="share-control share-close" type="button" aria-label="Close">&#x2715;</button>
+        <button id="share-before" class="share-control share-before" type="button" aria-label="Previous photo">&#x2039;</button>
+        <button id="share-next" class="share-control share-next" type="button" aria-label="Next photo">&#x203A;</button>
+        <button id="share-show" class="share-control share-show" type="button" aria-pressed="false">Play</button>
+    </div>
+    <script type="module" src="/s/share.js"></script>
+</body>
+</html>

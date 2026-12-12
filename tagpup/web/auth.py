@@ -114,8 +114,10 @@ NEEDS = {
             "POST"),
     # "Continue with Google": which providers are set, the redirect to one, and the way back from it.
     **_each(PUBLIC, "/api/signin/providers /api/signin/oidc/<provider>/start /api/signin/oidc/<provider>/callback"),
-    # A public link's title and pictures, and robots.txt: served at the public door only (tagpup.web.share_routes).
-    **_each(PUBLIC, "/s/ /s/<path:rest> /s/<token> /s/<token>/i/<int:n> /robots.txt"),
+    # A public link's page, its data and pictures, and robots.txt: served at the public door only
+    # (tagpup.web.share_routes).
+    **_each(PUBLIC, "/s/ /s/<path:rest> /s/<token> /s/share.js /s/share.css /s/<token>/data /s/<token>/i/<int:n> "
+                    "/s/<token>/t/<int:n> /robots.txt"),
     **_each(VIEW, _PAGE_FILES),
     # The signed-in person's own passkeys: the page, the list, add and remove.
     **_each(VIEW, "/passkeys /api/passkeys"),

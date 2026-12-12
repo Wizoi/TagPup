@@ -353,8 +353,9 @@ NO_PUBLIC_PICTURE = "This picture cannot be shown"
 PUBLIC_PICTURE_AWAY = "This picture cannot be reached just now. Try again in a moment."
 
 
-def public_copy(photo_path):
-    """The JPEG a public link gives of the photo at `photo_path` (images.public_copy), never the file itself: NotFound
+def public_copy(photo_path, small=False):
+    """The JPEG a public link gives of the photo at `photo_path` (images.public_copy; `small`, its grid's), never the
+    file itself: NotFound
     for a file that is not there, not a photo or does not decode; Unavailable when its network share does not answer
     (shares.file_refusal). No sentence names the path."""
     if not images.is_photo(photo_path):
@@ -365,7 +366,7 @@ def public_copy(photo_path):
             raise Unavailable(PUBLIC_PICTURE_AWAY)
         raise NotFound(NO_PUBLIC_PICTURE)
     try:
-        return images.public_copy(photo_path)
+        return images.public_copy(photo_path, images.PUBLIC_GRID_SIDE if small else images.PUBLIC_SIDE)
     except OSError as e:
         logger.warning("A public link's picture could not be made: %s", type(e).__name__)
         raise NotFound(NO_PUBLIC_PICTURE) from None

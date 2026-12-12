@@ -8,12 +8,16 @@ them (no clip: cut 3's), each id with its document id, as the link's items 1, 2,
 DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
 transaction); an ended link answers Ended (410), a token no link has NotFound (404).
 
+What the viewer page is told of a live link (`about`): its title, how many pictures it holds, and the name of the
+person who made it when the link shows it (show_name), nothing else. Each picture comes in two sizes: the grid's
+(images.PUBLIC_GRID_SIDE, `small`) and the viewer's.
+
 Every picture asks again (`picture`): item `n` of a live link, then whether the collection still holds that photo now --
 the library still has it, the library's hidden tag does not withhold it, it is still a photo item or under a folder item
 (collections.holding) and its row still has the document id it was frozen with (a restored library reuses ids; a rename keeps it) -- or
 NotFound, and that item's kept picture is dropped. The picture is made once for each link, item and row stamp
 (photos.public_copy: at most 2,048 px, from its pixels alone; a photo written since is made again) and kept in the
-collections file's folder, `shared/<link id>/`, so a second view reads no photo file; a link revoked takes its pictures
+collections file's folder, `shared/<link id>/` (the grid's in its `grid/`), so a second view reads no photo file; a link revoked takes its pictures
 with it, and an ended link's go at its next request, or when the admin lists or makes links.
 
 A token that no link has counts against the address that sent it: UNKNOWN_LIMIT's 30 in 10 minutes refuse that address
@@ -51,8 +55,9 @@ MOST_TITLE = 80
 UNKNOWN_LIMIT = accounts.Limit(30, 10 * 60.0, 15 * 60.0)
 #: Pictures to one address: 30 a second.
 PICTURE_RATE = accounts.Limit(30, 1.0, 0.0)
-#: The folder, in the collections file's, that keeps each link's pictures.
+#: The folder, in the collections file's, that keeps each link's pictures, and the one in it of the grid's.
 PICTURES = "shared"
+GRID = "grid"
 
 NO_SUCH = "There is no such link"
 ENDED = "This link has ended"
@@ -80,6 +85,8 @@ class Link(NamedTuple):
     library: str
     title: str
     count: int
+    made_by: str
+    show_name: bool
 
 
 def _now():
@@ -193,7 +200,19 @@ def lookup(data_folder, token, address):
     if _ended(row, _now()):
         thumbs.remove_all(_pictures(data_folder, row[0]))
         raise Ended(ENDED)
-    return Link(row[0], row[1], row[5], row[6], row[4], row[7])
+    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]))
+
+
+def about(data_folder, link):
+    """{title, count, shared_by}: what the viewer page shows of the live `link`, and nothing the link's options do not
+    allow: `shared_by`, the display name of the person who made it, only when it shows it (show_name) and they still
+    have an account; else the key is not there. Unavailable when the accounts file cannot be read."""
+    told = {"title": link.title, "count": link.count}
+    if link.show_name:
+        person = accounts.person_by_identity(accounts.file_in(data_folder), login=link.made_by)
+        if person is not None:
+            told["shared_by"] = person.display_name
+    return told
 
 
 def library_of(data_folder, link):
@@ -204,9 +223,9 @@ def library_of(data_folder, link):
     raise NotFound(NO_PICTURE)
 
 
-def picture(data_folder, link, n, address):
-    """The JPEG of item `n` of the live `link`, asked from `address`: kept from a view before, or made now from its
-    photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
+def picture(data_folder, link, n, address, small=False):
+    """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
+    made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
     longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
     Unavailable when its share does not answer."""
     if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
@@ -216,7 +235,8 @@ def picture(data_folder, link, n, address):
     item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
     if item is None:
         raise NotFound(NO_PICTURE)
-    (photo_id, document), folder = item, _pictures(data_folder, link.id)
+    (photo_id, document), whole = item, _pictures(data_folder, link.id)
+    folder = os.path.join(whole, GRID) if small else whole
     library = library_of(data_folder, link)
     try:
         held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], hidden_tag(library))
@@ -224,20 +244,21 @@ def picture(data_folder, link, n, address):
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
         row = None
     if row is None or row[0] != document:
-        thumbs.remove(folder, n)
+        thumbs.remove(whole, n)
+        thumbs.remove(os.path.join(whole, GRID), n)
         raise NotFound(NO_PICTURE)
     _stored, native, mtime, size = row
     key = thumbs.short_hash(document)
     kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
         return kept
-    data = photos.public_copy(native)
+    data = photos.public_copy(native, small)
     try:
         thumbs.write(folder, n, key, mtime, size, data)
     except OSError:
         pass   # a folder that cannot be written costs only the keeping
     if _revoked_meanwhile(data_folder, link.id):
-        thumbs.remove_all(folder)
+        thumbs.remove_all(whole)
     return data
 
 
