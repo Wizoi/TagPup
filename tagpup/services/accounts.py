@@ -248,7 +248,7 @@ class Person:
 
     def capped_here(self):
         """This person at the public door: an admin as a contributor in every library (capped); anyone else as they are."""
-        return replace(self, is_admin=False, capped=True, may_share=False) if self.is_admin else self
+        return replace(self, is_admin=False, capped=True) if self.is_admin else self
 
 
 def _folded(text):
@@ -512,6 +512,19 @@ def set_grant(path, person_id, library, role, by=None, address=None):
     return _change(path, person_id, change, by, address)
 
 
+def still_shares(path, login, library):
+    """May the person of `login` make a public link in the library of that file name now: not disabled, the admin or
+    allowed (may_share), and holding a role there. What every request for a link they made asks
+    (share_links.lookup), so a link stops answering once its maker is disabled, loses the library or the switch, and
+    answers again if it is given back. False for a login nobody has."""
+    key = _library_key(library)
+
+    def look(cur):
+        who = _person(cur, store.person(cur, login=_folded(login)))
+        return who is not None and who.shares_publicly and key is not None and who.role_in(key) is not None
+    return store.read(path, look)
+
+
 #: Why the switch was refused for an admin: an admin always may make public links (Person.shares_publicly).
 ADMIN_ALWAYS_SHARES = "An admin always may make public links."
 NOT_A_SWITCH = "May share is true or false."
@@ -519,8 +532,8 @@ NOT_A_SWITCH = "May share is true or false."
 
 def set_may_share(path, person_id, may, by=None, address=None):
     """Whether the person may make public links of their own collections (Person.shares_publicly) set, `may` True or
-    False, with an event. Refused for an admin, who always may. Links they made stay as they are: the admin revokes
-    one from Public links. Changed: 0 when it already was so."""
+    False, with an event. Refused for an admin, who always may. A link they made stops answering while it is off
+    (still_shares) and answers again when it is turned back on. Changed: 0 when it already was so."""
     if not isinstance(may, bool):
         return _refused(NOT_A_SWITCH)
 

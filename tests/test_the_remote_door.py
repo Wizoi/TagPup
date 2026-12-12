@@ -266,7 +266,7 @@ class ThePagesAskWhatTheRoleMayDo(RemoteDoor):
                 ("wren", "/library/api/me", "viewer", ["view"]),
                 ("robin", "/library/api/me", "contributor", ["view", "contribute"]),
                 ("robin", "/meadow/api/me", "viewer", ["view"]),
-                ("warden", "/meadow/api/me", "admin", ["view", "contribute", "admin"]),
+                ("warden", "/meadow/api/me", "admin", ["view", "contribute", "admin", "share"]),
                 ("wren", "/api/me", None, [])):
             with self.subTest(login=login, path=path):
                 client, _ = self.signed_in(login)

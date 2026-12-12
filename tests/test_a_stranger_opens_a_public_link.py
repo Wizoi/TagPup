@@ -425,9 +425,27 @@ class WhoMakesALink(PublicLinks):
         self.assertEqual(403, self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED,
                                              json={"id": made["id"]}).status_code, "refused at the next request")
         self.assertNotIn("share", self.wren.get("/library/api/me", base_url=REMOTE).get_json()["can"])
-        self.assertEqual(200, self.open(made["path"] + "/data").status_code,
-                         "a link made stays until the admin revokes it from Public links")
+        self.assertEqual(410, self.open(made["path"] + "/data").status_code, "their link stops answering")
+        self.assertEqual(410, self.open(made["path"] + "/i/1").status_code, "and its pictures")
         self.assertIn("public links taken away", [kind for _at, _who, kind, _a, _d in accounts.events(self.accounts)])
+        self.assertEqual(200, self.allow("wren", True)[0])
+        self.assertEqual(200, self.open(made["path"] + "/data").status_code, "given back, the same address answers")
+
+    def test_a_sharer_disabled_or_losing_the_library_stops_their_links(self):
+        self.assertEqual(200, self.allow("wren", True)[0])
+        kites = self.made(self.wren, "Kites")
+        self.post(self.wren, "/add", {"id": kites, "photos": [self.ids["Garden/rose.jpg"]]})
+        made = self.make(self.wren, collection=kites, base_url=REMOTE, days=None)[1]
+        wren = accounts.person_by_identity(self.accounts, login="wren").id
+        self.assertEqual(200, self.open(made["path"] + "/i/1").status_code)
+        self.assertEqual(1, accounts.set_grant(self.accounts, wren, "library.db", None).changed)
+        self.assertEqual(410, self.open(made["path"] + "/i/1").status_code, "no role in the library: the link ends")
+        self.assertEqual(400, self.wren.get("/api/shares/address", base_url=REMOTE,
+                                            query_string={"id": made["id"]}).status_code, "nor its address told")
+        self.assertEqual(1, accounts.set_grant(self.accounts, wren, "library.db", accounts.VIEWER).changed)
+        self.assertEqual(200, self.open(made["path"] + "/i/1").status_code)
+        self.assertEqual(1, accounts.disable(self.accounts, wren).changed)
+        self.assertEqual(410, self.open(made["path"] + "/data").status_code, "a disabled maker's link ends")
 
     def wren_and_the_admin_listed(self):
         reply = self.warden.get("/library/api/accounts", base_url=REMOTE)

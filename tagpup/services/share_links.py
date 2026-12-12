@@ -279,7 +279,7 @@ def address(data_folder, share_id, asker):
                                                               store.made_of(cursor, share_id)), nothing=(None, None))
     if row is None or row[8] != asker:
         raise NotFound(NO_SUCH)
-    if _ended(row, _now()):
+    if _ended(row, _now()) or _maker_away(data_folder, row):
         raise Refused(ENDED)
     secret = store.secret_in(place)
     token = _token_of(secret, share_id, made[0]) if secret is not None else None
@@ -331,11 +331,19 @@ def _sweep(data_folder, now, rows=None):
             thumbs.remove_all(_pictures(data_folder, row[0]))
 
 
+def _maker_away(data_folder, row):
+    """May the person who made the link of `row` (store.by_hash's) no longer share it: disabled, the library's role or
+    the admin's switch taken away (accounts.still_shares)? Its pictures are kept: given back, the link answers again
+    as it was. A link made by this PC with no admin account names no maker, and is this PC's own."""
+    made_by, library = row[8], row[6]
+    return made_by is not None and not accounts.still_shares(accounts.file_in(data_folder), made_by, library)
+
+
 def lookup(data_folder, token, address):
     """The live Link `token` opens, asked from `address`, whatever that address's lock: viewers behind one address are
     not locked out of a link they hold by a stranger beside them. NotFound for a token no link has (one not of a token's
     shape is not looked up), counted against the address, or TooMany while the address is refused; Ended for one
-    expired, revoked or whose collection was deleted."""
+    expired, revoked or whose collection was deleted, or whose maker may no longer share it (_maker_away)."""
     row = None
     if isinstance(token, str) and _TOKEN.match(token):
         row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, _hash(token)))
@@ -347,6 +355,8 @@ def lookup(data_folder, token, address):
         raise NotFound(NO_SUCH)
     if _ended(row, _now()):
         thumbs.remove_all(_pictures(data_folder, row[0]))
+        raise Ended(ENDED)
+    if _maker_away(data_folder, row):
         raise Ended(ENDED)
     return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10], row[11])
 
