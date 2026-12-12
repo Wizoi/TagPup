@@ -495,7 +495,7 @@ _SCENARIO_FILES = {
     "I34": "test_a_stranger_opens_a_public_link",
     "I35": ("test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser "
             "scenario-opening-a-public-link"),
-    "I36": "test_the_admin_shares_a_collection scenario-sharing-a-collection",
+    "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -685,7 +685,7 @@ _FILES = {
         "unit": (
             "activity-page add-folder-dialog banner-cost batch-strip cache-version database-routing "
             "delete-key delete-while-folder-changes dialog-frames dialogs-keep-the-keys dom-output video-keys folder-keeps-history-position "
-            "folder-manager folder-opening image-zoom images-after-an-update library-memory "
+            "folder-manager folder-opening image-zoom images-after-an-update library-memory qr-code "
             "open-photo page-state progress-polling roots-dialog server-replaced server-update "
             "stale-record test_a_request_is_decoded_once "
             "test_activity_page_replies test_activity_routes test_add_findings test_retro_metrics test_stale_findings test_an_empty_folder_is_scanned_again test_background_tasks "
@@ -799,7 +799,7 @@ _SIZES = {
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_a_stranger_opens_a_public_link "
-        "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection "
+        "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

@@ -140,6 +140,34 @@
     flex: 1;
 }
 
+/* The address's QR code (web/common/qr.js): dark on white whatever the theme, as a reader needs; 200 px on a desktop,
+   as wide as a phone's sheet allows, 240 px at the least, so a phone held up is scanned from another. */
+.share-qr {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0;
+}
+
+.share-qr .qr-code {
+    display: block;
+    width: 200px;
+    height: 200px;
+}
+
+.share-qr figcaption {
+    color: var(--text-secondary);
+}
+
+@media (max-width: 600px) {
+    .share-qr .qr-code {
+        width: min(100%, 360px);
+        min-width: 240px;
+        height: auto;
+    }
+}
+
 .share-note,
 .share-said {
     color: var(--text-secondary);

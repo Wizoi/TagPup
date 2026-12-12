@@ -1,7 +1,8 @@
 /**
  * Owner scenario (I36): the admin shares a collection (docs/plans/public-share-links.md, cut 2b; web/common/share-sheet.js,
  * web/workbench/links.js). A collection's Share opens the sheet: its options, Make link (rapid clicks make one link), the
- * address the server gave with Copy, and again with Copy when the sheet is opened later; Never asks once more; a collection deleted meanwhile is said in the
+ * address the server gave with Copy and its QR code (none for a path with no public name), and again when the sheet
+ * is opened later; Never asks once more; a collection deleted meanwhile is said in the
  * server's sentence. A collection with a live link shows it, Update link and Revoke; one opened that holds photos its link
  * does not says how many, with Update link (rapid clicks one update). A viewer is told to ask the admin and nothing is
  * sent. The workbench's Public links lists the live links with Revoke (asked first) and the ended ones greyed.
@@ -10,6 +11,7 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, answerDialogs } from "./harness.mjs";
+import { qrMatrix, QR_QUIET_ZONE } from "../../web/common/qr.js";
 
 beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
@@ -45,6 +47,19 @@ async function collectionsPage(t, { link = null, can = null, made = MADE } = {})
   return Object.assign(ctx, { press, sheet, inSheet, share, posted });
 }
 
+/** The dark modules the sheet's QR code draws, as a matrix, or null when it shows none. */
+function drawnCode(sheet) {
+  const svg = sheet.querySelector(".share-qr svg");
+  if (!svg) return null;
+  const side = Number(svg.getAttribute("viewBox").split(" ")[2]) - 2 * QR_QUIET_ZONE;
+  const drawn = Array.from({ length: side }, () => new Array(side).fill(false));
+  for (const rect of [...svg.querySelectorAll("rect")].slice(1)) {
+    const x = Number(rect.getAttribute("x")) - QR_QUIET_ZONE, y = Number(rect.getAttribute("y")) - QR_QUIET_ZONE;
+    for (let c = x; c < x + Number(rect.getAttribute("width")); c++) drawn[y][c] = true;
+  }
+  return drawn;
+}
+
 describe("Share publicly, a collection's sheet", () => {
   test("Make link: rapid clicks make one link, and the address the server gave is shown with Copy", async (t) => {
     const ctx = await collectionsPage(t);
@@ -59,6 +74,17 @@ describe("Share publicly, a collection's sheet", () => {
     assert.equal(ctx.sheet().querySelector(".share-address").value, "https://photos.example.org/s/t");
     assert.ok(ctx.inSheet("Copy") && ctx.inSheet("Revoke") && ctx.inSheet("Update link"));
     assert.equal(ctx.server.calls.filter((c) => c.url.includes("/api/shares/address")).length, 0, "the made address, not asked again");
+    assert.deepEqual(drawnCode(ctx.sheet()), qrMatrix("https://photos.example.org/s/t"), "the QR code of exactly the address shown");
+    assert.equal(ctx.sheet().querySelector(".share-qr figcaption").textContent, "Scan to open");
+  });
+
+  test("with no public name the path is shown with its note, and no QR code: a path opens nothing on another phone", async (t) => {
+    const ctx = await collectionsPage(t, { made: { ...MADE, address: null, note: "There is no public name yet." } });
+    await ctx.press(ctx.share());
+    await ctx.press(ctx.inSheet("Make link"));
+    assert.equal(ctx.sheet().querySelector(".share-address").value, "/s/t");
+    assert.equal(drawnCode(ctx.sheet()), null);
+    assert.equal(ctx.sheet().querySelector(".share-qr"), null);
   });
 
   test("a shared collection's sheet opened later shows its address again with Copy", async (t) => {
@@ -67,6 +93,7 @@ describe("Share publicly, a collection's sheet", () => {
     assert.equal(ctx.sheet().querySelector(".share-address").value, "https://photos.example.org/s/t");
     assert.ok(ctx.inSheet("Copy") && ctx.inSheet("Update link") && ctx.inSheet("Revoke"));
     assert.ok(ctx.server.calls.some((c) => c.url.includes("/api/shares/address?id=9") && c.method === "GET"));
+    assert.deepEqual(drawnCode(ctx.sheet()), qrMatrix("https://photos.example.org/s/t"));
   });
 
   test("a live link whose address cannot be made again says the server's sentence", async (t) => {
