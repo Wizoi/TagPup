@@ -19,6 +19,7 @@ import { leavePhoto, showPhoto, wirePhoto } from './mobile-photo.js';
 import { leaveEdit, wireEdit } from './mobile-edit.js';
 import { leaveToday, showToday, wireToday } from './mobile-today.js';
 import { wireAccountButton } from './mobile-account.js';
+import { leaveCollections, showCollections, wireCollections } from './mobile-collections.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     wireRootsBanner();
@@ -26,12 +27,12 @@ document.addEventListener('DOMContentLoaded', () => {
     wireAccountButton();
     wireScreens();
     wireTabs();
-    for (const name of ['today', 'library', 'browse', 'grid', 'photo']) whenShown(name, drawTabs);
+    for (const name of ['today', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, drawTabs);
     wireLibraries();
-    for (const name of ['today', 'library', 'browse', 'grid', 'photo']) whenShown(name, drawPill);
+    for (const name of ['today', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, drawPill);
     wireToday();
     whenShown('today', showToday);
-    for (const name of ['library', 'browse', 'grid', 'photo']) whenShown(name, leaveToday);
+    for (const name of ['library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, leaveToday);
     whenShown('library', showLibraries);
     wireBrowse();
     whenShown('browse', forgetGrid);
@@ -43,9 +44,12 @@ document.addEventListener('DOMContentLoaded', () => {
     wireImageZoom();
     wirePhoto();
     whenShown('photo', showPhoto);
-    for (const name of ['today', 'library', 'browse', 'grid']) whenShown(name, leavePhoto);
+    for (const name of ['today', 'library', 'browse', 'grid', 'collections']) whenShown(name, leavePhoto);
     wireEdit();
-    for (const name of ['today', 'library', 'browse', 'grid', 'photo']) whenShown(name, leaveEdit);    // a swipe shows 'photo' anew
+    wireCollections();
+    whenShown('collections', showCollections);
+    for (const name of ['today', 'library', 'browse', 'grid', 'photo']) whenShown(name, leaveCollections);
+    for (const name of ['today', 'library', 'browse', 'grid', 'photo', 'collections']) whenShown(name, leaveEdit);    // a swipe shows 'photo' anew
 
     // Last: the view and the library the URL names (the library remembered as the one opened last), then the first screen.
     state.linked = linkedView();
