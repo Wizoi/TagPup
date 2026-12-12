@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My account - TagPup</title>
+    <link rel="stylesheet" href="common/theme.css">
+    <link rel="stylesheet" href="signin/signin.css">
+</head>
+<body>
+    <!-- The signed-in person's own account (account.js; tagpup/web/account_routes.py), from the rail's Account and the
+         phone's account button. -->
+    <main class="signin account">
+        <p class="account-back"><a href="/">&#8592; Back to your photos</a></p>
+        <h1>My account</h1>
+        <p id="account-who" class="account-who"></p>
+        <p id="account-said" class="signin-said" role="alert"></p>
+
+        <section class="account-card" aria-labelledby="account-details-title">
+            <h2 id="account-details-title">Your name and email</h2>
+            <form id="account-details">
+                <label>Name <input id="account-name" name="name" autocomplete="name" maxlength="100" required></label>
+                <label>Email <input id="account-email" name="email" type="email" autocomplete="email"
+                    placeholder="Optional"></label>
+                <label id="account-email-check" hidden>Your password, to change your email
+                    <input id="account-email-password" type="password" autocomplete="current-password"></label>
+                <button type="submit">Save</button>
+                <p id="account-details-said" class="signin-said account-said" role="status"></p>
+            </form>
+        </section>
+
+        <section class="account-card" aria-labelledby="account-password-title">
+            <h2 id="account-password-title">Change your password</h2>
+            <form id="account-password">
+                <input id="account-login" type="text" autocomplete="username" hidden>
+                <label>Current password <input id="account-current" type="password" autocomplete="current-password"
+                    required></label>
+                <label>New password <input id="account-new" type="password" autocomplete="new-password" minlength="10"
+                    required></label>
+                <label>New password again <input id="account-again" type="password" autocomplete="new-password"
+                    minlength="10" required></label>
+                <p class="account-hint">At least 10 characters. Changing it signs you out on your other devices.</p>
+                <button type="submit">Change password</button>
+                <p id="account-password-said" class="signin-said account-said" role="status"></p>
+            </form>
+            <p class="account-hint">Forgot your password? Ask whoever invited you to TagPup for a new invite link.</p>
+        </section>
+
+        <section class="account-card" aria-labelledby="account-devices-title">
+            <h2 id="account-devices-title">Where you're signed in</h2>
+            <p id="account-elsewhere"></p>
+            <button id="account-sign-out-elsewhere" type="button" hidden>Sign out everywhere else</button>
+            <p id="account-devices-said" class="signin-said account-said" role="status"></p>
+            <button id="account-sign-out" type="button" class="account-sign-out">Sign out</button>
+        </section>
+    </main>
+    <script type="module" src="signin/account.js"></script>
+</body>
+</html>

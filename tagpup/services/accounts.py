@@ -44,6 +44,10 @@ FAILED = "That login and password did not sign you in. Check them, or wait a whi
 INVITE_GONE = "This invite link no longer works: ask for a new one."
 #: Why the last admin who can sign in is not disabled.
 #: What an admin's invite answers at a door that refuses the admin (the public door). Their sign-in there answers FAILED.
+#: Changing one's own email or password asks for the password first, under the sign-in limits (`_confirmed`).
+NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
+EMAIL_TAKEN = "That email is someone else's already."
+SIGNED_OUT = "You are no longer signed in: sign in again."
 ADMIN_ELSEWHERE = "The admin does not sign in at this address: sign in on this PC, or at the private address."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 
@@ -386,6 +390,147 @@ def sign_out_everywhere(path, person_id, by=None, address=None):
         _event(conn, now, person_id, "signed out everywhere", address, "%s, %d sessions" % (_by(by), ended))
         return ended
     return _change(path, person_id, change, by, address)
+
+
+# --- one's own account: the signed-in person's, by their session (the My account page) ---
+
+def _yours(cur, token_hash, now):
+    """The person row of the session `token_hash`, or None: no such session, expired, or the person disabled."""
+    row = store.session(cur, token_hash)
+    if row is None or now >= _instant(row[2]):
+        return None
+    found = store.person(cur, person_id=row[0])
+    return None if found is None or found["disabled_at"] else found
+
+
+def your_account(path, token):
+    """The signed-in person's own account, by their session token: login, display_name, email, admin, and elsewhere
+    (how many other sessions of theirs are open). None when the token is no session."""
+    token_hash, now = _token_hash(token or ""), _now()
+
+    def look(cur):
+        found = _yours(cur, token_hash, now)
+        if found is None:
+            return None
+        return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
+                "admin": bool(found["is_admin"]),
+                "elsewhere": store.sessions_elsewhere(cur, found["id"], token_hash, _text(now))}
+    return store.read(path, look)
+
+
+def _confirmed(path, found, password, address):
+    """Is `password` the person's own? Asked as a sign-in is, under their login's and the address's limits, so a
+    session left open on a shared computer is no way to guess it; a wrong one is a failed sign-in in the events."""
+    keys = _keys(path, found["login"], address)
+    if not _admit(keys):
+        return False
+    try:
+        right = _verifies(password or "", found["password_hash"] or _decoy()) and bool(found["password_hash"])
+    except BaseException:
+        _settle(keys, failed=True)
+        raise
+    locked = _settle(keys, failed=not right)
+    if not right:
+        _record_failure(path, found, address, "wrong password, asked again while signed in", locked)
+    return right
+
+
+def _for_yourself(path, token, work):
+    """A change to one's own account: `work(found, token_hash)` -> Result, with the session's person row read first;
+    refused SIGNED_OUT when the token is no session."""
+    token_hash = _token_hash(token or "")
+    found = store.read(path, lambda cur: _yours(cur, token_hash, _now()))
+    if found is None:
+        result = Result(attempted=1)
+        result.refuse(SIGNED_OUT)
+        return result
+    return work(found, token_hash)
+
+
+def _written(path, run):
+    """`run(conn, now)` in one write -> rows changed, or a refusal sentence, as a Result."""
+    result, now = Result(attempted=1), _now()
+    answer = store.write(path, lambda conn: run(conn, now))
+    if isinstance(answer, str):
+        result.refuse(answer)
+    else:
+        result.changed = answer
+    return result
+
+
+def change_your_details(path, token, display_name, email, password=None, address=None):
+    """The signed-in person's display name and email. A new email (it is how an identity add-on finds them) asks for
+    their password first, and one someone else has is refused EMAIL_TAKEN, asked in the write. Changed: 0 or 1."""
+    email = _folded(email) or None
+    display_name = (display_name or "").strip()
+
+    def work(found, token_hash):
+        why = _person_refusal(found["login"], display_name, email)
+        if why is None and email != found["email"] and not _confirmed(path, found, password, address):
+            why = NOT_YOUR_PASSWORD
+        if why:
+            result = Result(attempted=1)
+            result.refuse(why)
+            return result
+
+        def run(conn, now):
+            row = _yours(conn, token_hash, now)
+            if row is None or row["password_hash"] != found["password_hash"]:
+                return SIGNED_OUT   # signed out, disabled or reset while the password was checked
+            if email is not None and email != row["email"]:
+                other = store.person(conn, email=email)
+                if other is not None and other["id"] != row["id"]:
+                    return EMAIL_TAKEN
+            changed = store.set_details(conn, row["id"], display_name, email)
+            if changed:
+                what = [kind for kind, old, new in (("name", row["display_name"], display_name),
+                                                    ("email", row["email"], email)) if old != new]
+                _event(conn, now, row["id"], "details changed", address, " and ".join(what) + " by themselves")
+            return changed
+        return _written(path, run)
+    return _for_yourself(path, token, work)
+
+
+def change_your_password(path, token, current, new, address=None):
+    """The signed-in person's password changed, asked for the current one first; their other sessions end, this one
+    stays. Changed: 1. Details: elsewhere_ended."""
+    def work(found, token_hash):
+        why = password_refusal(new, found["login"])
+        if why is None and not _confirmed(path, found, current, address):
+            why = NOT_YOUR_PASSWORD
+        if why:
+            result = Result(attempted=1)
+            result.refuse(why)
+            return result
+        hashed = hash_password(new)
+        ended = {}
+
+        def run(conn, now):
+            row = _yours(conn, token_hash, now)
+            if row is None or not store.set_password(conn, row["id"], hashed, _text(now), was=found["password_hash"]):
+                return SIGNED_OUT   # signed out, disabled, or the password changed meanwhile
+            ended["n"] = store.end_sessions_of(conn, row["id"], but=token_hash)
+            _event(conn, now, row["id"], "password changed", address,
+                   "by themselves, %d other sessions ended" % ended["n"])
+            return 1
+        result = _written(path, run)
+        if result.ok:
+            result.details["elsewhere_ended"] = ended["n"]
+        return result
+    return _for_yourself(path, token, work)
+
+
+def sign_out_elsewhere(path, token, address=None):
+    """Every session of the signed-in person but this one ended. Changed: how many."""
+    def work(found, token_hash):
+        def run(conn, now):
+            if _yours(conn, token_hash, now) is None:
+                return SIGNED_OUT
+            ended = store.end_sessions_of(conn, found["id"], but=token_hash)
+            _event(conn, now, found["id"], "signed out everywhere", address, "by themselves, %d other sessions" % ended)
+            return ended
+        return _written(path, run)
+    return _for_yourself(path, token, work)
 
 
 # --- sessions ---
