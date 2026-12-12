@@ -288,14 +288,16 @@ def address(data_folder, share_id, asker):
     return {"id": share_id, "token": token, "path": "/s/" + token}
 
 
-def revoke(data_folder, share_id):
-    """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing."""
+def revoke(data_folder, share_id, asker=None):
+    """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing. With `asker` (a
+    sharer who is not the admin) only a link that login made: another's is NotFound, as none is."""
     if not _an_id(share_id):
         raise NotFound(NO_SUCH)
     now = _text(_now())
 
     def revoked(conn):
-        if store.by_id(conn, share_id) is None:
+        row = store.by_id(conn, share_id)
+        if row is None or (asker is not None and row[8] != asker):
             raise NotFound(NO_SUCH)
         return store.revoke(conn, share_id, now)
     changed = collections_store.write(_file(data_folder), revoked)

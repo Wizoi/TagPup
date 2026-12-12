@@ -176,6 +176,15 @@ def grant():
         path, person_id, library, role, by, address))
 
 
+@routes.post("/api/accounts/may-share")
+def may_share():
+    """{"person_id", "may_share": bool}: whether the person may make public links of their own collections; refused
+    for an admin, who always may (accounts.set_may_share)."""
+    body = _body()
+    return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.set_may_share(
+        path, person_id, body.get("may_share"), by, address))
+
+
 @routes.post("/api/accounts/email")
 def email():
     """{"person_id", "email"}: the email their Google account is matched by, set or changed, or removed ("");

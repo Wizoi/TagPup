@@ -21,8 +21,10 @@ private, no-store`, but a picture `private, max-age=3600`, so no cache between k
 `admin`: the admin's JSON: POST /api/shares/make {collection, title, days, passcode, show_name} in the library the URL names (the token in
 this answer alone, with the address to give: the public door's, auth.public_address, never this PC's), POST
 /api/shares/update {id} (Update link, in the library the URL names), GET /api/shares/address?id= (a live link's address
-again, to the admin who made it: decision B-1), GET /api/shares (every link of the home), POST /api/shares/revoke {id}. ADMIN at the remote door, the capped admin of the public door refused; this PC's own at the
-local door (security.THIS_PC_ONLY).
+again, to the one who made it: decision B-1), GET /api/shares (every link of the home: ADMIN), POST /api/shares/revoke {id}
+(a sharer's own links only, auth.sharer). At the remote door `share` (auth.SHARE): the admin, or a person the admin allowed
+(accounts.Person.shares_publicly), the capped admin of the public door refused; this PC's own at the local door
+(security.THIS_PC_ONLY).
 """
 import os
 import re
@@ -275,5 +277,5 @@ def shares_listed():
 def share_revoke():
     def revoked():
         body = _body()
-        return share_links.revoke(tagpup_config.data_dir(), body.get("id"))
+        return share_links.revoke(tagpup_config.data_dir(), body.get("id"), auth.sharer())
     return _answered(revoked)

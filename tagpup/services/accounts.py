@@ -229,6 +229,16 @@ class Person:
     #: An admin signed in at the public door (tagpup.web.auth.Door, capped): not an admin there, a contributor in
     #: every library; the admin's powers are the private address's and this PC's (owner, 2026-12-12).
     capped: bool = False
+    #: Whether the admin lets this person make public links of their own collections (people.may_share; the admin's
+    #: switch on the Users page, set_may_share).
+    may_share: bool = False
+
+    @property
+    def shares_publicly(self):
+        """May this person make, update, see the address of and revoke public links of their own collections: an
+        admin, or one the admin allowed (may_share); never an admin capped at the public door, whose powers there are a
+        contributor's (owner, 2026-12-12)."""
+        return (self.is_admin or self.may_share) and not self.capped
 
     def role_in(self, library):
         """ADMIN, VIEWER or CONTRIBUTOR in the library of that file name, or None: not granted, so not there."""
@@ -238,7 +248,7 @@ class Person:
 
     def capped_here(self):
         """This person at the public door: an admin as a contributor in every library (capped); anyone else as they are."""
-        return replace(self, is_admin=False, capped=True) if self.is_admin else self
+        return replace(self, is_admin=False, capped=True, may_share=False) if self.is_admin else self
 
 
 def _folded(text):
@@ -250,7 +260,7 @@ def _person(cursor, row):
     if row is None or row["disabled_at"]:
         return None
     return Person(row["id"], row["login"], row["display_name"], bool(row["is_admin"]),
-                  store.grants_of(cursor, row["id"]))
+                  store.grants_of(cursor, row["id"]), may_share=bool(row["may_share"]))
 
 
 def file_in(data_folder):
@@ -275,7 +285,8 @@ def people(path):
     """Everyone with an account, by login, for the Users page: dicts of id, login, display_name, email, admin, grants
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
     None) and locked (the
-    sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking). [] when
+    sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking),
+    may_share (the admin lets them make public links; an admin always may). [] when
     the file is not there yet; Unavailable when it cannot be read."""
     if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
         return []
@@ -288,7 +299,7 @@ def people(path):
         held.setdefault(person_id, {})[library] = role
     return [{"id": row[0], "login": row[1], "email": row[2], "display_name": row[3], "admin": bool(row[4]),
              "disabled": row[5], "has_password": bool(row[6]), "passkeys": row[8], "last_seen": row[7],
-             "locked": row[1] in locked, "asked": row[9],
+             "locked": row[1] in locked, "asked": row[9], "may_share": bool(row[4] or row[10]),
              "grants": held.get(row[0], {})} for row in rows]
 
 
@@ -497,6 +508,28 @@ def set_grant(path, person_id, library, role, by=None, address=None):
             ended = role is not None and store.let_in(conn, person_id, enable=False)
             _event(conn, now, person_id, "role changed", address, "%s %s %s%s" % (
                 key, role or "removed", _by(by), ", no longer asking to join" if ended else ""))
+        return changed
+    return _change(path, person_id, change, by, address)
+
+
+#: Why the switch was refused for an admin: an admin always may make public links (Person.shares_publicly).
+ADMIN_ALWAYS_SHARES = "An admin always may make public links."
+NOT_A_SWITCH = "May share is true or false."
+
+
+def set_may_share(path, person_id, may, by=None, address=None):
+    """Whether the person may make public links of their own collections (Person.shares_publicly) set, `may` True or
+    False, with an event. Refused for an admin, who always may. Links they made stay as they are: the admin revokes
+    one from Public links. Changed: 0 when it already was so."""
+    if not isinstance(may, bool):
+        return _refused(NOT_A_SWITCH)
+
+    def change(conn, now):
+        if store.person(conn, person_id=person_id)["is_admin"]:
+            return ADMIN_ALWAYS_SHARES
+        changed = store.set_may_share(conn, person_id, may)
+        if changed:
+            _event(conn, now, person_id, "public links allowed" if may else "public links taken away", address, _by(by))
         return changed
     return _change(path, person_id, change, by, address)
 

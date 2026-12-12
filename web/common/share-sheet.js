@@ -22,13 +22,13 @@ const sharing = { busy: false, sheet: null };
 import { openedPath, readCollections } from './collections-calls.js';
 
 /** What a person who may not share is told. */
-export const ASK_THE_ADMIN = 'Ask the admin to share this. Only the admin makes public links.';
+export const ASK_THE_ADMIN = 'Ask the admin to share this. Only the admin, or someone the admin allows, makes public links.';
 /** How long a link may last, as the server takes it (share_links.EXPIRY_DAYS), 30 days first chosen. */
 const HOW_LONG = [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['never', 'Never']];
 const SHORTEST_PASSCODE = 6;
 
-/** May the person make public links: the admin, or this PC? */
-export const maySharePublicly = () => can('admin') || can('this-pc');
+/** May the person make public links: the admin, someone the admin allows (the server's `share`), or this PC? */
+export const maySharePublicly = () => can('admin') || can('share') || can('this-pc');
 
 /** POST `body` to /api/shares/<verb>: its reply, or a rejection in the server's sentence. */
 function sendShares(verb, body) {

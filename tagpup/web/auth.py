@@ -8,7 +8,7 @@ as an unknown library, so no library file is opened, migrated or settled for a s
 `environ[PERSON]`: the signed-in Person, or None at the local door, where this PC is trusted as before.
 
 `NEEDS` is the one table of what each route needs at the remote door, by (rule, method): `public`, `view`,
-`contribute` or `admin`; `require`, a before_request hook right after tagpup.web.security.guard, holds the person's
+`contribute` or `admin`, or `share`: a viewer's, asked by one who shares publicly (accounts.Person.shares_publicly); `require`, a before_request hook right after tagpup.web.security.guard, holds the person's
 role in the URL's library to it. A rule not in it is refused 403 there; one naming no library is refused unless it is
 in LIBRARY_FREE. Every route of the app is in it or refused by door whoever asks (tagpup.web.security.refused_by_door;
 tests/test_the_remote_door.py, test_every_route_is_classified_for_roles). A route whose need depends on what its body
@@ -75,15 +75,19 @@ SIGN_IN_FIRST = "Sign in first"
 NOT_OFFERED = "This is not offered away from this PC"
 NAME_A_LIBRARY = "Name a library"
 NOT_YOUR_ROLE = "Your role in this library does not allow this"
+NOT_A_SHARER = "Ask the admin to share this. Only the admin, or someone the admin allows, makes public links."
 NOT_FROM_A_PAGE = "A change is sent by TagPup's own pages only"
 OUTSIDE_ROOTS = "Only this library's own folders can be asked for"
 NOT_HELD = "Only the photos this library holds can be changed"
 
 PUBLIC, VIEW, CONTRIBUTE, ADMIN = "public", "view", "contribute", "admin"
+#: A public link of one's own collection made, updated, its address seen again, revoked: the admin's, and a person's
+#: the admin allowed (accounts.Person.shares_publicly), in a library they hold a role in; never the capped admin's.
+SHARE = "share"
 #: What only this PC's own door does (security.THIS_PC_ONLY, refused by the remote door whoever asks).
 THIS_PC = "this-pc"
 #: What a page may ask a role for (GET /api/me's `can`, web/common/me.js): NEEDS's levels, then this PC's alone.
-CAPABILITIES = (VIEW, CONTRIBUTE, ADMIN, THIS_PC)
+CAPABILITIES = (VIEW, CONTRIBUTE, ADMIN, SHARE, THIS_PC)
 #: The role a need asks for at least, and each role's rank.
 _ROLE = {VIEW: accounts.VIEWER, CONTRIBUTE: accounts.CONTRIBUTOR, ADMIN: accounts.ADMIN}
 _RANK = {accounts.VIEWER: 1, accounts.CONTRIBUTOR: 2, accounts.ADMIN: 3}
@@ -183,13 +187,15 @@ NEEDS = {
                    "/api/today/hide /api/today/unhide", "POST"),
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
                    "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
-    # Public links: made of the admin's own collection in a library, listed and revoked for the home.
-    **_each(ADMIN, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),
-    **_each(ADMIN, "/api/shares /api/shares/address"),
+    # Public links: made of one's own collection in a library, updated, its address again and revoked (their own: the
+    # service holds a sharer to the links they made, share_links); every link of the home listed: the admin's.
+    **_each(SHARE, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),
+    **_each(SHARE, "/api/shares/address"),
+    **_each(ADMIN, "/api/shares"),
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
-                   "/api/accounts/remove-request "
+                   "/api/accounts/remove-request /api/accounts/may-share "
                    "/api/accounts/sign-out-everywhere /api/accounts/email", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
@@ -262,12 +268,22 @@ def acting():
 
 
 def shares_publicly():
-    """May the asker make public links and be told of them (a collection's `link`): this PC at the local door, or an
-    admin signed in at the remote door -- never one capped at the public door (Door)."""
+    """May the asker make public links and be told of them (a collection's `link`): this PC at the local door, or at
+    the remote door a person who shares publicly (accounts.Person.shares_publicly: the admin, or one the admin allowed)
+    -- never an admin capped at the public door (Door)."""
     if security.door() == security.LOCAL_DOOR:
         return security.from_this_pc(request.remote_addr)
     who = person()
-    return who is not None and who.is_admin
+    return who is not None and who.shares_publicly
+
+
+def sharer():
+    """Whose links a public-link route may reach: None for every link (this PC, or the admin signed in), else the
+    login of the person asking, held to the links they made (share_links.revoke)."""
+    if security.door() == security.LOCAL_DOOR:
+        return None
+    who = person()
+    return None if who.is_admin else who.login
 
 
 def accounts_file():
@@ -457,6 +473,10 @@ def require():
         asked = _body().get(key)
         need = needs.get(asked, ADMIN) if isinstance(asked, str) else ADMIN
     who = person()
+    if need == SHARE:
+        if not who.shares_publicly:
+            return responses.error(403, NOT_A_SHARER)
+        need = VIEW
     library = request.environ.get("tagpup.library")
     if library is None:
         if request.url_rule.rule not in LIBRARY_FREE:
@@ -517,9 +537,10 @@ def me():
                         "asking": _asking()})
     who = person()
     role = who.role_in(name) if name else (accounts.ADMIN if who.is_admin else None)
+    can = may(role) + ([SHARE] if role is not None and who.shares_publicly else [])
     return jsonify({"success": True, "this_pc": False, "login": who.login, "display_name": who.display_name,
                     "admin": who.is_admin, "capped": who.capped, "roles": dict(who.roles), "library": name, "role": role,
-                    "can": may(role), "asking": _asking() if who.is_admin else None})
+                    "can": can, "asking": _asking() if who.is_admin else None})
 
 
 def _asking():

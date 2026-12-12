@@ -64,7 +64,7 @@ _DESKTOP = "This PC's desktop and folders answer this PC only"
 USAGE_VIEWS = tuple("/api/usage/" + name for name in ("summary", "popular", "people", "person", "recording", "clear"))
 _USAGE = "What people look at is shown and changed from this PC, or by the admin signed in"
 _COLLECTIONS = "Collections are kept from this PC, or by a person signed in"
-_SHARES = "Public links are made and revoked from this PC, or by the admin signed in"
+_SHARES = "Public links are made and revoked from this PC, or by a person signed in whom the admin allows"
 
 THIS_PC_ONLY = (
     ("/api/library", _VIEWS),

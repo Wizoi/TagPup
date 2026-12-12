@@ -114,7 +114,7 @@ _UPGRADES = {
 
 UNAVAILABLE = "Sign-in is unavailable: the accounts file %s"
 
-_PERSON = "id, login, email, display_name, password_hash, is_admin, disabled_at"
+_PERSON = "id, login, email, display_name, password_hash, is_admin, disabled_at, may_share"
 
 
 def file_in(data_folder):
@@ -357,14 +357,20 @@ def set_details(conn, person_id, display_name, email):
 
 def everyone(conn):
     """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at,
-    passkeys, asked_at), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
+    passkeys, asked_at, may_share), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
     is gone; its sign-in is not), passkeys how many they have, asked_at when they asked to join (None: not asking)."""
     return conn.execute(
         "SELECT p.id, p.login, p.email, p.display_name, p.is_admin, p.disabled_at, p.password_hash IS NOT NULL, "
         "(SELECT MAX(seen) FROM (SELECT s.last_seen_at AS seen FROM sessions s WHERE s.person_id = p.id "
         "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')), "
-        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at "
+        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at, p.may_share "
         "FROM people p ORDER BY p.login").fetchall()
+
+
+def set_may_share(conn, person_id, may):
+    """Whether the person may make public links set (1 or 0). Rows changed: 0 when it already was so."""
+    return conn.execute("UPDATE people SET may_share = ? WHERE id = ? AND may_share != ?",
+                        (int(may), person_id, int(may))).rowcount
 
 
 def every_grant(conn):
