@@ -6,7 +6,8 @@
  * own photos, opening it alone) and quiet areas (a branch, opening with its subfolders), for a period and a Rank by; a
  * photo or folder opens in Browse (a photo, its folder). People: each person's last day, days,
  * counts and edits; a row opens their folders and recently opened below, with a link to History filtered to them.
- * Recording: the switch, Clear recorded viewing for one person or everyone (asked first), and who can see it.
+ * Recording: the switch, Clear recorded viewing for one person (any the usage file names, in any library) or everyone
+ * (asked first), and who can see it.
  *
  * Every read is numbered: a reply to a tab or period asked before the last is dropped, so rapid clicks draw the last
  * ask's reply only. A read that fails says the server's sentence, with Try again. One write at a time.
@@ -216,7 +217,7 @@ function oneWrite(work) {
 }
 
 function recordingTab() {
-    return ask('/api/usage/people?period=30').then(found => () => {
+    return ask('/api/usage/recording').then(found => () => {
         const on = buildElement('input', { attrs: { type: 'checkbox', checked: found.recording } });
         on.addEventListener('change', () => oneWrite(() => ask('/api/usage/recording', { on: on.checked })
             .then(reply => say(reply.recording ? 'Recording is on.' : 'Recording is off: nothing new is recorded.'))));

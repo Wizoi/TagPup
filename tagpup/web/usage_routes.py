@@ -6,8 +6,9 @@ at the remote door any signed-in role reports (tagpup.web.auth.NEEDS), the photo
 (tagpup.web.state.withheld). 400 only for a body that is not a report.
 
 The admin's Usage view (web/workbench/usage.js) reads the library's: GET /api/usage/summary, /popular, /people and
-/person, each for a `period` (7, 30, 365 or all); and turns recording on or off (POST /api/usage/recording) and clears
-what was recorded of one person or everyone (POST /api/usage/clear). All ADMIN at the remote door; nothing is withheld.
+/person, each for a `period` (7, 30, 365 or all); reads whether recording is on and whose viewing is recorded (GET
+/api/usage/recording), turns recording on or off (POST /api/usage/recording) and clears what was recorded of one person
+or everyone (POST /api/usage/clear). All ADMIN at the remote door; nothing is withheld.
 """
 from flask import Blueprint, jsonify, request
 
@@ -67,6 +68,12 @@ def usage_people():
 def usage_person():
     """One person's folders by time and recently opened (tagpup.services.usage.person)."""
     return _answered(lambda: usage.person(state.require(), _period(), request.args.get("login")))
+
+
+@routes.get("/api/usage/recording")
+def usage_recorded():
+    """Whether recording is on, and the logins the usage file names in any library (tagpup.services.usage.recorded)."""
+    return _answered(lambda: usage.recorded(usage.file_of(state.require()), accounts.people(auth.accounts_file())))
 
 
 @routes.post("/api/usage/recording")

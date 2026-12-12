@@ -149,17 +149,20 @@ describe("the Usage view", () => {
 
   test("Recording turns recording off and clears one person after asking", async (t) => {
     const server = new FakeServer().on("/api/usage/summary", summary(5)).on("/api/usage/popular", POPULAR)
-      .on("/api/usage/people", PEOPLE)
-      .on("/api/usage/recording", (u, body) => ({ success: true, recording: body.on, changed: 1 }))
+      .on("/api/usage/recording", (u, body) => (body ? { success: true, recording: body.on, changed: 1 }
+        : { success: true, recording: true, detail_days: 90, people: [{ login: "wren", name: "Wren Holloway", status: "" },
+          { login: "crake", name: null, status: "gone" }] }))
       .on("/api/usage/clear", { success: true, cleared: 4, who: "wren" });
     const { document, window, tab } = await usagePage(t, server);
     await tab("recording");
     assert.match(document.querySelector(".usage-body").textContent, /Only the admin sees what is recorded/);
+    assert.ok(!server.urls().some((u) => u.includes("/api/usage/people")), "the switch and whom to clear: one light read");
+    assert.deepEqual([...document.querySelectorAll(".usage-clear option")].map((o) => o.value), ["", "wren", "crake"]);
     const on = document.querySelector(".usage-switch input");
     on.checked = false;
     on.dispatchEvent(new window.Event("change"));
     await flush(window, 8);
-    assert.deepEqual(server.lastBody("/api/usage/recording"), { on: false });
+    assert.deepEqual(server.calls.filter((c) => c.url.includes("/api/usage/recording") && c.body).map((c) => c.body), [{ on: false }]);
     const who = document.querySelector(".usage-clear select");
     who.value = "wren";
     click(window, [...document.querySelectorAll(".usage-clear button")][0]);

@@ -162,6 +162,19 @@ def recording(place):
     return store.read(place, lambda cursor: store.setting(cursor, RECORDING), nothing=None) != OFF
 
 
+def recorded(place, accounts):
+    """The Recording tab's: {recording, detail_days, people: each login the usage file `place` names, in any library
+    (whom a clear can name), {login, name, status} by the home's `accounts` (tagpup.services.accounts.people): status
+    GONE when they no longer hold it, DISABLED when disabled}. Unavailable when the usage file cannot be read."""
+    logins, setting = store.read(place, lambda cursor: (store.logins(cursor), store.setting(cursor, RECORDING)),
+                                 nothing=([], None))
+    known = {person["login"]: person for person in accounts}
+    people = [{"login": login, "name": known[login]["display_name"] if login in known else None,
+               "status": GONE if login not in known else DISABLED if known[login]["disabled"] else ""}
+              for login in sorted(logins)]
+    return {"recording": setting != OFF, "detail_days": DETAIL_DAYS, "people": people}
+
+
 def set_recording(place, on):
     """Record, or stop recording, what family look at. Rows changed. Turned off, what is queued is let go unwritten."""
     changed = store.write(place, lambda conn: store.set_setting(conn, RECORDING, ON if on else OFF))

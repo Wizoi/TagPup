@@ -204,6 +204,12 @@ def by_person_day(conn, library):
                         (library,)).fetchall()
 
 
+def logins(conn):
+    """The logins any row names, in any library: whose viewing there is to clear. A scan of both tables (no index
+    leads with `who`), asked by the admin's Recording tab alone."""
+    return [who for (who,) in conn.execute("SELECT who FROM seen_days UNION SELECT who FROM seen_months")]
+
+
 def months_of(conn, library):
     """{who: their last month} of `library`'s monthly totals: when a person not seen in the detail kept was last."""
     return dict(conn.execute("SELECT who, MAX(month) FROM seen_months WHERE library = ? GROUP BY who", (library,)))

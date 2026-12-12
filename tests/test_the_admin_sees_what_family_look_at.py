@@ -30,6 +30,7 @@ DAY = datetime.datetime(2026, 3, 30, 10, 0, tzinfo=datetime.timezone.utc)
 TODAY, EARLIER, LONG_AGO = "2026-03-30", "2026-03-20", "2025-06"
 ROUTES = (("GET", "/library/api/usage/summary"), ("GET", "/library/api/usage/popular"),
           ("GET", "/library/api/usage/people"), ("GET", "/library/api/usage/person?login=wren"),
+          ("GET", "/library/api/usage/recording"),
           ("POST", "/library/api/usage/recording"), ("POST", "/library/api/usage/clear"))
 
 
@@ -241,6 +242,16 @@ class ClearingAndRecording(Usage):
     def post_cleared(self, body):
         status, found = self.post("/library/api/usage/clear", body)
         return status, found.get("cleared")
+
+    def test_recording_names_whom_to_clear_in_any_library(self):
+        self.seed(("Coast/dune.jpg", "wren", TODAY, 1, 0, 0))
+        store_usage.write(self.place, lambda conn: store_usage.add_seen(conn, [("other.db", 3, "crake", TODAY, 1, 0, 0)]))
+        status, found = self.ask("/library/api/usage/recording")
+        self.assertEqual(200, status, found)
+        self.assertEqual((True, 90), (found["recording"], found["detail_days"]))
+        self.assertEqual([("crake", "gone"), ("wren", "")], [(person["login"], person["status"]) for person in found["people"]],
+                         "crake was seen only in another library, and is no longer in the accounts")
+        self.assertIsNotNone(found["people"][1]["name"])
 
     def test_recording_off_stops_new_rows_and_on_again_records(self):
         wren, _ = self.signed_in("wren")

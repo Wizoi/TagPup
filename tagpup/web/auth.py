@@ -122,7 +122,7 @@ NEEDS = {
     # What a page saw and opened, reported for the admin's Usage view (tagpup.web.usage_routes): every signed-in role.
     **_each(VIEW, "/api/usage", "POST"),
     # The Usage view (web/workbench/usage.js): what each person looked at, recording on or off, clearing it: the admin's.
-    **_each(ADMIN, "/api/usage/summary /api/usage/popular /api/usage/people /api/usage/person"),
+    **_each(ADMIN, "/api/usage/summary /api/usage/popular /api/usage/people /api/usage/person /api/usage/recording"),
     **_each(ADMIN, "/api/usage/recording /api/usage/clear", "POST"),
     # The person's own account (tagpup/web/account_routes.py): the My account page, their name, email and password,
     # and their other devices signed out; always the session's own, never a person the body names.
