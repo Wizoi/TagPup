@@ -20,7 +20,7 @@ from sandbox import environment, remove_sandbox  # noqa: E402
 from prepare_test_environment import main as prepare_env
 
 #: Ports of its own, so a run never answers the apps somebody has open.
-TAGPUP_PORT = 8092
+TAGPUP_PORT = 8093
 
 #: The photos prepare_test_environment makes, in the repository's data/ -- where the screenshots
 #: look for them, from this checkout's own folder and not from a path typed into the script.

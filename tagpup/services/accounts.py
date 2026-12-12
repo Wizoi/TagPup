@@ -43,7 +43,7 @@ FAILED = "That login and password did not sign you in. Check them, or wait a whi
 #: What an invite link that cannot be used any more answers.
 INVITE_GONE = "This invite link no longer works: ask for a new one."
 #: Why the last admin who can sign in is not disabled.
-#: What an admin is told at a door that refuses the admin (the public door), once their password is known right.
+#: What an admin's invite answers at a door that refuses the admin (the public door). Their sign-in there answers FAILED.
 ADMIN_ELSEWHERE = "The admin does not sign in at this address: sign in on this PC, or at the private address."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 
@@ -357,13 +357,16 @@ def disable(path, person_id, by=None, address=None):
 
 def invite(path, person_id, by=None, address=None):
     """A one-time invite for the person, good for 7 days; an earlier one of theirs stops working, and so do their
-    password and sessions (a new invite is how a password is reset). Details: token (given once), expires_at."""
+    password and sessions (a new invite is how a password is reset). Details: token (given once), expires_at, admin
+    (whether the person is an admin, whose link is the private address's)."""
     token = secrets.token_urlsafe(32)
     holder = {}
 
     def change(conn, now):
-        if store.person(conn, person_id=person_id)["disabled_at"]:
+        row = store.person(conn, person_id=person_id)
+        if row["disabled_at"]:
             return "That person is disabled."
+        holder["admin"] = bool(row["is_admin"])
         holder["expires_at"] = _text(now + INVITE_LIFETIME)
         store.replace_invites(conn, person_id, _token_hash(token), _text(now), holder["expires_at"])
         store.set_password(conn, person_id, None, _text(now))
@@ -372,7 +375,7 @@ def invite(path, person_id, by=None, address=None):
         return 1
     result = _change(path, person_id, change, by, address)
     if result.ok:
-        result.details.update(token=token, expires_at=holder["expires_at"])
+        result.details.update(token=token, expires_at=holder["expires_at"], admin=holder["admin"])
     return result
 
 
@@ -528,18 +531,21 @@ def forget_limits():
 def sign_in(path, login, password, door, keep=False, user_agent=None, address=None, admin=True):
     """A session for the login and password, on `door` (the caller's name for it, recorded). Details: token (given
     once), person_id. Every failure is refused with FAILED; the events say which it was. With `admin` False (the public
-    door) an admin is refused ADMIN_ELSEWHERE, said only once the password is right, and given no session."""
+    door) an admin's login is a failure whatever the password: checked against the decoy, never their hash, and counted
+    by the address alone, so the internet neither learns the admin's password nor locks the admin out of the private
+    door."""
     result = Result(attempted=1)
     login = _folded(login or "")
     if not _LOGIN.fullmatch(login):
         result.refuse(FAILED)   # no account has such a login: nothing counted, nothing written
         return result
-    keys = _keys(path, login, address)
     found = store.read(path, lambda cur: store.person(cur, login=login))
+    elsewhere = bool(found and found["is_admin"] and not admin)
+    keys = _keys(path, login, address)[1:] if elsewhere else _keys(path, login, address)
     if not _admit(keys):
         result.refuse(FAILED)   # the lock's own event was written when it locked
         return result
-    usable = bool(found and found["password_hash"] and not found["disabled_at"])
+    usable = bool(found and found["password_hash"] and not found["disabled_at"]) and not elsewhere
     try:
         right = _verifies(password or "", found["password_hash"] if usable else _decoy()) and usable
     except BaseException:
@@ -547,14 +553,10 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
         raise
     locked = _settle(keys, failed=not right)
     if not right:
-        why = "unknown login" if found is None else "disabled" if found["disabled_at"] else \
-            "no password yet" if not found["password_hash"] else "wrong password"
+        why = "unknown login" if found is None else "the admin, at door %s" % door if elsewhere else \
+            "disabled" if found["disabled_at"] else "no password yet" if not found["password_hash"] else "wrong password"
         _record_failure(path, found, address, why, locked)
         result.refuse(FAILED)
-        return result
-    if found["is_admin"] and not admin:
-        _record_refused_admin(path, found["id"], door, address)
-        result.refuse(ADMIN_ELSEWHERE)
         return result
     stored = found["password_hash"]
     again = hash_password(password) if _cost_of(stored) != COST else None
@@ -586,11 +588,6 @@ def _record_failure(path, found, address, why, locked=()):
         for what in locked:
             _event(conn, now, person_id, "locked", address, "the %s, after repeated failures" % what)
     store.write(path, record)
-
-
-def _record_refused_admin(path, person_id, door, address):
-    now = _now()
-    store.write(path, lambda conn: _event(conn, now, person_id, "refused", address, "the admin, at door %s" % door))
 
 
 # --- invites ---

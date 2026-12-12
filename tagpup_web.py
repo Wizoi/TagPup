@@ -215,7 +215,7 @@ def main(argv=None):
             if args.reload:
                 break   # the reloader's child binds, in serve()
             try:
-                sockets = web.bind_all([args.tagpup_port], args.listen, remote=remote_ports)
+                sockets = web.bind_all([args.tagpup_port], args.listen, remote=remote_ports + public_ports)
                 break
             except OSError as e:
                 tell("The ports are not free yet (%s); trying again." % e)
@@ -229,7 +229,7 @@ def main(argv=None):
         # any model is started, so a start that loses them -- a launch took them while an
         # install waited out a job -- exits at once having begun nothing (docs/findings.md, #805).
         try:
-            sockets = web.bind_all([args.tagpup_port], args.listen, remote=remote_ports)
+            sockets = web.bind_all([args.tagpup_port], args.listen, remote=remote_ports + public_ports)
         except OSError as e:
             logger.warning("The ports are held by another server (%s); this one is not started.", e)
             return launcher.PORTS_TAKEN
