@@ -171,25 +171,29 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     assert.equal(ctx.document.activeElement, item(ctx, "File name"), "the focus on the field chosen");
   });
 
-  test("Title keeps the direction; Ascending keeps the field; each reads the view again, the address keeps it, Back returns", async (t) => {
+  test("Title starts A to Z; Descending keeps the field; each reads the view again, the address keeps it, Back returns", async (t) => {
     const ctx = await loadViewPage(t, { search: "?view=all&order=taken-desc" });
     click(ctx.window, button(ctx));
     click(ctx.window, item(ctx, "Title"));
     await ctx.settle();
     assert.ok(!isOpen(ctx));
     assert.equal(ctx.document.activeElement, button(ctx), "the focus back on the button");
-    assert.equal(lastOrder(ctx), "caption-desc");
-    assert.equal(new URLSearchParams(ctx.window.location.search).get("order"), "caption-desc");
-    assert.equal(ctx.state.nav.order, "caption-desc", "and the next view is opened in it");
+    assert.equal(lastOrder(ctx), "caption", "a field starts in its own direction: titles A to Z, whatever the dates were");
+    assert.equal(new URLSearchParams(ctx.window.location.search).get("order"), "caption");
+    assert.equal(ctx.state.nav.order, "caption", "and the next view is opened in it");
     click(ctx.window, button(ctx));
-    click(ctx.window, item(ctx, "Ascending"));
+    click(ctx.window, item(ctx, "Descending"));
     await ctx.settle();
-    assert.equal(lastOrder(ctx), "caption");
-    assert.equal(ctx.window.location.search, "?view=all&order=caption");
-    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Title, ascending");
-    await ctx.popTo("?view=all&order=caption-desc");
     assert.equal(lastOrder(ctx), "caption-desc");
+    assert.equal(ctx.window.location.search, "?view=all&order=caption-desc");
     assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Title, descending");
+    click(ctx.window, button(ctx));
+    click(ctx.window, item(ctx, "Title"));
+    await ctx.settle();
+    assert.equal(lastOrder(ctx), "caption-desc", "the field shown chosen again keeps its direction");
+    await ctx.popTo("?view=all&order=caption");
+    assert.equal(lastOrder(ctx), "caption");
+    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Title, ascending");
   });
 
   test("the keys: ArrowDown opens on the field, arrows move through both sections, Enter chooses, Escape closes onto the button", async (t) => {
@@ -256,9 +260,9 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     await ctx.settle(20);
     await ctx.release("ids");
     await ctx.settle();
-    assert.equal(ctx.state.library.order, "caption-desc", "the field chosen, in the direction kept");
+    assert.equal(ctx.state.library.order, "caption", "the field chosen, A to Z");
     assert.equal(ctx.state.library.status, "ready", "the view is the last one chosen, and it is read");
-    assert.equal(ctx.window.location.search, "?view=all&order=caption-desc");
+    assert.equal(ctx.window.location.search, "?view=all&order=caption");
   });
 
   test("the menu open while the view changes under it (Back, a navigator row) closes, its focus back on the button", async (t) => {
@@ -326,7 +330,7 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     click(ctx.window, item(ctx, "Date Taken"));
     await ctx.settle();
     click(ctx.window, button(ctx));
-    assert.deepEqual(checked(ctx), ["Date Taken", "Ascending"], "another field's directions in their own words again");
+    assert.deepEqual(checked(ctx), ["Date Taken", "Descending"], "another field's directions in their own words again, newest first");
   });
 
   test("a view whose address is no view: Sort by is off and opens nothing", async (t) => {
