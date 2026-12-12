@@ -40,6 +40,12 @@ def _answered(work):
         return responses.of(why)
 
 
+def _who_asks():
+    """(the accounts file, the admin's person id or None for this PC, their address): whom a change's event names."""
+    person = auth.person()
+    return auth.accounts_file(), person.id if person is not None else None, auth.client_address(request.environ)
+
+
 def _period():
     return request.args.get("period", "30")
 
@@ -84,7 +90,7 @@ def usage_recording():
     def turned():
         if not isinstance(on, bool):
             raise Refused("Say on: true or false")
-        return {"recording": on, "changed": usage.set_recording(usage.file_of(state.require()), on)}
+        return {"recording": on, "changed": usage.set_recording(usage.file_of(state.require()), on, *_who_asks())}
     return _answered(turned)
 
 
@@ -97,5 +103,5 @@ def usage_clear():
         who = body.get("who")
         if body != {"everyone": True} and (set(body) != {"who"} or not isinstance(who, str) or not who):
             raise Refused("Name a person, or everyone")
-        return {"cleared": usage.clear(usage.file_of(state.require()), who), "who": who}
+        return {"cleared": usage.clear(usage.file_of(state.require()), who, *_who_asks()), "who": who}
     return _answered(cleared)

@@ -100,6 +100,8 @@ SHORT_SESSION = datetime.timedelta(hours=12)
 #: A session's last sight is written at most this often.
 SEEN_EVERY = datetime.timedelta(minutes=1)
 EVENTS_KEPT = datetime.timedelta(days=365)
+#: The events of recorded viewing (viewing_event): a clear, and recording turned on or off.
+VIEWING_CLEARED, RECORDING_ON, RECORDING_OFF = "viewing cleared", "recording on", "recording off"
 
 MIN_PASSWORD = 10
 #: The commonest passwords of ten characters or more, refused whatever their case.
@@ -332,6 +334,20 @@ def _event(conn, now, person_id, kind, address=None, detail=None):
 
 def _by(by):
     return "by person %d" % by if by is not None else "by this PC"
+
+
+def viewing_event(path, kind, whose=None, detail=None, by=None, address=None):
+    """An event of what is recorded of people's viewing (tagpup.services.usage): `kind` VIEWING_CLEARED, RECORDING_ON or
+    RECORDING_OFF, of the person whose login is `whose` (its person_id; None for everyone, or a login the file no
+    longer holds), `detail` before who made it. Rows written."""
+    now = _now()
+
+    def run(conn):
+        found = store.person(conn, login=whose) if whose else None
+        _event(conn, now, found["id"] if found else None, kind, address,
+               "%s, %s" % (detail, _by(by)) if detail else _by(by))
+        return 1
+    return store.write(path, run)
 
 
 def _add(path, login, display_name, email, is_admin, grants, password, make, by, address):

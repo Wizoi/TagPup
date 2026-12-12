@@ -28,7 +28,9 @@ past DETAIL_DAYS) counts its first month whole, from the monthly totals, so it m
 (decided in the cut 2 review: the months keep no days to cut it by); its answer's `months_from` says the month, and the
 page labels the period "since <Mon YYYY>". Everything kept has no start. `clear` deletes a
 person's rows (or everyone's) in every library, after the writer's flush under way and with what is queued for them
-let go, so a clear is not undone by a report already sent.
+let go, so a clear is not undone by a report already sent. A clear, and recording turned on or off, is an event of the
+home's accounts file (tagpup.services.accounts.viewing_event: who, when, whose, how many rows), written after the change;
+one that cannot be written is logged, and the answer still says what was changed.
 """
 import atexit
 import datetime
@@ -41,6 +43,7 @@ from typing import NamedTuple, Optional, Tuple
 
 from tagpup.core import dates
 from tagpup.core.result import Refused, Unavailable
+from tagpup.services import accounts as accounts_service
 from tagpup.store import db, derived
 from tagpup.store import journal as journal_store
 from tagpup.store import library_view as view_store
@@ -179,18 +182,35 @@ def recorded(place, accounts):
     return {"recording": setting != OFF, "detail_days": DETAIL_DAYS, "people": people}
 
 
-def set_recording(place, on):
-    """Record, or stop recording, what family look at. Rows changed. Turned off, what is queued is let go unwritten."""
+def _traced(accounts_file, kind, whose, detail, by, address):
+    """The event of a change to recorded viewing, in the accounts file `accounts_file`: logged when it cannot be written."""
+    try:
+        accounts_service.viewing_event(accounts_file, kind, whose, detail, by, address)
+    except Unavailable as error:
+        logger.warning("The event %r could not be written to the accounts file: %s", kind, error)
+
+
+def set_recording(place, on, accounts_file, by=None, address=None):
+    """Record, or stop recording, what family look at. Rows changed. Turned off, what is queued is let go unwritten.
+    A change is an event of the accounts file `accounts_file`, made by the person id `by` (None: this PC) from
+    `address`."""
     changed = store.write(place, lambda conn: store.set_setting(conn, RECORDING, ON if on else OFF))
     _writer(place).recording = bool(on)
+    if changed:
+        _traced(accounts_file, accounts_service.RECORDING_ON if on else accounts_service.RECORDING_OFF, None, None, by,
+                address)
     return changed
 
 
-def clear(place, who=None):
-    """Delete the recorded viewing of the person `who` (a login), or of everyone, in every library: what is queued for
-    them let go, after a flush under way (so a report sent before is not written after). Rows deleted: 0 when there was
-    nothing, or a second clear came first."""
-    return _writer(place).clear(who)
+def clear(place, who, accounts_file, by=None, address=None):
+    """Delete the recorded viewing of the person `who` (a login), or of everyone (None), in every library: what is
+    queued for them let go, after a flush under way (so a report sent before is not written after). Rows deleted: 0
+    when there was nothing, or a second clear came first. Each clear is an event of the accounts file `accounts_file`,
+    its count in it, made by the person id `by` (None: this PC) from `address`."""
+    cleared = _writer(place).clear(who)
+    _traced(accounts_file, accounts_service.VIEWING_CLEARED, who,
+            "%d rows of %s" % (cleared, "login " + who if who else "everyone"), by, address)
+    return cleared
 
 
 def flush(place, wait=None):

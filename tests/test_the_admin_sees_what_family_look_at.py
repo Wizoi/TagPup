@@ -2,7 +2,8 @@
 Popular's counts, areas of interest and quiet areas, its photos ranked; People with their days, counts and edits, a
 disabled person and one the accounts no longer hold marked; one person's folders and recently opened, and History
 listing their changes alone for the admin (a contributor's `by` changes nothing); recording off
-stops new rows; clearing one person removes only theirs, what is queued for them too; a viewer and a contributor are
+stops new rows; clearing one person removes only theirs, what is queued for them too; each clear and each recording
+change is an event of the accounts file, naming who did it, whose and how many; a viewer and a contributor are
 refused every route; no usage file is a sentence's worth of nothing, and a library that cannot be read says so. Each in a
 home of its own, through Flask's test client at the remote door. The rows are seeded by the writer's own statement
 (tagpup.store.usage.add_seen) and its report; fictional names only.
@@ -246,6 +247,22 @@ class ClearingAndRecording(Usage):
     def post_cleared(self, body):
         status, found = self.post("/library/api/usage/clear", body)
         return status, found.get("cleared")
+
+    def test_each_clear_and_recording_change_is_an_event_of_the_accounts(self):
+        self.seed(("Coast/dune.jpg", "wren", TODAY, 1, 0, 0), ("Coast/pier.jpg", "wren", EARLIER, 1, 0, 0))
+        before = len(accounts.events(self.accounts))
+        self.assertEqual(2, self.post_cleared({"who": "wren"})[1])
+        self.assertEqual(0, self.post_cleared({"everyone": True})[1])
+        self.assertEqual(200, self.post("/library/api/usage/recording", {"on": False})[0])
+        self.assertEqual(0, self.post("/library/api/usage/recording", {"on": False})[1]["changed"])
+        warden = accounts.people(self.accounts)
+        warden_id = next(person["id"] for person in warden if person["login"] == "warden")
+        wren_id = next(person["id"] for person in warden if person["login"] == "wren")
+        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
+        self.assertEqual([(wren_id, accounts.VIEWING_CLEARED, "2 rows of login wren, by person %d" % warden_id),
+                          (None, accounts.VIEWING_CLEARED, "0 rows of everyone, by person %d" % warden_id),
+                          (None, accounts.RECORDING_OFF, "by person %d" % warden_id)], made,
+                         "a clear of nothing is still a clear; recording set as it was is no change")
 
     def test_recording_names_whom_to_clear_in_any_library(self):
         self.seed(("Coast/dune.jpg", "wren", TODAY, 1, 0, 0))
