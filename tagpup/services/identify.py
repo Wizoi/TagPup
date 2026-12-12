@@ -790,8 +790,11 @@ def grid(library, name, named, on_progress=None):
         db.begin(conn)   # one read transaction: the stamp and the rows see one state, one face model's
         stamp, key = faces.fingerprint(conn), faces.model_key(conn)
         cuts = face_rules.cuts_of(key)
-        unmatched_rows = faces.unnamed_for_matching(conn, key)
-        matched_by_photo = faces.names_by_photo(conn) if unmatched_rows else {}
+        # A person's grid reads the faces on the photos that name them, and only those photos' names: every candidate
+        # below is one of those (seeking_keys), and other_unaccounted_names reads a candidate's own photo. A bucket reads all.
+        one = None if is_bucket(name) else name
+        unmatched_rows = faces.unnamed_for_matching(conn, key, one)
+        matched_by_photo = faces.names_by_photo(conn, one) if unmatched_rows else {}
     finally:
         conn.close()
     if not unmatched_rows:
