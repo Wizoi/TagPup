@@ -11,14 +11,19 @@ one; the folder is made then too. A read of a file that is not there answers as 
 first report, and nothing else depends on it); a file of another version raises Unavailable.
 
 Written only by tagpup.services.usage. `who` is a login (this PC is never recorded); `day` is the UTC day `2026-12-11`,
-`month` `2026-12`, fixed width so they compare as text. The sittings (the plan's `visits`) come with their
-first caller, cut 2.
+`month` `2026-12`, fixed width so they compare as text. There are no sittings (the plan's `visits`, dropped for good
+in cut 2): a person's day in a folder is read from seen_days.
+
+The admin's reads (tagpup.services.usage) are below each a GROUP BY of one library's rows in a period, days from
+`since` on and the months from its month on (a period reaching past the detail kept); the library's own side (its
+photos' folders and names) is read from the library at read time, so a moved photo counts in its folder now.
 """
 import os
 import sqlite3
 
 from tagpup.core.result import Unavailable
 from tagpup.store import db
+from tagpup.store import roots as store_roots
 
 #: The folder in the data folder that holds the usage file, and the file.
 FOLDER = "usage"
@@ -145,6 +150,86 @@ def forget(conn, library, photo_ids):
             gone += conn.execute("DELETE FROM %s WHERE library = ? AND photo_id IN (%s)" % (table, marks),
                                  [library] + chunk).rowcount
     return gone
+
+
+# --- what the admin reads ---
+
+#: One library's rows in a period: the days from a day on, and the months from that day's month on.
+_PERIOD = ("SELECT photo_id, who, seen, opened, ms FROM seen_days WHERE library = ? AND day >= ? "
+           "UNION ALL SELECT photo_id, who, seen, opened, ms FROM seen_months WHERE library = ? AND month >= ?")
+
+
+def _period(library, since):
+    return (library, since, library, since[:7])
+
+
+def by_photo(conn, library, since):
+    """(photo_id, seen, opened, ms, people) of each photo of `library` with a row from the day `since` on ('' for
+    everything kept), people how many logins."""
+    return conn.execute("SELECT photo_id, SUM(seen), SUM(opened), SUM(ms), COUNT(DISTINCT who) FROM (%s) "
+                        "GROUP BY photo_id" % _PERIOD, _period(library, since)).fetchall()
+
+
+def by_person_photo(conn, library, since, who=None):
+    """(who, photo_id, seen, opened, ms) of each person (or `who` alone) and photo of `library` from `since` on."""
+    query, params = "SELECT who, photo_id, SUM(seen), SUM(opened), SUM(ms) FROM (%s)" % _PERIOD, _period(library, since)
+    if who is not None:
+        query, params = query + " WHERE who = ?", params + (who,)
+    return conn.execute(query + " GROUP BY who, photo_id", params).fetchall()
+
+
+def by_person_day(conn, library):
+    """(who, day, seen, opened, ms) of each person and day of `library` kept in detail."""
+    return conn.execute("SELECT who, day, SUM(seen), SUM(opened), SUM(ms) FROM seen_days WHERE library = ? "
+                        "GROUP BY who, day", (library,)).fetchall()
+
+
+def months_of(conn, library):
+    """{who: their last month} of `library`'s monthly totals: when a person not seen in the detail kept was last."""
+    return dict(conn.execute("SELECT who, MAX(month) FROM seen_months WHERE library = ? GROUP BY who", (library,)))
+
+
+def people_in(conn, library, since):
+    """The logins with a row of `library` from the day `since` on, as a set."""
+    return {who for (who,) in conn.execute("SELECT DISTINCT who FROM (%s)" % _PERIOD, _period(library, since))}
+
+
+def anything(conn, library):
+    """Has anything of `library` been recorded, in any period kept?"""
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM seen_days WHERE library = ?) "
+                        "OR EXISTS (SELECT 1 FROM seen_months WHERE library = ?)", (library, library)).fetchone()[0]
+
+
+def opened_days(conn, library, who, since):
+    """(day, photo_id, seen, opened, ms) of each photo `who` opened in `library` from the day `since` on."""
+    return conn.execute("SELECT day, photo_id, seen, opened, ms FROM seen_days WHERE library = ? AND day >= ? "
+                        "AND who = ? AND opened > 0", (library, since, who)).fetchall()
+
+
+def clear(conn, who=None):
+    """Every row of `who` deleted, in every library, days and months; every row when `who` is None. Rows deleted."""
+    where, params = ("", ()) if who is None else (" WHERE who = ?", (who,))
+    return sum(conn.execute("DELETE FROM %s%s" % (table, where), params).rowcount
+               for table in ("seen_days", "seen_months"))
+
+
+# --- the library's side, read from the library at read time ---
+
+def photo_folders(conn):
+    """{photo id: folder id} of every photo of the library (photo_folder: 60,403 small rows in the largest library)."""
+    return dict(conn.execute("SELECT photo_id, folder_id FROM photo_folder"))
+
+
+def photos_shown(conn, photo_ids):
+    """{photo id: (path -- native --, mtime)} of the photos `photo_ids` the library has: what a list draws them by."""
+    found, ids = {}, list(photo_ids)
+    for start in range(0, len(ids), CHUNK):
+        chunk = ids[start:start + CHUNK]
+        rows = conn.execute("SELECT id, path, mtime FROM photos WHERE id IN (%s)" % ",".join("?" * len(chunk)),
+                            chunk).fetchall()
+        for photo_id, path, mtime in store_roots.natives(conn, rows, 1):
+            found[photo_id] = (path, mtime)
+    return found
 
 
 # --- settings ---
