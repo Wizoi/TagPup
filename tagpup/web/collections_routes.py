@@ -3,7 +3,8 @@
 in the library the URL names. Another person's collection id is 404, the same body as one that is not there. With no one
 to keep them for (this PC with no admin account) a route refuses with a sentence (services.collections.NO_ONE).
 
-GET /api/collections (`photos=1,2,3`: how many of those each keeps), GET /api/collections/photos?id= (a collection open:
+GET /api/collections (each counted, with its cover; `photos=1,2,3`, or `photos=` for none: the panel's light read,
+names and how many of those each keeps, nothing counted), GET /api/collections/photos?id= (a collection open:
 its ids, as the grid pages them through /api/library/cards); POST create {name}, rename {id, name}, delete {id}, add and
 remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
 path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
@@ -40,10 +41,10 @@ def _id(value):
 
 @routes.get("/api/collections")
 def collections_listed():
-    """The asker's collections in this library, each with its count and cover."""
+    """The asker's collections in this library, each with its count and cover; or, `photos` given, which hold those."""
     def listed():
         asked = request.args.get("photos")
-        holding = library_view.read_ids(asked) if asked else ()
+        holding = None if asked is None else library_view.read_ids(asked) if asked.strip() else []
         return collections.listed(state.require(), actor.login(), holding, withheld=state.withheld())
     return _answered(listed)
 

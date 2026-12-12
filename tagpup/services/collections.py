@@ -135,13 +135,11 @@ def _within(folders):
     return within
 
 
-def _summary(conn, items, selected):
-    """(count, its first photo's id or None, how many of `selected` -- {photo id: (path, taken)} -- it holds) of a
-    collection, without reading its folders' photos: each folder counted (one under another folder item is in it already)
-    and its first photo read alone; a photo item counted apart only when no folder item holds it. A selected photo is held
-    as a photo item or by being under a folder item's path."""
+def _summary(conn, items):
+    """(count, its first photo's id or None) of a collection, without reading its folders' photos: each folder counted
+    (one under another folder item is in it already) and its first photo read alone; a photo item counted apart only when
+    no folder item holds it."""
     photos, folders = _photo_items(conn, items), [native for _item, native in _folder_items(conn, items) if native]
-    kept = {photo_id for kind, photo_id, _folder in items if kind == store.PHOTO}
     in_folder = _within(folders)
     count, firsts = 0, []
     for folder in folders:
@@ -152,8 +150,15 @@ def _summary(conn, items, selected):
     taken = {photo_id: row[1] for photo_id, row in photos.items()}
     taken.update((photo_id, row[1]) for photo_id, row in view_store.held_rows(conn, firsts).items())
     first = view_store.in_taken_order(taken)[:1]
-    holding = sum(1 for photo_id, (path, _taken) in selected.items() if photo_id in kept or in_folder(path))
-    return count, first[0] if first else None, holding
+    return count, first[0] if first else None
+
+
+def _holding(conn, items, selected):
+    """How many of `selected` -- {photo id: (path, taken)} -- a collection holds: as a photo item, or under a folder
+    item's path. Nothing counted, no cover read."""
+    kept = {photo_id for kind, photo_id, _folder in items if kind == store.PHOTO}
+    within = _within([native for _item, native in _folder_items(conn, items) if native])
+    return sum(1 for photo_id, (path, _taken) in selected.items() if photo_id in kept or within(path))
 
 
 def _reading(library, withheld, work):
@@ -189,10 +194,11 @@ def opened(library, owner, collection_id, withheld=None):
                          "missing": not count} for item, (native, count) in folders.items()]}
 
 
-def listed(library, owner, holding=(), withheld=None):
-    """{collections: [{id, name, count, cover: card of its first photo or null, holding: how many of the photo ids
-    `holding` it keeps, as photo items or under a folder item}]}: the owner's collections in this library, by name, each
-    counted without reading every photo of its folders (_summary). Nothing kept is none."""
+def listed(library, owner, holding=None, withheld=None):
+    """{collections: [{id, name, count, cover: card of its first photo or null}]}: the owner's collections in this
+    library, by name, each counted without reading every photo of its folders (_summary). Given `holding`, photo ids (the
+    panel's selection, none for none), the light read instead: [{id, name, holding: how many of them it keeps, as photo
+    items or under a folder item}], nothing counted and no cover read. Nothing kept is none."""
     owner, key = _owner(owner), library.file_key
 
     def read(cursor):
@@ -202,17 +208,21 @@ def listed(library, owner, holding=(), withheld=None):
     if not rows:
         return {"collections": []}
 
-    def summed(conn):
-        selected = view_store.held_rows(conn, holding)
-        for photo_id in view_store.withheld_among(conn, selected):
-            del selected[photo_id]
-        return {collection_id: _summary(conn, items[collection_id], selected) for collection_id, _name in rows}
-    each = _reading(library, withheld, summed)
+    if holding is not None:
+        def held(conn):
+            selected = view_store.held_rows(conn, holding)
+            for photo_id in view_store.withheld_among(conn, selected):
+                del selected[photo_id]
+            return {collection_id: _holding(conn, items[collection_id], selected) for collection_id, _name in rows}
+        each = _reading(library, withheld, held) if holding else {}
+        return {"collections": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0)}
+                                for collection_id, name in rows]}
+    each = _reading(library, withheld, lambda conn: {
+        collection_id: _summary(conn, items[collection_id]) for collection_id, _name in rows})
     covers = {card["id"]: card for card in library_view.cards(
-        library, [first for _count, first, _holding in each.values() if first is not None], withheld=withheld)}
+        library, [first for _count, first in each.values() if first is not None], withheld=withheld)}
     return {"collections": [{"id": collection_id, "name": name, "count": each[collection_id][0],
-                             "cover": covers.get(each[collection_id][1]), "holding": each[collection_id][2]}
-                            for collection_id, name in rows]}
+                             "cover": covers.get(each[collection_id][1])} for collection_id, name in rows]}
 
 
 def create(library, owner, name):

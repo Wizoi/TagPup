@@ -1,7 +1,8 @@
 /**
  * The panel's Collections (docs/plans/collections.md, cut 2), a library view's (a folder from the disk has no ids): which
- * of the person's collections hold the selection (GET /api/collections?photos=, up to ASKABLE photos; for more, or a
- * selection refused, or none, how many there are or why, never that none holds it), and Add to... or New collection, the selection's ids at once. Read again once the clicks settle (selection.js), the last ask's reply
+ * of the person's collections hold the selection (GET /api/collections?photos=, the light read of names and holding, up
+ * to ASKABLE photos; for more, or a selection refused, or none, how many there are or why, never that none holds it; with
+ * nothing selected not asked again once the list is known), and Add to... or New collection, the selection's ids at once. Read again once the clicks settle (selection.js), the last ask's reply
  * drawn; a button is held while its question or write is out (holdWhileAsked), so rapid clicks send one write.
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
@@ -32,8 +33,8 @@ function selectedIds() {
 
 /** The panel's line: which hold the selection when it was asked about; else why it was not (the selection refused), or
  * how many collections there are (nothing selected, or more than ASKABLE). */
-function draw(collections, { ids, sentence }) {
-    state.collections.listed = collections;
+function draw(collections, { ids, sentence }, library) {
+    Object.assign(state.collections, { listed: collections, listedIn: library });
     byId('btn-collections-add').hidden = !collections.length;
     if (sentence) return say(sentence);
     if (!ids.length || ids.length > ASKABLE) return say(`${collections.length.toLocaleString()} collection${collections.length === 1 ? '' : 's'}.`);
@@ -48,17 +49,23 @@ function ask() {
     const library = libraryIn(window.location.pathname);
     const chosen = selectedIds();
     const { ids = [] } = chosen;
-    const query = ids.length && ids.length <= ASKABLE ? `?photos=${ids.join(',')}` : '';
-    return api.fetch(`/api/collections${query}`).then(res => api.answered(res, 'The collections could not be read.'))
-        .then(reply => mine === state.collections.panelAsked && library === libraryIn(window.location.pathname) && draw(reply.collections, chosen),
+    const query = ids.length <= ASKABLE ? ids.join(',') : '';
+    return api.fetch(`/api/collections?photos=${query}`).then(res => api.answered(res, 'The collections could not be read.'))
+        .then(reply => mine === state.collections.panelAsked && library === libraryIn(window.location.pathname) && draw(reply.collections, chosen, library),
             err => mine === state.collections.panelAsked && say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true));
 }
 
-/** The selection changed: shown in a library view only, and read again once the clicks settle. */
+/** The selection changed: shown in a library view only, and read again once the clicks settle; with nothing selected
+ * and the list of this library known, drawn from it (a slower reply for an earlier selection not drawn after). */
 export function paintCollections() {
     byId('selection-collections').hidden = !state.library;
     clearTimeout(state.collections.panelTimer);
-    if (state.library) state.collections.panelTimer = setTimeout(ask, SETTLE_MS);
+    if (!state.library) return;
+    const library = libraryIn(window.location.pathname);
+    if (!selectionCount() && state.collections.listedIn === library) {
+        state.collections.panelAsked++;
+        draw(state.collections.listed, { ids: [] }, library);
+    } else state.collections.panelTimer = setTimeout(ask, SETTLE_MS);
 }
 
 function chooseCollection(title) {

@@ -123,9 +123,13 @@ class APersonKeepsCollections(Collections):
         self.assertEqual([("Shore", 3, False)], [(f["name"], f["count"], f["missing"]) for f in found["folders"]])
         self.assertEqual(1, self.post(self.wren, "/add", {"id": shore, "photos": [self.ids["Shore/dune.jpg"]]})[1]["added"])
         asked = ",".join(str(self.ids[n]) for n in ("Shore/Rocks/gull.jpg", "Shore/dune.jpg", "Garden/rose.jpg"))
-        listed = self.get(self.wren, photos=asked)[1]["collections"]
-        self.assertEqual([(3, 2, self.ids["Shore/pier.jpg"])], [(c["count"], c["holding"], c["cover"]["id"]) for c in listed],
+        listed, held = self.get(self.wren)[1]["collections"], self.get(self.wren, photos=asked)[1]["collections"]
+        self.assertEqual([(3, 2, self.ids["Shore/pier.jpg"])],
+                         [(c["count"], h["holding"], c["cover"]["id"]) for c, h in zip(listed, held)],
                          "a photo item under the folder counted once; a selected photo held through the folder")
+        self.assertEqual([{"id", "name", "holding"}], [set(h) for h in held], "the panel's light read: nothing counted, no cover")
+        self.assertEqual([(shore, 0)], [(h["id"], h["holding"]) for h in self.get(self.wren, photos="")[1]["collections"]],
+                         "the panel with nothing selected: the names alone")
         later = self.add_photo("Shore/kite.jpg", {})
         self.assertIn(later, self.opened(self.wren, shore)["ids"], "what the folder holds now")
         self.moved(self.shore, os.path.join(self.home.root, "Coast"))
@@ -202,8 +206,8 @@ class APersonKeepsCollections(Collections):
         found = self.opened(self.wren, beach)
         self.assertNotIn(vault, found["ids"] + found["held"])
         self.assertEqual(3, found["folders"][0]["count"])
-        listed = self.get(self.wren, photos=str(vault))[1]["collections"][0]
-        self.assertEqual((3, 0), (listed["count"], listed["holding"]))
+        listed = self.get(self.wren)[1]["collections"][0]
+        self.assertEqual((3, 0), (listed["count"], self.get(self.wren, photos=str(vault))[1]["collections"][0]["holding"]))
         self.assertNotEqual(vault, listed["cover"]["id"])
         mine = self.made(self.tern, "Tern's")
         self.assertEqual(1, self.post(self.tern, "/add", {"id": mine, "photos": [vault]})[1]["added"], "a contributor sees it")

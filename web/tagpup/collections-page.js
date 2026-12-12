@@ -19,8 +19,10 @@ export const COLLECTIONS_HASH = '#collections';
 /** How many photo cards one Show more reads (the server reads at most 200, /api/library/cards). */
 const PAGE = 60;
 
-/** POST `body` to /api/collections/<verb>: its reply, or a rejection in the server's sentence. */
+/** POST `body` to /api/collections/<verb>: its reply, or a rejection in the server's sentence. The panel's list is read
+ * again after (state.collections.listedIn). */
 export function changeCollections(verb, body) {
+    state.collections.listedIn = null;
     return api.fetch(`/api/collections/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         .then(res => api.answered(res, 'The collection could not be changed: the server did not answer.'));
 }

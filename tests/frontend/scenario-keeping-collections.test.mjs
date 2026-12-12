@@ -4,7 +4,8 @@
  * marked, with Remove) and its photos, with Slideshow and Remove. A slow reply for a collection left is not drawn; this PC
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
  * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
- * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it.
+ * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
+ * panel asks the light read (names and holding), and with nothing selected asks nothing once the list is known.
  * Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
@@ -125,11 +126,14 @@ describe("Collections, adding from the panel", () => {
     assert.ok(lists(ctx).every((u) => !/photos=\d/.test(u)), "300 ids asked about: " + lists(ctx).at(-1));
   });
 
-  test("with nothing selected it says how many collections there are, nothing of holding", async (t) => {
+  test("with nothing selected it says how many collections there are, nothing of holding, and asks nothing", async (t) => {
     const ctx = await view(t, () => true);
+    assert.ok(lists(ctx).length && lists(ctx).every((u) => u.includes("photos=")), "the panel's light read: " + lists(ctx));
+    const before = lists(ctx).length;
     for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
     await ctx.settle(400);
     assert.equal(ctx.said(), "2 collections.");
+    assert.equal(lists(ctx).length, before, "asked again with nothing selected, the list known");
   });
 
   test("a selection of more than 5,000 is told why it cannot be sent, not that none holds it", async (t) => {
