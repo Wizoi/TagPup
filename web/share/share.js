@@ -1,15 +1,23 @@
 /**
- * A public link's page (/s/<token>; tagpup/web/share_routes.py, docs/plans/public-share-links.md, "The viewer"): the
- * band with the pup, the link's title, who shared it when the link says so, how many photos, and a grid of them; a tap
- * opens one full screen, which swipes, and Slideshow plays them in turn. A passcode link first asks its passcode; an
- * ended link says so. Phone first: three a row, the viewer edge to edge.
+ * A public link's page (/s/<token>; tagpup/web/share_routes.py, docs/plans/public-share-links.md, "The viewer"), laid
+ * out as good public albums are (Google Photos, iCloud, Immich): a slim strip with the TagPup mark, the link's title
+ * large, one line of how many photos and who shared them, Slideshow beside it, then a justified grid filling the width,
+ * each photo at its own shape (`justify`); a link of one to three photos shows them large and centred (`few`). A tap
+ * opens a viewer on black: the photo fitted, "3 / 24", arrows and keys, a swipe on a phone, its neighbours fetched
+ * ahead, and Slideshow fading from one to the next every SLIDE_MS. A passcode link first asks its passcode, an ended
+ * link says so: either is one card on the page and nothing else.
+ *
+ * A photo's shape is its grid picture's, learnt as the picture arrives (the library's stored size is the file's pixels
+ * before its Orientation turns them, wrong for a photo taken on its side). Rows are laid from the top only as far as
+ * every shape in them is known, so a picture arriving never moves a row above it; the rest wait at the rows' height.
  *
  * It asks nothing outside its link's own path (`addressesOf`) and loads nothing outside /s/ and the door's /common/
  * theme, never api.js: there is no library here and nobody signed in. Every picture goes through one queue
  * (`pictureQueue`), at most AT_ONCE out and PER_SECOND begun in any second, under the server's 30 a second for one
  * address (share_links.PICTURE_RATE); one refused for that (429) or while its share sleeps (503) is asked again after
  * AGAIN_MS. Any answer can end the page: 410 (revoked or expired while it is open) shows the ended card, 401 (its
- * passcode's day is over) the passcode card, and a 404 drops that photo from the grid and the viewer.
+ * passcode's day is over) the passcode card, and a 404 drops that photo from the grid and the viewer. Text it is given
+ * goes in as text (textContent), never as markup.
  */
 import { buildElement, replaceContent } from '../common/dom.js';
 import { enableSwipeNavigation } from '../common/swipe.js';
@@ -18,6 +26,13 @@ export const AT_ONCE = 4;
 export const PER_SECOND = 20;
 export const AGAIN_MS = 1000;
 export const SLIDE_MS = 4000;
+/** How long a slide fades out before the next fades in (share.css's transition). */
+export const FADE_MS = 400;
+/** A link of FEW photos or fewer shows them large, no taller than FEW_HEIGHT of the window. */
+export const FEW = 3;
+export const FEW_HEIGHT = 0.7;
+/** The shape a photo of a few is laid out at before its picture arrives. */
+export const GUESS = 1.5;
 
 /**
  * Every address the page asks, each under the link's own path; a picture's carries the link's `version` (its /data's,
@@ -92,21 +107,62 @@ export function pictureQueue(fetcher, { now = () => Date.now(), later = setTimeo
 /** "1 photo", "24 photos". */
 export const counted = count => `${count.toLocaleString('en')} ${count === 1 ? 'photo' : 'photos'}`;
 
+/**
+ * The rows of a justified grid `width` wide: `ratios` each photo's width over its height, null for one not yet known.
+ * {rows: [{from, to, height}], rest}: each row (photos from..to-1) fills the width exactly, `gap` between, no taller
+ * than `height`; the photos from `rest` on -- the last row, short, and every one from the first not known -- are not
+ * laid yet, and the page shows them at `height` as they come.
+ */
+export function justify(ratios, width, height, gap) {
+    const rows = [];
+    let from = 0;
+    let sum = 0;
+    for (let i = 0; i < ratios.length && ratios[i] != null; i++) {
+        sum += ratios[i];
+        const gaps = gap * (i - from);
+        if (sum * height + gaps >= width) {
+            rows.push({ from, to: i + 1, height: (width - gaps) / sum });
+            from = i + 1;
+            sum = 0;
+        }
+    }
+    return { rows, rest: from };
+}
+
+/**
+ * A few photos, large: the rows of `justify` at `most` tall, the last no taller than `most`, than the rows above it, or
+ * than fits the width; the page centres each row. A shape not yet known is GUESS.
+ */
+export function few(ratios, width, most, gap) {
+    const known = ratios.map(r => r ?? GUESS);
+    const { rows, rest } = justify(known, width, most, gap);
+    if (rest < known.length) {
+        const sum = known.slice(rest).reduce((a, b) => a + b, 0);
+        const fits = (width - gap * (known.length - rest - 1)) / sum;
+        rows.push({ from: rest, to: known.length, height: Math.min(most, fits, ...rows.map(row => row.height)) });
+    }
+    return rows;
+}
+
 const ask = url => fetch(url, { credentials: 'same-origin', cache: 'default' });
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** The page, once it is in a document. */
 function start() {
     const $ = id => document.getElementById(id);
     let addresses = addressesOf(location.pathname);
     const queue = pictureQueue(ask);
-    const gone = new Set();
-    let count = 0;
-    let open = 0;          // the item the viewer shows, or 0
-    let large = null;      // its object URL
-    let playing = null;    // the slideshow's timer
+    let items = [];             // the photos still shown, in order: {n, ratio, cell}
+    let large = false;          // a link of a few: its grid shows the viewer's pictures
+    let open = 0;               // the photo the viewer shows, or 0
+    const larges = new Map();   // n -> the viewer's picture of it (a promise of an object URL), near the open one
+    let playing = null;         // the slideshow's timer
+    let drawing = 0;            // the frame the grid is laid out in next
+    let returnTo = null;        // what had the focus before the viewer opened
 
     const show = (which) => {
         for (const id of ['share-album', 'share-passcode', 'share-ended']) $(id).hidden = id !== which;
+        document.body.dataset.state = which === 'share-album' ? 'album' : 'card';
     };
 
     function ended(title, said) {
@@ -131,9 +187,9 @@ function start() {
         return true;
     }
 
-    /** Item `n`'s picture as an object URL (`first`: the viewer's, else the grid's), or null: a 404 drops the item. */
-    async function picture(n, first) {
-        const reply = await queue.ask(first ? addresses.large(n) : addresses.grid(n), first);
+    /** Photo `n`'s picture as an object URL (`big`: the viewer's, else the grid's), or null: a 404 drops the photo. */
+    async function picture(n, big, first = false) {
+        const reply = await queue.ask(big ? addresses.large(n) : addresses.grid(n), first);
         if (settled(reply)) return null;
         if (reply.status === 404) drop(n);
         if (!reply.ok) return null;
@@ -141,16 +197,60 @@ function start() {
     }
 
     function drop(n) {
-        gone.add(n);
-        document.querySelector(`.share-cell[data-n="${n}"]`)?.remove();
-        if (open === n) step(1);
+        const at = items.findIndex(item => item.n === n);
+        if (at < 0) return;
+        seen.unobserve(items[at].cell);
+        items.splice(at, 1);
+        relayout();
+        if (open !== n) return;
+        if (items.length) showLarge(items[Math.min(at, items.length - 1)].n);
+        else closeViewer();
     }
 
-    function cell(n) {
+    function sized(element, width, height) {
+        element.style.width = `${width.toFixed(2)}px`;
+        element.style.height = `${height.toFixed(2)}px`;
+        return element;
+    }
+
+    /** The grid as `items` and the window's width have it now; its row height and gap are share.css's (--row, --gap). */
+    function layout() {
+        drawing = 0;
+        const grid = $('share-grid');
+        grid.classList.toggle('share-few', large);
+        const width = grid.clientWidth;
+        const style = getComputedStyle(grid);
+        const height = parseFloat(style.getPropertyValue('--row'));
+        const gap = parseFloat(style.getPropertyValue('--gap'));
+        const ratios = items.map(item => item.ratio);
+        let rows;
+        let rest = items.length;
+        if (large) rows = few(ratios, width, window.innerHeight * FEW_HEIGHT, gap);
+        else ({ rows, rest } = justify(ratios, width, height, gap));
+        const lines = rows.map(row => buildElement('div', { className: 'share-row' }, items.slice(row.from, row.to)
+            .map(item => sized(item.cell, (item.ratio ?? GUESS) * row.height, row.height))));
+        if (rest < items.length) {
+            lines.push(buildElement('div', { className: 'share-row share-rest' }, items.slice(rest)
+                .map(item => sized(item.cell, (item.ratio ?? 1) * height, height))));
+        }
+        replaceContent(grid, ...lines);
+    }
+
+    const relayout = () => {
+        if (!drawing) drawing = requestAnimationFrame(layout);
+    };
+
+    function cell(item) {
         const img = buildElement('img', { attrs: { alt: '' } });
-        const button = buildElement('button', { className: 'share-cell', attrs: { type: 'button', 'aria-label': `Photo ${n}` }, data: { n } }, [img]);
-        button.addEventListener('click', () => openViewer(n));
-        img.addEventListener('load', () => button.style.setProperty('--ratio', String(img.naturalWidth / img.naturalHeight)));
+        const button = buildElement('button', { className: 'share-cell', attrs: { type: 'button', 'aria-label': `Photo ${item.n}` }, data: { n: item.n } }, [img]);
+        button.addEventListener('click', () => openViewer(item.n));
+        img.addEventListener('load', () => {
+            const ratio = img.naturalWidth / img.naturalHeight;
+            if (ratio > 0 && ratio !== item.ratio) {
+                item.ratio = ratio;
+                relayout();
+            }
+        });
         return button;
     }
 
@@ -159,7 +259,7 @@ function start() {
             if (!entry.isIntersecting) continue;
             seen.unobserve(entry.target);
             const n = Number(entry.target.dataset.n);
-            picture(n, false).then((url) => {
+            picture(n, large).then((url) => {
                 if (url) entry.target.querySelector('img').src = url;
             });
         }
@@ -180,30 +280,64 @@ function start() {
         }
         const told = await reply.json();
         addresses = addressesOf(location.pathname, told.version);
-        count = told.count;
         if (told.title) {
             $('share-title').textContent = told.title;
             document.title = told.title;
         }
         $('share-by').textContent = told.shared_by ? `Shared by ${told.shared_by}` : 'Shared from TagPup';
-        $('share-count').textContent = counted(count);
-        const cells = Array.from({ length: count }, (_, i) => cell(i + 1));
-        replaceContent($('share-grid'), ...cells);
-        for (const each of cells) seen.observe(each);
+        $('share-count').textContent = counted(told.count);
+        seen.disconnect();
+        large = told.count <= FEW;
+        items = Array.from({ length: told.count }, (_, i) => ({ n: i + 1, ratio: null }));
+        for (const item of items) item.cell = cell(item);
         show('share-album');
+        layout();
+        for (const item of items) seen.observe(item.cell);
+    }
+
+    /** The viewer's picture of photo `n`, asked once while it is near the open one. */
+    function largeOf(n, first) {
+        if (!larges.has(n)) larges.set(n, picture(n, true, first));
+        return larges.get(n);
+    }
+
+    function forget(n) {
+        larges.get(n)?.then(url => url && URL.revokeObjectURL(url));
+        larges.delete(n);
+    }
+
+    /** The photo `by` from `n` among those shown, around the ends when `wrap`; 0 for none. */
+    function beside(n, by, wrap) {
+        const at = items.findIndex(item => item.n === n);
+        let to = at + by;
+        if (to < 0 || to >= items.length) {
+            if (!wrap || items.length < 2) return 0;
+            to = (to + items.length) % items.length;
+        }
+        return items[to].n;
     }
 
     async function showLarge(n) {
         open = n;
-        $('share-where').textContent = `${n} of ${count}`;
-        const url = await picture(n, true);
-        if (open !== n || url === null) {
-            if (url) URL.revokeObjectURL(url);
-            return;
+        const at = items.findIndex(item => item.n === n);
+        $('share-where').textContent = `${at + 1} / ${items.length}`;
+        $('share-before').hidden = playing === null && at === 0;
+        $('share-next').hidden = playing === null && at === items.length - 1;
+        const near = new Set([n, beside(n, 1, true), beside(n, -1, true)]);
+        for (const kept of [...larges.keys()]) if (!near.has(kept)) forget(kept);
+        const url = await largeOf(n, true);
+        if (open !== n || url === null) return;
+        const img = $('share-large');
+        if (img.getAttribute('src') !== url) {
+            img.classList.add('share-dim');
+            if (playing !== null && img.getAttribute('src')) await pause(FADE_MS);
+            if (open !== n) return;
+            img.src = url;
+            await img.decode?.().catch(() => {});
+            if (open !== n) return;
+            img.classList.remove('share-dim');
         }
-        if (large) URL.revokeObjectURL(large);
-        large = url;
-        $('share-large').src = url;
+        for (const other of near) if (other) largeOf(other, false);
         if (playing !== null) {
             clearTimeout(playing);
             playing = setTimeout(() => step(1, true), SLIDE_MS);
@@ -211,22 +345,12 @@ function start() {
     }
 
     function step(by, wrap = false) {
-        let n = open;
-        for (let tries = 0; tries < count; tries++) {
-            n += by;
-            if (n < 1 || n > count) {
-                if (!wrap) return;
-                n = n < 1 ? count : 1;
-            }
-            if (!gone.has(n)) {
-                showLarge(n);
-                return;
-            }
-        }
-        closeViewer();
+        const to = beside(open, by, wrap);
+        if (to) showLarge(to);
     }
 
     function openViewer(n, play = false) {
+        returnTo = document.activeElement;
         $('share-viewer').hidden = false;
         document.body.classList.add('share-viewing');
         setPlaying(play);
@@ -240,8 +364,9 @@ function start() {
         $('share-viewer').hidden = true;
         document.body.classList.remove('share-viewing');
         $('share-large').removeAttribute('src');
-        if (large) URL.revokeObjectURL(large);
-        large = null;
+        for (const n of [...larges.keys()]) forget(n);
+        if (returnTo?.isConnected) returnTo.focus();
+        returnTo = null;
     }
 
     function setPlaying(on) {
@@ -249,23 +374,31 @@ function start() {
         playing = on ? setTimeout(() => step(1, true), SLIDE_MS) : null;
         $('share-show').setAttribute('aria-pressed', String(on));
         $('share-show').textContent = on ? 'Pause' : 'Play';
+        $('share-viewer').classList.toggle('share-playing', on);
+        if (open) {
+            const at = items.findIndex(item => item.n === open);
+            $('share-before').hidden = !on && at === 0;
+            $('share-next').hidden = !on && at === items.length - 1;
+        }
     }
 
     $('share-play').addEventListener('click', () => {
-        const first = Array.from({ length: count }, (_, i) => i + 1).find(n => !gone.has(n));
-        if (first) openViewer(first, true);
+        if (items.length) openViewer(items[0].n, true);
     });
     $('share-close').addEventListener('click', closeViewer);
-    $('share-before').addEventListener('click', () => step(-1));
-    $('share-next').addEventListener('click', () => step(1));
+    $('share-before').addEventListener('click', () => step(-1, playing !== null));
+    $('share-next').addEventListener('click', () => step(1, playing !== null));
     $('share-show').addEventListener('click', () => setPlaying(playing === null));
-    enableSwipeNavigation($('share-large'), by => step(by));
+    enableSwipeNavigation($('share-stage'), by => step(by, playing !== null));
     document.addEventListener('keydown', (event) => {
         if ($('share-viewer').hidden) return;
         if (event.key === 'Escape') closeViewer();
-        else if (event.key === 'ArrowRight') step(1);
-        else if (event.key === 'ArrowLeft') step(-1);
+        else if (event.key === 'ArrowRight') step(1, playing !== null);
+        else if (event.key === 'ArrowLeft') step(-1, playing !== null);
+        else return;
+        event.preventDefault();
     });
+    window.addEventListener('resize', relayout);
 
     $('share-passcode-form').addEventListener('submit', async (event) => {
         event.preventDefault();

@@ -15,8 +15,8 @@ import { state } from './state.js';
 import { isOpen, openLibraryView } from './library-view.js';
 import { watched } from './recent-wall.js';
 import { countSaid } from './format.js';
-import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './collections-calls.js';
-import { maySharePublicly, shareCollection, updateLink } from './share-sheet.js';
+import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
+import { maySharePublicly, shareCollection, updateLink } from './common/share-sheet.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';

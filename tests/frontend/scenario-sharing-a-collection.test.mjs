@@ -1,5 +1,5 @@
 /**
- * Owner scenario (I36): the admin shares a collection (docs/plans/public-share-links.md, cut 2b; web/tagpup/share-sheet.js,
+ * Owner scenario (I36): the admin shares a collection (docs/plans/public-share-links.md, cut 2b; web/common/share-sheet.js,
  * web/workbench/links.js). A collection's Share opens the sheet: its options, Make link (rapid clicks make one link), the
  * address the server gave with Copy, and again with Copy when the sheet is opened later; Never asks once more; a collection deleted meanwhile is said in the
  * server's sentence. A collection with a live link shows it, Update link and Revoke; one opened that holds photos its link
