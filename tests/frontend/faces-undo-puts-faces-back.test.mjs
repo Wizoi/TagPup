@@ -37,7 +37,7 @@ describe("Undo puts the faces back, against the server", { skip: !REAL }, () => 
     return Object.assign(ctx, {
       bystander: ctx.document.querySelector(`#matching-faces-grid [data-face-id="${fourth}"]`),
       // The faces the library still offers as unknown, and what it calls the first photo's face.
-      offered: async () => sorted((await (await fetch(`${REAL.tuner}/${real.library}/api/unmatched-faces/person-matches?name=Unknown%20Faces`)).json()).faces.map((f) => f.id)),
+      offered: async () => sorted((await (await fetch(`${REAL.tagpup}/${real.library}/api/unmatched-faces/person-matches?name=Unknown%20Faces`)).json()).faces.map((f) => f.id)),
       firstFace: async () => (await (await fetch(`${REAL.tagpup}/${real.library}/api/photo-faces?path=${encodeURIComponent(real.photos[0])}`)).json()).faces[0],
       all: sorted([first, second, third, fourth, fifth]),
     });
