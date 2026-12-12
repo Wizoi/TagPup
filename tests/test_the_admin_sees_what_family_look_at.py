@@ -131,6 +131,7 @@ class TheAdminSeesWhatWasLookedAt(Usage):
             pages = [self.ask("/library/api/usage/popular", period="30", rank="seen", offset=str(n))[1]
                      for n in (0, 2, 4)]
         self.assertEqual([True, True, False], [page["more"] for page in pages])
+        self.assertEqual([2, 4, 5], [page["next_offset"] for page in pages])
         self.assertEqual(5, len({photo["id"] for page in pages for photo in page["photos"]}))
         self.assertEqual(["gull.jpg"], [photo["name"] for photo in self.ask(
             "/library/api/usage/popular", period="7", rank="ms")[1]["photos"]], "a week holds today's view alone")

@@ -19,7 +19,7 @@ const DAYS = Array.from({ length: 30 }, (_, i) => `2026-03-${String(i + 1).padSt
 const summary = (seen) => ({ success: true, recorded: true, totals: { seen, opened: 3, folders: 2, people: 2 },
   areas: [{ id: 2, path: "D:\\Pictures\\Coast", name: "Coast", photos: 3, seen: 5, opened: 4, ms: 65000 }],
   quiet: [{ id: 3, path: "D:\\Pictures\\Garden", name: "Garden", photos: 40 }] });
-const POPULAR = { success: true, more: false, total: 1, photos: [
+const POPULAR = { success: true, more: false, total: 1, next_offset: 1, photos: [
   { id: 7, name: "gull.jpg", folder: "D:\\Pictures\\Coast\\Cliffs", mtime: 1, seen: 3, opened: 4, ms: 65000, people: 2 }] };
 const PEOPLE = { success: true, recording: true, detail_days: 90, days: DAYS, people: [
   { login: "wren", name: "Wren Holloway", role: "viewer", status: "", last_seen: "2026-03-30", active_days: 2,
@@ -50,6 +50,31 @@ describe("the Usage view", () => {
     const photo = document.querySelector(".usage-photo");
     assert.equal(photo.getAttribute("href"), `/${LIBRARY}/?view=folder&value=${encodeURIComponent("D:\\Pictures\\Coast\\Cliffs")}&recursive=0`);
     assert.deepEqual([...document.querySelectorAll(".usage-folders .usage-folder")].map((a) => a.textContent), ["Coast", "Garden"]);
+  });
+
+  test("Show more asks from the server's next offset, and a failed ask can be pressed again", async (t) => {
+    const card = (id) => ({ ...POPULAR.photos[0], id, name: `heron-${id}.jpg` });
+    let fail = true;
+    const server = new FakeServer().on("/api/usage/summary", summary(5)).on("/api/usage/popular", (url) => {
+      if (url.includes("offset=0")) return { success: true, more: true, total: 4, next_offset: 2, photos: [card(1)] };
+      if (fail) return Promise.reject(new Error("down"));
+      return { success: true, more: false, total: 4, next_offset: 4, photos: [card(3), card(4)] };
+    });
+    const { document, window } = await usagePage(t, server);
+    const more = [...document.querySelectorAll(".usage-body button")].find((b) => b.textContent === "Show more");
+    assert.ok(more && !more.hidden);
+    click(window, more);
+    await flush(window, 8);
+    assert.equal(more.disabled, false, "a failed ask leaves the button to press again");
+    assert.notEqual(document.querySelector(".usage-status").textContent, "");
+    fail = false;
+    click(window, more);
+    await flush(window, 8);
+    assert.ok(server.urls().filter((u) => u.includes("/api/usage/popular")).every((u) => /offset=(0|2)\b/.test(u)),
+      "asked from the server's next offset, past the photo it dropped");
+    assert.deepEqual([...document.querySelectorAll(".usage-photo-name")].map((n) => n.textContent),
+      ["heron-1.jpg", "heron-3.jpg", "heron-4.jpg"]);
+    assert.equal(more.hidden, true);
   });
 
   test("rapid period clicks draw only the last ask's reply", async (t) => {

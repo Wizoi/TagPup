@@ -107,17 +107,21 @@ function popularTab() {
             if (!summary.recorded) return [buildElement('p', { className: 'usage-empty', text: NOTHING })];
             const t = summary.totals;
             const grid = buildElement('div', { className: 'usage-photos' }, popular.photos.map(photoCard));
-            let offset = popular.photos.length;
+            let offset = popular.next_offset;   // the server's: past a photo it dropped too
             const more = button('Show more', () => {
                 more.disabled = true;
                 const asked = u().reads;
                 ask(`/api/usage/popular?${query}&offset=${offset}`).then(next => {
                     if (asked !== u().reads) return;
                     grid.append(...next.photos.map(photoCard));
-                    offset += next.photos.length;
+                    offset = next.next_offset;
                     more.disabled = false;
                     more.hidden = !next.more;
-                }, err => say(err.message));
+                }, err => {
+                    if (asked !== u().reads) return;
+                    say(err.message);
+                    more.disabled = false;   // asked again by a second press
+                });
             });
             more.hidden = !popular.more;
             return [

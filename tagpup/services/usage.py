@@ -474,8 +474,9 @@ def summary(library, period, rank="opened"):
 
 def popular(library, period, rank="opened", offset=0):
     """Popular's photos for `library` in `period`: {photos: the POPULAR after the first `offset` ranked by `rank`, each
-    {id, name, folder, mtime, seen, opened, ms, people}, more: whether more follow, total}. A photo with none of `rank` is
-    not ranked. Refused for a period or rank not offered; Unavailable when either file cannot be read."""
+    {id, name, folder, mtime, seen, opened, ms, people}, more: whether more follow, next_offset: the offset of the next
+    ask (past the photos ranked here, a photo the library has dropped since among them), total}. A photo with none of
+    `rank` is not ranked. Refused for a period or rank not offered; Unavailable when either file cannot be read."""
     since, index, key = _since(period), _rank(rank), _key(library)
     offset = max(0, int(offset))
     rows = store.read(file_of(library), lambda cursor: store.by_photo(cursor, key, since), nothing=[])
@@ -490,7 +491,7 @@ def popular(library, period, rank="opened", offset=0):
             path, mtime = shown[photo_id]
             photos.append({"id": photo_id, "name": os.path.basename(path), "folder": folders[folder_of[photo_id]]["path"],
                            "mtime": mtime, "seen": seen, "opened": opened, "ms": ms, "people": len(people)})
-    return {"period": period, "rank": rank, "offset": offset, "photos": photos,
+    return {"period": period, "rank": rank, "offset": offset, "photos": photos, "next_offset": offset + len(page),
             "more": len(ranked) > offset + POPULAR, "total": len(ranked)}
 
 
