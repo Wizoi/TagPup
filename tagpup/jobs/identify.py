@@ -470,11 +470,12 @@ AHEAD = vocabulary.BUCKETS["unknown"]
 AHEAD_KEY = "matches:%s" % AHEAD
 
 
-def build_ahead(library, stop=None):
-    """Build `library`'s Unknown Faces grid before anyone asks: the route's own call (grid), into the process's caches,
-    its progress published under the bucket's name as the page polls it. A grid cached and in step is left as it is.
-    Needs no turn on the graphics card: it reads stored vectors and groups them on the processor."""
-    return grid(library, grid_caches.of(library), build_progress.of(library), AHEAD, stop=stop)
+def build_ahead(library, cache, progress, stop=None):
+    """Build `library`'s Unknown Faces grid before anyone asks: the route's own call (grid), into `cache` (the library's
+    GridCache, the one the routes read), its progress published in `progress` under the bucket's name as the page polls
+    it. A grid cached and in step is left as it is. Needs no turn on the graphics card: it reads stored vectors and
+    groups them on the processor."""
+    return grid(library, cache, progress, AHEAD, stop=stop)
 
 
 def release_caches():
@@ -492,9 +493,12 @@ class BuildAhead:
     up at its next step (BuildStopped), so an install's hand-over is not held by it. A library that cannot be read is
     logged and passed over: its click builds it, and says why if it fails."""
 
-    def __init__(self, libraries, build=build_ahead):
+    def __init__(self, libraries, caches, progress):
+        """`libraries()` the home's, asked as it starts; `caches` and `progress` each library's GridCache and
+        BuildProgress (PerLibrary), which the routes read: handed in by the Runtime that holds the task."""
         self._libraries = libraries
-        self._build = build
+        self._caches = caches
+        self._progress = progress
         self._lock = threading.Lock()
         self._wanted = []
         self._wake = threading.Event()
@@ -551,7 +555,7 @@ class BuildAhead:
                 continue
             started = time.monotonic()
             try:
-                value = self._build(library, stop=stop.is_set)
+                value = build_ahead(library, self._caches.of(library), self._progress.of(library), stop=stop.is_set)
             except BuildStopped:
                 logger.info("The Unknown Faces grid of %s was not built ahead: the server is ending.", library.name)
                 return

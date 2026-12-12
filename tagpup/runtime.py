@@ -654,7 +654,7 @@ class Runtime:
         self.index_queues = PerLibrary(lambda library: indexing_jobs.IndexQueue(library.name, library))
         #: Each library's Unknown Faces grid built before anyone asks (tagpup.jobs.identify.BuildAhead): asked by each
         #: index run's end (_indexing), running only as the background task GRIDS_AHEAD, which the web server starts.
-        self.grids_ahead = identify_jobs.BuildAhead(home_libraries)
+        self.grids_ahead = identify_jobs.BuildAhead(home_libraries, identify_jobs.grid_caches, identify_jobs.build_progress)
 
     # ---- A library's settings --------------------------------------------------------
 

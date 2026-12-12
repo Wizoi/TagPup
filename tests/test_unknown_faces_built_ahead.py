@@ -32,6 +32,13 @@ from tagpup.store import faces as store_faces  # noqa: E402
 WAIT = 20
 
 
+def server(*libraries):
+    """A runtime as the web server makes it, its home holding `libraries`: its build ahead (Runtime.grids_ahead) asks
+    them as it starts, and hears its own index queues."""
+    with mock.patch.object(runtimes, "home_libraries", return_value=list(libraries)):
+        return runtimes.Runtime()
+
+
 class UnknownFacesBuiltAhead(InStep):
 
     def setUp(self):
@@ -65,13 +72,17 @@ class UnknownFacesBuiltAhead(InStep):
         """The server's build ahead over this library, started; stopped when the test ends. `self.done` is set as
         each of its builds ends."""
         self.done = threading.Event()
+        real = identify_jobs.build_ahead
 
-        def build(library, stop):
+        def build(*args, **kwargs):
             try:
-                return identify_jobs.build_ahead(library, stop=stop)
+                return real(*args, **kwargs)
             finally:
                 self.done.set()
-        ahead = identify_jobs.BuildAhead(lambda: [self.library], build=build)
+        patch = mock.patch.object(identify_jobs, "build_ahead", side_effect=build)
+        patch.start()
+        self.addCleanup(patch.stop)
+        ahead = server(self.library).grids_ahead
         thread = ahead.start()
         self.addCleanup(thread.join, WAIT)
         self.addCleanup(self.go_on.set)
@@ -141,11 +152,16 @@ class UnknownFacesBuiltAhead(InStep):
         stopping = threading.Event()
         started = threading.Event()
 
-        def build(library, stop):
+        real = identify_jobs.build_ahead
+
+        def build(*args, **kwargs):
             started.set()
             assert stopping.wait(WAIT)
-            return identify_jobs.build_ahead(library, stop=stop)
-        ahead = identify_jobs.BuildAhead(lambda: [self.library], build=build)
+            return real(*args, **kwargs)
+        patch = mock.patch.object(identify_jobs, "build_ahead", side_effect=build)
+        patch.start()
+        self.addCleanup(patch.stop)
+        ahead = server(self.library).grids_ahead
         thread = ahead.start()
         self.assertTrue(started.wait(WAIT))
         ahead.stop(0)               # the drain of an install's hand-over, or the server ending
@@ -192,12 +208,12 @@ class TheServerAsksForIt(unittest.TestCase):
         everyone = [Library(r"C:\home\data\regatta.db"), Library(r"C:\home\data\harbour.db")]
         two, three = threading.Event(), threading.Event()
 
-        def build(library, stop):
+        def build(library, cache, progress, stop):
             built.append(library.name)
             (two if len(built) == 2 else three if len(built) == 3 else threading.Event()).set()
-        runtime = runtimes.Runtime()
-        runtime.grids_ahead = identify_jobs.BuildAhead(lambda: everyone, build=build)
-        with mock.patch.object(runtimes.indexing, "index_folder", side_effect=RuntimeError("the share went away")):
+        runtime = server(*everyone)
+        with mock.patch.object(identify_jobs, "build_ahead", side_effect=build), \
+                mock.patch.object(runtimes.indexing, "index_folder", side_effect=RuntimeError("the share went away")):
             index = runtime._indexing(everyone[1])
             with self.assertRaises(RuntimeError):
                 index(r"C:\home\photos", None)      # before the start: nothing asks
@@ -210,7 +226,7 @@ class TheServerAsksForIt(unittest.TestCase):
             # The index run fails part-way: it may have stored faces all the same, so its library is asked again.
             with self.assertRaises(RuntimeError):
                 index(r"C:\home\photos", None)
-        self.assertTrue(three.wait(WAIT), "built: %r" % built)
+            self.assertTrue(three.wait(WAIT), "built: %r" % built)
         self.assertEqual(["regatta", "harbour", "harbour"], built)
 
     def test_the_web_server_runs_it_where_the_recurring_jobs_run(self):
