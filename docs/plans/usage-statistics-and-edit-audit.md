@@ -13,7 +13,8 @@ the writer thread); People is untouched. The security reviewer reads cut 1.
   past counts nothing.
 - **Opened**: a photo shown large (viewer, lightbox, phone photo, a slideshow frame), with how long it stayed on screen,
   paused while the tab is hidden, capped at 5 minutes a view.
-- **Visit**: one line per folder (or view: On This Day, a person, a search) per sitting, for the per-person timeline.
+- **Visits: dropped for good** (cut 2): a person's timeline, "recently opened", is one line a folder a day, read from
+  `seen_days`; there is no `visits` table, no `usage.visit`.
 - **Edits**: already recorded. Every journal change carries `changes.actor` (the login, NULL for this PC); the audit is
   History with filters, not a second log.
 - Not recorded: addresses, user agents, anything but "phone" or "desktop" for a visit; the local door at all (owner,
@@ -26,7 +27,7 @@ batches.
 | Mechanism | The ONE place it lives | Owner | New or existing |
 |---|---|---|---|
 | Who is looking | `tagpup.core.actor.login()` | Integration | existing: reuse |
-| Seen and opened, in a page | `web/common/usage.js`: `usage.watch(card, photoId)`, `usage.opened(photoId)`, `usage.visit(key)`; one IntersectionObserver per page, batches flushed every 30 s, at 200 items and on `pagehide` through `api.fetch` (keepalive) | Views | new |
+| Seen and opened, in a page | `web/common/usage.js`: `usage.watch(card, photoId)`, `usage.opened(photoId)`; one IntersectionObserver per page, batches flushed every 30 s, at 200 items and on `pagehide` through `api.fetch` (keepalive) | Views | new |
 | The report | `POST /api/usage` (any signed-in role and the local door; `X-TagPup` like every write), answers 204 at once | Integration | new route |
 | Folding reports into the file | `tagpup/services/usage.py`: an in-memory queue and one writer thread, one transaction every 5 s; a full queue drops and counts what it dropped | Integration | new |
 | The file | `tagpup/store/usage.py`, `data/usage/usage.db` (a folder of its own, as accounts: the picker offers every `.db` in `data/`); opened only through `tagpup.store.db` | Data | new |
@@ -44,18 +45,16 @@ seen_days (library TEXT, photo_id INTEGER, who TEXT, day TEXT, seen INTEGER, ope
            PRIMARY KEY (library, photo_id, who, day)) WITHOUT ROWID
            -- who: a login; one row per photo, person and day, upserted
 seen_months (same columns, month instead of day)  -- what seen_days folds into after the detail period
-visits (id, who, library, place TEXT, device TEXT, started TEXT, ended TEXT, seen INTEGER, opened INTEGER, ms INTEGER)
-           -- place: 'folder:<id>', 'today', 'person:<node id>', 'search'
-INDEX seen_days(library, day), visits(who, started)
+INDEX seen_days(library, day)
 ```
 
 Photo ids are the library's (`photos.id`, AUTOINCREMENT, never reused); a photo forgotten from the library leaves rows
 that join to nothing and are skipped, and the nightly fold deletes them.
 
-**Retention**: detail (`seen_days`, `visits`) 90 days by default, then folded into `seen_months`, kept while the photo
+**Retention**: detail (`seen_days`) 90 days by default, then folded into `seen_months`, kept while the photo
 exists. The fold is event-driven: the writer's first flush of a new UTC day runs it, with the deletion of rows whose
-photo the library no longer has (as built in cut 1; no schedule). **Visits are deferred to cut 2**, built with their
-first caller (cut 1 review: no page called `usage.visit`). Counts are reported by each person's browser, so Popular says
+photo the library no longer has (as built in cut 1; no schedule). **Visits are dropped for good** (cut 2): "recently opened" is
+read from `seen_days`, one line a folder a day. Counts are reported by each person's browser, so Popular says
 so; a contributor's views of hidden-tag photos are recorded, since they are shown them. Deleting a person deletes their rows; disabling keeps them.
 
 **Size**: a heavy sitting sees about 2,000 photos. Seven people at that every day is 14,000 rows a day, 1.3 M in 90
