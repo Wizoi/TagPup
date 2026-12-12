@@ -532,8 +532,8 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
     """A session for the login and password, on `door` (the caller's name for it, recorded). Details: token (given
     once), person_id. Every failure is refused with FAILED; the events say which it was. With `admin` False (the public
     door) an admin's login is a failure whatever the password: checked against the decoy, never their hash, and counted
-    by the address alone, so the internet neither learns the admin's password nor locks the admin out of the private
-    door."""
+    under a login key of that door's own, so it locks there as any login does and the internet neither learns the admin's
+    password nor locks the admin out of the private door."""
     result = Result(attempted=1)
     login = _folded(login or "")
     if not _LOGIN.fullmatch(login):
@@ -541,7 +541,7 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
         return result
     found = store.read(path, lambda cur: store.person(cur, login=login))
     elsewhere = bool(found and found["is_admin"] and not admin)
-    keys = _keys(path, login, address)[1:] if elsewhere else _keys(path, login, address)
+    keys = _keys(path, "%s at door %s" % (login, door) if elsewhere else login, address)
     if not _admit(keys):
         result.refuse(FAILED)   # the lock's own event was written when it locked
         return result

@@ -586,6 +586,16 @@ class ThePublicDoor(RemoteDoor):
                         json={"login": "warden", "password": "a wrong guess %d" % n})
         self.signed_in("warden")
 
+    def test_the_admins_login_locks_at_the_public_door_as_any_login_does_so_its_answer_names_no_admin(self):
+        public = self.public().test_client()
+        for n in range(accounts.ACCOUNT_LIMIT.failures):
+            public.post("/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": "203.0.113.%d" % n},
+                        json={"login": "warden", "password": "a wrong guess %d" % n})
+        with mock.patch.object(accounts, "_verifies") as verifies:
+            public.post("/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": "198.51.100.1"},
+                        json={"login": "warden", "password": PASSWORD})
+        verifies.assert_not_called()
+
     def test_an_admins_invite_link_is_the_private_address_and_a_familys_the_public_one(self):
         names = {"TAGPUP_REMOTE_HOSTS": HOST + "," + HOST + ":8443"}
         with mock.patch.dict(os.environ, names):
