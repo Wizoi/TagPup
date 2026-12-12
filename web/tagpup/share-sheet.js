@@ -1,0 +1,182 @@
+/**
+ * Share publicly, a collection's (docs/plans/public-share-links.md, cut 2b): the sheet a collection's Share opens. The
+ * admin (and this PC) sees, for a collection with no live link, its options -- a title, how long (1 day, 7 days, 30
+ * days, or Never, which asks once more), "Show my name" (off), an optional passcode of 6 characters or more -- and Make
+ * link; once made, the address to give (the public door's, as the server says: never this PC's) with Copy, shown only
+ * then, since the server keeps the link's token only as a hash. A collection with a live link shows its options, how many
+ * new photos it holds since it was shared, Update link and Revoke. Anyone else is told to ask the admin, and nothing is
+ * made.
+ *
+ * One write at a time (state.sharing.busy): a second press while one is sent does nothing, so rapid clicks make one
+ * link. After each write the collection is read again (/api/collections/photos, whose `link` the server counts) and the
+ * sheet drawn from what it holds: a link revoked from the Public links list meanwhile, or the collection deleted, is
+ * said in the server's sentence and the sheet shows what is there now.
+ */
+import { api, failureSaid } from './common/api.js';
+import { askYes, holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
+import { buildElement, replaceContent } from './common/dom.js';
+import { can } from './common/me.js';
+import { state } from './state.js';
+import { openedPath, readCollections } from './collections-calls.js';
+
+/** What a person who may not share is told. */
+export const ASK_THE_ADMIN = 'Ask the admin to share this. Only the admin makes public links.';
+/** How long a link may last, as the server takes it (share_links.EXPIRY_DAYS), 30 days first chosen. */
+const HOW_LONG = [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['never', 'Never']];
+const SHORTEST_PASSCODE = 6;
+
+/** May the person make public links: the admin, or this PC? */
+export const maySharePublicly = () => can('admin') || can('this-pc');
+
+/** POST `body` to /api/shares/<verb>: its reply, or a rejection in the server's sentence. */
+function sendShares(verb, body) {
+    return api.fetch(`/api/shares/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(res => api.answered(res, 'The link could not be changed: the server did not answer.'));
+}
+
+/** What Update link answers, in words. */
+export const updatedSaid = (reply) => `Updated: ${reply.added.toLocaleString()} added, ${reply.removed.toLocaleString()} taken out. `
+    + `The link shows ${reply.count.toLocaleString()} photos, at the same address.`;
+
+/** Update link `id`: resolves the words of its answer; rejects with the server's sentence. One at a time. */
+export function updateLink(id) {
+    return oneAtATime(() => sendShares('update', { id }).then(updatedSaid));
+}
+
+/** `work()` unless a write is being sent: then nothing (null). */
+function oneAtATime(work) {
+    const s = state.sharing;
+    if (s.busy) return Promise.resolve(null);
+    s.busy = true;
+    return Promise.resolve().then(work).finally(() => { s.busy = false; });
+}
+
+const day = (instant) => instant.slice(0, 10);
+
+function sheetButton(text, onClick, primary = false) {
+    const made = buildElement('button', { className: `btn ${primary ? 'btn-primary' : 'btn-secondary'}`, text, attrs: { type: 'button' } });
+    made.addEventListener('click', onClick);
+    return made;
+}
+
+function closeSheet() {
+    const sheet = state.sharing.sheet;
+    if (!sheet) return;
+    state.sharing.sheet = null;
+    sheet.overlay.remove();
+    releaseFocus(sheet.overlay);
+}
+
+function tell(text) {
+    if (state.sharing.sheet) state.sharing.sheet.said.textContent = text || '';
+}
+
+/** The address made, with Copy: shown this once. */
+function addressBox(made) {
+    const address = made.address || made.path;
+    const field = buildElement('input', { className: 'share-address', attrs: { type: 'text', readonly: true, value: address, 'aria-label': 'The link' } });
+    const copy = sheetButton('Copy', () => {
+        field.select();
+        const copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(address) : Promise.reject(new Error('none'));
+        copied.then(() => tell('The link is copied.'), () => tell('Press Ctrl+C to copy the selected link.'));
+    }, true);
+    return buildElement('div', { className: 'share-made' }, [
+        buildElement('p', { text: 'Give this address to the people you share with. Copy it now: it is shown only this once.' }),
+        buildElement('div', { className: 'share-address-row' }, [field, copy]),
+        made.note ? buildElement('p', { className: 'share-note', text: made.note }) : null]);
+}
+
+/** What a live link is, its new photos, Update link and Revoke. */
+function linkParts(link, made) {
+    const facts = [`${link.count.toLocaleString()} photos, shared ${day(link.made_at)}`,
+        link.expires_at ? `ends ${day(link.expires_at)}` : 'until revoked',
+        link.passcode ? 'with a passcode' : 'no passcode', link.show_name ? 'shows your name' : 'does not show your name'];
+    return [
+        made ? addressBox(made) : buildElement('p', { className: 'share-note',
+            text: 'Its address was shown when it was made and is not kept. To give it again, Revoke and make a new link.' }),
+        buildElement('p', { text: (link.title ? `"${link.title}": ` : '') + facts.join(', ') + '.' }),
+        link.new ? buildElement('p', { className: 'share-new', text: `${link.new.toLocaleString()} new photos since you shared.` }) : null,
+        buildElement('div', { className: 'share-actions' }, [
+            sheetButton('Update link', () => updateFromSheet(link)), sheetButton('Revoke', () => revokeFromSheet(link))]),
+    ];
+}
+
+/** The options of a new link, and Make link. */
+function newLinkParts(kept) {
+    const title = buildElement('input', { attrs: { type: 'text', maxlength: 80, value: kept.name, autocomplete: 'off' } });
+    const howLong = buildElement('select', {}, HOW_LONG.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === '30' } })));
+    const showName = buildElement('input', { attrs: { type: 'checkbox' } });
+    const passcode = buildElement('input', { attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'None' } });
+    const row = (words, control) => buildElement('label', { className: 'share-field' }, [buildElement('span', { text: words }), control]);
+    const make = sheetButton('Make link', () => makeFromSheet(kept, { title, howLong, showName, passcode, make }), true);
+    return [row('Title', title), row('Lasts', howLong), row('Show my name', showName),
+        row(`Passcode (${SHORTEST_PASSCODE} characters or more, optional)`, passcode), buildElement('div', { className: 'share-actions' }, [make])];
+}
+
+function draw(kept, link, made = null) {
+    const sheet = state.sharing.sheet;
+    if (!sheet || sheet.kept.id !== kept.id) return;
+    replaceContent(sheet.body, ...(link ? linkParts(link, made) : newLinkParts(kept)));
+}
+
+/** The collection read again and the sheet drawn from it, `said` then said (the server's sentence when it is gone). */
+function redraw(kept, said, made = null) {
+    return readCollections(openedPath(kept.id)).then(reply => {
+        draw(kept, reply.link, made);
+        tell(said);
+    }, err => {
+        if (state.sharing.sheet) replaceContent(state.sharing.sheet.body);
+        tell(failureSaid(err, 'The collection could not be read.'));
+    });
+}
+
+function makeFromSheet(kept, { title, howLong, showName, passcode, make }) {
+    const typed = passcode.value;
+    if (typed && typed.length < SHORTEST_PASSCODE) {
+        tell(`A passcode is ${SHORTEST_PASSCODE} characters or more, or none.`);
+        return Promise.resolve(null);
+    }
+    const never = howLong.value === 'never';
+    return oneAtATime(() => {
+        make.disabled = true;
+        return (never ? askYes('A link that never ends works until you revoke it. Make it so?', { title: 'Share publicly', yes: 'Make link' })
+            : Promise.resolve(true)).then(yes => {
+            if (!yes) { make.disabled = false; return null; }
+            const body = { collection: kept.id, title: title.value, days: never ? null : Number(howLong.value), show_name: showName.checked,
+                passcode: typed || null };
+            return sendShares('make', body).then(made => redraw(kept, '', made),
+                err => { make.disabled = false; tell(failureSaid(err, 'The link could not be made.')); });
+        });
+    });
+}
+
+function updateFromSheet(link) {
+    const { kept } = state.sharing.sheet;
+    return updateLink(link.id).then(said => said && redraw(kept, said), err => redraw(kept, failureSaid(err, 'The link could not be updated.')));
+}
+
+function revokeFromSheet(link) {
+    const { kept } = state.sharing.sheet;
+    return askYes(`Revoke the link to ${kept.name}? Anyone holding it sees "This link has ended" from now on.`, { title: 'Revoke public link', yes: 'Revoke' })
+        .then(yes => yes && oneAtATime(() => sendShares('revoke', { id: link.id })
+            .then(reply => redraw(kept, reply.changed ? 'The link is revoked.' : 'The link had ended already.'),
+                err => redraw(kept, failureSaid(err, 'The link could not be revoked.')))));
+}
+
+/** Share publicly the collection `kept` ({id, name}): the sheet, or, to a person who may not, what to ask. */
+export function shareCollection(kept) {
+    if (!maySharePublicly()) return tellOwner(ASK_THE_ADMIN, { title: 'Share publicly' });
+    closeSheet();
+    const said = buildElement('p', { className: 'share-said', attrs: { role: 'status' } });
+    const body = buildElement('div', { className: 'share-body' }, [buildElement('p', { text: 'Reading the collection...' })]);
+    const close = sheetButton('Close', closeSheet);
+    const overlay = buildElement('div', { className: 'modal-overlay active share-sheet', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': `Share ${kept.name} publicly` } }, [
+        buildElement('div', { className: 'modal-container' }, [
+            buildElement('div', { className: 'modal-header' }, [buildElement('h2', { text: `Share publicly: ${kept.name}` })]),
+            buildElement('div', { className: 'modal-body' }, [body, said]),
+            buildElement('div', { className: 'modal-footer' }, [close])])]);
+    state.sharing.sheet = { kept, overlay, body, said };
+    document.body.append(overlay);
+    holdFocus(overlay, { cancel: closeSheet, focus: close });
+    return redraw(kept, '');
+}

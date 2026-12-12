@@ -242,6 +242,10 @@ export const state = {
     // `listedIn` the library they are of (null once a collection changes: read again).
     collections: { open: false, asked: 0, reply: null, shown: 0, panelAsked: 0, panelTimer: null, listed: [], listedIn: null },
 
+    // Share publicly (share-sheet.js): `busy` while a link's write is sent (one at a time), `sheet` the sheet open
+    // ({kept, overlay, body, said}) or null.
+    sharing: { busy: false, sheet: null },
+
     // Abort controller for scan fetches
     scanAbortController: null,
     // The scan out now (folder.js scanFolder), {path, stale}, else null: an index holding its photos that ends meanwhile marks

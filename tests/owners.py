@@ -486,7 +486,7 @@ _SCENARIO_FILES = {
     "I33": "test_a_person_keeps_collections",
     "I34": "test_a_stranger_opens_a_public_link",
     "I35": "test_a_stranger_views_a_shared_collection scenario-opening-a-public-link",
-    "I36": "test_the_admin_shares_a_collection",
+    "I36": "test_the_admin_shares_a_collection scenario-sharing-a-collection",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "

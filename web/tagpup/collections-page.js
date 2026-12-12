@@ -1,7 +1,8 @@
 /**
  * Collections (docs/plans/collections.md, cut 2), the rail's `#collections`: the person's own in this library, each with
- * Rename, Delete and Share (coming later); one opened shows its folders (live; one gone marked, with Remove) and its photos
- * PAGE at a time, with Slideshow and Remove. Only the last ask's reply (state.collections.asked), for the library still
+ * Rename, Delete and Share (share-sheet.js: the admin's public link; anyone else is told to ask the admin); one opened
+ * shows its folders (live; one gone marked, with Remove) and its photos PAGE at a time, with Slideshow and Remove, and,
+ * to the admin of a collection shared publicly that now holds photos its link does not, how many with Update link. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
  */
 import { failureSaid, libraryIn } from './common/api.js';
@@ -15,6 +16,7 @@ import { isOpen, openLibraryView } from './library-view.js';
 import { watched } from './recent-wall.js';
 import { countSaid } from './format.js';
 import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './collections-calls.js';
+import { maySharePublicly, shareCollection, updateLink } from './share-sheet.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
@@ -71,6 +73,18 @@ function heading(title, reply) {
     byId('collections-slideshow').hidden = !(reply && reply.ids.length);
     byId('collections-more').hidden = true;
     byId('collections-list').classList.toggle('collections-photos', Boolean(reply));
+    // The server counts it from the photos it has just resolved (share_links.of_collection): no read of its own.
+    const fresh = reply && reply.link && reply.link.new && maySharePublicly() ? reply.link.new : 0;
+    byId('collections-shared').hidden = !fresh;
+    byId('collections-shared-said').textContent = fresh ? `${fresh.toLocaleString()} new photos since you shared.` : '';
+}
+
+/** Update link of the collection open, and the collection read again. */
+function updateOpen() {
+    const { reply, shown } = state.collections;
+    if (!reply || !reply.link) return Promise.resolve();
+    return updateLink(reply.link.id).then(said => said && openCollection(reply.id, shown).then(() => say(said)),
+        err => say(failureSaid(err, 'The link could not be updated.'), true));
 }
 
 function drawList(reply) {
@@ -81,7 +95,8 @@ function drawList(reply) {
         open: () => openCollection(kept.id),
         actions: [chip('Rename', `Rename ${kept.name}`, () => rename(kept)),
             chip('Delete', `Delete ${kept.name}; its photos stay where they are`, () => forget(kept)),
-            chip('Share', 'Sharing a collection is coming later', null)],
+            chip('Share', maySharePublicly() ? `Share ${kept.name} publicly, by a link` : 'Ask the admin to share this',
+                () => shareCollection(kept))],
     })));
 }
 
@@ -193,6 +208,7 @@ export function wireCollections() {
     };
     byId('collections-back').addEventListener('click', askList);
     byId('collections-more').addEventListener('click', () => showMore());
+    byId('collections-update').addEventListener('click', updateOpen);
     byId('collections-slideshow').addEventListener('click', () => openSlideshow(state.collections.reply.ids, 0, { label: state.collections.reply.name }));
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);
