@@ -61,7 +61,8 @@ THREAD = "UsageWriterThread"
 RECORDING, FOLDED_ON = "recording", "folded_on"
 ON, OFF = "on", "off"
 
-MALFORMED = 'A report is {"seen": [photo id], "opened": [[photo id, ms]]}, %d items at most' % MOST_ITEMS
+MALFORMED = ('A report is {"seen": [photo id], "opened": [[photo id, ms, 1 or 0 (time only, a view resumed)]]}, '
+             '%d items at most' % MOST_ITEMS)
 NO_LIBRARY = "Name a library"
 
 _LAST_ID = 2 ** 63 - 1
@@ -78,7 +79,7 @@ class _Report(NamedTuple):
     withheld: Optional[str]
     at: datetime.datetime
     seen: Tuple[int, ...]
-    opened: Tuple[Tuple[int, int], ...]
+    opened: Tuple[Tuple[int, int, int], ...]   # (photo id, ms, 1 a view or 0 its time only)
 
     @property
     def size(self):
@@ -99,13 +100,14 @@ def _checked(batch):
     seen, opened = lists
     if not all(_whole(each, least=1) for each in seen):
         raise Refused(MALFORMED)
-    if not all(isinstance(each, list) and len(each) == 2 and _whole(each[0], least=1) and _whole(each[1], MOST_COUNT)
-               for each in opened):
+    if not all(isinstance(each, list) and len(each) in (2, 3) and _whole(each[0], least=1) and _whole(each[1], MOST_COUNT)
+               and (len(each) == 2 or each[2] in (0, 1) and not isinstance(each[2], bool)) for each in opened):
         raise Refused(MALFORMED)
     views = {}
-    for photo_id, ms in opened:   # one view a photo a report, its time summed under the cap
-        views[photo_id] = min(MOST_VIEW_MS, views.get(photo_id, 0) + ms)
-    return tuple(dict.fromkeys(seen)), tuple(views.items())
+    for each in opened:   # one view a photo a report (none when every item is time only), its time summed under the cap
+        was = views.get(each[0], (0, 0))
+        views[each[0]] = (min(MOST_VIEW_MS, was[0] + each[1]), max(was[1], each[2] if len(each) == 3 else 1))
+    return tuple(dict.fromkeys(seen)), tuple((photo_id, ms, view) for photo_id, (ms, view) in views.items())
 
 
 def report(login, library, batch, withheld=None):
@@ -284,7 +286,7 @@ def _shown(reports):
     is dropped whole: what it names is not known."""
     asked = {}
     for each in reports:
-        asked.setdefault((each.path, each.withheld), set()).update(each.seen, (i for i, _ms in each.opened))
+        asked.setdefault((each.path, each.withheld), set()).update(each.seen, (v[0] for v in each.opened))
     kept_ids = {}
     for (path, tag), ids in asked.items():
         try:
@@ -318,8 +320,8 @@ def _rows(reports):
         day = each.at.strftime("%Y-%m-%d")
         for photo_id in each.seen:
             days.setdefault((each.library, photo_id, each.who, day), [0, 0, 0])[0] += 1
-        for photo_id, ms in each.opened:
+        for photo_id, ms, view in each.opened:
             counts = days.setdefault((each.library, photo_id, each.who, day), [0, 0, 0])
-            counts[1] += 1
+            counts[1] += view
             counts[2] += ms
     return [key + tuple(counts) for key, counts in days.items()]

@@ -129,6 +129,16 @@ class AnUpdateWhileFamilyBrowse(Recording):
         self.assertEqual(1, usage.flush(self.place)["seen"], "the report was lost though nothing failed")
 
 
+class AViewResumed(Recording):
+    def test_a_view_resumed_after_the_tab_was_hidden_adds_time_not_a_view(self):
+        wren, _ = self.signed_in("wren")
+        self.send(wren, {"opened": [[self.photo_id, 4000]]})
+        self.send(wren, {"opened": [[self.photo_id, 1000, 0]]})
+        self.assertEqual(400, self.send(wren, {"opened": [[self.photo_id, 1000, 2]]}).status_code)
+        usage.flush(self.place)
+        self.assertEqual([("library.db", self.photo_id, "wren", "2026-03-02", 0, 1, 5000)], self.rows("seen_days"))
+
+
 class AViewerIsNotCountedOnAHiddenPhoto(Recording):
     def test_a_photo_of_the_hidden_tag_is_dropped_from_a_viewers_report(self):
         hidden = self.add_photo("lanternfish.jpg", [HIDDEN])

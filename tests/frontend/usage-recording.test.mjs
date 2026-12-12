@@ -63,7 +63,7 @@ describe("a card is seen after a second in view", () => {
     assert.deepEqual(s.sent, [{ seen: [11], opened: [] }]);
   });
 
-  test("a photo opened is sent as the tab is hidden, its hidden time not counted, and opened again when shown", () => {
+  test("a photo opened is sent as the tab is hidden, its hidden time not counted, and its time going on when shown, not a second view", () => {
     const s = scene();
     s.usage.opened(21);
     s.pass(4000);
@@ -74,7 +74,7 @@ describe("a card is seen after a second in view", () => {
     s.fire("doc:visibilitychange");
     s.pass(1000);
     s.fire("win:pagehide");
-    assert.deepEqual(s.sent.map((batch) => batch.opened), [[[21, 4000]], [[21, 1000]]]);
+    assert.deepEqual(s.sent.map((batch) => batch.opened), [[[21, 4000]], [[21, 1000, 0]]]);
   });
 
   test("a card removed from the page is let go at the next send", () => {

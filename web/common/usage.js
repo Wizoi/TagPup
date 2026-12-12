@@ -28,7 +28,7 @@ export function makeUsage(env) {
     const out = { seen: [], opened: [] };
     let observer = null;
     let view = null;                 // { id, ms, since }: the photo shown large, `since` null while hidden
-    let resume = null;               // the photo shown large when the tab was hidden: opened again when it is shown
+    let resume = null;               // the photo shown large when the tab was hidden: its time goes on when shown
 
     const size = () => out.seen.length + out.opened.length;
 
@@ -47,7 +47,7 @@ export function makeUsage(env) {
             } else if (resume !== null) {
                 const id = resume;
                 resume = null;
-                if (!view) opened(id);
+                if (!view) { opened(id); view.resumed = true; }
             }
         });
     }
@@ -100,7 +100,7 @@ export function makeUsage(env) {
     function closed() {
         if (!view) return;
         const ms = Math.min(MOST_VIEW_MS, view.ms + (view.since === null ? 0 : env.now() - view.since));
-        out.opened.push([view.id, Math.round(ms)]);
+        out.opened.push(view.resumed ? [view.id, Math.round(ms), 0] : [view.id, Math.round(ms)]);   // 0: time only
         view = null;
         if (size() >= SEND_AT) send();
     }
