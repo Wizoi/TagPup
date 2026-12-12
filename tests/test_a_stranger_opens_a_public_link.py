@@ -21,6 +21,8 @@ from test_a_person_keeps_collections import Collections  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
+import photo_rows  # noqa: E402
+
 from tagpup.files import shares  # noqa: E402
 from tagpup.logs import REQUESTS  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
@@ -70,6 +72,11 @@ def markers(data):
 
 
 class PublicLinks(Collections):
+    def add_photo(self, name, metadata):
+        """A photo as the indexer records one: its file holds a DocumentID, which its row keeps (a photo made by
+        Photoshop or by TagPup's own writer always has one)."""
+        return super().add_photo(name, dict(metadata, **{"XMP-xmpMM:DocumentID": "xmp.did:" + name}))
+
     def setUp(self):
         super().setUp()
         self.public = self.app(public=True).test_client()
@@ -195,10 +202,9 @@ class AStrangerOpensAPublicLink(PublicLinks):
 
     def add_photo_row(self, path):
         from tagpup.store import db
-        import photo_rows
         conn = db.connect(self.library.path)
         try:
-            photo_id = photo_rows.add_read(conn, path, {})
+            photo_id = photo_rows.add_read(conn, path, {"XMP-xmpMM:DocumentID": "xmp.did:tagged"})
             conn.commit()
         finally:
             conn.close()
@@ -241,9 +247,22 @@ class AfterSharing(PublicLinks):
         self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
         self.assertEqual(404, self.open(vault).status_code)
         self.assertEqual(1, self.copies(made["id"]), "the hidden photo's copy dropped")
-        self.sql("UPDATE photos SET path = path || '.gone' WHERE id = ?", (self.ids["Shore/pier.jpg"],))
+        self.sql("UPDATE photos SET document_id = 'xmp.did:another' WHERE id = ?", (self.ids["Shore/pier.jpg"],))
         self.assertEqual(404, self.open("/s/%s/i/%d" % (token, n)).status_code, "another photo under its id")
         self.assertEqual(0, self.copies(made["id"]), "its copy dropped with it")
+
+    def test_a_photo_renamed_or_moved_after_sharing_stays_in_its_link(self):
+        token, made = self.link()
+        n = self.order()[self.ids["Shore/pier.jpg"]]
+        before = os.path.join(self.home.root, "Shore", "pier.jpg")
+        after = os.path.join(self.home.root, "Garden", "jetty.jpg")
+        self.assertEqual(200, self.open("/s/%s/i/%d" % (token, n)).status_code)
+        os.rename(before, after)
+        moved, skipped = photo_rows.move(self.library.path, {before: after})   # the rename's row move, as the app does it
+        self.assertEqual((1, []), (moved, skipped))
+        picture = self.open("/s/%s/i/%d" % (token, n))
+        self.assertEqual((200, "image/jpeg"), (picture.status_code, picture.mimetype), "its row keeps id and DocumentID")
+        self.assertEqual(3, self.open(made["path"]).get_json()["count"])
 
     def test_an_expired_links_pictures_go_at_its_next_request(self):
         token, made = self.link(days=1)

@@ -11,13 +11,13 @@ _LINK = ("s.id, s.collection_id, s.expires_at, s.revoked_at, s.title, c.owner, c
 
 
 def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos):
-    """A new link of the collection holding `photos`, [(photo id, path as its row holds it)], as items 1, 2, ...; its
+    """A new link of the collection holding `photos`, [(photo id, document id)], as items 1, 2, ...; its
     id."""
     share_id = conn.execute("INSERT INTO shares (token_hash, collection_id, made_by, made_at, expires_at, title) "
                             "VALUES (?, ?, ?, ?, ?, ?)",
                             (token_hash, collection_id, made_by, now, expires_at, title)).lastrowid
-    conn.executemany("INSERT INTO share_items (share_id, n, photo_id, path) VALUES (?, ?, ?, ?)",
-                     ((share_id, n, photo_id, path) for n, (photo_id, path) in enumerate(photos, 1)))
+    conn.executemany("INSERT INTO share_items (share_id, n, photo_id, document_id) VALUES (?, ?, ?, ?)",
+                     ((share_id, n, photo_id, document_id) for n, (photo_id, document_id) in enumerate(photos, 1)))
     return share_id
 
 
@@ -35,8 +35,8 @@ def by_id(conn, share_id):
 
 
 def item(conn, share_id, n):
-    """(photo id, path as its row held it) of item `n` of the link, or None."""
-    return conn.execute("SELECT photo_id, path FROM share_items WHERE share_id = ? AND n = ?", (share_id, n)).fetchone()
+    """(photo id, document id as its row held it) of item `n` of the link, or None."""
+    return conn.execute("SELECT photo_id, document_id FROM share_items WHERE share_id = ? AND n = ?", (share_id, n)).fetchone()
 
 
 def revoke(conn, share_id, now):

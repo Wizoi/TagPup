@@ -3,14 +3,14 @@
 
 A link is made by the admin (the routes ask it: tagpup.web.auth.NEEDS) of a collection of their own, and **frozen**:
 `make` asks the one resolver, collections.photo_ids, with the library's hidden tag withheld, and keeps the photos among
-them (no clip: cut 3's), each id with its path, as the link's items 1, 2, ... in the home's collections file (tagpup.store.share_links). Its token, 32 random bytes
+them (no clip: cut 3's), each id with its document id, as the link's items 1, 2, ... in the home's collections file (tagpup.store.share_links). Its token, 32 random bytes
 (secrets.token_urlsafe), is returned once and stored as its SHA-256 alone. A link ends when it expires (EXPIRY_DAYS,
 DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
 transaction); an ended link answers Ended (410), a token no link has NotFound (404).
 
 Every picture asks again (`picture`): item `n` of a live link, then whether the collection still holds that photo now --
 the library still has it, the library's hidden tag does not withhold it, it is still a photo item or under a folder item
-(collections.holding) and its row still has the path it was frozen with (a restored library reuses ids) -- or
+(collections.holding) and its row still has the document id it was frozen with (a restored library reuses ids; a rename keeps it) -- or
 NotFound, and that item's kept picture is dropped. The picture is made once for each link, item and row stamp
 (photos.public_copy: at most 2,048 px, from its pixels alone; a photo written since is made again) and kept in the
 collections file's folder, `shared/<link id>/`, so a second view reads no photo file; a link revoked takes its pictures
@@ -216,18 +216,18 @@ def picture(data_folder, link, n, address):
     item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
     if item is None:
         raise NotFound(NO_PICTURE)
-    (photo_id, frozen), folder = item, _pictures(data_folder, link.id)
+    (photo_id, document), folder = item, _pictures(data_folder, link.id)
     library = library_of(data_folder, link)
     try:
         held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], hidden_tag(library))
         row = photos.shared_row(library, photo_id) if held else None
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
         row = None
-    if row is None or not paths.same(row[0], frozen):
+    if row is None or row[0] != document:
         thumbs.remove(folder, n)
         raise NotFound(NO_PICTURE)
     _stored, native, mtime, size = row
-    key = thumbs.short_hash(frozen)
+    key = thumbs.short_hash(document)
     kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
         return kept

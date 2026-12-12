@@ -42,7 +42,7 @@ _TABLES = (
 
 #: A public link of a collection (tagpup.services.share_links): its token stored as its SHA-256 alone, who made it and
 #: when, when it ends (NULL: never) or was revoked, the options a later cut's Share sheet sets, and the photos it holds,
-#: frozen when it was made (`share_items`: item `n`, from 1, is a photo id and its path as its row held it then).
+#: frozen when it was made (`share_items`: item `n`, from 1, is a photo id and its document id as its row held it then).
 _SHARES = (
     """CREATE TABLE shares (id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE,
            collection_id INTEGER NOT NULL, made_by TEXT NOT NULL, made_at TEXT NOT NULL, expires_at TEXT,
@@ -51,7 +51,7 @@ _SHARES = (
            clips INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', updated_at TEXT)""",
     "CREATE INDEX shares_by_collection ON shares(collection_id)",
     """CREATE TABLE share_items (share_id INTEGER NOT NULL, n INTEGER NOT NULL, photo_id INTEGER NOT NULL,
-           path TEXT NOT NULL, PRIMARY KEY (share_id, n)) WITHOUT ROWID""",
+           document_id TEXT NOT NULL, PRIMARY KEY (share_id, n)) WITHOUT ROWID""",
 )
 _TABLES += _SHARES
 #: A file of version 1 brought up to 2: the links' tables added, nothing else touched.
