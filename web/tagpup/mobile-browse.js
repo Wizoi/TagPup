@@ -1,6 +1,6 @@
 /**
- * The phone's Browse screen (docs/plans/phone-viewer.md, Screens 2): a search box and four big rows, Folders, Keywords,
- * People and Dates, each opening its section one level at a time. A level is a step in history (mobile-screens.js
+ * The phone's Browse screen (docs/plans/phone-viewer.md, Screens 2): a search box, All photos (the Grid on the whole
+ * library) and four big rows, Folders, Keywords, People and Dates, each opening its section one level at a time. A level is a step in history (mobile-screens.js
  * `openScreen` with the place [section, row ids...]), so the phone's Back goes up one level; the bar above the rows
  * names the path and goes up too. Every level has "Show these photos", which, like Search, opens the Grid on a view.
  *
@@ -10,7 +10,7 @@
  * index is kept while its levels are walked; a reply to an older ask is dropped, so a slow reply cannot draw over a
  * newer one, and a read that fails says so with Try again rather than showing an empty list.
  *
- * Each row shows a cover, the first photo of the row's source (GET /api/library/covers; docs/plans/phone-redesign.md, cut
+ * Each row shows a cover, the newest photo of the row's source (GET /api/library/covers; docs/plans/phone-redesign.md, cut
  * 2), in a box of fixed size whose placeholder is there first, so nothing moves when it lands. Covers are asked only for the
  * rows within about two screens (one IntersectionObserver), at most 24 an ask and two asks out at once, and only while
  * Browse is shown with no sheet over it; each answer is kept per section (`state.sections[name].covers`), a row scrolled
@@ -20,7 +20,7 @@
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { DEFAULT_MEDIA, DEFAULT_ORDER, MAX_WORDS, searchAsksSomething, searchValue, searchWords, viewSpecFromSearch }
+import { DEFAULT_MEDIA, MAX_WORDS, searchAsksSomething, searchValue, searchWords, viewSpecFromSearch }
     from './library-source.js';
 import { compress, indexSection, peopleGroupIds, rowTree, sectionRows, specOfMembers, withRowsUnder } from './navigator-model.js';
 import { state } from './mobile-state.js';
@@ -45,11 +45,18 @@ const STRIP_PEOPLE = 24;
 
 const byId = (id) => document.getElementById(id);
 
+/**
+ * The order a view opens in on the phone: newest first (the owner, 2026-12-12: people look for recent photos more than old
+ * ones; oldest first is a choice in the Filter sheet's head). An address that names no order still reads as the desktop's
+ * (library-source.js DEFAULT_ORDER): a link means one thing on both pages.
+ */
+export const PHONE_ORDER = 'taken-desc';
+
 /** A view as the page holds it: the names of library-source.js, in one order (mobile-screens.js compares places). */
 export function viewOf(spec) {
     return {
         kind: spec.kind, value: spec.value ?? null, recursive: Boolean(spec.recursive),
-        order: spec.order || DEFAULT_ORDER, media: spec.media || DEFAULT_MEDIA,
+        order: spec.order || PHONE_ORDER, media: spec.media || DEFAULT_MEDIA,
     };
 }
 
@@ -336,7 +343,7 @@ export function showBrowse() {
     drawLevel(place);
 }
 
-/** The four sections, Search, the People strip, the path's Back, Try again, and the watch on the covers. */
+/** All photos, the four sections, Search, the People strip, the path's Back, Try again, and the watch on the covers. */
 export function wireBrowse() {
     const seeAll = buildElement('button', { className: 'browse-people-all', attrs: { type: 'button' }, text: 'See all' });
     seeAll.addEventListener('click', () => {
@@ -350,6 +357,9 @@ export function wireBrowse() {
         buildElement('div', { className: 'browse-people-row' }),
     ]));
     state.covers.observer = new IntersectionObserver(nearing, { rootMargin: COVERS_AHEAD });
+    byId('browse-all').addEventListener('click', () => {
+        if (state.screen === 'browse' && state.place === null) showPhotos({ kind: 'all' });
+    });
     for (const button of document.querySelectorAll('[data-section]')) {
         button.addEventListener('click', () => {
             if (state.screen === 'browse' && state.place === null) openScreen('browse', [button.dataset.section]);

@@ -164,9 +164,10 @@ async function forward(ctx) {
   await settle(ctx);
 }
 
-/** Browse's Filter tab: the Grid on the whole library and the sheet over it, its People read. */
+/** Library's All photos, then the Filter chip: the Grid on the whole library and the sheet over it, its People read. */
 async function openFilter(ctx) {
-  await tap(ctx, tab(ctx, "filter"));
+  await tap(ctx, el(ctx, "browse-all"));
+  await tap(ctx, filterChip(ctx));
   await settle(ctx);
   assert.deepEqual(shown(ctx), ["grid"]);
   assert.ok(sheetOpen(ctx));
@@ -247,7 +248,7 @@ describe("filtering the library on the phone", () => {
       assert.equal(pageState(ctx).place.kind, kind);
       const steps = ctx.window.history.length;
       const reads = idsAsked(ctx);
-      await tap(ctx, tab(ctx, "filter"));
+      await tap(ctx, filterChip(ctx));
       assert.ok(sheetOpen(ctx));
       assert.equal(ctx.window.history.length, steps + 1, `${kind}: the sheet's step, no new Grid step`);
       assert.equal(idsAsked(ctx), reads, `${kind}: the photos are not read again`);
@@ -474,7 +475,7 @@ describe("filtering the library on the phone", () => {
       "the filter is not carried in the address");
 
     const beta = await phone(t, { url: BETA_PAGE });
-    await tap(beta, tab(beta, "grid"));
+    await tap(beta, el(beta, "browse-all"));
     assert.deepEqual(chips(beta), []);
     assert.equal(pageState(beta).filter.size, 0);
     await tap(beta, filterChip(beta));

@@ -10,7 +10,7 @@ import { advance, click, flush, loadApp, pageExports } from "./harness.mjs";
 export const PHONE_PAGE = "http://localhost:8090/alpha/mobile.html";
 
 export const el = (ctx, id) => ctx.document.getElementById(id);
-/** A tab of the bar at the foot of the page (mobile-tabs.js), by the screen it opens: browse, grid, filter. */
+/** A tab of the bar at the foot of the page (mobile-tabs.js), by the screen it opens: today, browse, collections. */
 export const tab = (ctx, name) => ctx.document.querySelector(`#tabs [data-tab="${name}"]`);
 /** The library pill, the top bar's title (mobile-library.js): a tap opens the list of libraries. */
 export const pill = (ctx) => ctx.document.getElementById("bar-library");

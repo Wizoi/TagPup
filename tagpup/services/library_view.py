@@ -28,8 +28,8 @@ TOTAL; `cards` turns any list of ids into cards.
   (or one read of a derived table) and a pass in memory -- the keywords' with the count of the photos with no keyword
   beside them, in the same snapshot; native paths, tag paths and names out, never ids. The folders also name the
   folders the library's index queue holds, marked, a folder just added among them before it holds a photo (_folders).
-* **A browse row's cover**: `covers(library, section, rows)`, the first photo of each row's own source, as `ids` orders it,
-  and its thumbnail's URL: a handful of rows near the phone's screen at a time, ids alone in one transaction.
+* **A browse row's cover**: `covers(library, section, rows)`, the newest photo of each row's own source, the first the
+  phone's Grid shows of it (newest first, `taken-desc`), and its thumbnail's URL: a handful of rows near the phone's screen at a time, ids alone in one transaction.
 * **What fails, and how it says so**: a root this machine does not place raises paths.RootsError, whose
   sentence the web layer's gate answers first; a request that cannot mean anything is `Refused`, with why. Reads
   only, on a read-only connection: nothing here migrates or writes a library.
@@ -477,8 +477,9 @@ ROWS_SAID = ("rows are a list of {\"id\": the row's id, \"kind\": ..., \"value\"
 
 def covers(library, section, rows, withheld=None):
     """{"section", "covers": [{"id", "photo", "thumb"}]}: for each browse row of `section` (SECTIONS) the page names,
-    the first photo of the row's own source -- the photos a tap on the row opens -- in the views' order (by Date Taken,
-    as `ids` answers a view opened with no order) and the URL of its thumbnail (thumbnails.url: a clip's is its poster),
+    the newest photo of the row's own source -- the photos a tap on the row opens, the first of them as the phone's Grid
+    opens them, newest first (store.TAKEN_DESC: the undated after the dated, the last by id first; the owner, 2026-12-12:
+    a person's cover is who they are now, not their earliest photo) -- and the URL of its thumbnail (thumbnails.url: a clip's is its poster),
     in the order asked. `photo` and `thumb` are None for a row whose source holds no photo now: a folder emptied, a tag
     no photo carries any more, a row the library no longer has.
 
@@ -487,7 +488,7 @@ def covers(library, section, rows, withheld=None):
     source as the page would open it (`specOfMembers`: one source, or a union of the rows under it); a row named twice is
     once. Refused for anything else, with why. Every row's first photo is read in ONE transaction, ids alone
     (store.all_ids, the read `ids` makes, capped at one), and their stamps in one more read of it (store.card_rows): no
-    BLOB, no card, no disk looked at. The rows of the phone's Browse are counted per level (the widest of the live
+    BLOB, no card, no disk looked at; `p.taken` is indexed, read either way. The rows of the phone's Browse are counted per level (the widest of the live
     libraries, 2026-11-23: 257 keywords, 203 folders), so the page asks for those near its screen, never a level whole."""
     if section not in SECTIONS:
         raise Refused("section must be one of %s." % ", ".join(SECTIONS))
@@ -497,7 +498,7 @@ def covers(library, section, rows, withheld=None):
     conn = _open(library, withheld)
     try:
         db.begin(conn)
-        first = {row_id: store.all_ids(conn, source, 1)[0] for row_id, source in asked}
+        first = {row_id: store.all_ids(conn, source, 1, store.TAKEN_DESC)[0] for row_id, source in asked}
         stamps = store.card_rows(conn, [found[0] for found in first.values() if found])
     finally:
         conn.close()

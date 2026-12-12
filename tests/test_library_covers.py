@@ -1,6 +1,7 @@
 """The phone's Browse rows get a cover (docs/plans/phone-redesign.md, cut 2): GET /api/library/covers answers, for each row
-the page names, the first photo of the row's own source -- what a tap on the row opens -- in the views' order (by Date
-Taken, the undated after the dated) and its thumbnail's URL (thumbnails.url, a clip's being its poster), in the order
+the page names, the newest photo of the row's own source -- what a tap on the row opens, first as the phone's Grid opens it,
+newest first (by Date Taken, the undated after the dated; the owner, 2026-12-12: a person's cover is who they are now, not
+their earliest photo) -- and its thumbnail's URL (thumbnails.url, a clip's being its poster), in the order
 asked (tagpup.services.library_view.covers).
 
 The owner scrolls Browse: the page asks for the covers of the rows near the screen, at most 24 at a time. A row whose source
@@ -41,7 +42,7 @@ class BrowseRowCovers(unittest.TestCase):
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree("Trips/Coast", "Trips/Empty", WREN, face_root="People")
         photo = self.vl.photo
-        # Made in this order so that the lowest id is not the first by Date Taken: the undated comes after the dated.
+        # Made in this order so that the highest id is not the newest by Date Taken: the undated comes after the dated.
         self.jetty = photo("Coast", "jetty.jpg")
         self.pier = photo("Coast", "pier.jpg", "2024:03:01 10:00:00", tags=["Trips/Coast"])
         self.dawn = photo("Coast", "dawn.jpg", "2024:01:05 07:00:00", tags=["Trips/Coast", WREN])
@@ -77,22 +78,22 @@ class BrowseRowCovers(unittest.TestCase):
     def folder(row_id, path, recursive=False):
         return {"id": row_id, "kind": "folder", "value": path, "recursive": recursive}
 
-    def test_each_row_gets_the_first_photo_its_tap_opens_by_date_taken_in_the_order_asked(self):
+    def test_each_row_gets_the_newest_photo_its_tap_opens_by_date_taken_in_the_order_asked(self):
         reply = self.ask("folders", [self.folder("f:lake", self.lake), self.folder("f:coast", self.coast),
                                      self.folder("f:pictures", self.vl.pictures, recursive=True)])
         self.assertEqual("folders", reply["section"])
         self.assertEqual(["f:lake", "f:coast", "f:pictures"], [each["id"] for each in reply["covers"]])
         lake, coast, pictures = reply["covers"]
-        self.assertEqual(self.dawn, coast["photo"], "the earliest Date Taken, not the lowest id (an undated photo)")
-        self.assertEqual(self.reeds, lake["photo"], "a folder of undated photos: the first by id")
-        self.assertEqual(self.swim, pictures["photo"], "a folder with its subfolders: the earliest of them all")
-        self.assertEqual(self.thumb_of(self.dawn), coast["thumb"])
-        self.assertTrue(coast["thumb"].startswith("/api/photo-thumb?id=%d" % self.dawn), coast["thumb"])
+        self.assertEqual(self.pier, coast["photo"], "the latest Date Taken, not the highest id (an undated photo)")
+        self.assertEqual(self.shore, lake["photo"], "a folder of undated photos: the last by id")
+        self.assertEqual(self.pier, pictures["photo"], "a folder with its subfolders: the newest of them all")
+        self.assertEqual(self.thumb_of(self.pier), coast["thumb"])
+        self.assertTrue(coast["thumb"].startswith("/api/photo-thumb?id=%d" % self.pier), coast["thumb"])
         for section, row, first in (
-                ("keywords", {"id": "k:Trips", "kind": "keyword", "value": "Trips"}, self.dawn),
+                ("keywords", {"id": "k:Trips", "kind": "keyword", "value": "Trips"}, self.pier),
                 ("people", {"id": "p:1", "kind": "person", "value": WREN}, self.dawn),
-                ("dates", {"id": "y:2024", "kind": "year", "value": "2024"}, self.dawn),
-                ("dates", {"id": "m:2024-03", "kind": "month", "value": "2024-03"}, self.pier)):
+                ("dates", {"id": "y:2024", "kind": "year", "value": "2024"}, self.pier),
+                ("dates", {"id": "m:2024-01", "kind": "month", "value": "2024-01"}, self.dawn)):
             self.assertEqual({row["id"]: first}, self.covers(section, [row]), row)
 
     def test_a_clips_cover_is_its_own_id_and_the_thumbnail_url_that_serves_its_poster(self):
@@ -109,15 +110,15 @@ class BrowseRowCovers(unittest.TestCase):
                 self.folder("f:gone", os.path.join(self.vl.pictures, "Gone")),
                 {"id": "k:Trips/Coast", "kind": "keyword", "value": "Trips/Coast"}]
         reply = self.ask("keywords", rows)
-        self.assertEqual([None] * 5 + [self.dawn], [each["photo"] for each in reply["covers"]])
+        self.assertEqual([None] * 5 + [self.pier], [each["photo"] for each in reply["covers"]])
         self.assertEqual([None] * 5, [each["thumb"] for each in reply["covers"][:5]])
 
-    def test_a_union_of_folders_is_covered_by_the_first_photo_of_them_all(self):
+    def test_a_union_of_folders_is_covered_by_the_newest_photo_of_them_all(self):
         union = {"id": "sel", "kind": "any_of",
                  "value": [{"kind": "folder", "value": self.lake}, {"kind": "folder", "value": self.coast}]}
-        self.assertEqual({"sel": self.dawn}, self.covers("folders", [union]))
+        self.assertEqual({"sel": self.pier}, self.covers("folders", [union]))
         undated = dict(union, value=[{"kind": "folder", "value": self.lake}, {"kind": "folder", "value": self.lake}])
-        self.assertEqual({"sel": self.reeds}, self.covers("folders", [undated]), "one folder named twice is that folder")
+        self.assertEqual({"sel": self.shore}, self.covers("folders", [undated]), "one folder named twice is that folder")
 
     def test_a_row_named_twice_is_answered_once_in_its_first_place(self):
         reply = self.ask("folders", [self.folder("f:coast", self.coast), self.folder("f:lake", self.lake),
@@ -126,16 +127,18 @@ class BrowseRowCovers(unittest.TestCase):
 
     def test_a_photo_added_afterwards_is_the_next_asks_cover_nothing_stored(self):
         row = [self.folder("f:coast", self.coast)]
-        self.assertEqual({"f:coast": self.dawn}, self.covers("folders", row))
-        earlier = self.vl.photo("Coast", "frost.jpg", "2023:12:24 08:00:00")
-        self.assertEqual({"f:coast": earlier}, self.covers("folders", row))
+        self.assertEqual({"f:coast": self.pier}, self.covers("folders", row))
+        later = self.vl.photo("Coast", "frost.jpg", "2024:12:24 08:00:00")
+        self.assertEqual({"f:coast": later}, self.covers("folders", row))
+        self.vl.photo("Coast", "older.jpg", "2020:12:24 08:00:00")
+        self.assertEqual({"f:coast": later}, self.covers("folders", row), "an older photo added is not the cover")
 
     def test_each_library_answers_from_its_own_photos(self):
         other = ViewLibrary(self, "harbour", home=self.home)
         theirs = other.photo("Coast", "dawn.jpg", "2020:01:01 00:00:00", at=os.path.join(self.coast, "dawn.jpg"))
         row = [self.folder("f:coast", self.coast)]
         self.assertEqual({"f:coast": theirs}, self.covers("folders", row, library="harbour"))
-        self.assertEqual({"f:coast": self.dawn}, self.covers("folders", row))
+        self.assertEqual({"f:coast": self.pier}, self.covers("folders", row))
 
     def test_twenty_four_rows_are_answered_and_twenty_five_refused(self):
         rows = [self.folder("f:%d" % n, self.coast) for n in range(library_view.MAX_COVERS)]
@@ -196,7 +199,7 @@ class ARootedLibrarysCovers(unittest.TestCase):
 
     def test_a_folder_row_in_the_previous_places_spelling_has_the_same_cover(self):
         first = self.cover(self.folder)
-        self.assertEqual(library_view.ids(self.library, "folder", self.folder, False, cap=1)["ids"], [first])
+        self.assertEqual(library_view.ids(self.library, "folder", self.folder, False, cap=1, order="taken-desc")["ids"], [first])
         copy = os.path.join(self.home.root, "Copy", "Pictures")
         shutil.copytree(self.side.pictures, copy, copy_function=shutil.copy2)
         config.set_location(rl.NAME, copy)

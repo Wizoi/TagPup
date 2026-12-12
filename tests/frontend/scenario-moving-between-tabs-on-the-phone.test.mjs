@@ -1,16 +1,18 @@
 /**
  * Owner scenario: on the phone page (web/tagpup/mobile.html, docs/plans/phone-redesign.md cut 1) the owner moves
  * between its screens by the bar of tabs at the foot of the screen (web/tagpup/mobile-tabs.js): Today (mobile-today.js,
- * docs/plans/on-this-day.md cut 6), Library (Browse), Photos (the Grid) and Filter (cut 3's sheet over the Grid, web/tagpup/mobile-filter.js). The list of libraries is the top
- * bar's library pill's (docs/plans/workbench-first-slice.md, S6), a step among the tabs' steps, no tab lit on it.
+ * docs/plans/on-this-day.md cut 6), Library (Browse) and Collections. The Grid has no tab of its own (the owner, 2026-12-12):
+ * Library's All photos opens it on the whole library, newest first, and Library is lit over it; its Filter is the chip
+ * above the grid (web/tagpup/mobile-filter.js). The list of libraries is the top bar's library pill's
+ * (docs/plans/workbench-first-slice.md, S6), a step among the tabs' steps, no tab lit on it.
  *
  * - A page on a library opens on Today, its tab lit (DECISIONS 2026-12-07, THE PHONE OPENS ON TODAY); a page on no library shows the list of libraries and no bar.
  * - A press is a step of history (mobile-screens.js openScreen): Back goes to the screen the tab was pressed on, the lit
  *   tab following, down to the page's first step, as before the bar. Rapid presses add a step for each change of tab and
  *   none for the tab already shown.
- * - Photos opens the Grid on the view it showed last, or on the whole library before any.
- * - Filter from Browse opens the Grid on the whole library with the Filter sheet over it, two steps: Back closes the sheet,
- *   a second Back leaves the Grid. What the sheet does is the filtering scenario's (scenario-filtering-on-the-phone).
+ * - All photos opens the Grid on the whole library, newest first; its Filter chip opens the sheet over it, a step of its
+ *   own: Back closes the sheet, a second Back leaves the Grid. What the sheet does is the filtering scenario's
+ *   (scenario-filtering-on-the-phone).
  * - The Photo screen has no bar (the picture on its own canvas); Back to the Grid shows it again.
  * - A phone turned on its side keeps the bar and the screen: nothing is opened or read again.
  *
@@ -43,6 +45,12 @@ async function back(ctx) {
   await settle(ctx);
 }
 
+/** All photos on Library: the Grid on the whole library. */
+async function allPhotos(ctx) {
+  if (shown(ctx).join() !== "browse") await press(ctx, tab(ctx, "browse"));
+  await press(ctx, el(ctx, "browse-all"));
+}
+
 /** The page on the library alpha, opened at `url`: a keyword of three photos, the whole library of six. */
 async function phone(t, url = PHONE_PAGE) {
   const server = new FakeServer()
@@ -64,33 +72,49 @@ async function phone(t, url = PHONE_PAGE) {
 afterEach(() => closeAllApps());
 
 describe("moving between the tabs of the phone page", () => {
-  test("a page on a library opens on Today: the bar of five, Today lit; Filter opens its sheet over the Grid", async (t) => {
+  test("a page on a library opens on Today: the bar of three, Today lit; All photos opens the Grid newest first, Library lit, its Filter chip the sheet", async (t) => {
     const ctx = await phone(t);
     const sheetOpen = () => !el(ctx, "filter-sheet").classList.contains("hidden");
 
     assert.deepEqual(shown(ctx), ["today"]);
     assert.ok(barShown(ctx));
     assert.deepEqual([...ctx.document.querySelectorAll("#tabs [data-tab]")].map((b) => b.textContent),
-      ["Today", "Library", "Photos", "Filter", "Collections"]);
+      ["Today", "Library", "Collections"]);
     assert.deepEqual(lit(ctx), ["today"]);
-    assert.ok(!tab(ctx, "filter").disabled);
     assert.equal(tab(ctx, "library"), null, "the list of libraries is the top bar's pill, not a tab");
     assert.equal(el(ctx, "bar-library-name").textContent, "alpha", "the pill names the library");
-    assert.ok(!sheetOpen());
+
+    await allPhotos(ctx);
+    assert.deepEqual([shown(ctx), lit(ctx)], [["grid"], ["browse"]], "the library's photos, under Library");
+    assert.equal(el(ctx, "grid-heading").textContent, "The whole library");
+    assert.equal(el(ctx, "grid-order").value, "taken-desc", "newest first");
+    assert.ok(idsAsked(ctx).every((u) => /order=taken-desc/.test(u)), idsAsked(ctx).join(" "));
 
     const steps = ctx.window.history.length;
-    click(ctx.window, tab(ctx, "filter"));
-    await press(ctx, tab(ctx, "filter"));
-    assert.deepEqual(shown(ctx), ["grid"]);
+    const chip = () => el(ctx, "grid-chips").querySelector(".grid-chip-filter");
+    click(ctx.window, chip());
+    await press(ctx, chip());
     assert.ok(sheetOpen(), "the sheet over the Grid");
-    assert.equal(el(ctx, "grid-heading").textContent, "The whole library");
-    assert.equal(ctx.window.history.length, steps + 2, "the Grid and the sheet over it, two steps however fast the presses");
+    assert.equal(ctx.window.history.length, steps + 1, "the sheet's step, however fast the taps");
 
     await back(ctx);
     assert.deepEqual(shown(ctx), ["grid"]);
     assert.ok(!sheetOpen(), "Back closes the sheet first");
     await back(ctx);
-    assert.deepEqual([shown(ctx), lit(ctx)], [["today"], ["today"]], "a second Back leaves the Grid");
+    assert.deepEqual([shown(ctx), lit(ctx)], [["browse"], ["browse"]], "a second Back leaves the Grid");
+  });
+
+  test("oldest first is still a choice, kept by Back to the Grid", async (t) => {
+    const ctx = await phone(t);
+    await allPhotos(ctx);
+    const order = el(ctx, "grid-order");
+    order.value = "taken";
+    order.dispatchEvent(new ctx.window.Event("change"));
+    await settle(ctx);
+    assert.ok(/order=/.test(idsAsked(ctx)[0]) && !/order=/.test(idsAsked(ctx).at(-1)), "read again oldest first, the address's default");
+    await press(ctx, el(ctx, "grid-cards").querySelector(".phone-card[data-id]"));
+    await back(ctx);
+    assert.equal(el(ctx, "grid-order").value, "taken");
   });
 
   test("a page on no library shows the list of libraries and no bar", async (t) => {
@@ -104,30 +128,24 @@ describe("moving between the tabs of the phone page", () => {
     const ctx = await phone(t);
     const first = ctx.window.history.length;
 
-    for (let i = 0; i < 3; i += 1) click(ctx.window, tab(ctx, "grid"));
+    for (let i = 0; i < 3; i += 1) click(ctx.window, tab(ctx, "collections"));
     await settle(ctx);
-    assert.deepEqual(shown(ctx), ["grid"]);
-    assert.deepEqual(lit(ctx), ["grid"]);
-    assert.equal(ctx.window.history.length, first + 1, "three presses of Photos, one step");
-    assert.equal(el(ctx, "grid-heading").textContent, "The whole library", "before any view, the whole library");
-    assert.equal(el(ctx, "grid-count").textContent, "6 photos");
-    assert.equal(idsAsked(ctx).length, 1, "read once");
+    assert.deepEqual([shown(ctx), lit(ctx)], [["collections"], ["collections"]]);
+    assert.equal(ctx.window.history.length, first + 1, "three presses of Collections, one step");
 
     click(ctx.window, pill(ctx));
     click(ctx.window, pill(ctx));
     await settle(ctx);
     click(ctx.window, tab(ctx, "browse"));
     await settle(ctx);
-    assert.deepEqual(shown(ctx), ["browse"]);
-    assert.deepEqual(lit(ctx), ["browse"]);
+    assert.deepEqual([shown(ctx), lit(ctx)], [["browse"], ["browse"]]);
     assert.equal(ctx.window.history.length, first + 3, "a step for each change of screen, none for one pressed again");
 
     await back(ctx);
     assert.deepEqual([shown(ctx), lit(ctx)], [["library"], []], "the pill's list, no tab lit");
     assert.ok(barShown(ctx));
     await back(ctx);
-    assert.deepEqual([shown(ctx), lit(ctx)], [["grid"], ["grid"]]);
-    assert.equal(el(ctx, "grid-count").textContent, "6 photos");
+    assert.deepEqual([shown(ctx), lit(ctx)], [["collections"], ["collections"]]);
     await back(ctx);
     assert.deepEqual([shown(ctx), lit(ctx)], [["today"], ["today"]]);
     assert.ok(el(ctx, "bar-back").classList.contains("hidden"), "Today, the screen the page opened on, has no Back of its own");
@@ -153,27 +171,9 @@ describe("moving between the tabs of the phone page", () => {
     assert.ok(!el(ctx, "browse-level").classList.contains("hidden"), "Back is the level it was pressed on");
   });
 
-  test("Photos opens the Grid on the view it showed last", async (t) => {
-    const ctx = await phone(t);
-    await press(ctx, tab(ctx, "browse"));
-    await press(ctx, ctx.document.querySelector('[data-section="keywords"]'));
-    await press(ctx, [...el(ctx, "browse-rows").querySelectorAll(".browse-item")].find((r) => r.textContent.includes("Events")));
-    await press(ctx, el(ctx, "browse-show"));
-    assert.deepEqual([shown(ctx), lit(ctx)], [["grid"], ["grid"]]);
-    const heading = el(ctx, "grid-heading").textContent;
-    assert.notEqual(heading, "The whole library");
-
-    await press(ctx, tab(ctx, "browse"));
-    await press(ctx, tab(ctx, "grid"));
-    assert.deepEqual(shown(ctx), ["grid"]);
-    assert.equal(el(ctx, "grid-heading").textContent, heading, "the keyword's photos, not the whole library");
-    assert.equal(el(ctx, "grid-count").textContent, "3 photos");
-    assert.ok(idsAsked(ctx).every((u) => !/kind=all/.test(u)));
-  });
-
   test("the Photo screen has no bar; Back to the Grid shows it again", async (t) => {
     const ctx = await phone(t);
-    await press(ctx, tab(ctx, "grid"));
+    await allPhotos(ctx);
     await press(ctx, el(ctx, "grid-cards").querySelector(".phone-card[data-id]"));
     assert.deepEqual(shown(ctx), ["photo"]);
     assert.ok(!barShown(ctx), "the picture on its own canvas");
@@ -181,12 +181,12 @@ describe("moving between the tabs of the phone page", () => {
     await back(ctx);
     assert.deepEqual(shown(ctx), ["grid"]);
     assert.ok(barShown(ctx));
-    assert.deepEqual(lit(ctx), ["grid"]);
+    assert.deepEqual(lit(ctx), ["browse"]);
   });
 
   test("a phone turned on its side keeps the bar and the screen, nothing opened or read again", async (t) => {
     const ctx = await phone(t);
-    await press(ctx, tab(ctx, "grid"));
+    await allPhotos(ctx);
     const steps = ctx.window.history.length;
     const asked = idsAsked(ctx).length;
 
@@ -194,7 +194,7 @@ describe("moving between the tabs of the phone page", () => {
     ctx.window.dispatchEvent(new ctx.window.Event("resize"));
     await settle(ctx, 200);
 
-    assert.deepEqual([shown(ctx), lit(ctx)], [["grid"], ["grid"]]);
+    assert.deepEqual([shown(ctx), lit(ctx)], [["grid"], ["browse"]]);
     assert.ok(barShown(ctx));
     assert.equal(ctx.window.history.length, steps);
     assert.equal(idsAsked(ctx).length, asked);
