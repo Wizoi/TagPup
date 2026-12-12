@@ -413,7 +413,7 @@ _SCENARIO_FILES = {
     "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
     "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
-    "I27": "test_recording_what_family_look_at",
+    "I27": "test_recording_what_family_look_at usage-recording",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "

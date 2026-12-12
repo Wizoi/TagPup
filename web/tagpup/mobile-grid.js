@@ -15,6 +15,7 @@
  */
 import { icon } from './common/icons.js';
 import { api } from './common/api.js';
+import { usage } from './common/usage.js';
 import { buildElement } from './common/dom.js';
 import {
     LIBRARY_MEDIA, LIBRARY_ORDERS, cardAt, destroyLibrary, forgetCards, indexOfCardKey, libraryCardKey,
@@ -123,10 +124,12 @@ function buildCard(record, index) {
     if (state.photos && state.photos.videos.has(record.id)) picture.append(buildElement('span', { className: 'phone-card-play', attrs: { 'aria-label': 'Video' } }, [icon('play')]));
     const stale = staleText(record.stale);
     if (stale) picture.append(buildElement('span', { className: 'phone-card-stale', text: stale }));
-    return buildElement('button', {
+    const card = buildElement('button', {
         className: `phone-card${record.stale === 'missing' ? ' stale-missing' : ''}`,
         attrs: { type: 'button' }, data: { id: record.id, at: index },
     }, [picture, buildElement('span', { className: 'phone-card-name', text: record.name || '' })]);
+    usage.watch(card, record.id);
+    return card;
 }
 
 /** A choice of order or of Photos/Clips: the view's place in this step, read again from the top. */

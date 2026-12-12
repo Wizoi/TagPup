@@ -4,6 +4,7 @@
 // selecting does across all of them.
 import { icon } from './common/icons.js';
 import { api } from './common/api.js';
+import { usage } from './common/usage.js';
 import { buildElement } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { baseName, pathKey } from './common/paths.js';
@@ -401,6 +402,7 @@ function buildThumbnailCard(photo) {
     }
     card.setAttribute('data-path', photo.path);
     if (inLibrary) card.setAttribute('data-id', String(photo.id));
+    if (inLibrary) usage.watch(card, photo.id);
 
     const chkContainer = document.createElement('div');
     chkContainer.className = 'thumbnail-checkbox-container';

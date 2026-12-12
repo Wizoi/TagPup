@@ -1,6 +1,7 @@
 // TagPup's page: the open photo -- its details, tags, faces and zoom, carrying tags
 // forward, opening, rotating and deleting it.
 import { api } from './common/api.js';
+import { usage } from './common/usage.js';
 import { can } from './common/me.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -334,6 +335,7 @@ function showLibraryRecord(lib, record) {
     lib.activeId = record.id;
     lib.previous = null;
     showPhoto(record.path);
+    usage.opened(record.id);
     notePhoto(record.id);
     readPreviousOf(lib, record.id);
 }

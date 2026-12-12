@@ -268,6 +268,18 @@ function apiFetch(path, options) {
     return sendTracked(url, options).then(res => (announceRefused(res, url), res));
 }
 
+/**
+ * A report the page does not wait on (web/common/usage.js): `body` POSTed as JSON to `path` under the page's library,
+ * with keepalive so it is sent as the page goes. Not a write: no `tagpup:writes`, no wait through an update, no move to
+ * sign in at a 401. Resolves to the Response, or null when it could not be sent; never rejects.
+ */
+function apiReport(path, body) {
+    if (!pageLibrary()) return Promise.resolve(null);
+    const options = fromThePage({ method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body) });
+    return fetch(apiUrl(path), options).then(res => (announceVersion(res), res), () => null);
+}
+
 /** A refusal of a library's route (403): announced, for what the page offers to be asked again (me.js). */
 function announceRefused(res, url) {
     if (!res || res.status !== 403 || typeof document === 'undefined') return;
@@ -388,6 +400,7 @@ export const api = Object.freeze({
     fetch: apiFetch,
     json: apiJson,
     answered: apiAnswered,
+    report: apiReport,
     site: Object.freeze({
         url: siteUrl,
         fetch: siteFetch,
