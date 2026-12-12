@@ -176,15 +176,19 @@ def among_of(library, among):
 
 
 def _with_people(conn, reply):
-    """`reply` with each pick's people (store.people: one statement for every pick) and everyone of them once beside the
-    cards, as person_ids.Directory names them."""
-    picks = [pick for card in reply["years"] for pick in card["picks"]]
+    """`reply` with each pick's people and everyone of them once beside the cards (people_of)."""
+    reply["people"] = people_of(conn, [pick for card in reply["years"] for pick in card["picks"]])
+    return reply
+
+
+def people_of(conn, picks):
+    """Everyone on `picks` (pick_of's dicts) once, as person_ids.Directory names them, each pick given its `people` (store.people:
+    one statement for every pick): what the export names (#3977), Today's cards and Recent's folders alike."""
     held = store.people(conn, [pick["id"] for pick in picks])
     for pick in picks:
         pick["people"] = held.get(pick["id"], [])
     shown = {person for ids in held.values() for person in ids}
-    reply["people"] = [record for record in person_ids.Directory.read(conn).records() if record["id"] in shown]
-    return reply
+    return [record for record in person_ids.Directory.read(conn).records() if record["id"] in shown]
 
 
 def _story(conn, md, date, scope, hidden):
@@ -252,9 +256,28 @@ def _title(pick):
     front (and the dash after it); None for a folder with no date in front or nothing after it (#4087)."""
     if pick.title:
         return pick.title
-    folder = paths.row_name(paths.row_parent(pick.path))
+    return undated(paths.row_name(paths.row_parent(pick.path)))
+
+
+def undated(folder):
+    """A folder's name without the date in front and the dash after it ("2016-12-08 - Decorating" says "Decorating"; the
+    owner's folders are named so); None for a name with no date in front or nothing after it: Today's card titles and
+    Recent's folders."""
     dated = _FOLDER_DATE.match(folder)
     return (folder[dated.end():].lstrip(" -_.") or None) if dated else None
+
+
+def best(held):
+    """The picks of `held` (store Picks of one card or folder, its undated photos left out): its bursts folded, best first,
+    at most PICKS (_rank)."""
+    return sorted(_folded([pick for pick in held if pick.taken]), key=_rank)[:PICKS]
+
+
+def pick_of(pick):
+    """A pick as a reply carries it: what the stage, the wall, the print shown large and the export read."""
+    return {"id": pick.id, "path": pick.path, "taken": pick.taken, "kind": pick.kind,
+            "thumb": thumbnails.url(pick.id, pick.mtime), "width": pick.width, "height": pick.height, "mtime": pick.mtime,
+            "faces": pick.faces, "focus": _focus(pick)}
 
 
 def _focus(pick):
@@ -284,12 +307,10 @@ def _reply(window, found, date, shown=None, reason=None):
     cards = []
     for year in sorted(years, reverse=True):
         held = years[year]
-        chosen = sorted(_folded(held), key=_rank)[:PICKS]
+        chosen = best(held)
         cards.append({"year": year, "ago": date.year - year, "title": _title(chosen[0]),
                       "window": _described((window[0], window[1], year, year)),
-                      "picks": [{"id": pick.id, "path": pick.path, "taken": pick.taken, "kind": pick.kind,
-                                 "thumb": thumbnails.url(pick.id, pick.mtime), "width": pick.width, "height": pick.height,
-                                 "mtime": pick.mtime, "faces": pick.faces, "focus": _focus(pick)} for pick in chosen],
+                      "picks": [pick_of(pick) for pick in chosen],
                       "more": len(held) - len(chosen)})
     photos = [pick for pick in found if pick.kind != view_store.VIDEO]
     return {"window": _described(window) if window else None, "years": cards,
@@ -490,12 +511,19 @@ def cloud(library, window, raw=False, limit=None, withheld=None):
     try:
         db.begin(conn)
         found = store.picks(conn, _day(window, hidden))
-        here = view_store.tally(conn, ids=[pick.id for pick in found])
-        overall = _overall.get(conn, (paths.key(db.file_of(conn)), withheld))
-        people = person_ids.read(conn)
-        hidden_tags = taxonomy.hidden_tags(conn)
+        items, shown = cloud_of(conn, [pick.id for pick in found], raw, limit, withheld)
     finally:
         conn.close()
+    return {"window": _described(window), "total": shown, "raw": bool(raw), "items": items}
+
+
+def cloud_of(conn, ids, raw=False, limit=CLOUD_DESKTOP, withheld=None):
+    """(items, total) of the photos `ids`, as `cloud` lists them, read in the caller's transaction on `conn` (opened with
+    `withheld`): Today's window and Recent's folders weighed by the one rule."""
+    here = view_store.tally(conn, ids=ids)
+    overall = _overall.get(conn, (paths.key(db.file_of(conn)), withheld))
+    people = person_ids.read(conn)
+    hidden_tags = taxonomy.hidden_tags(conn)
     shown, whole = here["total"], overall["total"]
     groups = {group.tag for group in people.groups.values()}
     everyone = person_ids.Directory(people.listing)
@@ -515,7 +543,7 @@ def cloud(library, window, raw=False, limit=None, withheld=None):
                                count, shown, persons[ref.id], whole, view_store.Source(view_store.PERSON, person["tag"])))
     items.sort(key=lambda item: ((-item["count"], -item["score"]) if raw else (-item["score"], -item["count"]))
                + (vocabulary.tag_sort_key(item.get("name") or vocabulary.leaf_of(item["tag"])), item["tag"]))
-    return {"window": _described(window), "total": shown, "raw": bool(raw), "items": items[:limit]}
+    return items[:limit], shown
 
 
 def _item(named, count, shown, overall, whole, source):

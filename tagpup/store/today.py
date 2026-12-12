@@ -48,7 +48,26 @@ def picks(conn, source, among=None):
     found = library_view.day_window(conn, source.value)
     if found is None:
         return []
-    where, params = found
+    return _picks_of(conn, *found, among)
+
+
+def in_folders(conn, folder_ids, among=None):
+    """{folder id: [Pick]} of every photo the folders `folder_ids` hold directly, dated or not, in no order (Recent's folders,
+    each one's picks chosen as Today chooses a card's: services.today.best): photo_folder's index on folder_id, then the
+    photos by key, and their faces as `picks` reads them. `among` keeps the photos holding it, as `picks`'s does."""
+    if not folder_ids:
+        return {}
+    marks = ", ".join("?" * len(folder_ids))
+    found = collections.defaultdict(list)
+    held = dict(conn.execute("SELECT photo_id, folder_id FROM photo_folder WHERE folder_id IN (%s)" % marks, tuple(folder_ids)))
+    for pick in _picks_of(conn, "p.id IN (SELECT photo_id FROM photo_folder WHERE folder_id IN (%s))" % marks,
+                          tuple(folder_ids), among):
+        found[held[pick.id]].append(pick)
+    return dict(found)
+
+
+def _picks_of(conn, where, params, among):
+    """[Pick] of the photos of `where` (SQL over `photos p`), less a viewer's withheld ones and kept to `among`'s."""
     extra, withheld = library_view.withheld_where(conn)   # a viewer's connection: the hidden tag's photos left out
     where, params = where + extra, tuple(params) + withheld
     if among is not None:
