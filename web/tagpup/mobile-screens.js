@@ -22,6 +22,7 @@
  * onto the sheet's step and Back again keeps the step under as it is.
  */
 import { state } from './mobile-state.js';
+import { cancelQuestion } from './common/dialog.js';
 
 /** What runs each time a screen is shown, by its name. */
 const onShow = new Map();
@@ -127,6 +128,12 @@ export function upAScreen() {
 /** Back goes up a screen: the browser's own Back and the bar's. */
 export function wireScreens() {
     window.addEventListener('popstate', (event) => {
+        // A question open (Add to..., a confirm): Back closes it and stays where it was, as a phone's Back closes a dialog.
+        // Forward returns to the step left; landing on it changes nothing, the screen and place being the same.
+        if (cancelQuestion()) {
+            window.history.forward();
+            return;
+        }
         let entry = event.state;
         // Back from a sheet's step to the one under it, on the same screen: the place the sheet changed on this visit is carried down.
         if (state.sheetMoved && entry && !entry.sheet && screenIn(entry) === state.screen && !samePlace(placeIn(entry), state.place)) {

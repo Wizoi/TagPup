@@ -7,8 +7,8 @@
  * The phone has no selection (its Grid opens a photo): its add sheet sends one photo; the desktop sends a selection or
  * a folder (`{folder}`, the Actions menu's Add this folder to a collection).
  */
-import { api } from './common/api.js';
-import { askName, askOwner } from './common/dialog.js';
+import { api } from './api.js';
+import { askName, askOwner } from './dialog.js';
 
 /** How many photo cards one Show more reads (the server reads at most 200, /api/library/cards). */
 export const PAGE = 60;

@@ -7,16 +7,18 @@
  * photos it holds since it was shared, Update link and Revoke. Anyone else is told to ask the admin, and nothing is
  * made.
  *
- * One write at a time (state.sharing.busy): a second press while one is sent does nothing, so rapid clicks make one
+ * One write at a time (sharing.busy): a second press while one is sent does nothing, so rapid clicks make one
  * link. After each write the collection is read again (/api/collections/photos, whose `link` the server counts) and the
  * sheet drawn from what it holds: a link revoked from the Public links list meanwhile, or the collection deleted, is
  * said in the server's sentence and the sheet shows what is there now.
  */
-import { api, failureSaid } from './common/api.js';
-import { askYes, holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
-import { buildElement, replaceContent } from './common/dom.js';
-import { can } from './common/me.js';
-import { state } from './state.js';
+import { api, failureSaid } from './api.js';
+import { askYes, holdFocus, releaseFocus, tellOwner } from './dialog.js';
+import { buildElement, replaceContent } from './dom.js';
+import { can } from './me.js';
+/** The sheet's own state (both pages; this module alone writes it): `busy` while a link's write is sent (one at a time), `sheet`
+ * the sheet open ({kept, overlay, body, said}) or null. */
+const sharing = { busy: false, sheet: null };
 import { openedPath, readCollections } from './collections-calls.js';
 
 /** What a person who may not share is told. */
@@ -45,7 +47,7 @@ export function updateLink(id) {
 
 /** `work()` unless a write is being sent: then nothing (null). */
 function oneAtATime(work) {
-    const s = state.sharing;
+    const s = sharing;
     if (s.busy) return Promise.resolve(null);
     s.busy = true;
     return Promise.resolve().then(work).finally(() => { s.busy = false; });
@@ -60,15 +62,15 @@ function sheetButton(text, onClick, primary = false) {
 }
 
 function closeSheet() {
-    const sheet = state.sharing.sheet;
+    const sheet = sharing.sheet;
     if (!sheet) return;
-    state.sharing.sheet = null;
+    sharing.sheet = null;
     sheet.overlay.remove();
     releaseFocus(sheet.overlay);
 }
 
 function tell(text) {
-    if (state.sharing.sheet) state.sharing.sheet.said.textContent = text || '';
+    if (sharing.sheet) sharing.sheet.said.textContent = text || '';
 }
 
 /** The address of a live link, as the server makes it again (/api/shares/address): its reply, or {error} said. */
@@ -121,7 +123,7 @@ function newLinkParts(kept) {
 }
 
 function draw(kept, link, made = null) {
-    const sheet = state.sharing.sheet;
+    const sheet = sharing.sheet;
     if (!sheet || sheet.kept.id !== kept.id) return;
     replaceContent(sheet.body, ...(link ? linkParts(link, made) : newLinkParts(kept)));
 }
@@ -136,7 +138,7 @@ function redraw(kept, said, made = null) {
             draw(kept, reply.link, given);
             tell(said);
         }), err => {
-        if (state.sharing.sheet) replaceContent(state.sharing.sheet.body);
+        if (sharing.sheet) replaceContent(sharing.sheet.body);
         tell(failureSaid(err, 'The collection could not be read.'));
     });
 }
@@ -163,12 +165,12 @@ function makeFromSheet(kept, { title, lasts, showName, passcode, make }) {
 }
 
 function updateFromSheet(link) {
-    const { kept } = state.sharing.sheet;
+    const { kept } = sharing.sheet;
     return updateLink(link.id).then(said => said && redraw(kept, said), err => redraw(kept, failureSaid(err, 'The link could not be updated.')));
 }
 
 function revokeFromSheet(link) {
-    const { kept } = state.sharing.sheet;
+    const { kept } = sharing.sheet;
     return askYes(`Revoke the link to ${kept.name}? Anyone holding it sees "This link has ended" from now on.`, { title: 'Revoke public link', yes: 'Revoke' })
         .then(yes => yes && oneAtATime(() => sendShares('revoke', { id: link.id })
             .then(reply => redraw(kept, reply.changed ? 'The link is revoked.' : 'The link had ended already.'),
@@ -187,7 +189,7 @@ export function shareCollection(kept) {
             buildElement('div', { className: 'modal-header' }, [buildElement('h2', { text: `Share publicly: ${kept.name}` })]),
             buildElement('div', { className: 'modal-body' }, [body, said]),
             buildElement('div', { className: 'modal-footer' }, [close])])]);
-    state.sharing.sheet = { kept, overlay, body, said };
+    sharing.sheet = { kept, overlay, body, said };
     document.body.append(overlay);
     holdFocus(overlay, { cancel: closeSheet, focus: close });
     return redraw(kept, '');
