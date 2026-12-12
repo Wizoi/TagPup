@@ -68,4 +68,13 @@ export const state = {
         /** The view's parts: { status, link, body }. */
         parts: null,
     },
+    /** Public links (links.js), while its view is shown. */
+    links: {
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        /** A revoke being sent: one at a time. */
+        busy: false,
+        /** The view's parts: { status, body }. */
+        parts: null,
+    },
 };

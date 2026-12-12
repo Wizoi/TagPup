@@ -30,6 +30,7 @@
 <symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
 <symbol id="refresh" viewBox="0 0 24 24"><path d="M19.5 10A8 8 0 005 7.5M4.5 14A8 8 0 0019 16.5M5 3v5h5M19 21v-5h-5"/></symbol>
 <symbol id="copy" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM16 8V4H4v12h4"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 006.4 0l3.2-3.2a4.5 4.5 0 00-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3.2 3.2a4.5 4.5 0 006.4 6.4L12 18.4"/></symbol>
 <symbol id="play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
 <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.5 4-7 8-7s7.2 2.5 8 7"/></symbol>
 <symbol id="person-add" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21c.7-4.5 3.5-7 7-7s6.3 2.5 7 7M19 3v6M16 6h6"/></symbol>

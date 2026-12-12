@@ -23,6 +23,7 @@ import { buildElement } from './common/dom.js';
 import { can } from './common/me.js';
 import { RAIL_ENTRIES, showHash } from './common/rail.js';
 import { historyView } from './history.js';
+import { linksView } from './links.js';
 import { settingsView } from './settings.js';
 import { state } from './state.js';
 import { tagsView } from './tags.js';
@@ -35,6 +36,7 @@ export const VIEWS = {
     tags: tagsView,
     history: historyView,
     users: usersView,
+    links: linksView,
     usage: usageView,
 };
 
