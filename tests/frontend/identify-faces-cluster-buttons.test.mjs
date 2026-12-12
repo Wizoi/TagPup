@@ -290,10 +290,9 @@ describe("Undo is offered for what the server confirmed", () => {
       "the faces the server named came back; the one left out never left");
   });
 
-  // Found, not fixed (the branch's findings, a `wrong` row): the Undo bar keeps the faces of the cluster's action, but the
-  // change it undoes is state.lastAssignChange, which any later Assign Selected overwrites (web/faces/assign.js, the Undo
-  // button's handler). Marked todo so the trunk stays green; the fix makes it pass and removes the mark.
-  test("Undo after a cluster's Assign and then an Assign Selected undoes the cluster's change", { todo: "a wrong finding of this branch" }, async (t) => {
+  // The Undo bar undoes the change it was offered for: an Assign Selected after the cluster's Assign moves
+  // state.lastAssignChange, and the bar must still undo the cluster's change, not the later one.
+  test("Undo after a cluster's Assign and then an Assign Selected undoes the cluster's change", async (t) => {
     const { window, document, server } = await openGrid(t, {
       clusterSize: 4,
       matchReply: (url, body) => (body.face_ids.includes(1)

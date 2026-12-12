@@ -117,4 +117,6 @@ export const state = {
     // The change of the journal behind the last assign / ignore the Undo bar offers ({ change, kind }): History's undo of it puts
     // back the faces AND the photo files it wrote (/api/history/<change>/undo). None when no photo was written (nameless faces).
     lastAssignChange: null,
+    // The change the Undo bar was offered for (offerAssignUndo), kept apart from any later assign.
+    assignUndoChange: null,
 };
