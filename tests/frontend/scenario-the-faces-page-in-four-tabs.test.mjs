@@ -275,6 +275,26 @@ describe("tabs clicked in a row while grids load", () => {
 describe("Unknown faces while its grid is still being built", () => {
   beforeEach((t) => testClock(t));
 
+  test("a person's grid still loading in Suggestions, then Unknown faces: its build is said, not stopped by the first's end", async (t) => {
+    const { window, document } = await open(t, "mode=unmatched-faces", server({ building: true }));
+    click(window, [...document.querySelectorAll("#photo-list .photo-item")].find((li) => li.personName === "Rowan Thackeray"));
+    await flush(window, 2);
+    click(window, tab(document, "unknown"));
+    await advance(window, 750);
+    assert.ok(!document.getElementById("grid-build-progress").classList.contains("hidden"), "the build is not said");
+    assert.equal(document.getElementById("matching-person-count").textContent, "Building this grid...");
+  });
+
+  test("from one person to the next in the list while the first loads: the second's build is said", async (t) => {
+    const { window, document } = await open(t, "mode=unmatched-faces", server({ building: true }));
+    const row = (name) => [...document.querySelectorAll("#photo-list .photo-item")].find((li) => li.personName === name);
+    click(window, row("Rowan Thackeray"));
+    await flush(window, 2);
+    click(window, row("Wren Halloway"));
+    await advance(window, 750);
+    assert.ok(!document.getElementById("grid-build-progress").classList.contains("hidden"), "the build is not said");
+  });
+
   test("the tab is chosen, placeholders and the build's step stand, and the grid replaces them when it answers", async (t) => {
     const { window, document, server: fake } = await open(t, "", server({ building: true }));
     click(window, tab(document, "unknown"));

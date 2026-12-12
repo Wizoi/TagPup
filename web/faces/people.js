@@ -492,7 +492,8 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
             renderPersonFaces(state.activePersonFaces);
         })
         .catch(err => {
-            stopGridBuildProgress();
+            // The progress of the load still current: a load replaced by the next one's leaves that one's poll running.
+            if (state.detailsAbortController === load) stopGridBuildProgress();
             // Only if it is still this load: an aborted one was replaced by the next.
             if (state.loadingPersonName === key && err.name !== 'AbortError') state.loadingPersonName = null;
             // Given up with nothing in its place (the list read again), or failed: no placeholders left standing. A load
