@@ -61,7 +61,10 @@ function decisionsShown() {
 /** A person chosen (people.js selectPerson): their decisions wait for their grid. The same person again keeps what was skipped. */
 export function waitForDecisions(key, name, id, label) {
     const d = state.deciding;
-    if (d.person !== key) d.front = new Set();
+    if (d.person !== key) {
+        d.front = new Set();
+        d.written = new Map();
+    }
     Object.assign(d, { person: key, name, id, label, isPerson: !isBucket(name), loaded: false, failed: false,
         error: null, finished: false });
     paintDecisions();
@@ -80,10 +83,17 @@ export function finishedOn(key) {
     return decisionsShown() && state.deciding.finished && state.deciding.person === key;
 }
 
-/** Faces an Undo put back (assign.js undoAssignment, through upper): shown first. A person the list let go is opened again. */
+/**
+ * Faces an Undo put back (assign.js undoAssignment, through upper): shown first. The grid behind holds only its open tab's
+ * faces, so a decided face of another tab is put back from what was decided. A person the list let go is opened again.
+ */
 export function facesBack(ids) {
     const d = state.deciding;
-    ids.forEach(id => d.front.add(id));
+    const held = new Set(state.activePersonFaces.map(face => face.id));
+    ids.forEach(id => {
+        d.front.add(id);
+        if (!held.has(id) && d.written.has(id)) state.activePersonFaces.push(d.written.get(id));
+    });
     if (decisionsShown() && d.finished && state.activePersonName === null) {
         upper.selectPerson(d.name, null, false, false, d.id);
         return;
@@ -334,6 +344,7 @@ function writeDecision(kind, decision, send) {
             }
             const still = new Set(state.activePersonFaces.map(face => face.id));
             const left = decision.ids.filter(id => still.has(id));
+            decision.faces.filter(face => !still.has(face.id)).forEach(face => d.written.set(face.id, face));
             if (left.length) {
                 d.error = { ids: left, text: `${plural(left.length, 'face was', 'faces were')} not written (a photo file could not be); shown again.` };
             }

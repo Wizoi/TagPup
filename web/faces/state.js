@@ -11,11 +11,13 @@ export const state = {
     //: personKeyOf, with `name`, `id`, `label`; `isPerson` false for a bucket), whether their grid has answered (`loaded`,
     //: `failed`); the faces skipped, by person key ({key: Set of face ids}); the faces an Undo put back, shown first; the
     //: error of the decision that failed ({ids, text}); `finished` while the person has nothing left; the people finished
-    //: on this visit (`done`, keys); the decision on screen (`shown`), the next one's crops asked for (`ahead`); and whether
-    //: the people's faces were asked for (`referencesRead`, into personFaces).
+    //: on this visit (`done`, keys); the decision on screen (`shown`), the next one's crops asked for (`ahead`); the faces
+    //: written by a decision, by id, for an Undo to put back (`written`); and whether the people's faces were asked for
+    //: (`referencesRead`, into personFaces).
     deciding: {
         person: null, name: null, id: null, label: '', isPerson: false, loaded: false, failed: false,
         skipped: new Map(), front: new Set(), error: null, finished: false, done: new Set(), shown: null, ahead: [],
+        written: new Map(),
         referencesRead: false,
     },
     //: The view: 'folder-match', 'unmatched-faces' or 'face-matching', as the address names it (`?mode=`); tabs.js says
