@@ -2,31 +2,38 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>My account - TagPup</title>
+    <link rel="icon" href="common/icons/tagpup.ico">
+    <link rel="stylesheet" href="common/fonts.css">
     <link rel="stylesheet" href="common/theme.css">
     <link rel="stylesheet" href="signin/signin.css">
 </head>
-<body>
-    <!-- The signed-in person's own account (account.js; tagpup/web/account_routes.py), from the rail's Account and the
-         phone's account button. -->
-    <main class="signin account">
-        <p class="account-back"><a href="/">&#8592; Back to your photos</a></p>
+<!-- The signed-in person's own account (account.js; tagpup/web/account_routes.py), from the rail's Account and the
+     phone's account button: the door's look, as a column of cards a thumb can use. -->
+<body class="account-page">
+    <header class="account-top">
+        <a class="account-back" href="/"><span aria-hidden="true">&#8592;</span> Back to the photos</a>
+        <p class="door-brand"><img src="common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+    </header>
+    <main class="account">
         <h1>My account</h1>
         <p id="account-who" class="account-who"></p>
-        <p id="account-said" class="signin-said" role="alert"></p>
+        <p id="account-said" class="door-said" role="alert"></p>
 
         <section class="account-card" aria-labelledby="account-details-title">
             <h2 id="account-details-title">Your name and email</h2>
             <form id="account-details">
-                <label>Name <input id="account-name" name="name" autocomplete="name" maxlength="100" required></label>
-                <label>Email <input id="account-email" name="email" type="email" autocomplete="email"
-                    placeholder="Optional"></label>
-                <label id="account-email-check" hidden>Your password, to change your email
+                <label class="door-field">Name
+                    <input id="account-name" name="name" autocomplete="name" maxlength="100" required></label>
+                <label class="door-field">Email
+                    <input id="account-email" name="email" type="email" autocomplete="email" autocapitalize="none"
+                        spellcheck="false" placeholder="Optional"></label>
+                <label id="account-email-check" class="door-field" hidden>Your password, to change your email
                     <input id="account-email-password" type="password" autocomplete="current-password"></label>
                 <p class="account-hint">A new email asks your password, and signs you out on your other devices.</p>
-                <button type="submit">Save</button>
-                <p id="account-details-said" class="signin-said account-said" role="status"></p>
+                <p id="account-details-said" class="account-said" role="status"></p>
+                <button type="submit" class="door-button">Save</button>
             </form>
         </section>
 
@@ -34,25 +41,25 @@
             <h2 id="account-password-title">Change your password</h2>
             <form id="account-password">
                 <input id="account-login" type="text" autocomplete="username" hidden>
-                <label>Current password <input id="account-current" type="password" autocomplete="current-password"
-                    required></label>
-                <label>New password <input id="account-new" type="password" autocomplete="new-password" minlength="10"
-                    required></label>
-                <label>New password again <input id="account-again" type="password" autocomplete="new-password"
-                    minlength="10" required></label>
+                <label class="door-field">Current password
+                    <input id="account-current" type="password" autocomplete="current-password" required></label>
+                <label class="door-field">New password
+                    <input id="account-new" type="password" autocomplete="new-password" minlength="10" required></label>
+                <label class="door-field">New password again
+                    <input id="account-again" type="password" autocomplete="new-password" minlength="10" required></label>
                 <p class="account-hint">At least 10 characters. Changing it signs you out on your other devices.</p>
-                <button type="submit">Change password</button>
-                <p id="account-password-said" class="signin-said account-said" role="status"></p>
+                <p id="account-password-said" class="account-said" role="status"></p>
+                <button type="submit" class="door-button">Change password</button>
             </form>
-            <p class="account-hint">Forgot your password? Ask whoever invited you to TagPup for a new invite link.</p>
+            <p class="account-hint">Forgot your password? Ask the person who invited you to send a new link.</p>
         </section>
 
         <section class="account-card" aria-labelledby="account-devices-title">
             <h2 id="account-devices-title">Where you're signed in</h2>
             <p id="account-elsewhere"></p>
-            <button id="account-sign-out-elsewhere" type="button" hidden>Sign out everywhere else</button>
-            <p id="account-devices-said" class="signin-said account-said" role="status"></p>
-            <button id="account-sign-out" type="button" class="account-sign-out">Sign out</button>
+            <p id="account-devices-said" class="account-said" role="status"></p>
+            <button id="account-sign-out-elsewhere" type="button" class="door-other" hidden>Sign out everywhere else</button>
+            <button id="account-sign-out" type="button" class="door-other">Sign out</button>
         </section>
     </main>
     <script type="module" src="signin/account.js"></script>

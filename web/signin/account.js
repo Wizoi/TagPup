@@ -11,6 +11,12 @@ import { api } from '../common/api.js';
 
 const byId = (id) => document.getElementById(id);
 
+/** `text` said under a form: a refusal in the danger colour, what was done in the calm one. */
+function say(said, text, tone = 'ok') {
+    said.dataset.tone = tone;
+    said.textContent = text;
+}
+
 /** What is saved, as the server last said. */
 const saved = { name: '', email: '' };
 
@@ -99,7 +105,7 @@ function wire() {
             display_name: name, email, password: emailChanged() ? byId('account-email-password').value : '',
         });
         if (!reply.success) {
-            said.textContent = reply.error || 'That did not work.';
+            say(said, reply.error || 'That did not work.', 'error');
             return;
         }
         saved.name = name;
@@ -108,8 +114,8 @@ function wire() {
         byId('account-email-password').value = '';
         askForPasswordIfEmailChanged();
         if (reply.elsewhere_ended) showElsewhere(0);
-        said.textContent = !reply.changed ? 'Nothing to change.'
-            : reply.elsewhere_ended ? 'Saved, and your other devices are signed out.' : 'Saved.';
+        say(said, !reply.changed ? 'Nothing to change.'
+            : reply.elsewhere_ended ? 'Saved, and your other devices are signed out.' : 'Saved.');
     });
 
     const password = byId('account-password');
@@ -117,17 +123,17 @@ function wire() {
         const said = byId('account-password-said');
         said.textContent = '';
         if (byId('account-new').value !== byId('account-again').value) {
-            said.textContent = 'The two new passwords are not the same.';
+            say(said, 'The two new passwords are not the same.', 'error');
             return;
         }
         const reply = await post('/api/account/password', { current: byId('account-current').value, new: byId('account-new').value });
         if (!reply.success) {
-            said.textContent = reply.error || 'That did not work.';
+            say(said, reply.error || 'That did not work.', 'error');
             return;
         }
         password.reset();
-        said.textContent = reply.elsewhere_ended
-            ? 'Your password is changed, and your other devices are signed out.' : 'Your password is changed.';
+        say(said, reply.elsewhere_ended
+            ? 'Your password is changed, and your other devices are signed out.' : 'Your password is changed.');
         showElsewhere(0);
     });
 
@@ -137,11 +143,11 @@ function wire() {
         said.textContent = '';
         const reply = await post('/api/account/sign-out-elsewhere');
         if (!reply.success) {
-            said.textContent = reply.error || 'That did not work.';
+            say(said, reply.error || 'That did not work.', 'error');
             return;
         }
         showElsewhere(0);
-        said.textContent = 'Signed out everywhere else.';
+        say(said, 'Signed out everywhere else.');
     });
 
     const signOut = byId('account-sign-out');

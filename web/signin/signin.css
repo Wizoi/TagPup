@@ -400,54 +400,144 @@
     font-size: 0.875rem;
 }
 
-/* My account (account.html): a column of cards, roomy enough for a thumb on a phone. */
-.signin.account {
-    max-width: 30rem;
-    margin: 1.5rem auto 3rem;
+/* My account (account.html): the door's look without its scene, a column of cards roomy enough for a thumb on a
+   phone; its fields and buttons are the door's (.door-field, .door-button, .door-other). */
+.account-page {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+}
+
+.account-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: calc(0.75rem + env(safe-area-inset-top)) 1.25rem 0.75rem;
+    background: var(--accent) url("../common/icons/welcome-glow.svg") center / cover no-repeat;
+    color: var(--on-accent);
+}
+
+.account-top .door-brand {
+    color: var(--on-accent);
 }
 
 .account-back {
-    margin: 0 0 1rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: var(--tap);
+    color: var(--on-accent);
+    font-weight: var(--weight-strong);
+    text-decoration: none;
+}
+
+.account-back:hover {
+    text-decoration: underline;
+}
+
+.account {
+    box-sizing: border-box;
+    max-width: 32rem;
+    margin: 0 auto;
+    padding: 1.5rem 1.25rem calc(2rem + env(safe-area-inset-bottom));
+}
+
+.account h1 {
+    margin: 0;
+    font-size: clamp(1.75rem, 3vw, 2.25rem);
+    font-weight: var(--weight-strong);
+    letter-spacing: -0.02em;
 }
 
 .account-who {
+    margin: 0.25rem 0 0;
     color: var(--text-secondary);
+}
+
+.account > .door-said {
+    margin-top: 1rem;
 }
 
 .account-card {
     display: grid;
-    gap: 0.75rem;
-    margin: 1rem 0;
-    padding: 1rem;
+    gap: 1rem;
+    margin: 1.25rem 0;
+    padding: 1.25rem;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: 12px;
     background: var(--bg-secondary);
+}
+
+.account-card form {
+    display: grid;
+    gap: 1rem;
 }
 
 .account-card h2 {
     margin: 0;
     font-size: var(--text-title);
+    font-weight: var(--weight-strong);
 }
 
 .account-card p {
     margin: 0;
 }
 
-.account-card input,
-.account-card button {
-    min-height: var(--tap);
-    font-size: var(--text-body);
+.account-card .door-field input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: max(var(--tap), 3rem);
+    padding: 0 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 1rem;
+    font-weight: var(--weight-regular);
+}
+
+.account-card .door-field input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.account-card button:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.account-card .door-other {
+    padding: 0 1.25rem;
 }
 
 .account-hint {
     color: var(--text-secondary);
     font-size: var(--text-small);
+    line-height: 1.4;
 }
 
-.account-said:not(:empty) {
-    color: var(--text-secondary);
+.account-said {
+    color: var(--ok);
+    font-weight: var(--weight-strong);
 }
 
-.account-sign-out {
-    justify-self: start;
+.account-said[data-tone="error"] {
+    color: var(--danger);
+}
+
+.account-said:empty {
+    display: none;
+}
+
+
+/* A field or button the page hides stays hidden whatever its own display says. */
+.account-card [hidden] {
+    display: none;
 }
