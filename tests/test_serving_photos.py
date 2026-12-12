@@ -86,7 +86,7 @@ class ServingAPhoto(unittest.TestCase):
     def test_the_faces_page_is_served_it_as_stored_and_keeps_nothing(self):
         reply = self.get("faces", self.photo, "100")
         self.assertEqual((reply.status_code, self.shown_size(reply)), (200, (60, 30)))
-        self.assertNotIn("Cache-Control", reply.headers)
+        self.assertEqual(reply.headers["Cache-Control"], "private, no-store")
 
     def test_the_file_itself_without_a_size(self):
         for kind in ("tagpup", "faces"):
