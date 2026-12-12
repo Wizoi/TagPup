@@ -37,6 +37,8 @@ CARRIES_NOTHING = {
     **{(rule, "GET"): "the page's own code, style or icons: the same file for every library and every person"
        for rule in auth._PAGE_FILES.split()},
     ("/api/signout", "POST"): "ends the person's session; its reply is a status",
+    ("/api/usage", "POST"): "what a page saw, reported; its reply is 204 and empty (test_recording_what_family_look_at "
+                            "holds a hidden photo out of what is written)",
 }
 
 #: The rules asked whose reply tells nobody, a contributor either, anything of the hidden photos, each with why: every other

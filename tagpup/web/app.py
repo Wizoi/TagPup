@@ -33,7 +33,7 @@ from tagpup.logs import REQUESTS
 from tagpup.web import (accounts_routes, activity_routes, auth, face_routes, faces_page_routes, folder_routes, history_routes,
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
                         roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
-                        taxonomy_routes, workbench_routes)
+                        taxonomy_routes, usage_routes, workbench_routes)
 
 logger = logging.getLogger(__name__)
 requests_log = logging.getLogger(REQUESTS)
@@ -143,6 +143,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(tagpup_routes.routes)
     app.register_blueprint(faces_page_routes.routes)
     app.register_blueprint(photo_face_routes.routes)
+    app.register_blueprint(usage_routes.routes)
     app.register_blueprint(auth.asking)
     if door == security.REMOTE_DOOR:
         app.register_blueprint(auth.routes)

@@ -46,6 +46,7 @@ ALLOWED = {
     # Writes that touch nothing the plan reads.
     "/api/databases/create": "makes another library",
     "/api/settings": "the library's settings; they apply to the next index or Suggest, not to names already read",
+    "/api/usage": "the home's usage file (tagpup.services.usage), never the library: no face, tag or photo",
     "/api/today/hide": "a setting of the library, what On This Day leaves out; no face, tag or tree is written",
     "/api/today/unhide": "a setting of the library, what On This Day leaves out; no face, tag or tree is written",
     "/api/sync/review/ignore": "marks a folder ignored in the review list; adds no photo (include does, and is guarded)",

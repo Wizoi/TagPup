@@ -40,6 +40,7 @@ OPEN = {
         "/faces/common/fonts/<name>.woff2 /faces/common/icons/<name>.ico /faces/common/icons/<name>.png /faces/common/icons/<name>.svg",
     "who is asking and what they may do: this PC, which may do everything, or the person signed in": "/api/me",
     "the version answering and whether it takes work, which a launcher asks before it drains": "/api/server",
+    "what a page saw and opened, reported by a person signed in; this PC's own door records nothing": "/api/usage",
     A_LIBRARYS_PAGES: (
         "/api/databases /api/face-crop /api/face-matches "
         "/api/face-matches-unmatched /api/face/match /api/face/unmatch /api/faces/exclude /api/faces/excluded "

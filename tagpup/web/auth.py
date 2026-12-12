@@ -96,6 +96,8 @@ NEEDS = {
     # Who is signed in, the libraries they are granted, and what a value may be.
     **_each(VIEW, "/api/me /api/databases /api/rules"),
     **_each(VIEW, "/api/signout", "POST"),
+    # What a page saw and opened, reported for the admin's Usage view (tagpup.web.usage_routes): every signed-in role.
+    **_each(VIEW, "/api/usage", "POST"),
     # A viewer's grid, Today, the photo panel and the phone page: reads.
     **_each(VIEW, "/api/library/cards /api/library/covers /api/library/find /api/library/recent-folders "
                   "/api/library/ids /api/library/navigator /api/library/photo /api/photo-file /api/photo-thumb "

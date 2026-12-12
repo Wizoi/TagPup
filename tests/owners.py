@@ -291,6 +291,11 @@ SCENARIOS = {
             "file gone is 503, never open; a proxy pointed at the owner's own door is refused, and that door is as it was; "
             "their pages show only what their role may do and ask nothing the door refuses, nothing editable while the "
             "role is not known, and learn of a changed role at the next refusal."),
+    "I27": ("apps", "Family browse away from this PC and what they look at is recorded: two people at once fold into "
+            "their own rows, a photo of the hidden tag never counted for a viewer, nothing with recording off or at "
+            "this PC's own door, a full queue dropping and counting, the first write of a day folding detail older "
+            "than 90 days into months and forgetting a photo the library no longer has; the page counts a card seen "
+            "after a second in view, never a fly-by, and sends one batch as it goes."),
     "I26": ("apps", "Managing who may sign in on the Users view: the admin account made on this PC once, never at the "
             "remote door; family added with a role per library and a one-time link that works once; two admins adding "
             "one login make one; the last admin is not disabled; a role changed or taken away, everyone signed out; a "
@@ -408,6 +413,7 @@ _SCENARIO_FILES = {
     "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
     "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
+    "I27": "test_recording_what_family_look_at",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -703,6 +709,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_recording_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
