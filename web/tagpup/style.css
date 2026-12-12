@@ -3323,7 +3323,7 @@ body.collections-open .app-content { display: none; }
 .collections-card .recent-actions { position: absolute; top: 14px; right: 14px; left: 14px; justify-content: flex-end;
     pointer-events: none; }
 .collections-card .recent-actions .today-chip { pointer-events: auto; padding: 3px 10px; border-color: transparent;
-    background: color-mix(in srgb, var(--bg-primary) 82%, transparent); backdrop-filter: blur(6px);
+    background: color-mix(in srgb, var(--bg-primary) 82%, transparent);
     color: var(--text-primary); font-size: var(--text-small); }
 .collections-card .recent-actions .today-chip:hover { border-color: var(--accent); }
 @media (hover: none) { .collections-card .recent-actions { opacity: 1; } }
