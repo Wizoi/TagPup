@@ -99,6 +99,13 @@ SLOW_REQUEST_SECONDS = 1.0
 THREADS = 16
 
 
+class _App(Flask):
+    def log_exception(self, exc_info):
+        """Flask's own line for a request that raised, its path as the requests log writes it (a public link's token
+        <hidden>, share_routes.as_logged)."""
+        self.logger.error("Exception on %s [%s]", share_routes.as_logged(request.path), request.method, exc_info=exc_info)
+
+
 def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=security.LOCAL_DOOR, public=False):
     """TagPup's Flask app: its page from `pages` (the page's folder, by default the one beside the package), `startup`,
     the Library a request naming none is served, and `runtime`, the process's models (tagpup.runtime.Runtime), which
@@ -111,7 +118,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
         raise ValueError("no such door: %r" % (door,))
     if public and door != security.REMOTE_DOOR:
         raise ValueError("the public door is a remote door")
-    app = Flask("tagpup.web.app", static_folder=None)
+    app = _App("tagpup.web.app", static_folder=None)
     app.config["DOOR"] = door
     app.config["PUBLIC"] = public
     if door == security.REMOTE_DOOR:

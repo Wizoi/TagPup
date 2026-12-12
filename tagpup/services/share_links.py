@@ -15,7 +15,9 @@ px, from its pixels alone) and kept in the collections file's folder, `shared/<l
 photo file; a link revoked takes its pictures with it, and an ended link's are swept when the admin lists or makes links.
 
 A token that no link has counts against the address that sent it: UNKNOWN_LIMIT's 30 in 10 minutes refuse that address
-for 15 minutes (`lookup`), by the sign-in limits' own code (tagpup.services.accounts.failed and locked).
+further unknown tokens for 15 minutes (`lookup`; a live link still opens); one address is given at most PICTURE_RATE's
+30 pictures a second (`picture`); both by the sign-in limits' own code (tagpup.services.accounts: failed, locked,
+admitted; an IPv6 address counted by its /64).
 Nothing here logs or returns a token but `make`'s answer.
 """
 import datetime
@@ -45,6 +47,8 @@ DEFAULT_DAYS = 30
 MOST_TITLE = 80
 #: Unknown tokens from one address: 30 in 10 minutes refuse it for 15 minutes.
 UNKNOWN_LIMIT = accounts.Limit(30, 10 * 60.0, 15 * 60.0)
+#: Pictures to one address: 30 a second.
+PICTURE_RATE = accounts.Limit(30, 1.0, 0.0)
 #: The folder, in the collections file's, that keeps each link's pictures.
 PICTURES = "shared"
 
@@ -54,7 +58,7 @@ NOTHING_TO_SHARE = "This collection holds no photo to share"
 HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
-TOO_MANY = "Too many links that do not exist were asked for from here. Try again later."
+TOO_MANY = "Too many requests came from here. Try again later."
 
 
 class Ended(Exception):
@@ -62,7 +66,8 @@ class Ended(Exception):
 
 
 class TooMany(Exception):
-    """An address refused every link for a while, for the unknown tokens it sent (UNKNOWN_LIMIT): answered 429."""
+    """An address refused for a while: unknown tokens for those it sent (UNKNOWN_LIMIT), pictures for asking too fast
+    (PICTURE_RATE). Answered 429."""
 
 
 class Link(NamedTuple):
@@ -170,16 +175,17 @@ def _sweep(data_folder, now, rows=None):
 
 
 def lookup(data_folder, token, address):
-    """The live Link `token` opens, asked from `address`. TooMany while the address is refused; NotFound for a token no
-    link has (one not of a token's shape is not looked up), counted against the address; Ended for one expired, revoked
-    or whose collection was deleted."""
-    key = ("share", paths.key(data_folder), address or None)
-    if accounts.locked(key):
-        raise TooMany(TOO_MANY)
+    """The live Link `token` opens, asked from `address`, whatever that address's lock: viewers behind one address are
+    not locked out of a link they hold by a stranger beside them. NotFound for a token no link has (one not of a token's
+    shape is not looked up), counted against the address, or TooMany while the address is refused; Ended for one
+    expired, revoked or whose collection was deleted."""
     row = None
     if isinstance(token, str) and _TOKEN.match(token):
         row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, _hash(token)))
     if row is None:
+        key = ("share", paths.key(data_folder), accounts.address_key(address))
+        if accounts.locked(key):
+            raise TooMany(TOO_MANY)
         accounts.failed(key, UNKNOWN_LIMIT)
         raise NotFound(NO_SUCH)
     if _ended(row, _now()):
@@ -195,10 +201,13 @@ def library_of(data_folder, link):
     raise NotFound(NO_PICTURE)
 
 
-def picture(data_folder, link, n):
-    """The JPEG of item `n` of the live `link`: kept from a view before, or made now from its photo. NotFound for an
-    item the link does not have, and for a photo the collection no longer holds, the library no longer has or the hidden
-    tag now withholds, or whose root this machine does not place; Unavailable when its share does not answer."""
+def picture(data_folder, link, n, address):
+    """The JPEG of item `n` of the live `link`, asked from `address`: kept from a view before, or made now from its
+    photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
+    longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
+    Unavailable when its share does not answer."""
+    if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
+        raise TooMany(TOO_MANY)
     if not isinstance(n, int) or not 0 < n <= link.count:
         raise NotFound(NO_PICTURE)
     photo_id = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))

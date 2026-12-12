@@ -23,6 +23,7 @@ from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.files import shares  # noqa: E402
 from tagpup.logs import REQUESTS  # noqa: E402
+from tagpup.services import accounts  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import share_links  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
@@ -123,7 +124,7 @@ class AStrangerOpensAPublicLink(PublicLinks):
         self.assertEqual(200, robots.status_code)
         self.assertIn("Disallow: /s/", robots.get_data(as_text=True))
 
-    def test_a_guess_is_404_and_thirty_from_one_address_refuse_it_for_a_while(self):
+    def test_a_guess_is_404_and_thirty_from_one_address_refuse_more_guesses_for_a_while(self):
         token, made = self.link()
         self.assertRegex(token, r"^[A-Za-z0-9_-]{43}$")
         with open(share_links.collections_store.file_in(self.home.data), "rb") as handle:
@@ -132,8 +133,28 @@ class AStrangerOpensAPublicLink(PublicLinks):
         for attempt in range(30):
             self.assertEqual(404, self.open("/s/%s" % ("B%042d" % attempt)).status_code)
         self.assertEqual(429, self.open("/s/" + "C" * 43).status_code, "the 31st try is refused")
-        self.assertEqual(429, self.open(made["path"]).status_code, "the address is refused every link")
-        self.assertEqual(200, self.open(made["path"], headers=ANOTHER).status_code, "another address is not")
+        self.assertEqual(200, self.open(made["path"]).status_code, "a live link opens whatever the address's lock")
+        self.assertEqual(404, self.open("/s/" + "C" * 43, headers=ANOTHER).status_code, "another address is not refused")
+        sixty_four = {"X-Forwarded-For": "2001:db8:5:7::%x"}
+        for attempt in range(30):
+            self.open("/s/%s" % ("D%042d" % attempt), headers={"X-Forwarded-For": sixty_four["X-Forwarded-For"] % attempt})
+        self.assertEqual(429, self.open("/s/" + "C" * 43, headers={"X-Forwarded-For": "2001:db8:5:7:ffff::1"}).status_code,
+                         "an IPv6 address is counted by its /64")
+
+    def test_a_crowd_of_addresses_leaves_a_bounded_count_behind(self):
+        tick = [1000.0]
+        with mock.patch.object(accounts, "_tick", lambda: tick[0]):
+            for address in range(12000):   # one unknown token each, a minute apart: each window over within the hour
+                tick[0] += 60.0
+                accounts.failed(("share", "home", "10.%d.%d.1" % divmod(address, 250)), share_links.UNKNOWN_LIMIT)
+        self.assertLessEqual(len(accounts._failures) + len(accounts._locked_until), accounts.MOST_KEYS)
+
+    def test_more_than_thirty_pictures_a_second_from_one_address_are_refused(self):
+        token, _made = self.link()
+        with mock.patch.object(accounts, "_tick", return_value=5000.0):
+            self.assertEqual([200] * 30, [self.open("/s/%s/i/1" % token).status_code for _ in range(30)])
+            self.assertEqual(429, self.open("/s/%s/i/1" % token).status_code)
+            self.assertEqual(200, self.open("/s/%s/i/1" % token, headers=ANOTHER).status_code)
 
     def test_no_request_reaches_a_photo_the_link_does_not_hold(self):
         token, _made = self.link()
@@ -241,6 +262,12 @@ class AfterSharing(PublicLinks):
         self.assertTrue(logged.output)
         self.assertFalse([line for line in logged.output if token in line])
         self.assertIn("/s/<hidden>/i/1", "\n".join(logged.output))
+        self.public.application.testing = False
+        with mock.patch.object(share_links, "picture", side_effect=RuntimeError("a picture that failed")), \
+                self.assertLogs(level="ERROR") as logged:
+            self.assertEqual(500, self.open("/s/%s/i/1" % token).status_code)
+        self.assertIn("/s/<hidden>/i/1", "\n".join(logged.output))
+        self.assertFalse([line for line in logged.output if token in line])
 
 
 class OnlyTheAdminMakesALink(PublicLinks):

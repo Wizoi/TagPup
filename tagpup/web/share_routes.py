@@ -4,7 +4,7 @@
 picture), registered only at the public door and at this PC's own door (tagpup.web.app), `public` in auth.NEEDS. No
 route here names a library or takes a photo id: the token names the link, the link its collection, `n` its frozen item.
 A token no link has is 404, one that ended 410; 30 unknown tokens from one address in 10 minutes refuse that address
-every link for 15 minutes (429). Every /s/ answer carries SHARE_HEADERS; a picture `Cache-Control: private,
+further unknown tokens for 15 minutes, and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS; a picture `Cache-Control: private,
 max-age=3600`, so no cache between keeps it and a copied address dies with the link. The token is never logged:
 `as_logged` is what the requests log writes for a path.
 
@@ -92,7 +92,9 @@ def shared_picture(token, n):
     if refusal is not None:
         return refusal
     try:
-        data = share_links.picture(tagpup_config.data_dir(), link, n)
+        data = share_links.picture(tagpup_config.data_dir(), link, n, _address())
+    except share_links.TooMany as why:
+        return _plain(429, str(why))
     except responses.ANSWERED as why:   # 404 gone, withheld or out of the collection; 503 its share asleep
         return responses.of(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
