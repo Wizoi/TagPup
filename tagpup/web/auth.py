@@ -88,7 +88,7 @@ _PAGE_FILES = ("/ /index.html /style.css /<name>.js /mobile.html /mobile.css /ma
 #: What each route needs at the remote door, by (rule, method). Anything else is refused there.
 NEEDS = {
     # The sign-in and welcome pages, their code, and the shared code, style, fonts and icons they load.
-    **_each(PUBLIC, "/signin /welcome /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
+    **_each(PUBLIC, "/signin /welcome /about /privacy /terms /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
                     "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
                     "/common/icons/<name>.svg"),
     **_each(PUBLIC, "/api/signin /api/welcome", "POST"),

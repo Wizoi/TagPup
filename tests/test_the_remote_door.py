@@ -119,7 +119,7 @@ class AStranger(RemoteDoor):
         reply = self.get(client, "/library/mobile.html", query_string={"tab": "today"})
         self.assertEqual(302, reply.status_code)
         self.assertEqual("/signin?next=%2Flibrary%2Fmobile.html%3Ftab%3Dtoday", reply.headers["Location"])
-        for path in ("/signin", "/welcome", "/signin/signin.js", "/common/api.js", "/common/theme.css"):
+        for path in ("/signin", "/welcome", "/about", "/privacy", "/terms", "/signin/signin.js", "/common/api.js", "/common/theme.css"):
             with self.subTest(path=path):
                 self.assertEqual(200, self.get(client, path).status_code)
 
@@ -569,6 +569,16 @@ class ThePublicDoor(RemoteDoor):
         self.assertEqual(200, self.get(client, "/library/api/tags").status_code)
         last = accounts.events(self.accounts, self.viewer)[-1]
         self.assertEqual(("signed in", "door " + security.PUBLIC_DOOR), (last[2], last[4]))
+
+    def test_a_stranger_reads_what_the_site_is_and_keeps_without_signing_in(self):
+        """The homepage and privacy policy a sign-in provider asks a published app for, at the internet's door."""
+        client = self.public().test_client()
+        for path, words in (("/about", b"by invitation only"), ("/privacy", b"What is kept about you"),
+                            ("/terms", b"Terms of use")):
+            with self.subTest(path=path):
+                reply = self.get(client, path)
+                self.assertEqual(200, reply.status_code)
+                self.assertIn(words, reply.data)
 
     def test_the_admin_with_the_right_password_is_told_only_that_it_failed_and_given_no_session(self):
         client = self.public().test_client()
