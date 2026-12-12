@@ -98,9 +98,7 @@ describe("the selection's actions", () => {
   test("in Review People: Unmatch and Exclude both under More, so no two red buttons sit together", async (t) => {
     const ctx = await loadApp("faces", { t, server: server(), url: "http://localhost:8090/ridge-track/faces/" });
     const { window, document } = ctx;
-    const select = document.getElementById("tuner-mode");
-    select.value = "face-matching";
-    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    click(window, document.getElementById("task-people"));
     await flush(window, 8);
     click(window, document.querySelector("#photo-list .photo-item"));
     await flush(window, 8);
@@ -127,9 +125,7 @@ describe("the selection's actions", () => {
     const ctx = await loadApp("faces", { t, server: fake, url: "http://localhost:8090/ridge-track/faces/" });
     const { window, document } = ctx;
     answerDialogs(ctx, () => true);
-    const select = document.getElementById("tuner-mode");
-    select.value = "face-matching";
-    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    click(window, document.getElementById("task-people"));
     await flush(window, 8);
     click(window, document.querySelector("#photo-list .photo-item"));
     await flush(window, 8);

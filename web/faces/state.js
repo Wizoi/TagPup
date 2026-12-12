@@ -6,6 +6,11 @@ export const state = {
     // A write of the selection's faces on its way: its button stays held until it ends, so a face selected meanwhile
     // cannot send the faces in flight again (assign.js sets each, selection.js reads them).
     writing: { exclude: false, restore: false, unmatch: false },
+    //: The view: 'folder-match', 'unmatched-faces' or 'face-matching', as the address names it (`?mode=`); tabs.js says
+    //: which of the four tabs it and the person chosen are, sidebar.js changes it.
+    mode: 'folder-match',
+    //: Each tab's count as the list it opens last said ({count, says}), null until one is read (tabs.js).
+    tabCounts: { suggestions: null, unknown: null, people: null, folders: null },
     allPhotos: [],
     activePhotoPath: null,
     currentPhotoDetails: null,

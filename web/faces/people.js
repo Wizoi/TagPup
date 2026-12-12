@@ -4,7 +4,7 @@ import { compareTagNames, personLabelOf, personTitleOf } from './common/vocabula
 import { state } from './state.js';
 import {
     btnRenamePerson, emptyState, faceMatchingContent, inputReassignName, listStats,
-    matchingFacesGrid, matchingPersonCount, modeSelect, panelContent, photoList,
+    matchingFacesGrid, matchingPersonCount, panelContent, photoList,
     photoSearch, tabLowConf, tabMatches, tabOutliers,
 } from './elements.js';
 import { BUCKET, isBucket } from './rules.js';
@@ -12,6 +12,7 @@ import { updateURLParams } from './shared.js';
 import { clearFaceDetails, updateMatchingSelectionUI } from './selection.js';
 import { clearGridPlaceholders, showGridPlaceholders, tabNames, updateTabLabels } from './grid-parts.js';
 import { renderPersonFaces } from './grid.js';
+import { countPeople, countQueue } from './tabs.js';
 
 const matchingPersonName = document.getElementById('matching-person-name');
 const peopleView = document.getElementById('people-view');
@@ -51,7 +52,7 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
         photoList.innerHTML = '';
     }
     
-    const mode = modeSelect.value;
+    const mode = state.mode;
     const apiPath = (mode === 'unmatched-faces')
         ? '/api/unmatched-faces/people'
         : '/api/people-with-counts';
@@ -73,6 +74,8 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
         })
         .then(data => faces.then(personFaces => {
             state.allPeopleWithCounts = data;
+            // The list is its tab's count (tabs.js); a request of the other mode's was cancelled with the mode.
+            (mode === 'unmatched-faces' ? countQueue : countPeople)(data);
             if (personFaces) state.personFaces = personFaces;
             renderPeopleList(keepTab);
         }))
@@ -91,13 +94,13 @@ const PEOPLE_VIEW_KEY = 'tagtuner.peopleView';
 
 // By face is Review People's: Identify Faces' names are candidates, and its buckets have no face.
 function showingFaces() {
-    return state.peopleView === 'face' && modeSelect.value === 'face-matching';
+    return state.peopleView === 'face' && state.mode === 'face-matching';
 }
 
 // The By name / By face choice is offered in Review People alone.
 export function showPeopleViewChoice() {
     if (!peopleView) return;
-    peopleView.classList.toggle('hidden', modeSelect.value !== 'face-matching');
+    peopleView.classList.toggle('hidden', state.mode !== 'face-matching');
     const byFace = state.peopleView === 'face';
     peopleViewName.classList.toggle('active', !byFace);
     peopleViewFace.classList.toggle('active', byFace);
@@ -222,7 +225,7 @@ function renderPeopleList(keepTab = false) {
         badge.style.color = 'var(--text-secondary)';
         badge.style.backgroundColor = 'var(--bg-tertiary)';
         badge.style.border = '1px solid var(--border-color)';
-        if (modeSelect.value === 'unmatched-faces') {
+        if (state.mode === 'unmatched-faces') {
             // The catch-all buckets count faces, because a face is the unit of
             // work in them -- one photo of a start line holds thirty. Saying
             // "photos" there put a number in the sidebar that read as a
@@ -269,8 +272,19 @@ function renderPeopleList(keepTab = false) {
             state.activePersonName = null;
             state.activePersonId = null;
             updateURLParams();
+            // Nobody this list holds is chosen: no grid of theirs stays on screen, nor one on its way to it.
+            if (state.detailsAbortController) state.detailsAbortController.abort();
+            state.loadingPersonName = null;
+            showNoPerson();
         }
     }
+}
+
+/** The panel with nobody chosen: no grid, and the sentence saying to choose someone. */
+export function showNoPerson() {
+    faceMatchingContent.classList.add('hidden');
+    panelContent.classList.add('hidden');
+    emptyState.classList.remove('hidden');
 }
 
 // Select a person to display their face matches. `personId` is the id of their node when the list gave one; without it a name
@@ -299,7 +313,7 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
     state.selectedFaceIds = [];
     state.activePersonFaces = [];
     
-    const mode = modeSelect.value;
+    const mode = state.mode;
     const tabMatches = document.getElementById('tab-matches');
     const tabOutliers = document.getElementById('tab-outliers');
     const tabLowConf = document.getElementById('tab-low-conf');

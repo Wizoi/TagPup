@@ -31,14 +31,12 @@
         <header id="chrome" class="chrome">
             <div class="chrome-page">
             <div class="controls-container">
-                <div class="control-group">
-                    <!-- The values are what the address, the code and saved links read; the words are the task. -->
-                    <label for="tuner-mode">Task:</label>
-                    <select id="tuner-mode" class="mode-select">
-                        <option value="folder-match">Folders: who is in each photo</option>
-                        <option value="unmatched-faces">Name faces</option>
-                        <option value="face-matching">Check people</option>
-                    </select>
+                <!-- The page's four jobs (tabs.js), each a link to its view as the address names it (`?mode=`), with its count. -->
+                <div class="task-tabs" id="task-tabs" role="tablist" aria-label="What to work on">
+                    <a role="tab" id="task-suggestions" class="task-tab" data-tab="suggestions" aria-selected="false" tabindex="-1">Suggestions <span class="task-count hidden"></span></a>
+                    <a role="tab" id="task-unknown" class="task-tab" data-tab="unknown" aria-selected="false" tabindex="-1">Unknown faces <span class="task-count hidden"></span></a>
+                    <a role="tab" id="task-people" class="task-tab" data-tab="people" aria-selected="false" tabindex="-1">People <span class="task-count hidden"></span></a>
+                    <a role="tab" id="task-folders" class="task-tab" data-tab="folders" aria-selected="false" tabindex="-1">Folders <span class="task-count hidden"></span></a>
                 </div>
                 <div class="control-group" id="show-matched-container">
                     <label class="switch-container">

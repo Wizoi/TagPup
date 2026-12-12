@@ -128,6 +128,7 @@ const DELEGATED = {
   "div.folder-header": "its toggle button is the stop; the header's click covers its padding",
   "li.photo-item": "ArrowUp and ArrowDown step the rows from anywhere but a field (web/faces/sidebar.js)",
   "div.face-card": "its header is the stop (role button); the card's click covers the rest of it",
+  "#task-tabs": "a tablist: the chosen tab is the stop, the arrows step the others (web/faces/tabs.js)",
 };
 
 /** The rows the arrow keys step; every other delegated container holds the stop that does what its click does. */
@@ -203,13 +204,13 @@ describe("TagTuner from the keyboard", () => {
       "the change handler asked for the finished photos too");
   });
 
-  test("the Tune target select and the Assign field show where the focus is", async (t) => {
+  test("the chosen tab and the Assign field show where the focus is", async (t) => {
     const ctx = await open(t, `mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`);
     // The Assign field is the selection's: it shows once a face is selected.
     ctx.document.querySelector(".face-match-item").click();
     await flush(ctx.window, 4);
     const order = tabOrder(ctx.document);
-    for (const id of ["tuner-mode", "input-reassign-name"]) {
+    for (const id of ["task-unknown", "input-reassign-name"]) {
       const el = ctx.document.getElementById(id);
       assert.ok(order.includes(el), `#${id} is a stop`);
       assert.ok(focusShown(ctx.document, el), `#${id} shows the focus`);

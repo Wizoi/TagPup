@@ -2,7 +2,7 @@
 // coming back without a rebuild.
 import { state } from './state.js';
 import {
-    matchingFacesGrid, matchingPersonCount, modeSelect, tabLowConf, tabMatches, tabOutliers,
+    matchingFacesGrid, matchingPersonCount, tabLowConf, tabMatches, tabOutliers,
 } from './elements.js';
 import { BAND_OF } from './rules.js';
 import { updateMatchingSelectionUI } from './selection.js';
@@ -34,7 +34,7 @@ export function updateTabLabels() {
     
     let filteredFaces = state.activePersonFaces;
     
-    if (modeSelect.value === 'unmatched-faces') {
+    if (state.mode === 'unmatched-faces') {
         // One rule for which band a candidate is in, used by the counts here and
         // by the render below. They disagreeing is how a tab comes to say a number
         // it then does not show.
@@ -234,7 +234,7 @@ export function removeFacesFromGrid(faceIds) {
             section.remove();
             return;
         }
-        if (modeSelect.value !== 'unmatched-faces') return;
+        if (state.mode !== 'unmatched-faces') return;
 
         // One face left is not a cluster any more -- the server's
         // _dissolve_stranded_clusters moves such a survivor to the Unclustered
@@ -258,7 +258,7 @@ export function removeFacesFromGrid(faceIds) {
 /** A group's heading and one-click assign, recounted from the cards it holds now. */
 function refreshSectionHeading(section) {
     const titleSpan = section.querySelector('.matching-group-title');
-    if (!titleSpan || modeSelect.value !== 'unmatched-faces') return;
+    if (!titleSpan || state.mode !== 'unmatched-faces') return;
     const cards = section.querySelectorAll('[data-face-id]');
     const note = titleSpan.querySelector('.not-a-cluster-note')
         || (section.dataset.unclustered ? notAClusterNote() : null);

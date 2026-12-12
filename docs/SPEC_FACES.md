@@ -166,15 +166,29 @@ confirmation says so, and the result reports how many of each were lost.
 
 ### 0.1 Tune Targets
 
-The **Task** selector chooses what is being worked on (its words are the task; its values, `folder-match`,
-`unmatched-faces`, `face-matching`, are what the address and saved links read, and are kept). The three targets are
-deliberately disjoint; this document calls them by their old names:
+Four tabs in the header choose what is being worked on, one per job (`web/faces/tabs.js`; docs/plans/faces-four-tabs.md):
+**Suggestions**, **Unknown faces**, **People**, **Folders**. Each is a link to its view as the address names it -- the
+three targets' values, `folder-match`, `unmatched-faces`, `face-matching`, are what the address and saved links read
+(`?mode=`), and are kept; **Unknown faces** is the `Unknown Faces` bucket of Identify Faces (`?mode=unmatched-faces&person=Unknown Faces`),
+and the rest of Identify Faces is **Suggestions**. An address naming no mode opens Folders, as it did. Which tab is chosen
+follows the mode and the person chosen: a row of the Identify Faces list chosen marks Suggestions or Unknown faces. The tabs
+are a tablist: Tab reaches the chosen one, the arrows (and Home, End) step the others, Enter or Space opens the one with the
+focus; Ctrl-click or the middle button opens a tab's view in a new window. A tab chosen takes the last view's grid down at once and cancels its requests, so tabs clicked in a
+row show the last one's; a person chosen is kept from People to Suggestions and back, as the old selector kept them,
+when the new list holds them, and asked for anew in it; leaving Unknown faces leaves nobody chosen.
 
-| Target (shown as) | Sidebar lists | Tabs | Answers |
+Each tab carries its count, as the list it opens last said: Suggestions the people with faces that may be them, Unknown
+faces the faces in the bucket, People the people with named faces, Folders the photos with a face left to name. The two
+people lists are read once at the start for the tabs the open view does not list; Folders' list is every such photo, megabytes
+on a large library, so its count shows once Folders has been opened.
+
+The three targets are deliberately disjoint; this document calls them by their old names:
+
+| Target (tab) | Sidebar lists | Tabs | Answers |
 | :--- | :--- | :--- | :--- |
-| **Folder Matches** ("Folders: who is in each photo") | Photos containing at least one unmatched face | — | *Who is in this picture?* |
-| **Identify Faces** ("Name faces") | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely them** / **Maybe them** / **Unlikely** against a person with named faces; **Close groups** / **Loose groups** / **Unclustered** with nobody to rank against | *Who are these nameless faces?* |
-| **Review People** ("Check people") | Named people, by face count | **Named** / **May not be them** | *Are this person's faces correct?* |
+| **Folder Matches** ("Folders") | Photos containing at least one unmatched face | — | *Who is in this picture?* |
+| **Identify Faces** ("Suggestions", and its bucket "Unknown faces") | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely them** / **Maybe them** / **Unlikely** against a person with named faces; **Close groups** / **Loose groups** / **Unclustered** with nobody to rank against | *Who are these nameless faces?* |
+| **Review People** ("People") | Named people, by face count | **Named** / **May not be them** | *Are this person's faces correct?* |
 
 The tab names are spelled once (`web/faces/grid-parts.js` `tabNames`). In a grid ranked against the person, a face that
 formed no group is banded by how like the person it is, so a Likely tab can hold some: their section is headed "On their own --

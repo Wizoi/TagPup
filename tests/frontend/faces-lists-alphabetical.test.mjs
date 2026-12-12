@@ -17,11 +17,11 @@ const PEOPLE = [
   { name: "Ines Tran 3", count: 1 },
 ];
 
+const TAB_OF = { "face-matching": "task-people", "unmatched-faces": "task-suggestions" };
+
 async function open(t, { mode, order, server }) {
   const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server });
-  const select = ctx.document.getElementById("tuner-mode");
-  select.value = mode;
-  select.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+  ctx.document.getElementById(TAB_OF[mode]).click();
   await flush(ctx.window, 6);
   if (order) {
     const sort = ctx.document.getElementById("people-sort");

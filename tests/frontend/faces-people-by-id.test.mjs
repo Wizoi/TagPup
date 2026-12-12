@@ -47,9 +47,7 @@ function reviewPeople(faces = [face(1), face(2)]) {
 async function openReviewPeople(t, server = reviewPeople()) {
   const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server,
     before: (window) => window.localStorage.setItem("tagtuner.peopleSort", "name") });
-  const select = ctx.document.getElementById("tuner-mode");
-  select.value = "face-matching";
-  select.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+  ctx.document.getElementById("task-people").click();
   await flush(ctx.window, 8);
   ctx.server = server;
   ctx.rows = () => [...ctx.document.querySelectorAll("#photo-list .photo-item")];

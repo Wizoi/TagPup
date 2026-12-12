@@ -9,7 +9,7 @@ import { askYes, tellOwner } from './common/dialog.js';
 import { replaceContent } from './common/dom.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
-import { modeSelect, showMatchedToggle } from './elements.js';
+import { showMatchedToggle } from './elements.js';
 import { selectPhoto } from './faces-strip.js';
 import { paintFolderCount, paintPhotoCount } from './shared.js';
 
@@ -71,7 +71,7 @@ function showWhatChanged(done) {
         paintPhotoCount(p);
         if (p.unmatched_count === 0 && p.liEl) {
             // Show matched keeps a finished photo in the list, marked done.
-            if (modeSelect.value === 'folder-match' && !showMatched) {
+            if (state.mode === 'folder-match' && !showMatched) {
                 p.liEl.style.display = 'none';
             } else {
                 p.liEl.classList.add('all-matched');

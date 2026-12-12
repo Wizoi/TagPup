@@ -4,7 +4,8 @@ import { choosePerson } from './common/person-choice.js';
 import { PeopleDirectory, personTitle, sortedTags } from './common/vocabulary.js';
 import { state } from './state.js';
 import { upper } from './hooks.js';
-import { modeSelect, showMatchedToggle } from './elements.js';
+import { showMatchedToggle } from './elements.js';
+import { paintTabs } from './tabs.js';
 
 /**
  * What naming a face does to its photo, said where a name is given (the selection bar, a face's Match): the person's tag is
@@ -50,8 +51,8 @@ export function paintFolderCount(group) {
 
 export function updateURLParams() {
     const params = new URLSearchParams(window.location.search);
-    params.set('mode', modeSelect.value);
-    const mode = modeSelect.value;
+    params.set('mode', state.mode);
+    const mode = state.mode;
     if (mode === 'face-matching' || mode === 'unmatched-faces') {
         if (state.activePersonName) {
             params.set('person', state.activePersonName);
@@ -79,6 +80,8 @@ export function updateURLParams() {
         }
     }
     window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+    // The tab chosen is the address's view: it is marked as the address changes (tabs.js).
+    paintTabs();
 }
 
 // ------------------------------------------------------------ the sidebar's groups --

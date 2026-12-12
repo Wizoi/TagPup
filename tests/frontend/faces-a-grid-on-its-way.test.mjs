@@ -61,14 +61,6 @@ const placeholders = (document) => document.querySelectorAll("#matching-faces-gr
 const cardIds = (document) => [...document.querySelectorAll("#matching-faces-grid .face-match-item")].map((c) => Number(c.dataset.faceId));
 
 describe("the task and its tabs say what they hold", () => {
-  test("the modes are named for the task; their values, which addresses and saved links read, are kept", async (t) => {
-    const { document } = await open(t);
-    const options = [...document.getElementById("tuner-mode").options];
-    assert.deepEqual(options.map((o) => o.value), ["folder-match", "unmatched-faces", "face-matching"]);
-    assert.deepEqual(options.map((o) => o.textContent), ["Folders: who is in each photo", "Name faces", "Check people"]);
-    assert.equal(document.querySelector('label[for="tuner-mode"]').textContent, "Task:");
-  });
-
   test("a person's Likely tab: a face in no group is headed for what it is, not 'resembled nothing else'", async (t) => {
     const ctx = await open(t);
     const { window, document } = ctx;
