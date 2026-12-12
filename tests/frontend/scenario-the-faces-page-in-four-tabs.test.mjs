@@ -8,7 +8,7 @@
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, testClock, advance } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, testClock, advance, pageExports } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -110,7 +110,7 @@ describe("the four tabs, opened", () => {
     assert.equal(countOf(document, "suggestions"), "2");
     assert.equal(countOf(document, "unknown"), (6805).toLocaleString());
     assert.equal(countOf(document, "people"), "2");
-    assert.match(tab(document, "unknown").title, /^6,805 faces like nobody named$/);
+    assert.match(tab(document, "unknown").title, /^6,805 faces like nobody named, in 1,400 photos$/);
   });
 
   test("a saved link opens its tab: each mode, and Unknown faces by its person", async (t) => {
@@ -232,6 +232,21 @@ describe("the counts, read without a second build of the queue", () => {
     queue();
     await flush(window, 6);
     assert.deepEqual(listed(document), [UNKNOWN, "Rowan Thackeray", "Wren Halloway"]);
+  });
+
+  test("a write while the list's read is on its way (New person's save, then its re-read): the list is read again after it", async (t) => {
+    const fake = server().on("/api/taxonomy/create", { success: true });
+    let queue;
+    fake.first("/api/unmatched-faces/people", () => new Promise((resolve) => { queue = () => resolve(QUEUE); }));
+    const { window } = await open(t, "mode=unmatched-faces", fake);
+    // As new-person.js does: its write, then the list asked for again.
+    const { api } = pageExports(window, "web/common/api.js");
+    await api.fetch("/api/taxonomy/create", { method: "POST", body: "{}" });
+    pageExports(window, "web/faces/people.js").fetchPeopleWithCounts();
+    await flush(window, 4);
+    assert.equal(queueAsked(fake), 2, "the read started before the write was taken for the list after it");
+    queue();
+    await flush(window, 4);
   });
 
   test("the Suggestions tab and its list's heading say the same number of people", async (t) => {

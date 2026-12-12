@@ -15,6 +15,9 @@ export const state = {
     //: on its way, by mode, so a tab clicked meanwhile takes it rather than asking again (tabs.js readPeopleList).
     tabCountsRead: false,
     peopleListsReading: {},
+    //: How many times a write was announced (api.js `tagpup:writes`, at its start and its end): a people list read before the
+    //: last is spent (tabs.js readPeopleList).
+    writesSeen: 0,
     allPhotos: [],
     activePhotoPath: null,
     currentPhotoDetails: null,

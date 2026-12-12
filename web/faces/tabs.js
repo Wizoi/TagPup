@@ -83,8 +83,10 @@ export function countQueue(rows) {
     const people = peopleIn(rows);
     state.tabCounts.suggestions = { count: people, says: `${plural(people, 'person', 'people')} with unnamed faces that may be them` };
     const unknown = rows.find(row => row.name === BUCKET.UNKNOWN);
-    const faces = unknown ? unknown.count : 0;
-    state.tabCounts.unknown = { count: faces, says: `${plural(faces, 'face', 'faces')} like nobody named` };
+    // The server sends the bucket only when it holds a face, and always with its photos (tagpup.services.identify.queue).
+    state.tabCounts.unknown = unknown
+        ? { count: unknown.count, says: `${plural(unknown.count, 'face', 'faces')} like nobody named, in ${plural(unknown.photos, 'photo', 'photos')}` }
+        : { count: 0, says: '0 faces like nobody named' };
     paintTabs();
 }
 
@@ -112,7 +114,9 @@ const COUNT_OF = { 'unmatched-faces': countQueue, 'face-matching': countPeople }
  */
 export function readPeopleList(mode, { fresh = false } = {}) {
     const reading = state.peopleListsReading;
-    if (!fresh && reading[mode]) return reading[mode];
+    // A read started before a write since (wireTabs: every write spends the reads on their way) is not what it wrote.
+    const writes = state.writesSeen;
+    if (!fresh && reading[mode] && reading[mode].writes === writes) return reading[mode];
     const read = api.fetch(PEOPLE_LISTS[mode].route)
         .then(res => {
             if (!res.ok) throw new Error('Network response was not ok');
@@ -121,8 +125,10 @@ export function readPeopleList(mode, { fresh = false } = {}) {
         .finally(() => {
             if (reading[mode] === read) delete reading[mode];
         });
+    read.writes = writes;
     reading[mode] = read;
-    read.then(COUNT_OF[mode], () => {});
+    // A spent read paints no count over the one read after the write.
+    read.then(rows => { if (state.writesSeen === writes) COUNT_OF[mode](rows); }, () => {});
     return read;
 }
 
@@ -144,6 +150,8 @@ export function readTabCounts() {
  * arrows, Home and End move the focus along them (a tablist); a click with Ctrl, Shift or the middle button is the link's own.
  */
 export function wireTabs(open) {
+    // Every write the page sends is announced by api.js as it starts and as it ends: the people lists read before it are spent.
+    document.addEventListener('tagpup:writes', () => { state.writesSeen += 1; });
     TABS.forEach(tab => {
         const el = document.createElement('a');
         el.id = `task-${tab.key}`;
