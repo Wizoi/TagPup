@@ -871,7 +871,7 @@ body {
     color: var(--text-secondary);
     padding: 1px 6px;
     border: 1px solid var(--border-color);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
 }
 
 /* A face of the open photo: its header is the keyboard's stop (web/faces/faces-strip.js). */
@@ -1108,7 +1108,6 @@ body {
     background-color: var(--bg-secondary);
     border: 1px solid var(--border-color);
     border-radius: var(--radius);
-    box-shadow: 0 6px 18px var(--scrim);
 }
 
 .more-action {
