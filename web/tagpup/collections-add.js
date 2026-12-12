@@ -17,7 +17,7 @@ import { btnCollectFolder } from './elements.js';
 import { workFolder } from './looking.js';
 import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
-import { ASKABLE, addAsked, addedSaid, chooseCollection, folderAddedSaid, listPath, newCollection, readCollections } from './collections-calls.js';
+import { ASKABLE, addAsked, addedSaid, chooseCollection, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 const SETTLE_MS = 250;

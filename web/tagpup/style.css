@@ -3290,36 +3290,6 @@ button.detail-value.clickable {
 
 /* Collections (web/tagpup/collections-page.js): Recent's wall and cards, a photo's card smaller. */
 body.collections-open .app-content { display: none; }
-/* Share publicly (share-sheet.js): the options stacked, the address with Copy. */
-.share-sheet .share-body {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: min(460px, 86vw);
-}
-
-.share-field {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.share-address-row,
-.share-actions {
-    display: flex;
-    gap: 8px;
-}
-
-.share-address {
-    flex: 1;
-}
-
-.share-note,
-.share-said {
-    color: var(--text-secondary);
-}
-
 /* The head: the way back on a line of its own, then the name with what it holds under it, its actions to the right. */
 .collections-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
     padding: 28px max(20px, 4vw) 4px; }

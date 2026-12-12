@@ -26,7 +26,7 @@ import { openScreen, samePlace } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
 import { photoShown } from './mobile-photo.js';
 import { toast } from './mobile-edit.js';
-import { PAGE, addAsked, addedSaid, listPath, openedPath, readCards, readCollections } from './collections-calls.js';
+import { PAGE, addAsked, addedSaid, listPath, openedPath, readCards, readCollections } from './common/collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 
