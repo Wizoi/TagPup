@@ -22,7 +22,7 @@ async function open(t) {
     other_names: [], suggested_name: null, suggested_similarity: 0, suggestion_strength: null,
   }];
   const server = new FakeServer()
-    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 1, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 1, unit: "face", photos: 1 }])
     .on("/api/unmatched-faces/person-matches", {
       faces, total_count: 1, unclustered_total: 1, unclustered_shown: 1, has_more: false,
     })

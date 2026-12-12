@@ -94,7 +94,7 @@ function building(percent, message) {
 
 async function openGrid(t, statuses) {
   const server = new SlowGridServer(statuses)
-    .on("/api/unmatched-faces/people", [{ name: NAME, count: 2, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: NAME, count: 2, unit: "face", photos: 2 }])
     .on("/api/people-with-counts", [])
     .on("/api/people", []);
 

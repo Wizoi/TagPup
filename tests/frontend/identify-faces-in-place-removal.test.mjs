@@ -56,7 +56,7 @@ const FACES = [
 
 async function openGrid(t) {
   const server = new FakeServer()
-    .on("/api/unmatched-faces/people", [{ name: NAME, count: FACES.length, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: NAME, count: FACES.length, unit: "face", photos: FACES.length }])
     .on("/api/unmatched-faces/person-matches", {
       faces: FACES,
       total_count: FACES.length,
@@ -258,7 +258,7 @@ describe("far down a long grid: the banner floats, and a removal keeps the place
   //: The first 7 of 40 ungrouped faces, as the server windows a bucket of thousands.
   async function openLongGrid(t) {
     const server = new FakeServer()
-      .on("/api/unmatched-faces/people", [{ name: NAME, count: 40, unit: "face" }])
+      .on("/api/unmatched-faces/people", [{ name: NAME, count: 40, unit: "face", photos: 40 }])
       .on("/api/unmatched-faces/person-matches", {
         faces: FACES, total_count: 40, unclustered_total: 40, unclustered_shown: FACES.length, has_more: true,
       })

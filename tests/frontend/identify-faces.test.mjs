@@ -861,7 +861,7 @@ describe("the third tab is named for what it holds", () => {
 
 describe("ordering the people list", () => {
   const people = [
-    { name: "Unknown Faces", count: 765 },
+    { name: "Unknown Faces", count: 765, unit: "face", photos: 700 },
     { name: "Zoe Abbott", count: 3 },
     { name: "Alba Castellan", count: 8 },
     { name: "bram nordquist", count: 40 },
@@ -956,7 +956,7 @@ describe("working through Unknown Faces", () => {
 
   async function openBucket(t, faces, extra = {}) {
     const server = new FakeServer()
-      .on("/api/unmatched-faces/people", [{ name: NAME_BUCKET, count: faces.length }])
+      .on("/api/unmatched-faces/people", [{ name: NAME_BUCKET, count: faces.length, unit: "face", photos: faces.length }])
       .on("/api/unmatched-faces/person-matches", {
         faces, total_count: faces.length, has_more: false, page: 1, limit: -1, ...extra,
       })

@@ -54,7 +54,7 @@ async function openGrid(t, { clusterSize = 6, matchReply, matchStatus = 200,
   excludeReply, excludeStatus = 200 } = {}) {
   const faces = facesOfSize(clusterSize);
   const server = new FakeServer()
-    .on("/api/unmatched-faces/people", [{ name: NAME, count: faces.length, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: NAME, count: faces.length, unit: "face", photos: faces.length }])
     .on("/api/unmatched-faces/person-matches", {
       faces,
       total_count: faces.length,

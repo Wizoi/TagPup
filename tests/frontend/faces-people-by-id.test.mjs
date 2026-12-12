@@ -346,7 +346,7 @@ describe("Identify Faces with the two Sams", () => {
   const QUEUE = [
     { name: "Sam", count: 2, person_id: 40, person: SAM_FRIEND },
     { name: "Sam", count: 1, person_id: 41, person: SAM_PET },
-    { name: "Unknown Faces", count: 1, unit: "face", person_id: null, person: null },
+    { name: "Unknown Faces", count: 1, unit: "face", photos: 1, person_id: null, person: null },
   ];
 
   function identify(faces) {

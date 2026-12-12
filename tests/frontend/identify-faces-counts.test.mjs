@@ -102,7 +102,7 @@ describe("the sidebar counts what you act on", () => {
   });
 
   test("a count of one is not pluralised", async (t) => {
-    const { document } = await open(t, [{ name: NAME, count: 1, unit: "face" }], []);
+    const { document } = await open(t, [{ name: NAME, count: 1, unit: "face", photos: 1 }], []);
     assert.ok(badges(document).some((b) => b.trim() === "1 face"));
   });
 });
@@ -111,7 +111,7 @@ describe("assigning a mixed selection", () => {
   const mixed = [face(1, "Rory Olwen", 0.96), face(2, "Kira Bao", 0.93)];
 
   async function selectBoth(t) {
-    const ctx = await open(t, [{ name: NAME, count: 2, unit: "face" }], mixed);
+    const ctx = await open(t, [{ name: NAME, count: 2, unit: "face", photos: 2 }], mixed);
     const cards = [...ctx.document.querySelectorAll("#matching-faces-grid .face-match-item")];
     assert.equal(cards.length, 2, "the fixture did not render two faces");
     // Ctrl-click, because a plain click now selects only what it lands on -- the
@@ -189,7 +189,7 @@ describe("assigning a mixed selection", () => {
 
   test("a selection that agrees is not treated as mixed", async (t) => {
     const agreeing = [face(1, "Rory Olwen", 0.96), face(2, "Rory Olwen", 0.9)];
-    const ctx = await open(t, [{ name: NAME, count: 2, unit: "face" }], agreeing);
+    const ctx = await open(t, [{ name: NAME, count: 2, unit: "face", photos: 2 }], agreeing);
     const cards = [...ctx.document.querySelectorAll("#matching-faces-grid .face-match-item")];
     cards.forEach((card) => click(ctx.window, card, { ctrlKey: true }));
     await advance(ctx.window, 40);
@@ -215,7 +215,7 @@ describe("picking faces the way a file list does", () => {
   ];
 
   async function grid(t) {
-    const ctx = await open(t, [{ name: NAME, count: many.length, unit: "face" }], many);
+    const ctx = await open(t, [{ name: NAME, count: many.length, unit: "face", photos: many.length }], many);
     ctx.cards = () =>
       [...ctx.document.querySelectorAll("#matching-faces-grid .face-match-item")];
     ctx.chosen = () =>
@@ -340,7 +340,7 @@ describe("a selection the machine only half recognises", () => {
   ];
 
   async function selectAll(t) {
-    const ctx = await open(t, [{ name: NAME, count: 3, unit: "face" }], partly);
+    const ctx = await open(t, [{ name: NAME, count: 3, unit: "face", photos: 3 }], partly);
     const cards = [...ctx.document.querySelectorAll("#matching-faces-grid .face-match-item")];
     cards.forEach((card) => click(ctx.window, card, { ctrlKey: true }));
     await advance(ctx.window, 40);
@@ -406,7 +406,7 @@ describe("a name put there by a badge", () => {
   ];
 
   async function clickFirstBadge(t) {
-    const ctx = await open(t, [{ name: NAME, count: 3, unit: "face" }], several);
+    const ctx = await open(t, [{ name: NAME, count: 3, unit: "face", photos: 3 }], several);
     const badge = ctx.document.querySelector("#matching-faces-grid .face-guess");
     assert.ok(badge, "no badge rendered");
     click(ctx.window, badge);
@@ -475,7 +475,7 @@ describe("a selection that agrees who it is", () => {
   ];
 
   async function pick(t, indexes) {
-    const ctx = await open(t, [{ name: NAME, count: 4, unit: "face" }], sameSet);
+    const ctx = await open(t, [{ name: NAME, count: 4, unit: "face", photos: 4 }], sameSet);
     const cards = [...ctx.document.querySelectorAll("#matching-faces-grid .face-match-item")];
     indexes.forEach((i) => click(ctx.window, cards[i], { ctrlKey: true }));
     await advance(ctx.window, 40);
@@ -552,7 +552,7 @@ describe("saying why a face is excluded", () => {
 
   async function startExcluding(t) {
     const ctx = await open(t,
-      [{ name: NAME, count: 2, unit: "face" }],
+      [{ name: NAME, count: 2, unit: "face", photos: 2 }],
       strangers);
     ctx.server.on("/api/faces/exclude", { success: true, excluded: 2 });
     const cards = [...ctx.document.querySelectorAll("#matching-faces-grid .face-match-item")];
@@ -576,7 +576,7 @@ describe("saying why a face is excluded", () => {
     const kinds = JSON.parse(JSON.stringify(PUBLISHED_RULES.kinds));
     const rule = kinds["exclusion reason"].rules[0];
     rule.choices = ["not a person", "blurry", "ignored cluster"];
-    const ctx = await open(t, [{ name: NAME, count: 2, unit: "face" }], strangers,
+    const ctx = await open(t, [{ name: NAME, count: 2, unit: "face", photos: 2 }], strangers,
       (s) => s.first("api/rules", { ...PUBLISHED_RULES, kinds }));
     ctx.server.on("/api/faces/exclude", { success: true, excluded: 2 });
     const cards = [...ctx.document.querySelectorAll("#matching-faces-grid .face-match-item")];
@@ -643,7 +643,7 @@ describe("reviewing what was excluded", () => {
   });
 
   test("a face with no reason carries no label", async (t) => {
-    const ctx = await open(t, [{ name: NAME, count: 1, unit: "face" }], [face(1, null, 0)]);
+    const ctx = await open(t, [{ name: NAME, count: 1, unit: "face", photos: 1 }], [face(1, null, 0)]);
     assert.equal(ctx.document.querySelector(".face-exclusion-reason"), null);
   });
 });

@@ -44,7 +44,7 @@ function server() {
               { id: 42, box: [50, 10, 90, 40], name: "Rowan Thackeray", excluded: false, max_similarity: 0.9 }],
     }))
     .on("/api/face-matches", [])
-    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 3, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 3, unit: "face", photos: 3 }])
     .on("/api/unmatched-faces/person-matches", {
       faces: [1, 2, 3].map(face), total: 3, total_count: 3, unclustered_total: 0, unclustered_shown: 0,
       has_more: false, page: 1, limit: -1,

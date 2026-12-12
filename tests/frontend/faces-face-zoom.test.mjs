@@ -37,7 +37,7 @@ const FACES = [face(1, [1000, 500, 1400, 900]), face(2, [20, 30, 120, 130])];
 
 async function open(t) {
   const server = new FakeServer()
-    .on("/api/unmatched-faces/people", [{ name: NAME, count: FACES.length, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: NAME, count: FACES.length, unit: "face", photos: FACES.length }])
     .on("/api/unmatched-faces/person-matches", {
       faces: FACES, total: FACES.length, total_count: FACES.length, unclustered_total: FACES.length,
       unclustered_shown: FACES.length, has_more: false, page: 1, limit: -1,
@@ -126,7 +126,7 @@ describe("the box on the Face Crop Details photo (#787)", () => {
 
   test("a box in the stored pixels of a 4000 x 3000 photo lands where the face is on the 512 copy", async (t) => {
     const server = new FakeServer()
-      .on("/api/unmatched-faces/people", [{ name: NAME, count: FACES.length, unit: "face" }])
+      .on("/api/unmatched-faces/people", [{ name: NAME, count: FACES.length, unit: "face", photos: FACES.length }])
       .on("/api/unmatched-faces/person-matches", {
         faces: FACES, total: FACES.length, total_count: FACES.length, unclustered_total: FACES.length,
         unclustered_shown: FACES.length, has_more: false, page: 1, limit: -1,
@@ -320,7 +320,7 @@ describe("at the remote door the Faces page asks for its photos by id (#4293)", 
   async function grid(t) {
     const faces = [withId(1, [10, 10, 40, 40])];
     const server = new FakeServer()
-      .on("/api/unmatched-faces/people", [{ name: NAME, count: 1, unit: "face" }])
+      .on("/api/unmatched-faces/people", [{ name: NAME, count: 1, unit: "face", photos: 1 }])
       .on("/api/unmatched-faces/person-matches", {
         faces, total: 1, total_count: 1, unclustered_total: 1, unclustered_shown: 1, has_more: false, page: 1, limit: -1,
       })

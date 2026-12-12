@@ -45,7 +45,7 @@ describe("Select All is one pass over the grid", () => {
       other_names: [], suggested_name: null, suggested_similarity: 0, suggestion_strength: null,
     }));
     const server = new FakeServer()
-      .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 3, unit: "face" }])
+      .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 3, unit: "face", photos: 3 }])
       .on("/api/unmatched-faces/person-matches", {
         faces, total_count: 3, unclustered_total: 3, unclustered_shown: 3, has_more: false,
       })

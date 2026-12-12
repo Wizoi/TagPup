@@ -267,7 +267,7 @@ describe("the Faces page's lists of who a face resembles", () => {
       suggested_similarity: 0, suggestion_strength: null,
     };
     const server = new FakeServer()
-      .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 1, unit: "face" }])
+      .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 1, unit: "face", photos: 1 }])
       .on("/api/unmatched-faces/person-matches", {
         faces: [FACE], total: 1, total_count: 1, unclustered_total: 1, unclustered_shown: 1, has_more: false, page: 1, limit: -1,
       })
