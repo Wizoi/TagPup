@@ -25,10 +25,8 @@ function say(text, problem = false) {
 function selectedIds() {
     const plan = selectionRequest();
     if (!plan.ok) return { sentence: plan.sentence };
-    if (plan.body.ids) return { ids: plan.body.ids };
-    const lib = state.library;
-    // A Select all names the view, not its ids: they are the page's once it holds the whole order.
-    return lib.ids.length === lib.total ? { ids: lib.ids.filter(isIdSelected) } : { sentence: 'Wait for the view to be read, then add.' };
+    // A Select all names the view, not its ids: the page holds them all (/api/library/ids reads up to 200,000 at once).
+    return { ids: plan.body.ids || state.library.ids.filter(isIdSelected) };
 }
 
 function draw(collections, ids) {
