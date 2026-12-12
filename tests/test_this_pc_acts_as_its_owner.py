@@ -10,7 +10,9 @@ are fictional.
 """
 import os
 import sys
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_the_remote_door import PASSWORD, REMOTE, SIGNED, RemoteDoor  # noqa: E402
@@ -25,6 +27,7 @@ from tagpup.services import accounts  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import usage  # noqa: E402
+from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
@@ -227,9 +230,31 @@ class UndoingThisPCsChangesAway(ThisPCActsAsItsOwner):
             conn.close()
 
 
+class ThisPCsReadOfTheAccounts(ThisPCActsAsItsOwner):
+    def test_a_burst_of_requests_reads_the_accounts_file_once(self):
+        reads = mock.Mock(wraps=accounts_store.read)
+        with mock.patch.object(accounts_store, "read", reads):
+            for _ in range(20):
+                self.me()
+            changed = self.tagged(self.local, "Meadow")
+        self.assertEqual("warden", self.actor_of(changed))
+        self.assertEqual(1, reads.call_count)
+
+    def test_this_pcs_tailnet_name_is_this_pc_and_acts_as_the_admin(self):
+        """`tailscale serve` connects from this PC's own address with the tailnet name the owner's phone used, a
+        name in TAGPUP_ALLOWED_HOSTS: this PC (the standing decision, tailnet = this PC), so the admin."""
+        name = "pc.example-tailnet.ts.net"
+        with mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": name}):
+            changed = self.tagged(self.local, "Meadow", base_url="http://" + name,
+                                  environ_base={"REMOTE_ADDR": "127.0.0.1"})
+        self.assertEqual("warden", self.actor_of(changed))
+
+
 class WhenThereIsNoAdminToActAs(ThisPCActsAsItsOwner):
     def test_a_disabled_admin_is_not_whom_this_pc_acts_as(self):
-        """A second admin is made and signs in, and the first is disabled: this PC acts as the second."""
+        """A second admin is made and signs in, and the first is disabled: this PC acts as the second from its next
+        request, the first's kept lookup let go by the write."""
+        self.assertEqual("warden", self.actor_of(self.tagged(self.local, "Heather")))
         other = accounts.add_person(self.accounts, "osprey", "Osprey Lindqvist", is_admin=True).details["person_id"]
         accounts.accept_invite(self.accounts, accounts.invite(self.accounts, other).details["token"], PASSWORD, "test")
         disabled = accounts.disable(self.accounts, self.admin, by=other)
@@ -250,10 +275,28 @@ class WhenThereIsNoAdminToActAs(ThisPCActsAsItsOwner):
         self.gone()
         with open(self.accounts, "wb") as broken:
             broken.write(b"not a database at all, " * 64)
-        with self.assertLogs("tagpup.web.auth", "WARNING"):
+        with self.assertLogs("tagpup.services.accounts", "WARNING"):
             changed = self.tagged(self.local, "Meadow")
         self.assertIsNone(self.actor_of(changed))
         self.assertTrue(self.me()["this_pc"])
+
+    def test_a_locked_accounts_file_holds_this_pcs_request_only_briefly(self):
+        """Another process holds the accounts file: this PC's request waits accounts.OWNER_READ_WAIT, not the busy
+        timeout, and acts as no one."""
+        holder = db.connect(self.accounts)
+        try:
+            holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+            holder.execute("BEGIN EXCLUSIVE")
+            holder.execute("UPDATE people SET display_name = display_name")
+            started = time.monotonic()
+            with self.assertLogs("tagpup.services.accounts", "WARNING"):
+                said = self.me()
+            took = time.monotonic() - started
+        finally:
+            holder.rollback()
+            holder.close()
+        self.assertTrue(said["this_pc"])
+        self.assertLess(took, 5, "held only briefly")
 
     def test_the_local_door_asked_from_another_address_is_never_the_admin(self):
         """A server listening on the network (tagpup_web.py --listen lan): a request from another machine at the local

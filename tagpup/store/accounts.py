@@ -18,6 +18,7 @@ as text in SQL and as datetimes in the service. Tokens are stored only as their 
 """
 import os
 import sqlite3
+import threading
 
 from tagpup.core.result import Unavailable
 from tagpup.store import db
@@ -128,8 +129,25 @@ def _check_version(version):
         raise Unavailable(UNAVAILABLE % ("is of version %d, not %d" % (version, SCHEMA_VERSION)))
 
 
-def read(path, work):
-    """`work(cursor)` on the accounts file, read-only. Unavailable when it is not there or cannot be read."""
+#: How many writes of an accounts file this process has committed (writes()), and its guard.
+_written = [0]
+_written_guard = threading.Lock()
+
+
+def writes():
+    """How many writes of an accounts file this process has committed: what a reader that keeps an answer lets it go
+    by, so this process's own write is seen at once."""
+    return _written[0]
+
+
+def _wrote():
+    with _written_guard:
+        _written[0] += 1
+
+
+def read(path, work, timeout=None):
+    """`work(cursor)` on the accounts file, read-only, waiting `timeout` seconds for a lock (None: the busy timeout).
+    Unavailable when it is not there or cannot be read."""
     if not os.path.isfile(path):
         raise Unavailable(UNAVAILABLE % "is not there")
 
@@ -137,7 +155,7 @@ def read(path, work):
         _check_version(_version(cursor))
         return work(cursor)
     try:
-        return db.read_with_connection(path, checked)
+        return db.read_with_connection(path, checked, timeout=timeout)
     except Unavailable:
         raise
     except sqlite3.DatabaseError as error:
@@ -163,11 +181,13 @@ def write(path, work, make=False):
         _check_version(version)
         return work(conn)
     try:
-        return db.write_with_connection(path, run, label="accounts write")
+        done = db.write_with_connection(path, run, label="accounts write")
     except (Unavailable, sqlite3.IntegrityError):
         raise
     except sqlite3.DatabaseError as error:
         raise _unavailable(error) from error
+    _wrote()
+    return done
 
 
 def _upgraded(conn, version):
@@ -195,9 +215,11 @@ def upgrade(path):
         _upgraded(conn, version)
         return version
     try:
-        return db.write_with_connection(path, run, label="accounts upgrade")
+        was = db.write_with_connection(path, run, label="accounts upgrade")
     except sqlite3.DatabaseError as error:
         raise _unavailable(error) from error
+    _wrote()
+    return was
 
 
 # --- people and grants ---

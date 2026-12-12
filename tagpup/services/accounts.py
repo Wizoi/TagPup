@@ -34,6 +34,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -48,6 +49,8 @@ from tagpup.core import paths
 from tagpup.core.result import Result, Unavailable
 from tagpup.services import passkeys
 from tagpup.store import accounts as store
+
+logger = logging.getLogger(__name__)
 
 VIEWER = "viewer"
 CONTRIBUTOR = "contributor"
@@ -290,12 +293,33 @@ def person_by_identity(path, email=None, login=None):
         cur, email=_folded(email), login=_folded(login))))
 
 
+#: How long the person this PC acts as is kept before the accounts file is read again (this_pcs_owner): every
+#: request at the local door asks it, a page's thumbnails among them. A write of this process lets it go at once.
+OWNER_KEPT = 5.0
+#: How long that read waits for a lock on the file: a held file costs this PC's request this, never the busy timeout.
+OWNER_READ_WAIT = 0.5
+_owner_kept = {}
+_owner_guard = threading.Lock()
+
+
 def this_pcs_owner(path):
     """The person this PC acts as (tagpup.web.auth.acting; owner, 2026-12-12): the home's first admin made who is not
-    disabled. None when there is none, or the file is not there yet; Unavailable when it cannot be read."""
-    if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
-        return None
-    return store.read(path, lambda cur: _person(cur, store.first_admin(cur)))
+    disabled. None when there is none, the file is not there yet, or it cannot be read within OWNER_READ_WAIT
+    (logged): this PC unnamed. Kept OWNER_KEPT seconds, or until this process writes an accounts file."""
+    home, now, writes = paths.key(path), _tick(), store.writes()
+    with _owner_guard:
+        kept = _owner_kept.get(home)
+    if kept is not None and kept[0] == writes and kept[1] > now:
+        return kept[2]
+    try:
+        found = None if not os.path.exists(path) else store.read(   # unbounded: the home's accounts file
+            path, lambda cur: _person(cur, store.first_admin(cur)), timeout=OWNER_READ_WAIT)
+    except Unavailable as e:
+        logger.warning("This PC acts as no one: %s", e)
+        found = None
+    with _owner_guard:
+        _owner_kept[home] = (writes, now + OWNER_KEPT, found)
+    return found
 
 
 # --- what may be written ---

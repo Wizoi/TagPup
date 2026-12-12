@@ -224,7 +224,8 @@ def acting():
     person signed in at the remote door, None there for a stranger; at this PC -- the local door, from this PC's own
     address, the requests that have this PC's powers (security.guard) -- the home's admin account, this PC acting as
     its owner (accounts.this_pcs_owner; docs/plans/collections.md, owner 2026-12-12). None at this PC when there is
-    no admin who is not disabled, or the accounts file is not there or cannot be read: unnamed, as before accounts.
+    no admin who is not disabled, or the accounts file is not there or cannot be read at once: unnamed, as before
+    accounts. The lookup is kept a few seconds (accounts.OWNER_KEPT).
     The remote and public doors never act as the admin but by the admin's own session (Door): no header or Host
     is read here. Who is asking for what they may see and do is still person(): this changes no power."""
     if security.door() != security.LOCAL_DOOR:
@@ -232,11 +233,7 @@ def acting():
     if not security.from_this_pc(request.remote_addr):
         return None
     if ACTING not in request.environ:
-        try:
-            request.environ[ACTING] = accounts.this_pcs_owner(accounts_file())
-        except Unavailable as e:
-            logger.warning("This PC acts as no one: %s", e)
-            request.environ[ACTING] = None
+        request.environ[ACTING] = accounts.this_pcs_owner(accounts_file())
     return request.environ[ACTING]
 
 
