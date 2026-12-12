@@ -3320,9 +3320,44 @@ body.collections-open .app-content { display: none; }
     color: var(--text-secondary);
 }
 
-.collections-head { display: flex; align-items: center; gap: 12px; padding: 24px max(20px, 4vw) 0; }
-.collections-title { margin: 0; font-size: var(--text-title); }
-.recent-wall.collections-photos { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+/* The head: the way back on a line of its own, then the name with what it holds under it, its actions to the right. */
+.collections-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+    padding: 28px max(20px, 4vw) 4px; }
+.collections-back { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none;
+    color: var(--text-secondary); font: inherit; font-size: var(--text-small); cursor: pointer; }
+.collections-back span { font-size: 1.25em; line-height: 1; }
+.collections-back:hover, .collections-back:focus-visible { color: var(--accent-text); }
+.collections-back[hidden] { display: none; }
+.collections-heading { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 32px;
+    width: 100%; }
+.collections-titles { min-width: 0; }
+.collections-title { margin: 0; font-family: var(--today-words); font-size: 1.75rem; font-weight: var(--weight-strong);
+    line-height: 1.2; overflow-wrap: anywhere; }
+.collections-meta { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--text-small); }
+.collections-meta:empty { display: none; }
+.collections-head-actions { display: flex; gap: 8px; }
+.collections-head-actions .today-pill { font: inherit; font-size: var(--text-small); cursor: pointer; }
+.collections-head-actions .collections-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.collections-head-actions .collections-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+/* The cards: smaller than Recent's, the name in body type on up to two lines, the actions over the cover's corner, so a
+   card is as tall as what it shows. */
+.recent-wall.collections-wall { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px; padding-top: 14px; }
+.recent-wall.collections-photos { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+.collections-card { gap: 6px; padding: 8px; }
+.collections-card:hover, .collections-card:focus-within { transform: translateY(-2px); }
+.collections-card .recent-about { gap: 2px 8px; }
+.collections-card .recent-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    font-size: var(--text-body); font-weight: var(--weight-strong); line-height: 1.3; white-space: normal;
+    overflow-wrap: anywhere; }
+.collections-photos .collections-card .recent-name { font-size: var(--text-small); font-weight: var(--weight-regular); }
+.collections-card .recent-actions { position: absolute; top: 14px; right: 14px; left: 14px; justify-content: flex-end;
+    pointer-events: none; }
+.collections-card .recent-actions .today-chip { pointer-events: auto; padding: 3px 10px; border-color: transparent;
+    background: color-mix(in srgb, var(--bg-primary) 82%, transparent); backdrop-filter: blur(6px);
+    color: var(--text-primary); font-size: var(--text-small); }
+.collections-card .recent-actions .today-chip:hover { border-color: var(--accent); }
+@media (hover: none) { .collections-card .recent-actions { opacity: 1; } }
+.collections-card .recent-cover > .icon { width: 44px; height: 44px; color: var(--text-secondary); opacity: .7; }
 .selection-collections-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Recent (web/tagpup/recent-page.js; docs/plans/recent-redesign.md): the folders of the photos taken last. */
