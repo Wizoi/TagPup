@@ -189,6 +189,15 @@ describe("the Usage view", () => {
     assert.deepEqual([...document.querySelectorAll(".history-change")].map((li) => li.dataset.change), ["7"]);
     assert.equal(document.querySelector(".history-filter-when").value, "7");
     assert.ok(document.querySelector(".history-clear"), "Clear filters is offered");
+    const box = document.querySelector(".history-filter-folder");
+    box.value = "Westward ";                  // a folder's name, which the library holds no folder of
+    box.dispatchEvent(new window.Event("change", { bubbles: true }));
+    window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+    await flush(window, 8);
+    assert.match(out[3].url, /folder=Westward&/);
+    out[3].resolve({ library: LIBRARY, by: null, changes: [], kinds: [], people: [], folders: 0 });
+    await flush(window, 8);
+    assert.equal(document.querySelector(".history-empty").textContent, "No folder Westward in this library.");
   });
 
   test("Recording turns recording off and clears one person after asking", async (t) => {

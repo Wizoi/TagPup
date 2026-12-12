@@ -83,6 +83,7 @@ def library_history():
     except Exception as e:
         return responses.error(500, str(e))
     return jsonify({"library": library.name, "by": found["by"], "kinds": found["kinds"], "people": found["people"],
+                    "folders": found["folders"],
                     "changes": [_listed(entry) for entry in found["changes"]]})
 
 

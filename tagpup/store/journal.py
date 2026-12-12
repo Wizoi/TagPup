@@ -1659,14 +1659,14 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
         conn.close()
 
 
-def _under_folder(conn, folder):
-    """(SQL, params): the ids of the changes that touched a photo under `folder`, any depth -- a file of one written
+def _under_folder(conn, folders):
+    """(SQL, params): the ids of the changes that touched a photo under any of `folders`, any depth, in one scan -- a file of one written
     (change_files, its state done), or its row (change_rows of `photos`) -- whether the photo is under it now (by its
     id: a folder renamed since keeps its old changes) or its file was then (by the path the change recorded: a photo
     moved out since, or forgotten). A scan of change_files, which has no index of its photos (108,704 rows in the
     largest library, about 315 ms warm, counted 2026-12-12); the photos by the path index; change_rows by its row index."""
-    photos, photo_params = store_roots.sql_under(conn, "path", folder)
-    files, file_params = store_roots.sql_under(conn, "f.path", folder)
+    photos, photo_params = _any_under(conn, "path", folders)
+    files, file_params = _any_under(conn, "f.path", folders)
     return ("SELECT f.change_id FROM change_files f WHERE f.state = 'done' AND (f.photo_id IN"
             " (SELECT id FROM photos WHERE " + photos + ") OR " + files + ")"
             " UNION SELECT r.change_id FROM change_rows r WHERE r.table_name = 'photos' AND r.row_key IN"
@@ -1674,12 +1674,19 @@ def _under_folder(conn, folder):
             photo_params + file_params + photo_params)
 
 
-def changes_under(db_path, folder):
-    """The ids of the changes that touched a photo under `folder` (_under_folder), ascending: History's folder filter,
-    read once for a request (about 315 ms on the largest library, counted 2026-12-12), however many batches it lists."""
+def _any_under(conn, column, folders):
+    """(SQL, params): `column` under any of `folders` (store_roots.sql_under, each on its index's range), ORed."""
+    parts = [store_roots.sql_under(conn, column, folder) for folder in folders]
+    return "(" + " OR ".join(sql for sql, _ in parts) + ")", sum((params for _, params in parts), ())
+
+
+def changes_under(db_path, folders):
+    """The ids of the changes that touched a photo under any of `folders` (_under_folder), ascending: History's folder
+    filter, read once for a request (about 315 ms on the largest library, counted 2026-12-12), however many batches it
+    lists."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
-        under, params = _under_folder(conn, folder)
+        under, params = _under_folder(conn, folders)
         return sorted(row[0] for row in conn.execute(under, params))
     finally:
         conn.close()

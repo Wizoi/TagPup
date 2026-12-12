@@ -38,9 +38,10 @@ batches, any process's); an applied one says so (details["roots_changed"]), and 
 the library's roots (tagpup.web.history_routes).
 """
 import datetime
+import os
 import re
 
-from tagpup.core import actor
+from tagpup.core import actor, paths
 from tagpup.core.result import NotFound, Result, Unavailable
 from tagpup.services import (
     baking,
@@ -55,6 +56,8 @@ from tagpup.services import (
     tagging,
     tags_from_faces,
 )
+from tagpup.services import photos as photo_actions
+from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings
 from tagpup.store import accounts as accounts_store
 from tagpup.store import db, file_journal, journal, roots_convert
@@ -326,18 +329,21 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
     History's filters (Audit: docs/plans/usage-statistics-and-edit-audit.md, cut 3), each None for all: `kind`, the
     changes of one kind (kind_of: "migration %d: %s" is one); `since` and `until`, dates ("2026-12-12", this PC's
     days, as changes record their times), the changes made from the first through the last; `folder`, the changes that
-    touched a photo under it, now or when it was made (tagpup.store.journal._under_folder). A group found by the filters
+    touched a photo under it, now or when it was made (tagpup.store.journal._under_folder), as typed (folders_named: a
+    full path, a folder's name or its path under a root, any folder of the library it names). A group found by the filters
     is listed with EVERY change of its token, newer and older, whatever the filters say: it is one action, listed and
     undone whole (a chunk under a folder, the rest under another, is not undone half). The answer's `kinds` are what the person's changes
-    hold, [{kind, label}], and `people`, for the admin and this PC alone, who made any, [{login, name}]."""
+    hold, [{kind, label}], and `people`, for the admin and this PC alone, who made any, [{login, name}]; `folders`,
+    how many of the library's folders `folder` named (None when not asked; 0: the page says no folder is that)."""
     entries, before = [], None
     asked = by if actor.sees_all() and by else None
     by = asked if actor.sees_all() else actor.login()
     made = journal.made(library.path, by=None if actor.sees_all() else by)
+    named = folders_named(library, folder) if folder else None
     filters = {"since": _day(since), "until": _day(until, after=True),
                "operations": None if kind is None else [operation for operation, _ in made
                                                         if (kind_of(operation) or operation) == kind],
-               "among": journal.changes_under(library.path, folder) if folder else None}
+               "among": None if named is None else journal.changes_under(library.path, named) if named else []}
     while True:
         batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, actors=True, by=by, **filters)
         entries += batch
@@ -365,7 +371,22 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
             "by": None if asked is None else {"login": asked, "name": names.get(asked, asked)},
             "kinds": [{"kind": each, "label": re.sub(r"%[sd]", "...", each)} for each in kinds],
             "people": sorted(({"login": login, "name": names.get(login, login)} for login in makers),
-                             key=lambda person: person["name"].casefold())}
+                             key=lambda person: person["name"].casefold()),
+            "folders": None if named is None else len(named)}
+
+
+def folders_named(library, typed):
+    """The library's folders (services.photos.indexed_folders: each holding photos, and each above them) that `typed`
+    names, as History's folder box takes it: a full path is that folder, spelled by the first place of its root
+    (roots.canonical), held or not (a folder renamed since keeps its old changes under its old name); anything else --
+    a folder's name, or its path under a root ("Kite day", "2024/Kite day") -- every folder the library holds whose
+    path ends in those names, whole names, compared as paths.key compares (without case where the file system is).
+    [] when it names none: the page says so, not "no changes"."""
+    if paths.is_native_absolute(typed):
+        return [roots_service.canonical(library, typed)]
+    held = [each["path"] for each in photo_actions.indexed_folders(library)]
+    names = [os.path.normcase(name) for name in re.split(r"[\\/]+", typed) if name]
+    return [folder for folder in held if names and paths.key(folder).split(os.sep)[-len(names):] == names]
 
 
 def _day(day, after=False):

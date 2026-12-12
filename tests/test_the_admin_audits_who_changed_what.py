@@ -133,6 +133,19 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
                 bad = self.warden.get("/library/api/history/last-change?photo=" + photo, base_url=REMOTE)
                 self.assertEqual(400, bad.status_code, bad.get_data(as_text=True))
 
+    def test_the_folder_box_takes_a_folders_name_or_its_path_under_the_root(self):
+        """The admin types what they know of a folder: its name, any case, or its path under the root with either
+        slash. A name the library holds no folder of is said as such, not as no changes."""
+        for typed in ("North", "north", "pictures/North", "pictures\\NORTH\\"):
+            with self.subTest(typed=typed):
+                answer = self.history(self.warden, "by=tern&folder=" + typed)
+                self.assertEqual(([self.terns], 1), ([c["id"] for c in answer["changes"]], answer["folders"]))
+        for typed in ("Nort", "South/North", "Westward"):
+            with self.subTest(typed=typed):
+                answer = self.history(self.warden, "folder=" + typed)
+                self.assertEqual(([], 0), (answer["changes"], answer["folders"]))
+        self.assertIsNone(self.history(self.warden)["folders"], "no folder asked")
+
     def test_a_bulk_write_in_chunks_across_two_folders_is_listed_whole_under_either(self):
         """The page sends a bulk tag write in chunks, one token for all (journal.GROUP): its first chunk wrote the
         photo under North, its second the one under South. Filtered to either folder it is one line holding both, so

@@ -98,7 +98,8 @@ function drawFilters(data) {
         return input;
     };
     const folder = buildElement('input', { className: 'history-filter-folder',
-        attrs: { type: 'text', placeholder: 'Folder', 'aria-label': 'Changes of photos under this folder' } });
+        attrs: { type: 'text', placeholder: 'Folder', title: 'A folder\'s name, its path under a root, or its full path',
+            'aria-label': 'Changes of photos under this folder' } });
     folder.value = f.folder;
     folder.addEventListener('change', () => filterBy({ folder: folder.value.trim() }));
     const any = FILTERS.some(name => f[name]);
@@ -255,9 +256,12 @@ function renderHistory(data) {
     h.confirming = null;
     const changes = data.changes || [];
     const filtered = FILTERS.some(name => h.filters[name]);
+    // A folder box naming no folder of the library (the server resolves a name or a path under a root) is said as such.
+    const empty = data.folders === 0 ? `No folder ${h.filters.folder} in this library.`
+        : filtered ? 'No changes match these filters.' : 'No changes yet.';
     replaceContent(h.parts.body, changes.length
         ? buildElement('ul', { className: 'history-list' }, changes.map(historyRow))
-        : buildElement('p', { className: 'history-empty', text: filtered ? 'No changes match these filters.' : 'No changes yet.' }));
+        : buildElement('p', { className: 'history-empty', text: empty }));
     const all = changes.length < h.limit;
     h.parts.more.classList.toggle('hidden', all);
     h.parts.end.textContent = all && changes.length >= HISTORY_PAGE
