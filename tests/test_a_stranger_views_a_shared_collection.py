@@ -5,7 +5,8 @@ its Open Graph card is the pup, never a photo or the title; it loads nothing out
 an ended link's page says it ended. A passcode link's data and pictures answer 401 until its passcode is given: a
 relative typing it wrong five times locks it for their address alone, the sixth refused even when right; strangers it
 was forwarded to lock it for everyone only at twenty-five wrong; ten tries from one address, right or wrong, refuse that
-address; the pass is a cookie good for its own link, two links held in one browser. Each in a home of its own through Flask's test client; fictional names only.
+address; the pass is a cookie good for its own link, two links held in one browser, a ninth pushing out the oldest, a
+forged entry ignored; past the server's most live passes a new one is refused, never a viewer's let go. Each in a home of its own through Flask's test client; fictional names only.
 """
 import io
 import os
@@ -198,6 +199,35 @@ class APasscodeLink(PublicLinks):
         self.assertEqual(1, reply.get_json()["changed"])
         self.assertEqual(410, self.open("/s/%s/i/1" % first_token).status_code, "revoked while open: the next ends it")
 
+
+    def test_a_ninth_link_pushes_out_the_oldest_pass_a_forged_one_is_ignored_and_the_server_refuses_past_its_most(self):
+        links = [self.link(passcode="gull point %d" % n)[1]["path"] for n in range(share_routes.MOST_HELD + 1)]
+        for n, path in enumerate(links):
+            self.assertEqual(200, self.unlock(path, "gull point %d" % n).status_code)
+        self.assertEqual([401] + [200] * share_routes.MOST_HELD, [self.open(path + "/data").status_code for path in links],
+                         "one browser keeps its newest eight passes")
+        given = self.unlock(links[0], "gull point 0", headers=ANOTHER, client=self.app(public=True).test_client())
+        real = re.search(share_routes.PASS_COOKIE + r"=([^;]+)", given.headers["Set-Cookie"]).group(1)
+        forged = self.app(public=True).test_client(use_cookies=False)   # the Cookie header as written
+
+        def held(value):
+            return self.open(links[0] + "/data", headers={"Cookie": "%s=%s" % (share_routes.PASS_COOKIE, value)},
+                             client=forged).status_code
+        self.assertEqual(200, held("not-a-pass." + "A" * 43 + "." + real), "a forged entry beside a real pass")
+        self.assertEqual(401, held("A" * 43 + ".." + "<b>x</b>"), "forged entries alone open nothing")
+        tick = [share_links._tick()]
+        with mock.patch.object(share_links, "MOST_PASSES", 2), mock.patch.object(share_links, "_passes", {}), \
+                mock.patch.object(share_links, "_tick", lambda: tick[0]):
+            browsers = [self.app(public=True).test_client() for _ in range(3)]
+            replies = [self.unlock(links[1], "gull point 1", headers={"X-Forwarded-For": "198.51.100.%d" % n},
+                                   client=browser) for n, browser in enumerate(browsers, 20)]
+            self.assertEqual([200, 200, 429], [reply.status_code for reply in replies])
+            self.assertEqual(share_links.PASSES_FULL, replies[2].get_data(as_text=True))
+            self.assertEqual(200, self.open(links[1] + "/data", client=browsers[0]).status_code,
+                             "the first viewer's pass is kept")
+            tick[0] += share_links.PASS_SECONDS + 1
+            self.assertEqual(200, self.unlock(links[1], "gull point 1", headers={"X-Forwarded-For": "198.51.100.30"},
+                                              client=browsers[2]).status_code, "a pass over makes room")
 
 if __name__ == "__main__":
     unittest.main()
