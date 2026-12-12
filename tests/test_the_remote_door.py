@@ -68,8 +68,8 @@ class RemoteDoor(unittest.TestCase):
         accounts.accept_invite(self.accounts, token, PASSWORD, "test")
         return made.details["person_id"]
 
-    def app(self, door=security.REMOTE_DOOR, lifecycle=None):
-        made = web.create_app(startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
+    def app(self, door=security.REMOTE_DOOR, lifecycle=None, public=False):
+        made = web.create_app(startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle, public=public)
         made.testing = True
         return made
 
@@ -557,6 +557,57 @@ class OneNameTwoPorts(unittest.TestCase):
             self.assertEqual(["localhost:9443"], security.both_doors())
 
 
+class ThePublicDoor(RemoteDoor):
+    """The port a proxy open to the internet forwards to (Tailscale Funnel, a tunnel): family sign in as at the remote
+    door, and the admin never does (the plan's Q5)."""
+
+    def public(self):
+        return self.app(public=True)
+
+    def test_family_sign_in_and_see_their_library_and_the_session_says_the_public_door(self):
+        client, _ = self.signed_in("wren", app=self.public())
+        self.assertEqual(200, self.get(client, "/library/api/tags").status_code)
+        last = accounts.events(self.accounts, self.viewer)[-1]
+        self.assertEqual(("signed in", "door " + security.PUBLIC_DOOR), (last[2], last[4]))
+
+    def test_the_admin_with_the_right_password_is_told_to_use_the_private_address_and_given_no_session(self):
+        client = self.public().test_client()
+        reply = client.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "warden", "password": PASSWORD})
+        self.assertEqual(accounts.ADMIN_ELSEWHERE, reply.get_json()["error"])
+        self.assertNotIn("Set-Cookie", reply.headers)
+        self.assertEqual(401, self.get(client, "/library/api/tags").status_code)
+        self.assertEqual("refused", accounts.events(self.accounts, self.admin)[-1][2])
+
+    def test_a_guess_at_the_admins_password_is_told_only_that_it_failed(self):
+        reply = self.public().test_client().post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                                                 json={"login": "warden", "password": "not the password at all"})
+        self.assertEqual(accounts.FAILED, reply.get_json()["error"])
+
+    def test_the_admins_session_from_the_private_address_is_no_session_here_and_still_works_there(self):
+        # A browser sends a name's cookie to every port of it: the tailnet's :8443 and Funnel's :443 alike.
+        private, _ = self.signed_in("warden")
+        public = self.public().test_client()
+        public.set_cookie(auth.COOKIE, private.get_cookie(auth.COOKIE, domain=HOST).value, domain=HOST)
+        for path in ("/library/api/tags", "/api/accounts"):
+            with self.subTest(path=path):
+                self.assertEqual(401, self.get(public, path).status_code)
+        self.assertEqual(302, self.get(public, "/library/").status_code)
+        self.assertEqual(200, self.get(private, "/library/api/tags").status_code)
+
+    def test_an_admins_invite_is_refused_here_and_still_works_at_the_private_address(self):
+        token = accounts.invite(self.accounts, self.admin).details["token"]
+        reply = self.public().test_client().post("/api/welcome", base_url=REMOTE, headers=SIGNED,
+                                                 json={"token": token, "password": PASSWORD})
+        self.assertEqual(accounts.ADMIN_ELSEWHERE, reply.get_json()["error"])
+        reply = self.app().test_client().post("/api/welcome", base_url=REMOTE, headers=SIGNED,
+                                              json={"token": token, "password": PASSWORD})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+
+    def test_only_a_remote_door_is_made_public(self):
+        with self.assertRaises(ValueError):
+            web.create_app(startup=self.library, runtime=self.runtime, door=security.LOCAL_DOOR, public=True)
+
+
 class AServerStart(unittest.TestCase):
     def test_with_a_name_for_both_doors_starts_nothing_and_says_which(self):
         own_home.for_test(self)
@@ -578,6 +629,26 @@ class AServerStart(unittest.TestCase):
         bind_all.assert_not_called()
         make_way.assert_not_called()
         self.assertIn("pond.example.org", said[0])
+
+
+class AServerStartWithARemoteName(unittest.TestCase):
+    def test_binds_the_remote_door_and_the_public_door_beside_it(self):
+        own_home.for_test(self)
+        with mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": "photos.example.org", "TAGPUP_WEB_RELOADED": "1"}), \
+                mock.patch.object(tagpup_web.logs, "to_file", return_value="(no log file)"), \
+                mock.patch.object(tagpup_web, "tell"), \
+                mock.patch.object(tagpup_web.web, "bind_all"), \
+                mock.patch.object(tagpup_web.launcher, "make_way", return_value=None), \
+                mock.patch.object(tagpup_web.runtimes, "retire_run_logs"), \
+                mock.patch.object(tagpup_web.runtimes, "settle_on_a_thread"), \
+                mock.patch.object(tagpup_web.library_actions, "bring_up_to_date_in_background"), \
+                mock.patch.object(tagpup_web.runtimes, "background"), \
+                mock.patch.object(tagpup_web.tagpup_config, "ffmpeg_problem", return_value=None), \
+                mock.patch.object(tagpup_web.web, "create_app") as create_app, \
+                mock.patch.object(tagpup_web.web, "serve"):
+            tagpup_web.main(["--tagpup-port", "7", "--open", "none"])
+        made = {(call.kwargs.get("door"), call.kwargs.get("public", False)) for call in create_app.call_args_list}
+        self.assertEqual({(None, False), (security.REMOTE_DOOR, False), (security.REMOTE_DOOR, True)}, made)
 
 
 class TheRemotePorts(unittest.TestCase):

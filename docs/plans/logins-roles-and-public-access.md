@@ -353,7 +353,8 @@ Each one concern, under 1,200 added lines, the security reviewer and the named o
    with a test per route family. (Views and Files; about 300 lines.) The owner's call (Q2).
 
 Phase two's cut, the add-ons: `cloudflare-access` and `tailscale` in `tagpup/web/identity/`, the public door (8092),
-their refusal tests and the header guard (about 400 lines).
+their refusal tests and the header guard (about 400 lines). **The public door is built (2026-12-12)**, before the add-ons,
+for option C below: see "Option C as built: Tailscale Funnel to the public door".
 
 Later, its own plan: **guests and public links**, the stripped projection (no metadata, paths or names unless chosen).
 
@@ -412,6 +413,39 @@ What it takes from the owner (no code): move the family domain's nameservers to 
 is; needs the current registrar, Q6), install `cloudflared` as a Windows service, create the tunnel and the Access
 application, set `TAGPUP_REMOTE_HOSTS`, `TAGPUP_IDENTITY_PUBLIC=cloudflare-access` and the add-on's two values. The
 phase-two cut is the add-ons' (see Cuts): any deployment can choose the same add-on with its own values.
+
+### Option C as built: Tailscale Funnel to the public door (owner, 2026-12-12)
+
+The owner chose Funnel for family without Tailscale: "I don't need it using my domain, but need it to find my server".
+No identity add-on is involved: Funnel carries no identity, so TagPup's native sign-in is the only gate, and the rules
+below are what make that enough.
+
+- **Its own port, the admin refused there.** Funnel forwards to the public door, 8092, which is the remote door with
+  the admin refused (Q5): an admin's sign-in and invite are refused there with `accounts.ADMIN_ELSEWHERE` (said only
+  once the password is right, so a guess learns nothing), and an admin's session cookie, which a browser sends to every
+  port of the name, is no session there. The tailnet keeps `tailscale serve` on 8443 to the remote door, 8091, where the
+  admin signs in. The door is decided by the socket, never by the Host: Funnel picks its target by the name and the port
+  it listens on and passes any Host a client sends.
+- **Nothing else is opened.** Funnel is per port: only 443 is public; 8443 (the remote door) and 8090 (this PC's door)
+  stay `tailnet only`.
+- **The sign-in limits see the real address.** `tailscale serve` and Funnel set `X-Forwarded-For` to the client's
+  address and drop the one a client sent (checked 2026-12-12 through the public relay: the event named the public address,
+  and a forged header was ignored), so `auth.client_address` counts each stranger apart: 5 failures a login in 15 minutes,
+  20 an address.
+- **What is public by it.** The sign-in and welcome pages and the shared files they load; everything else answers 401 or
+  goes to `/signin`, and the version answering is told to no stranger (`auth.Dressed`).
+
+The commands, with the deployment's name (its private repository holds the values):
+
+```
+setx TAGPUP_REMOTE_HOSTS "<pc>.<tailnet>.ts.net,<pc>.<tailnet>.ts.net:8443"   # the public name first: invite links use it
+setx TAGPUP_ALLOWED_HOSTS "<pc>.<tailnet>.ts.net:8090"                         # with its port, or the server will not start
+tailscale funnel --bg --https=443 http://127.0.0.1:8092
+tailscale serve --bg --https=8443 http://127.0.0.1:8091
+```
+
+Then install again so the server starts with them. Off: `tailscale funnel --https=443 off`. Funnel needs HTTPS
+certificates and the `funnel` attribute in the tailnet's policy; on a personal tailnet both were on already.
 
 ### Security implications, honestly
 

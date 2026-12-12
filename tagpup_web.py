@@ -51,6 +51,9 @@ PORT = 8090
 #: The remote door's port (docs/plans/logins-roles-and-public-access.md, "Two doors"): bound on this PC's loopback only,
 #: for a proxy on this PC, and only when TAGPUP_REMOTE_HOSTS names the hosts it is reached by.
 REMOTE_PORT = 8091
+#: The public door's port: the remote door with the admin refused (tagpup.web.security.PUBLIC_DOOR), for a proxy open to
+#: the internet (Tailscale Funnel, a tunnel); bound with the remote door, on this PC's loopback only.
+PUBLIC_PORT = 8092
 
 #: The reloader's environment variables: `_CHILD` marks the process holding the
 #: server, `_RELOADED` a restart.
@@ -119,6 +122,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tagpup-port", type=int, default=PORT)
     parser.add_argument("--tagpup-remote-port", type=int, default=REMOTE_PORT)
+    parser.add_argument("--tagpup-public-port", type=int, default=PUBLIC_PORT)
     parser.add_argument("--db", default=None,
                         help="serve this library (a name in the data folder, or a path) to a URL naming "
                              "none, making it if it is missing: for a sandbox or a test. Normally none: a "
@@ -188,9 +192,10 @@ def main(argv=None):
     # The remote door only where a deployment names the hosts a proxy reaches it by; said once, so a door that does
     # not answer is not a mystery.
     remote_ports = [args.tagpup_remote_port] if security.remote_hosts() else []
+    public_ports = [args.tagpup_public_port] if remote_ports else []
     if os.environ.get(RELOADER + "_CHILD"):
-        logger.info("The remote door: %s", "port %d" % remote_ports[0] if remote_ports else
-                    "not bound, TAGPUP_REMOTE_HOSTS is not set")
+        logger.info("The remote door: %s", "port %d, the public door (no admin) port %d" % (remote_ports[0], public_ports[0])
+                    if remote_ports else "not bound, TAGPUP_REMOTE_HOSTS is not set")
     version = tagpup_config.code_version()
     sockets = None
     opened = False
@@ -268,6 +273,8 @@ def main(argv=None):
     apps = {args.tagpup_port: web.create_app(startup=startup, runtime=runtime, lifecycle=lifecycle)}
     apps.update({port: web.create_app(startup=startup, runtime=runtime, lifecycle=lifecycle, door=security.REMOTE_DOOR)
                  for port in remote_ports})
+    apps.update({port: web.create_app(startup=startup, runtime=runtime, lifecycle=lifecycle, door=security.REMOTE_DOOR,
+                                      public=True) for port in public_ports})
     # Each library's migrations now, beside the serving, not in the first request (#661); a drain
     # waits for them (Lifecycle.long_work, #664).
     library_actions.bring_up_to_date_in_background(served_libraries(startup))

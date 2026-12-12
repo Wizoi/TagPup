@@ -81,17 +81,21 @@ SLOW_REQUEST_SECONDS = 1.0
 THREADS = 16
 
 
-def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=security.LOCAL_DOOR):
+def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=security.LOCAL_DOOR, public=False):
     """TagPup's Flask app: its page from `pages` (the page's folder, by default the one beside the package), `startup`,
     the Library a request naming none is served, and `runtime`, the process's models (tagpup.runtime.Runtime), which
     the routes take from app.config["RUNTIME"]: the apps of one process, one a door, are given the same one.
     `lifecycle` is the process's gate and version (tagpup.web.lifecycle.Lifecycle), one for every app; an app made
     without one has its own. `door` is the door it answers (tagpup.web.security.LOCAL_DOOR, or REMOTE_DOOR:
-    tagpup.web.auth), one app for each."""
+    tagpup.web.auth), one app for each. `public` makes a remote door the public door, which refuses the admin
+    (security.PUBLIC_DOOR)."""
     if door not in security.DOORS:
         raise ValueError("no such door: %r" % (door,))
+    if public and door != security.REMOTE_DOOR:
+        raise ValueError("the public door is a remote door")
     app = Flask("tagpup.web.app", static_folder=None)
     app.config["DOOR"] = door
+    app.config["PUBLIC"] = public
     app.config["STARTUP_LIBRARY"] = startup
     app.config["RUNTIME"] = runtime
     # What the pages keep only while used, let go on the runtime's idle timer.
@@ -143,7 +147,8 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     # The gate outside who is asking, and who is asking outside the library's middleware: a request turned away while
     # the server drains, or by the remote door, opens no library.
     app.wsgi_app = lifecycle.wrap(auth.Door(
-        libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door),
+        libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door,
+        admin=not public),
         seen=auth.may_be_someone if door == security.REMOTE_DOOR else None)
     if door == security.REMOTE_DOOR:
         app.wsgi_app = auth.Dressed(app.wsgi_app)
@@ -423,7 +428,8 @@ def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
     if sockets is None:
         sockets = bind_all([port for port, app in apps.items() if app.config["DOOR"] == security.LOCAL_DOOR], listen,
                            remote=[port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR])
-    logger.info("Serving %s, %s", ", ".join("TagPup (%s door) on port %d" % (app.config["DOOR"], port)
+    logger.info("Serving %s, %s", ", ".join("TagPup (%s door) on port %d" % (
+        security.PUBLIC_DOOR if app.config.get("PUBLIC") else app.config["DOOR"], port)
                                             for port, app in apps.items()),
                 "on this PC only" if listen == LOCAL else "on every interface")
     if ready is not None:

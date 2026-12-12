@@ -43,6 +43,8 @@ FAILED = "That login and password did not sign you in. Check them, or wait a whi
 #: What an invite link that cannot be used any more answers.
 INVITE_GONE = "This invite link no longer works: ask for a new one."
 #: Why the last admin who can sign in is not disabled.
+#: What an admin is told at a door that refuses the admin (the public door), once their password is known right.
+ADMIN_ELSEWHERE = "The admin does not sign in at this address: sign in on this PC, or at the private address."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 
 INVITE_LIFETIME = datetime.timedelta(days=7)
@@ -523,9 +525,10 @@ def forget_limits():
         _locked_until.clear()
 
 
-def sign_in(path, login, password, door, keep=False, user_agent=None, address=None):
+def sign_in(path, login, password, door, keep=False, user_agent=None, address=None, admin=True):
     """A session for the login and password, on `door` (the caller's name for it, recorded). Details: token (given
-    once), person_id. Every failure is refused with FAILED; the events say which it was."""
+    once), person_id. Every failure is refused with FAILED; the events say which it was. With `admin` False (the public
+    door) an admin is refused ADMIN_ELSEWHERE, said only once the password is right, and given no session."""
     result = Result(attempted=1)
     login = _folded(login or "")
     if not _LOGIN.fullmatch(login):
@@ -548,6 +551,10 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
             "no password yet" if not found["password_hash"] else "wrong password"
         _record_failure(path, found, address, why, locked)
         result.refuse(FAILED)
+        return result
+    if found["is_admin"] and not admin:
+        _record_refused_admin(path, found["id"], door, address)
+        result.refuse(ADMIN_ELSEWHERE)
         return result
     stored = found["password_hash"]
     again = hash_password(password) if _cost_of(stored) != COST else None
@@ -581,11 +588,17 @@ def _record_failure(path, found, address, why, locked=()):
     store.write(path, record)
 
 
+def _record_refused_admin(path, person_id, door, address):
+    now = _now()
+    store.write(path, lambda conn: _event(conn, now, person_id, "refused", address, "the admin, at door %s" % door))
+
+
 # --- invites ---
 
-def accept_invite(path, token, password, door, user_agent=None, address=None):
+def accept_invite(path, token, password, door, user_agent=None, address=None, admin=True):
     """The invite's person given the password and signed in, once, before the invite expires. Details: token (the
-    session's, given once), person_id."""
+    session's, given once), person_id. With `admin` False (the public door) an admin's invite is refused
+    ADMIN_ELSEWHERE and left unused, for the private address."""
     result = Result(attempted=1)
     token_hash = _token_hash(token or "")
     now = _now()
@@ -598,6 +611,9 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
     found = store.read(path, look)
     if found is None or found["disabled_at"]:
         result.refuse(INVITE_GONE)
+        return result
+    if found["is_admin"] and not admin:
+        result.refuse(ADMIN_ELSEWHERE)
         return result
     why = password_refusal(password, found["login"])
     if why:

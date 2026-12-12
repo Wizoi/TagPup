@@ -247,7 +247,8 @@ programs only. A moved module takes every importer with it and leaves nothing at
   PC only (127.0.0.1 and ::1). **Two doors** (docs/plans/logins-roles-and-public-access.md): one app per door,
   `by_port` picking by the port. The local door (8090) trusts this PC as before; the remote door (8091,
   `tagpup_web.REMOTE_PORT`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
-  answers a signed-in person: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
+  answers a signed-in person, and the public door beside it (8092, `tagpup_web.PUBLIC_PORT`, `create_app(public=True)`,
+  `security.PUBLIC_DOOR`), for a proxy open to the internet, is the remote door with the admin refused: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
   cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
   `security.guard`), its sign-in pages `web/signin/`; identity add-ons `tagpup/web/identity/` (none yet). Also served: the Activity page (`/activity/`, the
   background work of every library, loopback only; every run's lifecycle -- its claim, progress, failure and end -- is
