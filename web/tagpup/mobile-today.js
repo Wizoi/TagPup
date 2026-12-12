@@ -27,7 +27,7 @@
  * A tile's picture is seen once half of it has been on screen a second, and the story's pick on show is a photo opened
  * until the story closes or another screen is shown (web/common/usage.js).
  */
-import { api } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { can } from './common/me.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl, videoRoute } from './common/file-addresses.js';
@@ -94,7 +94,7 @@ export function askToday(keepCloud = false) {
         }, (err) => {
             if (asked !== today.asked) return;
             today.reply = null;
-            today.failed = err && err.said ? err.message : 'Today could not be read: the server did not answer.';
+            today.failed = failureSaid(err, 'Today could not be read: the server did not answer.');
         })
         .then(() => {
             if (asked !== today.asked) return;

@@ -4,7 +4,7 @@
  * hidden first, each with Unhide (today-hiding.js). Read when the sheet opens and again after each hide or unhide while it
  * is open (today-page.js todayChanged); numbered, and a reply for a library left since is dropped.
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { can } from './common/me.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { holdFocus, releaseFocus } from './common/dialog.js';
@@ -58,7 +58,7 @@ export function askHidden() {
             drawHidden();
         }, err => {
             if (!current()) return;
-            state.today.hiddenFailed = err && err.said ? err.message : 'What is hidden could not be read: the server did not answer.';
+            state.today.hiddenFailed = failureSaid(err, 'What is hidden could not be read: the server did not answer.');
             drawHidden();
         });
 }
