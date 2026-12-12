@@ -213,7 +213,7 @@ class Records(unittest.TestCase):
 
     def test_a_server_says_where_it_answers_and_forgets_only_its_own(self):
         launcher.say_where({"tagpup": 7}, OLD, TOKEN)
-        found = launcher.record(8)
+        found = launcher.record(7)
         self.assertEqual((os.getpid(), OLD, TOKEN), (found["pid"], found["version"], found["token"]))
         self.assertEqual({OLD}, launcher.versions_running())
         launcher.forget({"tagpup": 7})
@@ -317,7 +317,7 @@ class TheLaunchersMain(unittest.TestCase):
             seen.append(launcher.record(7))
         code, bound, opened, served = self.main([(launcher.SERVE, False)], serve=serve)
         self.assertEqual(0, code)
-        bound.assert_called_once_with([7, 8], "local", remote=[])
+        bound.assert_called_once_with([7], "local", remote=[])
         self.assertEqual([], seen[0], "served on the sockets it bound")
         lifecycle = served.call_args[0][0][7].config["LIFECYCLE"]
         self.assertTrue(lifecycle.allows_launcher(seen[1]["token"]))
@@ -400,7 +400,7 @@ class ForReal(unittest.TestCase):
         new_code = self.install(NEW)
         new = self.start(new_code, "--open", "tagpup")
         wait_until(lambda: all(self.version(port) == NEW for port in self.ports.values()), 120, 0.2,
-                        what="the new version never answered on both ports:\n" + self.logs())
+                        what="the new version never answered on its port:\n" + self.logs())
         self.assertIsNotNone(old.wait(timeout=30), "the old server still runs")
         self.assertIsNone(new.poll(), "the launch that replaced it is the server")
         found = launcher.record(self.ports["tagpup"])
@@ -416,9 +416,9 @@ class ForReal(unittest.TestCase):
         old = self.start(old_code)
         wait_until(lambda: self.version(self.ports["tagpup"]) == OLD, 90, 0.2, "the old server to answer")
         first = self.start(new_code, "--open", "tagpup")
-        second = self.start(new_code, "--open", "none")
+        second = self.start(new_code, "--open", "tagpup")   # TagPup clicked twice
         wait_until(lambda: all(self.version(port) == NEW for port in self.ports.values()), 120, 0.2,
-                        what="the new version never answered on both ports:\n" + self.logs())
+                        what="the new version never answered on its port:\n" + self.logs())
         self.assertIsNotNone(old.wait(timeout=30), "the old server still runs")
         # The one that did not win opens the page of the one that did, and exits.
         wait_until(lambda: (first.poll() is None) != (second.poll() is None), 120, 0.2,
@@ -426,8 +426,7 @@ class ForReal(unittest.TestCase):
         loser = first if first.poll() is not None else second
         self.assertEqual(0, loser.returncode, self.logs())
         winner = second if loser is first else first
-        self.assertEqual({launcher.record(port)["pid"] for port in self.ports.values()},
-                         {launcher.record(self.ports["tagpup"])["pid"]})
+        self.assertEqual(NEW, launcher.record(self.ports["tagpup"])["version"], "the port's record is not the new server's")
         self.assertIsNone(winner.poll())
 
     def test_a_server_that_hangs_is_ended_once_its_tries_are_out(self):

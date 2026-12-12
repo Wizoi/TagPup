@@ -124,7 +124,7 @@ class Choices(unittest.TestCase):
         self.assertEqual(["--open", "none", "--tagpup-port", "5"], command[2:])
         said = "\n".join(self.said)
         self.assertIn("handing over to %s" % NEW, said)
-        self.assertIn("TagPup %s answers on port 5, 6" % NEW, said)
+        self.assertIn("TagPup %s answers on port 5 " % NEW, said)
         self.assertIn("a page left open says TagPup was updated", said)
 
     def test_a_long_job_is_waited_out_saying_what_for_and_never_ended_under(self):
@@ -293,7 +293,7 @@ class Choices(unittest.TestCase):
         with mock.patch.object(launcher, "make_way", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.hand_over()
-        self.assertIn("Stopped: TagPup %s still answers on port 5, 6" % OLD, self.said[-1])
+        self.assertIn("Stopped: TagPup %s still answers on port 5;" % OLD, self.said[-1])
 
     def test_ctrl_c_after_the_old_was_ended_says_to_start_the_app(self):
         self.drains = [{"drained": True}]

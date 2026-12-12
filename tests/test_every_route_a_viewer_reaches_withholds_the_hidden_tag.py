@@ -189,37 +189,36 @@ class EveryRouteAViewerReaches(RemoteDoor):
         asked = set()
         told_a_contributor = set()
         self.person("tern", {"library.db": "contributor"})
-        for kind in ("tagpup", "tuner"):
-            app = self.app(kind=kind)
-            rules = {(rule.rule, method) for rule in app.url_map.iter_rules() for method in rule.methods}
-            viewer, _ = self.signed_in("wren", app=app)
-            contributor, _ = self.signed_in("tern", app=app)
-            for (rule, method), need in sorted(auth.NEEDS.items()):
-                if need != auth.VIEW or (rule, method) not in rules or (rule, method) in CARRIES_NOTHING:
-                    continue
-                self.assertIn((rule, method), ASKS, "%s %s is a viewer's: say here how a viewer asks it, or why it "
-                                                    "carries nothing of a photo" % (method, rule))
-                asked.add((rule, method))
-                for ask, echoed in ASKS[(rule, method)](self):
-                    with self.subTest(app=kind, rule=rule, method=method, ask=ask):
-                        replies = {}
-                        for who, client in (("viewer", viewer), ("contributor", contributor)):
-                            if method == "POST":
-                                replies[who] = client.post("/library" + rule, base_url=REMOTE, json=ask,
-                                                           headers={"X-TagPup": "1"})
-                            else:
-                                replies[who] = client.get("/library" + rule, base_url=REMOTE, query_string=ask)
-                        reply = replies["viewer"]
-                        self.assertLess(reply.status_code, 500, reply.get_data(as_text=True)[:300])
-                        self.assertNotEqual(403, reply.status_code, "a viewer's route refused a viewer")
-                        if self.picture(reply):
-                            self.assertFalse(echoed, "a hidden photo's picture was served to a viewer")
+        app = self.app()
+        rules = {(rule.rule, method) for rule in app.url_map.iter_rules() for method in rule.methods}
+        viewer, _ = self.signed_in("wren", app=app)
+        contributor, _ = self.signed_in("tern", app=app)
+        for (rule, method), need in sorted(auth.NEEDS.items()):
+            if need != auth.VIEW or (rule, method) not in rules or (rule, method) in CARRIES_NOTHING:
+                continue
+            self.assertIn((rule, method), ASKS, "%s %s is a viewer's: say here how a viewer asks it, or why it "
+                                                "carries nothing of a photo" % (method, rule))
+            asked.add((rule, method))
+            for ask, echoed in ASKS[(rule, method)](self):
+                with self.subTest(rule=rule, method=method, ask=ask):
+                    replies = {}
+                    for who, client in (("viewer", viewer), ("contributor", contributor)):
+                        if method == "POST":
+                            replies[who] = client.post("/library" + rule, base_url=REMOTE, json=ask,
+                                                       headers={"X-TagPup": "1"})
                         else:
-                            body = reply.get_data(as_text=True)
-                            self.assertEqual([], self.named(body, echoed), body[:400])
-                        theirs = replies["contributor"]
-                        if self.picture(theirs) or self.named(theirs.get_data(as_text=True), echoed):
-                            told_a_contributor.add((rule, method))
+                            replies[who] = client.get("/library" + rule, base_url=REMOTE, query_string=ask)
+                    reply = replies["viewer"]
+                    self.assertLess(reply.status_code, 500, reply.get_data(as_text=True)[:300])
+                    self.assertNotEqual(403, reply.status_code, "a viewer's route refused a viewer")
+                    if self.picture(reply):
+                        self.assertFalse(echoed, "a hidden photo's picture was served to a viewer")
+                    else:
+                        body = reply.get_data(as_text=True)
+                        self.assertEqual([], self.named(body, echoed), body[:400])
+                    theirs = replies["contributor"]
+                    if self.picture(theirs) or self.named(theirs.get_data(as_text=True), echoed):
+                        told_a_contributor.add((rule, method))
         self.assertTrue(asked, "no route asked")
         self.assertEqual(set(), set(ASKS) - asked, "an ask of a rule no app holds, or no longer a viewer's")
         # An ask that tells a contributor nothing hidden proves nothing of what it withholds from a viewer: the fixture or

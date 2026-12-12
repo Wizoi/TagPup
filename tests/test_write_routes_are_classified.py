@@ -80,15 +80,14 @@ def refuses_in_the_route(view):
 class EveryWriteRouteIsClassified(unittest.TestCase):
     def routes(self):
         found = {}
-        for kind in ("tagpup", "tuner"):
-            app, _home = web_client.app_for(self)
-            for rule in app.url_map.iter_rules():
-                if not rule.methods & WRITES:
-                    continue
-                blueprint = rule.endpoint.split(".")[0]
-                before = {each.__name__ for each in app.before_request_funcs.get(blueprint, [])}
-                guarded = ("refuse_face_writes_while_naming" in before or refuses_in_the_route(app.view_functions[rule.endpoint]))
-                found.setdefault(rule_of(rule.rule), set()).add(guarded)
+        app, _home = web_client.app_for(self)
+        for rule in app.url_map.iter_rules():
+            if not rule.methods & WRITES:
+                continue
+            blueprint = rule.endpoint.split(".")[0]
+            before = {each.__name__ for each in app.before_request_funcs.get(blueprint, [])}
+            guarded = ("refuse_face_writes_while_naming" in before or refuses_in_the_route(app.view_functions[rule.endpoint]))
+            found.setdefault(rule_of(rule.rule), set()).add(guarded)
         return found
 
     def test_each_is_guarded_while_names_are_given_or_listed_with_a_reason(self):

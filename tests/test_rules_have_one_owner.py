@@ -336,7 +336,7 @@ class TheOwnersValues(unittest.TestCase):
         from tagpup.core import dates
         self.assertEqual((2019, "2019", dates.UNKNOWN_YEAR, dates.UNKNOWN_YEAR),
                          (dates.shown_year(2019), dates.shown_year("2019"), dates.shown_year(None), dates.shown_year(0)))
-        self.assertEqual({"tagpup": 8090, "tuner": 8080}, tagpup_web.PORTS)
+        self.assertEqual((8090, 8091), (tagpup_web.PORT, tagpup_web.REMOTE_PORT))
 
     def test_a_bucket_name_is_refused_whatever_the_case(self):
         from tagpup.core import validation
@@ -447,10 +447,10 @@ class AReaderReadsAFieldByItsGroup(unittest.TestCase):
 class ThePagesKeepNoCopyOfTheirOwn(unittest.TestCase):
     """Where a page must keep a copy, it is pinned to the owner's."""
 
-    def test_tagtuners_buckets_reasons_year_and_bands(self):
+    def test_the_faces_pages_buckets_reasons_year_and_bands(self):
         from tagpup.core import dates, validation, vocabulary
         from tagpup.services import faces
-        page = page_source("tuner")
+        page = page_source("faces")
         found = re.search(r"const BUCKET = Object\.freeze\(\{(.*?)\}\)", page)
         self.assertIsNotNone(found, "the page's copy of the bucket names moved")
         self.assertEqual({key.upper(): name for key, name in vocabulary.BUCKETS.items()},

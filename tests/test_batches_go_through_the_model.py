@@ -112,13 +112,12 @@ def reaches(graph, start, wanted):
 class EveryRouteThatWritesFilesIsKnown(unittest.TestCase):
     def test_the_routes_that_reach_write_fields_are_exactly_the_ones_named_here(self):
         graph, reached = functions(), set()
-        for kind in ("tagpup", "tuner"):
-            app, _home = web_client.app_for(self)
-            for rule in app.url_map.iter_rules():
-                if rule.methods & WRITES:
-                    view = app.view_functions[rule.endpoint]
-                    if reaches(graph, (view.__module__, view.__name__), SINK):
-                        reached.add(rule.rule[rule.rule.find("/api/"):])
+        app, _home = web_client.app_for(self)
+        for rule in app.url_map.iter_rules():
+            if rule.methods & WRITES:
+                view = app.view_functions[rule.endpoint]
+                if reaches(graph, (view.__module__, view.__name__), SINK):
+                    reached.add(rule.rule[rule.rule.find("/api/"):])
         named = set(BATCHES) | set(SMALL)
         self.assertEqual([], sorted(reached - named), "a route reaches file_changes.write_fields: say here what bounds it")
         self.assertEqual([], sorted(named - reached), "named here, but no route reaches write_fields any more")

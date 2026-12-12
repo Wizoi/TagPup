@@ -193,12 +193,11 @@ def reads_of_routes():
         return names
 
     routes = {}
-    for kind in ("tagpup", "tuner"):
-        app = web.create_app(runtime=Runtime())
-        for rule in app.url_map.iter_rules():
-            if rule.rule.startswith("/api/"):
-                view = app.view_functions[rule.endpoint]
-                routes[rule.rule] = reads((os.path.basename(view.__code__.co_filename), view.__name__), set())
+    app = web.create_app(runtime=Runtime())
+    for rule in app.url_map.iter_rules():
+        if rule.rule.startswith("/api/"):
+            view = app.view_functions[rule.endpoint]
+            routes[rule.rule] = reads((os.path.basename(view.__code__.co_filename), view.__name__), set())
     return routes
 
 

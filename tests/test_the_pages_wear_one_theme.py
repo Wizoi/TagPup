@@ -22,7 +22,7 @@ import web_client  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
 #: Each page: (its folder, its html, a desktop page). The phone's page beside TagPup's (docs/plans/phone-viewer.md).
-PAGES = (("tagpup", "index.html", True), ("tuner", "index.html", True), ("activity", "index.html", True),
+PAGES = (("tagpup", "index.html", True), ("faces", "index.html", True), ("activity", "index.html", True),
          ("workbench", "index.html", True),
          ("tagpup", "mobile.html", False))
 THEME_SCRIPT = "common/theme-early.js"
@@ -139,7 +139,7 @@ class TheTokens(unittest.TestCase):
 class TheScheme(unittest.TestCase):
     def test_the_scheme_is_the_themes_and_nothing_else_chooses_one(self):
         # A second place that styles the list is the second fix for one symptom (#782).
-        for folder in ("tagpup", "tuner", "activity", "common"):
+        for folder in ("tagpup", "faces", "activity", "workbench", "common"):
             for name in sorted(os.listdir(os.path.join(WEB, folder))):
                 if not name.endswith((".css", ".html")):
                     continue
@@ -215,7 +215,7 @@ class TheFonts(unittest.TestCase):
         self.assertIn("SIL OPEN FONT LICENSE Version 1.1", licence)
 
     def test_the_theme_and_the_fonts_are_served_to_each_page_never_cached(self):
-        for kind, prefix in (("tagpup", "/library/common/"), ("tuner", "/library/common/"), ("tagpup", "/activity/common/")):
+        for prefix in ("/library/common/", "/library/faces/common/", "/activity/common/"):
             client = web_client.app_for(self)[0].test_client()
             for name, kind_of in (("theme-early.js", "application/javascript"), ("theme.css", "text/css"),
                                   ("fonts.css", "text/css"), ("dark-select.css", "text/css")):

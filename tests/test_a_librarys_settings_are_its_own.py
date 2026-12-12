@@ -137,18 +137,12 @@ class TheSettingsPage(unittest.TestCase):
         self.assertEqual(settings.STAMPED, rows(self.quarry))
         self.assertIn("stamp settings from config.ini", settings.STAMPS, "2 of the 3 live journals hold one, counted 2026-10-15")
 
-    def test_the_settings_reply_is_the_same_on_either_port(self):
+    def test_the_settings_reply_answers_every_group_but_todays(self):
         # One Settings page of the library (DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): TagTuner's settings
-        # dialog showed 9 of its settings and TagPup's 2; either port now answers every group, but Hidden from Today, which
+        # dialog showed 9 of its settings and TagPup's 2; the one app now answers every group, but Hidden from Today, which
         # Today's own sheet changes.
         settings.change(self.other, {"audit.cap_gb": "40"})
-        tagpup = web_app.create_app(startup=self.other, runtime=Runtime())
-        tagpup.testing = True
-        tagpup = tagpup.test_client()
-        answers = {kind: client.get("/library/api/settings").get_json() for kind, client in
-                   (("tuner", self.client), ("tagpup", tagpup))}
-        self.assertEqual(answers["tuner"], answers["tagpup"])
-        answer = answers["tuner"]
+        answer = self.client.get("/library/api/settings").get_json()
         shown = {s["key"]: s for group in answer["groups"] for s in group["settings"]}
         everything = {key for key, d in validation.SETTINGS.items() if d["group"] != "today"}
         self.assertEqual(("library", True, everything), (answer["library"], answer["stamped"], set(shown)))

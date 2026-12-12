@@ -43,18 +43,17 @@ class OpeningTheWorkbenchPage(unittest.TestCase):
         asked = files_the_page_asks_for()
         self.assertIn("common/chrome.js", asked)
         self.assertIn("common/icons/tagpup.ico", asked)
-        for kind in ("tagpup", "tuner"):
-            app, home = web_client.app_for(self)
-            library_actions.create(home.library("meadow.db"))
-            client = app.test_client()
-            for library in ("library", "meadow"):
-                for name in asked:
-                    with self.subTest(app=kind, library=library, file=name):
-                        reply = client.get("/%s/workbench/%s" % (library, name))
-                        self.assertEqual(200, reply.status_code)
-                        self.assertIn("no-store", reply.headers["Cache-Control"])
-            page = client.get("/meadow/workbench/").get_data(as_text=True)
-            self.assertIn('<script type="module" src="main.js">', page)
+        app, home = web_client.app_for(self)
+        library_actions.create(home.library("meadow.db"))
+        client = app.test_client()
+        for library in ("library", "meadow"):
+            for name in asked:
+                with self.subTest(library=library, file=name):
+                    reply = client.get("/%s/workbench/%s" % (library, name))
+                    self.assertEqual(200, reply.status_code)
+                    self.assertIn("no-store", reply.headers["Cache-Control"])
+        page = client.get("/meadow/workbench/").get_data(as_text=True)
+        self.assertIn('<script type="module" src="main.js">', page)
 
     def test_a_name_that_is_no_library_or_no_file_is_refused(self):
         app, _home = web_client.app_for(self)

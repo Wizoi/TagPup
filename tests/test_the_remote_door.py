@@ -67,7 +67,7 @@ class RemoteDoor(unittest.TestCase):
         accounts.accept_invite(self.accounts, token, PASSWORD, "test")
         return made.details["person_id"]
 
-    def app(self, door=security.REMOTE_DOOR, kind="tagpup", lifecycle=None):
+    def app(self, door=security.REMOTE_DOOR, lifecycle=None):
         made = web.create_app(startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
         made.testing = True
         return made
@@ -287,7 +287,20 @@ class ThePagesAskWhatTheRoleMayDo(RemoteDoor):
                 said = reply.get_json()
                 self.assertEqual((True, "admin", list(auth.CAPABILITIES)), (said["this_pc"], said["role"], said["can"]))
         self.assertEqual("library.db", client.get("/library/api/me").get_json()["library"])
-        self.assertEqual(200, self.app(security.LOCAL_DOOR, kind="tuner").test_client().get("/library/api/me").status_code)
+        self.assertEqual(200, client.get("/library/faces/").status_code, "the Faces page, at this PC's door")
+
+    def test_the_faces_page_opens_for_a_contributor_and_not_a_viewer(self):
+        """The Faces page names and excludes faces: its files are a contributor's, as the workbench's are (auth.NEEDS), so a
+        viewer is not handed a page every request of which would be refused."""
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR})
+        contributor, _ = self.signed_in("robin")
+        viewer, _ = self.signed_in("wren")
+        for path in ("/library/faces/", "/library/faces/main.js", "/library/faces/style.css",
+                     "/library/faces/common/theme.css"):
+            with self.subTest(path=path):
+                self.assertEqual(200, self.get(contributor, path).status_code)
+                self.assertEqual(403, self.get(viewer, path).status_code)
+        self.assertIn(b"<title>TagPup - Faces</title>", self.get(contributor, "/library/faces/").data)
 
 
 class InALibraryWithARoot(RemoteDoor):
@@ -477,7 +490,7 @@ class AServerStart(unittest.TestCase):
                 mock.patch.object(tagpup_web.runtimes, "background"), \
                 mock.patch.object(tagpup_web.web, "create_app"), \
                 mock.patch.object(tagpup_web.web, "serve"):
-            code = tagpup_web.main(["--tagpup-port", "7", "--tuner-port", "8"])
+            code = tagpup_web.main(["--tagpup-port", "7"])
         self.assertEqual(2, code)
         bind_all.assert_not_called()
         make_way.assert_not_called()
@@ -510,16 +523,16 @@ class WhateverTheRole(RemoteDoor):
                 self.assertEqual(security.this_pc_only(path.replace("/library", "", 1)), reply.get_json()["error"])
 
     def test_every_route_is_classified_for_roles(self):
-        """A route added to either app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
+        """A route added to the app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
         unclassified = sorted(
-            (rule.rule, method) for kind in ("tagpup", "tuner") for rule in self.app(kind=kind).url_map.iter_rules()
+            (rule.rule, method) for rule in self.app().url_map.iter_rules()
             for method in rule.methods - {"HEAD", "OPTIONS"}
             if (rule.rule, method) not in auth.NEEDS and not security.refused_by_door(rule.rule))
         self.assertEqual([], unclassified)
         self.assertEqual([], sorted(key for key in auth.BY_OP if key not in auth.NEEDS))
 
     def test_the_table_names_routes_there_are_and_nothing_this_pcs_alone(self):
-        rules = {(rule.rule, method) for kind in ("tagpup", "tuner") for rule in self.app(kind=kind).url_map.iter_rules()
+        rules = {(rule.rule, method) for rule in self.app().url_map.iter_rules()
                  for method in rule.methods}
         self.assertEqual([], sorted(key for key in auth.NEEDS if key not in rules))
         self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS if security.refused_by_door(rule)))

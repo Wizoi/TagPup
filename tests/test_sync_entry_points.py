@@ -75,41 +75,39 @@ class Drifted:
 
 
 class TheRoutes(Drifted, unittest.TestCase):
-    def test_a_dry_run_then_an_apply_then_last_in_step_on_both_apps(self):
-        for kind in ("tagpup", "tuner"):
-            with self.subTest(app=kind):
-                runtime = Runtime()
-                app, home = web_client.app_for(self, runtime=runtime)
-                client = app.test_client()
-                library = Library(home.library("library.db"))
-                self.drift(os.path.join(home.root, kind), library.path)
+    def test_a_dry_run_then_an_apply_then_last_in_step(self):
+        runtime = Runtime()
+        app, home = web_client.app_for(self, runtime=runtime)
+        client = app.test_client()
+        library = Library(home.library("library.db"))
+        self.drift(os.path.join(home.root, "tagpup"), library.path)
 
-                state = client.get("/library/api/sync")
-                self.assertEqual(200, state.status_code, state.data)
-                self.assertEqual({"library": "library", "last_run": None, "last_in_step": None, "syncing": False}, state.get_json())
+        state = client.get("/library/api/sync")
+        self.assertEqual(200, state.status_code, state.data)
+        self.assertEqual({"library": "library", "last_run": None, "last_in_step": None, "syncing": False}, state.get_json())
 
-                dry = client.post("/library/api/sync", json={})
-                self.assertEqual(200, dry.status_code, dry.data)
-                answer = dry.get_json()
-                self.assert_no_path(dry.get_data(as_text=True))
-                self.assertEqual((True, 1, 0, 0, False), (answer["dry_run"], answer["counts"]["new"],
-                                                          answer["queued"], answer["changed"], answer["in_step"]))
-                self.assertIsNone(client.get("/library/api/sync").get_json()["last_run"])
-                self.assertEqual([], self.indexed)
+        dry = client.post("/library/api/sync", json={})
+        self.assertEqual(200, dry.status_code, dry.data)
+        answer = dry.get_json()
+        self.assert_no_path(dry.get_data(as_text=True))
+        self.assertEqual((True, 1, 0, 0, False), (answer["dry_run"], answer["counts"]["new"],
+                                                  answer["queued"], answer["changed"], answer["in_step"]))
+        self.assertIsNone(client.get("/library/api/sync").get_json()["last_run"])
+        self.assertEqual([], self.indexed)
 
-                applied = client.post("/library/api/sync", json={"apply": True})
-                self.assertEqual(200, applied.status_code, applied.data)
-                self.assertEqual((False, 1), (applied.get_json()["dry_run"], applied.get_json()["queued"]))
-                runtime.index_queues.of(library).wait()
-                self.assertEqual([self.folder], self.indexed)
-                self.assertEqual([False], self.with_subfolders, "an indexed folder's new files took its subfolders")
+        applied = client.post("/library/api/sync", json={"apply": True})
+        self.assertEqual(200, applied.status_code, applied.data)
+        self.assertEqual((False, 1), (applied.get_json()["dry_run"], applied.get_json()["queued"]))
+        runtime.index_queues.of(library).wait()
+        self.assertEqual([self.folder], self.indexed)
+        self.assertEqual([False], self.with_subfolders, "an indexed folder's new files took its subfolders")
 
-                state = client.get("/library/api/sync").get_json()
-                self.assert_no_path(json.dumps(state))
-                self.assertEqual((False, 1), (state["last_run"]["in_step"], state["last_run"]["changed"]["queued_folders"]))
-                self.assertIsNone(state["last_in_step"])
-                self.indexed.clear()
-                self.with_subfolders.clear()
+        state = client.get("/library/api/sync").get_json()
+        self.assert_no_path(json.dumps(state))
+        self.assertEqual((False, 1), (state["last_run"]["in_step"], state["last_run"]["changed"]["queued_folders"]))
+        self.assertIsNone(state["last_in_step"])
+        self.indexed.clear()
+        self.with_subfolders.clear()
 
     def test_the_folders_to_review_are_listed_included_and_ignored(self):
         runtime = Runtime()

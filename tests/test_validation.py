@@ -162,16 +162,14 @@ class TheSettings(unittest.TestCase):
                 self.assertEqual(declared["locked"], bool(declared["consequences"]))
 
 
-class BothAppsPublishThem(unittest.TestCase):
+class TheAppPublishesThem(unittest.TestCase):
     def test_on_a_library_and_without_one(self):
-        for kind in ("tagpup", "tuner"):
-            app, _home = web_client.app_for(self)
-            client = app.test_client()
-            for url in ("/library/api/rules", "/api/rules"):
-                with self.subTest(app=kind, url=url):
-                    reply = client.get(url)
-                    self.assertEqual(reply.status_code, 200)
-                    self.assertEqual(reply.get_json(), validation.published())
+        client = web_client.app_for(self)[0].test_client()
+        for url in ("/library/api/rules", "/api/rules"):
+            with self.subTest(url=url):
+                reply = client.get(url)
+                self.assertEqual(reply.status_code, 200)
+                self.assertEqual(reply.get_json(), validation.published())
 
     def test_an_app_started_on_no_library_still_answers(self):
         app, _home = web_client.app_for(self, startup=None)

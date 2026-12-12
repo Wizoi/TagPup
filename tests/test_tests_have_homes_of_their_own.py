@@ -240,24 +240,23 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
             env = sandbox.environment(home.root, TAGPUP_NO_JOBS="1", TAGPUP_NO_MODEL_WEIGHTS="1",
                                       TAGPUP_WEB_NO_WARMUP="1", TAGPUP_WEB_RELOADED="1")
         env["PATH"] = os.path.dirname(tools.ffmpeg) + os.pathsep + env.get("PATH", "")
-        ports = [free_port(), free_port()]
+        port = free_port()
         log = open(os.path.join(home.root, "server.log"), "wb")
         self.addCleanup(log.close)
         server = processes.start([sys.executable, os.path.join(WORKSPACE_DIR, "tagpup_web.py"),
-                                  "--tagpup-port", str(ports[0]), "--tuner-port", str(ports[1])],
+                                  "--tagpup-port", str(port)],
                                  env=env, cwd=home.root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         self.addCleanup(lambda: server.poll() is None and processes.kill_tree(server.pid))
         def answers():
             try:
-                with urllib.request.urlopen("http://127.0.0.1:%d/api/server" % ports[0], timeout=5) as reply:
+                with urllib.request.urlopen("http://127.0.0.1:%d/api/server" % port, timeout=5) as reply:
                     return json.loads(reply.read().decode("utf-8")) is not None
             except OSError:
                 self.assertIsNone(server.poll(), "the server exited")
                 return False
         wait_until(answers, 90, 0.2, "the server to answer")
         # Its records are the sandbox's (written once it serves, before it answers) ... and nothing is under the owner's profile.
-        self.assertEqual(sorted("%d.json" % port for port in ports),
-                         sorted(os.listdir(os.path.join(home.root, "servers"))))
+        self.assertEqual(["%d.json" % port], os.listdir(os.path.join(home.root, "servers")))
         self.assertEqual([], [os.path.join(r, n) for r, _d, names in os.walk(owner) for n in names])
         self.assertEqual([], os.listdir(owner))
 

@@ -1,8 +1,8 @@
 """The owner sets a root on a library from either page's Roots dialog, and removes it (docs/plans/set-roots-for-a-library.md,
-cut C; tagpup/web/roots_routes.py over tagpup.services.roots.set_root / remove_root).
+cut C; tagpup/web/roots_routes.py over tagpup.services.roots.set_root / remove_root). Browse and the Faces page are pages
+of one app (DECISIONS 2026-12-11), so either page's dialog asks the same routes of the same server.
 
-A library that holds photos by this PC's paths (as app_store and dance_school do) is given the root `pictures` from TagPup's
-page: a dry run first, with what it would convert, then the change; its photos read back as before and the dialog lists
+A library that holds photos by this PC's paths (as app_store and dance_school do) is given the root `pictures` from Browse: a dry run first, with what it would convert, then the change; its photos read back as before and the dialog lists
 the root; the removal puts the rows back. What can go wrong on the way, each through the real server: an index running
 (refused with the run named, nothing written, never a RootsChanged stop part-way), a crash between the map's write and
 the library's change (the map entry is harmless, the next add goes through), two libraries holding one folder under a
@@ -44,21 +44,19 @@ class SettingARootFromEitherPage(unittest.TestCase):
         self.side = rl.Side(self.home, "plain", real=2, bulk=0, outside=2)
         self.second = rl.Side(self.home, "second", real=2, bulk=0, outside=0, share=self.side)
         self.runtime = runtimes.Runtime()
-        self.apps = {}
-        for kind in ("tagpup", "tuner"):
-            app = web.create_app(startup=self.side.library, runtime=self.runtime)
-            app.testing = True
-            self.apps[kind] = app.test_client()
+        app = web.create_app(startup=self.side.library, runtime=self.runtime)
+        app.testing = True
+        self.client = app.test_client()
 
-    def post(self, path, body, library="plain", app="tagpup"):
-        return self.apps[app].post("/%s%s" % (library, path), json=body)
+    def post(self, path, body, library="plain"):
+        return self.client.post("/%s%s" % (library, path), json=body)
 
-    def get(self, path, library="plain", app="tagpup", **kwargs):
-        return self.apps[app].get("/%s%s" % (library, path), **kwargs)
+    def get(self, path, library="plain", **kwargs):
+        return self.client.get("/%s%s" % (library, path), **kwargs)
 
-    def add(self, name="pictures", location=None, apply=True, library="plain", app="tagpup"):
+    def add(self, name="pictures", location=None, apply=True, library="plain"):
         return self.post("/api/roots/add", {"root": name, "location": location or self.side.pictures, "dry_run": not apply},
-                         library, app)
+                         library)
 
     def rows(self, side=None):
         return json.dumps((side or self.side).dump(leave_out=("job_runs",)), default=repr, sort_keys=True)
@@ -66,13 +64,14 @@ class SettingARootFromEitherPage(unittest.TestCase):
     def mapped(self):
         return config.machine_roots()
 
-    def listed(self, library="plain", app="tagpup"):
-        return [entry["name"] for entry in self.get("/api/roots", library, app).get_json()["roots"]]
+    def listed(self, library="plain"):
+        return [entry["name"] for entry in self.get("/api/roots", library).get_json()["roots"]]
 
     def paths_read(self):
-        return sorted(photo["path"] for photo in self.get("/api/photos", app="tuner").get_json())
+        """The photos as the Faces page reads them."""
+        return sorted(photo["path"] for photo in self.get("/api/photos").get_json())
 
-    def test_set_from_tagpup_then_removed_from_tagtuner_each_a_dry_run_first(self):
+    def test_set_from_browse_then_removed_from_the_faces_page_each_a_dry_run_first(self):
         rows, read = self.rows(), self.paths_read()
         self.assertEqual([], self.listed())
         looked = self.add(apply=False)
@@ -86,7 +85,6 @@ class SettingARootFromEitherPage(unittest.TestCase):
         self.assertEqual((True, False, 6), (made["success"], made["dry_run"], made["changed"]))
         self.assertEqual([self.side.pictures], list(self.mapped()["pictures"]))
         self.assertEqual(["pictures"], self.listed())
-        self.assertEqual(["pictures"], self.listed(app="tuner"), "TagTuner's dialog lists what TagPup's set")
         self.assertEqual(6, sum(1 for path in self.side.raw_paths("photos", "path") if path.startswith("@pictures/")))
         self.assertEqual(read, self.paths_read(), "the photos read back at the same places")
 
@@ -94,10 +92,10 @@ class SettingARootFromEitherPage(unittest.TestCase):
         self.assertEqual(400, again.status_code, "the same add a second time (another tab) is refused, not repeated")
         self.assertIn("has a root called pictures already", again.get_json()["error"])
 
-        looked = self.post("/api/roots/remove", {"root": "pictures", "dry_run": True}, app="tuner").get_json()
+        looked = self.post("/api/roots/remove", {"root": "pictures", "dry_run": True}).get_json()
         self.assertEqual((True, 6), (looked["success"], looked["converted"]["photos.path"]))
         self.assertEqual(["pictures"], self.listed())
-        gone = self.post("/api/roots/remove", {"root": "pictures", "dry_run": False}, app="tuner").get_json()
+        gone = self.post("/api/roots/remove", {"root": "pictures", "dry_run": False}).get_json()
         self.assertEqual((True, 6), (gone["success"], gone["changed"]))
         self.assertEqual([], self.listed())
         self.assertEqual(0, sum(1 for path in self.side.raw_paths("photos", "path") if path.startswith("@")))
@@ -150,18 +148,18 @@ class SettingARootFromEitherPage(unittest.TestCase):
         ends, the undo goes through, and what this process kept of the library's roots is let go."""
         set_change = self.add().get_json()["change"]
         removal = self.post("/api/roots/remove", {"root": "pictures", "dry_run": False}).get_json()["change"]
-        for change, app in ((removal, "tuner"), (set_change, "tagpup")):
+        for change in (removal, set_change):
             rows, mapped = self.rows(), self.mapped()
             self.runtime.index_queues.of(self.side.library)
             with mock.patch.object(indexing_jobs.IndexQueue, "busy", lambda queue: True):
                 for apply in (False, True):
-                    reply = self.post("/api/history/%d/undo" % change, {"apply": apply}, app=app)
+                    reply = self.post("/api/history/%d/undo" % change, {"apply": apply})
                     self.assertFalse(reply.get_json()["success"], reply.get_json())
                     self.assertIn("an index run is running or queued", reply.get_json()["error"])
             self.assertEqual((rows, mapped), (self.rows(), self.mapped()), "a refused undo wrote")
             with mock.patch.object(roots_gate, "forget", wraps=roots_gate.forget) as gate, \
                     mock.patch.object(roots_ingress, "forget", wraps=roots_ingress.forget) as ingress:
-                undone = self.post("/api/history/%d/undo" % change, {"apply": True}, app=app)
+                undone = self.post("/api/history/%d/undo" % change, {"apply": True})
             self.assertEqual(200, undone.status_code, undone.get_json())
             self.assertEqual((1, 1), (gate.call_count, ingress.call_count), "the roots kept here are let go")
         self.assertEqual([], self.listed())
@@ -178,7 +176,7 @@ class SettingARootFromEitherPage(unittest.TestCase):
             self.add()
         self.assertEqual([self.side.pictures], list(self.mapped()["pictures"]), "the map was written first")
         self.assertEqual([], self.listed())
-        self.assertEqual(200, self.get("/api/photos", app="tuner").status_code, "a map entry no library has is harmless")
+        self.assertEqual(200, self.get("/api/photos").status_code, "a map entry no library has is harmless")
         self.assertEqual(6, self.add().get_json()["changed"], "the add made again goes through")
 
     def test_two_libraries_holding_one_folder_share_a_root_of_one_name_and_the_map_refuses_two(self):
@@ -269,9 +267,9 @@ class SettingARootFromEitherPage(unittest.TestCase):
 
     def test_answered_to_this_pc_only(self):
         for path in ("/api/roots/add", "/api/roots/remove"):
-            reply = self.apps["tagpup"].post("/plain%s" % path, json={"root": "pictures", "location": self.side.pictures,
-                                                                      "dry_run": False},
-                                             environ_overrides={"REMOTE_ADDR": "10.0.0.7"})
+            reply = self.client.post("/plain%s" % path, json={"root": "pictures", "location": self.side.pictures,
+                                                              "dry_run": False},
+                                     environ_overrides={"REMOTE_ADDR": "10.0.0.7"})
             self.assertEqual(403, reply.status_code, path)
         self.assertEqual({}, self.mapped())
 

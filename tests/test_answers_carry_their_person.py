@@ -208,17 +208,15 @@ class OnTheWire(unittest.TestCase):
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree(SAM_T, SAM_I, WREN, face_root="Family")
 
-    def test_both_apps_list_the_people_by_id_name_and_tag(self):
-        for kind in ("tuner", "tagpup"):
-            with self.subTest(kind):
-                app, home = web_client.app_for(self)
-                vl = ViewLibrary(self, "library", home=home)
-                vl.tree(SAM_T, SAM_I, WREN, face_root="Family")
-                answer = app.test_client().get("/library/api/people")
-                self.assertEqual(200, answer.status_code)
-                found = answer.get_json()
-                self.assertEqual([("Sam", SAM_I), ("Sam", SAM_T), ("Wren", WREN)], [(each["name"], each["tag"]) for each in found])
-                self.assertTrue(all(set(each) == {"id", "name", "tag"} for each in found))
+    def test_the_people_are_listed_by_id_name_and_tag(self):
+        app, home = web_client.app_for(self)
+        vl = ViewLibrary(self, "library", home=home)
+        vl.tree(SAM_T, SAM_I, WREN, face_root="Family")
+        answer = app.test_client().get("/library/api/people")
+        self.assertEqual(200, answer.status_code)
+        found = answer.get_json()
+        self.assertEqual([("Sam", SAM_I), ("Sam", SAM_T), ("Wren", WREN)], [(each["name"], each["tag"]) for each in found])
+        self.assertTrue(all(set(each) == {"id", "name", "tag"} for each in found))
 
     def test_a_hidden_person_is_left_out_unless_asked_for(self):
         taxonomy.set_branch_flags(self.vl.conn, WREN, hidden=1)
