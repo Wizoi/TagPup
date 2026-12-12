@@ -207,6 +207,8 @@ class TheAdminSeesWhatWasLookedAt(Usage):
     def test_a_period_or_rank_not_offered_is_refused(self):
         for path, query in (("/library/api/usage/summary", {"period": "14"}),
                             ("/library/api/usage/popular", {"rank": "size"}),
+                            ("/library/api/usage/popular", {"offset": "\u00b2"}),
+                            ("/library/api/usage/popular", {"offset": "-1"}),
                             ("/library/api/usage/person", {"period": "30"})):
             with self.subTest(path=path):
                 self.assertEqual(400, self.ask(path, **query)[0])

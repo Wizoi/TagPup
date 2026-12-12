@@ -58,10 +58,15 @@ def usage_summary():
 
 @routes.get("/api/usage/popular")
 def usage_popular():
-    """Popular's photos, a page at a time from `offset` (tagpup.services.usage.popular)."""
+    """Popular's photos, a page at a time from `offset` (tagpup.services.usage.popular); 400 for an offset that is not a
+    whole number (isdecimal: "²" is a digit int() refuses)."""
     offset = request.args.get("offset", "0")
-    return _answered(lambda: usage.popular(state.require(), _period(), request.args.get("rank", "opened"),
-                                           int(offset) if offset.isdigit() else 0))
+
+    def page():
+        if not offset.isdecimal():
+            raise Refused("An offset is a whole number")
+        return usage.popular(state.require(), _period(), request.args.get("rank", "opened"), int(offset))
+    return _answered(page)
 
 
 @routes.get("/api/usage/people")
