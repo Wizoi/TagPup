@@ -131,7 +131,8 @@ def shared(token):
     _found, refusal = _link(token, unlocked=False)
     if refusal is not None and refusal.status_code != 410:
         return refusal
-    page = _page_file("index.html").decode("utf-8").replace(ORIGIN, str(escape(request.host_url.rstrip("/"))))
+    origin = auth.door_address() or request.host_url.rstrip("/")   # the door's https name; this PC's preview its own
+    page = _page_file("index.html").decode("utf-8").replace(ORIGIN, str(escape(origin)))
     return Response(page, status=200 if refusal is None else 410, content_type=libraries.HTML_TYPE,
                     headers=libraries.NO_CACHE)
 

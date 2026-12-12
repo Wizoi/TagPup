@@ -18,7 +18,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_opens_a_public_link import ANOTHER, PublicLinks  # noqa: E402
-from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
+from test_the_remote_door import HOST, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.files import images  # noqa: E402
@@ -73,6 +73,9 @@ class AStrangerViewsASharedCollection(PublicLinks):
         _token, made = self.link(title="Beach days")
         html = self.open(made["path"]).get_data(as_text=True)
         self.assertIn('<meta property="og:image" content="%s/common/icons/tagpup-share.png">' % REMOTE, html)
+        behind_funnel = self.public.get(made["path"], base_url="http://" + HOST).get_data(as_text=True)
+        self.assertIn('content="https://%s/common/icons/tagpup-share.png"' % HOST, behind_funnel,
+                      "the proxy asks over http: the card is still the door's https address")
         self.assertIn('<meta property="og:title" content="Photos shared with you">', html)
         self.assertNotIn("/s/%s" % _token, html, "the card names no picture of the link")
 
