@@ -11,12 +11,13 @@ _LINK = ("s.id, s.collection_id, s.expires_at, s.revoked_at, s.title, c.owner, c
          "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.made_by, s.show_name, s.passcode_hash")
 
 
-def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos, passcode_hash=None):
+def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos, passcode_hash, show_name):
     """A new link of the collection holding `photos`, [(photo id, document id)], as items 1, 2, ...; its
     id."""
     share_id = conn.execute("INSERT INTO shares (token_hash, collection_id, made_by, made_at, expires_at, title, "
-                            "passcode_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                            (token_hash, collection_id, made_by, now, expires_at, title, passcode_hash)).lastrowid
+                            "passcode_hash, show_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (token_hash, collection_id, made_by, now, expires_at, title, passcode_hash,
+                             int(show_name))).lastrowid
     conn.executemany("INSERT INTO share_items (share_id, n, photo_id, document_id) VALUES (?, ?, ?, ?)",
                      ((share_id, n, photo_id, document_id) for n, (photo_id, document_id) in enumerate(photos, 1)))
     return share_id

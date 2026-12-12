@@ -152,9 +152,10 @@ def hidden_tag(library):
     return library_settings.of(library)[library_settings.HIDDEN_TAG] or None
 
 
-def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None):
+def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None, show_name=False):
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
-    now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none). The token is in
+    now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
+    to its viewers only when `show_name` is True (written into the row, whatever the table's default). The token is in
     this answer alone. Two at once on one collection are two links."""
     if days not in EXPIRY_DAYS:
         raise Refused(HOW_LONG)
@@ -174,7 +175,8 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     def made(conn):
         if collections_store.one(conn, owner, library.file_key, collection_id) is None:
             raise NotFound(collections.NO_SUCH)   # deleted since it was read
-        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen, passcode_hash)
+        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen, passcode_hash,
+                         show_name is True)
     share_id = collections_store.write(collections.file_of(library), made)
     _sweep(library.folder, now)
     return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at,

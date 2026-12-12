@@ -36,13 +36,8 @@ def page_text(name):
 
 
 class AStrangerViewsASharedCollection(PublicLinks):
-    def set_option(self, share_id, column, value):
-        share_links.collections_store.write(
-            share_links.collections_store.file_in(self.home.data),
-            lambda conn: conn.execute("UPDATE shares SET %s = ? WHERE id = ?" % column, (value, share_id)))
-
     def test_a_stranger_on_a_phone_sees_the_band_the_title_and_the_grid(self):
-        token, made = self.link(title="Beach days")
+        token, made = self.link(title="Beach days", show_name=True)
         page = self.open(made["path"], headers=PHONE)
         self.assertEqual((200, "text/html"), (page.status_code, page.mimetype))
         html = page.get_data(as_text=True)
@@ -63,12 +58,14 @@ class AStrangerViewsASharedCollection(PublicLinks):
         self.assertEqual(404, self.open("/s/%s/t/4" % token, headers=PHONE).status_code, "no item past the end")
 
     def test_the_pages_data_holds_no_key_the_links_options_did_not_allow(self):
-        token, made = self.link(title="Beach days")
-        self.set_option(made["id"], "show_name", 0)
+        _token, made = self.link(title="Beach days")
         told = self.open(made["path"] + "/data").get_json()
-        self.assertEqual({"success", "title", "count"}, set(told), "no name when the link does not show it")
-        self.set_option(made["id"], "show_name", 1)
+        self.assertEqual({"success", "title", "count"}, set(told), "no name unless the sharer asked for it")
+        _token, made = self.link(title="Beach days", show_name="yes")
+        self.assertNotIn("shared_by", self.open(made["path"] + "/data").get_json(), "only true shows it")
+        _token, made = self.link(title="Beach days", show_name=True)
         said = self.open(made["path"] + "/data").get_data(as_text=True)
+        self.assertIn('"shared_by":"Ada Warden"', said)
         for kept in ["library", "Shore", "dune", "warden", "xmp.did"] + [str(i) for i in self.kept]:
             self.assertNotIn(kept, said.replace('"count":3', ""), "nothing of the library, its paths, ids or logins")
 

@@ -18,7 +18,7 @@ private, no-store`, but a picture `private, max-age=3600`, so no cache between k
 
 `robots`: /robots.txt at the public door, keeping search engines off /s/.
 
-`admin`: the admin's JSON: POST /api/shares/make {collection, title, days, passcode} in the library the URL names (the token in
+`admin`: the admin's JSON: POST /api/shares/make {collection, title, days, passcode, show_name} in the library the URL names (the token in
 this answer alone), GET /api/shares (every link of the home), POST /api/shares/revoke {id}. ADMIN at the remote door, the
 capped admin of the public door refused; this PC's own at the local door (security.THIS_PC_ONLY).
 """
@@ -230,7 +230,8 @@ def share_make():
     def made():
         body = _body()
         return share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
-                                body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"))
+                                body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"),
+                                body.get("show_name", False))
     return _answered(made)
 
 
