@@ -32,11 +32,12 @@
             <div class="chrome-page">
             <div class="controls-container">
                 <div class="control-group">
-                    <label for="tuner-mode">Tune target:</label>
+                    <!-- The values are what the address, the code and saved links read; the words are the task. -->
+                    <label for="tuner-mode">Task:</label>
                     <select id="tuner-mode" class="mode-select">
-                        <option value="folder-match">Folder Matches</option>
-                        <option value="unmatched-faces">Identify Faces</option>
-                        <option value="face-matching">Review People</option>
+                        <option value="folder-match">Folders: who is in each photo</option>
+                        <option value="unmatched-faces">Name faces</option>
+                        <option value="face-matching">Check people</option>
                     </select>
                 </div>
                 <div class="control-group" id="show-matched-container">
@@ -195,9 +196,9 @@
                         <div class="matching-grid-card">
                             <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 20px;">
                                 <div class="matching-tabs" id="matching-tabs">
-                                    <button id="tab-matches" class="tab-btn active">Confirmed</button>
-                                    <button id="tab-outliers" class="tab-btn">Needs Review</button>
-                                    <button id="tab-low-conf" class="tab-btn hidden">Low Confidence</button>
+                                    <button id="tab-matches" class="tab-btn active">Named</button>
+                                    <button id="tab-outliers" class="tab-btn">May not be them</button>
+                                    <button id="tab-low-conf" class="tab-btn hidden">Unlikely</button>
                                 </div>
                                 <h3 id="matching-static-title" class="hidden">Identify Faces</h3>
                                 <div class="grid-select-hint">
@@ -222,13 +223,8 @@
                     </div>
 
                     <!-- Details Pane Sidebar -->
-                    <div class="matching-details-sidebar" id="matching-details-sidebar">
-                        <div class="sidebar-placeholder" id="matching-details-placeholder">
-                            <div class="placeholder-icon" style="font-size: 48px; margin-bottom: 12px; opacity: 0.6;"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#person"/></svg></div>
-                            <h4 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 500;">No Face Selected</h4>
-                            <p style="margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.5; text-align: center;">Click a matched face crop to view its original photo, bounding box coordinates, parent tags, and matching diagnostics.</p>
-                        </div>
-                        <div class="sidebar-details-content hidden" id="matching-details-content">
+                    <div class="matching-details-sidebar collapsed" id="matching-details-sidebar">
+                        <div class="sidebar-details-content" id="matching-details-content">
                             <div class="card-header" style="margin-bottom: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
                                 <h3 style="margin: 0; font-size: 16px;">Face Crop Details</h3>
                             </div>

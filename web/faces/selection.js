@@ -26,8 +26,7 @@ function detailNote(text, style = 'font-size:11px;color:var(--text-secondary);fo
 }
 
 // Face Matching Details Sidebar DOM Elements
-const matchingDetailsPlaceholder = document.getElementById('matching-details-placeholder');
-const matchingDetailsContent = document.getElementById('matching-details-content');
+const matchingDetailsSidebar = document.getElementById('matching-details-sidebar');
 const matchingDetailImg = document.getElementById('matching-detail-img');
 const matchingDetailBoundingBoxOverlay = document.getElementById('matching-detail-bounding-box-overlay');
 const matchingDetailId = document.getElementById('matching-detail-id');
@@ -86,8 +85,7 @@ export function showFaceDetails(faceId) {
 
     state.detailFace = face;
     state.detailPhotoSize = null;
-    matchingDetailsPlaceholder.classList.add('hidden');
-    matchingDetailsContent.classList.remove('hidden');
+    matchingDetailsSidebar.classList.remove('collapsed');
 
     matchingDetailId.textContent = face.id;
     const confidence = face.prob !== null && face.prob !== undefined ? (face.prob * 100).toFixed(1) + '%' : 'N/A';
@@ -221,8 +219,8 @@ export function clearFaceDetails() {
     if (state.sidebarDetailAbortController) {
         state.sidebarDetailAbortController.abort();
     }
-    matchingDetailsPlaceholder.classList.remove('hidden');
-    matchingDetailsContent.classList.add('hidden');
+    // Folded until a face is selected: the grid has the width.
+    matchingDetailsSidebar.classList.add('collapsed');
     matchingDetailImg.onload = null;
     matchingDetailImg.src = '';
 }

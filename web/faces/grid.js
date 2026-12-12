@@ -15,7 +15,7 @@ import {
     clearFaceDetails, selectFace, showFaceDetails, updateMatchingSelectionUI,
 } from './selection.js';
 import {
-    groupHeadingText, labelClusterAssign, notAClusterNote, sectionFaceIds, sectionPhotoCount,
+    groupHeadingText, isRanked, labelClusterAssign, notAClusterNote, sectionFaceIds, sectionPhotoCount,
     syncIdentifyTabHighlight,
 } from './grid-parts.js';
 import {
@@ -175,7 +175,7 @@ export function renderPersonFaces(faces) {
             // without rebuilding the grid to find out what it used to say.
             section.dataset.groupTitle = title;
             section.dataset.unclustered = isUnclustered ? '1' : '';
-            titleSpan.textContent = groupHeadingText(title, isUnclustered, numFaces, numPhotos);
+            titleSpan.textContent = groupHeadingText(title, isUnclustered, numFaces, numPhotos, isRanked(faces));
 
             if (isUnclustered) {
                 titleSpan.appendChild(notAClusterNote());

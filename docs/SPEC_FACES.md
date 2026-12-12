@@ -166,14 +166,22 @@ confirmation says so, and the result reports how many of each were lost.
 
 ### 0.1 Tune Targets
 
-The **Tune target** selector chooses what is being worked on. The three targets are
-deliberately disjoint:
+The **Task** selector chooses what is being worked on (its words are the task; its values, `folder-match`,
+`unmatched-faces`, `face-matching`, are what the address and saved links read, and are kept). The three targets are
+deliberately disjoint; this document calls them by their old names:
 
-| Target | Sidebar lists | Tabs | Answers |
+| Target (shown as) | Sidebar lists | Tabs | Answers |
 | :--- | :--- | :--- | :--- |
-| **Folder Matches** | Photos containing at least one unmatched face | — | *Who is in this picture?* |
-| **Identify Faces** | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely** / **Possible** | *Who are these nameless faces?* |
-| **Review People** | Named people, by face count | **Confirmed** / **Needs Review** | *Are this person's faces correct?* |
+| **Folder Matches** ("Folders: who is in each photo") | Photos containing at least one unmatched face | — | *Who is in this picture?* |
+| **Identify Faces** ("Name faces") | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely them** / **Maybe them** / **Unlikely** against a person with named faces; **Close groups** / **Loose groups** / **Unclustered** with nobody to rank against | *Who are these nameless faces?* |
+| **Review People** ("Check people") | Named people, by face count | **Named** / **May not be them** | *Are this person's faces correct?* |
+
+The tab names are spelled once (`web/faces/grid-parts.js` `tabNames`). In a grid ranked against the person, a face that
+formed no group is banded by how like the person it is, so a Likely tab can hold some: their section is headed "On their own --
+N faces in no group with the others", never "resembled nothing else", which is said only where nobody is ranked against. While
+a person's grid loads, placeholder cards stand in its place (taken away when it is drawn, when it fails, or when the load is
+given up with nothing after it; another person chosen meanwhile keeps theirs, and the first person's late answer draws
+nothing). The face details pane is folded until a face is selected.
 
 The tab pairs are distinct on purpose. In **Review People** they split faces that already
 carry a name by how well each matches that person's visual centroid, so *Needs Review*

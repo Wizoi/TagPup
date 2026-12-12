@@ -968,14 +968,32 @@ body {
     overflow-y: auto;
 }
 
-.sidebar-placeholder {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 60px 20px;
-    text-align: center;
-    height: 100%;
+/* Folded until a face is selected (web/faces/selection.js): the grid has the width. */
+.matching-details-sidebar.collapsed {
+    display: none;
+}
+
+/* Where a grid is coming (web/faces/grid-parts.js showGridPlaceholders). */
+.grid-placeholders {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 12px;
+}
+
+.face-skeleton {
+    aspect-ratio: 1;
+    border-radius: var(--radius);
+    background-color: var(--bg-tertiary);
+    animation: face-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes face-skeleton-pulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .face-skeleton { animation: none; }
 }
 
 .diagnostics-item {

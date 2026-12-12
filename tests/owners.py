@@ -537,7 +537,7 @@ _FILES = {
             "faces-face-zoom faces-hidden-people-exist faces-lists-alphabetical faces-new-person-group "
             "faces-people-by-face faces-people-by-id faces-reexamine-folder faces-refresh-keeps-the-grid-loading "
             "faces-select-all-is-linear faces-starts-last faces-suggestions-belong-to-their-grid "
-            "faces-undo-puts-faces-back faces-a-selection-says-what-naming-writes faces-a-folder-reads-at-a-glance"
+            "faces-undo-puts-faces-back faces-a-selection-says-what-naming-writes faces-a-folder-reads-at-a-glance faces-a-grid-on-its-way"
         ),
         "guard": (
             "common-modules test_face_values_have_one_owner test_face_writes_go_through_the_assignment "
