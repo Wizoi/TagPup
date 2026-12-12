@@ -1,0 +1,264 @@
+/**
+ * Suggestions, one decision at a time: "Is this Rowan? 90%" -- Yes, Someone else, Not a person, Skip -- by click and by key
+ * (docs/plans/faces-four-tabs.md, cut 3; web/faces/decide.js).
+ *
+ * The owner works through a person's faces from the keyboard: Y, S, N, Space. Each decision is one write of the grid's own
+ * (match-bulk, exclude), never two for keys pressed fast; a write that fails shows the decision again; a person chosen while
+ * one is written gets their own decisions, not the last person's next one; a person finished offers the next who needs
+ * attention; Show all is the grid, remembered; Z is the Undo bar's undo.
+ *
+ * Rowan's grid as the server sends it (tagpup.services.identify): a group of two faces (Cluster 1, the most like her), and
+ * two faces in no group. Wren's: one face.
+ */
+import { test, describe, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, answerDialogs, answer } from "./harness.mjs";
+
+afterEach(() => closeAllApps());
+
+const ROWAN = { id: 21, name: "Rowan Thackeray", tag: "People/Rowan Thackeray" };
+const WREN = { id: 22, name: "Wren Halloway", tag: "People/Wren Halloway" };
+
+function face(id, { cluster = -1, likeness = 0.5, suggested = null } = {}) {
+  return {
+    id, photo_id: id, photo_path: `D:\\Meet\\m${id}.jpg`, filename: `m${id}.jpg`, box: [10, 10, 40, 40], prob: 0.99, mtime: 0,
+    year: 2026, similarity: cluster === -1 ? 0 : 0.9, cluster_id: cluster, cluster_name: cluster === -1 ? "Unclustered" : `Cluster ${cluster + 1}`,
+    other_names: [], suggested_name: suggested ? suggested.name : null, suggested_person_id: suggested ? suggested.id : null,
+    suggested_similarity: suggested ? 0.88 : 0.2, suggestion_strength: suggested ? "likely" : null, person_similarity: likeness,
+    band: likeness >= 0.8 ? "likely" : "possible",
+  };
+}
+
+const grid = (faces) => ({ faces, total_count: faces.length, unclustered_total: 0, unclustered_shown: 0, has_more: false, page: 1, limit: -1 });
+
+/**
+ * The library: Rowan and Wren waiting in Suggestions. `rowan` is her grid's faces; `writes` answers a write (the url and
+ * body) or leaves the route's reply to it; `queue()` the Suggestions list as it stands.
+ */
+function server({ rowan = [face(1, { cluster: 0, likeness: 0.9 }), face(2, { cluster: 0, likeness: 0.9 }), face(3, { likeness: 0.7 }),
+  face(4, { likeness: 0.5, suggested: WREN })], queue = null } = {}) {
+  const rows = () => [
+    { name: "Rowan Thackeray", count: 4, unit: "photo", person_id: 21, person: ROWAN },
+    { name: "Wren Halloway", count: 1, unit: "photo", person_id: 22, person: WREN },
+  ];
+  return new FakeServer()
+    .on("/api/databases", { databases: ["ridge-track"], selected: "ridge-track" })
+    .on("/api/photos", [])
+    .on(PEOPLE_ROUTE, [ROWAN, WREN])
+    .on("/api/people-faces", { "id:21": 900, "id:22": 901 })
+    .on("/api/people-with-counts", [{ name: "Rowan Thackeray", count: 6, person_id: 21, person: ROWAN }])
+    .on("/api/person-faces", grid([face(30)]))
+    .on("/api/unmatched-faces/people", () => (queue ? queue() : rows()))
+    .on("/api/unmatched-faces/person-matches", (url) => (url.includes("person_id=22") ? grid([face(11, { likeness: 0.8 })]) : grid(rowan)))
+    .on("/api/faces/match-bulk", (url, body) => ({ success: true, person: ROWAN, matched: body.face_ids.length, matched_ids: body.face_ids,
+      skipped_excluded: [], tags_written: body.face_ids.length, not_named: [], change: 40 }))
+    .on("/api/faces/exclude", (url, body) => ({ success: true, excluded: body.face_ids.length, tags_removed: 0, change: 41, left: [], plain: [] }))
+    .on("/api/history/40/undo", { success: true, errors: [], faces_left: 0 });
+}
+
+async function open(t, fake = server(), person = ROWAN) {
+  const url = `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent(person.name)}&person_id=${person.id}`;
+  const ctx = await loadApp("faces", { t, server: fake, url });
+  await flush(ctx.window, 12);
+  return ctx;
+}
+
+const card = (document) => document.querySelector("#decision-view .decision-card");
+const shownIds = (document) => (card(document)?.dataset.faceIds || "").split(",").filter(Boolean).map(Number).sort((a, b) => a - b);
+const posted = (ctx, route) => ctx.server.calls.filter((c) => c.method === "POST" && c.url.includes(route)).map((c) => c.body);
+const button = (document, kind) => document.querySelector(`#decision-view [data-decision="${kind}"]`);
+const key = (ctx, name, extra = {}) => ctx.document.body.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra }));
+const settle = (ctx) => flush(ctx.window, 12);
+/** A reply held until the test lets it go: [the route's function, let it go with a body]. */
+function held() {
+  let release;
+  const reply = new Promise((resolve) => { release = resolve; });
+  return [() => reply, (body) => release(body)];
+}
+
+describe("one decision at a time", () => {
+  test("a person in Suggestions opens on their first decision: the question, the likeness, their face, what Yes writes", async (t) => {
+    const { document } = await open(t);
+    assert.ok(!document.getElementById("decision-view").classList.contains("hidden"), "the decision view is not shown");
+    assert.ok(document.getElementById("matching-grid-card").classList.contains("deciding"), "the grid is shown beside it");
+    assert.deepEqual(shownIds(document), [1, 2], "the group most like her is not first");
+    assert.match(card(document).querySelector(".decision-question").textContent, /Is this Rowan Thackeray\? 90%/);
+    assert.match(card(document).querySelector(".decision-reference img").getAttribute("src"), /face-crop\?id=900/, "her own face is not beside it");
+    assert.match(card(document).querySelector(".decision-writes").textContent, /Yes writes Rowan Thackeray's keyword into these 2 photos/);
+    assert.match(card(document).querySelector(".decision-left").textContent, /3 left for Rowan Thackeray/);
+  });
+
+  test("Yes, by click and by key: the faces named her, one write each, the next decision drawn", async (t) => {
+    const ctx = await open(t);
+    click(ctx.window, button(ctx.document, "yes"));
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk").map((b) => [b.face_ids, b.person_id]), [[[1, 2], 21]]);
+    assert.deepEqual(shownIds(ctx.document), [3]);
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk").map((b) => b.face_ids), [[1, 2], [3]]);
+    assert.deepEqual(shownIds(ctx.document), [4]);
+    assert.match(ctx.document.getElementById("assign-undo-text").textContent, /Assigned 1 face to Rowan Thackeray/);
+  });
+
+  test("Not a person, by click and by key: the faces excluded with the server's own reason, no question asked", async (t) => {
+    const ctx = await open(t);
+    const asked = answerDialogs(ctx, () => true);
+    click(ctx.window, button(ctx.document, "not"));
+    await settle(ctx);
+    key(ctx, "N");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/exclude").map((b) => [b.face_ids, b.reason]), [[[1, 2], ""], [[3], ""]]);
+    assert.deepEqual(asked.asked, [], "a question stood between the key and the decision");
+    assert.deepEqual(shownIds(ctx.document), [4]);
+  });
+
+  test("Skip, by click, Space and Right: nothing written, the next drawn, and the skipped offered again at the end", async (t) => {
+    const ctx = await open(t);
+    click(ctx.window, button(ctx.document, "skip"));
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [3]);
+    key(ctx, " ");
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [4]);
+    key(ctx, "ArrowRight");
+    await settle(ctx);
+    assert.equal(ctx.server.calls.filter((c) => c.method === "POST").length, 0, "a skip wrote something");
+    const done = ctx.document.querySelector("#decision-view .decision-finished");
+    assert.match(done.textContent, /Done with Rowan Thackeray/);
+    click(ctx.window, [...done.querySelectorAll("button")].find((b) => b.textContent === "Go through them again"));
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [1, 2]);
+  });
+
+  test("Someone else, by click and by key: the picker starts from who the named faces say, and names the one chosen", async (t) => {
+    const ctx = await open(t);
+    const asked = answerDialogs(ctx, (q) => (q.kind === "name" ? "Wren Halloway" : true));
+    click(ctx.window, button(ctx.document, "someone"));
+    await settle(ctx);
+    key(ctx, "s");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk").map((b) => [b.face_ids, b.person_id]), [[[1, 2], 22], [[3], 22]]);
+    assert.equal(asked.asked.filter((q) => q.kind === "name").length, 2);
+    assert.deepEqual(shownIds(ctx.document), [4]);
+    assert.match(card(ctx.document).querySelector(".decision-other").textContent, /it looks like Wren Halloway \(88%\)/);
+  });
+
+  test("Someone else declined: nothing written, the same decision", async (t) => {
+    const ctx = await open(t);
+    answerDialogs(ctx, () => null);
+    key(ctx, "s");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk"), []);
+    assert.deepEqual(shownIds(ctx.document), [1, 2]);
+    assert.ok(!button(ctx.document, "yes").disabled, "the decision stayed held");
+  });
+
+  test("Y pressed three times while the write is on its way, and held down: one write", async (t) => {
+    const [reply, release] = held();
+    const fake = server().first("/api/faces/match-bulk", reply);
+    const ctx = await open(t, fake);
+    key(ctx, "y");
+    key(ctx, "y");
+    key(ctx, "Y");
+    key(ctx, "y", { repeat: true });
+    await settle(ctx);
+    assert.equal(posted(ctx, "/api/faces/match-bulk").length, 1, "the faces were sent twice");
+    assert.ok(button(ctx.document, "yes").disabled, "the decision was not held while written");
+    release({ success: true, person: ROWAN, matched: 2, matched_ids: [1, 2], skipped_excluded: [], tags_written: 2, not_named: [], change: 40 });
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [3]);
+    assert.equal(posted(ctx, "/api/faces/match-bulk").length, 1, "a held key wrote the next decision too");
+  });
+
+  test("a write that fails puts the decision back with what failed", async (t) => {
+    const fake = server().first("/api/faces/match-bulk", answer(503, { success: false, error: "The share did not answer" }));
+    const ctx = await open(t, fake);
+    answerDialogs(ctx, () => true);
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [1, 2], "the decision was lost");
+    assert.match(card(ctx.document).querySelector(".decision-error").textContent, /Not written/);
+    assert.ok(!button(ctx.document, "yes").disabled, "it cannot be tried again");
+  });
+
+  test("another person chosen while a decision is written: theirs is drawn, not the last person's next", async (t) => {
+    const [reply, release] = held();
+    const fake = server().first("/api/faces/match-bulk", reply);
+    const ctx = await open(t, fake);
+    key(ctx, "y");
+    await settle(ctx);
+    click(ctx.window, [...ctx.document.querySelectorAll("#photo-list .photo-item")].find((li) => li.personId === 22));
+    await settle(ctx);
+    release({ success: true, person: ROWAN, matched: 2, matched_ids: [1, 2], skipped_excluded: [], tags_written: 2, not_named: [], change: 40 });
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [11], "Rowan's next decision was drawn over Wren's");
+    assert.match(card(ctx.document).querySelector(".decision-question").textContent, /Is this Wren Halloway\?/);
+  });
+
+  test("a person finished: the list lets her go, the card stays and offers the next who needs attention", async (t) => {
+    let written = false;
+    const queue = () => [
+      ...(written ? [] : [{ name: "Rowan Thackeray", count: 1, unit: "photo", person_id: 21, person: ROWAN }]),
+      { name: "Wren Halloway", count: 1, unit: "photo", person_id: 22, person: WREN },
+    ];
+    const fake = server({ rowan: [face(1, { likeness: 0.9 })], queue })
+      .first("/api/faces/match-bulk", (url, body) => {
+        written = true;
+        return { success: true, person: ROWAN, matched: 1, matched_ids: body.face_ids, skipped_excluded: [], tags_written: 1, not_named: [], change: 40 };
+      });
+    const ctx = await open(t, fake);
+    key(ctx, "y");
+    await settle(ctx);
+    const done = ctx.document.querySelector("#decision-view .decision-finished");
+    assert.ok(done, "the finished card is not shown");
+    assert.ok(!ctx.document.getElementById("face-matching-content").classList.contains("hidden"), "the list taking her out hid the card");
+    const next = done.querySelector(".decision-next");
+    assert.match(next.textContent, /Next: Wren Halloway/);
+    click(ctx.window, next);
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [11]);
+  });
+
+  test("Show all is the grid, remembered for the mode; One at a time comes back; People offers neither", async (t) => {
+    const ctx = await open(t);
+    const { document, window } = ctx;
+    click(window, document.getElementById("decision-view-all"));
+    await settle(ctx);
+    assert.ok(document.getElementById("decision-view").classList.contains("hidden"));
+    assert.ok(!document.getElementById("matching-grid-card").classList.contains("deciding"));
+    // The grid as it was: on its Likely tab, her group.
+    assert.equal(document.querySelectorAll("#matching-faces-grid .face-match-item").length, 2, "the grid is not the person's");
+    assert.deepEqual(JSON.parse(window.localStorage.getItem("tagtuner.faceViews")), { "unmatched-faces": "all" });
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk"), [], "Y wrote from the grid");
+    click(window, document.getElementById("decision-view-one"));
+    await settle(ctx);
+    assert.deepEqual(shownIds(document), [1, 2]);
+    click(window, document.getElementById("task-people"));
+    await settle(ctx);
+    assert.ok(!document.getElementById("face-matching-content").classList.contains("hidden"), "fixture: her named faces are shown");
+    assert.ok(document.getElementById("decision-switch").classList.contains("hidden"), "People offers one decision at a time");
+    assert.ok(document.getElementById("decision-view").classList.contains("hidden"));
+  });
+
+  test("Z undoes the last decision through History's undo, and shows it again first, a face the grid behind never drew too", async (t) => {
+    const ctx = await open(t);
+    key(ctx, "y");
+    await settle(ctx);
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [4]);
+    // Face 3 is on the grid's Maybe tab, never drawn behind the decisions (the grid opened on Likely).
+    assert.equal(ctx.document.querySelector('#matching-faces-grid [data-face-id="3"]'), null, "fixture: face 3 was drawn");
+    key(ctx, "z");
+    await settle(ctx);
+    assert.equal(posted(ctx, "/api/history/40/undo").length, 1, "Z did not undo the change");
+    assert.deepEqual(shownIds(ctx.document), [3], "the decision undone is not shown again");
+    key(ctx, "z");
+    await settle(ctx);
+    assert.equal(posted(ctx, "/api/history/40/undo").length, 1, "Z undid a change the bar no longer offers");
+    assert.match(ctx.document.querySelector("#decision-view .decision-left").textContent, /Nothing to undo here/);
+  });
+});
