@@ -743,6 +743,20 @@ def library_covers():
         return responses.error(500, str(e))
 
 
+@routes.get("/api/library/recent-folders")
+def library_recent_folders():
+    """The folders holding the photos taken last, newest first, each with its newest photos: the desktop's Recent view
+    (tagpup.services.library_view.recent_folders)."""
+    library = state.require()
+    try:
+        return jsonify(library_view.recent_folders(library, state.withheld()))
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    except Exception as e:
+        logger.error("Error reading the recent folders: %s", e, exc_info=True)
+        return responses.error(500, str(e))
+
+
 @routes.get("/api/today")
 def today_story():
     """On This Day's cards of the device's date (`md`, `year`) in its `scope` -- day, week or month --, the hero and the

@@ -528,6 +528,31 @@ def _rows_of(rows):
     return list(named.items())
 
 
+# ---- Recent folders ---------------------------------------------------------------------------------
+
+#: The folders the Recent view lists, and the photos it shows of each.
+RECENT_FOLDERS, RECENT_PICKS = 24, 4
+
+
+def recent_folders(library, withheld=None):
+    """{"folders": [{"path", "name", "count", "newest", "oldest", "photos": [{"id", "thumb"}]}]}: the folders holding the
+    photos taken last, newest first (store.recent_folders), each with how many photos it holds directly, the Date Taken of
+    its newest and oldest as `taken` holds it, and its newest photos with their thumbnails' URLs (thumbnails.url: a clip's
+    is its poster). Read from the index alone, in one transaction: no file looked at, nothing stored."""
+    conn = _open(library, withheld)
+    try:
+        db.begin(conn)
+        folders = store.recent_folders(conn, RECENT_FOLDERS, RECENT_PICKS)
+        stamps = store.card_rows(conn, [photo_id for folder in folders for photo_id in folder.picks])
+    finally:
+        conn.close()
+    return {"folders": [{"path": folder.path, "name": folder.name, "count": folder.count, "newest": folder.newest,
+                         "oldest": folder.oldest,
+                         "photos": [{"id": photo_id, "thumb": thumbnails.url(photo_id, stamps[photo_id][1])}
+                                    for photo_id in folder.picks if photo_id in stamps]}
+                        for folder in folders]}
+
+
 # ---- The navigator ----------------------------------------------------------------------------------
 
 def navigator(library, section, indexing=None, withheld=None):

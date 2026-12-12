@@ -225,6 +225,10 @@ export const state = {
         hiddenOpen: false, hidden: null, hiddenFailed: '', hiddenAsked: 0, toastTimer: null, restore: null,
     },
 
+    // Recent (recent-page.js): whether it is open, `asked` the number of the request whose reply counts (a reply to an
+    // older one, or for a library left since, is dropped), `reply` the one drawn, `failed` the sentence of a read that failed.
+    recent: { open: false, asked: 0, reply: null, failed: '' },
+
     // Abort controller for scan fetches
     scanAbortController: null,
     // The scan out now (folder.js scanFolder), {path, stale}, else null: an index holding its photos that ends meanwhile marks

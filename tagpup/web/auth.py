@@ -93,7 +93,7 @@ NEEDS = {
     **_each(VIEW, "/api/me /api/databases /api/rules"),
     **_each(VIEW, "/api/signout", "POST"),
     # A viewer's grid, Today, the photo panel and the phone page: reads.
-    **_each(VIEW, "/api/library/cards /api/library/covers /api/library/find "
+    **_each(VIEW, "/api/library/cards /api/library/covers /api/library/find /api/library/recent-folders "
                   "/api/library/ids /api/library/navigator /api/library/photo /api/photo-file /api/photo-thumb "
                   "/api/video-file /api/clip/convert-plan /api/face-crop /api/photo-faces /api/face-matches "
                   "/api/people /api/tags /api/today /api/today/cloud"),
@@ -155,7 +155,7 @@ BY_OP = {
 #: The library views: a `folder` they name is a source of rows (tagpup.services.library_view), read from the library
 #: alone, never the disk, so not held to the library's folders (a row outside every root is the library's too).
 ROWS_ONLY = frozenset("/api/library/cards /api/library/covers /api/library/find /api/library/ids /api/library/navigator "
-                      "/api/library/selection/tally".split())
+                      "/api/library/recent-folders /api/library/selection/tally".split())
 
 #: A contributor's look, asked of what the library offers as a viewer's are, not of what it holds as a change is: the folders
 #: on disk under a root, so the Folders tab opens a branch the library holds nothing directly in yet.

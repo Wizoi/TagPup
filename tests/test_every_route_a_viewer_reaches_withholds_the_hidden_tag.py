@@ -67,6 +67,7 @@ ASKS = {
         ({"section": "folders", "rows": '[{"id": "f", "kind": "folder", "value": "%s", "recursive": true}]'
           % t.folder.replace("\\", "\\\\")}, ("Hollowmere",)),
         ({"section": "people", "rows": '[{"id": "p", "kind": "person", "value": "%s"}]' % t.kin}, t.person_words)],
+    ("/api/library/recent-folders", "GET"): lambda t: [({}, ())],
     ("/api/library/find", "GET"): lambda t: [({"path": path}, (word,)) for path, word in t.hidden_paths],
     ("/api/library/ids", "GET"): lambda t: [
         ({"kind": "all"}, ()), ({"kind": "keyword", "value": HIDDEN}, (HIDDEN,)),

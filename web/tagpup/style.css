@@ -3287,3 +3287,24 @@ button.detail-value.clickable {
     font-size: var(--text-small);
     text-decoration: none;
 }
+
+/* Recent (web/tagpup/recent-page.js; docs/plans/recent-folders.md): the folders of the photos taken last, a card each. */
+
+body.recent-open .app-content { display: none; }
+
+.recent-page { flex: 1; overflow-y: auto; padding: 24px 28px; background: var(--bg-primary); color: var(--text-primary); }
+.recent-page[hidden] { display: none; }
+.recent-title { margin: 0 0 4px; font-size: 1.4rem; font-weight: 600; }
+.recent-said { margin: 0 0 16px; min-height: 1.2em; color: var(--text-secondary); }
+.recent-said.problem { color: var(--danger); }
+
+.recent-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.recent-card { display: flex; flex-direction: column; gap: 4px; padding: 0 0 10px; text-align: left; cursor: pointer;
+    background: var(--bg-secondary); color: inherit; border: 1px solid var(--border-color); border-radius: var(--radius);
+    overflow: hidden; font: inherit; }
+.recent-card:hover, .recent-card:focus-visible { border-color: var(--text-secondary); }
+.recent-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; aspect-ratio: 4 / 1.1;
+    background: var(--photo-canvas); margin-bottom: 6px; }
+.recent-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.recent-name { padding: 0 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-when { padding: 0 10px; color: var(--text-secondary); font-size: 0.9rem; }
