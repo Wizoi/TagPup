@@ -29,9 +29,6 @@ import { tagsView } from './tags.js';
 import { usageView } from './usage.js';
 import { usersView } from './users.js';
 
-/** The address's hash the view shown was shown for, its words included: a change of the words alone shows it again. */
-let shownHash = '';
-
 /** The views by the hash that names them, in the order the page offers them. */
 export const VIEWS = {
     settings: settingsView,
@@ -73,7 +70,7 @@ export function showView() {
     const main = document.getElementById('view');
     main.replaceChildren();
     state.view = shownOf(asked);
-    shownHash = window.location.hash;
+    state.viewHash = window.location.hash;
     document.title = TITLE + (view ? view.title : 'Library');
     if (state.view) {
         view.show(main);
@@ -89,7 +86,7 @@ export function showView() {
 /** Ask the view shown before it is left (`why`: the rail's `{ page }`); a view with nothing to lose goes at once. */
 export function beforeLeaving(go, stay, why) {
     const view = Object.hasOwn(VIEWS, state.view) ? VIEWS[state.view] : null;
-    const shown = state.view ? shownHash : '';
+    const shown = state.view ? state.viewHash : '';
     const stayed = () => {
         if (shown) showHash(shown);   // Back or a link changed it already
         stay();
@@ -104,7 +101,7 @@ export function beforeLeaving(go, stay, why) {
  */
 export function wireViews(leave) {
     window.addEventListener('hashchange', () => {
-        if (state.view && window.location.hash === shownHash) return;   // shown already, or put back
+        if (state.view && window.location.hash === state.viewHash) return;   // shown already, or put back
         leave(() => showView());
     });
     // A role changed (me.js's answer after a refusal): the view the address names shown again, when what this person

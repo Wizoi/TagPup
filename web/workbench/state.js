@@ -2,6 +2,9 @@
 export const state = {
     /** The name of the view shown (views.js): '' while the address names none the page has. */
     view: '',
+    /** The address's hash the view shown was shown for, its words included (#history?by=wren): a change of the words
+     * alone shows it again (views.js). */
+    viewHash: '',
     /** A view was shown, once the server said what the person may do (main.js): a changed role shows again (views.js). */
     started: false,
     /** Settings (settings.js), while its view is shown. */
