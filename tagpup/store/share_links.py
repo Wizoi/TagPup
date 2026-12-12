@@ -15,9 +15,11 @@ SECRET = "share-links.key"
 SECRET_BYTES = 32
 
 #: The columns of a link a lookup reads, the collection's owner and library with them (None for a collection deleted),
-#: then who made it, whether the page names them, and its passcode's hash (None: no passcode).
+#: then who made it, whether the page names them, its passcode's hash (None: no passcode), and when Update link last
+#: froze it (None: never).
 _LINK = ("s.id, s.collection_id, s.expires_at, s.revoked_at, s.title, c.owner, c.library, "
-         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.made_by, s.show_name, s.passcode_hash")
+         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.made_by, s.show_name, s.passcode_hash, "
+         "s.updated_at")
 
 
 def secret_in(collections_file, make=False):
@@ -58,8 +60,8 @@ def add(conn, hash_of, collection_id, made_by, now, expires_at, title, photos, p
 
 
 def by_hash(conn, token_hash):
-    """(id, collection id, expires_at, revoked_at, title, owner, library, count, made_by, show_name, passcode_hash) of
-    the link whose token hashes to `token_hash`, or None."""
+    """(id, collection id, expires_at, revoked_at, title, owner, library, count, made_by, show_name, passcode_hash,
+    updated_at) of the link whose token hashes to `token_hash`, or None."""
     return conn.execute("SELECT %s FROM shares s LEFT JOIN collections c ON c.id = s.collection_id "
                         "WHERE s.token_hash = ?" % _LINK, (token_hash,)).fetchone()
 

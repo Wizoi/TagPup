@@ -31,8 +31,8 @@ class TheAdminSharesACollection(PublicLinks):
         status, body = self.post(self.local, "/add", {"id": self.shore_kept, "folder": self.shore}, base_url=LOCAL)
         self.assertEqual(200, status, body)
 
-    def update(self, share_id, client=None, base_url=LOCAL):
-        reply = (client or self.local).post("/library/api/shares/update", base_url=base_url, headers=SIGNED,
+    def update(self, share_id, client=None, base_url=LOCAL, library="library"):
+        reply = (client or self.local).post("/%s/api/shares/update" % library, base_url=base_url, headers=SIGNED,
                                             json={"id": share_id})
         return reply.status_code, reply.get_json()
 
@@ -133,17 +133,23 @@ class TheAdminSharesACollection(PublicLinks):
         lamp = self.add_photo("Shore/lamp.jpg", {"XMP:Subject": ["Lantern"]})   # the hidden tag: never shared
         self.assertEqual(1, self.link_of(self.shore_kept)["new"], "the new photo, not the hidden one")
         self.assertEqual(4, self.open(made["path"] + "/data").get_json()["count"], "frozen until Update link")
+        self.assertNotIn("version", self.open(made["path"] + "/data").get_json(), "never updated: none")
         status, updated = self.update(made["id"])
         self.assertEqual((200, {"added": 1, "removed": 0, "count": 5}), (status, {k: updated[k] for k in ("added", "removed", "count")}))
         self.assertEqual(0, self.link_of(self.shore_kept)["new"])
-        self.assertEqual(5, self.open(made["path"] + "/data").get_json()["count"], "the same address shows it")
+        told = self.open(made["path"] + "/data").get_json()
+        self.assertEqual(5, told["count"], "the same address shows it")
+        self.assertRegex(told["version"], r"^[0-9a-f]{12}$", "a word, not when it was updated")
         shared = [i for i in self.opened(self.local, self.shore_kept, base_url=LOCAL)["ids"] if i != lamp]
         unchanged = sum(1 for n in range(4) if before[n] == shared[n])
         self.assertLess(unchanged, 4, "the new photo falls among the others, so items move")
         self.assertEqual(unchanged, self.copies(made["id"]), "a kept picture whose item changed is dropped, the others kept")
         self.assertEqual(200, self.open("/s/%s/i/%d" % (token, shared.index(kite) + 1)).status_code)
-        status, again = self.update(made["id"])
+        real_now = share_links._now
+        with mock.patch.object(share_links, "_now", lambda: real_now() + share_links.datetime.timedelta(seconds=5)):
+            status, again = self.update(made["id"])
         self.assertEqual((200, 0, 0, 5), (status, again["added"], again["removed"], again["count"]), "nothing left to add")
+        self.assertNotEqual(told["version"], self.open(made["path"] + "/data").get_json()["version"], "each Update a new one")
         self.post(self.local, "/remove", {"id": self.shore_kept, "item": self.opened(self.local, self.shore_kept, base_url=LOCAL)["folders"][0]["item"]}, base_url=LOCAL)
         self.post(self.local, "/add", {"id": self.shore_kept, "photos": [kite]}, base_url=LOCAL)
         status, shrunk = self.update(made["id"])
@@ -196,6 +202,11 @@ class TheAdminSharesACollection(PublicLinks):
         self.assertEqual((404, share_links.NO_SUCH), (status, said["error"]), "another admin's link is not theirs to update")
         self.assertEqual(404, self.update(made["id"] + 100)[0])
         self.assertEqual(404, self.update("1")[0])
+        # The admin of two libraries posts the link's id under the other one: none there, and the link as it was.
+        self.add_photo("Shore/kite.jpg", {})
+        status, said = self.update(made["id"], library="meadow")
+        self.assertEqual((404, share_links.NO_SUCH), (status, said["error"]))
+        self.assertEqual(3, self.listed()[made["id"]]["count"], "its items untouched")
 
     def test_a_collection_opened_tells_of_its_link_only_to_this_pc_and_an_admin_not_capped(self):
         _token, made = self.link()

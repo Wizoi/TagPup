@@ -132,6 +132,7 @@ class Link(NamedTuple):
     made_by: str
     show_name: bool
     passcode_hash: str = None
+    updated_at: str = None
 
 
 def _now():
@@ -345,7 +346,7 @@ def lookup(data_folder, token, address):
     if _ended(row, _now()):
         thumbs.remove_all(_pictures(data_folder, row[0]))
         raise Ended(ENDED)
-    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10])
+    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10], row[11])
 
 
 _passes = {}   # a pass's SHA-256 -> (the home, the link's id, its passcode's hash then, until when: _tick's)
@@ -400,10 +401,15 @@ def let_in(data_folder, link, passes):
 
 
 def about(data_folder, link):
-    """{title, count, shared_by}: what the viewer page shows of the live `link`, and nothing the link's options do not
-    allow: `shared_by`, the display name of the person who made it, only when it shows it (show_name) and they still
-    have an account; else the key is not there. Unavailable when the accounts file cannot be read."""
+    """{title, count, shared_by, version}: what the viewer page shows of the live `link`, and nothing the link's options
+    do not allow: `shared_by`, the display name of the person who made it, only when it shows it (show_name) and they
+    still have an account; else the key is not there. `version`, for a link Update link has frozen again, a word that
+    changes with each Update and says nothing of when: the page puts it in its picture addresses, so a picture a
+    browser kept from before (PICTURE_SECONDS) is not shown for an item renumbered. Unavailable when the accounts file
+    cannot be read."""
     told = {"title": link.title, "count": link.count}
+    if link.updated_at:
+        told["version"] = hashlib.sha256(("%d %s" % (link.id, link.updated_at)).encode("ascii")).hexdigest()[:12]
     if link.show_name:
         person = accounts.person_by_identity(accounts.file_in(data_folder), login=link.made_by)
         if person is not None:

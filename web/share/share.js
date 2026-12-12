@@ -19,14 +19,18 @@ export const PER_SECOND = 20;
 export const AGAIN_MS = 1000;
 export const SLIDE_MS = 4000;
 
-/** Every address the page asks, each under the link's own path. */
-export function addressesOf(pathname) {
+/**
+ * Every address the page asks, each under the link's own path; a picture's carries the link's `version` (its /data's,
+ * set by Update link), so one a browser kept from before an Update is not shown for an item renumbered.
+ */
+export function addressesOf(pathname, version = '') {
     const base = pathname.replace(/\/+$/, '');
+    const kept = version ? `?v=${encodeURIComponent(version)}` : '';
     return {
         data: `${base}/data`,
         passcode: `${base}/passcode`,
-        grid: n => `${base}/t/${n}`,
-        large: n => `${base}/i/${n}`,
+        grid: n => `${base}/t/${n}${kept}`,
+        large: n => `${base}/i/${n}${kept}`,
     };
 }
 
@@ -93,7 +97,7 @@ const ask = url => fetch(url, { credentials: 'same-origin', cache: 'default' });
 /** The page, once it is in a document. */
 function start() {
     const $ = id => document.getElementById(id);
-    const addresses = addressesOf(location.pathname);
+    let addresses = addressesOf(location.pathname);
     const queue = pictureQueue(ask);
     const gone = new Set();
     let count = 0;
@@ -175,6 +179,7 @@ function start() {
             return;
         }
         const told = await reply.json();
+        addresses = addressesOf(location.pathname, told.version);
         count = told.count;
         if (told.title) {
             $('share-title').textContent = told.title;
