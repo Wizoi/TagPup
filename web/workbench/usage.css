@@ -37,7 +37,7 @@
 
 .usage-tab[aria-selected="true"] {
     background: var(--accent);
-    color: var(--accent-text);
+    color: var(--on-accent);
 }
 
 .usage-muted,
