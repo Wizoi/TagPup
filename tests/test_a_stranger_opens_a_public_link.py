@@ -164,7 +164,9 @@ class AStrangerOpensAPublicLink(PublicLinks):
         for path in ("/s/%s/i/4" % token, "/s/%s/i/0" % token, "/s/%s/i/%d" % (token, self.ids["Garden/rose.jpg"]),
                      "/s/%s/i/..%%2F1" % token, "/s/%s/../1" % token, "/s/%s/i/-1" % token):
             with self.subTest(path=path):
-                self.assertEqual(404, self.open(path).status_code)
+                reply = self.open(path)
+                self.assertEqual((404, share_links.NO_SUCH), (reply.status_code, reply.get_data(as_text=True)),
+                                 "one sentence, naming no photo")
 
     def test_the_picture_carries_nothing_of_its_file(self):
         path = os.path.join(self.home.root, "Shore", "tagged.jpg")
@@ -184,6 +186,11 @@ class AStrangerOpensAPublicLink(PublicLinks):
             self.assertEqual((2048, 819), picture.size)
             self.assertFalse(picture.getexif())
 
+    def test_a_clip_in_the_collection_is_not_frozen(self):
+        clip = self.add_photo_row(os.path.join(self.home.root, "Shore", "wave.mp4"))
+        self.post(self.local, "/add", {"id": self.beach, "photos": [clip]}, base_url=LOCAL)
+        self.assertEqual(3, self.link()[1]["count"], "a clip waits for cut 3")
+
     def add_photo_row(self, path):
         from tagpup.store import db
         import photo_rows
@@ -197,6 +204,53 @@ class AStrangerOpensAPublicLink(PublicLinks):
 
 
 class AfterSharing(PublicLinks):
+    def order(self):
+        ids = self.local.get("/library/api/collections/photos", base_url=LOCAL,
+                             query_string={"id": self.beach}).get_json()["ids"]
+        return {photo_id: index + 1 for index, photo_id in enumerate(ids)}
+
+    def sql(self, statement, params):
+        from tagpup.store import db
+        conn = db.connect(self.library.path)
+        try:
+            conn.execute(statement, params)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def copies(self, share_id):
+        folder = os.path.join(self.home.data, "collections", "shared", str(share_id))
+        return sum(len(files) for _folder, _subs, files in os.walk(folder))
+
+    def test_a_photo_edited_after_sharing_is_made_again_and_one_hidden_drops_its_copy(self):
+        token, made = self.link()
+        n = self.order()[self.ids["Shore/pier.jpg"]]
+        first = self.open("/s/%s/i/%d" % (token, n)).data
+        path = os.path.join(self.home.root, "Shore", "pier.jpg")
+        Image.new("RGB", (80, 30), (250, 250, 250)).save(path)
+        stat = os.stat(path)   # the row stamped as a journaled write stamps it (follow_fields)
+        self.sql("UPDATE photos SET mtime = ?, size = ? WHERE id = ?",
+                 (stat.st_mtime, stat.st_size, self.ids["Shore/pier.jpg"]))
+        second = self.open("/s/%s/i/%d" % (token, n)).data
+        self.assertNotEqual(first, second, "the photo as it is now")
+        self.assertEqual(1, self.copies(made["id"]), "the copy made before it is gone")
+        vault = "/s/%s/i/%d" % (token, self.order()[self.ids["Shore/vault.jpg"]])
+        self.assertEqual((200, 2), (self.open(vault).status_code, self.copies(made["id"])))
+        self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        self.assertEqual(404, self.open(vault).status_code)
+        self.assertEqual(1, self.copies(made["id"]), "the hidden photo's copy dropped")
+        self.sql("UPDATE photos SET path = path || '.gone' WHERE id = ?", (self.ids["Shore/pier.jpg"],))
+        self.assertEqual(404, self.open("/s/%s/i/%d" % (token, n)).status_code, "another photo under its id")
+        self.assertEqual(0, self.copies(made["id"]), "its copy dropped with it")
+
+    def test_an_expired_links_pictures_go_at_its_next_request(self):
+        token, made = self.link(days=1)
+        self.assertEqual(200, self.open("/s/%s/i/1" % token).status_code)
+        self.assertEqual(1, self.copies(made["id"]))
+        with mock.patch.object(share_links, "_now", return_value=share_links._now() + datetime.timedelta(days=2)):
+            self.assertEqual(410, self.open(made["path"]).status_code)
+        self.assertEqual(0, self.copies(made["id"]))
+
     def test_a_photo_hidden_deleted_or_taken_out_after_sharing_is_no_longer_served(self):
         token, _made = self.link()
         order = self.local.get("/library/api/collections/photos", base_url=LOCAL,

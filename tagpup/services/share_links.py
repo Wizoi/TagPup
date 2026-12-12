@@ -2,17 +2,19 @@
 (docs/plans/public-share-links.md, cut 1).
 
 A link is made by the admin (the routes ask it: tagpup.web.auth.NEEDS) of a collection of their own, and **frozen**:
-`make` asks the one resolver, collections.photo_ids, with the library's hidden tag withheld, and keeps those photo ids as
-the link's items 1, 2, ... in the home's collections file (tagpup.store.share_links). Its token, 32 random bytes
+`make` asks the one resolver, collections.photo_ids, with the library's hidden tag withheld, and keeps the photos among
+them (no clip: cut 3's), each id with its path, as the link's items 1, 2, ... in the home's collections file (tagpup.store.share_links). Its token, 32 random bytes
 (secrets.token_urlsafe), is returned once and stored as its SHA-256 alone. A link ends when it expires (EXPIRY_DAYS,
 DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
 transaction); an ended link answers Ended (410), a token no link has NotFound (404).
 
 Every picture asks again (`picture`): item `n` of a live link, then whether the collection still holds that photo now --
 the library still has it, the library's hidden tag does not withhold it, it is still a photo item or under a folder item
-(collections.holding) -- or NotFound. The picture is made once for each link and item (photos.public_copy: at most 2,048
-px, from its pixels alone) and kept in the collections file's folder, `shared/<link id>/`, so a second view reads no
-photo file; a link revoked takes its pictures with it, and an ended link's are swept when the admin lists or makes links.
+(collections.holding) and its row still has the path it was frozen with (a restored library reuses ids) -- or
+NotFound, and that item's kept picture is dropped. The picture is made once for each link, item and row stamp
+(photos.public_copy: at most 2,048 px, from its pixels alone; a photo written since is made again) and kept in the
+collections file's folder, `shared/<link id>/`, so a second view reads no photo file; a link revoked takes its pictures
+with it, and an ended link's go at its next request, or when the admin lists or makes links.
 
 A token that no link has counts against the address that sent it: UNKNOWN_LIMIT's 30 in 10 minutes refuse that address
 further unknown tokens for 15 minutes (`lookup`; a live link still opens); one address is given at most PICTURE_RATE's
@@ -119,8 +121,8 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS):
     title = title.strip() if isinstance(title, str) else ""
     if len(title) > MOST_TITLE:
         raise Refused(TITLE)
-    ids = collections.photo_ids(library, owner, collection_id, hidden_tag(library))
-    if not ids:
+    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
+    if not frozen:
         raise Refused(NOTHING_TO_SHARE)
     now, token = _now(), secrets.token_urlsafe(TOKEN_BYTES)
     expires_at = _text(now + datetime.timedelta(days=days)) if days else None
@@ -128,10 +130,10 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS):
     def made(conn):
         if collections_store.one(conn, owner, library.file_key, collection_id) is None:
             raise NotFound(collections.NO_SUCH)   # deleted since it was read
-        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, ids)
+        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen)
     share_id = collections_store.write(collections.file_of(library), made)
     _sweep(library.folder, now)
-    return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(ids), "expires_at": expires_at}
+    return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at}
 
 
 def revoke(data_folder, share_id):
@@ -189,6 +191,7 @@ def lookup(data_folder, token, address):
         accounts.failed(key, UNKNOWN_LIMIT)
         raise NotFound(NO_SUCH)
     if _ended(row, _now()):
+        thumbs.remove_all(_pictures(data_folder, row[0]))
         raise Ended(ENDED)
     return Link(row[0], row[1], row[5], row[6], row[4], row[7])
 
@@ -210,23 +213,27 @@ def picture(data_folder, link, n, address):
         raise TooMany(TOO_MANY)
     if not isinstance(n, int) or not 0 < n <= link.count:
         raise NotFound(NO_PICTURE)
-    photo_id = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
-    if photo_id is None:
+    item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
+    if item is None:
         raise NotFound(NO_PICTURE)
+    (photo_id, frozen), folder = item, _pictures(data_folder, link.id)
     library = library_of(data_folder, link)
-    hidden = hidden_tag(library)
-    if photo_id not in collections.holding(library, link.owner, link.collection_id, [photo_id], hidden):
+    try:
+        held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], hidden_tag(library))
+        row = photos.shared_row(library, photo_id) if held else None
+    except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
+        row = None
+    if row is None or not paths.same(row[0], frozen):
+        thumbs.remove(folder, n)
         raise NotFound(NO_PICTURE)
-    folder, key = _pictures(data_folder, link.id), thumbs.short_hash(str(photo_id))
-    kept = thumbs.read(folder, n, key, 0, 0)
+    _stored, native, mtime, size = row
+    key = thumbs.short_hash(frozen)
+    kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
         return kept
+    data = photos.public_copy(native)
     try:
-        data = photos.public_copy(photos.photo_path(library, photo_id, hidden))
-    except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
-        raise NotFound(NO_PICTURE) from None
-    try:
-        thumbs.write(folder, n, key, 0, 0, data)
+        thumbs.write(folder, n, key, mtime, size, data)
     except OSError:
         pass   # a folder that cannot be written costs only the keeping
     if _revoked_meanwhile(data_folder, link.id):

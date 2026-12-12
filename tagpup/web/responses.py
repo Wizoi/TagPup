@@ -65,6 +65,11 @@ def _answer(why):
     return answer
 
 
+def status_of(why):
+    """The status `why`, one of ANSWERED, is answered with (ANSWERS), for a route that says its own sentence."""
+    return _answer(why)[0]
+
+
 def of(why, **extra):
     """The JSON error for what a service raised, `why`, one of ANSWERED (ANSWERS): its own sentence, never a traceback.
     An Unavailable carries Retry-After: the page asks again in a moment. `extra` goes in beside (a job already working,

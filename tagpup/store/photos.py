@@ -690,11 +690,24 @@ def path_and_kind(conn, photo_id):
     return store_roots.from_row(conn, row[0]), row[1]
 
 
-def row_stamp(conn, photo_id):
-    """(mtime, size) the row of the photo with this id holds, (None, None) for no row: one read by primary key. A
-    journaled write of the photo's file stamps them in the transaction that marks it done (follow_fields), so a reader
-    that holds them knows whether the file was written since it read it."""
-    return conn.execute("SELECT mtime, size FROM photos WHERE id = ?", (photo_id,)).fetchone() or (None, None)
+def stamped_row(conn, photo_id):
+    """(path as the row holds it, native path, kind, mtime, size) of the photo with this id, or None: one read by
+    primary key, nothing of its file. A journaled write of the photo's file stamps mtime and size in the transaction that
+    marks it done (follow_fields), so a picture kept by them is made again once the file was written. Raises
+    paths.RootsError for a photo under a root this machine does not place."""
+    row = conn.execute("SELECT path, kind, mtime, size FROM photos WHERE id = ?", (photo_id,)).fetchone()
+    return None if row is None else (row[0], store_roots.from_row(conn, row[0])) + tuple(row[1:])
+
+
+def photo_paths(conn, photo_ids):
+    """{id: path as the row holds it} of the photos among `photo_ids` that are photos and not clips (photos.kind), read
+    by primary key derived.CHUNK at a time."""
+    found = {}
+    for start in range(0, len(photo_ids), derived.CHUNK):
+        chunk = photo_ids[start:start + derived.CHUNK]
+        found.update(conn.execute("SELECT id, path FROM photos WHERE kind = 'photo' AND id IN (%s)"
+                                  % ",".join("?" * len(chunk)), chunk).fetchall())
+    return found
 
 
 def thumb_rows(conn, folder=None, after=0, limit=1000):

@@ -371,6 +371,29 @@ def public_copy(photo_path):
         raise NotFound(NO_PUBLIC_PICTURE) from None
 
 
+def _read(library, work):
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        return work(conn)
+    finally:
+        conn.close()
+
+
+def shared_photos(library, photo_ids):
+    """[(id, path as the row holds it)] of `photo_ids`, in their order, that are photos and not clips: what a public
+    link freezes (tagpup.services.share_links.make)."""
+    found = _read(library, lambda conn: photos.photo_paths(conn, list(photo_ids)))
+    return [(photo_id, found[photo_id]) for photo_id in photo_ids if photo_id in found]
+
+
+def shared_row(library, photo_id):
+    """(path as the row holds it, native path, mtime, size) of photo `photo_id`, a photo and not a clip, or None: one
+    read by primary key, nothing of its file (what a public link's picture is kept by). paths.RootsError for a photo
+    under a root this machine does not place."""
+    row = _read(library, lambda conn: photos.stamped_row(conn, photo_id))
+    return None if row is None or row[2] != "photo" else (row[0], row[1], row[3], row[4])
+
+
 def photo_path(library, photo_id, withheld=None):
     """The native path of photo `photo_id` of `library`, a photo and not a clip (photos.kind): what /api/photo-file
     serves a request naming its photo by id (tagpup.web.responses.photo). Raises NotFound -- with its sentence -- for an

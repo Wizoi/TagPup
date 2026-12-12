@@ -3,9 +3,10 @@
 `public`: GET /s/<token> (the link's title and count; the viewer page is cut 2's) and GET /s/<token>/i/<n> (item n's
 picture), registered only at the public door and at this PC's own door (tagpup.web.app), `public` in auth.NEEDS. No
 route here names a library or takes a photo id: the token names the link, the link its collection, `n` its frozen item.
-A token no link has is 404, one that ended 410; 30 unknown tokens from one address in 10 minutes refuse that address
-further unknown tokens for 15 minutes, and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS; a picture `Cache-Control: private,
-max-age=3600`, so no cache between keeps it and a copied address dies with the link. The token is never logged:
+Each refusal is plain text, its status's one sentence (SAID), never the service's: a token no link has is 404, one that
+ended 410; 30 unknown tokens from one address in 10 minutes refuse that address further unknown tokens for 15 minutes,
+and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS; a picture
+`Cache-Control: private, max-age=3600`, so no cache between keeps it and a copied address dies with the link. The token is never logged:
 `as_logged` is what the requests log writes for a path.
 
 `robots`: /robots.txt at the public door, keeping search engines off /s/.
@@ -21,7 +22,7 @@ from flask import Blueprint, Response, jsonify, request
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.core.result import Refused
-from tagpup.services import share_links
+from tagpup.services import photos, share_links
 from tagpup.web import auth, responses, state
 
 public = Blueprint("share_links", __name__)
@@ -35,6 +36,10 @@ SHARE_HEADERS = (("X-Robots-Tag", "noindex, nofollow, noimageindex"), ("Referrer
 #: How long a browser may keep a link's picture: only the browser (responses.KEPT_BY_THE_BROWSER).
 PICTURE_SECONDS = 3600
 ROBOTS = "User-agent: *\nDisallow: /s/\n"
+#: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library.
+SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 429: share_links.TOO_MANY, 503: photos.PUBLIC_PICTURE_AWAY}
+#: What a link's request may raise: answered by _refusal.
+_REFUSED = (share_links.TooMany, share_links.Ended) + responses.ANSWERED
 
 _TOKEN_IN_PATH = re.compile(r"^(/s/)[^/?]*")
 
@@ -55,16 +60,22 @@ def _plain(status, sentence):
     return Response(sentence, status=status, mimetype="text/plain")
 
 
+def _refusal(why):
+    """The plain answer to what a link's request raised: its status's sentence (SAID); a 503 asked again in a moment."""
+    status = 429 if isinstance(why, share_links.TooMany) else 410 if isinstance(why, share_links.Ended) else \
+        responses.status_of(why)
+    reply = _plain(status, SAID[status])
+    if status == 503:
+        reply.headers["Retry-After"] = str(responses.RETRY_AFTER_SECONDS)
+    return reply
+
+
 def _link(token):
-    """(the live Link, None) or (None, the answer refusing it: 429, 410, or as responses.of answers it)."""
+    """(the live Link, None) or (None, the answer refusing it)."""
     try:
         return share_links.lookup(tagpup_config.data_dir(), token, _address()), None
-    except share_links.TooMany as why:
-        return None, _plain(429, str(why))
-    except share_links.Ended as why:
-        return None, _plain(410, str(why))
-    except responses.ANSWERED as why:
-        return None, responses.of(why)
+    except _REFUSED as why:
+        return None, _refusal(why)
 
 
 @public.after_app_request
@@ -93,10 +104,8 @@ def shared_picture(token, n):
         return refusal
     try:
         data = share_links.picture(tagpup_config.data_dir(), link, n, _address())
-    except share_links.TooMany as why:
-        return _plain(429, str(why))
-    except responses.ANSWERED as why:   # 404 gone, withheld or out of the collection; 503 its share asleep
-        return responses.of(why)
+    except _REFUSED as why:   # 404 gone, withheld or out of the collection; 429 too fast; 503 its share asleep
+        return _refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
 
 

@@ -2,7 +2,7 @@
 written by tagpup.services.share_links alone, on a cursor or connection that file's `read` and `write` give.
 
 A link names its collection by id; the collection's owner and library are read from the collection's row. Its token is
-stored as its SHA-256 alone. Its items are frozen when it is made: item `n` (from 1) is a photo id.
+stored as its SHA-256 alone. Its items are frozen when it is made: item `n` (from 1) is a photo id and its path.
 """
 
 #: The columns of a link a lookup reads, the collection's owner and library with them (None for a collection deleted).
@@ -10,13 +10,14 @@ _LINK = ("s.id, s.collection_id, s.expires_at, s.revoked_at, s.title, c.owner, c
          "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id)")
 
 
-def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photo_ids):
-    """A new link of the collection holding `photo_ids` as items 1, 2, ...; its id."""
+def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos):
+    """A new link of the collection holding `photos`, [(photo id, path as its row holds it)], as items 1, 2, ...; its
+    id."""
     share_id = conn.execute("INSERT INTO shares (token_hash, collection_id, made_by, made_at, expires_at, title) "
                             "VALUES (?, ?, ?, ?, ?, ?)",
                             (token_hash, collection_id, made_by, now, expires_at, title)).lastrowid
-    conn.executemany("INSERT INTO share_items (share_id, n, photo_id) VALUES (?, ?, ?)",
-                     ((share_id, n, photo_id) for n, photo_id in enumerate(photo_ids, 1)))
+    conn.executemany("INSERT INTO share_items (share_id, n, photo_id, path) VALUES (?, ?, ?, ?)",
+                     ((share_id, n, photo_id, path) for n, (photo_id, path) in enumerate(photos, 1)))
     return share_id
 
 
@@ -34,9 +35,8 @@ def by_id(conn, share_id):
 
 
 def item(conn, share_id, n):
-    """The photo id of item `n` of the link, or None."""
-    row = conn.execute("SELECT photo_id FROM share_items WHERE share_id = ? AND n = ?", (share_id, n)).fetchone()
-    return row[0] if row else None
+    """(photo id, path as its row held it) of item `n` of the link, or None."""
+    return conn.execute("SELECT photo_id, path FROM share_items WHERE share_id = ? AND n = ?", (share_id, n)).fetchone()
 
 
 def revoke(conn, share_id, now):
