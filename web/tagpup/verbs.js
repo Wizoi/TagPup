@@ -13,7 +13,7 @@ import { state } from './state.js';
 import { isJustLooking, libraryName, suggestOnlyLooks, workFolder } from './looking.js';
 import { selectionCount } from './selected.js';
 import {
-    btnAddOpenFolder, btnMovesDismiss, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
+    btnAddOpenFolder, btnCollectFolder, btnMovesDismiss, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
     renamePanel, selectionDateGroup, timeshiftPanel
 } from './elements.js';
 
@@ -41,6 +41,8 @@ const nothingOpen = () => 'Open a folder first';
 const inAFolderView = (why) => () => (workFolder() ? ON : [OFF, why]);
 const suggestNeedsAFolder = () => "Suggest analyses a folder's photos: open a folder from the Folders tab";
 const addOffered = () => (addOffer() ? ON : ABSENT);
+/** A folder's view offers what is done to its folder; a keyword, person or date view does not (there is none). */
+const aFolderView = () => (workFolder() ? ON : ABSENT);
 /**
  * Smart Rename in a view: one folder's photos at a time, off with the server's sentence when the tally says the selection
  * is in more than one (its `one_folder`, photos.one_folder; Decided 4); on while it is not counted (the server refuses then).
@@ -95,6 +97,11 @@ const ROWS = {
     deleteSelected: {
         control: null,
         view: ON, folder: ON, looked: [OFF, deleteNeedsRows], nothing: ABSENT,
+    },
+    // A folder kept in a collection (collections-add.js): one the library holds a row of, as the server keeps it.
+    collectFolder: {
+        control: btnCollectFolder, kind: 'button',
+        view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
     },
     showInLibrary: {
         control: btnShowInLibrary, kind: 'button',

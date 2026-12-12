@@ -9,6 +9,11 @@ export function takenOf(photo) {
     return (photo && photo.taken) || null;
 }
 
+/** "1 photo", "93 photos": a folder's or a collection's count (Recent, Collections, the phone's Collections). */
+export function countSaid(count) {
+    return count === 1 ? '1 photo' : `${count.toLocaleString()} photos`;
+}
+
 /**
  * A time of day on a 12-hour clock: hours 0-23, minutes (and seconds, when given) as two digits: "12:05 AM", "3:42:07 PM".
  * The one spelling of the clock for the phone's facts and the grid.

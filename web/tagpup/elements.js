@@ -155,6 +155,8 @@ export const sidebarPaneLibrary = document.getElementById('sidebar-pane-library'
 
 // Moving between a folder and its view of the library (library-moves.js), and when the library was last in step (sync-state.js)
 export const btnShowInLibrary = document.getElementById('btn-show-in-library');
+// A folder's Add this folder to a collection, in the Actions menu (collections-add.js; offered by verbs.js).
+export const btnCollectFolder = document.getElementById('btn-collect-folder');
 export const libraryStripSync = document.getElementById('library-strip-sync');
 // Its button (the icon and the date last synced) and the sentence it shows (sync-state.js).
 export const btnSyncState = document.getElementById('btn-sync-state');
