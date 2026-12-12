@@ -299,6 +299,18 @@ button:disabled {
     opacity: 0.4;
 }
 
+/* Five tabs on a narrow phone (320-360 px): the labels a step smaller and the tabs without side padding, so
+   Collections is not cut off. */
+@media (max-width: 380px) {
+    .tab {
+        padding-inline: 0;
+    }
+
+    .tab-label {
+        font-size: calc(var(--text-caption) * 0.85);
+    }
+}
+
 @media (orientation: landscape) and (max-height: 500px) {
     .tabs {
         min-height: calc(3rem + env(safe-area-inset-bottom));
@@ -764,6 +776,10 @@ body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
 
 .photo-head .photo-edit {
     flex: none;
+}
+
+/* The first of the two buttons takes the free room; the second sits beside it. */
+.photo-head .photo-when + .photo-edit {
     margin-left: auto;
 }
 
