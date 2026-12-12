@@ -133,7 +133,7 @@ describe("sidebar refreshes follow the selected mode", () => {
     const body = js.slice(start, end);
 
     for (const branch of [
-      /mode === 'face-matching' \|\| mode === 'unmatched-faces'/,
+      /listsPeople\(mode\)/,   // a people list's modes are tabs.js PEOPLE_LISTS
     ]) {
       assert.match(body, branch, "fetchPhotos no longer branches on the mode");
     }
