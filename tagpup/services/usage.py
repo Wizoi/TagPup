@@ -150,13 +150,8 @@ def report(login, library, batch, withheld=None):
         return 0
     if library is None or not os.path.isfile(library.path):   # unbounded: a library's own file in the data folder
         raise Refused(NO_LIBRARY)
-    found = _Report(login, library_key(library), library.path, withheld or None, _now(), seen, opened)
+    found = _Report(login, library.file_key, library.path, withheld or None, _now(), seen, opened)
     return _writer(file_of(library)).put(found) if found.size else 0
-
-
-def library_key(library):
-    """The library as the usage file, the collections file and a grant name it: its file name, case-folded."""
-    return os.path.basename(library.path).casefold()
 
 
 def file_of(library):
@@ -497,7 +492,7 @@ def summary(library, period, rank="opened"):
     is, in any period, popular: Popular's first photos (popular's answer at offset 0)}: ONE read of each file serves the
     view's first draw (B-1 of the cut 2 timing: two reads of a year's rows were 337-366 ms).
     Refused for a period or rank not offered; Unavailable when the usage file or the library cannot be read."""
-    since, index, key = _since(period), _rank(rank), library_key(library)
+    since, index, key = _since(period), _rank(rank), library.file_key
     rows, anything = store.read(file_of(library), lambda cursor: (
         store.by_photo(cursor, key, since), store.anything(cursor, key)), nothing=([], False))
     folders, folder_of = _of_library(library, _folders)
@@ -523,7 +518,7 @@ def popular(library, period, rank="opened", offset=0):
     ask (past the photos ranked here, a photo the library has dropped since among them), total}. A photo with none of
     `rank` is not ranked. Show more's: the first are summary's. Refused for a period or rank not offered; Unavailable
     when either file cannot be read."""
-    since, index, key = _since(period), _rank(rank), library_key(library)
+    since, index, key = _since(period), _rank(rank), library.file_key
     rows = store.read(file_of(library), lambda cursor: store.by_photo(cursor, key, since), nothing=[])
     folders, folder_of = _of_library(library, _folders)
     return dict(_ranked(library, rows, folders, folder_of, index, max(0, int(offset))), period=period, rank=rank)
@@ -564,7 +559,7 @@ def people(library, period, accounts):
     has, edits (their
     changes to the library in the period, changes.actor), top_folder (the folder they spent most time in, or None)},
     recording, detail_days. Refused for a period not offered; Unavailable when either file cannot be read."""
-    since, key, place = _since(period), library_key(library), file_of(library)
+    since, key, place = _since(period), library.file_key, file_of(library)
     folders, folder_of, edits = _of_library(library, lambda cursor: _folders(cursor) + (
         journal_store.made_by_each(cursor, _recorded_from(since)),))
     by_day, by_photo, months = store.read(place, lambda cursor: (
@@ -617,7 +612,7 @@ def person(library, period, login):
     no login; Unavailable when either file cannot be read."""
     if not isinstance(login, str) or not login:
         raise Refused("Name a person")
-    since, key, place = _since(period), library_key(library), file_of(library)
+    since, key, place = _since(period), library.file_key, file_of(library)
     rows, days = store.read(place, lambda cursor: (
         store.by_person_photo(cursor, key, since, who=login), store.opened_days(cursor, key, login, since)),
         nothing=([], []))

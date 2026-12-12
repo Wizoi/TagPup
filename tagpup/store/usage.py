@@ -6,9 +6,8 @@ lock, a library copied to another machine must not carry who looked at what, and
 folder of its own, as the accounts file does (tagpup.store.accounts): every .db file in the data folder is a library to
 the picker.
 
-Its schema has a version of its own (PRAGMA user_version), made whole by the first write that finds the file without
-one; the folder is made then too. A read of a file that is not there answers as nothing recorded (it is made at the
-first report, and nothing else depends on it); a file of another version raises Unavailable.
+Its schema has a version of its own, made whole by its first write (tagpup.store.home_file); a read of a file that is not
+there answers as nothing recorded (it is made at the first report, and nothing else depends on it).
 
 Written only by tagpup.services.usage. `who` is a login (this PC is never recorded); `day` is the UTC day `2026-12-11`,
 `month` `2026-12`, fixed width so they compare as text. There are no sittings (the plan's `visits`, dropped for good
@@ -19,10 +18,8 @@ The admin's reads (tagpup.services.usage) are below each a GROUP BY of one libra
 photos' folders and names) is read from the library at read time, so a moved photo counts in its folder now.
 """
 import os
-import sqlite3
 
-from tagpup.core.result import Unavailable
-from tagpup.store import db
+from tagpup.store import home_file
 from tagpup.store import roots as store_roots
 
 #: The folder in the data folder that holds the usage file, and the file.
@@ -43,8 +40,6 @@ _TABLES = (
     "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 )
 
-UNAVAILABLE = "The usage file %s"
-
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
 #: A day row's ceilings: its ms at most a day, its seen and opened at most MOST_A_DAY each, however many reports a
@@ -58,46 +53,10 @@ def file_in(data_folder):
     return os.path.join(data_folder, FOLDER, FILE)
 
 
-def _version(conn):
-    return conn.execute("PRAGMA user_version").fetchone()[0]
-
-
-def _check_version(version):
-    if version != SCHEMA_VERSION:
-        raise Unavailable(UNAVAILABLE % ("is of version %d, not %d" % (version, SCHEMA_VERSION)))
-
-
-def read(path, work, nothing=None):
-    """`work(cursor)` on the usage file, read-only; `nothing` when the file is not there yet (nothing was recorded).
-    Unavailable for a file of another version or one that cannot be read."""
-    if not os.path.isfile(path):   # unbounded: the home's usage file, not a photo
-        return nothing
-
-    def checked(cursor):
-        _check_version(_version(cursor))
-        return work(cursor)
-    try:
-        return db.read_with_connection(path, checked)
-    except sqlite3.DatabaseError as error:
-        raise Unavailable(UNAVAILABLE % ("cannot be read (%s)" % type(error).__name__)) from error
-
-
-def write(path, work):
-    """`work(conn)` in one IMMEDIATE transaction on the usage file, under its write lock, committed after. A file or
-    folder that is not there is made whole first, in the same transaction: two processes making it make it once."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-
-    def run(conn):
-        db.begin(conn, immediate=True)
-        version = _version(conn)
-        if version == 0 and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
-            for statement in _TABLES:
-                conn.execute(statement)
-            conn.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
-            version = SCHEMA_VERSION
-        _check_version(version)
-        return work(conn)
-    return db.write_with_connection(path, run, label="usage write")
+#: Read and written through the home file's one owner (tagpup.store.home_file): `read(path, work, nothing)`, `write(path,
+#: work)`.
+_FILE = home_file.HomeFile("The usage file", _TABLES, SCHEMA_VERSION)
+read, write = _FILE.read, _FILE.write
 
 
 # --- what was seen and opened ---

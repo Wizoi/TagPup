@@ -45,6 +45,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import Dict, NamedTuple, Optional
 
+from tagpup.core import library as core_library
 from tagpup.core import paths
 from tagpup.core.result import Result, Unavailable
 from tagpup.services import passkeys
@@ -356,7 +357,7 @@ def password_refusal(password, login=""):
 
 
 def _library_key(library):
-    name = (library or "").casefold()
+    name = core_library.file_key(library or "")
     return name if name.endswith(".db") and not set(name) & set("/\\:") else None
 
 

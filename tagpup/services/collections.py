@@ -19,7 +19,6 @@ import os
 from tagpup.core import paths
 from tagpup.core.result import NotFound, Refused
 from tagpup.services import library_view
-from tagpup.services import usage
 from tagpup.store import collections as store
 from tagpup.store import db
 from tagpup.store import library_view as view_store
@@ -107,7 +106,7 @@ def photo_ids(library, owner, collection_id, withheld=None):
 def opened(library, owner, collection_id, withheld=None):
     """{id, name, ids, total, held: the photo items among `ids`, folders: [{folder, name, count, missing}] in the order
     added}: a collection open. NotFound for one that is not the owner's in this library."""
-    owner, key = _owner(owner), usage.library_key(library)
+    owner, key = _owner(owner), library.file_key
     name, items = store.read(file_of(library), lambda cursor: (
         _held(cursor, owner, key, collection_id), store.items(cursor, [collection_id])[collection_id]),
         nothing=(None, None))
@@ -124,7 +123,7 @@ def opened(library, owner, collection_id, withheld=None):
 def listed(library, owner, holding=(), withheld=None):
     """{collections: [{id, name, count, cover: card of its first photo or null, holding: how many of the photo ids
     `holding` it keeps as photo items}]}: the owner's collections in this library, by name. Nothing kept is none."""
-    owner, key, want = _owner(owner), usage.library_key(library), set(holding)
+    owner, key, want = _owner(owner), library.file_key, set(holding)
 
     def read(cursor):
         rows = store.owned(cursor, owner, key)
@@ -146,7 +145,7 @@ def listed(library, owner, holding=(), withheld=None):
 
 def create(library, owner, name):
     """{id, name, changed: 1}: a new collection, empty. Refused for a name the owner has in this library already."""
-    owner, name, key = _owner(owner), _name(name), usage.library_key(library)
+    owner, name, key = _owner(owner), _name(name), library.file_key
 
     def made(conn):
         if store.named(conn, owner, key, name) is not None:
@@ -157,7 +156,7 @@ def create(library, owner, name):
 
 def rename(library, owner, collection_id, name):
     """{changed}: the collection renamed, its id kept."""
-    owner, name, key = _owner(owner), _name(name), usage.library_key(library)
+    owner, name, key = _owner(owner), _name(name), library.file_key
 
     def renamed(conn):
         _held(conn, owner, key, collection_id)
@@ -170,7 +169,7 @@ def rename(library, owner, collection_id, name):
 
 def delete(library, owner, collection_id):
     """{changed}: the collection and its items deleted."""
-    owner, key = _owner(owner), usage.library_key(library)
+    owner, key = _owner(owner), library.file_key
 
     def deleted(conn):
         _held(conn, owner, key, collection_id)
@@ -187,7 +186,7 @@ def _folder(folder):
 def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=None):
     """{added}: photos by id (those the library has and the asker may see; another is as one the library lacks), or
     one folder the library holds a photo the asker may see in; an item already kept is not added again."""
-    owner, key = _owner(owner), usage.library_key(library)
+    owner, key = _owner(owner), library.file_key
     if (photo_ids is None) == (folder is None):
         raise Refused(ONE_THING)
     if folder is not None:
@@ -218,7 +217,7 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
 
 def remove(library, owner, collection_id, photo_ids=None, folder=None):
     """{removed}: photo items by id, or one folder item, out of the collection; the photos themselves are not touched."""
-    owner, key = _owner(owner), usage.library_key(library)
+    owner, key = _owner(owner), library.file_key
     if (photo_ids is None) == (folder is None):
         raise Refused(ONE_THING)
     folder = _folder(folder) if folder is not None else None

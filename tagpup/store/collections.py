@@ -5,22 +5,19 @@ One SQLite file for the home, `data/collections/collections.db`, never inside a 
 a library is shared, and a library copied to another machine must not carry who kept what. It sits in a folder of its
 own, as the usage and accounts files do: every .db file in the data folder is a library to the picker.
 
-Its schema has a version of its own (PRAGMA user_version), made whole by the first write that finds the file without
-one, in that write's transaction; the folder is made then too. A read of a file that is not there answers as nothing
-kept; a file of another version raises Unavailable. Written only by tagpup.services.collections.
+Its schema has a version of its own, made whole by its first write (tagpup.store.home_file); a read of a file that is not
+there answers as nothing kept. Written only by tagpup.services.collections.
 
-`owner` is a login; `library` the library's file name as the usage file keys it (services.usage.library_key). An id is
+`owner` is a login; `library` the library's file name as the usage file keys it (Library.file_key). An id is
 AUTOINCREMENT, never reused, so a later share link names one collection for good; a rename keeps it. An item is a photo
 by its library id or a folder by its stored path (paths.stored, compared as the library compares paths), once each in a
 collection (the primary key): two tabs adding the same photo make one item. A photo item whose photo the library no
 longer has is left (its id is never another photo's) and resolves to nothing (services.collections.photo_ids).
 """
 import os
-import sqlite3
 
 from tagpup.core import paths
-from tagpup.core.result import Unavailable
-from tagpup.store import db
+from tagpup.store import home_file
 
 #: The folder in the data folder that holds the collections file, and the file.
 FOLDER = "collections"
@@ -40,8 +37,6 @@ _TABLES = (
            position INTEGER NOT NULL, PRIMARY KEY (collection_id, kind, photo_id, folder)) WITHOUT ROWID""" % paths.COLLATE,
 )
 
-UNAVAILABLE = "The collections file %s"
-
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
 
@@ -51,47 +46,10 @@ def file_in(data_folder):
     return os.path.join(data_folder, FOLDER, FILE)
 
 
-def _check_version(conn):
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version != SCHEMA_VERSION:
-        raise Unavailable(UNAVAILABLE % ("is of version %d, not %d" % (version, SCHEMA_VERSION)))
-
-
-def read(path, work, nothing=None):
-    """`work(cursor)` on the collections file, read-only; `nothing` when the file is not there yet. Unavailable for a
-    file of another version or one that cannot be read."""
-    if not os.path.isfile(path):   # unbounded: the home's collections file, not a photo
-        return nothing
-
-    def checked(cursor):
-        _check_version(cursor)
-        return work(cursor)
-    try:
-        return db.read_with_connection(path, checked)
-    except sqlite3.DatabaseError as error:
-        raise Unavailable(UNAVAILABLE % ("cannot be read (%s)" % type(error).__name__)) from error
-
-
-def write(path, work):
-    """`work(conn)` in one IMMEDIATE transaction on the collections file, under its write lock, committed after. A file
-    or folder that is not there is made whole first, in the same transaction: two processes making it make it once."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-
-    def run(conn):
-        db.begin(conn, immediate=True)
-        if (conn.execute("PRAGMA user_version").fetchone()[0] == 0
-                and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()):
-            for statement in _TABLES:
-                conn.execute(statement)
-            conn.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
-        _check_version(conn)
-        return work(conn)
-    try:
-        return db.write_with_connection(path, run, label="collections write")
-    except sqlite3.DatabaseError as error:
-        if isinstance(error, sqlite3.IntegrityError):
-            raise
-        raise Unavailable(UNAVAILABLE % ("cannot be written (%s)" % type(error).__name__)) from error
+#: Read and written through the home file's one owner (tagpup.store.home_file): `read(path, work, nothing)`, `write(path,
+#: work)`.
+_FILE = home_file.HomeFile("The collections file", _TABLES, SCHEMA_VERSION)
+read, write = _FILE.read, _FILE.write
 
 
 # --- the collections ---
