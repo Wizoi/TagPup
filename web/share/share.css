@@ -122,29 +122,31 @@
     height: 1em;
 }
 
-/* The grid: rows share.js lays out, each photo sized to its row; the rows not laid yet wrap at the rows' height. */
+/* The grid: rows share.js lays out at --row tall, --gap apart (it reads both here), each photo sized to its row; the
+   rows not laid yet wrap at the rows' height. A link of a few: its rows centred, further apart. */
 .share-grid {
+    --row: 240px;
+    --gap: 4px;
     display: grid;
-    gap: 4px;
+    gap: var(--gap);
     margin: 0 var(--edge);
 }
 
 .share-row {
     display: flex;
-    gap: 4px;
+    gap: var(--gap);
 }
 
 .share-rest {
     flex-wrap: wrap;
 }
 
-.share-few {
-    gap: 12px;
+.share-grid.share-few {
+    --gap: 12px;
 }
 
 .share-few .share-row {
     justify-content: center;
-    gap: 12px;
 }
 
 .share-cell {
@@ -355,12 +357,9 @@
     }
 
     .share-grid {
-        gap: 2px;
+        --row: 130px;
+        --gap: 2px;
         margin: 0;
-    }
-
-    .share-row {
-        gap: 2px;
     }
 
     .share-stage {

@@ -28,16 +28,9 @@ export const AGAIN_MS = 1000;
 export const SLIDE_MS = 4000;
 /** How long a slide fades out before the next fades in (share.css's transition). */
 export const FADE_MS = 400;
-/** The grid's row height and gap in CSS pixels, a phone's in a window below NARROW wide (share.css's 37.5rem). */
-export const ROW = 240;
-export const ROW_PHONE = 130;
-export const GAP = 4;
-export const GAP_PHONE = 2;
-export const NARROW = 600;
-/** A link of FEW photos or fewer shows them large, no taller than FEW_HEIGHT of the window, FEW_GAP apart. */
+/** A link of FEW photos or fewer shows them large, no taller than FEW_HEIGHT of the window. */
 export const FEW = 3;
 export const FEW_HEIGHT = 0.7;
-export const FEW_GAP = 12;
 /** The shape a photo of a few is laid out at before its picture arrives. */
 export const GUESS = 1.5;
 
@@ -220,18 +213,19 @@ function start() {
         return element;
     }
 
-    /** The grid as `items` and the window's width have it now. */
+    /** The grid as `items` and the window's width have it now; its row height and gap are share.css's (--row, --gap). */
     function layout() {
         drawing = 0;
         const grid = $('share-grid');
-        const width = grid.clientWidth || window.innerWidth;
-        const narrow = window.innerWidth < NARROW;
-        const height = narrow ? ROW_PHONE : ROW;
-        const gap = narrow ? GAP_PHONE : GAP;
+        grid.classList.toggle('share-few', large);
+        const width = grid.clientWidth;
+        const style = getComputedStyle(grid);
+        const height = parseFloat(style.getPropertyValue('--row'));
+        const gap = parseFloat(style.getPropertyValue('--gap'));
         const ratios = items.map(item => item.ratio);
         let rows;
         let rest = items.length;
-        if (large) rows = few(ratios, width, window.innerHeight * FEW_HEIGHT, FEW_GAP);
+        if (large) rows = few(ratios, width, window.innerHeight * FEW_HEIGHT, gap);
         else ({ rows, rest } = justify(ratios, width, height, gap));
         const lines = rows.map(row => buildElement('div', { className: 'share-row' }, items.slice(row.from, row.to)
             .map(item => sized(item.cell, (item.ratio ?? GUESS) * row.height, row.height))));
@@ -239,7 +233,6 @@ function start() {
             lines.push(buildElement('div', { className: 'share-row share-rest' }, items.slice(rest)
                 .map(item => sized(item.cell, (item.ratio ?? 1) * height, height))));
         }
-        grid.classList.toggle('share-few', large);
         replaceContent(grid, ...lines);
     }
 
