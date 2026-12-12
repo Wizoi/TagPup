@@ -22,7 +22,11 @@ is not in the data folder keeps its rows (it may be back; clearing them is the a
 
 The admin's reads (cut 2, "See"; the routes are ADMIN, tagpup.web.auth.NEEDS): one library in a period (PERIODS), each
 answered from one read of the usage file and one of the library (its folders, read-only, at read time): a photo the
-library no longer has, or has in no folder, is skipped. Nothing is withheld: the admin sees everything. `clear` deletes a
+library no longer has, or has in no folder, is skipped. Nothing is withheld: the admin sees everything. A period is
+grained by the day where the detail is kept and by the month before it, once the detail has folded: Last year (365 days,
+past DETAIL_DAYS) counts its first month whole, from the monthly totals, so it may hold up to a month more than 365 days
+(decided in the cut 2 review: the months keep no days to cut it by); its answer's `months_from` says the month, and the
+page labels the period "since <Mon YYYY>". Everything kept has no start. `clear` deletes a
 person's rows (or everyone's) in every library, after the writer's flush under way and with what is queued for them
 let go, so a clear is not undone by a report already sent.
 """
@@ -406,6 +410,13 @@ def _recorded_from(since):
     return dates.recorded(start.timestamp())
 
 
+def _months_from(period, since):
+    """The month (YYYY-MM) a period reaching past the detail kept starts at, counted whole; None for one that does not,
+    and for everything kept."""
+    days = PERIODS[period]
+    return since[:7] if days is not None and days > DETAIL_DAYS else None
+
+
 def _rank(rank):
     """Where `rank` is in a folder's counts, [seen, opened, ms]; Refused for one not offered."""
     if rank not in RANKS:
@@ -479,7 +490,7 @@ def summary(library, period, rank="opened"):
     quiet = [each for each in folders.values() if each["recursive"] > 0 and each["id"] not in opened
              and (each["parent_id"] in opened or each["parent_id"] not in folders)]
     quiet.sort(key=lambda each: (-each["recursive"], each["path"]))
-    return {"period": period, "rank": rank, "recorded": bool(anything),
+    return {"period": period, "rank": rank, "recorded": bool(anything), "months_from": _months_from(period, since),
             "totals": {"seen": sum(1 for row in held if row[1]), "opened": sum(1 for row in held if row[2]),
                        "folders": len(direct), "people": len(set().union(*(row[4] for row in held)))},
             "areas": [_folder(folders[folder_id], direct[folder_id]) for folder_id in areas[:AREAS]],
@@ -573,7 +584,8 @@ def people(library, period, accounts):
                       edits=edits.get(login, 0), top_folder=_top_folder(rows, folder_of, folders))
         found.append(person)
     found.sort(key=lambda person: (person["last_seen"] is None, _descending(person["last_seen"] or ""), person["login"]))
-    return {"period": period, "days": days, "people": found, "recording": recording(place),
+    return {"period": period, "months_from": _months_from(period, since), "days": days, "people": found,
+            "recording": recording(place),
             "detail_days": DETAIL_DAYS}
 
 

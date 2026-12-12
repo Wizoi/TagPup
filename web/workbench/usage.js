@@ -26,7 +26,17 @@ const COUNTED = 'Counted by each person\'s browser: a photo half on screen for a
 const WHO_SEES = 'Only the admin sees what is recorded, here. Viewers and contributors see no one\'s viewing, their own included. '
     + 'Each day\'s detail is kept 90 days, then kept as monthly totals. This PC\'s own browsing is never counted.';
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 const u = () => state.usage;
+
+/** "Since Mar 2025 ...": a period reaching past the days kept starts at a month counted whole (`months_from`), or nothing. */
+function since(monthsFrom) {
+    if (!monthsFrom) return [];
+    const [year, month] = monthsFrom.split('-');
+    return [buildElement('p', { className: 'usage-muted usage-since',
+        text: `Since ${MONTHS[Number(month) - 1]} ${year}: before the days kept, a month is counted whole.` })];
+}
 
 function ask(path, body) {
     const options = body === undefined ? undefined
@@ -127,6 +137,7 @@ function popularTab() {
             });
             more.hidden = !popular.more;
             return [
+                ...since(summary.months_from),
                 buildElement('p', { className: 'usage-totals',
                     text: `${t.seen} photos seen, ${t.opened} opened, in ${t.folders} folders, by ${t.people} ${t.people === 1 ? 'person' : 'people'}.` }),
                 buildElement('p', { className: 'usage-muted', text: COUNTED }),
@@ -196,6 +207,7 @@ function peopleTab() {
             return row;
         });
         return [
+            ...since(found.months_from),
             buildElement('table', { className: 'usage-table' }, [
                 buildElement('thead', {}, [buildElement('tr', {}, ['Person', 'Last seen', 'Days', 'Last 30 days', 'Seen', 'Opened',
                     'Edits', 'Looks at most'].map(text => buildElement('th', { text })))]),

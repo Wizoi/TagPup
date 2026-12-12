@@ -46,6 +46,7 @@ describe("the Usage view", () => {
     const { document, text } = await usagePage(t, server);
     assert.equal(document.title, "TagPup - Usage");
     assert.match(text(), /5 photos seen, 3 opened, in 2 folders, by 2 people\./);
+    assert.equal(document.querySelector(".usage-since"), null, "thirty days are all days");
     assert.match(text(), /Counted by each person's browser/);
     const photo = document.querySelector(".usage-photo");
     assert.equal(photo.getAttribute("href"), `/${LIBRARY}/?view=folder&value=${encodeURIComponent("D:\\Pictures\\Coast\\Cliffs")}&recursive=0`);
@@ -77,6 +78,12 @@ describe("the Usage view", () => {
     assert.deepEqual([...document.querySelectorAll(".usage-photo-name")].map((n) => n.textContent),
       ["heron-1.jpg", "heron-3.jpg", "heron-4.jpg"]);
     assert.equal(more.hidden, true);
+  });
+
+  test("Last year says the month it starts at, counted whole", async (t) => {
+    const server = new FakeServer().on("/api/usage/summary", { ...summary(5), months_from: "2025-03" });
+    const { document } = await usagePage(t, server);
+    assert.match(document.querySelector(".usage-since").textContent, /^Since Mar 2025/);
   });
 
   test("rapid period clicks draw only the last ask's reply", async (t) => {

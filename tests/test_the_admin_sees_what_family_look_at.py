@@ -118,6 +118,10 @@ class TheAdminSeesWhatWasLookedAt(Usage):
         self.assertEqual(views, sum(area["seen"] for area in by_seen), "the lines add up: no view counted twice")
         self.assertEqual(["Garden"], [area["name"] for area in found["quiet"]],
                          "the largest folder nobody opened in, not its parent with Coast's opens in it")
+        self.assertIsNone(found["months_from"], "thirty days are all days")
+        self.assertEqual("2025-03", self.ask("/library/api/usage/summary", period="365")[1]["months_from"],
+                         "a year from 2025-03-31 counts March 2025 whole")
+        self.assertEqual("2025-03", self.ask("/library/api/usage/people", period="365")[1]["months_from"])
         everything = self.ask("/library/api/usage/summary", period="all")[1]
         self.assertEqual((6, 2), (everything["totals"]["seen"], everything["totals"]["opened"]),
                          "a month's totals count in everything kept")
