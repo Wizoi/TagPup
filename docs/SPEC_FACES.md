@@ -202,6 +202,23 @@ The three targets are deliberately disjoint; this document calls them by their o
 | **Identify Faces** ("Suggestions", and its bucket "Unknown faces") | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely them** / **Maybe them** / **Unlikely** against a person with named faces; **Close groups** / **Loose groups** / **Unclustered** with nobody to rank against | *Who are these nameless faces?* |
 | **Review People** ("People") | Named people, by face count | **Named** / **May not be them** | *Are this person's faces correct?* |
 
+**Suggestions, one decision at a time** (`web/faces/decide.js`; docs/plans/faces-four-tabs.md, cut 3). A person chosen in
+Suggestions opens on one decision in place of the grid: a group of their grid (faces alike each other), or a face in no group,
+the most like the person first (the mean of the faces' likeness to them), with the person's face most like them beside it
+(`/api/people-faces`) and the likeness as a percentage: "Is this Rowan Thackeray? 90%". Its buttons are **Yes** (Y: the faces
+named the person, `/api/faces/match-bulk` by their id), **Someone else** (S: the assign picker Assign Cluster asks with, filled
+with whom the named faces say it is when that is somebody else; a name no tag has is asked about first), **Not a person** (N:
+excluded with no reason given, which the server records as its default, `not a person`; no question) and **Skip** (Space or
+Right: nothing written, offered again when the person is finished). The card says that Yes writes the person's keyword into
+the photos, and counts down "N left for <person>". One write at a time: the decision's buttons and keys are held while its
+write is on its way (a key held down is one decision), and the next is drawn when it ends, its crops asked for ahead; a write
+that fails shows the decision again with what failed; another person chosen meanwhile gets their own decisions. **Z** is the
+Undo bar's undo (History's undo of the change), and the faces it puts back are the next decision; with nothing offered it says
+so. A person finished keeps the card even when the list lets them go: their skipped faces to go through again, more of
+theirs when the grid held only its first 500 ungrouped, and **Next**, the person not finished on this visit with the most
+waiting. **One at a time** / **Show all** in the grid card's header switch to the grid and back, remembered per browser for
+the mode (`tagtuner.faceViews`); they are offered only in Suggestions with a person chosen, not for a bucket or in People.
+
 The tab names are spelled once (`web/faces/grid-parts.js` `tabNames`). In a grid ranked against the person, a face that
 formed no group is banded by how like the person it is, so a Likely tab can hold some: their section is headed "On their own --
 N faces in no group with the others", never "resembled nothing else", which is said only where nobody is ranked against. While
