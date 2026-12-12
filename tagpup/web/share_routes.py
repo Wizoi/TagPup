@@ -20,7 +20,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from tagpup import config as tagpup_config
 from tagpup.core import actor
-from tagpup.core.result import NotFound, Refused, Unavailable
+from tagpup.core.result import Refused
 from tagpup.services import share_links
 from tagpup.web import auth, responses, state
 
@@ -34,7 +34,6 @@ PREFIX = "/s/"
 SHARE_HEADERS = (("X-Robots-Tag", "noindex, nofollow, noimageindex"), ("Referrer-Policy", "no-referrer"))
 #: How long a browser may keep a link's picture: only the browser (responses.KEPT_BY_THE_BROWSER).
 PICTURE_SECONDS = 3600
-TOO_MANY = "Too many links that do not exist were asked for from here. Try again later."
 ROBOTS = "User-agent: *\nDisallow: /s/\n"
 
 _TOKEN_IN_PATH = re.compile(r"^(/s/)[^/?]*")
@@ -57,17 +56,15 @@ def _plain(status, sentence):
 
 
 def _link(token):
-    """(the live Link, None) or (None, the answer refusing it)."""
-    data = tagpup_config.data_dir()
-    if share_links.refused(data, _address()):
-        return None, _plain(429, TOO_MANY)
+    """(the live Link, None) or (None, the answer refusing it: 429, 410, or as responses.of answers it)."""
     try:
-        return share_links.lookup(data, token), None
-    except NotFound as why:
-        share_links.unknown(data, _address())
-        return None, _plain(404, str(why))
+        return share_links.lookup(tagpup_config.data_dir(), token, _address()), None
+    except share_links.TooMany as why:
+        return None, _plain(429, str(why))
     except share_links.Ended as why:
         return None, _plain(410, str(why))
+    except responses.ANSWERED as why:
+        return None, responses.of(why)
 
 
 @public.after_app_request
@@ -96,12 +93,8 @@ def shared_picture(token, n):
         return refusal
     try:
         data = share_links.picture(tagpup_config.data_dir(), link, n)
-    except Unavailable as why:   # its share does not answer: asked again in a moment
-        reply = _plain(503, str(why))
-        reply.headers["Retry-After"] = str(responses.RETRY_AFTER_SECONDS)
-        return reply
-    except responses.ANSWERED:   # gone, withheld, out of the collection, a root not placed: no picture, nothing said
-        return _plain(404, share_links.NO_PICTURE)
+    except responses.ANSWERED as why:   # 404 gone, withheld or out of the collection; 503 its share asleep
+        return responses.of(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
 
 

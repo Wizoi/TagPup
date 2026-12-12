@@ -15,7 +15,7 @@ px, from its pixels alone) and kept in the collections file's folder, `shared/<l
 photo file; a link revoked takes its pictures with it, and an ended link's are swept when the admin lists or makes links.
 
 A token that no link has counts against the address that sent it: UNKNOWN_LIMIT's 30 in 10 minutes refuse that address
-for 15 minutes (`refused`, `unknown`), by the sign-in limits' own code (tagpup.services.accounts.failed and locked).
+for 15 minutes (`lookup`), by the sign-in limits' own code (tagpup.services.accounts.failed and locked).
 Nothing here logs or returns a token but `make`'s answer.
 """
 import datetime
@@ -54,10 +54,15 @@ NOTHING_TO_SHARE = "This collection holds no photo to share"
 HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
+TOO_MANY = "Too many links that do not exist were asked for from here. Try again later."
 
 
 class Ended(Exception):
     """A link that expired or was revoked: answered 410."""
+
+
+class TooMany(Exception):
+    """An address refused every link for a while, for the unknown tokens it sent (UNKNOWN_LIMIT): answered 429."""
 
 
 class Link(NamedTuple):
@@ -164,13 +169,18 @@ def _sweep(data_folder, now, rows=None):
             thumbs.remove_all(_pictures(data_folder, row[0]))
 
 
-def lookup(data_folder, token):
-    """The live Link `token` opens. NotFound for a token no link has (one not of a token's shape is not looked up);
-    Ended for one expired, revoked or whose collection was deleted."""
-    if not isinstance(token, str) or not _TOKEN.match(token):
-        raise NotFound(NO_SUCH)
-    row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, _hash(token)))
+def lookup(data_folder, token, address):
+    """The live Link `token` opens, asked from `address`. TooMany while the address is refused; NotFound for a token no
+    link has (one not of a token's shape is not looked up), counted against the address; Ended for one expired, revoked
+    or whose collection was deleted."""
+    key = ("share", paths.key(data_folder), address or None)
+    if accounts.locked(key):
+        raise TooMany(TOO_MANY)
+    row = None
+    if isinstance(token, str) and _TOKEN.match(token):
+        row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, _hash(token)))
     if row is None:
+        accounts.failed(key, UNKNOWN_LIMIT)
         raise NotFound(NO_SUCH)
     if _ended(row, _now()):
         raise Ended(ENDED)
@@ -188,7 +198,7 @@ def library_of(data_folder, link):
 def picture(data_folder, link, n):
     """The JPEG of item `n` of the live `link`: kept from a view before, or made now from its photo. NotFound for an
     item the link does not have, and for a photo the collection no longer holds, the library no longer has or the hidden
-    tag now withholds; Unavailable when its share does not answer."""
+    tag now withholds, or whose root this machine does not place; Unavailable when its share does not answer."""
     if not isinstance(n, int) or not 0 < n <= link.count:
         raise NotFound(NO_PICTURE)
     photo_id = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
@@ -202,7 +212,10 @@ def picture(data_folder, link, n):
     kept = thumbs.read(folder, n, key, 0, 0)
     if kept is not None:
         return kept
-    data = photos.public_copy(photos.photo_path(library, photo_id, hidden))
+    try:
+        data = photos.public_copy(photos.photo_path(library, photo_id, hidden))
+    except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
+        raise NotFound(NO_PICTURE) from None
     try:
         thumbs.write(folder, n, key, 0, 0, data)
     except OSError:
@@ -217,16 +230,3 @@ def _revoked_meanwhile(data_folder, share_id):
     row = collections_store.read(_file(data_folder), lambda cursor: store.by_id(cursor, share_id))
     return row is None or row[3] is not None
 
-
-def _key(data_folder, address):
-    return ("share", paths.key(data_folder), address or None)
-
-
-def refused(data_folder, address):
-    """Is `address` refused every link for now, for the unknown tokens it sent (UNKNOWN_LIMIT)?"""
-    return accounts.locked(_key(data_folder, address))
-
-
-def unknown(data_folder, address):
-    """A token no link has, counted against `address`."""
-    accounts.failed(_key(data_folder, address), UNKNOWN_LIMIT)
