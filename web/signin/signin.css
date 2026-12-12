@@ -363,6 +363,8 @@
     gap: 0.5rem;
     padding: 0;
     list-style: none;
+}
+
 /* My account (account.html): the door's look without its scene, a column of cards roomy enough for a thumb on a
    phone; its fields and buttons are the door's (.door-field, .door-button, .door-other). */
 .account-page {
@@ -503,4 +505,13 @@
 /* A field or button the page hides stays hidden whatever its own display says. */
 .account-card [hidden] {
     display: none;
+}
+
+/* A link that is an action (Your passkeys): the door's outlined button. */
+.account-card a.door-other {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-primary);
+    text-decoration: none;
 }
