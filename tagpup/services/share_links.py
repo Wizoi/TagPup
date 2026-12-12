@@ -22,7 +22,7 @@ with it, and an ended link's go at its next request, or when the admin lists or 
 
 A link may carry a passcode (`make`), kept as scrypt by the sign-in's own hasher (accounts.hash_password). Its page's
 data and pictures are then let in (`let_in`) only by a pass. `unlock` admits every try, right or wrong, before its
-hash (accounts.admitted: PASSCODE_TRIES' 10 from one address and LINK_PASSCODE_TRIES' 30 at one link in 15 minutes), so
+hash (accounts.admitted: PASSCODE_TRIES' 10 at one link from one address in 15 minutes), so
 neither the right passcode nor a crowd of wrong ones keeps the doors' threads hashing; then checks it under the sign-in
 limits' code (accounts.checked_under: PASSCODE_LIMIT's 5 wrong at one link from one address lock that address's tries
 there 15 minutes, even the right one; LINK_PASSCODE_LIMIT's 25 wrong from any addresses lock it for everyone) and gives
@@ -82,9 +82,8 @@ PASSCODE_LENGTH = (6, 64)
 PASSCODE = "A passcode is %d to %d characters" % PASSCODE_LENGTH
 NEEDS_PASSCODE = "This link needs its passcode"
 WRONG_PASSCODE = "That passcode is not right"
-#: Passcode tries, right or wrong, each a hash: from one address (at any link of the home), and at one link.
+#: Passcode tries, right or wrong, each a hash: from one address at one link.
 PASSCODE_TRIES = accounts.Limit(10, 15 * 60.0, 0.0)
-LINK_PASSCODE_TRIES = accounts.Limit(30, 15 * 60.0, 0.0)
 #: Wrong passcodes: at one link from one address, as for one login; at one link from every address, more.
 PASSCODE_LIMIT = accounts.ACCOUNT_LIMIT
 LINK_PASSCODE_LIMIT = accounts.Limit(25, 15 * 60.0, 15 * 60.0)
@@ -253,14 +252,13 @@ def _tick():
 
 def unlock(data_folder, link, passcode, address):
     """A new pass to the live `link` for the right `passcode` asked from `address`, or None for a link with no passcode.
-    TooMany, the right passcode too, past the address's or the link's tries, while the link is locked for the address
+    TooMany, the right passcode too, past the address's tries at the link, while the link is locked for the address
     or for everyone, or (PASSES_FULL) past MOST_PASSES live passes; Closed(WRONG_PASSCODE) for a wrong one, counted
     against both locks. A passcode longer than any is checked as an empty one."""
     if link.passcode_hash is None:
         return None
     home, asker = paths.key(data_folder), accounts.address_key(address)
-    if not accounts.admitted(("passcode tries", home, asker), PASSCODE_TRIES) or \
-            not accounts.admitted(("passcode tries", home, link.id), LINK_PASSCODE_TRIES):
+    if not accounts.admitted(("passcode tries", home, link.id, asker), PASSCODE_TRIES):
         raise TooMany(TOO_MANY)
     keys = [(("passcode", home, link.id, asker), PASSCODE_LIMIT), (("passcode", home, link.id), LINK_PASSCODE_LIMIT)]
     typed = passcode if isinstance(passcode, str) and len(passcode) <= PASSCODE_LENGTH[1] else ""
