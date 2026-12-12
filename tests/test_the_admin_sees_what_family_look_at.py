@@ -1,6 +1,7 @@
 """The admin sees what family look at (Integration, I31; docs/plans/usage-statistics-and-edit-audit.md, cut 2, "See"):
 Popular's counts, areas of interest and quiet areas, its photos ranked; People with their days, counts and edits, a
-disabled person and one the accounts no longer hold marked; one person's folders and recently opened; recording off
+disabled person and one the accounts no longer hold marked; one person's folders and recently opened, and History
+listing their changes alone for the admin (a contributor's `by` changes nothing); recording off
 stops new rows; clearing one person removes only theirs, what is queued for them too; a viewer and a contributor are
 refused every route; no usage file is a sentence's worth of nothing, and a library that cannot be read says so. Each in a
 home of its own, through Flask's test client at the remote door. The rows are seeded by the writer's own statement
@@ -156,6 +157,19 @@ class TheAdminSeesWhatWasLookedAt(Usage):
         self.assertEqual(["Cliffs", "Coast"], [folder["name"] for folder in found["folders"]])
         self.assertEqual([(TODAY, "Cliffs", 3, 60_000)],
                          [(line["day"], line["name"], line["opened"], line["ms"]) for line in found["opened"]])
+
+    def test_history_lists_one_persons_changes_for_the_admin_alone(self):
+        status, found = self.ask("/library/api/history", by="tern")
+        self.assertEqual(200, status, found)
+        self.assertEqual("tern", found["by"]["login"])
+        self.assertEqual(1, len(found["changes"]))
+        self.assertEqual({found["by"]["name"]}, {change["actor"] for change in found["changes"]})
+        self.assertEqual([], self.ask("/library/api/history", by="wren")[1]["changes"], "wren made no change")
+        self.assertIsNone(self.ask("/library/api/history")[1]["by"], "everyone's")
+        tern, _ = self.signed_in("tern")
+        theirs = self.ask("/library/api/history", client=tern, by="warden")[1]
+        self.assertEqual((None, 1), (theirs["by"], len(theirs["changes"])),
+                         "a contributor is listed their own, whatever `by` says")
 
     def test_a_period_or_rank_not_offered_is_refused(self):
         for path, query in (("/library/api/usage/summary", {"period": "14"}),

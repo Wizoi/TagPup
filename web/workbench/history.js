@@ -21,6 +21,9 @@
  * An undo that changed something is stamped for the pages of this library open elsewhere (web/common/changed-elsewhere.js), which
  * read again what they show when they are next shown. Leaving drops a rehearsal waiting for Confirm undo (no undo ran);
  * leaving while an undo is being made stays, saying so, and closing the tab then is the browser's own question.
+ *
+ * `#history?by=<login>` (Usage's "Their changes in History") lists that person's changes alone, the admin's: the line
+ * above says whose, "Changes by <name> · Show everyone", and Show everyone is the bare #history.
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -30,6 +33,23 @@ import { state } from './state.js';
 
 /** Lines asked at the first read, and added by each Show more. */
 const HISTORY_PAGE = 20;
+
+/** The login the address's hash asks the changes of (`#history?by=wren`), or ''. */
+function byOf(hash) {
+    const words = hash.split('?')[1] || '';
+    return new URLSearchParams(words).get('by') || '';
+}
+
+/** "Changes by <name> · Show everyone" while one person's are listed; nothing otherwise. */
+function drawBy(by) {
+    const line = state.history.parts.by;
+    if (!by) {
+        replaceContent(line);
+        return;
+    }
+    replaceContent(line, `Changes by ${by.name || by.login} · `,
+        buildElement('a', { className: 'history-everyone', text: 'Show everyone', attrs: { href: '#history' } }));
+}
 
 function historySay(text) {
     const parts = state.history.parts;
@@ -187,10 +207,14 @@ function readHistory() {
     const h = state.history;
     const read = ++h.reads;
     const current = () => read === h.reads;
-    return api.json(`/api/history?limit=${h.limit}`).then(data => {
+    const by = h.by ? `&by=${encodeURIComponent(h.by)}` : '';
+    return api.json(`/api/history?limit=${h.limit}${by}`).then(data => {
         if (!current()) return;
         if (!data || !Array.isArray(data.changes)) historyFailed((data && data.error) || 'Could not read the history.');
-        else renderHistory(data);
+        else {
+            drawBy(data.by);
+            renderHistory(data);
+        }
     }).catch(err => {
         if (!current()) return;
         console.error('Could not read the history:', err);
@@ -334,14 +358,16 @@ function showHistory(main) {
     const more = buildElement('button', { className: 'btn btn-secondary hidden', text: 'Show more',
         title: `The ${HISTORY_PAGE} changes before these`, attrs: { type: 'button' } });
     const end = buildElement('p', { className: 'history-end' });
-    Object.assign(state.history, { parts: { status, body, more, end }, limit: HISTORY_PAGE, confirming: null, busy: false,
-        making: false });
+    const by = buildElement('p', { className: 'history-by' });
+    Object.assign(state.history, { parts: { status, body, more, end, by }, limit: HISTORY_PAGE, confirming: null,
+        busy: false, making: false, by: byOf(window.location.hash) });
     more.addEventListener('click', () => {
         state.history.limit += HISTORY_PAGE;
         readHistory();
     });
     main.append(buildElement('div', { className: 'history-page' }, [
         buildElement('h2', { text: 'History' }),
+        by,
         status,
         body,
         buildElement('div', { className: 'history-foot' }, [more, end]),

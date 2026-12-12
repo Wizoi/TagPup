@@ -21,7 +21,8 @@ library runs here (tagpup.web.lifecycle.running_for) or in its job runs and batc
 
 At the remote door a contributor reaches both (tagpup.web.auth.NEEDS): the service lists them their own changes alone
 and refuses the undo of any other (tagpup.services.journal.why_not, NOT_YOURS). Each line says who made it, `actor`, a
-display name, or null for this PC.
+display name, or null for this PC. `?by=<login>` lists that person's changes alone, for the admin and this PC (Usage's
+link); the answer's `by` says whose, {login, name}, or null. Anyone else is listed their own whatever `by` says.
 """
 import logging
 
@@ -61,10 +62,11 @@ def library_history():
     except ValueError:
         return responses.error(400, "Say how many changes to list as a number: ?limit=20.")
     try:
-        found = journal_service.lines(library, limit=max(1, min(limit, MOST)), accounts=auth.accounts_file())
+        found = journal_service.lines(library, limit=max(1, min(limit, MOST)), accounts=auth.accounts_file(),
+                                      by=request.args.get("by") or None)
     except Exception as e:
         return responses.error(500, str(e))
-    return jsonify({"library": library.name,
+    return jsonify({"library": library.name, "by": found["by"],
                     "changes": [_listed(entry) for entry in found["changes"]]})
 
 

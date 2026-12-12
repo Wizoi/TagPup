@@ -2,7 +2,7 @@
  * Owner scenario (I31): the admin reads what the family looked at on the Usage view (/<library>/workbench/#usage;
  * web/workbench/usage.js; docs/plans/usage-statistics-and-edit-audit.md, cut 2). Popular draws the counts, the photos
  * (each opening its folder in Browse), areas of interest and quiet areas; People's table opens a person's detail with a
- * link to History filtered to them; Recording turns recording off and clears one person behind a question. Rapid period
+ * link to History filtered to them, which lists their changes alone, says whose, and Show everyone lists all; Recording turns recording off and clears one person behind a question. Rapid period
  * and tab clicks draw only the last ask's reply; nothing recorded is a sentence; a read that fails says so with Try again.
  * Fictional names only.
  */
@@ -97,6 +97,27 @@ describe("the Usage view", () => {
     await flush(window, 8);
     assert.equal(document.querySelector(".usage-history").getAttribute("href"), "#history?by=wren");
     assert.match(document.querySelector(".usage-detail").textContent, /2026-03-30Cliffs3 opened, 1 min/);
+  });
+
+  test("the History link lists their changes alone with the rail on History, and Show everyone lists all", async (t) => {
+    const change = (id, actor) => ({ id, operation: "photo_tags", status: "applied", created: "2026-03-30 10:00:00",
+      applied: "2026-03-30 10:00:00", undone: null, summary: {}, rows: {}, files: {}, actor, undoable: false, why_not: null });
+    const server = new FakeServer().on("/api/history", (url) => (url.includes("by=wren")
+      ? { library: LIBRARY, by: { login: "wren", name: "Wren Holloway" }, changes: [change(4, "Wren Holloway")] }
+      : { library: LIBRARY, by: null, changes: [change(4, "Wren Holloway"), change(3, "Tern Ashby")] }));
+    const ctx = await loadApp("workbench", { t, url: `http://localhost:8090/${LIBRARY}/workbench/#history?by=wren`,
+      server: server.on("/api/databases", { databases: [LIBRARY] }) });
+    const { document, window } = ctx;
+    await flush(window, 8);
+    assert.ok(server.urls().some((u) => u.includes("/api/history?") && u.includes("by=wren")), server.urls().join(" "));
+    assert.equal(document.querySelector(".history-by").textContent, "Changes by Wren Holloway · Show everyone");
+    assert.equal(document.querySelectorAll(".history-change").length, 1);
+    assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["history"]);
+    window.location.hash = "#history";
+    window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+    await flush(window, 8);
+    assert.equal(document.querySelector(".history-by").textContent, "");
+    assert.equal(document.querySelectorAll(".history-change").length, 2, "Show everyone lists every change");
   });
 
   test("Recording turns recording off and clears one person after asking", async (t) => {

@@ -311,16 +311,19 @@ def _without_folder(summary):
     return {key: value for key, value in summary.items() if key != "folder"}
 
 
-def lines(library, limit=20, accounts=None):
+def lines(library, limit=20, accounts=None, by=None):
     """The library's history as the History dialog lists it: up to `limit` lines, newest first, each one change (an entry
     of history's, with its why_not, without its folder) -- or the changes of one action of the owner's written in chunks,
     each holding one token in its summary (journal.GROUP: a page's bulk tag write, tagging.change_each), all of them,
     however far back, as ONE line (_group_line). A token on one change alone is that change's own line; two groups
     written at once are two lines, by their tokens, never by being next to each other. Anyone but the admin and this PC
-    is listed only their own changes; each entry says who made it, `actor` the display name the home's accounts file
-    `accounts` holds (_names) or None (this PC)."""
+    is listed only their own changes; the admin and this PC, the changes of the login `by` alone when it is given
+    (Usage's "Their changes in History"), and the answer's `by` says whose, {login, name} (None when everyone's). Each
+    entry says who made it, `actor` the display name the home's accounts file `accounts` holds (_names) or None (this
+    PC)."""
     entries, before = [], None
-    by = None if actor.sees_all() else actor.login()
+    asked = by if actor.sees_all() and by else None
+    by = asked if actor.sees_all() else actor.login()
     while True:
         batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, actors=True, by=by)
         entries += batch
@@ -335,12 +338,13 @@ def lines(library, limit=20, accounts=None):
             kept[(journal.GROUP, older["summary"][journal.GROUP])].append(older)
     members = [entry for line in kept.values() for entry in line]
     reasons = refusals(library, members)
-    names = _names(accounts, {entry["actor"] for entry in members} - {None})
+    names = _names(accounts, ({entry["actor"] for entry in members} | {asked}) - {None})
     for entry in members:
         entry["why_not"] = reasons[entry["id"]]
         entry["summary"] = _without_folder(entry["summary"])
         entry["actor"] = names.get(entry["actor"], entry["actor"])
-    return {"changes": [line[0] if len(line) == 1 else _group_line(line) for line in kept.values()]}
+    return {"changes": [line[0] if len(line) == 1 else _group_line(line) for line in kept.values()],
+            "by": None if asked is None else {"login": asked, "name": names.get(asked, asked)}}
 
 
 def _names(path, logins):

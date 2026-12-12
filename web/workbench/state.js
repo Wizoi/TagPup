@@ -32,8 +32,10 @@ export const state = {
         making: false,
         /** The change whose undo was rehearsed and waits for Confirm undo, `{ id, drop }`, or null. */
         confirming: null,
-        /** The view's parts: { status, body, more, end }. */
+        /** The view's parts: { status, body, more, end, by }. */
         parts: null,
+        /** The login whose changes alone are listed (`#history?by=wren`), or ''. */
+        by: '',
     },
     /** Usage (usage.js), while its view is shown. */
     usage: {

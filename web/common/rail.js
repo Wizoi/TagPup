@@ -155,9 +155,12 @@ export function wireRail(page, leave) {
     });
 
     const withinThePage = (entry) => entry.page === page;
-    /** The hash of this page's own view shown, among the entries': '' for the page itself. */
-    const viewShown = () => (RAIL_ENTRIES.some(e => withinThePage(e) && e.hash && e.hash === window.location.hash)
-        ? window.location.hash : '');
+    /** The hash of this page's own view shown, among the entries' (its words after a `?` not part of it: #history?by=wren
+     * is History's): '' for the page itself. */
+    const viewShown = () => {
+        const hash = window.location.hash.split('?')[0];
+        return RAIL_ENTRIES.some(e => withinThePage(e) && e.hash && e.hash === hash) ? hash : '';
+    };
     // A view of a page is current by its hash (the workbench's views.js gives a bare address the first view's); Status by its path.
     const isCurrent = (entry) => (entry.page ? withinThePage(entry) && entry.hash === viewShown()
         : page === 'status' && entry.path === '/activity/');
