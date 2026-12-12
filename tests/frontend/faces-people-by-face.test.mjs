@@ -29,7 +29,7 @@ async function open(t, { server = base(), view, mode = "face-matching" } = {}) {
     before: (window) => {
       if (view) window.localStorage.setItem("tagtuner.peopleView", view);
       // These tests read the biggest first, so they come with that remembered (the first visit is by name, #793).
-      window.localStorage.setItem("tagtuner.peopleSort", "count");
+      window.localStorage.setItem("tagtuner.peopleSort.face-matching", "count");
     },
   });
   ctx.document.getElementById(mode === "unmatched-faces" ? "task-suggestions" : "task-people").click();

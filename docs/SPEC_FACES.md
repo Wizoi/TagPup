@@ -373,9 +373,12 @@ it wrote; the faces of an ignored cluster that carried no name had no photo to w
 
 ### 0.4 Ordering the people list
 
-The sidebar starts on **Name (A-Z)** the first time and then on whichever order was last chosen (#793); **Most photos first** puts the most work
-first and is offered alongside, because finding one person among twenty-two
-ordered by count means reading all of them, and you usually already know the name. The
+Each list has its own order, remembered per browser (`tagtuner.peopleSort.<mode>`, `web/faces/people.js`). **Suggestions**
+starts on **Needs attention first**: the people with the most unnamed faces that may be them first (the count its list
+carries; docs/plans/faces-four-tabs.md). **People** starts on **Name (A-Z)** (#793): its list carries only each person's
+named faces, no count of the faces that may not be them, so it cannot be ordered by the attention it wants; **Most faces
+first** is its other order. **Name (A-Z)** is offered in both, because finding one person among hundreds
+ordered by count means reading all of them, and you usually already know the name. Folders lists photos, and offers no order of people. The
 comparison is the shared one for tags and people -- alphabetical, case and accents ignored, numbers in order ("Trip 3" before "Trip 10"), a path one level at a time (`compareTagNames` / `sortedTags`, `web/common/vocabulary.js`; the server's `tag_sort_key`, `tagpup.core.vocabulary`, is the same order, and `tests/fixtures/tag_order.json` holds the two to one table) -- so a lower-case name does not sort after every capitalised one. By count, people with the same count are in that order too.
 The choice is remembered across sessions.
 

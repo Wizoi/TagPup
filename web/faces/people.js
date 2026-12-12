@@ -57,6 +57,7 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
         ? '/api/unmatched-faces/people'
         : '/api/people-with-counts';
 
+    showPeopleSort();
     const signal = state.sidebarAbortController.signal;
     // The faces are asked for only when the list is drawn by them, and a failed ask draws
     // placeholders: the names and counts are what the list is for.
@@ -86,10 +87,20 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
         });
 }
 
-//: Remembered, because it is a standing preference about how you read the list
+//: Remembered for each list, because it is a standing preference about how you read it
 //: rather than a per-visit decision.
-const PEOPLE_SORT_KEY = 'tagtuner.peopleSort';
+const peopleSortKey = mode => `tagtuner.peopleSort.${mode}`;
 const peopleSort = document.getElementById('people-sort');
+//: How each list starts before an order is chosen. Suggestions by who needs attention: the most faces waiting that may be
+//: them first (docs/plans/faces-four-tabs.md). People by name (#793): its list carries no count of the faces that may not
+//: be them, the attention it would want, only the named faces, which is its other order.
+const PEOPLE_SORT_FIRST = { 'unmatched-faces': 'count', 'face-matching': 'name' };
+//: The words of each list's count order: [the option, its title].
+const COUNT_ORDER_WORDS = {
+    'unmatched-faces': ['Needs attention first', 'The people with the most unnamed faces that may be them first'],
+    'face-matching': ['Most faces first', 'The people with the most named faces first'],
+};
+const PEOPLE_SORTS = ['count', 'name'];
 const PEOPLE_VIEW_KEY = 'tagtuner.peopleView';
 
 // By face is Review People's: Identify Faces' names are candidates, and its buckets have no face.
@@ -143,13 +154,24 @@ function personFaceCard(person, li) {
     return crop;
 }
 
-function currentPeopleSort() {
-    if (peopleSort && peopleSort.value) return peopleSort.value;
+/** The order of the mode's list: the one last chosen for it, else the list's first. */
+function currentPeopleSort(mode = state.mode) {
     try {
-        return localStorage.getItem(PEOPLE_SORT_KEY) || 'count';
-    } catch (e) {
-        return 'count';
-    }
+        const saved = localStorage.getItem(peopleSortKey(mode));
+        if (PEOPLE_SORTS.includes(saved)) return saved;
+    } catch (e) { /* not remembered, then */ }
+    return PEOPLE_SORT_FIRST[mode] || 'name';
+}
+
+/** The order select set for the mode's list -- its order, and its count order's words -- and hidden where photos are listed. */
+export function showPeopleSort() {
+    if (!peopleSort) return;
+    const words = COUNT_ORDER_WORDS[state.mode];
+    peopleSort.classList.toggle('hidden', !words);
+    if (!words) return;
+    const byCount = peopleSort.querySelector('option[value="count"]');
+    [byCount.textContent, byCount.title] = words;
+    peopleSort.value = currentPeopleSort();
 }
 
 /**
@@ -545,16 +567,11 @@ export function wirePeople() {
         showPeopleViewChoice();
     }
     if (peopleSort) {
-        try {
-            const saved = localStorage.getItem(PEOPLE_SORT_KEY);
-            // Only a choice the list offers; the first visit has none and starts on Name (A-Z) (#793).
-            if (saved && [...peopleSort.options].some(o => o.value === saved)) peopleSort.value = saved;
-        } catch (e) { /* the preference just will not stick */ }
-
+        showPeopleSort();
         peopleSort.addEventListener('change', () => {
             try {
-                localStorage.setItem(PEOPLE_SORT_KEY, peopleSort.value);
-            } catch (e) { /* as above */ }
+                localStorage.setItem(peopleSortKey(state.mode), peopleSort.value);
+            } catch (e) { /* the preference just will not stick */ }
             // Keep the tab, so re-ordering the list does not throw away the view.
             renderPeopleList(true);
         });

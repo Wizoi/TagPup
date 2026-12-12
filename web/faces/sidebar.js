@@ -11,7 +11,9 @@ import {
 } from './elements.js';
 import { BUCKET, UNKNOWN_YEAR } from './rules.js';
 import { fetchKnownPeople, paintFolderCount, paintPhotoCount, showGroup, updateURLParams } from './shared.js';
-import { fetchPeopleWithCounts, selectPerson, showNoPerson, showPeopleViewChoice } from './people.js';
+import {
+    fetchPeopleWithCounts, selectPerson, showNoPerson, showPeopleSort, showPeopleViewChoice,
+} from './people.js';
 import { countPhotos, tabOf, wireTabs } from './tabs.js';
 import { selectPhoto } from './faces-strip.js';
 import { REEXAMINE_TITLE, reexamineFolder } from './reexamine.js';
@@ -88,6 +90,7 @@ export function fetchPhotos() {
     const mode = state.mode;
     updateEmptyState();
     showPeopleViewChoice();
+    showPeopleSort();
 
     // Abort any ongoing sidebar fetches
     if (state.sidebarAbortController) {

@@ -891,12 +891,33 @@ describe("ordering the people list", () => {
     return [...document.querySelectorAll("#photo-list .photo-title")].map((el) => el.textContent);
   }
 
-  test("it starts on Name (A-Z) the first time (#793)", async (t) => {
+  test("Suggestions start on who needs attention: the most faces waiting first, A-Z one choice away", async (t) => {
     const { document } = await sidebar(t);
-    assert.deepEqual(names(document).slice(1), ["Alba Castellan", "bram nordquist", "Zoe Abbott"]);
+    assert.equal(document.getElementById("people-sort").value, "count");
+    assert.equal(document.querySelector("#people-sort option[value='count']").textContent, "Needs attention first");
+    assert.deepEqual(names(document).slice(1), ["bram nordquist", "Alba Castellan", "Zoe Abbott"]);
+    assert.ok([...document.getElementById("people-sort").options].some((o) => o.value === "name"));
   });
 
-  test("the most photos first is one choice away", async (t) => {
+  test("Suggestions ordered by name, then People: People starts on its own order, by name, its count order named for it", async (t) => {
+    const { document, window } = await sidebar(t, "name");
+    document.getElementById("task-people").click();
+    await advance(window, 30);
+    const sort = document.getElementById("people-sort");
+    assert.equal(sort.value, "name");
+    assert.equal(sort.querySelector("option[value='count']").textContent, "Most faces first");
+    sort.value = "count";
+    sort.dispatchEvent(new window.Event("change"));
+    document.getElementById("task-suggestions").click();
+    await advance(window, 30);
+    assert.equal(sort.value, "name", "People's order taken into Suggestions");
+    assert.equal(sort.querySelector("option[value='count']").textContent, "Needs attention first");
+    document.getElementById("task-folders").click();
+    await advance(window, 30);
+    assert.ok(sort.classList.contains("hidden"), "an order of people offered over a list of photos");
+  });
+
+  test("the most waiting first is one choice away", async (t) => {
     const { document } = await sidebar(t, "count");
     assert.deepEqual(names(document).slice(1), ["bram nordquist", "Alba Castellan", "Zoe Abbott"]);
   });
@@ -921,7 +942,7 @@ describe("ordering the people list", () => {
 
   test("the choice is remembered", async (t) => {
     const { window } = await sidebar(t, "name");
-    assert.equal(window.localStorage.getItem("tagtuner.peopleSort"), "name");
+    assert.equal(window.localStorage.getItem("tagtuner.peopleSort.unmatched-faces"), "name");
   });
 });
 
