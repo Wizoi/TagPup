@@ -42,11 +42,17 @@ requests_log = logging.getLogger(REQUESTS)
 #: where that is), and the modules the pages share, served to each at common/.
 PAGE = os.path.join("web", "tagpup")
 COMMON = "common"
-#: The largest request body the remote door reads, in bytes; a larger one is answered 413 before any route reads it
-#: (#4463). The largest a page sends there is a bulk edit of 5,000 photos named by path: 733 KB of the 5,000
-#: longest paths in the largest library, counted 2026-12-12 (its 60,403 ids are 412 KB). Nothing is uploaded. This
-#: PC's own door reads any size: its flows are the owner's.
+#: The largest request body the remote door's apps read, in bytes; a larger one is answered 413 by Flask before any
+#: route reads it (#4463), once Waitress has taken it in (MOST_BODY bounds that). The largest a page sends there is a
+#: bulk edit of 5,000 photos named by path: 733 KB of the 5,000 longest paths in the largest library, counted
+#: 2026-12-12 (its 60,403 ids are 412 KB). Nothing is uploaded. This PC's own door reads up to MOST_BODY.
 MOST_REMOTE_BODY = 2 * 1024 * 1024
+#: The largest request body the server takes in at all, on either door, in bytes: Waitress answers a larger one 413
+#: before it is spooled (its own default is 1 GiB, spooled to disk before any app runs). Every body a page, the
+#: launcher's hand-over or a provider's sign-in sends is JSON or a form; nothing is uploaded, and the CLI and MCP server
+#: send none. The largest is a bulk edit of 5,000 photos by path, 733 KB in the largest library (counted 2026-12-12);
+#: a whole library of 60,403 photos named by its longest path (224 characters) would be 14 MB. 64 MB is margin above it.
+MOST_BODY = 64 * 1024 * 1024
 #: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome,
 #: and the signed-in person's passkeys at /passkeys.
 SIGNIN = "signin"
@@ -459,6 +465,7 @@ def server(apps, sockets, threads=THREADS):
     """The Waitress server of `apps` (port -> app) on `sockets`, not yet running (serve runs it). Every header a
     request carries reaches the apps: Waitress would strip X-Forwarded-For, X-Forwarded-Host and Forwarded from a
     request that came through no proxy it trusts, and those are what tell tagpup.web.security that a proxy, not
-    this PC's own browser, made it (own_browser, #4293). No app reads them as the client's address."""
+    this PC's own browser, made it (own_browser, #4293). No app reads them as the client's address. A body over
+    MOST_BODY is refused by Waitress before it is read in."""
     return waitress.create_server(by_port(apps), sockets=sockets, threads=threads, ident="TagPup",
-                                  clear_untrusted_proxy_headers=False)
+                                  clear_untrusted_proxy_headers=False, max_request_body_size=MOST_BODY)

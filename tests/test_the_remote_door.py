@@ -780,7 +780,8 @@ class WhateverTheRole(RemoteDoor):
 
 class ABodyTooLarge(RemoteDoor):
     """#4463: the remote door reads a body of at most app.MOST_REMOTE_BODY; a bulk edit of 5,000 photos by paths as long
-    as the largest library's longest (733 KB, counted 2026-12-12) is still read."""
+    as the largest library's longest (733 KB, counted 2026-12-12) is still read. The server takes in at most
+    app.MOST_BODY on either door, refused by Waitress before it is spooled."""
 
     HUGE = json.dumps({"seen": [1] * (web.MOST_REMOTE_BODY // 2)})
 
@@ -798,7 +799,13 @@ class ABodyTooLarge(RemoteDoor):
         reply = self.post(client, "/library/api/library/bulk-edit", bulk, base_url=REMOTE)
         self.assertNotIn(reply.status_code, (413, 500), reply.get_data(as_text=True))
 
-    def test_this_pcs_own_door_reads_any_size(self):
+    def test_the_server_takes_in_no_body_over_its_limit_on_either_door(self):
+        with mock.patch.object(web.waitress, "create_server") as created:
+            web.server({8090: self.app(door=security.LOCAL_DOOR)}, sockets=[])
+        self.assertEqual(64 * 1024 * 1024, created.call_args.kwargs["max_request_body_size"])
+        self.assertGreater(web.MOST_BODY, web.MOST_REMOTE_BODY)
+
+    def test_this_pcs_own_door_reads_past_the_remote_doors_limit(self):
         local = self.app(door=security.LOCAL_DOOR).test_client()
         self.assertNotEqual(413, self.post(local, "/library/api/usage", self.HUGE).status_code)
 
