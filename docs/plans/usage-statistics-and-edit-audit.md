@@ -1,6 +1,6 @@
 # Usage statistics and edit audit: the admin sees which photos and folders the family looks at, and who edited what
 
-Status: agreed by the owner 2026-12-12 (answers at the end); cut 1 in progress.
+Status: agreed by the owner 2026-12-12 (answers at the end); cuts 1 and 2 merged; cut 3 built (below, "Cut 3 as built").
 Live count: photo_index holds 60,403 photos (counted 2026-12-12 through the MCP server); changes name their actor since
 migration 41 (change 15230, 2026-12-11), every earlier change has a NULL actor.
 Domains: Views (what a grid and the viewer report seen), Data (a new home-level file), Integration (a route, its role,
@@ -95,6 +95,28 @@ days, about 60 MB; the family's real use will be a small part of that.
 
 Steady-state writer: the page reports, `services/usage.py` writes; no command is ever run. No one-off: nothing is
 backfilled (views before cut 1 are unknown, and edits before migration 41 stay "before accounts").
+
+## Cut 3 as built (2026-12-12)
+
+- **History's filters** (`services/journal.lines`, `store/journal.history`): who (`by`, the admin's; the people offered
+  are those who made a change, from the journal, by the accounts file's names), what (a kind of `UNDO_CHECKS`: the
+  migrations are one), when (`days` 1, 7 or 30 by this PC's clock, or `from` and `to`), folder. A contributor is listed
+  their own whatever the hash says, and offered no name. The filters live in `#history?...`; a change of one sets the
+  hash, and the view is shown again by it; a reply to an earlier ask is dropped.
+- **A renamed folder**: a change is found under a folder by its photo's id now (a folder renamed or moved since keeps its
+  old changes under its new name) or by the path the change recorded (under the old name, and a photo moved out or
+  forgotten since). Not found: a change of face rows alone (a face pass, the indexer's), and an old change whose file
+  path was absolute before roots (1,417 of 108,704 file rows, counted 2026-12-12) of a photo now outside the folder.
+- **Plans on photo_index** (read-only, 2026-12-12): the folder filter scans `change_files` (no index of its photos;
+  108,704 rows, about 120 ms warm), the photos by `idx_photos_path_nocase`, `change_rows` by `idx_change_rows_row`;
+  the last change walks the changes with an actor by `idx_changes_status` and each one's files by
+  `idx_change_files_change`: 3 ms today (no change has an actor), about 120 ms for a photo none touched once every
+  change has one. An index `change_files(photo_id)` would make both a seek: a migration, the owner's to decide.
+- **"Show these photos in TagPup"**: left out. No view of the library by a list of ids exists (store `KINDS`); the
+  slideshow takes ids but is no view to browse or edit in. A view kind of ids is a feature of the Views domain of its own.
+- **Counting**: Recent's wall pictures and On This Day's prints and the phone's tiles are seen; the stages' photo, the
+  lightbox, the slideshow frame and the phone's story pick are opened. A stage counts only while nothing is over it,
+  and closes only its own view (`usage.closed(id)`).
 
 ## The owner's answers (2026-12-12)
 
