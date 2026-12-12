@@ -299,7 +299,8 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         details = [(kind, d) for _at, _w, kind, _a, d in accounts.events(self.accounts, self.relative)
                    if kind.startswith("email")]
         self.assertEqual([("email changed", "by person %d, was at example.org" % self.admin),
-                          ("email removed", "by this PC, was at example.net")], sorted(details))
+                          ("email removed", "by person %d, was at example.net" % self.admin)], sorted(details),
+                         "this PC acts as the admin (tagpup.web.auth.acting), so its event names them")
 
     def test_the_wrong_google_account_asks_for_an_invite_and_the_relative_tries_again(self):
         browser = self.app().test_client()

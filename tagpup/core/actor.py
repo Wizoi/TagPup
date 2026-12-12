@@ -2,7 +2,9 @@
 roles-and-public-access.md, "Who made a change", "A contributor undoes only their own").
 
 The one carrier of it. The web layer sets it for each request (tagpup.web.app, from tagpup.web.auth.person) and lets go
-when the request ends; a CLI run, the MCP server, a job's thread and a request at the local door are this PC (None). Work
+when the request ends; at the local door, from this PC's own address, it is the home's admin account, this PC
+acting as its owner (tagpup.web.auth.acting; None while there is none); a CLI run, the MCP server and a job's
+thread are this PC (None). Work
 a person asked for that runs later is carried to where it runs, and nothing else sets it: the index queue keeps the
 asker with each job and acts as them while it runs (tagpup.jobs.indexing), the indexer it starts is told them in its
 environment (child_environment, ENV), and the faces that follow a change of files are unnamed on behalf of whoever made
@@ -35,7 +37,7 @@ _acting = contextvars.ContextVar("tagpup_actor", default=None)
 
 
 def current():
-    """The Actor of this thread's request at the remote door, or None: this PC."""
+    """The Actor of this thread's request (at the local door, the admin this PC acts as), or None: this PC."""
     return _acting.get()
 
 

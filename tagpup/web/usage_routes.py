@@ -15,7 +15,7 @@ from flask import Blueprint, jsonify, request
 from tagpup.core import actor
 from tagpup.core.result import Refused
 from tagpup.services import accounts, usage
-from tagpup.web import auth, responses, state
+from tagpup.web import auth, responses, security, state
 
 routes = Blueprint("usage", __name__)
 
@@ -23,11 +23,10 @@ routes = Blueprint("usage", __name__)
 @routes.post("/api/usage")
 def report_usage():
     """Queue a page's batch of what was seen and opened (tagpup.services.usage.report); 204, nothing said."""
-    login = actor.login()
-    if login is None:
-        return "", 204   # this PC: never recorded
+    if security.door() == security.LOCAL_DOOR:
+        return "", 204   # this PC: never recorded, by the door, though it acts as the admin (auth.acting)
     try:
-        usage.report(login, state.current(), request.get_json(silent=True), withheld=state.withheld())
+        usage.report(actor.login(), state.current(), request.get_json(silent=True), withheld=state.withheld())
     except responses.ANSWERED as why:
         return responses.of(why)
     return "", 204
@@ -41,8 +40,9 @@ def _answered(work):
 
 
 def _who_asks():
-    """(the accounts file, the admin's person id or None for this PC, their address): whom a change's event names."""
-    person = auth.person()
+    """(the accounts file, the admin's person id -- signed in, or the one this PC acts as -- or None for this PC acting
+    as no one, their address): whom a change's event names (auth.acting)."""
+    person = auth.acting()
     return auth.accounts_file(), person.id if person is not None else None, auth.client_address(request.environ)
 
 

@@ -27,7 +27,9 @@ from shipped_sources import ROOT  # noqa: E402
 
 sys.path.insert(0, ROOT)
 
+from tagpup.services import bulk_edit  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
+from tagpup.web import auth  # noqa: E402
 import undo_kinds  # noqa: E402
 
 PARAMETER = "operation"
@@ -313,6 +315,24 @@ class EveryChangeKindHasAnUndoCheck(unittest.TestCase):
         self.assertEqual({}, {kind: journal_service.UNDO_CHECKS[kind] for kind in said
                               if journal_service.UNDO_CHECKS[kind] is not None},
                          "a kind left as the journal's alone has a way back of its own")
+
+    def test_every_kind_is_the_admins_alone_or_one_a_contributors_route_makes(self):
+        """A new kind is placed: in journal.ADMIN_ONLY, whose undo only the admin may ask, or here, made by a route
+        tagpup.web.auth.NEEDS gives a contributor (a save, tags, people, faces, rotate, Suggest's apply)."""
+        _key, needs = auth.BY_OP[("/api/library/bulk-edit", "POST")]
+        bulk = {op: name for op, name in bulk_edit.OPERATIONS.items()}
+        for op, name in bulk.items():
+            with self.subTest(op=op):
+                self.assertEqual(needs.get(op) != auth.CONTRIBUTE, name in journal_service.ADMIN_ONLY,
+                                 "a bulk edit's kind is the admin's exactly when auth.BY_OP does not give it to contributors")
+        contributors = {name for op, name in bulk.items() if needs.get(op) == auth.CONTRIBUTE} | {
+            "face unnamed for a person taken off the photo", "person added for a named face",
+            "person taken off for an unnamed face", "add to all selected", "save photo", "apply all suggestions",
+            "rename after caption", "rotate", "assign faces to a person", "take the names off faces",
+            "ignore faces", "re-examine a folder", "bulk people (job %d)", "bulk tags (job %d)"}
+        self.assertEqual(set(), contributors & journal_service.ADMIN_ONLY)
+        self.assertEqual(set(), set(journal_service.UNDO_CHECKS) - journal_service.ADMIN_ONLY - contributors)
+        self.assertEqual(set(), journal_service.ADMIN_ONLY - set(journal_service.UNDO_CHECKS))
 
     def test_the_writers_are_found(self):
         # The scan finds the writers it exists for: were it to find none, it would pass with nothing checked.

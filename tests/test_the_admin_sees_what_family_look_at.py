@@ -276,7 +276,8 @@ class ClearingAndRecording(Usage):
                          "the admin who acted is the event's person; a clear of nothing is still a clear; recording "
                          "set as it was is no change")
 
-    def test_a_change_made_at_this_pcs_door_has_no_person_and_says_so(self):
+    def test_a_change_made_by_this_pc_acting_as_no_one_has_no_person_and_says_so(self):
+        """A home with no admin to act as (tagpup.web.auth.acting): the event says this PC made it."""
         before = len(accounts.events(self.accounts))
         usage.clear(self.place, "wren", self.accounts)
         usage.set_recording(self.place, False, self.accounts)

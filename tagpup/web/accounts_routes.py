@@ -50,8 +50,9 @@ def _text(value):
 
 
 def _by():
-    """Who asks: the admin's person id at the remote door, None (this PC) at the local one."""
-    who = auth.person()
+    """Who asks: the admin's person id -- signed in at the remote door, the one this PC acts as at the local one
+    (auth.acting) -- or None: this PC, acting as no one (the first admin's making)."""
+    who = auth.acting()
     return who.id if who is not None else None
 
 

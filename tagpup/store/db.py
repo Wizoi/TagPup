@@ -333,13 +333,16 @@ def write_with_connection(target, operation, label="database write"):
     return write(target, attempt, label=label)
 
 
-def read_with_connection(target, operation):
+def read_with_connection(target, operation, timeout=None):
     """`operation(cursor)`'s result, read from the database at `target` (a path) on a read-only connection: the one
-    connections_held lends on this thread, else one of its own, closed after. The cursor is closed after the call, so no
+    connections_held lends on this thread, else one of its own, closed after, waiting `timeout` seconds for a lock
+    (None: the busy timeout). The cursor is closed after the call, so no
     statement outlives it: an open one keeps its snapshot, and a read after it would not see a write committed since. A
     failure drops a held connection: the next read opens a fresh one."""
     held = _held_by_this_thread.scopes.get(key(target))
     conn = held.lend_reader() if held is not None else connect(readonly_uri(target), uri=True)
+    if held is None and timeout is not None:
+        conn.execute("PRAGMA busy_timeout=%d" % int(timeout * 1000))   # after configure, which sets the default
     try:
         cursor = conn.cursor()
         try:
