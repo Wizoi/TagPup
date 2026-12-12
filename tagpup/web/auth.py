@@ -96,6 +96,10 @@ NEEDS = {
     # Who is signed in, the libraries they are granted, and what a value may be.
     **_each(VIEW, "/api/me /api/databases /api/rules"),
     **_each(VIEW, "/api/signout", "POST"),
+    # The person's own account (tagpup/web/account_routes.py): the My account page, their name, email and password,
+    # and their other devices signed out; always the session's own, never a person the body names.
+    **_each(VIEW, "/account /api/account"),
+    **_each(VIEW, "/api/account/details /api/account/password /api/account/sign-out-elsewhere", "POST"),
     # A viewer's grid, Today, the photo panel and the phone page: reads.
     **_each(VIEW, "/api/library/cards /api/library/covers /api/library/find /api/library/recent-folders "
                   "/api/library/ids /api/library/navigator /api/library/photo /api/photo-file /api/photo-thumb "
@@ -168,7 +172,8 @@ LOOKS = frozenset({"/api/library/folder-children"})
 #: The rules a signed-in person may ask naming no library: the pages' files (a page picks its library, as the
 #: workbench's do) and who they are. Every other rule at the remote door names one.
 LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
-                                                "/api/server"]
+                                                "/api/server", "/account", "/api/account", "/api/account/details",
+                                                "/api/account/password", "/api/account/sign-out-elsewhere"]
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 

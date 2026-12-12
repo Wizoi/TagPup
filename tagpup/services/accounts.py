@@ -25,6 +25,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Dict, NamedTuple
@@ -44,6 +45,11 @@ FAILED = "That login and password did not sign you in. Check them, or wait a whi
 INVITE_GONE = "This invite link no longer works: ask for a new one."
 #: Why the last admin who can sign in is not disabled.
 #: What an admin's invite answers at a door that refuses the admin (the public door). Their sign-in there answers FAILED.
+#: Changing one's own email or password asks for the password first, under the sign-in limits (`_confirmed`).
+NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
+EMAIL_TAKEN = "That email is someone else's already."
+EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
+SIGNED_OUT = "You are no longer signed in: sign in again."
 ADMIN_ELSEWHERE = "The admin does not sign in at this address: sign in on this PC, or at the private address."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 
@@ -226,6 +232,9 @@ def person_by_identity(path, email=None, login=None):
 # --- what may be written ---
 
 _LOGIN = re.compile(r"^[\w.@-]{1,64}$")
+#: Characters a name may not hold: control and format (a right-to-left override would reorder the admin's questions),
+#: and line or paragraph separators.
+_UNSHOWN = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
 def _person_refusal(login, display_name, email):
@@ -233,6 +242,8 @@ def _person_refusal(login, display_name, email):
         return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
     if not (display_name or "").strip() or len(display_name) > 100:
         return "A display name is 1 to 100 characters."
+    if any(unicodedata.category(c) in _UNSHOWN for c in display_name):
+        return "A display name is letters, digits, spaces and punctuation: no control characters."
     if email is not None and not re.match(r"^[^@\s]+@[^@\s]+$", email):
         return "That email address is not one."
     return None
@@ -388,6 +399,172 @@ def sign_out_everywhere(path, person_id, by=None, address=None):
     return _change(path, person_id, change, by, address)
 
 
+# --- one's own account: the signed-in person's, by their session (the My account page) ---
+
+def _yours(cur, token_hash, now):
+    """The person row of the session `token_hash`, or None: no such session, expired, or the person disabled."""
+    row = store.session(cur, token_hash)
+    if row is None or now >= _instant(row[2]):
+        return None
+    found = store.person(cur, person_id=row[0])
+    return None if found is None or found["disabled_at"] else found
+
+
+def your_account(path, token):
+    """The signed-in person's own account, by their session token: login, display_name, email, admin, and elsewhere
+    (how many other sessions of theirs are open). None when the token is no session."""
+    token_hash, now = _token_hash(token or ""), _now()
+
+    def look(cur):
+        found = _yours(cur, token_hash, now)
+        if found is None:
+            return None
+        return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
+                "admin": bool(found["is_admin"]),
+                "elsewhere": store.sessions_elsewhere(cur, found["id"], token_hash, _text(now))}
+    return store.read(path, look)
+
+
+def _confirmed(path, found, password, address):
+    """Is `password` the person's own? Asked as a sign-in is, under their login's and the address's limits, so a
+    session left open on a shared computer is no way to guess it; a wrong one is a failed sign-in in the events."""
+    keys = _keys(path, found["login"], address)
+    if not _admit(keys):
+        return False
+    try:
+        right = _verifies(password or "", found["password_hash"] or _decoy()) and bool(found["password_hash"])
+    except BaseException:
+        _settle(keys, failed=True)
+        raise
+    locked = _settle(keys, failed=not right)
+    if not right:
+        _record_failure(path, found, address, "wrong password, asked again while signed in", locked)
+    return right
+
+
+def _for_yourself(path, token, work):
+    """A change to one's own account: `work(found, token_hash)` -> Result, with the session's person row read first;
+    refused SIGNED_OUT when the token is no session."""
+    token_hash = _token_hash(token or "")
+    found = store.read(path, lambda cur: _yours(cur, token_hash, _now()))
+    if found is None:
+        result = Result(attempted=1)
+        result.refuse(SIGNED_OUT)
+        return result
+    return work(found, token_hash)
+
+
+def _written(path, run):
+    """`run(conn, now)` in one write -> rows changed, or a refusal sentence, as a Result."""
+    result, now = Result(attempted=1), _now()
+    answer = store.write(path, lambda conn: run(conn, now))
+    if isinstance(answer, str):
+        result.refuse(answer)
+    else:
+        result.changed = answer
+    return result
+
+
+def change_your_details(path, token, display_name, email, password=None, address=None):
+    """The signed-in person's display name and email. A new email is how an identity add-on finds them, so it asks for
+    their password first, ends their other sessions (whoever changed it holds the one it was changed from) and its event
+    names the old and the new; one someone else has is refused EMAIL_TAKEN, asked in the write, at most TAKEN_LIMIT
+    times. An email changed elsewhere meanwhile is refused EMAIL_CHANGED, never written back. Changed: 0 or 1. Details:
+    elsewhere_ended."""
+    email = _folded(email) or None
+    display_name = (display_name or "").strip()
+
+    def work(found, token_hash):
+        asked = email != found["email"]
+        why = _person_refusal(found["login"], display_name, email)
+        if why is None and asked and not _confirmed(path, found, password, address):
+            why = NOT_YOUR_PASSWORD
+        taken = [(("email taken", paths.key(path), found["login"]), TAKEN_LIMIT)]
+        if why is None and asked and not _admit(taken):
+            why = NOT_YOUR_PASSWORD   # the lock's own: as many taken emails as wrong passwords
+            taken = []
+        elif why or not asked:
+            taken = []
+        if why:
+            result = Result(attempted=1)
+            result.refuse(why)
+            return result
+        ended = {"n": 0}
+
+        def run(conn, now):
+            row = _yours(conn, token_hash, now)
+            if row is None or row["password_hash"] != found["password_hash"]:
+                return SIGNED_OUT   # signed out, disabled or reset while the password was checked
+            if row["email"] != found["email"]:
+                return EMAIL_CHANGED
+            if asked and email is not None:
+                other = store.person(conn, email=email)
+                if other is not None and other["id"] != row["id"]:
+                    return EMAIL_TAKEN
+            changed = store.set_details(conn, row["id"], display_name, email)
+            if changed and row["display_name"] != display_name:
+                _event(conn, now, row["id"], "details changed", address, "name by themselves")
+            if changed and asked:
+                ended["n"] = store.end_sessions_of(conn, row["id"], but=token_hash)
+                _event(conn, now, row["id"], "email changed", address, "by themselves, from %s to %s, %d other sessions "
+                       "ended" % (row["email"] or "none", email or "none", ended["n"]))
+            return changed
+        try:
+            result = _written(path, run)
+        except BaseException:
+            if taken:
+                _settle(taken, failed=False)
+            raise
+        if taken:
+            _settle(taken, failed=result.refused == EMAIL_TAKEN)
+        if result.ok:
+            result.details["elsewhere_ended"] = ended["n"]
+        return result
+    return _for_yourself(path, token, work)
+
+
+def change_your_password(path, token, current, new, address=None):
+    """The signed-in person's password changed, asked for the current one first; their other sessions end, this one
+    stays. Changed: 1. Details: elsewhere_ended."""
+    def work(found, token_hash):
+        why = password_refusal(new, found["login"])
+        if why is None and not _confirmed(path, found, current, address):
+            why = NOT_YOUR_PASSWORD
+        if why:
+            result = Result(attempted=1)
+            result.refuse(why)
+            return result
+        hashed = hash_password(new)
+        ended = {}
+
+        def run(conn, now):
+            row = _yours(conn, token_hash, now)
+            if row is None or not store.set_password(conn, row["id"], hashed, _text(now), was=found["password_hash"]):
+                return SIGNED_OUT   # signed out, disabled, or the password changed meanwhile
+            ended["n"] = store.end_sessions_of(conn, row["id"], but=token_hash)
+            _event(conn, now, row["id"], "password changed", address,
+                   "by themselves, %d other sessions ended" % ended["n"])
+            return 1
+        result = _written(path, run)
+        if result.ok:
+            result.details["elsewhere_ended"] = ended["n"]
+        return result
+    return _for_yourself(path, token, work)
+
+
+def sign_out_elsewhere(path, token, address=None):
+    """Every session of the signed-in person but this one ended. Changed: how many."""
+    def work(found, token_hash):
+        def run(conn, now):
+            if _yours(conn, token_hash, now) is None:
+                return SIGNED_OUT
+            ended = store.end_sessions_of(conn, found["id"], but=token_hash)
+            _event(conn, now, found["id"], "signed out everywhere", address, "by themselves, %d other sessions" % ended)
+            return ended
+        return _written(path, run)
+    return _for_yourself(path, token, work)
+
+
 # --- sessions ---
 
 def _lifetime(person, keep):
@@ -458,6 +635,9 @@ class _Limit(NamedTuple):
 
 ACCOUNT_LIMIT = _Limit(5, 15 * 60.0, 15 * 60.0)
 ADDRESS_LIMIT = _Limit(20, 15 * 60.0, 60 * 60.0)
+#: How often a person may be told an email is someone else's: as often as a password may be guessed, so EMAIL_TAKEN is
+#: no way to learn who has an account.
+TAKEN_LIMIT = ACCOUNT_LIMIT
 
 _limits_guard = threading.Lock()
 _failures = {}     # key -> deque of ticks

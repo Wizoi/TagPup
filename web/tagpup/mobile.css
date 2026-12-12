@@ -176,6 +176,27 @@ button:disabled {
     border-radius: var(--radius);
 }
 
+/* The account button (mobile-account.js): round, the icon alone, a thumb's size. */
+.bar-account {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    color: var(--text-primary);
+    border-radius: var(--radius-pill);
+}
+
+.bar-account .icon {
+    width: 26px;
+    height: 26px;
+}
+
+.bar-account.hidden {
+    display: none;
+}
+
 .bar-pill-name {
     min-width: 0;
     overflow: hidden;

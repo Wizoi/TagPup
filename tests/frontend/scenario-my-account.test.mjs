@@ -1,0 +1,127 @@
+/**
+ * Owner scenario (I27): a family member signed in away from this PC opens My account (/account, web/signin/account.js)
+ * from the rail's Account or the phone's account button: their name and email are there to change; a new email asks
+ * for their password first, a name alone does not; a new password is typed twice, and the server's sentence is shown
+ * when it refuses; their other devices are counted and signed out; Sign out goes to sign in. A press while one is sent
+ * sends nothing more. Fictional names only.
+ */
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { JSDOM, VirtualConsole } from "jsdom";
+import { FakeServer, REPO_ROOT, COMMON_DIR, pageScript, answer, flush, click } from "./harness.mjs";
+
+// The sign-in pages are served beside the apps' (signin/ under the site's root): the harness reads a page's modules from
+// its own folder, so the page is put in one of its own, its script there, as the browser would find it.
+const SIGNIN = path.join(REPO_ROOT, "web", "signin");
+const HTML = fs.readFileSync(path.join(SIGNIN, "account.html"), "utf8").replace('src="signin/account.js"', 'src="account.js"');
+const PAGE = fs.mkdtempSync(path.join(os.tmpdir(), "tagpup-account-"));
+fs.writeFileSync(path.join(PAGE, "account.html"), HTML);
+fs.copyFileSync(path.join(SIGNIN, "account.js"), path.join(PAGE, "account.js"));
+const SCRIPT = pageScript(PAGE, COMMON_DIR, "account.html");
+fs.rmSync(PAGE, { recursive: true, force: true });
+
+const WREN = { success: true, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false, elsewhere: 2 };
+
+const opened = [];
+afterEach(() => { while (opened.length) opened.pop().close(); });
+
+async function open(server) {
+  const virtualConsole = new VirtualConsole();
+  const errors = [];
+  virtualConsole.on("jsdomError", (e) => errors.push(e));
+  const dom = new JSDOM(HTML, { url: "https://photos.example.org/account", runScripts: "outside-only", virtualConsole });
+  const { window } = dom;
+  opened.push(window);
+  server.install(window);
+  window.eval(SCRIPT);
+  await flush(window, 4);
+  const $ = (id) => window.document.getElementById(id);
+  const submit = async (form) => {
+    form.dispatchEvent(new window.Event("submit", { cancelable: true, bubbles: true }));
+    await flush(window, 4);
+  };
+  return { window, $, submit, errors };
+}
+
+function server(me = WREN) {
+  return new FakeServer().on(/\/api\/account$/, me);
+}
+
+test("their name, email and other devices are shown; a name changed alone asks no password", async () => {
+  const fake = server().on(/\/api\/account\/details$/, { success: true, changed: 1 });
+  const { $, submit } = await open(fake);
+  assert.equal($("account-name").value, "Wren Holloway");
+  assert.equal($("account-email").value, "wren@example.org");
+  assert.match($("account-who").textContent, /wren/);
+  assert.match($("account-elsewhere").textContent, /2 other devices/);
+  assert.equal($("account-sign-out-elsewhere").hidden, false);
+  assert.equal($("account-email-check").hidden, true, "no password asked while the email is as saved");
+  $("account-name").value = "Wren H.";
+  await submit($("account-details"));
+  assert.deepEqual(fake.lastBody("/api/account/details"), { display_name: "Wren H.", email: "wren@example.org", password: "" });
+  assert.equal($("account-details-said").textContent, "Saved.");
+});
+
+test("a new email saved signs out the other devices, and says so", async () => {
+  const fake = server().on(/\/api\/account\/details$/, { success: true, changed: 1, elsewhere_ended: 2 });
+  const { window, $, submit } = await open(fake);
+  $("account-email").value = "wren.h@example.org";
+  $("account-email").dispatchEvent(new window.Event("input"));
+  $("account-email-password").value = "a long meadow walk";
+  await submit($("account-details"));
+  assert.equal($("account-details-said").textContent, "Saved, and your other devices are signed out.");
+  assert.match($("account-elsewhere").textContent, /only here/);
+  assert.equal($("account-email-check").hidden, true, "saved, the email is as saved again");
+});
+
+test("a new email asks for the password, and the server's refusal is said as it is", async () => {
+  const fake = server().on(/\/api\/account\/details$/, answer(400, { success: false, error: "That email is someone else's already." }));
+  const { window, $, submit } = await open(fake);
+  $("account-email").value = "tamsin@example.org";
+  $("account-email").dispatchEvent(new window.Event("input"));
+  assert.equal($("account-email-check").hidden, false);
+  assert.equal($("account-email-password").required, true);
+  $("account-email-password").value = "a long meadow walk";
+  await submit($("account-details"));
+  assert.deepEqual(fake.lastBody("/api/account/details"),
+    { display_name: "Wren Holloway", email: "tamsin@example.org", password: "a long meadow walk" });
+  assert.equal($("account-details-said").textContent, "That email is someone else's already.");
+});
+
+test("a new password typed twice differently is not sent; typed alike it is, and the other devices are signed out", async () => {
+  const fake = server().on(/\/api\/account\/password$/, { success: true, changed: 1, elsewhere_ended: 2 });
+  const { $, submit } = await open(fake);
+  $("account-current").value = "a long meadow walk";
+  $("account-new").value = "a longer river path";
+  $("account-again").value = "a longer river pith";
+  await submit($("account-password"));
+  assert.equal(fake.urls().filter((u) => u.endsWith("/api/account/password")).length, 0);
+  assert.match($("account-password-said").textContent, /not the same/);
+  $("account-again").value = "a longer river path";
+  await submit($("account-password"));
+  assert.deepEqual(fake.lastBody("/api/account/password"), { current: "a long meadow walk", new: "a longer river path" });
+  assert.match($("account-password-said").textContent, /other devices are signed out/);
+  assert.equal($("account-current").value, "", "the form is emptied");
+  assert.equal($("account-sign-out-elsewhere").hidden, true);
+});
+
+test("Sign out everywhere else, pressed twice quickly, is sent once and says so", async () => {
+  const fake = server().on(/\/api\/account\/sign-out-elsewhere$/, { success: true, changed: 2 });
+  const { window, $ } = await open(fake);
+  click(window, $("account-sign-out-elsewhere"));
+  click(window, $("account-sign-out-elsewhere"));
+  await flush(window, 4);
+  assert.equal(fake.urls().filter((u) => u.endsWith("/api/account/sign-out-elsewhere")).length, 1);
+  assert.equal($("account-devices-said").textContent, "Signed out everywhere else.");
+  assert.match($("account-elsewhere").textContent, /only here/);
+  assert.equal($("account-sign-out-elsewhere").hidden, true);
+});
+
+test("signed in nowhere else, there is nothing to sign out elsewhere", async () => {
+  const { $ } = await open(server({ ...WREN, elsewhere: 0 }));
+  assert.match($("account-elsewhere").textContent, /only here/);
+  assert.equal($("account-sign-out-elsewhere").hidden, true);
+});

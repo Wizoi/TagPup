@@ -250,7 +250,8 @@ programs only. A moved module takes every importer with it and leaves nothing at
   answers a signed-in person, and the public door beside it (8092, `tagpup_web.PUBLIC_PORT`, `create_app(public=True)`,
   `security.PUBLIC_DOOR`), for a proxy open to the internet, is the remote door with the admin refused: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
   cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
-  `security.guard`), its sign-in pages `web/signin/`; identity add-ons `tagpup/web/identity/` (none yet). Also served: the Activity page (`/activity/`, the
+  `security.guard`), its sign-in pages `web/signin/` (and the person's own account, `/account`,
+  `tagpup/web/account_routes.py`); identity add-ons `tagpup/web/identity/` (none yet). Also served: the Activity page (`/activity/`, the
   background work of every library, loopback only; every run's lifecycle -- its claim, progress, failure and end -- is
   `services/job_runs.run`; why a run failed is one Failure, a kind and its sentence, of
   `services/job_runs.failure`, written in its row, and Needs you, `services/activity.needs_you`, reads the rows). The **CLI**

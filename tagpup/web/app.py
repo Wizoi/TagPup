@@ -30,7 +30,7 @@ from flask import Flask, Response, abort, g, request
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.logs import REQUESTS
-from tagpup.web import (accounts_routes, activity_routes, auth, face_routes, faces_page_routes, folder_routes, history_routes,
+from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, face_routes, faces_page_routes, folder_routes, history_routes,
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
                         roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
                         taxonomy_routes, workbench_routes)
@@ -44,9 +44,10 @@ PAGE = os.path.join("web", "tagpup")
 COMMON = "common"
 #: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome.
 SIGNIN = "signin"
-#: The pages anyone may open at a remote door: signing in, an invite, and what this site is and keeps (the
-#: homepage, privacy policy and terms a sign-in provider such as Google asks a published app for).
-SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/about": "about.html",
+#: The remote door's own pages: signing in, an invite, and what this site is and keeps (the homepage, privacy policy
+#: and terms a sign-in provider such as Google asks a published app for), which anyone may open; and the signed-in
+#: person's own account, /account (tagpup.web.auth.NEEDS says which is whose).
+SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/account": "account.html", "/about": "about.html",
                 "/privacy": "privacy.html", "/terms": "terms.html"}
 
 #: A page's own files and what they are sent as. They are never cached: a page that
@@ -146,6 +147,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(auth.asking)
     if door == security.REMOTE_DOOR:
         app.register_blueprint(auth.routes)
+        app.register_blueprint(account_routes.routes)
     _page_routes(app)
     # The gate outside who is asking, and who is asking outside the library's middleware: a request turned away while
     # the server drains, or by the remote door, opens no library.

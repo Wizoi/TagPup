@@ -160,17 +160,24 @@ def add_person(conn, login, email, display_name, is_admin, at, password_hash=Non
 
 
 def set_password(conn, person_id, password_hash, at, was=None):
-    """The person's password hash set; with `was`, only while it still is `was`. Rows changed."""
+    """The person's password hash set, and when (`at`; None keeps the last); with `was`, only while it still is `was`.
+    Rows changed."""
     if was is None:
         return conn.execute("UPDATE people SET password_hash = ?, password_changed_at = ? WHERE id = ?",
                             (password_hash, at, person_id)).rowcount
-    return conn.execute("UPDATE people SET password_hash = ? WHERE id = ? AND password_hash = ?",
-                        (password_hash, person_id, was)).rowcount
+    return conn.execute("UPDATE people SET password_hash = ?, password_changed_at = COALESCE(?, password_changed_at) "
+                        "WHERE id = ? AND password_hash = ?", (password_hash, at, person_id, was)).rowcount
 
 
 def disable(conn, person_id, at):
     return conn.execute("UPDATE people SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL",
                         (at, person_id)).rowcount
+
+
+def set_details(conn, person_id, display_name, email):
+    """The person's display name and email (case-folded, or None) set. Rows changed: 0 when both were so already."""
+    return conn.execute("UPDATE people SET display_name = ?, email = ? WHERE id = ? AND (display_name != ? OR email IS NOT ?)",
+                        (display_name, email, person_id, display_name, email)).rowcount
 
 
 def everyone(conn):
@@ -236,8 +243,17 @@ def end_session(conn, token_hash):
     return conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,)).rowcount
 
 
-def end_sessions_of(conn, person_id, expired_before=None):
-    """The person's sessions ended: every one, or with `expired_before` only those expired by then. Rows changed."""
+def sessions_elsewhere(conn, person_id, but, now):
+    """How many of the person's sessions but `but` (a token hash) have not expired at `now`."""
+    return conn.execute("SELECT COUNT(*) FROM sessions WHERE person_id = ? AND token_hash != ? AND expires_at > ?",
+                        (person_id, but, now)).fetchone()[0]
+
+
+def end_sessions_of(conn, person_id, expired_before=None, but=None):
+    """The person's sessions ended: every one, every one but the session `but` (a token hash), or with `expired_before`
+    only those expired by then. Rows changed."""
+    if but is not None:
+        return conn.execute("DELETE FROM sessions WHERE person_id = ? AND token_hash != ?", (person_id, but)).rowcount
     if expired_before is None:
         return conn.execute("DELETE FROM sessions WHERE person_id = ?", (person_id,)).rowcount
     return conn.execute("DELETE FROM sessions WHERE person_id = ? AND expires_at <= ?",
