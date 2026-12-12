@@ -107,6 +107,8 @@ class TheAdminSeesWhatWasLookedAt(Usage):
         self.assertEqual(200, status, found)
         self.assertEqual({"seen": 5, "opened": 1, "folders": 3, "people": 4}, found["totals"])
         self.assertTrue(found["recorded"])
+        self.assertEqual(self.ask("/library/api/usage/popular", period="30")[1]["photos"], found["popular"]["photos"],
+                         "the first photos come with the counts, from the one read")
         areas = [(area["name"], area["photos"], area["opened"], area["seen"]) for area in found["areas"]]
         self.assertEqual([("Cliffs", 1, 4, 3)], areas, "each folder by its own photos: Coast and the root hold no open")
         by_seen = self.ask("/library/api/usage/summary", period="30", rank="seen")[1]["areas"]

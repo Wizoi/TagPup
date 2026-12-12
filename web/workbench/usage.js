@@ -102,10 +102,11 @@ function folderRows(folders, counted, recursive = false) {
 function popularTab() {
     const { period, rank } = u();
     const query = `period=${period}&rank=${rank}`;
-    return Promise.all([ask(`/api/usage/summary?${query}`), ask(`/api/usage/popular?${query}&offset=0`)])
-        .then(([summary, popular]) => () => {
+    return ask(`/api/usage/summary?${query}`)   // its first photos too: one read of the period
+        .then(summary => () => {
             if (!summary.recorded) return [buildElement('p', { className: 'usage-empty', text: NOTHING })];
             const t = summary.totals;
+            const popular = summary.popular;
             const grid = buildElement('div', { className: 'usage-photos' }, popular.photos.map(photoCard));
             let offset = popular.next_offset;   // the server's: past a photo it dropped too
             const more = button('Show more', () => {

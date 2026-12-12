@@ -16,11 +16,11 @@ const LIBRARY = "hollow-farm";
 const AT = `http://localhost:8090/${LIBRARY}/workbench/#usage`;
 const DAYS = Array.from({ length: 30 }, (_, i) => `2026-03-${String(i + 1).padStart(2, "0")}`);
 
-const summary = (seen) => ({ success: true, recorded: true, totals: { seen, opened: 3, folders: 2, people: 2 },
-  areas: [{ id: 2, path: "D:\\Pictures\\Coast", name: "Coast", photos: 3, seen: 5, opened: 4, ms: 65000 }],
-  quiet: [{ id: 3, path: "D:\\Pictures\\Garden", name: "Garden", photos: 40 }] });
-const POPULAR = { success: true, more: false, total: 1, next_offset: 1, photos: [
+const POPULAR = { more: false, total: 1, next_offset: 1, photos: [
   { id: 7, name: "gull.jpg", folder: "D:\\Pictures\\Coast\\Cliffs", mtime: 1, seen: 3, opened: 4, ms: 65000, people: 2 }] };
+const summary = (seen, popular = POPULAR) => ({ success: true, recorded: true, totals: { seen, opened: 3, folders: 2, people: 2 },
+  areas: [{ id: 2, path: "D:\\Pictures\\Coast", name: "Coast", photos: 3, seen: 5, opened: 4, ms: 65000 }],
+  quiet: [{ id: 3, path: "D:\\Pictures\\Garden", name: "Garden", photos: 40 }], popular });
 const PEOPLE = { success: true, recording: true, detail_days: 90, days: DAYS, people: [
   { login: "wren", name: "Wren Holloway", role: "viewer", status: "", last_seen: "2026-03-30", active_days: 2,
     bars: DAYS.map(() => [1, 0]), seen: 3, opened: 3, ms: 60000, edits: 0, top_folder: { path: "D:\\Pictures\\Coast", name: "Coast" } },
@@ -41,8 +41,8 @@ async function usagePage(t, server) {
 }
 
 describe("the Usage view", () => {
-  test("Popular draws the counts, photos opening their folder in Browse, areas and quiet areas", async (t) => {
-    const server = new FakeServer().on("/api/usage/summary", summary(5)).on("/api/usage/popular", POPULAR);
+  test("Popular draws the counts, photos opening their folder in Browse, areas and quiet areas, from one ask", async (t) => {
+    const server = new FakeServer().on("/api/usage/summary", summary(5));
     const { document, text } = await usagePage(t, server);
     assert.equal(document.title, "TagPup - Usage");
     assert.match(text(), /5 photos seen, 3 opened, in 2 folders, by 2 people\./);
@@ -50,13 +50,14 @@ describe("the Usage view", () => {
     const photo = document.querySelector(".usage-photo");
     assert.equal(photo.getAttribute("href"), `/${LIBRARY}/?view=folder&value=${encodeURIComponent("D:\\Pictures\\Coast\\Cliffs")}&recursive=0`);
     assert.deepEqual([...document.querySelectorAll(".usage-folders .usage-folder")].map((a) => a.textContent), ["Coast", "Garden"]);
+    assert.deepEqual(server.urls().filter((u) => u.includes("/api/usage/")).map((u) => u.split("?")[0].split("/").pop()), ["summary"]);
   });
 
   test("Show more asks from the server's next offset, and a failed ask can be pressed again", async (t) => {
     const card = (id) => ({ ...POPULAR.photos[0], id, name: `heron-${id}.jpg` });
     let fail = true;
-    const server = new FakeServer().on("/api/usage/summary", summary(5)).on("/api/usage/popular", (url) => {
-      if (url.includes("offset=0")) return { success: true, more: true, total: 4, next_offset: 2, photos: [card(1)] };
+    const first = { more: true, total: 4, next_offset: 2, photos: [card(1)] };
+    const server = new FakeServer().on("/api/usage/summary", summary(5, first)).on("/api/usage/popular", () => {
       if (fail) return Promise.reject(new Error("down"));
       return { success: true, more: false, total: 4, next_offset: 4, photos: [card(3), card(4)] };
     });
@@ -70,8 +71,9 @@ describe("the Usage view", () => {
     fail = false;
     click(window, more);
     await flush(window, 8);
-    assert.ok(server.urls().filter((u) => u.includes("/api/usage/popular")).every((u) => /offset=(0|2)\b/.test(u)),
-      "asked from the server's next offset, past the photo it dropped");
+    const asked = server.urls().filter((u) => u.includes("/api/usage/popular"));
+    assert.ok(asked.length === 2 && asked.every((u) => /offset=2\b/.test(u)),
+      "the first photos came with the summary; Show more asked from the server's next offset, past the photo it dropped");
     assert.deepEqual([...document.querySelectorAll(".usage-photo-name")].map((n) => n.textContent),
       ["heron-1.jpg", "heron-3.jpg", "heron-4.jpg"]);
     assert.equal(more.hidden, true);

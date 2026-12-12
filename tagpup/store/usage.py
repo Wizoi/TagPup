@@ -154,32 +154,47 @@ def forget(conn, library, photo_ids):
 
 # --- what the admin reads ---
 
-def _summed(conn, library, since, by_who=False, who=None):
-    """{photo id, or (who, photo id) `by_who`: [seen, opened, ms, {who}]} of `library`'s rows (of `who` alone) from the
-    day `since` on ('' for everything kept): the days, and the months from its month on. Each table is grouped in its
-    primary key's order (library, photo_id, who), the period a filter (`+day`: by the day index a GROUP BY sorted the
-    38,156 photos of 30 days of 180,000 rows in 222 ms, against 64 by the key; timed 2026-12-12)."""
-    found = {}
-    for table, column, start in (("seen_days", "day", since), ("seen_months", "month", since[:7])):
-        query = ("SELECT photo_id, who, SUM(seen), SUM(opened), SUM(ms) FROM %s WHERE library = ? AND +%s >= ?%s "
-                 "GROUP BY photo_id, who" % (table, column, "" if who is None else " AND who = ?"))
-        for photo_id, person, seen, opened, ms in conn.execute(query, (library, start) + (() if who is None else (who,))):
-            counts = found.setdefault((person, photo_id) if by_who else photo_id, [0, 0, 0, set()])
-            counts[0], counts[1], counts[2] = counts[0] + seen, counts[1] + opened, counts[2] + ms
-            counts[3].add(person)
-    return found
+#: What separates the logins of a photo's rows in one text (group_concat): a login never holds a control character
+#: (tagpup.services.accounts refuses one).
+_APART = chr(31)
+
+
+def _period(since):
+    """(table, column, first) of the rows from the day `since` on ('' for everything kept): the days, and the months
+    from its month on. Each table is grouped in its primary key's order (library, photo_id, who), the period a filter
+    (`+day`: by the day index a GROUP BY sorted the 38,156 photos of 30 days of 180,000 rows in 222 ms, against 64 by the
+    key; timed 2026-12-12)."""
+    return (("seen_days", "day", since), ("seen_months", "month", since[:7]))
 
 
 def by_photo(conn, library, since):
     """(photo_id, seen, opened, ms, {who}) of each photo of `library` with a row from the day `since` on ('' for
-    everything kept)."""
-    return [(photo_id, *counts) for photo_id, counts in _summed(conn, library, since).items()]
+    everything kept): one row a photo from each table, its logins in one text (a year of 180,000 rows in 154 ms, against
+    230 a row a person; timed 2026-12-12)."""
+    found = {}
+    for table, column, start in _period(since):
+        query = ("SELECT photo_id, SUM(seen), SUM(opened), SUM(ms), group_concat(who, char(31)) FROM %s "
+                 "WHERE library = ? AND +%s >= ? GROUP BY photo_id" % (table, column))
+        for photo_id, seen, opened, ms, people in conn.execute(query, (library, start)):
+            counts = found.get(photo_id)
+            if counts is None:
+                found[photo_id] = [seen, opened, ms, set(people.split(_APART))]
+            else:
+                counts[0], counts[1], counts[2] = counts[0] + seen, counts[1] + opened, counts[2] + ms
+                counts[3].update(people.split(_APART))
+    return [(photo_id, *counts) for photo_id, counts in found.items()]
 
 
 def by_person_photo(conn, library, since, who=None):
     """(who, photo_id, seen, opened, ms) of each person (or `who` alone) and photo of `library` from `since` on."""
-    return [(person, photo_id, seen, opened, ms)
-            for (person, photo_id), (seen, opened, ms, _who) in _summed(conn, library, since, True, who).items()]
+    found = {}
+    for table, column, start in _period(since):
+        query = ("SELECT photo_id, who, SUM(seen), SUM(opened), SUM(ms) FROM %s WHERE library = ? AND +%s >= ?%s "
+                 "GROUP BY photo_id, who" % (table, column, "" if who is None else " AND who = ?"))
+        for photo_id, person, seen, opened, ms in conn.execute(query, (library, start) + (() if who is None else (who,))):
+            counts = found.setdefault((person, photo_id), [0, 0, 0])
+            counts[0], counts[1], counts[2] = counts[0] + seen, counts[1] + opened, counts[2] + ms
+    return [(person, photo_id, *counts) for (person, photo_id), counts in found.items()]
 
 
 def by_person_day(conn, library):

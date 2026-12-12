@@ -451,7 +451,8 @@ def summary(library, period, rank="opened"):
     photos seen and opened, the folders holding them, the people), areas: the AREAS folders ranked by `rank`, each by its
     OWN photos alone (never its subfolders', so the lines add up: owner-facing decision of the cut 2 review), quiet: the
     QUIET largest branches in which nothing was opened (the topmost folder of such a branch), recorded: whether anything
-    is, in any period}.
+    is, in any period, popular: Popular's first photos (popular's answer at offset 0)}: ONE read of each file serves the
+    view's first draw (B-1 of the cut 2 timing: two reads of a year's rows were 337-366 ms).
     Refused for a period or rank not offered; Unavailable when the usage file or the library cannot be read."""
     since, index, key = _since(period), _rank(rank), _key(library)
     rows, anything = store.read(file_of(library), lambda cursor: (
@@ -469,18 +470,24 @@ def summary(library, period, rank="opened"):
             "totals": {"seen": sum(1 for row in held if row[1]), "opened": sum(1 for row in held if row[2]),
                        "folders": len(direct), "people": len(set().union(*(row[4] for row in held)))},
             "areas": [_folder(folders[folder_id], direct[folder_id]) for folder_id in areas[:AREAS]],
-            "quiet": [_folder(each) for each in quiet[:QUIET]]}
+            "quiet": [_folder(each) for each in quiet[:QUIET]],
+            "popular": _ranked(library, held, folders, folder_of, index, 0)}
 
 
 def popular(library, period, rank="opened", offset=0):
     """Popular's photos for `library` in `period`: {photos: the POPULAR after the first `offset` ranked by `rank`, each
     {id, name, folder, mtime, seen, opened, ms, people}, more: whether more follow, next_offset: the offset of the next
     ask (past the photos ranked here, a photo the library has dropped since among them), total}. A photo with none of
-    `rank` is not ranked. Refused for a period or rank not offered; Unavailable when either file cannot be read."""
+    `rank` is not ranked. Show more's: the first are summary's. Refused for a period or rank not offered; Unavailable
+    when either file cannot be read."""
     since, index, key = _since(period), _rank(rank), _key(library)
-    offset = max(0, int(offset))
     rows = store.read(file_of(library), lambda cursor: store.by_photo(cursor, key, since), nothing=[])
     folders, folder_of = _of_library(library, _folders)
+    return dict(_ranked(library, rows, folders, folder_of, index, max(0, int(offset))), period=period, rank=rank)
+
+
+def _ranked(library, rows, folders, folder_of, index, offset):
+    """Popular's photos of `rows` (store.by_photo) ranked by the count at `index`, from `offset` (popular)."""
     ranked = [row for row in rows if row[0] in folder_of and row[1 + index] > 0]
     ranked.sort(key=lambda row: (-row[1 + index], -row[2], -row[1], -len(row[4]), row[0]))
     page = ranked[offset:offset + POPULAR]
@@ -491,7 +498,7 @@ def popular(library, period, rank="opened", offset=0):
             path, mtime = shown[photo_id]
             photos.append({"id": photo_id, "name": os.path.basename(path), "folder": folders[folder_of[photo_id]]["path"],
                            "mtime": mtime, "seen": seen, "opened": opened, "ms": ms, "people": len(people)})
-    return {"period": period, "rank": rank, "offset": offset, "photos": photos, "next_offset": offset + len(page),
+    return {"offset": offset, "photos": photos, "next_offset": offset + len(page),
             "more": len(ranked) > offset + POPULAR, "total": len(ranked)}
 
 
