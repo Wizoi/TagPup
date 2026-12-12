@@ -19,6 +19,7 @@ from test_this_pc_acts_as_its_owner import LOCAL, ThisPCActsAsItsOwner  # noqa: 
 
 from tagpup.services import accounts, collections  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.store import collections as store_collections  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 
@@ -155,6 +156,17 @@ class APersonKeepsCollections(Collections):
         self.assertNotEqual(vault, listed["cover"]["id"])
         mine = self.made(self.tern, "Tern's")
         self.assertEqual(1, self.post(self.tern, "/add", {"id": mine, "photos": [vault]})[1]["added"], "a contributor sees it")
+
+    def test_a_viewers_collection_of_twelve_thousand_photos_opens(self):
+        """More ids than one statement may bind (about 11,000 with the hidden tag's arms): each read in batches."""
+        self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        beach = self.made(self.wren, "Beach")
+        kept = [self.ids["Shore/dune.jpg"]] + list(range(10_000_000, 10_012_000))   # the rest deleted since
+
+        def seeded(conn):   # as the service writes the items of a photo it saw then
+            return store_collections.add_photos(conn, beach, kept, "2026-12-12T10:00:00+00:00")
+        self.assertEqual(len(kept), store_collections.write(collections.file_of(self.library), seeded))
+        self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["ids"])
 
     def test_this_pc_keeps_them_as_the_admins_and_refuses_with_no_admin(self):
         made = self.made(self.local, "Kept here", base_url=LOCAL)

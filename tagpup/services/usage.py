@@ -385,10 +385,7 @@ def _kept(cursor, tag, ids):
     there = view_store.existing_ids(cursor, ids)
     if not tag or not there:
         return there
-    conn, listed, out = view_store.withhold(cursor.connection, tag), sorted(there), set()
-    for start in range(0, len(listed), store.CHUNK):
-        out |= view_store.withheld_among(conn, listed[start:start + store.CHUNK])
-    return there - out
+    return there - view_store.withheld_among(view_store.withhold(cursor.connection, tag), there)
 
 
 def _rows(reports):

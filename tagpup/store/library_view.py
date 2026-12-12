@@ -123,12 +123,14 @@ def withheld_where(conn, column="p.id"):
 
 
 def withheld_among(conn, photo_ids):
-    """The ids of `photo_ids` a viewer's connection withholds (withhold). set(), with nothing read, on any other."""
-    ids = sorted(set(photo_ids))
-    withheld = _withheld_photos(conn, ids) if ids else None
-    if withheld is None:
-        return set()
-    return {photo_id for (photo_id,) in conn.execute(*withheld)}
+    """The ids of `photo_ids` a viewer's connection withholds (withhold), read in batches of CHUNK however many are
+    asked (a collection holds up to 20,000). set(), with nothing read, on any other."""
+    ids, found = sorted(set(photo_ids)), set()
+    if getattr(conn, _WITHHELD, None) is None:
+        return found
+    for start in range(0, len(ids), CHUNK):
+        found.update(photo_id for (photo_id,) in conn.execute(*_withheld_photos(conn, ids[start:start + CHUNK])))
+    return found
 
 
 def withheld_tags(conn, tags):
