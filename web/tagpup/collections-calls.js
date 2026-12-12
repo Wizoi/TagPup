@@ -36,12 +36,16 @@ export const readCards = (ids) => api.fetch(`/api/library/cards?ids=${ids.join('
 /** What an add says: the server's count. */
 export const addedSaid = (added, name) => `Added ${added.toLocaleString()} to ${name}.`;
 
+/** What a folder's add says: the server's count, 1 when the collection did not hold the folder and 0 when it did. */
+export const folderAddedSaid = (added, name) => (added > 0 ? `Added this folder to ${name}.` : `${name} already has this folder.`);
+
 /**
  * Which of `listed` (the light read's) to add to: a kept collection, 'new' (offered with `offerNew`), or null for
- * Cancel. One holding some of what is added says so.
+ * Cancel. One holding some of the `asked` photos says how many: "has it" (one asked), "has all", or "has N of M".
  */
-export function chooseCollection(listed, title, { offerNew = false } = {}) {
-    const words = (kept) => (kept.holding > 0 ? `${kept.name} (has ${kept.holding === 1 ? 'it' : kept.holding.toLocaleString()})` : kept.name);
+export function chooseCollection(listed, title, { offerNew = false, asked = 1 } = {}) {
+    const holds = (n) => (n === asked ? (asked === 1 ? 'has it' : 'has all') : `has ${n.toLocaleString()} of ${asked.toLocaleString()}`);
+    const words = (kept) => (kept.holding > 0 ? `${kept.name} (${holds(kept.holding)})` : kept.name);
     const choices = [...listed.map(kept => [String(kept.id), words(kept)]), ...(offerNew ? [['new', 'New collection']] : []), ['cancel', 'Cancel']];
     const primary = listed.length ? String(listed[0].id) : offerNew ? 'new' : 'cancel';
     return askOwner({ title, choices, primary, cancel: 'cancel', className: 'collection-choice' })
@@ -57,11 +61,12 @@ export function newCollection(send = sendCollections) {
 /**
  * `body` (`{photos: [ids]}` or `{folder}`) added to a collection the person picks, or to a new one: the list read
  * first (the light read, about `photos` when given: up to ASKABLE), then the question, then one write through `send`.
- * Resolves `{name, added}` (the server's count), or null when the person cancelled; rejects with the server's sentence.
+ * Resolves `{name, added}` (the server's count), or null when the person cancelled, or when `stillHere()` says, after the
+ * list was read, that the page moved on (the phone: another photo shown); rejects with the server's sentence.
  */
-export function addAsked(body, { title, photos = [], send = sendCollections }) {
+export function addAsked(body, { title, photos = [], send = sendCollections, stillHere = () => true }) {
     return readCollections(listPath(photos.length <= ASKABLE ? photos : []))
-        .then(({ collections }) => chooseCollection(collections, title, { offerNew: true }))
+        .then(({ collections }) => (stillHere() ? chooseCollection(collections, title, { offerNew: true, asked: photos.length || 1 }) : null))
         .then(chosen => (chosen === 'new' ? newCollection(send) : chosen))
         .then(kept => kept && send('add', { id: kept.id, ...body }).then(reply => ({ name: kept.name, added: reply.added })));
 }

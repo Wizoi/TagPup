@@ -34,7 +34,7 @@ async function phone(t) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
     .on("/api/collections/photos", (url) => OPENED[param(url, "id")])
-    .on("/api/collections/add", (url, body) => ({ added: body.photos.length }))
+    .on("/api/collections/add", () => ({ added: 0 }))   // not the 1 sent: the page says the server's count
     .on("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }))
     .on(LIST, (url) => ({ collections: url.includes("photos=")
       ? KEPT.map((kept) => ({ id: kept.id, name: kept.name, holding: kept.id === 1 ? 1 : 0 })) : KEPT }))
@@ -149,7 +149,20 @@ describe("The phone's add sheet", () => {
     assert.deepEqual(asked[0].choices, [["1", "Harbour summer (has it)"], ["2", "Kite days"], ["new", "New collection"], ["cancel", "Cancel"]]);
     assert.deepEqual(ctx.lists().filter((u) => u.includes("photos=")), ["/alpha/api/collections?photos=2"]);
     assert.deepEqual(ctx.adds(), [{ id: 2, photos: [2] }]);
-    assert.deepEqual(ctx.toasts(), ["Added 1 to Kite days."]);
+    assert.deepEqual(ctx.toasts(), ["Added 0 to Kite days."]);
+  });
+
+  test("Add to... read slowly, with another photo shown by then, asks nothing and adds nothing", async (t) => {
+    const ctx = await onPhoto(t, () => "2");
+    let release = null;
+    ctx.server.first(LIST, () => new Promise((resolve) => { release = () => resolve({ collections: KEPT }); }));
+    click(ctx.window, el(ctx, "photo-collect"));
+    await settle(ctx);
+    await ctx.press(el(ctx, "bar-back"));
+    release();
+    await settle(ctx);
+    assert.equal(ctx.dialogs.asked.filter((q) => q.title === "Add to a collection").length, 0, "asked about a photo no longer on screen");
+    assert.deepEqual(ctx.adds(), []);
   });
 
   test("New collection makes one and adds the photo to it; Cancel adds nothing", async (t) => {
@@ -157,7 +170,7 @@ describe("The phone's add sheet", () => {
     await ctx.press(el(ctx, "photo-collect"));
     assert.deepEqual(ctx.server.lastBody("/api/collections/create"), { name: "Lantern walk" });
     assert.deepEqual(ctx.adds(), [{ id: 3, photos: [2] }]);
-    assert.deepEqual(ctx.toasts(), ["Added 1 to Lantern walk."]);
+    assert.deepEqual(ctx.toasts(), ["Added 0 to Lantern walk."]);
 
     ctx.dialogs.answer = () => null;
     await ctx.press(el(ctx, "photo-collect"));

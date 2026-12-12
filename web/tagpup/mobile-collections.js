@@ -144,7 +144,7 @@ export function leaveCollections() {
 function addPhoto() {
     const id = photoShown();
     if (id === null) return null;
-    return addAsked({ photos: [id] }, { title: 'Add to a collection', photos: [id] })
+    return addAsked({ photos: [id] }, { title: 'Add to a collection', photos: [id], stillHere: () => photoShown() === id })
         .then(done => done && toast(addedSaid(done.added, done.name)),
             err => toast(failureSaid(err, 'Nothing was added: the server did not answer.')));
 }

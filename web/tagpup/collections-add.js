@@ -17,7 +17,7 @@ import { btnCollectFolder } from './elements.js';
 import { workFolder } from './looking.js';
 import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
-import { ASKABLE, addAsked, addedSaid, chooseCollection, listPath, newCollection, readCollections } from './collections-calls.js';
+import { ASKABLE, addAsked, addedSaid, chooseCollection, folderAddedSaid, listPath, newCollection, readCollections } from './collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 const SETTLE_MS = 250;
@@ -83,7 +83,7 @@ function addTo(kept, body) {
 function addSelection(choose) {
     const { ids, sentence } = selectedIds();
     if (!ids || !ids.length) return say(sentence || 'Nothing is selected.', true);
-    return choose().then(kept => addTo(kept, { photos: ids }));
+    return choose(ids.length).then(kept => addTo(kept, { photos: ids }));
 }
 
 const madeHere = () => newCollection(changeCollections)
@@ -94,13 +94,13 @@ function addFolder() {
     const folder = workFolder();
     if (!folder) return null;
     return addAsked({ folder }, { title: 'Add this folder to a collection', send: changeCollections })
-        .then(done => done && setStatus('ready', addedSaid(done.added, done.name)),
+        .then(done => done && setStatus('ready', folderAddedSaid(done.added, done.name)),
             err => setStatus('error', failureSaid(err, 'The folder was not added: the server did not answer.'), { transient: false }));
 }
 
 export function wireCollectionsPanel() {
     const held = (id, work) => byId(id).addEventListener('click', (event) => holdWhileAsked(event.currentTarget, work));
-    held('btn-collections-add', () => addSelection(() => chooseCollection(state.collections.listed, 'Add to a collection')));
+    held('btn-collections-add', () => addSelection((asked) => chooseCollection(state.collections.listed, 'Add to a collection', { asked })));
     held('btn-collections-new', () => addSelection(madeHere));
     btnCollectFolder.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, addFolder));
 }
