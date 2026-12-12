@@ -29,6 +29,10 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 #: The two doors an app may be (tagpup.web.app.create_app's `door`).
 LOCAL_DOOR, REMOTE_DOOR = "local", "remote"
 DOORS = (LOCAL_DOOR, REMOTE_DOOR)
+#: The public door: a remote door on a port of its own that refuses the admin (tagpup.web.app.create_app's `public`), the
+#: one a proxy open to the internet forwards to (Tailscale Funnel, a tunnel); the remote door proper stays the private
+#: address, a tailnet's (the plan's Q5: the admin is never reachable from the open internet). Recorded as a session's door.
+PUBLIC_DOOR = "public"
 
 #: The headers a proxy adds to what it forwards (a reverse proxy, `tailscale serve`, a tunnel): a request carrying one
 #: was not made by this PC's own browser, whatever address it came from (own_browser).
@@ -113,8 +117,14 @@ def refused_by_door(path):
 
 
 def door():
-    """The door of the app answering the request: LOCAL_DOOR or REMOTE_DOOR (tagpup.web.app.create_app)."""
+    """The door of the app answering the request: LOCAL_DOOR or REMOTE_DOOR (tagpup.web.app.create_app). The public door
+    is a remote door (is_public)."""
     return current_app.config.get("DOOR", LOCAL_DOOR)
+
+
+def is_public():
+    """Is the app answering the request the public door: a remote door that refuses the admin (PUBLIC_DOOR)?"""
+    return bool(current_app.config.get("PUBLIC"))
 
 
 def own_browser():
