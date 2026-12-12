@@ -44,7 +44,7 @@ NOT_A_PATH = frozenset({
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
     "days", "include_hidden", "kind", "what", "lease", "let_go", "level", "limit", "md", "media", "mode", "offset", "only_folder", "op", "order", "override",
-    "page", "page_writes_tags", "quiet", "raw", "reason", "recursive", "retire", "run", "runs", "scope", "seconds",
+    "page", "passcode", "page_writes_tags", "quiet", "raw", "reason", "recursive", "retire", "run", "runs", "scope", "seconds",
     "section", "shift_minutes", "show_matched", "size", "stamp", "text", "threshold", "title", "undo", "stored", "v",
     "values", "window", "year",
     # ids, names, tags (`among`: a cloud item, a tag alone or a person, services.today.among_of refuses a folder)

@@ -6,7 +6,7 @@
    scene's colours are the drawing's (common/icons/welcome-glow.svg behind the pup), the same in both sets as a photo's
    are. On a phone the scene becomes a band across the top and the card rises over its foot.
 
-   Inputs are 16 px and taller than a finger (--tap), so a phone neither zooms in on focus nor misses a press. */
+   The band, the brand line and the field are the share page's too (common/door.css). Inputs are 16 px and taller than a finger (--tap), so a phone neither zooms in on focus nor misses a press. */
 
 .door {
     margin: 0;
@@ -23,11 +23,8 @@
 /* The scene: an evening-gold wash with the pup in its glow, and one line of what this is. */
 .door-scene {
     position: relative;
-    display: grid;
-    place-items: center;
     overflow: hidden;
     padding: 3rem 2rem 6rem;
-    background: var(--accent) url("../common/icons/welcome-glow.svg") center / 100% 100% no-repeat;
 }
 
 .door-pup {
@@ -65,22 +62,6 @@
     gap: 1.25rem;
 }
 
-.door-brand {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin: 0;
-    font-size: 1.05rem;
-    font-weight: var(--weight-strong);
-    letter-spacing: 0.01em;
-    color: var(--text-primary);
-}
-
-.door-brand img {
-    width: 2rem;
-    height: 2rem;
-}
-
 .door h1 {
     margin: 0;
     font-size: clamp(1.75rem, 3vw, 2.25rem);
@@ -98,35 +79,6 @@
 .door form {
     display: grid;
     gap: 1rem;
-}
-
-.door-field {
-    display: grid;
-    gap: 0.4rem;
-    font-size: var(--text-small);
-    font-weight: var(--weight-strong);
-    color: var(--text-secondary);
-}
-
-.door-field input,
-.door-secret input {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: max(var(--tap), 3rem);
-    padding: 0 0.9rem;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
-    font: inherit;
-    font-size: 1rem;
-    font-weight: var(--weight-regular);
-}
-
-.door-field input:focus-visible {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent);
 }
 
 /* A password field with Show beside it: a mistyped password is the commonest failed sign-in on a phone. */

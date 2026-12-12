@@ -8,13 +8,27 @@ them (no clip: cut 3's), each id with its document id, as the link's items 1, 2,
 DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
 transaction); an ended link answers Ended (410), a token no link has NotFound (404).
 
+What the viewer page is told of a live link (`about`): its title, how many pictures it holds, and the name of the
+person who made it when the link shows it (show_name), nothing else. Each picture comes in two sizes: the grid's
+(images.PUBLIC_GRID_SIDE, `small`) and the viewer's.
+
 Every picture asks again (`picture`): item `n` of a live link, then whether the collection still holds that photo now --
 the library still has it, the library's hidden tag does not withhold it, it is still a photo item or under a folder item
 (collections.holding) and its row still has the document id it was frozen with (a restored library reuses ids; a rename keeps it) -- or
 NotFound, and that item's kept picture is dropped. The picture is made once for each link, item and row stamp
 (photos.public_copy: at most 2,048 px, from its pixels alone; a photo written since is made again) and kept in the
-collections file's folder, `shared/<link id>/`, so a second view reads no photo file; a link revoked takes its pictures
+collections file's folder, `shared/<link id>/` (the grid's in its `grid/`), so a second view reads no photo file; a link revoked takes its pictures
 with it, and an ended link's go at its next request, or when the admin lists or makes links.
+
+A link may carry a passcode (`make`), kept as scrypt by the sign-in's own hasher (accounts.hash_password). Its page's
+data and pictures are then let in (`let_in`) only by a pass. `unlock` admits every try, right or wrong, before its
+hash (accounts.admitted: PASSCODE_TRIES' 10 at one link from one address in 15 minutes), so
+neither the right passcode nor a crowd of wrong ones keeps the doors' threads hashing; then checks it under the sign-in
+limits' code (accounts.checked_under: PASSCODE_LIMIT's 5 wrong at one link from one address lock that address's tries
+there 15 minutes, even the right one; LINK_PASSCODE_LIMIT's 25 wrong from any addresses lock it for everyone) and gives
+a pass, a random token good for that link and that passcode alone for PASS_SECONDS. A pass is kept as its SHA-256 in
+this process's memory, as the limits are: a restart asks the passcode again. Past MOST_PASSES live passes a new one is
+refused (PASSES_FULL), never a viewer's pass let go.
 
 A token that no link has counts against the address that sent it: UNKNOWN_LIMIT's 30 in 10 minutes refuse that address
 further unknown tokens for 15 minutes (`lookup`; a live link still opens); one address is given at most PICTURE_RATE's
@@ -27,6 +41,8 @@ import hashlib
 import os
 import re
 import secrets
+import threading
+import time
 from typing import NamedTuple
 
 from tagpup.core import paths
@@ -51,8 +67,9 @@ MOST_TITLE = 80
 UNKNOWN_LIMIT = accounts.Limit(30, 10 * 60.0, 15 * 60.0)
 #: Pictures to one address: 30 a second.
 PICTURE_RATE = accounts.Limit(30, 1.0, 0.0)
-#: The folder, in the collections file's, that keeps each link's pictures.
+#: The folder, in the collections file's, that keeps each link's pictures, and the one in it of the grid's.
 PICTURES = "shared"
+GRID = "grid"
 
 NO_SUCH = "There is no such link"
 ENDED = "This link has ended"
@@ -60,7 +77,21 @@ NOTHING_TO_SHARE = "This collection holds no photo to share"
 HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
+#: A passcode's length, as the Share sheet takes one.
+PASSCODE_LENGTH = (6, 64)
+PASSCODE = "A passcode is %d to %d characters" % PASSCODE_LENGTH
+NEEDS_PASSCODE = "This link needs its passcode"
+WRONG_PASSCODE = "That passcode is not right"
+#: Passcode tries, right or wrong, each a hash: from one address at one link.
+PASSCODE_TRIES = accounts.Limit(10, 15 * 60.0, 0.0)
+#: Wrong passcodes: at one link from one address, as for one login; at one link from every address, more.
+PASSCODE_LIMIT = accounts.ACCOUNT_LIMIT
+LINK_PASSCODE_LIMIT = accounts.Limit(25, 15 * 60.0, 15 * 60.0)
+#: How long the right passcode lets a browser in, and the most live passes kept.
+PASS_SECONDS = 24 * 60 * 60
+MOST_PASSES = 10000
 TOO_MANY = "Too many requests came from here. Try again later."
+PASSES_FULL = "Too many people are viewing links just now. Try again later."
 
 
 class Ended(Exception):
@@ -72,6 +103,10 @@ class TooMany(Exception):
     (PICTURE_RATE). Answered 429."""
 
 
+class Closed(Exception):
+    """A passcode link asked without its pass (NEEDS_PASSCODE), or a wrong passcode (WRONG_PASSCODE): answered 401."""
+
+
 class Link(NamedTuple):
     """A live link, as a request for it is answered."""
     id: int
@@ -80,6 +115,9 @@ class Link(NamedTuple):
     library: str
     title: str
     count: int
+    made_by: str
+    show_name: bool
+    passcode_hash: str = None
 
 
 def _now():
@@ -113,14 +151,20 @@ def hidden_tag(library):
     return library_settings.of(library)[library_settings.HIDDEN_TAG] or None
 
 
-def make(library, owner, collection_id, title="", days=DEFAULT_DAYS):
-    """{id, token, path, count, expires_at}: a new link of the owner's collection, holding the photos it holds now that
-    the hidden tag does not withhold. The token is in this answer alone. Two at once on one collection are two links."""
+def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None, show_name=False):
+    """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
+    now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
+    to its viewers only when `show_name` is True (written into the row, whatever the table's default). The token is in
+    this answer alone. Two at once on one collection are two links."""
     if days not in EXPIRY_DAYS:
         raise Refused(HOW_LONG)
     title = title.strip() if isinstance(title, str) else ""
     if len(title) > MOST_TITLE:
         raise Refused(TITLE)
+    if passcode is not None and passcode != "" and (
+            not isinstance(passcode, str) or not PASSCODE_LENGTH[0] <= len(passcode) <= PASSCODE_LENGTH[1]):
+        raise Refused(PASSCODE)
+    passcode_hash = accounts.hash_password(passcode) if passcode else None
     frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
     if not frozen:
         raise Refused(NOTHING_TO_SHARE)
@@ -130,10 +174,12 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS):
     def made(conn):
         if collections_store.one(conn, owner, library.file_key, collection_id) is None:
             raise NotFound(collections.NO_SUCH)   # deleted since it was read
-        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen)
+        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen, passcode_hash,
+                         show_name is True)
     share_id = collections_store.write(collections.file_of(library), made)
     _sweep(library.folder, now)
-    return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at}
+    return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at,
+            "passcode": passcode_hash is not None}
 
 
 def revoke(data_folder, share_id):
@@ -193,7 +239,70 @@ def lookup(data_folder, token, address):
     if _ended(row, _now()):
         thumbs.remove_all(_pictures(data_folder, row[0]))
         raise Ended(ENDED)
-    return Link(row[0], row[1], row[5], row[6], row[4], row[7])
+    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10])
+
+
+_passes = {}   # a pass's SHA-256 -> (the home, the link's id, its passcode's hash then, until when: _tick's)
+_passes_guard = threading.Lock()
+
+
+def _tick():
+    return time.monotonic()
+
+
+def unlock(data_folder, link, passcode, address):
+    """A new pass to the live `link` for the right `passcode` asked from `address`, or None for a link with no passcode.
+    TooMany, the right passcode too, past the address's tries at the link, while the link is locked for the address
+    or for everyone, or (PASSES_FULL) past MOST_PASSES live passes; Closed(WRONG_PASSCODE) for a wrong one, counted
+    against both locks. A passcode longer than any is checked as an empty one."""
+    if link.passcode_hash is None:
+        return None
+    home, asker = paths.key(data_folder), accounts.address_key(address)
+    if not accounts.admitted(("passcode tries", home, link.id, asker), PASSCODE_TRIES):
+        raise TooMany(TOO_MANY)
+    keys = [(("passcode", home, link.id, asker), PASSCODE_LIMIT), (("passcode", home, link.id), LINK_PASSCODE_LIMIT)]
+    typed = passcode if isinstance(passcode, str) and len(passcode) <= PASSCODE_LENGTH[1] else ""
+    right = accounts.checked_under(keys, typed, link.passcode_hash)
+    if right is None:
+        raise TooMany(TOO_MANY)
+    if not right:
+        raise Closed(WRONG_PASSCODE)
+    token, now = secrets.token_urlsafe(TOKEN_BYTES), _tick()
+    with _passes_guard:
+        if len(_passes) >= MOST_PASSES:
+            for old in [old for old, kept in _passes.items() if kept[3] <= now]:
+                del _passes[old]
+            if len(_passes) >= MOST_PASSES:
+                raise TooMany(PASSES_FULL)
+        _passes[_hash(token)] = (home, link.id, link.passcode_hash, now + PASS_SECONDS)
+    return token
+
+
+def let_in(data_folder, link, passes):
+    """Nothing for a link with no passcode, or when one of `passes` (what the browser holds) is a pass to it, to its
+    passcode now, not yet over; else Closed(NEEDS_PASSCODE)."""
+    if link.passcode_hash is None:
+        return
+    held, now = (link_pass for link_pass in passes if isinstance(link_pass, str) and _TOKEN.match(link_pass)), _tick()
+    wanted = (paths.key(data_folder), link.id, link.passcode_hash)
+    with _passes_guard:
+        for link_pass in held:
+            kept = _passes.get(_hash(link_pass))
+            if kept is not None and kept[:3] == wanted and kept[3] > now:
+                return
+    raise Closed(NEEDS_PASSCODE)
+
+
+def about(data_folder, link):
+    """{title, count, shared_by}: what the viewer page shows of the live `link`, and nothing the link's options do not
+    allow: `shared_by`, the display name of the person who made it, only when it shows it (show_name) and they still
+    have an account; else the key is not there. Unavailable when the accounts file cannot be read."""
+    told = {"title": link.title, "count": link.count}
+    if link.show_name:
+        person = accounts.person_by_identity(accounts.file_in(data_folder), login=link.made_by)
+        if person is not None:
+            told["shared_by"] = person.display_name
+    return told
 
 
 def library_of(data_folder, link):
@@ -204,9 +313,9 @@ def library_of(data_folder, link):
     raise NotFound(NO_PICTURE)
 
 
-def picture(data_folder, link, n, address):
-    """The JPEG of item `n` of the live `link`, asked from `address`: kept from a view before, or made now from its
-    photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
+def picture(data_folder, link, n, address, small=False):
+    """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
+    made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
     longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
     Unavailable when its share does not answer."""
     if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
@@ -216,7 +325,8 @@ def picture(data_folder, link, n, address):
     item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
     if item is None:
         raise NotFound(NO_PICTURE)
-    (photo_id, document), folder = item, _pictures(data_folder, link.id)
+    (photo_id, document), whole = item, _pictures(data_folder, link.id)
+    folder = os.path.join(whole, GRID) if small else whole
     library = library_of(data_folder, link)
     try:
         held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], hidden_tag(library))
@@ -224,20 +334,21 @@ def picture(data_folder, link, n, address):
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
         row = None
     if row is None or row[0] != document:
-        thumbs.remove(folder, n)
+        thumbs.remove(whole, n)
+        thumbs.remove(os.path.join(whole, GRID), n)
         raise NotFound(NO_PICTURE)
     _stored, native, mtime, size = row
     key = thumbs.short_hash(document)
     kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
         return kept
-    data = photos.public_copy(native)
+    data = photos.public_copy(native, small)
     try:
         thumbs.write(folder, n, key, mtime, size, data)
     except OSError:
         pass   # a folder that cannot be written costs only the keeping
     if _revoked_meanwhile(data_folder, link.id):
-        thumbs.remove_all(folder)
+        thumbs.remove_all(whole)
     return data
 
 

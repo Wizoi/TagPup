@@ -426,13 +426,15 @@ def smaller_copy(photo_path, max_size, upright):
 #: The longest side of the picture a public link answers, in pixels (docs/plans/public-share-links.md; as a shared
 #: album's public website gives).
 PUBLIC_SIDE = 2048
+#: The longest side of a public link's grid picture: three a row on a phone at three device pixels a CSS pixel.
+PUBLIC_GRID_SIDE = 512
 
 
-def public_copy(photo_path):
-    """The picture a stranger holding a public link is given of a photo: upright, at most PUBLIC_SIDE on its longer
-    side, re-encoded from its pixels alone (_jpeg: no EXIF, GPS, XMP, IPTC, ICC or comment of the file goes with it).
-    Never the file itself."""
-    return smaller_copy(photo_path, PUBLIC_SIDE, True)
+def public_copy(photo_path, side=PUBLIC_SIDE):
+    """The picture a stranger holding a public link is given of a photo: upright, at most `side` (PUBLIC_SIDE, or
+    PUBLIC_GRID_SIDE for its grid) on its longer side, re-encoded from its pixels alone (_jpeg: no EXIF, GPS, XMP,
+    IPTC, ICC or comment of the file goes with it). Never the file itself."""
+    return smaller_copy(photo_path, side, True)
 
 
 def _jpeg(picture, quality):

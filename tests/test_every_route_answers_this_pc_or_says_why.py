@@ -41,7 +41,9 @@ OPEN = {
     "who is asking and what they may do: this PC, which may do everything, or the person signed in": "/api/me",
     "the version answering and whether it takes work, which a launcher asks before it drains": "/api/server",
     "what a page saw and opened, reported by a person signed in; this PC's own door records nothing": "/api/usage",
-    "a public link's title and pictures: anyone holding its token, whatever their address": "/s/ /s/<path:rest> /s/<token> /s/<token>/i/<int:n>",
+    "a public link's page, data and pictures: anyone holding its token, whatever their address":
+        "/s/ /s/<path:rest> /s/<token> /s/share.js /s/share.css /s/<token>/data /s/<token>/i/<int:n> /s/<token>/t/<int:n> "
+        "/s/<token>/passcode",
     A_LIBRARYS_PAGES: (
         "/api/databases /api/face-crop /api/face-matches "
         "/api/face-matches-unmatched /api/face/match /api/face/unmatch /api/faces/exclude /api/faces/excluded "

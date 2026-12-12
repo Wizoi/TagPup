@@ -109,7 +109,7 @@ class AStrangerOpensAPublicLink(PublicLinks):
         self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Lantern"}).refused)
         token, made = self.link(title="Beach days")
         self.assertEqual(3, made["count"])
-        page = self.open(made["path"])
+        page = self.open(made["path"] + "/data")
         self.assertEqual((200, "Beach days", 3), (page.status_code, page.get_json()["title"], page.get_json()["count"]))
         picture = self.open("/s/%s/i/1" % token)
         self.assertEqual((200, "image/jpeg"), (picture.status_code, picture.mimetype))
@@ -118,11 +118,11 @@ class AStrangerOpensAPublicLink(PublicLinks):
                             "the private address has no /s/")
         later = self.ids["Garden/rose.jpg"]
         self.post(self.local, "/add", {"id": self.beach, "photos": [later]}, base_url=LOCAL)
-        self.assertEqual(3, self.open(made["path"]).get_json()["count"], "frozen: a photo added later waits")
+        self.assertEqual(3, self.open(made["path"] + "/data").get_json()["count"], "frozen: a photo added later waits")
 
     def test_every_answer_under_s_keeps_search_engines_and_referrers_out(self):
         token, _made = self.link()
-        for path in ("/s/%s" % token, "/s/%s/i/1" % token, "/s/%s/i/99" % token, "/s/" + "A" * 43, "/s/x/y/z", "/s/"):
+        for path in ("/s/%s" % token, "/s/%s/data" % token, "/s/%s/t/1" % token, "/s/%s/i/1" % token, "/s/%s/i/99" % token, "/s/" + "A" * 43, "/s/x/y/z", "/s/"):
             reply = self.open(path)
             with self.subTest(path=path, status=reply.status_code):
                 self.assertEqual("noindex, nofollow, noimageindex", reply.headers.get("X-Robots-Tag"))
@@ -262,7 +262,7 @@ class AfterSharing(PublicLinks):
         self.assertEqual((1, []), (moved, skipped))
         picture = self.open("/s/%s/i/%d" % (token, n))
         self.assertEqual((200, "image/jpeg"), (picture.status_code, picture.mimetype), "its row keeps id and DocumentID")
-        self.assertEqual(3, self.open(made["path"]).get_json()["count"])
+        self.assertEqual(3, self.open(made["path"] + "/data").get_json()["count"])
 
     def test_an_expired_links_pictures_go_at_its_next_request(self):
         token, made = self.link(days=1)
@@ -311,9 +311,9 @@ class AfterSharing(PublicLinks):
         token, made = self.link()
         public_copy = share_links.photos.public_copy
 
-        def made_while_revoked(path):
+        def made_while_revoked(path, small=False):
             self.local.post("/api/shares/revoke", base_url=LOCAL, headers=SIGNED, json={"id": made["id"]})
-            return public_copy(path)
+            return public_copy(path, small)
         with mock.patch.object(share_links.photos, "public_copy", side_effect=made_while_revoked):
             self.assertEqual(200, self.open("/s/%s/i/1" % token).status_code, "the picture asked before the revoke")
         self.assertEqual((0, 410), (self.copies(made["id"]), self.open("/s/%s/i/1" % token).status_code))
