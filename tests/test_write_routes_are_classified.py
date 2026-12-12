@@ -52,6 +52,8 @@ ALLOWED = {
     "/api/collections/delete": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/add": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/remove": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
+    "/api/shares/make": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",
+    "/api/shares/revoke": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",
     "/api/usage/recording": "a setting of the home's usage file, never the library's",
     "/api/usage/clear": "deletes rows of the home's usage file, never the library's: no face, tag or photo",
     "/api/today/hide": "a setting of the library, what On This Day leaves out; no face, tag or tree is written",

@@ -423,6 +423,18 @@ def smaller_copy(photo_path, max_size, upright):
         return _jpeg(img, 85)
 
 
+#: The longest side of the picture a public link answers, in pixels (docs/plans/public-share-links.md; as a shared
+#: album's public website gives).
+PUBLIC_SIDE = 2048
+
+
+def public_copy(photo_path):
+    """The picture a stranger holding a public link is given of a photo: upright, at most PUBLIC_SIDE on its longer
+    side, re-encoded from its pixels alone (_jpeg: no EXIF, GPS, XMP, IPTC, ICC or comment of the file goes with it).
+    Never the file itself."""
+    return smaller_copy(photo_path, PUBLIC_SIDE, True)
+
+
 def _jpeg(picture, quality):
     """The JPEG bytes of `picture` (a Pillow image) with nothing of the file it was decoded from: every picture TagPup
     makes from a photo is pixels only. Pillow drops EXIF, XMP and ICC unless asked for them, but saves a decoded

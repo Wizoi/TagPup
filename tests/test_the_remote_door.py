@@ -764,14 +764,14 @@ class WhateverTheRole(RemoteDoor):
     def test_every_route_is_classified_for_roles(self):
         """A route added to the app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
         unclassified = sorted(
-            (rule.rule, method) for rule in self.app().url_map.iter_rules()
+            (rule.rule, method) for app in (self.app(), self.app(public=True)) for rule in app.url_map.iter_rules()
             for method in rule.methods - {"HEAD", "OPTIONS"}
             if (rule.rule, method) not in auth.NEEDS and not security.refused_by_door(rule.rule))
         self.assertEqual([], unclassified)
         self.assertEqual([], sorted(key for key in auth.BY_OP if key not in auth.NEEDS))
 
     def test_the_table_names_routes_there_are_and_nothing_this_pcs_alone(self):
-        rules = {(rule.rule, method) for rule in self.app().url_map.iter_rules()
+        rules = {(rule.rule, method) for app in (self.app(), self.app(public=True)) for rule in app.url_map.iter_rules()
                  for method in rule.methods}
         self.assertEqual([], sorted(key for key in auth.NEEDS if key not in rules))
         self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS if security.refused_by_door(rule)))

@@ -6,7 +6,9 @@ a library is shared, and a library copied to another machine must not carry who 
 own, as the usage and accounts files do: every .db file in the data folder is a library to the picker.
 
 Its schema has a version of its own, made whole by its first write (tagpup.store.home_file); a read of a file that is not
-there answers as nothing kept. Written only by tagpup.services.collections.
+there answers as nothing kept. Written only by tagpup.services.collections, and its public links (`shares`,
+`share_items`: version 2) by tagpup.services.share_links through tagpup.store.share_links. Deleting a collection revokes
+its links in the same transaction (`delete`).
 
 `owner` is a login; `library` the library's file name as the usage file keys it (Library.file_key). An id is
 AUTOINCREMENT, never reused; a rename keeps it. A later share link names a collection by a random token of its own,
@@ -24,8 +26,8 @@ from tagpup.store import home_file
 FOLDER = "collections"
 FILE = "collections.db"
 
-#: The version the code below reads and writes.
-SCHEMA_VERSION = 1
+#: The version the code below reads and writes: 2 added the public links (docs/plans/public-share-links.md).
+SCHEMA_VERSION = 2
 
 PHOTO, FOLDER_ITEM = "photo", "folder"
 
@@ -38,6 +40,23 @@ _TABLES = (
            position INTEGER NOT NULL, PRIMARY KEY (collection_id, kind, photo_id, folder)) WITHOUT ROWID""" % paths.COLLATE,
 )
 
+#: A public link of a collection (tagpup.services.share_links): its token stored as its SHA-256 alone, who made it and
+#: when, when it ends (NULL: never) or was revoked, the options a later cut's Share sheet sets, and the photos it holds,
+#: frozen when it was made (`share_items`: item `n`, from 1, is a photo id and its document id as its row held it then).
+_SHARES = (
+    """CREATE TABLE shares (id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE,
+           collection_id INTEGER NOT NULL, made_by TEXT NOT NULL, made_at TEXT NOT NULL, expires_at TEXT,
+           revoked_at TEXT, passcode_hash TEXT, download INTEGER NOT NULL DEFAULT 0,
+           captions INTEGER NOT NULL DEFAULT 0, dates INTEGER NOT NULL DEFAULT 0, show_name INTEGER NOT NULL DEFAULT 1,
+           clips INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', updated_at TEXT)""",
+    "CREATE INDEX shares_by_collection ON shares(collection_id)",
+    """CREATE TABLE share_items (share_id INTEGER NOT NULL, n INTEGER NOT NULL, photo_id INTEGER NOT NULL,
+           document_id TEXT NOT NULL, PRIMARY KEY (share_id, n)) WITHOUT ROWID""",
+)
+_TABLES += _SHARES
+#: A file of version 1 brought up to 2: the links' tables added, nothing else touched.
+_UPGRADES = {2: _SHARES}
+
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
 
@@ -49,7 +68,7 @@ def file_in(data_folder):
 
 #: Read and written through the home file's one owner (tagpup.store.home_file): `read(path, work, nothing)`, `write(path,
 #: work)`.
-_FILE = home_file.HomeFile("The collections file", _TABLES, SCHEMA_VERSION)
+_FILE = home_file.HomeFile("The collections file", _TABLES, SCHEMA_VERSION, _UPGRADES)
 read, write = _FILE.read, _FILE.write
 
 
@@ -93,8 +112,9 @@ def rename(conn, collection_id, name, now):
                         (name, now, collection_id, name)).rowcount
 
 
-def delete(conn, collection_id):
-    """The collection and its items deleted; collections deleted."""
+def delete(conn, collection_id, now):
+    """The collection and its items deleted, and its public links revoked at `now`; collections deleted."""
+    conn.execute("UPDATE shares SET revoked_at = ? WHERE collection_id = ? AND revoked_at IS NULL", (now, collection_id))
     conn.execute("DELETE FROM items WHERE collection_id = ?", (collection_id,))
     return conn.execute("DELETE FROM collections WHERE id = ?", (collection_id,)).rowcount
 

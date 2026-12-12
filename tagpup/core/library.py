@@ -187,7 +187,8 @@ FACES_PAGE = "faces"
 #: and a library called so would be read at /workbench/ as that page, as one called `faces` would be at /faces/; gui and gui_tagpup were the pages' folders before
 #: web/, kept so that no library takes a name an old bookmark or link still reaches for. The
 #: "library name" kind of tagpup.core.validation refuses them. `about`, `privacy` and `terms` are what a remote door shows anyone,
-#: `account` the signed-in person's own account (tagpup.web.app.SIGNIN_PAGES).
+#: `account` the signed-in person's own account (tagpup.web.app.SIGNIN_PAGES); `s` a public link, `robots.txt` the public
+#: door's (tagpup.web.share_routes).
 ROUTES = frozenset({ACTIVITY_PAGE, WORKBENCH_PAGE, FACES_PAGE, "api", "common", "gui", "gui_tagpup", "signin", "welcome",
-                    "about", "privacy", "terms", "account", "passkeys"})
+                    "about", "privacy", "terms", "account", "passkeys", "s", "robots.txt"})
 

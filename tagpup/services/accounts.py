@@ -33,6 +33,7 @@ import contextlib
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -770,27 +771,58 @@ def sign_out(path, token):
 
 # --- the sign-in limits ---
 
-class _Limit(NamedTuple):
+class Limit(NamedTuple):
+    """So many failures inside `window` seconds lock their key for `lock` seconds."""
     failures: int
     window: float
     lock: float
 
 
-ACCOUNT_LIMIT = _Limit(5, 15 * 60.0, 15 * 60.0)
-ADDRESS_LIMIT = _Limit(20, 15 * 60.0, 60 * 60.0)
+ACCOUNT_LIMIT = Limit(5, 15 * 60.0, 15 * 60.0)
+ADDRESS_LIMIT = Limit(20, 15 * 60.0, 60 * 60.0)
 #: The passkey ceremonies one address may begin before it signs in (a sign-in's or an invite's), in its window; each is
 #: a row of the file. No lock: the window's oldest leaving lets the next one in.
-BEGUN_LIMIT = _Limit(30, 15 * 60.0, 0.0)
+BEGUN_LIMIT = Limit(30, 15 * 60.0, 0.0)
 #: The most ceremonies pending at once (unexpired, unused), from every address: past it none is begun.
 PENDING_CEREMONIES = 200
 #: How often a person may be told an email is someone else's: as often as a password may be guessed, so EMAIL_TAKEN is
 #: no way to learn who has an account.
 TAKEN_LIMIT = ACCOUNT_LIMIT
 
+#: No Limit's window is longer: a counter whose newest failure is older than it counts nothing.
+LONGEST_WINDOW = 60 * 60.0
+#: Past this many counters, those whose window and lock are over are swept when a new one is kept, so a crowd of
+#: addresses that each try once leaves nothing behind (the next sweep at twice what is left, so it costs no more).
+MOST_KEYS = 10000
+
 _limits_guard = threading.Lock()
 _failures = {}     # key -> deque of ticks
 _in_flight = {}    # key -> sign-ins being checked now
 _locked_until = {}  # key -> tick
+_sweep_at = [MOST_KEYS]
+
+
+def address_key(address):
+    """The address a limit counts: an IPv6 address by its /64, as one phone or home holds the whole of one; any other
+    as given (None for none)."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address or None
+    if ip.version == 6 and ip.ipv4_mapped is None:
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return address
+
+
+def _seen(key, now):
+    """The failures kept of `key`, under the guard: a new counter first sweeps the old ones past _sweep_at."""
+    if key not in _failures and len(_failures) + len(_locked_until) >= _sweep_at[0]:
+        for old in [old for old, until in _locked_until.items() if until <= now]:
+            del _locked_until[old]
+        for old in [old for old, seen in _failures.items() if not seen or seen[-1] <= now - LONGEST_WINDOW]:
+            del _failures[old]
+        _sweep_at[0] = max(MOST_KEYS, 2 * (len(_failures) + len(_locked_until)))
+    return _failures.setdefault(key, deque())
 
 
 def _keys(path, login, address):
@@ -799,7 +831,7 @@ def _keys(path, login, address):
     address."""
     home = paths.key(path)
     by_login = [(("login", home, login), ACCOUNT_LIMIT)] if login is not None else []
-    return by_login + [(("address", home, address or None), ADDRESS_LIMIT)]
+    return by_login + [(("address", home, address_key(address)), ADDRESS_LIMIT)]
 
 
 def _locked(keys):
@@ -811,6 +843,8 @@ def _locked(keys):
 
 def _pruned(key, limit, now):
     """The key's failures inside its window; a key left with none, or whose lock is over, is dropped."""
+    if limit.window > LONGEST_WINDOW:
+        raise ValueError("a limit's window is at most LONGEST_WINDOW")
     if _locked_until.get(key, now + 1) <= now:
         del _locked_until[key]
     seen = _failures.get(key)
@@ -849,22 +883,49 @@ def _settle(keys, failed):
                 if key[0] == "login":
                     _failures.pop(key, None)
                 continue
-            _failures.setdefault(key, deque()).append(now)
-            if len(_failures[key]) >= limit.failures:
-                _locked_until[key] = now + limit.lock
-                _failures[key].clear()
+            if _counted(key, limit, now):
                 locked.append(key[0])
     return locked
 
 
+def _counted(key, limit, now):
+    """One failure of `key` kept, under the guard; True when it locked the key."""
+    _seen(key, now).append(now)
+    if len(_failures[key]) >= limit.failures:
+        _locked_until[key] = now + limit.lock
+        _failures[key].clear()
+        return True
+    return False
+
+
+def locked(key):
+    """Is the counter `key` locked now? The sign-in limits' code, asked by another door's own limit (a public link's
+    unknown tokens, tagpup.services.share_links): a key of its own kind, counted by `failed`."""
+    return _locked([(key, None)])
+
+
+def failed(key, limit):
+    """One failure counted against `key` under `limit` (pruned to its window first); True when it locked the key."""
+    now = _tick()
+    with _limits_guard:
+        _pruned(key, limit, now)
+        return _counted(key, limit, now)
+
+
+def admitted(key, limit):
+    """May one more go under `limit`, one with no lock (the window's oldest leaving lets the next in)? Counted when it
+    may. A ceremony begun (BEGUN_LIMIT), and a public link's pictures to one address (tagpup.services.share_links)."""
+    now = _tick()
+    with _limits_guard:
+        if _pruned(key, limit, now) >= limit.failures:
+            return False
+        _seen(key, now).append(now)
+        return True
+
+
 def _may_begin(path, address):
     """May the address begin one more ceremony before signing in (BEGUN_LIMIT)? Counted when it may."""
-    key, now = ("begun", paths.key(path), address or None), _tick()
-    with _limits_guard:
-        if _pruned(key, BEGUN_LIMIT, now) >= BEGUN_LIMIT.failures:
-            return False
-        _failures.setdefault(key, deque()).append(now)
-        return True
+    return admitted(("begun", paths.key(path), address_key(address)), BEGUN_LIMIT)
 
 
 def forget_limits():
@@ -873,6 +934,7 @@ def forget_limits():
         _failures.clear()
         _in_flight.clear()
         _locked_until.clear()
+        _sweep_at[0] = MOST_KEYS
 
 
 def sign_in(path, login, password, door, keep=False, user_agent=None, address=None, public=False):

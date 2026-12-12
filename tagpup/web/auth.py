@@ -114,6 +114,8 @@ NEEDS = {
             "POST"),
     # "Continue with Google": which providers are set, the redirect to one, and the way back from it.
     **_each(PUBLIC, "/api/signin/providers /api/signin/oidc/<provider>/start /api/signin/oidc/<provider>/callback"),
+    # A public link's title and pictures, and robots.txt: served at the public door only (tagpup.web.share_routes).
+    **_each(PUBLIC, "/s/ /s/<path:rest> /s/<token> /s/<token>/i/<int:n> /robots.txt"),
     **_each(VIEW, _PAGE_FILES),
     # The signed-in person's own passkeys: the page, the list, add and remove.
     **_each(VIEW, "/passkeys /api/passkeys"),
@@ -172,6 +174,9 @@ NEEDS = {
                    "/api/today/hide /api/today/unhide", "POST"),
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
                    "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
+    # Public links: made of the admin's own collection in a library, listed and revoked for the home.
+    **_each(ADMIN, "/api/shares/make /api/shares/revoke", "POST"),
+    **_each(ADMIN, "/api/shares"),
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable "
@@ -209,7 +214,8 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                                                 "/api/server", "/account", "/api/account", "/api/account/details",
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
                                                 "/passkeys", "/api/passkeys", "/api/passkeys/options",
-                                                "/api/passkeys/add", "/api/passkeys/remove"]
+                                                "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
+                                                "/api/shares/revoke"]
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 

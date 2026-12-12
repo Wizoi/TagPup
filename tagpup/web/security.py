@@ -64,6 +64,7 @@ _DESKTOP = "This PC's desktop and folders answer this PC only"
 USAGE_VIEWS = tuple("/api/usage/" + name for name in ("summary", "popular", "people", "person", "recording", "clear"))
 _USAGE = "What people look at is shown and changed from this PC, or by the admin signed in"
 _COLLECTIONS = "Collections are kept from this PC, or by a person signed in"
+_SHARES = "Public links are made and revoked from this PC, or by the admin signed in"
 
 THIS_PC_ONLY = (
     ("/api/library", _VIEWS),
@@ -82,6 +83,7 @@ THIS_PC_ONLY = (
     ("/api/accounts", "Accounts are managed from this PC, or by the admin signed in"),
     *((path, _USAGE) for path in USAGE_VIEWS),
     ("/api/collections", _COLLECTIONS),
+    ("/api/shares", _SHARES),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
     ("/api/browse-folder", _DESKTOP),
     ("/api/photo/open", _DESKTOP),
@@ -93,7 +95,7 @@ THIS_PC_ONLY = (
 #: On the remote door a signed-in person reaches them by their role (tagpup.web.auth.NEEDS); every other entry the
 #: remote door refuses whatever the role (refused_by_door).
 SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip", "/api/accounts",
-                 *USAGE_VIEWS, "/api/collections")
+                 *USAGE_VIEWS, "/api/collections", "/api/shares")
 
 #: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
 #: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724); a

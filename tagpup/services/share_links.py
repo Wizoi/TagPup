@@ -1,0 +1,248 @@
+"""Public links: anyone holding a link sees one collection's photos as stripped pictures, and nothing else of the library
+(docs/plans/public-share-links.md, cut 1).
+
+A link is made by the admin (the routes ask it: tagpup.web.auth.NEEDS) of a collection of their own, and **frozen**:
+`make` asks the one resolver, collections.photo_ids, with the library's hidden tag withheld, and keeps the photos among
+them (no clip: cut 3's), each id with its document id, as the link's items 1, 2, ... in the home's collections file (tagpup.store.share_links). Its token, 32 random bytes
+(secrets.token_urlsafe), is returned once and stored as its SHA-256 alone. A link ends when it expires (EXPIRY_DAYS,
+DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
+transaction); an ended link answers Ended (410), a token no link has NotFound (404).
+
+Every picture asks again (`picture`): item `n` of a live link, then whether the collection still holds that photo now --
+the library still has it, the library's hidden tag does not withhold it, it is still a photo item or under a folder item
+(collections.holding) and its row still has the document id it was frozen with (a restored library reuses ids; a rename keeps it) -- or
+NotFound, and that item's kept picture is dropped. The picture is made once for each link, item and row stamp
+(photos.public_copy: at most 2,048 px, from its pixels alone; a photo written since is made again) and kept in the
+collections file's folder, `shared/<link id>/`, so a second view reads no photo file; a link revoked takes its pictures
+with it, and an ended link's go at its next request, or when the admin lists or makes links.
+
+A token that no link has counts against the address that sent it: UNKNOWN_LIMIT's 30 in 10 minutes refuse that address
+further unknown tokens for 15 minutes (`lookup`; a live link still opens); one address is given at most PICTURE_RATE's
+30 pictures a second (`picture`); both by the sign-in limits' own code (tagpup.services.accounts: failed, locked,
+admitted; an IPv6 address counted by its /64).
+Nothing here logs or returns a token but `make`'s answer.
+"""
+import datetime
+import hashlib
+import os
+import re
+import secrets
+from typing import NamedTuple
+
+from tagpup.core import paths
+from tagpup.core import library as core_library
+from tagpup.core.library import Library
+from tagpup.core.result import NotFound, Refused
+from tagpup.files import thumbs
+from tagpup.services import accounts, collections, photos
+from tagpup.services import settings as library_settings
+from tagpup.store import collections as collections_store
+from tagpup.store import share_links as store
+
+#: The bytes of a token (secrets.token_urlsafe: 43 characters of the URL-safe alphabet).
+TOKEN_BYTES = 32
+_TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
+#: How long a link lives, in days, as the Share sheet offers it (None: until revoked), and the default.
+EXPIRY_DAYS = (1, 7, 30, None)
+DEFAULT_DAYS = 30
+#: The longest title a link may carry.
+MOST_TITLE = 80
+#: Unknown tokens from one address: 30 in 10 minutes refuse it for 15 minutes.
+UNKNOWN_LIMIT = accounts.Limit(30, 10 * 60.0, 15 * 60.0)
+#: Pictures to one address: 30 a second.
+PICTURE_RATE = accounts.Limit(30, 1.0, 0.0)
+#: The folder, in the collections file's, that keeps each link's pictures.
+PICTURES = "shared"
+
+NO_SUCH = "There is no such link"
+ENDED = "This link has ended"
+NOTHING_TO_SHARE = "This collection holds no photo to share"
+HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
+TITLE = "A link's title is at most %d characters" % MOST_TITLE
+NO_PICTURE = "There is no such picture"
+TOO_MANY = "Too many requests came from here. Try again later."
+
+
+class Ended(Exception):
+    """A link that expired or was revoked: answered 410."""
+
+
+class TooMany(Exception):
+    """An address refused for a while: unknown tokens for those it sent (UNKNOWN_LIMIT), pictures for asking too fast
+    (PICTURE_RATE). Answered 429."""
+
+
+class Link(NamedTuple):
+    """A live link, as a request for it is answered."""
+    id: int
+    collection_id: int
+    owner: str
+    library: str
+    title: str
+    count: int
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _text(instant):
+    return instant.isoformat(timespec="seconds")
+
+
+def _hash(token):
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def _file(data_folder):
+    return collections_store.file_in(data_folder)
+
+
+def _pictures(data_folder, share_id):
+    return os.path.join(data_folder, collections_store.FOLDER, PICTURES, str(share_id))
+
+
+def _ended(row, now):
+    """Has the link of `row` (store.by_hash's) ended at `now`?"""
+    _id, _collection, expires_at, revoked_at = row[:4]
+    return revoked_at is not None or (expires_at is not None and expires_at <= _text(now)) or row[5] is None
+
+
+def hidden_tag(library):
+    """The tag whose photos no link shows: the library's hidden tag (settings HIDDEN_TAG), as a viewer is not shown them."""
+    return library_settings.of(library)[library_settings.HIDDEN_TAG] or None
+
+
+def make(library, owner, collection_id, title="", days=DEFAULT_DAYS):
+    """{id, token, path, count, expires_at}: a new link of the owner's collection, holding the photos it holds now that
+    the hidden tag does not withhold. The token is in this answer alone. Two at once on one collection are two links."""
+    if days not in EXPIRY_DAYS:
+        raise Refused(HOW_LONG)
+    title = title.strip() if isinstance(title, str) else ""
+    if len(title) > MOST_TITLE:
+        raise Refused(TITLE)
+    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
+    if not frozen:
+        raise Refused(NOTHING_TO_SHARE)
+    now, token = _now(), secrets.token_urlsafe(TOKEN_BYTES)
+    expires_at = _text(now + datetime.timedelta(days=days)) if days else None
+
+    def made(conn):
+        if collections_store.one(conn, owner, library.file_key, collection_id) is None:
+            raise NotFound(collections.NO_SUCH)   # deleted since it was read
+        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen)
+    share_id = collections_store.write(collections.file_of(library), made)
+    _sweep(library.folder, now)
+    return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at}
+
+
+def revoke(data_folder, share_id):
+    """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing."""
+    if not isinstance(share_id, int) or isinstance(share_id, bool) or not 0 < share_id < 2 ** 63:
+        raise NotFound(NO_SUCH)
+    now = _text(_now())
+
+    def revoked(conn):
+        if store.by_id(conn, share_id) is None:
+            raise NotFound(NO_SUCH)
+        return store.revoke(conn, share_id, now)
+    changed = collections_store.write(_file(data_folder), revoked)
+    thumbs.remove_all(_pictures(data_folder, share_id))
+    return {"changed": changed}
+
+
+def listed(data_folder):
+    """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, live}]}:
+    every link of the home, newest first (the admin's view). A deleted collection's name and library are null."""
+    now = _now()
+    rows = collections_store.read(_file(data_folder), store.every, nothing=[])
+    _sweep(data_folder, now, rows)
+    return {"shares": [{"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
+                        "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
+                        "title": row[8], "count": row[9],
+                        "live": row[7] is None and (row[6] is None or row[6] > _text(now)) and row[2] is not None}
+                       for row in rows]}
+
+
+def _sweep(data_folder, now, rows=None):
+    """The kept pictures of every link that has ended dropped (one whose collection was deleted among them)."""
+    folder = os.path.join(data_folder, collections_store.FOLDER, PICTURES)
+    if not os.path.isdir(folder):   # unbounded: the home's own folder, not a photo
+        return
+    if rows is None:
+        rows = collections_store.read(_file(data_folder), store.every, nothing=[])
+    for row in rows:
+        if row[7] is not None or (row[6] is not None and row[6] <= _text(now)) or row[2] is None:
+            thumbs.remove_all(_pictures(data_folder, row[0]))
+
+
+def lookup(data_folder, token, address):
+    """The live Link `token` opens, asked from `address`, whatever that address's lock: viewers behind one address are
+    not locked out of a link they hold by a stranger beside them. NotFound for a token no link has (one not of a token's
+    shape is not looked up), counted against the address, or TooMany while the address is refused; Ended for one
+    expired, revoked or whose collection was deleted."""
+    row = None
+    if isinstance(token, str) and _TOKEN.match(token):
+        row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, _hash(token)))
+    if row is None:
+        key = ("share", paths.key(data_folder), accounts.address_key(address))
+        if accounts.locked(key):
+            raise TooMany(TOO_MANY)
+        accounts.failed(key, UNKNOWN_LIMIT)
+        raise NotFound(NO_SUCH)
+    if _ended(row, _now()):
+        thumbs.remove_all(_pictures(data_folder, row[0]))
+        raise Ended(ENDED)
+    return Link(row[0], row[1], row[5], row[6], row[4], row[7])
+
+
+def library_of(data_folder, link):
+    """The Library a link's collection is in: the data folder's file of its name. NotFound when it is gone."""
+    for name in os.listdir(data_folder):   # unbounded: the home's own folder, not a photo
+        if core_library.file_key(name) == link.library:
+            return Library(os.path.join(data_folder, name))
+    raise NotFound(NO_PICTURE)
+
+
+def picture(data_folder, link, n, address):
+    """The JPEG of item `n` of the live `link`, asked from `address`: kept from a view before, or made now from its
+    photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
+    longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
+    Unavailable when its share does not answer."""
+    if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
+        raise TooMany(TOO_MANY)
+    if not isinstance(n, int) or not 0 < n <= link.count:
+        raise NotFound(NO_PICTURE)
+    item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
+    if item is None:
+        raise NotFound(NO_PICTURE)
+    (photo_id, document), folder = item, _pictures(data_folder, link.id)
+    library = library_of(data_folder, link)
+    try:
+        held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], hidden_tag(library))
+        row = photos.shared_row(library, photo_id) if held else None
+    except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
+        row = None
+    if row is None or row[0] != document:
+        thumbs.remove(folder, n)
+        raise NotFound(NO_PICTURE)
+    _stored, native, mtime, size = row
+    key = thumbs.short_hash(document)
+    kept = thumbs.read(folder, n, key, mtime, size)
+    if kept is not None:
+        return kept
+    data = photos.public_copy(native)
+    try:
+        thumbs.write(folder, n, key, mtime, size, data)
+    except OSError:
+        pass   # a folder that cannot be written costs only the keeping
+    if _revoked_meanwhile(data_folder, link.id):
+        thumbs.remove_all(folder)
+    return data
+
+
+def _revoked_meanwhile(data_folder, share_id):
+    """Was the link revoked while its picture was made? Then what was kept for it goes with it."""
+    row = collections_store.read(_file(data_folder), lambda cursor: store.by_id(cursor, share_id))
+    return row is None or row[3] is not None
+

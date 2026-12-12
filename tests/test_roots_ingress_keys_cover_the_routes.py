@@ -69,7 +69,9 @@ RESOLVED_ELSEWHERE = {
 }
 
 #: URL variables of the routes, and no path.
-URL_VARIABLES = frozenset({"name", "change_id", "provider"})   # provider: a sign-in provider's name (oidc)
+#: provider: a sign-in provider's name (oidc); token, n and rest: a public link's token, its item, anything else under
+#: /s/ (tagpup.web.share_routes), none a path.
+URL_VARIABLES = frozenset({"name", "change_id", "provider", "token", "n", "rest"})
 
 #: Helpers that read a request parameter by a name their caller gives; the callers' literal names are read below.
 NAMED_BY_CALLER = {"_int_arg": 0, "int_arg": 0}
