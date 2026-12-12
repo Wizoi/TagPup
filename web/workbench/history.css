@@ -83,3 +83,7 @@
     align-items: center;
     gap: 12px;
 }
+
+/* The filter bar (history.js drawFilters): who, what, when, a folder, on one wrapping row. */
+.history-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.history-filter-folder { min-width: 16em; flex: 1 1 16em; }

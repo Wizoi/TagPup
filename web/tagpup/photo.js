@@ -2,6 +2,7 @@
 // forward, opening, rotating and deleting it.
 import { api } from './common/api.js';
 import { usage } from './common/usage.js';
+import { showLastChange } from './last-change.js';
 import { can } from './common/me.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -446,6 +447,7 @@ export function showPhoto(path) {
     showPhotoPath(photo);
     detailSize.textContent = fileSizeSaid(photo.size);
     showCamera(photo);
+    showLastChange(photo);
     // The same photo shown again -- a refresh -- keeps a title being typed, and a date (photo-write.js dateTakenChange).
     const typing = samePath(state.titleShown.path, path) && inputPhotoTitle.value !== state.titleShown.title;
     if (!typing) inputPhotoTitle.value = photo.title || '';
