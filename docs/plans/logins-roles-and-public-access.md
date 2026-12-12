@@ -437,17 +437,29 @@ below are what make that enough.
 - **What is public by it.** The sign-in and welcome pages and the shared files they load; everything else answers 401 or
   goes to `/signin`, and the version answering is told to no stranger (`auth.Dressed`).
 
-The commands, with the deployment's name (its private repository holds the values):
+- **A name of its own (owner, 2026-12-12).** The public name is not the PC's: a ts.net name is a machine's, and the
+  owner did not want the PC's own name public. A second Tailscale node, `tagpup`, runs on the same PC beside the
+  machine's own Tailscale (a second `tailscaled` in userspace networking, `-windows-mode=dev`, its own state folder and
+  pipe), and only it has Funnel on; the PC's own name keeps the tailnet-only doors. Its traffic reaches the public door
+  on loopback like any proxy's. Tailscale Services (`svc:`) would give a name without a node, but are tailnet-only:
+  Funnel takes a node.
+
+The commands, with the deployment's names (its private repository holds the values):
 
 ```
-setx TAGPUP_REMOTE_HOSTS "<pc>.<tailnet>.ts.net,<pc>.<tailnet>.ts.net:8443"   # the public name first: invite links use it
-setx TAGPUP_ALLOWED_HOSTS "<pc>.<tailnet>.ts.net:8090"                         # with its port, or the server will not start
-tailscale funnel --bg --https=443 http://127.0.0.1:8092
+:: the second node, once (a login link to approve), and at every logon after (a Startup entry that runs it hidden)
+tailscaled.exe -windows-mode=dev -tun=userspace-networking -statedir=%USERPROFILE%\.tagpup\tailscale-node -socket=\\.\pipe\tailscale-tagpup -port=0
+tailscale --socket=\\.\pipe\tailscale-tagpup up --hostname=tagpup --unattended
+tailscale --socket=\\.\pipe\tailscale-tagpup funnel --bg --https=443 http://127.0.0.1:8092
+:: the PC's own node: tailnet only
 tailscale serve --bg --https=8443 http://127.0.0.1:8091
+setx TAGPUP_REMOTE_HOSTS "tagpup.<tailnet>.ts.net,<pc>.<tailnet>.ts.net:8443"   # the public name first: invite links use it
+setx TAGPUP_ALLOWED_HOSTS "<pc>.<tailnet>.ts.net:8090"
 ```
 
-Then install again so the server starts with them. Off: `tailscale funnel --https=443 off`. Funnel needs HTTPS
-certificates and the `funnel` attribute in the tailnet's policy; on a personal tailnet both were on already.
+Then install again so the server starts with them. Off: the same `funnel --https=443 off` on the second node's
+socket. Funnel needs HTTPS certificates and the `funnel` attribute in the tailnet's policy; on a personal tailnet both
+were on already. Turn key expiry off for the `tagpup` node in the admin console, or it signs out after 180 days.
 
 ### Security implications, honestly
 
