@@ -234,13 +234,14 @@ UNDO_CHECKS.update(RETIRED)
 #: this PC's alone (security.THIS_PC_ONLY), or by the CLI, a script or a migration. Their undo asks the rank their making
 #: did: anyone who does not sees_all() is refused it (ADMINS_TO_UNDO, why_not), their own change included -- the admin
 #: capped at the public door, whom a change made at this PC is the own of (tagpup.web.auth.acting). Every other kind
-#: is one a contributor's route makes (tests/test_every_change_kind_has_an_undo_check.py names each).
+#: is one a contributor's route makes (tests/test_every_change_kind_has_an_undo_check.py names each); a kind no
+#: table names (kind_of None: only a test makes one) is refused as these are.
 ADMIN_ONLY = frozenset({
     *library_settings.STAMPS, library_settings.CHANGE, "migration %d: %s", retire_photo_vectors.VECTORS_OPERATION,
     journal.PERSON_DELETED, journal.PERSON_MERGED, tags_from_faces.OPERATION, baking.INDEX_OPERATION,
     sync.OPERATION, "rename tag", "remove tag", tagging.CLEAR_DUPLICATES, "smart rename",
     "smart rename: original names", "faces_from_tags", convert.OPERATION, convert.CARRIED, file_journal.DELETE,
-    roots_convert.SET, roots_convert.REMOVE, bulk_edit.OPERATIONS["delete"],
+    roots_convert.SET, roots_convert.REMOVE, bulk_edit.OPERATIONS["delete"], bulk_edit.OPERATIONS["shift"],
     # Every retired kind was a command's or a script's, but the bulk edits run as a job, a contributor's kind.
     *(set(RETIRED) - {"bulk people (job %d)", "bulk tags (job %d)"}),
 })
@@ -287,7 +288,7 @@ def why_not(conn, change_id):
         if journal.actor_of(conn, change_id) != actor.login():
             return NOT_YOURS
         described = journal.described(conn, change_id)
-        if described is not None and kind_of(described[0]) in ADMIN_ONLY:
+        if described is not None and kind_of(described[0]) in ADMIN_ONLY | {None}:
             return ADMINS_TO_UNDO
     why = _account(conn, change_id)
     if why and not actor.sees_all():

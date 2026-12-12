@@ -17,6 +17,7 @@ from test_the_remote_door import PASSWORD, REMOTE, SIGNED, RemoteDoor  # noqa: E
 
 from PIL import Image  # noqa: E402
 
+import page_writes  # noqa: E402
 import photo_rows  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import actor  # noqa: E402
@@ -149,7 +150,23 @@ class UndoingThisPCsChangesAway(ThisPCActsAsItsOwner):
             made = roots_service.set_root(self.library, "pictures", pictures, machine, apply=True)
         self.assertIsNone(made.refused, made.refused)
         self.this_pcs_root = self.newest()
-        self.assertEqual(("warden", "warden"), (self.actor_of(self.this_pcs_tag), self.actor_of(self.this_pcs_root)))
+        dawn = os.path.join(self.home.root, "dawn.jpg")
+        exif = Image.Exif()
+        exif[0x8769] = {0x9003: "2024:05:01 06:30:00"}   # DateTimeOriginal, in the Exif IFD
+        Image.new("RGB", (60, 30)).save(dawn, exif=exif)
+        conn = db.connect(self.library.path)
+        try:
+            photo_rows.add_read(conn, dawn, {"EXIF:DateTimeOriginal": "2024:05:01 06:30:00"})
+            conn.commit()
+        finally:
+            conn.close()
+        shifted = self.local.post("/library/api/library/bulk-edit", base_url=LOCAL, headers=SIGNED,
+                                  json=page_writes.shift([dawn], 30))
+        self.assertEqual(200, shifted.status_code, shifted.get_data(as_text=True))
+        self.this_pcs_shift = self.newest()
+        self.assertEqual("time shift", self.operation_of(self.this_pcs_shift))
+        self.assertEqual(("warden", "warden", "warden"), (self.actor_of(self.this_pcs_tag),
+                         self.actor_of(self.this_pcs_root), self.actor_of(self.this_pcs_shift)))
 
     def undo(self, client, change_id):
         return client.post("/library/api/history/%d/undo" % change_id, base_url=REMOTE, headers=SIGNED,
@@ -157,18 +174,20 @@ class UndoingThisPCsChangesAway(ThisPCActsAsItsOwner):
 
     def test_the_capped_admin_undoes_this_pcs_tag_but_not_its_root(self):
         capped, _ = self.signed_in("warden", app=self.app(public=True))
-        refused = self.undo(capped, self.this_pcs_root)
-        self.assertNotEqual(200, refused.status_code)
-        self.assertIn(journal_service.ADMINS_TO_UNDO, refused.get_data(as_text=True))
-        self.assertEqual(journal_service.ADMINS_TO_UNDO, self.listed(capped, REMOTE)[self.this_pcs_root]["why_not"],
-                         "History offers no Undo for it")
-        self.assertEqual("applied", self.status_of(self.this_pcs_root), "nothing undone")
+        for admins in (self.this_pcs_root, self.this_pcs_shift):
+            with self.subTest(change=self.operation_of(admins)):
+                refused = self.undo(capped, admins)
+                self.assertNotEqual(200, refused.status_code)
+                self.assertIn(journal_service.ADMINS_TO_UNDO, refused.get_data(as_text=True))
+                self.assertEqual(journal_service.ADMINS_TO_UNDO, self.listed(capped, REMOTE)[admins]["why_not"],
+                                 "History offers no Undo for it")
+                self.assertEqual("applied", self.status_of(admins), "nothing undone")
         undone = self.undo(capped, self.this_pcs_tag)
         self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
         self.assertEqual(1, undone.get_json()["changed"])
 
     def test_the_admin_at_the_private_address_undoes_both(self):
-        for change in (self.this_pcs_root, self.this_pcs_tag):
+        for change in (self.this_pcs_shift, self.this_pcs_root, self.this_pcs_tag):
             with self.subTest(change=change):
                 undone = self.undo(self.warden, change)
                 self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
@@ -179,6 +198,26 @@ class UndoingThisPCsChangesAway(ThisPCActsAsItsOwner):
         undone = self.undo(self.tern, terns)
         self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
         self.assertEqual("undone", self.status_of(terns))
+
+    def test_a_kind_no_table_names_is_refused_to_all_but_the_admin(self):
+        """Default deny: a change whose kind journal.UNDO_CHECKS does not hold (only a test makes one) is the
+        admin's to undo, even to the contributor who made it."""
+        terns = self.tagged(self.tern, "Kite", REMOTE)
+        conn = db.connect(self.library.path)
+        try:
+            conn.execute("UPDATE changes SET operation = ? WHERE id = ?", ("a kind no table names", terns))
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual(journal_service.ADMINS_TO_UNDO, self.listed(self.tern, REMOTE)[terns]["why_not"])
+        self.assertNotEqual(journal_service.ADMINS_TO_UNDO, self.listed(self.warden, REMOTE)[terns]["why_not"])
+
+    def operation_of(self, change_id):
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            return conn.execute("SELECT operation FROM changes WHERE id = ?", (change_id,)).fetchone()[0]
+        finally:
+            conn.close()
 
     def status_of(self, change_id):
         conn = db.connect(db.readonly_uri(self.library.path), uri=True)
