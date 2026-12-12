@@ -124,6 +124,17 @@ def _resolved(conn, items):
     return view_store.in_taken_order(taken), folders
 
 
+def _within(folders):
+    """Is a path under any of `folders` (natives)? Their keys made once here, a path's once a question: never a key for
+    each pair (a collection of 20,000 photo items and 50 folders)."""
+    keys = [paths.key(folder) for folder in folders]
+
+    def within(path):
+        path_key = paths.key(path)
+        return any(paths.keyed_under(path_key, folder_key) for folder_key in keys)
+    return within
+
+
 def _summary(conn, items, selected):
     """(count, its first photo's id or None, how many of `selected` -- {photo id: (path, taken)} -- it holds) of a
     collection, without reading its folders' photos: each folder counted (one under another folder item is in it already)
@@ -131,9 +142,7 @@ def _summary(conn, items, selected):
     as a photo item or by being under a folder item's path."""
     photos, folders = _photo_items(conn, items), [native for _item, native in _folder_items(conn, items) if native]
     kept = {photo_id for kind, photo_id, _folder in items if kind == store.PHOTO}
-
-    def in_folder(path):
-        return any(paths.is_under(path, folder) for folder in folders)
+    in_folder = _within(folders)
     count, firsts = 0, []
     for folder in folders:
         if not in_folder(folder):

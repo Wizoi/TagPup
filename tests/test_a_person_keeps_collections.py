@@ -20,7 +20,7 @@ from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL, ThisPCActsAsItsOwner  # noqa: E402
 
 from tagpup import config  # noqa: E402
-from tagpup.core import validation  # noqa: E402
+from tagpup.core import paths, validation  # noqa: E402
 from tagpup.services import accounts, collections  # noqa: E402
 from tagpup.services import faces as faces_service  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
@@ -250,6 +250,18 @@ class APersonKeepsCollections(Collections):
             self.assertEqual((400, collections.FULL % 2), (status, body["error"]))
             self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["held"], "nothing of the refused add")
             self.made(self.tern, "Tern's")   # another person's count is their own
+
+    def test_a_collection_of_many_photos_and_folders_is_listed_making_each_paths_key_once(self):
+        """Listing asks of each photo item whether a folder item holds it: each folder's key made once, each photo's
+        once, never one for each pair (50 folders and 20,000 photo items took 3.2 s so)."""
+        beach = self.made(self.wren, "Beach")
+        self.assertEqual(4, self.post(self.wren, "/add", {"id": beach, "photos": sorted(self.ids.values())})[1]["added"], "the Private one withheld")
+        for folder in ("Shore", os.path.join("Shore", "Rocks"), "Garden"):
+            self.assertEqual(1, self.post(self.wren, "/add", {"id": beach, "folder": os.path.join(self.home.root, folder)})[1]["added"])
+        with mock.patch.object(paths, "key", wraps=paths.key) as made:
+            listed = collections.listed(self.library, "wren")["collections"]
+        self.assertEqual([5], [kept["count"] for kept in listed], "the Private one too: nothing withheld here")
+        self.assertLessEqual(made.call_count, 2 * (3 + 4), "keys made in step with the 3 folders and 4 photos, not their pairs")
 
     def test_a_first_write_refused_leaves_the_home_readable(self):
         """The home's first collections write, refused inside its transaction, leaves a file of no schema behind: read
