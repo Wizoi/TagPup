@@ -154,28 +154,32 @@ def forget(conn, library, photo_ids):
 
 # --- what the admin reads ---
 
-#: One library's rows in a period: the days from a day on, and the months from that day's month on.
-_PERIOD = ("SELECT photo_id, who, seen, opened, ms FROM seen_days WHERE library = ? AND day >= ? "
-           "UNION ALL SELECT photo_id, who, seen, opened, ms FROM seen_months WHERE library = ? AND month >= ?")
-
-
-def _period(library, since):
-    return (library, since, library, since[:7])
+def _summed(conn, library, since, by_who=False, who=None):
+    """{photo id, or (who, photo id) `by_who`: [seen, opened, ms, {who}]} of `library`'s rows (of `who` alone) from the
+    day `since` on ('' for everything kept): the days, and the months from its month on. Each table is grouped in its
+    primary key's order (library, photo_id, who), the period a filter (`+day`: by the day index a GROUP BY sorted the
+    38,156 photos of 30 days of 180,000 rows in 222 ms, against 64 by the key; timed 2026-12-12)."""
+    found = {}
+    for table, column, start in (("seen_days", "day", since), ("seen_months", "month", since[:7])):
+        query = ("SELECT photo_id, who, SUM(seen), SUM(opened), SUM(ms) FROM %s WHERE library = ? AND +%s >= ?%s "
+                 "GROUP BY photo_id, who" % (table, column, "" if who is None else " AND who = ?"))
+        for photo_id, person, seen, opened, ms in conn.execute(query, (library, start) + (() if who is None else (who,))):
+            counts = found.setdefault((person, photo_id) if by_who else photo_id, [0, 0, 0, set()])
+            counts[0], counts[1], counts[2] = counts[0] + seen, counts[1] + opened, counts[2] + ms
+            counts[3].add(person)
+    return found
 
 
 def by_photo(conn, library, since):
-    """(photo_id, seen, opened, ms, people) of each photo of `library` with a row from the day `since` on ('' for
-    everything kept), people how many logins."""
-    return conn.execute("SELECT photo_id, SUM(seen), SUM(opened), SUM(ms), COUNT(DISTINCT who) FROM (%s) "
-                        "GROUP BY photo_id" % _PERIOD, _period(library, since)).fetchall()
+    """(photo_id, seen, opened, ms, {who}) of each photo of `library` with a row from the day `since` on ('' for
+    everything kept)."""
+    return [(photo_id, *counts) for photo_id, counts in _summed(conn, library, since).items()]
 
 
 def by_person_photo(conn, library, since, who=None):
     """(who, photo_id, seen, opened, ms) of each person (or `who` alone) and photo of `library` from `since` on."""
-    query, params = "SELECT who, photo_id, SUM(seen), SUM(opened), SUM(ms) FROM (%s)" % _PERIOD, _period(library, since)
-    if who is not None:
-        query, params = query + " WHERE who = ?", params + (who,)
-    return conn.execute(query + " GROUP BY who, photo_id", params).fetchall()
+    return [(person, photo_id, seen, opened, ms)
+            for (person, photo_id), (seen, opened, ms, _who) in _summed(conn, library, since, True, who).items()]
 
 
 def by_person_day(conn, library):
@@ -187,11 +191,6 @@ def by_person_day(conn, library):
 def months_of(conn, library):
     """{who: their last month} of `library`'s monthly totals: when a person not seen in the detail kept was last."""
     return dict(conn.execute("SELECT who, MAX(month) FROM seen_months WHERE library = ? GROUP BY who", (library,)))
-
-
-def people_in(conn, library, since):
-    """The logins with a row of `library` from the day `since` on, as a set."""
-    return {who for (who,) in conn.execute("SELECT DISTINCT who FROM (%s)" % _PERIOD, _period(library, since))}
 
 
 def anything(conn, library):

@@ -444,9 +444,8 @@ def summary(library, period, rank="opened"):
     in which nothing was opened (the topmost of such a branch), recorded: whether anything is, in any period}.
     Refused for a period or rank not offered; Unavailable when the usage file or the library cannot be read."""
     since, index, key = _since(period), _rank(rank), _key(library)
-    rows, people, anything = store.read(file_of(library), lambda cursor: (
-        store.by_photo(cursor, key, since), store.people_in(cursor, key, since), store.anything(cursor, key)),
-        nothing=([], set(), False))
+    rows, anything = store.read(file_of(library), lambda cursor: (
+        store.by_photo(cursor, key, since), store.anything(cursor, key)), nothing=([], False))
     folders, folder_of = _of_library(library, _folders)
     held = [row for row in rows if row[0] in folder_of]
     direct = _direct(held, folder_of)
@@ -462,7 +461,7 @@ def summary(library, period, rank="opened"):
     quiet.sort(key=lambda each: (-each["recursive"], each["path"]))
     return {"period": period, "rank": rank, "recorded": bool(anything),
             "totals": {"seen": sum(1 for row in held if row[1]), "opened": sum(1 for row in held if row[2]),
-                       "folders": len(direct), "people": len(people)},
+                       "folders": len(direct), "people": len(set().union(*(row[4] for row in held)))},
             "areas": [_folder(folders[folder_id], rolled[folder_id]) for folder_id in areas[:AREAS]],
             "quiet": [_folder(each) for each in quiet[:QUIET]]}
 
@@ -476,7 +475,7 @@ def popular(library, period, rank="opened", offset=0):
     rows = store.read(file_of(library), lambda cursor: store.by_photo(cursor, key, since), nothing=[])
     folders, folder_of = _of_library(library, _folders)
     ranked = [row for row in rows if row[0] in folder_of and row[1 + index] > 0]
-    ranked.sort(key=lambda row: (-row[1 + index], -row[2], -row[1], -row[4], row[0]))
+    ranked.sort(key=lambda row: (-row[1 + index], -row[2], -row[1], -len(row[4]), row[0]))
     page = ranked[offset:offset + POPULAR]
     shown = _of_library(library, lambda cursor: store.photos_shown(cursor, [row[0] for row in page]))
     photos = []
@@ -484,7 +483,7 @@ def popular(library, period, rank="opened", offset=0):
         if photo_id in shown:
             path, mtime = shown[photo_id]
             photos.append({"id": photo_id, "name": os.path.basename(path), "folder": folders[folder_of[photo_id]]["path"],
-                           "mtime": mtime, "seen": seen, "opened": opened, "ms": ms, "people": people})
+                           "mtime": mtime, "seen": seen, "opened": opened, "ms": ms, "people": len(people)})
     return {"period": period, "rank": rank, "offset": offset, "photos": photos,
             "more": len(ranked) > offset + POPULAR, "total": len(ranked)}
 
