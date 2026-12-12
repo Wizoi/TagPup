@@ -240,6 +240,72 @@ describe("Recent on the phone", () => {
     assert.equal(el(ctx, "recent-said").textContent, "");
   });
 
+  test("a chip whose read fails leaves the folders drawn; Show more asks their next page, not the chip's, and the chip is not left pressed", async (t) => {
+    let failing = false;
+    const ctx = await phone(t, (url) => (failing && new URL(url, "http://localhost").searchParams.get("among")
+      ? answer(500, { error: "The library is locked" }) : recentReply(url)));
+    await press(ctx, tab(ctx, "recent"));
+
+    failing = true;
+    await press(ctx, chips(ctx)[0]);
+    assert.equal(cards(ctx).length, 11, "the folders drawn stay");
+    assert.equal(chips(ctx)[0].getAttribute("aria-pressed"), "false", "the list is not Wren's, so no chip says it is");
+    assert.ok(hidden(ctx, "recent-all"));
+    failing = false;
+    await press(ctx, el(ctx, "recent-more"));
+    assert.equal(asked(ctx).at(-1).get("among"), null, "the next page of the list drawn");
+    assert.equal(asked(ctx).at(-1).get("offset"), "12");
+    assert.equal(names(ctx).at(-1), "Trail 13");
+    assert.equal(cards(ctx).length, 15);
+  });
+
+  test("a chip pressed while Show more is offered: Show more is not offered until the chip's folders are drawn, and nothing of the old list is joined to them", async (t) => {
+    const held = [];
+    const ctx = await phone(t, (url) => (new URL(url, "http://localhost").searchParams.get("among")
+      ? new Promise((resolve) => held.push(() => resolve(recentReply(url)))) : recentReply(url)));
+    await press(ctx, tab(ctx, "recent"));
+
+    click(ctx.window, chips(ctx)[0]);
+    await settle(ctx);
+    assert.ok(hidden(ctx, "recent-more"), "the list it would page is on its way out");
+    click(ctx.window, el(ctx, "recent-more"));
+    await settle(ctx);
+    held.shift()();
+    await settle(ctx);
+    assert.equal(names(ctx)[0], "Trail 1", "Wren's folders");
+    assert.equal(cards(ctx).length, 11);
+    assert.equal(asked(ctx).filter((q) => q.get("offset") !== "0").length, 0, "no page of the old list asked");
+  });
+
+  test("a failure is said above the cards, where the press was", async (t) => {
+    const ctx = await phone(t);
+    await press(ctx, tab(ctx, "recent"));
+    const said = el(ctx, "recent-said");
+    assert.ok(said.compareDocumentPosition(el(ctx, "recent-list")) & 4, "the line comes before the list");
+    assert.ok(el(ctx, "recent-chips").compareDocumentPosition(said) & 4, "after the chips");
+  });
+
+  test("more than 96 folders drawn by Show more stay drawn when Back reads them afresh", async (t) => {
+    const many = (url) => {
+      const q = new URL(url, "http://localhost").searchParams;
+      const limit = Number(q.get("limit"));
+      const offset = Number(q.get("offset") || 0);
+      const all = Array.from({ length: 130 }, (_, i) => folder(i, `Folder ${i}`, "2026:12:09 20:00:00", [pick(1000 + i)]));
+      return { folders: all.slice(offset, offset + limit), people: [], more: all.length > offset + limit, offset, limit, cloud: null };
+    };
+    const ctx = await phone(t, many);
+    await press(ctx, tab(ctx, "recent"));
+    for (let i = 0; i < 8; i += 1) await press(ctx, el(ctx, "recent-more"));
+    assert.equal(cards(ctx).length, 107, "108 folders, the first the top cover");
+
+    await press(ctx, cards(ctx)[99].querySelector(".recent-card-cover"));
+    ctx.window.history.back();
+    await settle(ctx);
+    assert.deepEqual(shown(ctx), ["recent"]);
+    assert.equal(asked(ctx).at(-1).get("limit"), "96");
+    assert.equal(cards(ctx).length, 107, "the fresh 96 do not replace them");
+  });
+
   test("another library chosen while Recent is read is another page: the first library's reply draws over nothing", async (t) => {
     let release;
     const ctx = await phone(t, (url) => new Promise((resolve) => { release = () => resolve(recentReply(url)); }));

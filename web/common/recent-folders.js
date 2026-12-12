@@ -22,6 +22,9 @@ export function recentPath(limit, offset = 0, among = null) {
     return `/api/library/recent-folders?${query.join('&')}`;
 }
 
+/** A reply as held: it records the `among` it was asked for, so Show more pages the list drawn, not the one a chip is on its way to. */
+export const heldReply = (answer, among) => ({ ...answer, among });
+
 /** The reply drawn with Show more's page (`answer`) after it: its folders and people added, its `more` the page's. */
 export function joinedReply(reply, answer) {
     return { ...reply, folders: [...reply.folders, ...answer.folders], more: answer.more, people: [...reply.people, ...answer.people] };

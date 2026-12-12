@@ -21,7 +21,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
-import { RECENT_LIMITS, folderExport, folderIds, folderPicture, hasPhotos, joinedReply, recentPath, spanSaid, whenChip }
+import { RECENT_LIMITS, folderExport, folderIds, folderPicture, hasPhotos, heldReply, joinedReply, recentPath, spanSaid, whenChip }
     from './common/recent-folders.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { closeExport, openExport } from './common/today-export.js';
@@ -61,7 +61,8 @@ function drawRecentSaid() {
     byId('recent-said').textContent = said;
     byId('recent-said').classList.toggle('problem-text', Boolean(failed));
     byId('recent-retry').classList.toggle('hidden', !failed || failedMore);
-    byId('recent-more').classList.toggle('hidden', !(reply && reply.more));
+    // Not offered while a read is out: the list it would page may be on its way out (a chip pressed).
+    byId('recent-more').classList.toggle('hidden', !(reply && reply.more) || busy);
     byId('recent-screen').setAttribute('aria-busy', String(busy));
 }
 
@@ -177,15 +178,19 @@ function drawRecent(added = null) {
     drawRecentSaid();
 }
 
-/** Ask the folders: `limit` from the top (narrowed or not), or (`more`) the next PAGE after those drawn, appended. */
-function askRecent({ more = false, limit = PAGE } = {}) {
+/**
+ * Ask the folders: `limit` from the top (narrowed or not), or (`more`) the next PAGE of the list drawn (its own `among`),
+ * appended; `keep`, a read afresh that does not replace more folders than it returns (Show more went past the server's last limit).
+ */
+function askRecent({ more = false, limit = PAGE, keep = false } = {}) {
     const recent = state.recent;
     const asked = ++recent.asked;
     const held = recent.reply;
     const offset = more && held ? held.folders.length : 0;
+    const among = offset ? held.among : recent.among;
     recent.busy = true;
     drawRecentSaid();
-    return api.fetch(recentPath(more ? PAGE : limit, offset, recent.among))
+    return api.fetch(recentPath(more ? PAGE : limit, offset, among))
         .then(res => api.answered(res, 'The recent folders could not be read.'))
         .then(answer => {
             if (asked !== recent.asked) return;
@@ -195,13 +200,17 @@ function askRecent({ more = false, limit = PAGE } = {}) {
                 drawRecent(answer.folders);
                 return;
             }
+            if (keep && held && held.among === among && held.folders.length > answer.folders.length) return drawRecentSaid();
             if (answer.cloud) recent.cloud = answer.cloud;
-            recent.reply = answer;
+            recent.reply = heldReply(answer, among);
             drawRecent();
         }, err => {
             if (asked !== recent.asked) return;
             // What was drawn stays; the failure is said, with Try again for the folders, Show more again for its page.
             Object.assign(recent, { busy: false, failed: failureSaid(err, 'The recent folders could not be read: the server did not answer.'), failedMore: Boolean(offset) });
+            // A chip's read that failed leaves the folders of the list drawn: the chips say that list's.
+            if (!offset && held) recent.among = held.among;
+            drawRecentChips();
             drawRecentSaid();
         });
 }
@@ -222,7 +231,7 @@ export function showRecent() {
         Object.entries(cssOf(recent.treatment)).forEach(([name, value]) => byId('recent-screen').style.setProperty(name, value));
     }
     if (recent.reply) drawRecent();
-    return askRecent({ limit: recentLimitFor(recent.reply) });
+    return askRecent({ limit: recentLimitFor(recent.reply), keep: true });
 }
 
 /** Another screen shown: the slideshow and the export put away, and no slideshow asked here opens after it. */
@@ -233,8 +242,8 @@ export function leaveRecent() {
 }
 
 export function wireRecent() {
-    byId('recent-retry').addEventListener('click', () => askRecent({ limit: recentLimitFor(state.recent.reply) }));
-    byId('recent-more').addEventListener('click', () => askRecent({ more: true }));
+    byId('recent-retry').addEventListener('click', () => askRecent({ limit: recentLimitFor(state.recent.reply), keep: true }));
+    byId('recent-more').addEventListener('click', () => { if (!state.recent.busy) askRecent({ more: true }); });
     byId('recent-all').addEventListener('click', () => narrowRecent(null));
     byId('recent-chips').addEventListener('click', (event) => {
         const chip = event.target.closest('.today-chip');
