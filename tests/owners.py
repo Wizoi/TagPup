@@ -242,6 +242,11 @@ SCENARIOS = {
             "folders (one gone marked) and photos with Slideshow, Back returns, a folder opens live in the Grid; a reply "
             "landing after another tab or Back is not drawn; a photo's Add to... adds it once however fast the taps, to "
             "one picked or a new one, the server's count said."),
+    "V47": ("views", "After a day out the owner taps Recent, the phone's tab beside Today: the newest folder large with its "
+            "title, dates and count, the cloud's chips in a row and a card a folder; rapid presses are one step and one "
+            "read, Back is Today; a card opens the folder's own photos in the Grid and Back is Recent drawn at once; a chip "
+            "narrows the folders and Show more asks the next of them; Slideshow and Share as the desktop offers them; a read "
+            "that fails says so with Try again; a slow reply after a newer ask is not drawn; another library is another page."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -543,6 +548,7 @@ _SCENARIO_FILES = {
     "V44": "scenario-recent",
     "V45": "scenario-keeping-collections",
     "V46": "scenario-keeping-collections-on-the-phone",
+    "V47": "scenario-recent-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

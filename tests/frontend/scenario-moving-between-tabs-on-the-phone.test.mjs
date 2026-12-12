@@ -1,7 +1,8 @@
 /**
  * Owner scenario: on the phone page (web/tagpup/mobile.html, docs/plans/phone-redesign.md cut 1) the owner moves
  * between its screens by the bar of tabs at the foot of the screen (web/tagpup/mobile-tabs.js): Today (mobile-today.js,
- * docs/plans/on-this-day.md cut 6), Library (Browse) and Collections. The Grid has no tab of its own (the owner, 2026-12-12):
+ * docs/plans/on-this-day.md cut 6), Recent beside it (mobile-recent.js, docs/plans/recent-redesign.md cut B; what it shows is
+ * scenario-recent-on-the-phone's), Library (Browse) and Collections. The Grid has no tab of its own (the owner, 2026-12-12):
  * Library's All photos opens it on the whole library, newest first, and Library is lit over it; its Filter is the chip
  * above the grid (web/tagpup/mobile-filter.js). The list of libraries is the top bar's library pill's
  * (docs/plans/workbench-first-slice.md, S6), a step among the tabs' steps, no tab lit on it.
@@ -72,14 +73,14 @@ async function phone(t, url = PHONE_PAGE) {
 afterEach(() => closeAllApps());
 
 describe("moving between the tabs of the phone page", () => {
-  test("a page on a library opens on Today: the bar of three, Today lit; All photos opens the Grid newest first, Library lit, its Filter chip the sheet", async (t) => {
+  test("a page on a library opens on Today: the bar of four, Today lit; All photos opens the Grid newest first, Library lit, its Filter chip the sheet", async (t) => {
     const ctx = await phone(t);
     const sheetOpen = () => !el(ctx, "filter-sheet").classList.contains("hidden");
 
     assert.deepEqual(shown(ctx), ["today"]);
     assert.ok(barShown(ctx));
     assert.deepEqual([...ctx.document.querySelectorAll("#tabs [data-tab]")].map((b) => b.textContent),
-      ["Today", "Library", "Collections"]);
+      ["Today", "Recent", "Library", "Collections"]);
     assert.deepEqual(lit(ctx), ["today"]);
     assert.equal(tab(ctx, "library"), null, "the list of libraries is the top bar's pill, not a tab");
     assert.equal(el(ctx, "bar-library-name").textContent, "alpha", "the pill names the library");
