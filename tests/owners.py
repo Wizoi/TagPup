@@ -236,7 +236,12 @@ SCENARIOS = {
     "V45": ("views", "A person keeps collections: the rail's Collections lists their own in this library, one opened shows "
             "its folders (one gone marked, with Remove) and its photos, with Slideshow and Remove; a slow reply for a "
             "collection left is not drawn; this PC with no admin says the server's sentence; another library's page asks "
-            "its own; the panel says which hold the selection, adds it at once to one or a new one, rapid clicks one write."),
+            "its own; the panel says which hold the selection, adds it at once to one or a new one, rapid clicks one write; "
+            "a folder's Actions menu adds the folder to one picked or made, the server's count said, rapid clicks one write."),
+    "V46": ("views", "A person keeps collections on the phone: the Collections tab lists their own, a tile opens one to its "
+            "folders (one gone marked) and photos with Slideshow, Back returns, a folder opens live in the Grid; a reply "
+            "landing after another tab or Back is not drawn; a photo's Add to... adds it once however fast the taps, to "
+            "one picked or a new one, the server's count said."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -523,6 +528,7 @@ _SCENARIO_FILES = {
     "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
     "V44": "scenario-recent",
     "V45": "scenario-keeping-collections",
+    "V46": "scenario-keeping-collections-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

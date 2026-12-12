@@ -1,5 +1,7 @@
 # Collections
 
+Status: done (2026-12-12). Cut 1 and cut 2 merged; cut 3 (the phone's tab and add sheet, a folder's Actions menu) built.
+
 Owner's request (2026-12-12): each person keeps collections of photos, folders and videos they mark, names them, and
 reaches them from a Collections button on the left rail, viewing the items together, also as a slideshow. Later
 actions (sharing first: docs/plans/public-share-links.md) hang off a collection.
