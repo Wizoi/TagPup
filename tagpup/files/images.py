@@ -420,9 +420,17 @@ def smaller_copy(photo_path, max_size, upright):
         if img.mode != "RGB":
             img = img.convert("RGB")
         img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
-        out = io.BytesIO()
-        img.save(out, format="JPEG", quality=85)
-        return out.getvalue()
+        return _jpeg(img, 85)
+
+
+def _jpeg(picture, quality):
+    """The JPEG bytes of `picture` (a Pillow image) with nothing of the file it was decoded from: every picture TagPup
+    makes from a photo is pixels only. Pillow drops EXIF, XMP and ICC unless asked for them, but saves a decoded
+    image's JPEG comment (its COM segment) unless told not to, and a comment can hold a name (docs/plans/
+    public-share-links.md)."""
+    out = io.BytesIO()
+    picture.save(out, format="JPEG", quality=quality, comment=b"")
+    return out.getvalue()
 
 
 def placeholder_jpeg():
@@ -434,8 +442,7 @@ def placeholder_jpeg():
     draw.line((60, 45, 140, 105), fill=(150, 150, 150), width=3)
     draw.line((60, 105, 140, 45), fill=(150, 150, 150), width=3)
     out = io.BytesIO()
-    picture.save(out, format="JPEG", quality=70)
-    return out.getvalue()
+    return _jpeg(picture, 70)
 
 
 def opened(photo_path, upright):
@@ -576,6 +583,4 @@ def crop_jpeg(crop):
     if max(crop.size) > CROP_SIZE:
         crop = crop.copy()
         crop.thumbnail((CROP_SIZE, CROP_SIZE), Image.Resampling.LANCZOS)
-    out = io.BytesIO()
-    crop.save(out, format="JPEG", quality=CROP_QUALITY)
-    return out.getvalue()
+    return _jpeg(crop, CROP_QUALITY)

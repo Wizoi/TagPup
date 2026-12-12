@@ -23,6 +23,7 @@ from unittest import mock
 
 from PIL import Image
 
+from tagpup.files import images
 from tagpup.store import db
 from tagpup.web import app as web
 
@@ -87,6 +88,19 @@ class ServingAPhoto(unittest.TestCase):
         reply = self.get("faces", self.photo, "100")
         self.assertEqual((reply.status_code, self.shown_size(reply)), (200, (60, 30)))
         self.assertEqual(reply.headers["Cache-Control"], "private, no-store")
+
+    def test_a_camera_s_comment_is_in_no_picture_made_from_the_photo(self):
+        # A camera or app may write a JPEG comment (its COM segment), and a comment can hold a name. A smaller copy is
+        # a picture made from the pixels: what TagPup sends any page, and what a public link will send a stranger
+        # (docs/plans/public-share-links.md), so it carries none of it; nor does a face's crop.
+        commented = os.path.join(self.dir, "commented.jpg")
+        Image.new("RGB", (60, 30), (200, 120, 40)).save(commented, comment=b"Rowan Thackeray at home")
+        for kind in ("tagpup", "faces"):
+            reply = self.get(kind, commented, "40")
+            self.assertEqual(reply.status_code, 200, kind)
+            self.assertNotIn(b"Thackeray", reply.data, kind)
+        with Image.open(commented) as photo:
+            self.assertNotIn(b"Thackeray", images.crop_jpeg(photo.crop((0, 0, 30, 30))))
 
     def test_the_file_itself_without_a_size(self):
         for kind in ("tagpup", "faces"):
