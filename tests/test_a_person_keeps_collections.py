@@ -1,0 +1,169 @@
+"""A person keeps collections (Integration, I32; docs/plans/collections.md, cut 2): photos and folders they mark, by name,
+in one library, through the routes at the remote door and at this PC, each in a home of its own through Flask's test
+client. Two tabs adding the same photo, and rapid clicks on Add, keep one item; a photo deleted drops out; a folder
+renamed outside the app shows missing, with Remove; another library holds its own; another person's id is 404 with the
+body of one that is not there; a viewer makes one; a photo under the hidden tag is withheld from a viewer inside their
+collection, held or through a folder; this PC keeps them as the admin's, and refuses with a sentence when there is no
+admin. Rows are seeded as the indexer stores them (tests/photo_rows.py); fictional names only.
+"""
+import os
+import sys
+import unittest
+
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo_rows  # noqa: E402
+from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
+from test_this_pc_acts_as_its_owner import LOCAL, ThisPCActsAsItsOwner  # noqa: E402
+
+from tagpup.services import accounts, collections  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.store import db  # noqa: E402
+from tagpup.store import photos as store_photos  # noqa: E402
+
+JUNE = {"EXIF:DateTimeOriginal": "2020:06:14 10:00:00"}
+MAY = {"EXIF:DateTimeOriginal": "2020:05:01 10:00:00"}
+
+
+class Collections(ThisPCActsAsItsOwner):
+    def setUp(self):
+        super().setUp()
+        self.wren, _ = self.signed_in("wren")
+        self.ids = {name: self.add_photo(name, tags) for name, tags in (
+            ("Shore/dune.jpg", JUNE), ("Shore/pier.jpg", MAY), ("Shore/Rocks/gull.jpg", {}),
+            ("Shore/vault.jpg", dict(JUNE, **{"XMP:Subject": ["Private"]})), ("Garden/rose.jpg", {}))}
+        self.shore = os.path.join(self.home.root, "Shore")
+
+    def add_photo(self, name, metadata):
+        path = os.path.join(self.home.root, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.new("RGB", (40, 20)).save(path)
+        conn = db.connect(self.library.path)
+        try:
+            photo_id = photo_rows.add_read(conn, path, metadata)
+            conn.commit()
+        finally:
+            conn.close()
+        return photo_id
+
+    def post(self, client, rule, body, base_url=REMOTE, library="library"):
+        reply = client.post("/%s/api/collections%s" % (library, rule), base_url=base_url, headers=SIGNED, json=body)
+        return reply.status_code, reply.get_json()
+
+    def get(self, client, rule="", base_url=REMOTE, library="library", **query):
+        reply = client.get("/%s/api/collections%s" % (library, rule), base_url=base_url, query_string=query)
+        return reply.status_code, reply.get_json()
+
+    def made(self, client, name, base_url=REMOTE, library="library"):
+        status, body = self.post(client, "/create", {"name": name}, base_url, library)
+        self.assertEqual(200, status, body)
+        return body["id"]
+
+    def opened(self, client, collection_id, base_url=REMOTE):
+        status, body = self.get(client, "/photos", base_url, id=str(collection_id))
+        self.assertEqual(200, status, body)
+        return body
+
+
+class APersonKeepsCollections(Collections):
+    def test_two_tabs_and_rapid_clicks_adding_the_same_photo_keep_one_item(self):
+        beach = self.made(self.wren, "Beach")
+        replies = [self.post(self.wren, "/add", {"id": beach, "photos": [self.ids["Shore/dune.jpg"]]}) for _ in range(5)]
+        self.assertEqual([1, 0, 0, 0, 0], [body["added"] for _status, body in replies], "one item, the rest already kept")
+        self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["ids"])
+
+    def test_photos_are_in_the_views_order_and_a_deleted_photo_drops_out(self):
+        beach = self.made(self.wren, "Beach")
+        ids = [self.ids[name] for name in ("Garden/rose.jpg", "Shore/dune.jpg", "Shore/pier.jpg")]
+        self.assertEqual(3, self.post(self.wren, "/add", {"id": beach, "photos": ids})[1]["added"])
+        self.assertEqual([self.ids["Shore/pier.jpg"], self.ids["Shore/dune.jpg"], self.ids["Garden/rose.jpg"]],
+                         self.opened(self.wren, beach)["ids"], "by Date Taken, the undated after")
+        store_photos.forget_photo(self.library.path, os.path.join(self.home.root, "Shore", "dune.jpg"))
+        found = self.opened(self.wren, beach)
+        self.assertEqual([self.ids["Shore/pier.jpg"], self.ids["Garden/rose.jpg"]], found["ids"])
+        self.assertEqual(set(found["ids"]), set(found["held"]))
+        listed = self.get(self.wren)[1]["collections"]
+        self.assertEqual([("Beach", 2, self.ids["Shore/pier.jpg"])], [(c["name"], c["count"], c["cover"]["id"]) for c in listed])
+
+    def test_a_folder_is_live_and_once_renamed_shows_missing_with_remove(self):
+        shore = self.made(self.wren, "Shore")
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": shore, "folder": self.shore})[1]["added"])
+        self.assertEqual(0, self.post(self.wren, "/add", {"id": shore, "folder": self.shore.upper()})[1]["added"],
+                         "the same folder in another spelling")
+        found = self.opened(self.wren, shore)
+        self.assertEqual({self.ids[n] for n in ("Shore/dune.jpg", "Shore/pier.jpg", "Shore/Rocks/gull.jpg")}, set(found["ids"]),
+                         "its subfolders too; the Private photo withheld from a viewer")
+        self.assertEqual([("Shore", 3, False)], [(f["name"], f["count"], f["missing"]) for f in found["folders"]])
+        later = self.add_photo("Shore/kite.jpg", {})
+        self.assertIn(later, self.opened(self.wren, shore)["ids"], "what the folder holds now")
+        conn = db.connect(self.library.path)
+        try:
+            moved = {os.path.join(self.shore, *name.split("/")): os.path.join(self.home.root, "Coast", *name.split("/"))
+                     for name in ("dune.jpg", "pier.jpg", "Rocks/gull.jpg", "vault.jpg", "kite.jpg")}
+            self.assertEqual(5, store_photos.move_rows_in(conn, moved)[0])
+            conn.commit()
+        finally:
+            conn.close()
+        found = self.opened(self.wren, shore)
+        self.assertEqual(([], [True]), (found["ids"], [f["missing"] for f in found["folders"]]))
+        self.assertEqual(1, self.post(self.wren, "/remove", {"id": shore, "folder": self.shore})[1]["removed"])
+        self.assertEqual([], self.opened(self.wren, shore)["folders"])
+        status, body = self.post(self.wren, "/add", {"id": shore, "folder": self.shore})
+        self.assertEqual((400, collections.NOTHING_THERE), (status, body["error"]))
+
+    def test_another_library_holds_its_own_and_another_persons_id_is_404_as_none(self):
+        theirs = self.made(self.warden, "Heron's")
+        mine = self.made(self.wren, "Beach")
+        meadow = self.made(self.warden, "Meadow walk", library="meadow")
+        nobody = self.get(self.wren, "/photos", id=str(meadow + 1000))
+        for asked in (theirs, meadow):
+            self.assertEqual(nobody, self.get(self.wren, "/photos", id=str(asked)), "the same 404 as one not there")
+            self.assertEqual(404, self.post(self.wren, "/add", {"id": asked, "photos": [self.photo_id]})[0])
+            self.assertEqual(404, self.post(self.wren, "/rename", {"id": asked, "name": "Mine now"})[0])
+            self.assertEqual(404, self.post(self.wren, "/delete", {"id": asked})[0])
+        self.assertEqual(404, nobody[0])
+        self.assertEqual(["Heron's"], [c["name"] for c in self.get(self.warden)[1]["collections"]], "this library's alone")
+        self.assertEqual(["Meadow walk"], [c["name"] for c in self.get(self.warden, library="meadow")[1]["collections"]])
+        self.assertEqual(["Beach"], [c["name"] for c in self.get(self.wren)[1]["collections"]], "the admin's are not hers")
+        self.assertEqual(404, self.get(self.warden, "/photos", id=str(mine))[0], "private even from the admin")
+
+    def test_a_viewer_names_renames_and_deletes_their_own(self):
+        beach = self.made(self.wren, "Beach")
+        status, body = self.post(self.wren, "/create", {"name": " beach "})
+        self.assertEqual((400, collections.TAKEN % "beach"), (status, body["error"]))
+        self.assertEqual(400, self.post(self.wren, "/create", {"name": "   "})[0])
+        self.assertEqual(1, self.post(self.wren, "/rename", {"id": beach, "name": "Dunes"})[1]["changed"])
+        self.assertEqual(beach, self.get(self.wren)[1]["collections"][0]["id"], "a rename keeps its id")
+        self.assertEqual(1, self.post(self.wren, "/delete", {"id": str(beach)})[1]["changed"])
+        self.assertEqual([], self.get(self.wren)[1]["collections"])
+
+    def test_a_private_photo_is_withheld_from_a_viewer_inside_their_collection(self):
+        vault = self.ids["Shore/vault.jpg"]
+        self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        beach = self.made(self.wren, "Beach")
+        self.assertEqual(0, self.post(self.wren, "/add", {"id": beach, "photos": [vault]})[1]["added"],
+                         "as a photo the library lacks")
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": beach, "folder": self.shore})[1]["added"])
+        # Kept before the tag hid it: seeded as the service writes it.
+        self.assertEqual(1, collections.add(self.library, "wren", beach, [vault])["added"])
+        found = self.opened(self.wren, beach)
+        self.assertNotIn(vault, found["ids"] + found["held"])
+        self.assertEqual(3, found["folders"][0]["count"])
+        listed = self.get(self.wren, photos=str(vault))[1]["collections"][0]
+        self.assertEqual((3, 0), (listed["count"], listed["holding"]))
+        self.assertNotEqual(vault, listed["cover"]["id"])
+        mine = self.made(self.tern, "Tern's")
+        self.assertEqual(1, self.post(self.tern, "/add", {"id": mine, "photos": [vault]})[1]["added"], "a contributor sees it")
+
+    def test_this_pc_keeps_them_as_the_admins_and_refuses_with_no_admin(self):
+        made = self.made(self.local, "Kept here", base_url=LOCAL)
+        self.assertEqual([made], [c["id"] for c in self.get(self.warden)[1]["collections"]], "the admin's, signed in away")
+        self.gone()
+        accounts._owner_kept.clear()   # the lookup kept OWNER_KEPT seconds: a new process, as a restart
+        status, body = self.get(self.local, base_url=LOCAL)
+        self.assertEqual((400, collections.NO_ONE), (status, body["error"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

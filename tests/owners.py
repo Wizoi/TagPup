@@ -326,6 +326,10 @@ SCENARIOS = {
             "a state used twice or from another browser, the admin at the public door and a disabled person all fail with "
             "one sentence; a double tap, a restart in between and Google not answering are each handled; the secret is in "
             "no reply or log."),
+    "I33": ("apps", "A person keeps collections of photos and folders in a library: two tabs or rapid clicks adding "
+            "one photo keep one item; a photo deleted drops out; a folder is live and, renamed outside the app, "
+            "shows missing with Remove; another library holds its own; another person's id is 404 as none; a "
+            "viewer makes one and is not shown a hidden-tag photo in it; this PC keeps them as the admin's."),
     "I32": ("apps", "The owner changes a photo at this PC, which acts as the home's admin: History and the photo's "
             "last change name the admin, and so does recording turned off there, while /api/me still says this PC "
             "and what this PC looks at is never recorded; the family at the remote door and a stranger there or at "
@@ -452,6 +456,7 @@ _SCENARIO_FILES = {
     "I28": "test_managing_your_own_account scenario-my-account",
     "I29": "test_signing_in_with_google",
     "I32": "test_this_pc_acts_as_its_owner",
+    "I33": "test_a_person_keeps_collections",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -750,7 +755,7 @@ _SIZES = {
     "subprocess": (
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
-        "test_this_pc_acts_as_its_owner "
+        "test_this_pc_acts_as_its_owner test_a_person_keeps_collections "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

@@ -822,6 +822,18 @@ def paths_of(conn, photo_ids):
     return found
 
 
+def taken_order(conn, photo_ids):
+    """The ids of `photo_ids` that have a row, each once, in the views' order by Date Taken (TAKEN: photos.taken, then
+    id; the undated after every dated, by id): what a list of ids from elsewhere (a collection's items) is shown in. One
+    primary-key read in batches of CHUNK of ids and dates alone."""
+    found, ids = [], sorted(set(photo_ids))
+    for start in range(0, len(ids), CHUNK):
+        chunk = ids[start:start + CHUNK]
+        found += conn.execute("SELECT id, taken FROM photos WHERE id IN (%s)" % ",".join("?" * len(chunk)), chunk).fetchall()
+    found.sort(key=lambda row: (row[1] is None, row[1] or "", row[0]))
+    return [photo_id for photo_id, _taken in found]
+
+
 def taken_paths(conn, photo_ids):
     """[path -- native --] of the photos `photo_ids` that have a row, by their Date Taken as the index recorded it
     (photos.taken), then the file name (paths.name_order, as a folder's scan breaks a tie) and id, the undated after every
