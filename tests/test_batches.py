@@ -107,7 +107,8 @@ class ASaveBetweenTwoChunks(T.Bulk):
         """`bulk(paths)` run with a save of the 41st photo asked while its 11th file is written, from the record the page
         had of it before the edit began (page_writes.save): (what the bulk answered, the save's reply, how many files the
         bulk had written when the save read its file (None, unread) and when it was answered, the paths)."""
-        photos, seen = [self.path(photo_id) for photo_id in self.ids], {}
+        # In the order the edit writes them: its source read newest first (selection.resolve), the last made first.
+        photos, seen = [self.path(photo_id) for photo_id in reversed(self.ids)], {}
         body = page_writes.save(self.library, photos[40], "", ["Trips/Lakes"])
 
         def hook(_path, n):
