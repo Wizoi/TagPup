@@ -3,7 +3,9 @@
  * collections-add.js). The rail's Collections lists their own in this library; one opened shows its folders (one gone
  * marked, with Remove) and its photos, with Slideshow and Remove. A slow reply for a collection left is not drawn; this PC
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
- * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write. Fictional names only.
+ * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
+ * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it.
+ * Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -101,18 +103,40 @@ describe("Collections, the page", () => {
 describe("Collections, adding from the panel", () => {
   afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
 
-  async function view(t, answerWith) {
-    const ctx = await loadViewPage(t, { search: "?view=all" });
+  async function view(t, answerWith, { ids, selectAll = false } = {}) {
+    const ctx = await loadViewPage(t, { search: "?view=all", ...(ids ? { ids } : {}) });
     ctx.server.first("/api/collections/add", (url, body) => ({ added: body.photos.length }));
     ctx.server.first("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }));
     ctx.server.first(LIST, (url) => ({ collections: KEPT.map((kept) => ({ ...kept, holding: url.includes("photos=") && kept.id === 1 ? 1 : 0 })) }));
     ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
     ctx.said = () => ctx.document.getElementById("selection-collections-said").textContent;
     ctx.dialogs.answer = answerWith;
-    for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
+    if (selectAll) ctx.document.getElementById("select-all-thumbnails").click();
+    else for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
     await ctx.settle(400);
     return ctx;
   }
+  const many = (count) => Array.from({ length: count }, (_, i) => i + 1);
+  const lists = (ctx) => ctx.server.urls().filter((u) => LIST.test(u));
+
+  test("a selection of more than 200 is told how many collections there are, not that none holds it", async (t) => {
+    const ctx = await view(t, () => true, { ids: many(300), selectAll: true });
+    assert.equal(ctx.said(), "2 collections.");
+    assert.ok(lists(ctx).every((u) => !/photos=\d/.test(u)), "300 ids asked about: " + lists(ctx).at(-1));
+  });
+
+  test("with nothing selected it says how many collections there are, nothing of holding", async (t) => {
+    const ctx = await view(t, () => true);
+    for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
+    await ctx.settle(400);
+    assert.equal(ctx.said(), "2 collections.");
+  });
+
+  test("a selection of more than 5,000 is told why it cannot be sent, not that none holds it", async (t) => {
+    const ctx = await view(t, () => true, { ids: many(6000), selectAll: true });
+    assert.equal(ctx.said(), "Select up to 5,000 photos at a time (6,000 are selected).");
+    assert.ok(!ctx.document.getElementById("selection-collections-said").classList.contains("problem"), "said as a failure");
+  });
 
   test("says which hold the selection, and adds it at once to one chosen", async (t) => {
     const ctx = await view(t, (question) => (question.title === "Add to a collection" ? "2" : true));
