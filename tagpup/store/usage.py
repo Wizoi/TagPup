@@ -1,4 +1,4 @@
-"""The usage file: which photos each person signed in away from this PC was shown, and their sittings
+"""The usage file: which photos each person signed in away from this PC was shown
 (docs/plans/usage-statistics-and-edit-audit.md, "The data model").
 
 One SQLite file for the home, `data/usage/usage.db`, never inside a library: browsing must never take a library's write
@@ -11,7 +11,8 @@ one; the folder is made then too. A read of a file that is not there answers as 
 first report, and nothing else depends on it); a file of another version raises Unavailable.
 
 Written only by tagpup.services.usage. `who` is a login (this PC is never recorded); `day` is the UTC day `2026-12-11`,
-`month` `2026-12`; `started` and `ended` UTC instants `2026-12-11T09:30:00Z`, fixed width so they compare as text.
+`month` `2026-12`, fixed width so they compare as text. The sittings (the plan's `visits`) come with their
+first caller, cut 2.
 """
 import os
 import sqlite3
@@ -34,9 +35,6 @@ _TABLES = (
     "CREATE INDEX seen_days_by_day ON seen_days(library, day)",
     """CREATE TABLE seen_months (library TEXT NOT NULL, photo_id INTEGER NOT NULL, who TEXT NOT NULL, month TEXT NOT NULL,
            %s, PRIMARY KEY (library, photo_id, who, month)) WITHOUT ROWID""" % _COUNTS,
-    """CREATE TABLE visits (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, library TEXT NOT NULL,
-           place TEXT NOT NULL, device TEXT NOT NULL, started TEXT NOT NULL, ended TEXT NOT NULL, %s)""" % _COUNTS,
-    "CREATE INDEX visits_by_who ON visits(who, started)",
     "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 )
 
@@ -104,27 +102,16 @@ def add_seen(conn, rows):
     return len(rows)
 
 
-def add_visits(conn, rows):
-    """Each (who, library, place, device, started, ended, seen, opened, ms) a sitting of its own. Rows added."""
-    conn.executemany(
-        "INSERT INTO visits (who, library, place, device, started, ended, seen, opened, ms) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
-    return len(rows)
-
-
 def fold(conn, before_day):
     """The detail of the days before `before_day` folded into their months: each day's counts added to its month's row,
-    the days and the sittings that started before it deleted (a sitting's photos are counted in their days already).
-    (day rows folded, sittings deleted)."""
+    the days deleted. Day rows folded."""
     conn.execute(
         "INSERT INTO seen_months (library, photo_id, who, month, seen, opened, ms) "
         "SELECT library, photo_id, who, substr(day, 1, 7), SUM(seen), SUM(opened), SUM(ms) FROM seen_days "
         "WHERE day < ? GROUP BY library, photo_id, who, substr(day, 1, 7) "
         "ON CONFLICT (library, photo_id, who, month) DO UPDATE SET seen = seen + excluded.seen, "
         "opened = opened + excluded.opened, ms = ms + excluded.ms", (before_day,))
-    days = conn.execute("DELETE FROM seen_days WHERE day < ?", (before_day,)).rowcount
-    visits = conn.execute("DELETE FROM visits WHERE started < ?", (before_day,)).rowcount
-    return days, visits
+    return conn.execute("DELETE FROM seen_days WHERE day < ?", (before_day,)).rowcount
 
 
 def libraries(conn):

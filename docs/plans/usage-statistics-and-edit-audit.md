@@ -53,8 +53,10 @@ Photo ids are the library's (`photos.id`, AUTOINCREMENT, never reused); a photo 
 that join to nothing and are skipped, and the nightly fold deletes them.
 
 **Retention**: detail (`seen_days`, `visits`) 90 days by default, then folded into `seen_months`, kept while the photo
-exists. The fold runs once a day with the snapshot schedule's safety pass (the one scheduled thing; event-driven
-otherwise). Deleting a person deletes their rows; disabling keeps them.
+exists. The fold is event-driven: the writer's first flush of a new UTC day runs it, with the deletion of rows whose
+photo the library no longer has (as built in cut 1; no schedule). **Visits are deferred to cut 2**, built with their
+first caller (cut 1 review: no page called `usage.visit`). Counts are reported by each person's browser, so Popular says
+so; a contributor's views of hidden-tag photos are recorded, since they are shown them. Deleting a person deletes their rows; disabling keeps them.
 
 **Size**: a heavy sitting sees about 2,000 photos. Seven people at that every day is 14,000 rows a day, 1.3 M in 90
 days, about 60 MB; the family's real use will be a small part of that.

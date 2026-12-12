@@ -64,27 +64,23 @@ class TwoPeopleBrowsingAtOnce(Recording):
         tern, _ = self.signed_in("tern")
         for client, body in ((wren, {"seen": [self.photo_id, other]}),
                              (tern, {"seen": [self.photo_id], "opened": [[self.photo_id, 4000]]}),
-                             (wren, {"opened": [[self.photo_id, 9_000_000]],
-                                     "visits": [["today", "phone", 60000, 30000, 2, 1, 4000]]})):
+                             (wren, {"opened": [[self.photo_id, 9_000_000]]})):
             reply = self.send(client, body)
             self.assertEqual(204, reply.status_code, reply.get_data(as_text=True))
             self.assertEqual(b"", reply.data)
         self.assertFalse(os.path.exists(self.place), "a request wrote: the writer writes")
         said = usage.flush(self.place)
-        self.assertEqual({"seen": 3, "visits": 1, "folded": 0, "forgotten": 0}, said)
+        self.assertEqual({"seen": 3, "folded": 0, "forgotten": 0}, said)
         day = "2026-03-02"
         self.assertEqual(sorted([
             ("library.db", self.photo_id, "tern", day, 1, 1, 4000),
             ("library.db", self.photo_id, "wren", day, 1, 1, usage.MOST_VIEW_MS),    # five minutes at most a view
             ("library.db", other, "wren", day, 1, 0, 0)]), self.rows("seen_days"))
-        visits = self.rows("visits")
-        self.assertEqual([("wren", "library.db", "today", "phone", "2026-03-02T09:59:00Z", "2026-03-02T09:59:30Z",
-                           2, 1, 4000)], [row[1:] for row in visits])
 
     def test_a_body_that_is_not_a_report_is_400_and_queues_nothing(self):
         wren, _ = self.signed_in("wren")
         for body in ({"seen": ["12"]}, {"seen": [True]}, {"seen": list(range(1, 502))}, {"peeked": [1]},
-                     {"visits": [["folder:x", "phone", 0, 0, 0, 0, 0]]}, [1, 2]):
+                     {"visits": [["today", "phone", 0, 0, 0, 0, 0]]}, [1, 2]):
             with self.subTest(body=body):
                 self.assertEqual(400, self.send(wren, body).status_code)
         self.assertIsNone(usage.flush(self.place))
@@ -132,8 +128,7 @@ class ANewDayFoldsTheDetail(Recording):
     def test_detail_older_than_ninety_days_folds_into_months_and_a_forgotten_photo_goes(self):
         gone = self.add_photo("sandpiper.jpg")
         wren, _ = self.signed_in("wren")
-        self.send(wren, {"seen": [self.photo_id, gone], "opened": [[self.photo_id, 1000]],
-                         "visits": [["search", "desktop", 0, 5000, 2, 1, 1000]]})
+        self.send(wren, {"seen": [self.photo_id, gone], "opened": [[self.photo_id, 1000]]})
         usage.flush(self.place)
         self.now = DAY + datetime.timedelta(days=1)
         self.send(wren, {"seen": [self.photo_id]})
@@ -147,10 +142,9 @@ class ANewDayFoldsTheDetail(Recording):
         self.now = DAY + datetime.timedelta(days=usage.DETAIL_DAYS + 2)
         self.send(wren, {"seen": [self.photo_id]})
         said = usage.flush(self.place)
-        self.assertEqual(4, said["folded"], said)    # three day rows (March 2 and 3) and one sitting
+        self.assertEqual(3, said["folded"], said)    # three day rows: March 2 and 3
         self.assertEqual([("library.db", self.photo_id, "wren", "2026-03", 2, 1, 1000)], self.rows("seen_months"))
         self.assertEqual([("library.db", self.photo_id, "wren", "2026-06-02", 1, 0, 0)], self.rows("seen_days"))
-        self.assertEqual([], self.rows("visits"))
         self.send(wren, {"seen": [self.photo_id]})
         self.assertEqual(0, usage.flush(self.place)["folded"], "folded twice in one day")
 

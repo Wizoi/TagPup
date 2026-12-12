@@ -4,7 +4,7 @@ recorded", "Performance: browsing never waits on it").
 The page counts (web/common/usage.js) and reports in batches; `report` checks a batch and puts it on this process's
 queue, and answers at once: no request ever waits on the usage file. One writer thread a usage file, started by the
 first report, folds the queue into the file every FLUSH_SECONDS in ONE transaction (tagpup.store.usage, written only
-here): each photo's day row added to, each sitting a row. A queue holding MOST_QUEUED items drops what comes and counts
+here): each photo's day row added to. A queue holding MOST_QUEUED items drops what comes and counts
 it, said in the log at most once a minute.
 
 Best effort, said plainly: what is queued when the server stops is flushed if it can be (atexit, a bound wait), and is
@@ -24,7 +24,6 @@ import atexit
 import datetime
 import logging
 import os
-import re
 import sqlite3
 import threading
 import time
@@ -39,13 +38,13 @@ logger = logging.getLogger(__name__)
 
 #: How often the writer folds the queue into the file, in seconds.
 FLUSH_SECONDS = 5
-#: The most items one report may carry: seen ids, opened views and sittings together.
+#: The most items one report may carry: seen ids and opened views together.
 MOST_ITEMS = 500
 #: The most items the queue holds; what comes beyond is dropped and counted.
 MOST_QUEUED = 10000
 #: The longest one view of a photo counts: five minutes.
 MOST_VIEW_MS = 5 * 60 * 1000
-#: How long a sitting's own counts and ms may be at most (a day): a number past it is no page's.
+#: The most ms one report may say a view lasted: a number past it is no page's.
 MOST_COUNT = 24 * 60 * 60 * 1000
 #: How many days of detail are kept before they fold into months (owner, 2026-12-12).
 DETAIL_DAYS = 90
@@ -56,18 +55,13 @@ STOP_WAIT = 2
 #: The writer thread's name.
 THREAD = "UsageWriterThread"
 
-#: Where a sitting was: a folder or a person by id, On This Day, or a search.
-PLACE = re.compile(r"(?:folder|person):[1-9][0-9]{0,17}|today|search")
-DEVICES = ("phone", "desktop")
 #: The settings of the usage file (store.usage settings): whether to record, and the day of the last fold.
 RECORDING, FOLDED_ON = "recording", "folded_on"
 ON, OFF = "on", "off"
 
-MALFORMED = ('A report is {"seen": [photo id], "opened": [[photo id, ms]], "visits": [[place, device, ms ago, ms long, '
-             'seen, opened, ms]]}, %d items at most' % MOST_ITEMS)
+MALFORMED = 'A report is {"seen": [photo id], "opened": [[photo id, ms]]}, %d items at most' % MOST_ITEMS
 NO_LIBRARY = "Name a library"
 
-_INSTANT = "%Y-%m-%dT%H:%M:%SZ"
 _LAST_ID = 2 ** 63 - 1
 
 
@@ -83,11 +77,10 @@ class _Report(NamedTuple):
     at: datetime.datetime
     seen: Tuple[int, ...]
     opened: Tuple[Tuple[int, int], ...]
-    visits: tuple
 
     @property
     def size(self):
-        return len(self.seen) + len(self.opened) + len(self.visits)
+        return len(self.seen) + len(self.opened)
 
 
 def _whole(value, most=_LAST_ID, least=0):
@@ -95,37 +88,32 @@ def _whole(value, most=_LAST_ID, least=0):
 
 
 def _checked(batch):
-    """(seen ids, (id, ms) of each view, sittings) of a report, or Refused with MALFORMED."""
-    if not isinstance(batch, dict) or set(batch) - {"seen", "opened", "visits"}:
+    """(seen ids, (id, ms) of each view) of a report, or Refused with MALFORMED."""
+    if not isinstance(batch, dict) or set(batch) - {"seen", "opened"}:
         raise Refused(MALFORMED)
-    lists = [batch.get(key) or [] for key in ("seen", "opened", "visits")]
+    lists = [batch.get(key) or [] for key in ("seen", "opened")]
     if not all(isinstance(each, list) for each in lists) or sum(len(each) for each in lists) > MOST_ITEMS:
         raise Refused(MALFORMED)
-    seen, opened, visits = lists
+    seen, opened = lists
     if not all(_whole(each, least=1) for each in seen):
         raise Refused(MALFORMED)
     if not all(isinstance(each, list) and len(each) == 2 and _whole(each[0], least=1) and _whole(each[1], MOST_COUNT)
                for each in opened):
         raise Refused(MALFORMED)
-    for each in visits:
-        if not (isinstance(each, list) and len(each) == 7 and isinstance(each[0], str) and PLACE.fullmatch(each[0])
-                and each[1] in DEVICES and all(_whole(number, MOST_COUNT) for number in each[2:])):
-            raise Refused(MALFORMED)
-    return (tuple(dict.fromkeys(seen)), tuple((photo_id, min(ms, MOST_VIEW_MS)) for photo_id, ms in opened),
-            tuple(tuple(each) for each in visits))
+    return tuple(dict.fromkeys(seen)), tuple((photo_id, min(ms, MOST_VIEW_MS)) for photo_id, ms in opened)
 
 
 def report(login, library, batch, withheld=None):
     """Queue what a page saw: `batch` as MALFORMED says, from the person `login` in `library` (a Library), who is not
     shown the photos of the tag `withheld` (tagpup.web.state.withheld). The items queued: 0 for this PC (no login), with
     recording off, or with the queue full. Refused for a malformed batch or no library."""
-    seen, opened, visits = _checked(batch)
+    seen, opened = _checked(batch)
     if login is None:
         return 0
     if library is None or not os.path.isfile(library.path):   # unbounded: a library's own file in the data folder
         raise Refused(NO_LIBRARY)
     found = _Report(login, os.path.basename(library.path).casefold(), library.path, withheld or None, _now(),
-                    seen, opened, visits)
+                    seen, opened)
     return _writer(file_of(library)).put(found) if found.size else 0
 
 
@@ -238,7 +226,7 @@ class _Writer:
     def _write(self, reports):
         now = _now()
         day = now.strftime("%Y-%m-%d")
-        seen, visits = _rows(_shown(reports))
+        seen = _rows(_shown(reports))
         # Once a day: this process's first flush of the day, unless another process (or this one before a restart) did.
         folding = self._folded != day and store.read(
             self.place, lambda cursor: store.setting(cursor, FOLDED_ON), nothing=None) != day
@@ -246,13 +234,12 @@ class _Writer:
         before = (now - datetime.timedelta(days=DETAIL_DAYS)).strftime("%Y-%m-%d")
 
         def work(conn):
-            said = {"seen": 0, "visits": 0, "folded": 0, "forgotten": 0}
+            said = {"seen": 0, "folded": 0, "forgotten": 0}
             self.recording = store.setting(conn, RECORDING) != OFF
             if self.recording:
                 said["seen"] = store.add_seen(conn, seen)
-                said["visits"] = store.add_visits(conn, visits)
             if folding and store.setting(conn, FOLDED_ON) != day:
-                said["folded"] = sum(store.fold(conn, before))
+                said["folded"] = store.fold(conn, before)
                 said["forgotten"] = sum(store.forget(conn, library, ids) for library, ids in gone.items())
                 store.set_setting(conn, FOLDED_ON, day)
             return said
@@ -306,9 +293,8 @@ def _shown(reports):
 
 
 def _rows(reports):
-    """(day rows, sitting rows) for tagpup.store.usage: one row a photo, person and day, its counts summed."""
+    """The day rows for tagpup.store.usage: one row a photo, person and day, its counts summed."""
     days = {}
-    visits = []
     for each in reports:
         day = each.at.strftime("%Y-%m-%d")
         for photo_id in each.seen:
@@ -317,9 +303,4 @@ def _rows(reports):
             counts = days.setdefault((each.library, photo_id, each.who, day), [0, 0, 0])
             counts[1] += 1
             counts[2] += ms
-        for place, device, ago, long, seen, opened, ms in each.visits:
-            started = each.at - datetime.timedelta(milliseconds=ago)
-            ended = min(each.at, started + datetime.timedelta(milliseconds=long))
-            visits.append((each.who, each.library, place, device, started.strftime(_INSTANT), ended.strftime(_INSTANT),
-                           seen, opened, min(ms, long)))
-    return [key + tuple(counts) for key, counts in days.items()], visits
+    return [key + tuple(counts) for key, counts in days.items()]

@@ -5,7 +5,6 @@
  *     usage.watch(card, photoId)     a grid's card: seen once it is half on screen for SEEN_AFTER_MS, once a page load
  *     usage.unwatch(card)            a card let go (a card removed is let go by itself at the next send)
  *     usage.opened(photoId)          a photo shown large; usage.closed() when it is not: how long, paused while hidden
- *     usage.visit(place, device)     a sitting: 'folder:<id>', 'person:<id>', 'today' or 'search'
  *
  * Scrolling does no work per frame but the observer's callback: a timer started or cleared for a card. Batches go every
  * SEND_EVERY_MS, at SEND_AT items and as the page goes (pagehide, or hidden: a phone may end a hidden tab), through
@@ -26,12 +25,11 @@ export function makeUsage(env) {
     const seen = new Set();          // the ids counted seen this page load
     const timers = new Map();        // card -> its pending SEEN_AFTER_MS timer
     const ids = new Map();           // card watched -> its photo id
-    const out = { seen: [], opened: [], visits: [] };
+    const out = { seen: [], opened: [] };
     let observer = null;
     let view = null;                 // { id, ms, since }: the photo shown large, `since` null while hidden
-    let sitting = null;              // { place, device, started, seen, opened, ms }
 
-    const size = () => out.seen.length + out.opened.length + out.visits.length;
+    const size = () => out.seen.length + out.opened.length;
 
     function start() {
         if (observer !== null) return;
@@ -67,7 +65,6 @@ export function makeUsage(env) {
         if (seen.has(id)) return;
         seen.add(id);
         out.seen.push(id);
-        if (sitting) sitting.seen += 1;
         if (size() >= SEND_AT) send();
     }
 
@@ -97,28 +94,12 @@ export function makeUsage(env) {
         if (!view) return;
         const ms = Math.min(MOST_VIEW_MS, view.ms + (view.since === null ? 0 : env.now() - view.since));
         out.opened.push([view.id, Math.round(ms)]);
-        if (sitting) { sitting.opened += 1; sitting.ms += ms; }
         view = null;
         if (size() >= SEND_AT) send();
     }
 
-    function endSitting() {
-        if (!sitting) return;
-        const at = env.now();
-        out.visits.push([sitting.place, sitting.device, 0, Math.round(at - sitting.started), sitting.seen, sitting.opened,
-            Math.round(sitting.ms)]);
-        sitting = null;
-    }
-
-    function visit(place, device = 'desktop') {
-        endSitting();
-        start();
-        sitting = { place: String(place), device, started: env.now(), seen: 0, opened: 0, ms: 0 };
-    }
-
     function going() {
         closed();
-        endSitting();
         send();
     }
 
@@ -126,14 +107,14 @@ export function makeUsage(env) {
     function send() {
         for (const card of ids.keys()) if (!card.isConnected) unwatch(card);
         if (!size()) return;
-        const body = { seen: out.seen.splice(0), opened: out.opened.splice(0), visits: out.visits.splice(0) };
+        const body = { seen: out.seen.splice(0), opened: out.opened.splice(0) };
         if (!env.signedIn()) return;          // this PC's own door, or not known yet: nothing leaves the page
         try {
             Promise.resolve(env.send(body)).catch(() => {});
         } catch { /* dropped */ }
     }
 
-    return { watch, unwatch, opened, closed, visit, send };
+    return { watch, unwatch, opened, closed, send };
 }
 
 /** The page's one counter, made at its first use. */
@@ -156,5 +137,4 @@ export const usage = Object.freeze({
     unwatch: (card) => counter().unwatch(card),
     opened: (photoId) => counter().opened(photoId),
     closed: () => counter().closed(),
-    visit: (place, device) => counter().visit(place, device),
 });
