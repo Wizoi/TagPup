@@ -183,6 +183,17 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.assertEqual(before, self.last(self.tern, self.pier[1]))
         self.assertEqual("Tern Holloway", before["by"])
 
+    def test_the_admin_at_the_public_door_is_audited_as_a_contributor(self):
+        """At the internet's door the admin signs in as a contributor (owner, 2026-12-12): History lists their own
+        changes alone, offers no one's name, and a photo another changed says nothing."""
+        capped, _ = self.signed_in("warden", app=self.app(public=True))
+        answer = self.history(capped, "by=tern")
+        self.assertEqual([self.wardens], [change["id"] for change in answer["changes"]])
+        self.assertEqual([], answer["people"])
+        self.assertIsNone(answer["by"])
+        self.assertIsNone(self.last(capped, self.pier[1]), "Tern's change, to the capped admin")
+        self.assertEqual("Ada Warden", self.last(capped, self.dune[1])["by"], "their own")
+
     def test_a_viewer_is_not_told(self):
         viewer, _ = self.signed_in("wren")
         reply = viewer.get("/library/api/history/last-change?photo=%d" % self.pier[1], base_url=REMOTE)
