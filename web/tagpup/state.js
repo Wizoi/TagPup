@@ -236,6 +236,12 @@ export const state = {
         treatment: null, calm: false, slides: [], at: 0, timer: null, opener: null,
     },
 
+    // Collections (collections-page.js): whether it is open, `asked` the number of the ask whose reply counts, `reply` the
+    // collection open and `shown` how many of its photos' cards were asked; the panel's (collections-add.js): `panelAsked`
+    // the same for its read, `panelTimer` the wait for the clicks to settle, `listed` the person's collections last read and
+    // `listedIn` the library they are of (null once a collection changes: read again).
+    collections: { open: false, asked: 0, reply: null, shown: 0, panelAsked: 0, panelTimer: null, listed: [], listedIn: null },
+
     // Abort controller for scan fetches
     scanAbortController: null,
     // The scan out now (folder.js scanFolder), {path, stale}, else null: an index holding its photos that ends meanwhile marks

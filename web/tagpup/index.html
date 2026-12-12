@@ -485,6 +485,16 @@
                                 <span class="detail-value" id="selection-date-value" style="font-size: 13px; font-weight: 500;">Unknown</span>
                             </div>
                             
+                            <!-- Collections, a library view's (web/tagpup/collections-add.js): the person's holding the selection, and adding to them. -->
+                            <div class="selection-summary-group" id="selection-collections" hidden>
+                                <span class="detail-label">Collections</span>
+                                <p class="hint-detail" id="selection-collections-said" role="status"></p>
+                                <div class="selection-collections-actions">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btn-collections-add" hidden>Add to...</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btn-collections-new">New collection</button>
+                                </div>
+                            </div>
+
                             <!-- The TAGGING half. In a library view it is a section that starts closed, and the choice is kept in this
                                  browser (selection-panel.js); in Organize there is no button and the section is the panel it always was. -->
                             <button type="button" id="btn-selection-tagging" class="selection-tagging-toggle hidden" aria-expanded="false" aria-controls="selection-tagging-body">
@@ -624,6 +634,17 @@
             </div>
             <!-- What a hide or an unhide did, with Undo (today-hiding.js). -->
             <div class="today-toast" id="today-toast" role="status" hidden></div>
+        </section>
+        <!-- Collections (web/tagpup/collections-page.js; docs/plans/collections.md): the person's own, in this library. -->
+        <section id="collections-page" class="today-page recent-page" aria-label="Collections" hidden>
+            <header class="collections-head">
+                <button type="button" class="today-chip" id="collections-back" hidden>All collections</button>
+                <h1 class="collections-title" id="collections-title">Collections</h1>
+                <button type="button" class="today-chip" id="collections-slideshow" hidden>Slideshow</button>
+            </header>
+            <p class="today-said recent-said" id="collections-said" role="status"></p>
+            <div class="recent-wall" id="collections-list"></div>
+            <p class="recent-foot"><button type="button" class="today-chip" id="collections-more" hidden>Show more</button></p>
         </section>
         <!-- Recent (web/tagpup/recent-page.js; docs/plans/recent-folders.md): the folders of the photos taken last. -->
         <section id="recent-page" class="today-page recent-page" aria-label="Recent folders" hidden>

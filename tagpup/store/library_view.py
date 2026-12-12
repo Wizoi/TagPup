@@ -123,12 +123,14 @@ def withheld_where(conn, column="p.id"):
 
 
 def withheld_among(conn, photo_ids):
-    """The ids of `photo_ids` a viewer's connection withholds (withhold). set(), with nothing read, on any other."""
-    ids = sorted(set(photo_ids))
-    withheld = _withheld_photos(conn, ids) if ids else None
-    if withheld is None:
-        return set()
-    return {photo_id for (photo_id,) in conn.execute(*withheld)}
+    """The ids of `photo_ids` a viewer's connection withholds (withhold), read in batches of CHUNK however many are
+    asked (a collection holds up to 20,000). set(), with nothing read, on any other."""
+    ids, found = sorted(set(photo_ids)), set()
+    if getattr(conn, _WITHHELD, None) is None:
+        return found
+    for start in range(0, len(ids), CHUNK):
+        found.update(photo_id for (photo_id,) in conn.execute(*_withheld_photos(conn, ids[start:start + CHUNK])))
+    return found
 
 
 def withheld_tags(conn, tags):
@@ -820,6 +822,34 @@ def paths_of(conn, photo_ids):
         for photo_id, path in store_roots.natives(conn, rows, 1):
             found[photo_id] = path
     return found
+
+
+def held_rows(conn, photo_ids):
+    """{photo id: (path -- native --, photos.taken)} of the photos `photo_ids` that have a row: one primary-key read in
+    batches of CHUNK of ids, paths and dates alone (a collection's photo items; a selection asked which collections hold
+    it). Raises paths.RootsError for a root this machine does not place, as paths_of."""
+    found, ids = {}, list(dict.fromkeys(photo_ids))
+    for start in range(0, len(ids), CHUNK):
+        chunk = ids[start:start + CHUNK]
+        rows = conn.execute("SELECT id, path, taken FROM photos WHERE id IN (%s)" % ",".join("?" * len(chunk)), chunk).fetchall()
+        for photo_id, path, taken in store_roots.natives(conn, rows, 1):
+            found[photo_id] = (path, taken)
+    return found
+
+
+def source_taken(conn, source):
+    """{photo id: photos.taken} of every photo `source` holds, less what the connection withholds, in no order: one read
+    of ids and dates alone, for a list merged with others and put in order once (in_taken_order)."""
+    scope = _scope(conn, source)
+    if scope is None:
+        return {}
+    return dict(conn.execute("SELECT p.id, p.taken FROM %s WHERE (%s)" % (scope.from_, scope.where), scope.params))
+
+
+def in_taken_order(taken):
+    """The ids of `taken` ({photo id: photos.taken}) in the views' order by Date Taken (TAKEN: the date, then id; the
+    undated after every dated, by id): what a list of ids from elsewhere (a collection's items) is shown in."""
+    return sorted(taken, key=lambda photo_id: (taken[photo_id] is None, taken[photo_id] or "", photo_id))
 
 
 def taken_paths(conn, photo_ids):

@@ -32,7 +32,7 @@
 // the one geometry both pages share (boxInContainedImage). No size (a file that was not read): no box. Never in a folder
 // the library does not hold ("Just look"): no faces are recorded there, and the icon is not offered.
 import { icon } from './common/icons.js';
-import { api } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { can } from './common/me.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { boxInContainedImage, onImageZoomChange, onImageZoomDismiss, zoomLayer, zoomedPicture } from './common/image-zoom.js';
@@ -458,7 +458,7 @@ function askSuggestions(faceId) {
         .catch((err) => {
             // The server's sentence when it gave one (a face with no vector under the library's face model).
             if (box.path && samePath(box.path, photoPath)) {
-                box.matches[faceId] = { failed: err && err.said ? err.message : 'The suggestions could not be loaded.' };
+                box.matches[faceId] = { failed: failureSaid(err, 'The suggestions could not be loaded.') };
             }
         })
         .finally(() => {

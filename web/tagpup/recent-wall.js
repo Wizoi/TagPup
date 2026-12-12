@@ -7,7 +7,7 @@
  * actions are these same three (recent-stage.js). A folder of clips alone is its posters, and offers no slideshow. Each
  * picture of a card, its cover and its strip, is seen once half of it has been on screen a second (web/common/usage.js).
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { cropOf } from './common/today-treatment.js';
 import { openExport } from './common/today-export.js';
@@ -99,7 +99,7 @@ export function showFolder(folder) {
             if (!current()) return;
             const said = document.getElementById('recent-said');
             said.classList.add('problem');
-            replaceContent(said, err && err.said ? err.message : 'The photos of this folder could not be read.');
+            replaceContent(said, failureSaid(err, 'The photos of this folder could not be read.'));
         });
 }
 
@@ -128,8 +128,8 @@ export function pictureOf(pick, boxAspect, className = '') {
     return img;
 }
 
-/** pictureOf, seen once it has been half on screen a second. */
-function watched(pick, boxAspect) {
+/** pictureOf, seen once it has been half on screen a second (web/common/usage.js). */
+export function watched(pick, boxAspect) {
     const img = pictureOf(pick, boxAspect);
     usage.watch(img, pick.id);
     return img;

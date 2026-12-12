@@ -49,6 +49,11 @@ CARRIES_NOTHING = {
     ("/api/passkeys/options", "POST"): "a passkey ceremony's options: the site's name and the person's login",
     ("/api/passkeys/add", "POST"): "a passkey added to the person's own; its reply is a status and its id",
     ("/api/passkeys/remove", "POST"): "one of the person's own passkeys removed; its reply is a status",
+    ("/api/collections/create", "POST"): "a collection of the person's own made; its reply is its id and the name asked (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
+    ("/api/collections/rename", "POST"): "a collection of the person's own renamed; its reply is a status (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
+    ("/api/collections/delete", "POST"): "a collection of the person's own deleted; its reply is a status (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
+    ("/api/collections/add", "POST"): "a collection of the person's own added to; its reply is a count (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
+    ("/api/collections/remove", "POST"): "a collection of the person's own taken from; its reply is a count (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
 }
 
 #: The rules asked whose reply tells nobody, a contributor either, anything of the hidden photos, each with why: every other
@@ -114,6 +119,10 @@ ASKS = {
     ("/api/today/cloud", "GET"): lambda t: [({"window": "06-01..06-30,2000..2030", "raw": "1"}, ()),
                                             ({"window": "06-01..06-30,2000..2030"}, ()),
                                             ({"window": "01-01..12-31,2000..2030", "raw": "1"}, ())],
+    # Each person's own collection holds the hidden photos, by id and through their folder (kept()): asked by both ids.
+    ("/api/collections", "GET"): lambda t: t.kept() and [({}, ()), ({"photos": ",".join(str(i) for i in sorted(t.every_id))}, ())],
+    # The folder is named to the viewer whose own item it is, missing: they added it while they could see it.
+    ("/api/collections/photos", "GET"): lambda t: [({"id": str(each)}, ("Hollowmere",)) for each in t.kept()],
 }
 
 
@@ -174,6 +183,21 @@ class EveryRouteAViewerReaches(RemoteDoor):
         self.secrets = ([HIDDEN, "Lanternfish", "Hollowmere", "quillwort", "marram", "samphire", "kelp", "eelgrass", "Odile",
                          "Brackwater"]
                         + [str(each) for each in self.hidden | self.hidden_faces])
+
+    def kept(self):
+        if getattr(self, "_kept", None):
+            return self._kept
+        """A collection of the viewer's and one of the contributor's, each holding every photo by id and the hidden folder,
+        written by the service as it writes one kept before the tag hid them: their ids."""
+        from tagpup.services import collections
+        made = []
+        for login in ("wren", "tern"):
+            collection_id = collections.create(self.library, login, "Kept")["id"]
+            collections.add(self.library, login, collection_id, sorted(self.every_id))
+            collections.add(self.library, login, collection_id, folder=self.folder)
+            made.append(collection_id)
+        self._kept = made
+        return made
 
     def node(self, tag):
         conn = db.connect(db.readonly_uri(self.library.path), uri=True)

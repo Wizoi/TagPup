@@ -3288,6 +3288,13 @@ button.detail-value.clickable {
     text-decoration: none;
 }
 
+/* Collections (web/tagpup/collections-page.js): Recent's wall and cards, a photo's card smaller. */
+body.collections-open .app-content { display: none; }
+.collections-head { display: flex; align-items: center; gap: 12px; padding: 24px max(20px, 4vw) 0; }
+.collections-title { margin: 0; font-size: var(--text-title); }
+.recent-wall.collections-photos { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.selection-collections-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* Recent (web/tagpup/recent-page.js; docs/plans/recent-redesign.md): the folders of the photos taken last. */
 
 body.recent-open .app-content { display: none; }

@@ -9,7 +9,7 @@
  * (today-hiding.js). Numbered as Today's own reads are: only the reply to the last ask, for the library still open, is
  * drawn.
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { icon } from './common/icons.js';
 import { leafOf } from './common/vocabulary.js';
@@ -93,7 +93,7 @@ export function askCloud() {
         }, err => {
             if (!current(asked, library)) return;
             state.today.cloud = null;
-            state.today.cloudFailed = err && err.said ? err.message : 'The cloud could not be read: the server did not answer.';
+            state.today.cloudFailed = failureSaid(err, 'The cloud could not be read: the server did not answer.');
             drawCloud();
         });
 }

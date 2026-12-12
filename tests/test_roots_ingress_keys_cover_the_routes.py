@@ -37,6 +37,9 @@ NOT_A_PATH = frozenset({
     # the admin's Usage view (tagpup.web.usage_routes): a period, what to rank by, a person's login, and recording on or
     # off and whose viewing to clear (a page's offset is below)
     "period", "rank", "on", "who", "everyone",
+    # a person's collections (tagpup.web.collections_routes): photo ids to add, remove or count (a folder to add is
+    # `folder`); a folder item to remove, as the collection holds it, read from no disk
+    "photos", "item",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",

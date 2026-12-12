@@ -1,8 +1,8 @@
 """Recording what family look at away from this PC (Integration, I30; docs/plans/usage-statistics-and-edit-audit.md,
 cut 1): two people browsing at once are folded into their own rows; a photo of the hidden tag a viewer reports is
 dropped; recording off writes nothing; this PC's own door records nothing; a full queue drops and counts; the first
-write of a new day folds detail older than 90 days into months and forgets a photo the library no longer has. Each in a
-home of its own, through Flask's test client at the remote door; the writer's flush is asked on the test's thread.
+write of a new day folds detail older than 90 days into months and forgets a photo the library no longer has; a usage
+file that is not a database says so, as the collections file does (tagpup.store.home_file). Each in a home of its own, through Flask's test client at the remote door; the writer's flush is asked on the test's thread.
 """
 import datetime
 import os
@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
+from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import usage  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -202,6 +203,18 @@ class ANewDayFoldsTheDetail(Recording):
         self.assertEqual([("library.db", self.photo_id, "wren", "2026-06-02", 1, 0, 0)], self.rows("seen_days"))
         self.send(wren, {"seen": [self.photo_id]})
         self.assertEqual(0, usage.flush(self.place)["folded"], "folded twice in one day")
+
+
+class AUsageFileThatIsNotADatabase(Recording):
+    def test_turning_recording_off_says_the_file_cannot_be_written(self):
+        """The usage file and the collections file are opened by one owner: a write's database error is Unavailable with
+        a sentence (a 503 to the page), never a raw sqlite3 error (a 500)."""
+        os.makedirs(os.path.dirname(self.place), exist_ok=True)
+        with open(self.place, "wb") as handle:
+            handle.write(b"not a database " * 100)
+        with self.assertRaises(Unavailable) as caught:
+            usage.set_recording(self.place, False, self.accounts)
+        self.assertTrue(str(caught.exception).startswith("The usage file cannot be"), caught.exception)
 
 
 if __name__ == "__main__":

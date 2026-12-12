@@ -1,0 +1,83 @@
+"""A person's collections (docs/plans/collections.md; tagpup.services.collections): each route the asker's own, by
+`owner = actor.login()` -- the person signed in at the remote door, the home's admin at this PC (tagpup.web.auth.acting) --
+in the library the URL names. Another person's collection id is 404, the same body as one that is not there. With no one
+to keep them for (this PC with no admin account) a route refuses with a sentence (services.collections.NO_ONE).
+
+GET /api/collections (each counted, with its cover; `photos=1,2,3`, or `photos=` for none: the panel's light read,
+names and how many of those each keeps, nothing counted), GET /api/collections/photos?id= (a collection open:
+its ids, as the grid pages them through /api/library/cards); POST create {name}, rename {id, name}, delete {id}, add and
+remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
+path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
+keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
+"""
+from flask import Blueprint, jsonify, request
+
+from tagpup.core import actor
+from tagpup.core.result import Refused
+from tagpup.services import collections, library_view
+from tagpup.web import responses, state
+
+routes = Blueprint("collections", __name__)
+
+
+def _answered(work):
+    try:
+        return jsonify(dict(work(), success=True))
+    except responses.ANSWERED as why:
+        return responses.of(why)
+
+
+def _body():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise Refused(collections.ONE_THING)
+    return body
+
+
+def _id(value):
+    """A collection id as asked: digits read as a number (the service bounds it), anything else as given."""
+    return int(value) if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 30 else value
+
+
+@routes.get("/api/collections")
+def collections_listed():
+    """The asker's collections in this library, each with its count and cover; or, `photos` given, which hold those."""
+    def listed():
+        asked = request.args.get("photos")
+        holding = None if asked is None else library_view.read_ids(asked) if asked.strip() else []
+        return collections.listed(state.require(), actor.login(), holding, withheld=state.withheld())
+    return _answered(listed)
+
+
+@routes.get("/api/collections/photos")
+def collection_photos():
+    """One collection open: its photos' ids in the views' order, its photo items and its folders."""
+    return _answered(lambda: collections.opened(state.require(), actor.login(), _id(request.args.get("id")),
+                                                withheld=state.withheld()))
+
+
+@routes.post("/api/collections/create")
+def collection_create():
+    return _answered(lambda: collections.create(state.require(), actor.login(), _body().get("name")))
+
+
+@routes.post("/api/collections/rename")
+def collection_rename():
+    return _answered(lambda: collections.rename(state.require(), actor.login(), _id(_body().get("id")), _body().get("name")))
+
+
+@routes.post("/api/collections/delete")
+def collection_delete():
+    return _answered(lambda: collections.delete(state.require(), actor.login(), _id(_body().get("id"))))
+
+
+@routes.post("/api/collections/add")
+def collection_add():
+    return _answered(lambda: collections.add(state.require(), actor.login(), _id(_body().get("id")), _body().get("photos"),
+                                             _body().get("folder"), withheld=state.withheld()))
+
+
+@routes.post("/api/collections/remove")
+def collection_remove():
+    return _answered(lambda: collections.remove(state.require(), actor.login(), _id(_body().get("id")),
+                                                _body().get("photos"), _body().get("item")))

@@ -46,6 +46,11 @@ class Library:
         return os.path.abspath(self.path).replace("\\", "/").lower()  # not a path: the library, as a registry key
 
     @property
+    def file_key(self):
+        """The library as the home's files name it (file_key)."""
+        return file_key(os.path.basename(self.path))
+
+    @property
     def face_trace_file(self):
         """Where clustering records how it named each face, for this library alone."""
         return self._beside("_face_resolution_trace.json")
@@ -101,6 +106,12 @@ def for_mode(file_name, test_mode):
     took off the prefix by hand (docs/findings.md, #74)."""
     plain = file_name[len(TEST_PREFIX):] if file_name.startswith(TEST_PREFIX) else file_name
     return TEST_PREFIX + plain if test_mode else plain
+
+
+def file_key(file_name):
+    """A library as the home's files name it -- the usage file, the collections file, a person's grant: its file name,
+    case-folded (photo_index.db)."""
+    return file_name.casefold()
 
 
 def is_test_library(db_path):
