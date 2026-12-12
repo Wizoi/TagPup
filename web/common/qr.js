@@ -4,10 +4,10 @@
  * level M, versions 1 to 10 chosen by length (213 bytes at most; an address is about 80), Reed-Solomon over GF(256)
  * (0x11D) in interleaved blocks, all eight masks scored by the standard's four penalty rules and the lowest taken,
  * format and version information. `qrMatrix(text)` is the module matrix (rows of booleans, true dark, no quiet zone);
- * `qrSvg(text)` draws it with a quiet zone of QUIET modules, dark on white whatever the theme, as a reader needs.
+ * `qrSvg(text)` draws it with a quiet zone of QR_QUIET_ZONE modules, dark on white whatever the theme, as a reader needs.
  * tests/frontend/qr-code.test.mjs holds it to the standard's worked examples.
  */
-export const QUIET = 4;
+export const QR_QUIET_ZONE = 4;
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** Per version 1-10 at level M: [EC codewords a block, [blocks, data codewords each]...], ISO 18004 table 9. */
@@ -202,12 +202,12 @@ export function qrMatrix(text, mask = null) {
     return best.m;
 }
 
-/** `text` as a QR code: an <svg> of rects (one a run of dark modules in a row) on white, with a quiet zone of QUIET;
+/** `text` as a QR code: an <svg> of rects (one a run of dark modules in a row) on white, with a quiet zone of QR_QUIET_ZONE;
  * null when it is too long for version 10. Sized by CSS; `label` read by a screen reader. */
 export function qrSvg(text, label = 'QR code of the link') {
     const m = qrMatrix(text);
     if (!m) return null;
-    const side = m.length + 2 * QUIET;
+    const side = m.length + 2 * QR_QUIET_ZONE;
     const svg = document.createElementNS(SVG, 'svg');
     const attrs = (node, values) => { for (const [k, v] of Object.entries(values)) node.setAttribute(k, String(v)); return node; };
     attrs(svg, { class: 'qr-code', viewBox: `0 0 ${side} ${side}`, role: 'img', 'aria-label': label, 'shape-rendering': 'crispEdges' });
@@ -217,7 +217,7 @@ export function qrSvg(text, label = 'QR code of the link') {
             if (!row[c]) continue;
             let end = c;
             while (end + 1 < row.length && row[end + 1]) end++;
-            svg.append(attrs(document.createElementNS(SVG, 'rect'), { x: c + QUIET, y: r + QUIET, width: end - c + 1, height: 1, fill: '#000' }));
+            svg.append(attrs(document.createElementNS(SVG, 'rect'), { x: c + QR_QUIET_ZONE, y: r + QR_QUIET_ZONE, width: end - c + 1, height: 1, fill: '#000' }));
             c = end;
         }
     });

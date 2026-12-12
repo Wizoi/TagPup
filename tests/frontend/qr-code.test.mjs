@@ -9,7 +9,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { capacity, codewords, formatBits, qrMatrix, qrSvg, reedSolomon, versionBits, versionFor, QUIET } from "../../web/common/qr.js";
+import { capacity, codewords, formatBits, qrMatrix, qrSvg, reedSolomon, versionBits, versionFor, QR_QUIET_ZONE } from "../../web/common/qr.js";
 
 const ADDRESS = "https://photos.harbour.example.org/s/" + "Ab3_x-9QzLmN0pRsTuVwXy12".padEnd(43, "k");
 
@@ -151,13 +151,13 @@ describe("qr.js: the drawing", () => {
       const svg = qrSvg(ADDRESS);
       const m = qrMatrix(ADDRESS);
       assert.equal(svg.namespaceURI, "http://www.w3.org/2000/svg");
-      assert.equal(svg.getAttribute("viewBox"), `0 0 ${m.length + 2 * QUIET} ${m.length + 2 * QUIET}`);
+      assert.equal(svg.getAttribute("viewBox"), `0 0 ${m.length + 2 * QR_QUIET_ZONE} ${m.length + 2 * QR_QUIET_ZONE}`);
       const [ground, ...dark] = [...svg.querySelectorAll("rect")];
       assert.equal(ground.getAttribute("fill"), "#fff");
       const drawn = Array.from({ length: m.length }, () => new Array(m.length).fill(false));
       for (const rect of dark) {
         assert.equal(rect.getAttribute("fill"), "#000");
-        const x = Number(rect.getAttribute("x")) - QUIET, y = Number(rect.getAttribute("y")) - QUIET;
+        const x = Number(rect.getAttribute("x")) - QR_QUIET_ZONE, y = Number(rect.getAttribute("y")) - QR_QUIET_ZONE;
         assert.ok(x >= 0 && y >= 0, "nothing drawn in the quiet zone");
         for (let c = x; c < x + Number(rect.getAttribute("width")); c++) drawn[y][c] = true;
       }

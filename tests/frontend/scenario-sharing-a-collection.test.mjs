@@ -11,7 +11,7 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, answerDialogs } from "./harness.mjs";
-import { qrMatrix, QUIET } from "../../web/common/qr.js";
+import { qrMatrix, QR_QUIET_ZONE } from "../../web/common/qr.js";
 
 beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
@@ -51,10 +51,10 @@ async function collectionsPage(t, { link = null, can = null, made = MADE } = {})
 function drawnCode(sheet) {
   const svg = sheet.querySelector(".share-qr svg");
   if (!svg) return null;
-  const side = Number(svg.getAttribute("viewBox").split(" ")[2]) - 2 * QUIET;
+  const side = Number(svg.getAttribute("viewBox").split(" ")[2]) - 2 * QR_QUIET_ZONE;
   const drawn = Array.from({ length: side }, () => new Array(side).fill(false));
   for (const rect of [...svg.querySelectorAll("rect")].slice(1)) {
-    const x = Number(rect.getAttribute("x")) - QUIET, y = Number(rect.getAttribute("y")) - QUIET;
+    const x = Number(rect.getAttribute("x")) - QR_QUIET_ZONE, y = Number(rect.getAttribute("y")) - QR_QUIET_ZONE;
     for (let c = x; c < x + Number(rect.getAttribute("width")); c++) drawn[y][c] = true;
   }
   return drawn;
