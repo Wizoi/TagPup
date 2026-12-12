@@ -12,7 +12,7 @@ import { state } from './state.js';
 import { emptyState, panelContent, photoList } from './elements.js';
 import { UNKNOWN_YEAR } from './rules.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
-import { personGone, resolveTyped, showGroup, updateURLParams } from './shared.js';
+import { NAMING_WRITES_THE_FILE, personGone, resolveTyped, showGroup, updateURLParams } from './shared.js';
 import { openNewPersonModal } from './new-person.js';
 
 const mainImage = document.getElementById('main-image');
@@ -193,10 +193,6 @@ function renderPhotoDetails(details) {
         const info = document.createElement('div');
         info.className = 'face-info';
 
-        const label = document.createElement('span');
-        label.className = 'face-label';
-        label.textContent = `Face ID: ${face.id}`;
-
         const name = document.createElement('span');
         name.className = 'face-name';
         name.textContent = face.name ? personLabelOf(face) : 'Unmatched';
@@ -211,14 +207,21 @@ function renderPhotoDetails(details) {
             status.textContent = 'Unmatched';
         }
 
+        // The face's id and box are for a question about the data, not for naming: behind a small "details".
+        const ids = document.createElement('details');
+        ids.className = 'face-ids';
+        const idsSummary = document.createElement('summary');
+        idsSummary.textContent = 'details';
+        const label = document.createElement('span');
+        label.className = 'face-label';
+        label.textContent = `Face ID: ${face.id}`;
         const coords = document.createElement('span');
         coords.className = 'face-coords';
         coords.textContent = `Coords: [${face.box.join(', ')}]`;
+        ids.append(idsSummary, label, coords);
 
-        info.appendChild(label);
         info.appendChild(name);
         info.appendChild(status);
-        info.appendChild(coords);
 
         header.appendChild(cropContainer);
         header.appendChild(info);
@@ -297,6 +300,10 @@ function renderPhotoDetails(details) {
         const valError = document.createElement('div');
         valError.className = 'validation-error hidden';
         matchGroup.appendChild(valError);
+        const writesNote = document.createElement('p');
+        writesNote.className = 'writes-note';
+        writesNote.textContent = NAMING_WRITES_THE_FILE;
+        matchGroup.appendChild(writesNote);
         editPanel.appendChild(matchGroup);
 
         // Group 3: Action buttons (Unmatch / Cancel)
@@ -325,6 +332,8 @@ function renderPhotoDetails(details) {
         editPanel.appendChild(actionsBar);
 
         card.appendChild(editPanel);
+        // Last: the header is the face's stop and its panel follows it; the details are asked for after.
+        card.appendChild(ids);
 
         // Click card selection handler
         card.addEventListener('click', (e) => {

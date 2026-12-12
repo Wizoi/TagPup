@@ -6,12 +6,19 @@ import { attachPersonFaces } from './common/person-faces.js';
 import { personLabelOf, personTitleOf, sortedTags } from './common/vocabulary.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { boxInContainedImage } from './common/image-zoom.js';
+import { dialogOpen } from './common/dialog.js';
 import { state } from './state.js';
 import {
     btnExcludeSelected, btnNewPerson, btnReassignSelected, btnRestoreSelected,
-    btnUnmatchSelected, inputReassignName, matchingFacesGrid,
+    btnUnmatchSelected, inputReassignName, matchingFacesGrid, modeSelect,
 } from './elements.js';
 import { BUCKET } from './rules.js';
+import { NAMING_WRITES_THE_FILE } from './shared.js';
+
+const selectionBar = document.getElementById('selection-bar');
+const moreActionsWrap = document.getElementById('more-actions-wrap');
+const btnMoreActions = document.getElementById('btn-more-actions');
+const moreActions = document.getElementById('more-actions');
 
 /** A line the details sidebar shows while it loads, or in place of what it has none of. */
 function detailNote(text, style = 'font-size:11px;color:var(--text-secondary);font-style:italic;', tag = 'span') {
@@ -301,11 +308,21 @@ function forgetStaleBadgeName() {
     state.nameFilledForFaceIds = null;
 }
 
+/** Open or close the More menu (Unmatch, Exclude); it stays open while the question one of them asked is answered. */
+function showMoreActions(open) {
+    if (!moreActions || !btnMoreActions) return;
+    moreActions.classList.toggle('hidden', !open);
+    btnMoreActions.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 export function updateMatchingSelectionUI() {
     if (!btnUnmatchSelected) return;
     const count = state.selectedFaceIds.length;
-    withIcon(btnUnmatchSelected, 'person-remove', `Unmatch Selected (${count})`);
-    btnUnmatchSelected.disabled = count === 0;
+    // Shown only while something is selected: no dimmed "Assign 0 to ...", no "(0)". A selection cleared with the More
+    // menu open closes it, so the next selection opens on the bar alone.
+    if (selectionBar) selectionBar.classList.toggle('hidden', count === 0);
+    if (count === 0) showMoreActions(false);
+    withIcon(btnUnmatchSelected, 'person-remove', `Unmatch (${count})`);
 
     // A selection whose faces each resemble somebody different cannot be assigned
     // to one typed name, and asking for one is what made this box confusing. The
@@ -366,19 +383,18 @@ export function updateMatchingSelectionUI() {
     // In the Excluded bucket the useful action is the opposite one, so the two
     // buttons swap rather than sitting side by side offering a contradiction.
     const viewingExcluded = state.activePersonName === BUCKET.EXCLUDED;
+    // Identify Faces' faces carry no name, so there is none to take off.
+    const nameless = modeSelect.value === 'unmatched-faces';
     if (btnExcludeSelected) {
         btnExcludeSelected.classList.toggle('hidden', viewingExcluded);
         withIcon(btnExcludeSelected, 'exclude', `Exclude (${count})`);
-        btnExcludeSelected.disabled = count === 0;
     }
     if (btnRestoreSelected) {
         btnRestoreSelected.classList.toggle('hidden', !viewingExcluded);
         withIcon(btnRestoreSelected, 'undo', `Restore (${count})`);
-        btnRestoreSelected.disabled = count === 0;
     }
-    if (btnUnmatchSelected) {
-        btnUnmatchSelected.classList.toggle('hidden', viewingExcluded);
-    }
+    btnUnmatchSelected.classList.toggle('hidden', viewingExcluded || nameless);
+    if (moreActionsWrap) moreActionsWrap.classList.toggle('hidden', viewingExcluded);
 
     const btnMatchingSelectAll = document.getElementById('btn-matching-select-all');
     if (btnMatchingSelectAll) {
@@ -398,6 +414,23 @@ export function updateMatchingSelectionUI() {
 
 // Its listeners, which main.js adds once the page has loaded.
 export function wireSelection() {
+    const note = document.getElementById('writes-note');
+    if (note) note.textContent = NAMING_WRITES_THE_FILE;
+    if (btnMoreActions && moreActions) {
+        btnMoreActions.addEventListener('click', () => showMoreActions(moreActions.classList.contains('hidden')));
+        // A press anywhere else closes it -- but not one in a dialog its item opened: Cancel gives the focus back to the item.
+        document.addEventListener('pointerdown', (e) => {
+            if (moreActions.classList.contains('hidden') || dialogOpen()) return;
+            if (e.target instanceof Node && moreActionsWrap.contains(e.target)) return;
+            showMoreActions(false);
+        });
+        moreActionsWrap.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || moreActions.classList.contains('hidden')) return;
+            e.preventDefault();
+            showMoreActions(false);
+            btnMoreActions.focus();
+        });
+    }
     if (btnMatchingSelectAll) {
         btnMatchingSelectAll.addEventListener('click', () => {
             const faceItems = matchingFacesGrid.querySelectorAll('.face-match-item');

@@ -198,6 +198,9 @@ describe("TagTuner from the keyboard", () => {
 
   test("the Tune target select and the Assign field show where the focus is", async (t) => {
     const ctx = await open(t, `mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`);
+    // The Assign field is the selection's: it shows once a face is selected.
+    ctx.document.querySelector(".face-match-item").click();
+    await flush(ctx.window, 4);
     const order = tabOrder(ctx.document);
     for (const id of ["tuner-mode", "input-reassign-name"]) {
       const el = ctx.document.getElementById(id);
@@ -231,9 +234,14 @@ describe("TagTuner from the keyboard", () => {
   test("Identify Faces' stops: none unseen, the banner, then the tabs, then each group's buttons", async (t) => {
     const ctx = await open(t, `mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`);
     assert.ok(ctx.document.querySelector(".face-match-item"), "a grid of faces is shown");
+    ctx.document.querySelector(".face-match-item").click();
+    ctx.document.getElementById("btn-more-actions").click();
+    await flush(ctx.window, 4);
     checkStops(ctx, { [GRID_FACE]: "the grid's faces: see GRID_FACE" });
     const order = tabOrder(ctx.document).map(nameOf);
     const at = (name) => order.indexOf(name);
+    assert.ok(at("#input-reassign-name") > -1, "the selection's Assign field is a stop");
+    assert.ok(at("#btn-exclude-selected") > at("#btn-more-actions"), "More's Exclude follows More");
     assert.ok(at("#input-reassign-name") < at("#tab-matches"), "the banner before the tabs");
     assert.ok(at("#tab-matches") < order.findIndex((name) => name.startsWith("button.cluster-suggestion")),
       "the tabs before the groups");

@@ -182,6 +182,15 @@ be offered at (`tagpup.core.clustering.Cuts.looks_wrong`, below 0.310 for AdaFac
 faces that carry no name at all by how confident the suggestion is. Nameless faces are
 reached through **Identify Faces**, which groups them, never through Review People.
 
+**The selection's actions say what they write** (`web/faces/selection.js`). The bar above a person's grid shows only while a
+face is selected, and only what applies: Assign (and New person) always; Unmatch only in Review People (Identify Faces' faces
+carry no name); Restore in place of Exclude in the Excluded bucket. Unmatch and Exclude sit under one **More** menu, so two red
+buttons never stand together; it closes on a press elsewhere, on Escape, and when the selection is cleared, and stays open
+while the question one of its items asked is answered. A standing line under the bar, and under a face card's Match in Folder
+Matches, says that naming writes the person's tag into the photo file and that taking the name off removes it unless another
+face of the photo is that person, undone from History (`shared.js` `NAMING_WRITES_THE_FILE`); the Exclude question says the
+same of a named face. A face card keeps its id and box behind a closed **details**.
+
 **Two people called alike (identity by id).** A person is the whole tag path, held as the id of their node; the name is its leaf, shown and never the identity (owner, 2026-10-10: two people called alike are two people with two ids, and the doctor does not flag it; 2026-10-11). Every list, chip and question shows the name, with the full tag as the hover. Review People and Identify Faces list the two as two rows, open each one's faces by `person_id`, and keep the address's `person_id` so a reload is the same person. Every request that names a person sends their `person_id` (`web/common/vocabulary.js` `personFields`); a name goes only for a person no tag has. A name TYPED where two people have it (the Assign box, the Assign Cluster popup, a face card's Match box) asks WHICH, offering both with their paths (`web/common/person-choice.js`), and never takes the first; a tag path typed (the picker's list offers each person's tag) asks nothing.
 
 **A name or a keyword with no tag (every tag has an id).** There is no list of names to settle (owner, 2026-10-10): a face

@@ -368,16 +368,8 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
         if (btnRenamePerson) btnRenamePerson.classList.remove('hidden');
     }
 
-    const matchingActions = document.querySelector('.matching-actions');
-    if (matchingActions) {
-        // Shown for every view, Unknown Faces included. It used to be hidden
-        // there on the assumption that each cluster's own Assign Cluster button
-        // was enough -- but the Unclustered section has no such button, and
-        // cannot have one, because its faces have nothing in common. Selecting
-        // the ones you recognise and assigning them is the only way through it.
-        matchingActions.classList.remove('hidden');
-    }
-
+    // The selection bar is every view's, Unknown Faces included: the Unclustered section has no Assign Cluster, and
+    // cannot have one, because its faces have nothing in common. It shows once a face is selected (selection.js).
     updateMatchingSelectionUI();
     clearFaceDetails();
 

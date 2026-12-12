@@ -6,6 +6,15 @@ import { state } from './state.js';
 import { upper } from './hooks.js';
 import { modeSelect, showMatchedToggle } from './elements.js';
 
+/**
+ * What naming a face does to its photo, said where a name is given (the selection bar, a face's Match): the person's tag is
+ * written into the file (tagpup/services/face_people.py), and unnaming, moving or excluding the face takes it off unless
+ * another face of the photo is that person. Undone from History.
+ */
+export const NAMING_WRITES_THE_FILE = "Naming a face writes the person's tag into the photo file; "
+    + 'taking the name off (Unmatch, Exclude, or naming someone else) removes it, '
+    + 'unless another face in the photo is that person. Undo in History.';
+
 // ------------------------------------------------------------------ paths --
 // Every photo and folder path the server sends is already in one spelling -- the
 // native absolute path, exactly as the database holds it -- so server paths can

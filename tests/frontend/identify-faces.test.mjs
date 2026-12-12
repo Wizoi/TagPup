@@ -953,8 +953,10 @@ describe("working through Unknown Faces", () => {
 
   const strangers = [face(1201, 0.0, -1), face(1202, 0.0, -1), face(1203, 0.0, -1)];
 
-  test("the selection controls are available", async (t) => {
-    const { document } = await openBucket(t, strangers);
+  test("the selection controls are available once a face is selected", async (t) => {
+    const { document, window } = await openBucket(t, strangers);
+    document.querySelector(".face-match-item").click();
+    await advance(window, 20);
     const actions = document.querySelector(".matching-actions");
     assert.ok(!actions.classList.contains("hidden"),
               "there is no way to assign anything in this bucket");
