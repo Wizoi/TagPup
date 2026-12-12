@@ -37,6 +37,8 @@ CARRIES_NOTHING = {
     **{(rule, "GET"): "the page's own code, style or icons: the same file for every library and every person"
        for rule in auth._PAGE_FILES.split()},
     ("/api/signout", "POST"): "ends the person's session; its reply is a status",
+    ("/api/usage", "POST"): "what a page saw, reported; its reply is 204 and empty (test_recording_what_family_look_at "
+                            "holds a hidden photo out of what is written)",
     ("/passkeys", "GET"): "the passkeys page's own html: the same file for every person",
     ("/account", "GET"): "My account's own html: the same file for every person",
     ("/api/account", "GET"): "the person's own login, name, email and sessions: nothing of a photo",

@@ -2,6 +2,7 @@
 // and closing it, and the list of its photos in the folder's strip -- and the sidebar's width. Its head is the one every view has
 // (library-view.js libraryChanged); opening never adds (membership.js).
 import { api } from './common/api.js';
+import { usage } from './common/usage.js';
 import { askYes } from './common/dialog.js';
 import { baseName, pathKey, samePath } from './common/paths.js';
 import { pressable } from './common/press.js';
@@ -596,6 +597,7 @@ export function showFolderView() {
 
 export function openFolderView() {
     state.activePhotoPath = null;
+    usage.closed();
     discardDetailEdits();              // nothing pending by now; empty the fields
     state.facesRequestToken++;               // abandon any in-flight face lookup
     // Leaving the photo is leaving its faces: the same photo opened again reads them and says so, not hides them as if read.

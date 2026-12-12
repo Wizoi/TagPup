@@ -1,6 +1,7 @@
 // TagPup's page: the open photo -- its details, tags, faces and zoom, carrying tags
 // forward, opening, rotating and deleting it.
 import { api } from './common/api.js';
+import { usage } from './common/usage.js';
 import { can } from './common/me.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -412,6 +413,7 @@ export function showPhoto(path) {
         inputAddPerson.value = '';
     }
     state.activePhotoPath = path;
+    usage.opened((state.folderPhotos.find(p => p.path === path) || {}).id);   // every open passes here; one with an id counts
 
     // Highlight sidebar element: it takes the list's Tab
     markOpenRow(photoList.querySelector(`li[data-path="${CSS.escape(path)}"]`));

@@ -119,6 +119,8 @@ NEEDS = {
     # Who is signed in, the libraries they are granted, and what a value may be.
     **_each(VIEW, "/api/me /api/databases /api/rules"),
     **_each(VIEW, "/api/signout", "POST"),
+    # What a page saw and opened, reported for the admin's Usage view (tagpup.web.usage_routes): every signed-in role.
+    **_each(VIEW, "/api/usage", "POST"),
     # The person's own account (tagpup/web/account_routes.py): the My account page, their name, email and password,
     # and their other devices signed out; always the session's own, never a person the body names.
     **_each(VIEW, "/account /api/account"),

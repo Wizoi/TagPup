@@ -13,6 +13,7 @@
 // it is (`searchBack`), so clearing the search returns to that view: the search box's Clear and an emptied filter (filter-bar.js)
 // both leave through leaveSearch, once.
 import { api } from './common/api.js';
+import { usage } from './common/usage.js';
 import { VIEW_PARAMS } from './common/library.js';
 import { baseName, samePath } from './common/paths.js';
 import { upper } from './hooks.js';
@@ -325,6 +326,7 @@ export function closeLibraryView({ folder = '' } = {}) {
     const lib = state.library;
     if (!lib) return;
     forgetViewLeft();
+    usage.closed();
     destroyLibrary(lib);
     state.library = null;
     state.shownSource = null;

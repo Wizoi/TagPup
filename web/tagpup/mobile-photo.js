@@ -21,6 +21,7 @@
  * A swipe is refused while the sheet is pulled up, as under Edit.
  */
 import { api } from './common/api.js';
+import { usage } from './common/usage.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl, videoRoute } from './common/file-addresses.js';
 import { closeImageZoom, openImageZoom } from './common/image-zoom.js';
@@ -116,6 +117,7 @@ function blank() {
 /** Show `card`: its picture, or its clip with its poster; a file that is gone says so. */
 function draw(card) {
     state.photo = card;
+    usage.opened(card.id);
     if (card.stale === 'missing') {
         blank();
         say('This file is not where the library last saw it: moved or deleted on the PC.');
@@ -332,6 +334,7 @@ export function stepPhoto(delta) {
 
 /** Another screen is shown: the clip stops, the zoom closes, the facts sheet goes down and its record is let go. */
 export function leavePhoto() {
+    usage.closed();
     stopClip();
     closeImageZoom();
     openFacts(false);
