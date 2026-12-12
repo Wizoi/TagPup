@@ -221,6 +221,44 @@ class Shortcuts(InstallCase):
         self.assertNotIn("TagTuner.lnk", os.listdir(folder))
         self.assertFalse(os.path.exists(os.path.join(self.dest, "TagTuner.cmd")))
 
+    def an_old_tagtuner(self):
+        """TagTuner.cmd as an install before the merge wrote it, and its shortcut in a Desktop of the test's own;
+        the folder Windows names for shortcuts is that Desktop."""
+        desktop = tempfile.mkdtemp(prefix="tagpup_shortcuts_")
+        self.addCleanup(remove_sandbox, desktop)
+        launcher = os.path.join(self.dest, "TagTuner.cmd")
+        with open(launcher, "w", encoding="utf-8", newline="") as handle:
+            handle.write("@echo off\r\nrem %s. Runs the installed tagtuner_web.py.\r\n" % install_app.WRITTEN_BY)
+        with open(os.path.join(desktop, "TagTuner.lnk"), "wb") as handle:
+            handle.write(b"L\x00\x00\x00" + ('/c "%s"' % launcher).encode("utf-16-le") + b"\x00\x00")
+        folders = mock.patch.object(install_app, "shortcut_folders", return_value=[desktop])
+        self.addCleanup(folders.stop)
+        return desktop, launcher, folders.start()
+
+    def test_a_launchers_own_install_retires_tagtuners_shortcuts_with_its_launcher(self):
+        # The owner starts TagPup after the merge: its launcher installs the new commit (update(), which makes no
+        # shortcut), and TagTuner's shortcut on the Desktop would open nothing once TagTuner.cmd is gone.
+        self.install(name="20260925-115722-0dd8402", apply=True)
+        desktop, launcher, folders = self.an_old_tagtuner()
+        answers = {"rev-parse": "bfeb9b7", "status": ""}
+        with mock.patch.object(install_app, "git", side_effect=lambda *a: answers[a[0]]), \
+                mock.patch.object(install_app, "is_ancestor", return_value=True):
+            self.assertIsNotNone(install_app.update(self.dest, self.home, sys.executable, say=self.said.append))
+        self.assertFalse(os.path.exists(launcher), "the retired launcher stayed")
+        self.assertEqual([], os.listdir(desktop), "the shortcut to the retired launcher stayed")
+        folders.assert_called_once_with()
+
+    def test_an_install_without_shortcuts_retires_tagtuners_shortcuts_and_asks_windows_only_then(self):
+        # install_app.py --no-shortcuts --apply: no shortcut made, the old one still goes with its launcher.
+        desktop, launcher, folders = self.an_old_tagtuner()
+        self.install()
+        self.assertEqual((False, []), (os.path.exists(launcher), os.listdir(desktop)))
+        self.assertTrue(any("removed" in line and "TagTuner.lnk" in line for line in self.said), self.said)
+        # The next install has no launcher to retire: it asks Windows for no folder (no PowerShell run).
+        folders.reset_mock()
+        self.install()
+        folders.assert_not_called()
+
 
 class KeepingVersions(InstallCase):
     def test_installing_again_moves_to_the_new_version_and_keeps_three(self):
@@ -352,7 +390,7 @@ class AServerOfAnotherVersionRunning(InstallCase):
         self.assertFalse(waiting.is_alive())
 
     def test_two_launchers_at_once_install_one_version(self):
-        """TagPup.cmd and TagTuner.cmd clicked together both run the install first; the
+        """TagPup.cmd and TagPup CLI.cmd clicked together both run the install first; the
         second waits for the first and finds its version installed."""
         import threading
         self.install(name="20260925-115722-0dd8402")

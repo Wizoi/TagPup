@@ -361,7 +361,12 @@ def leave_what_is_open(destination, removing, say):
 
 def retire_launcher(destination, name, say=print):
     """Remove the launcher `name` a past install wrote and nothing starts now. A file of that
-    name this installer did not write (no WRITTEN_BY line) is the owner's and stays."""
+    name this installer did not write (no WRITTEN_BY line) is the owner's and stays.
+
+    Its shortcuts go first, from the Desktop and the Start menu (shortcut_folders), whatever this install makes: a
+    launcher's own install and --no-shortcuts make none, and a shortcut left would open nothing. Asked only when such a
+    launcher is removed, so an install with nothing to retire runs no PowerShell; and before the launcher goes, so an
+    install stopped between the two asks again at the next."""
     path = os.path.join(destination, name)
     if not os.path.isfile(path):
         return False
@@ -371,6 +376,8 @@ def retire_launcher(destination, name, say=print):
         if not written_here:
             say("left alone   %s (not written by this installer)" % path)
             return False
+        if name in RETIRED_SHORTCUTS.values():
+            retire_shortcuts(destination, shortcut_folders(), say)
         os.remove(path)
     except OSError as error:
         say("could not remove %s: %s" % (path, error))
