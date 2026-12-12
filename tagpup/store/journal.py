@@ -1700,18 +1700,20 @@ def made(db_path, by=None):
         conn.close()
 
 
-def last_change(db_path, photo_id):
+def last_change(db_path, photo_id, by=None):
     """(actor, applied) of the newest applied change with an actor (migration 41) that touched photo `photo_id`: wrote
-    its file (change_files, done) or its row (change_rows of `photos`); None when none did. The changes with an actor,
+    its file (change_files, done) or its row (change_rows of `photos`); None when none did. `by`, a login: the newest
+    of that login's changes alone, so what a contributor is told depends on nothing anyone else did. The changes with an actor,
     newest first, each asked by its own indexes: 3 ms today, when none has one; once every change has one, about 120 ms
     for a photo none touched (counted on the largest library, 2026-12-12), since change_files has no index of photos."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
+        mine, params = ("", ()) if by is None else (" AND c.actor = ?", (by,))
         return conn.execute(
-            "SELECT c.actor, c.applied FROM changes c WHERE c.status = 'applied' AND c.actor IS NOT NULL AND ("
-            "EXISTS (SELECT 1 FROM change_files f WHERE f.change_id = c.id AND f.photo_id = ? AND f.state = 'done')"
+            "SELECT c.actor, c.applied FROM changes c WHERE c.status = 'applied' AND c.actor IS NOT NULL" + mine +
+            " AND (EXISTS (SELECT 1 FROM change_files f WHERE f.change_id = c.id AND f.photo_id = ? AND f.state = 'done')"
             " OR EXISTS (SELECT 1 FROM change_rows r WHERE r.table_name = 'photos' AND r.row_key = ?"
-            " AND r.change_id = c.id)) ORDER BY c.id DESC LIMIT 1", (photo_id, json.dumps([photo_id]))).fetchone()
+            " AND r.change_id = c.id)) ORDER BY c.id DESC LIMIT 1", params + (photo_id, json.dumps([photo_id]))).fetchone()
     finally:
         conn.close()
 

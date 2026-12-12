@@ -170,6 +170,18 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
         self.assertIsNone(self.last(self.warden, self.dune[1]), "an undone change is no last change")
 
+    def test_a_contributor_is_told_their_own_last_change_whatever_another_did_after(self):
+        """Heron tags the pier after Tern: the admin is told Heron; Tern is told their own change, as before Heron's,
+        so nothing Tern sees says another touched it."""
+        before = self.last(self.tern, self.pier[1])
+        reply = self.heron.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED,
+                                json={"op": "tags", "changes": {self.pier[0]: {"id": self.pier[1], "add": ["Gull"]}}})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual("Heron Holloway", self.last(self.warden, self.pier[1])["by"])
+        self.assertEqual("Heron Holloway", self.last(self.heron, self.pier[1])["by"])
+        self.assertEqual(before, self.last(self.tern, self.pier[1]))
+        self.assertEqual("Tern Holloway", before["by"])
+
     def test_a_viewer_is_not_told(self):
         viewer, _ = self.signed_in("wren")
         reply = viewer.get("/library/api/history/last-change?photo=%d" % self.pier[1], base_url=REMOTE)
