@@ -58,10 +58,15 @@ describe("Collections, the page", () => {
   test("lists the person's own, opens one to its folders and photos, and shows it as a slideshow", async (t) => {
     const ctx = await open(t);
     assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"]);
+    assert.equal(ctx.document.getElementById("collections-meta").textContent, "2 collections");
     assert.ok(!ctx.button("Kite days", "Share").disabled, "Share opens the sheet (scenario-sharing-a-collection)");
     await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
     assert.equal(ctx.title(), "Harbour summer");
+    assert.equal(ctx.document.getElementById("collections-meta").textContent, "2 photos · 2 folders",
+      "the head says what the collection holds, under its name");
+    assert.equal(ctx.document.getElementById("collections-share").hidden, false, "Share sits in the head beside Slideshow");
     assert.deepEqual(ctx.names(), ["Regatta", "Old pier", "Photo 7", "Photo 8"]);
+    assert.equal(ctx.card("Photo 8").querySelector(".recent-actions"), null, "a card with nothing to do keeps no empty row");
     assert.match(ctx.card("Old pier").textContent, /Missing/);
     assert.ok(ctx.card("Old pier").querySelector(".recent-cover").disabled, "a folder gone opens");
     assert.equal(ctx.button("Photo 8", "Remove"), undefined, "a photo there through a folder offered Remove");

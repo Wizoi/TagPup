@@ -59,17 +59,28 @@ function tile({ name, count, cover, title = name, open, actions }) {
     const opener = chip('', `Open ${name}`, open);
     opener.className = 'recent-cover';
     opener.append(cover);
-    return buildElement('article', { className: 'recent-card', title }, [opener,
-        buildElement('div', { className: 'recent-about' }, [
-            buildElement('span', { className: 'recent-name', text: name }), buildElement('span', { className: 'recent-count', text: count }),
-        ]),
-        buildElement('div', { className: 'recent-actions' }, actions)]);
+    // The name wraps to two lines (style.css), the whole of it the card's title; a photo with no count shows none.
+    const about = [name && buildElement('span', { className: 'recent-name', text: name }),
+        count && buildElement('span', { className: 'recent-count', text: count })].filter(Boolean);
+    return buildElement('article', { className: 'recent-card collections-card', title }, [opener,
+        ...(about.length ? [buildElement('div', { className: 'recent-about' }, about)] : []),
+        ...(actions.length ? [buildElement('div', { className: 'recent-actions' }, actions)] : [])]);
 }
 
-function heading(title, reply) {
+const several = (count, one) => (count === 1 ? `1 ${one}` : `${count.toLocaleString()} ${one}s`);
+
+/** What a collection holds, under its name: "24 photos · 2 folders". */
+function heldSaid(reply) {
+    const parts = [reply.ids.length && countSaid(reply.ids.length), reply.folders.length && several(reply.folders.length, 'folder')];
+    return parts.filter(Boolean).join(' · ');
+}
+
+function heading(title, reply, meta = '') {
     state.collections.reply = reply;
     byId('collections-title').textContent = title;
+    byId('collections-meta').textContent = reply ? heldSaid(reply) : meta;
     byId('collections-back').hidden = !reply;
+    byId('collections-share').hidden = !reply;
     byId('collections-slideshow').hidden = !(reply && reply.ids.length);
     byId('collections-more').hidden = true;
     byId('collections-list').classList.toggle('collections-photos', Boolean(reply));
@@ -88,7 +99,7 @@ function updateOpen() {
 }
 
 function drawList(reply) {
-    heading('Collections', null);
+    heading('Collections', null, reply.collections.length ? several(reply.collections.length, 'collection') : '');
     if (!reply.collections.length) say("No collection yet: select photos in Browse and add them from the panel's Collections.");
     replaceContent(byId('collections-list'), ...reply.collections.map(kept => tile({
         name: kept.name, count: countSaid(kept.count), cover: kept.cover ? watched(kept.cover, 4 / 3) : icon('photo'),
@@ -209,6 +220,7 @@ export function wireCollections() {
     byId('collections-back').addEventListener('click', askList);
     byId('collections-more').addEventListener('click', () => showMore());
     byId('collections-update').addEventListener('click', updateOpen);
+    byId('collections-share').addEventListener('click', () => shareCollection(state.collections.reply));
     byId('collections-slideshow').addEventListener('click', () => openSlideshow(state.collections.reply.ids, 0, { label: state.collections.reply.name }));
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);
