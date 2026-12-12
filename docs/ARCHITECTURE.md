@@ -437,6 +437,10 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   (`edits.js` `queueWriteOf`, shown by `write-queue.js`), a pill's x among them (`removePhotoTags`). The page keeps no
   per-file map of tag changes; `edits.js` owns `deleteWaits` (a Delete waits for a photo's single writes) and `leaveThen`
   (another page asks only while a bulk edit is out).
+- Recent (docs/plans/recent-folders.md) is TagPup's page at `#recent`, the rail's entry under Home: `web/tagpup/recent-page.js`
+  draws the folders of the photos taken last, newest first, from `GET /api/library/recent-folders`
+  (`tagpup.services.library_view.recent_folders`, `tagpup.store.library_view.recent_folders`: a walk down `idx_photos_taken`
+  that stops at the 24th folder); a card opens its folder in the grid.
 - On This Day (docs/plans/on-this-day.md) is Home, TagPup's page at `#today`: `web/tagpup/today-*.js` are the
   desktop's (`today-page.js` the view, with its stage, wall, cloud, lightbox and hidden people);
   `web/common/today-*.js` and `today.css` are what the desktop, the phone's screen (`mobile-today.js`) and the image

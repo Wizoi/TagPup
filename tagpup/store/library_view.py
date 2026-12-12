@@ -1117,6 +1117,48 @@ def date_counts(conn, this_year=None):
     return {"years": [years[year] for year in sorted(years)], "undated": undated}
 
 
+#: A folder of the Recent view (recent_folders): its id, path (native), name, how many photos it holds directly, the Date
+#: Taken of its newest and oldest (None for a folder of undated photos alone, which the view never lists), and the ids of its
+#: newest photos, newest first.
+RecentFolder = collections.namedtuple("RecentFolder", "id path name count newest oldest picks")
+
+
+def recent_folders(conn, limit, picks):
+    """The `limit` folders holding the photos taken last (owner, 2026-12-11: "seeing recent folders"), newest first: the
+    photos walked by Date Taken, last first, down idx_photos_taken, each one's folder by photo_folder's key, until `limit`
+    folders are seen -- a SEARCH that stops, never a scan of photos --; then, in one statement each, the folders' counts and
+    dates, and each one's newest `picks` photos. A photo with no Date Taken is no folder's reason to be listed. On a viewer's
+    connection (withhold) the photos it withholds are left out of every one of the three, so a folder of them alone is not
+    listed. [RecentFolder]."""
+    extra, params = withheld_where(conn)
+    seen = []
+    walk = conn.execute("SELECT pf.folder_id FROM photos p JOIN photo_folder pf ON pf.photo_id = p.id"
+                        " WHERE p.taken IS NOT NULL%s ORDER BY p.taken DESC, p.id DESC" % extra, params)
+    for (folder_id,) in walk:
+        if folder_id not in seen:
+            seen.append(folder_id)
+            if len(seen) == limit:
+                break
+    walk.close()
+    if not seen:
+        return []
+    marks = _marks(seen)
+    counted = {row[0]: row for row in conn.execute(
+        "SELECT f.id, f.path, f.name, COUNT(*), MAX(p.taken), MIN(p.taken) FROM folders f"
+        " JOIN photo_folder pf ON pf.folder_id = f.id JOIN photos p ON p.id = pf.photo_id"
+        " WHERE f.id IN (%s)%s GROUP BY f.id" % (marks, extra), tuple(seen) + params)}
+    newest = collections.defaultdict(list)
+    for folder_id, photo_id in conn.execute(
+            "SELECT folder_id, id FROM (SELECT pf.folder_id, p.id, ROW_NUMBER() OVER"
+            " (PARTITION BY pf.folder_id ORDER BY p.taken DESC, p.id DESC) AS n FROM photo_folder pf"
+            " JOIN photos p ON p.id = pf.photo_id WHERE pf.folder_id IN (%s) AND p.taken IS NOT NULL%s)"
+            " WHERE n <= ? ORDER BY folder_id, n" % (marks, extra), tuple(seen) + params + (picks,)):
+        newest[folder_id].append(photo_id)
+    rows = store_roots.natives(conn, [counted[folder_id] for folder_id in seen], 1)
+    return [RecentFolder(folder_id, path, name, count, last, first, tuple(newest[folder_id]))
+            for folder_id, path, name, count, last, first in rows]
+
+
 def folders(conn):
     """The library's folder tree with counts (derived.folder_tree); on a viewer's connection, less the photos it withholds,
     and without a folder that then holds none though it held some (its name says what is in it)."""

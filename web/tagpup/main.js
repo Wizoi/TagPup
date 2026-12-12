@@ -76,6 +76,7 @@ import { wireClipConvert } from './clip-convert.js';
 import { wireActionsMenu } from './actions-menu.js';
 import { leaveTodayFor, narrowToday, todayChanged, wireToday } from './today-page.js';
 import { wireCrumb } from './today-crumb.js';
+import { wireRecent } from './recent-page.js';
 
 // What a feature calls in a module above it (hooks.js).
 Object.assign(upper, {
@@ -196,6 +197,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // On This Day's controls: its date, its width, Today, its cloud, the print shown large, hiding and the Hidden sheet
     // (today-page.js; Home, which the page opens on when its address names nothing else).
     wireToday();
+    // Recent, the folders of the photos taken last (recent-page.js; the rail's entry under Home, `#recent`).
+    wireRecent();
     // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
     wireCrumb();
 
