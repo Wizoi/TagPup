@@ -67,7 +67,7 @@ def _unavailable(error):
 def _invite_link(result):
     """The reply for an invite made: its one-time link, when it expires, and what is left to say. The link's host is the
     first of TAGPUP_REMOTE_HOSTS; an admin's is the first that names its port, the private address (the public door
-    refuses the admin, tagpup.web.auth), when there is one."""
+    makes the admin a contributor, tagpup.web.auth), when there is one."""
     hosts = security.remote_hosts()
     if result.details.get("admin"):
         hosts = [host for host in hosts if security.hostname_of(host) != host] + list(hosts)

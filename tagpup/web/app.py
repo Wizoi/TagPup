@@ -93,7 +93,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     the routes take from app.config["RUNTIME"]: the apps of one process, one a door, are given the same one.
     `lifecycle` is the process's gate and version (tagpup.web.lifecycle.Lifecycle), one for every app; an app made
     without one has its own. `door` is the door it answers (tagpup.web.security.LOCAL_DOOR, or REMOTE_DOOR:
-    tagpup.web.auth), one app for each. `public` makes a remote door the public door, which refuses the admin
+    tagpup.web.auth), one app for each. `public` makes a remote door the public door, where the admin is a contributor
     (security.PUBLIC_DOOR)."""
     if door not in security.DOORS:
         raise ValueError("no such door: %r" % (door,))
@@ -156,7 +156,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     # the server drains, or by the remote door, opens no library.
     app.wsgi_app = lifecycle.wrap(auth.Door(
         libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door,
-        admin=not public),
+        capped=public),
         seen=auth.may_be_someone if door == security.REMOTE_DOOR else None)
     if door == security.REMOTE_DOOR:
         app.wsgi_app = auth.Dressed(app.wsgi_app)

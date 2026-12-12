@@ -22,9 +22,10 @@ Identity is the session cookie alone: no header an identity add-on would read (t
 passkey (docs/plans/passkeys-and-google-sign-in.md) is one more way to that cookie: its relying party is the configured
 name the request came by (`relying_party`), never a name the request makes up.
 
-The public door (security.PUBLIC_DOOR) is a remote door that refuses the admin: an admin's session is no session there (a
-browser sends a name's cookie to each of its ports), and an admin's sign-in and invite are refused
-(accounts.ADMIN_ELSEWHERE), so the account that can do everything is never reached through a proxy open to the internet.
+The public door (security.PUBLIC_DOOR) caps the admin: an admin signed in there, or whose cookie from the private address
+a browser sends it (a name's cookie goes to each of its ports), is a contributor in every library and no admin
+(accounts.Person.capped_here), so what only the admin may do is never reached through a proxy open to the internet
+(owner, 2026-12-12).
 """
 import functools
 import json
@@ -253,10 +254,10 @@ class Door:
     """WSGI: who is asking at the door `door`, before `inner` (a LibraryFromUrl) opens a library. `app` is the Flask app
     whose routes NEEDS classifies."""
 
-    def __init__(self, inner, app, door, admin=True):
+    def __init__(self, inner, app, door, capped=False):
         if door not in security.DOORS:
             raise ValueError("door is %s, not %r" % (" or ".join(security.DOORS), door))
-        self.inner, self.app, self.door, self.admin = inner, app, door, admin
+        self.inner, self.app, self.door, self.capped = inner, app, door, capped
 
     def __call__(self, environ, start_response):
         environ[PERSON] = None
@@ -295,8 +296,8 @@ class Door:
         except Unavailable as e:
             logger.warning("%s: %s", UNAVAILABLE, e)
             return _error(start_response, "503 SERVICE UNAVAILABLE", UNAVAILABLE)
-        if who is not None and who.is_admin and not self.admin:
-            who = None   # the public door: an admin's cookie, sent to every port of the name, is no session here
+        if who is not None and self.capped:
+            who = who.capped_here()   # the public door: an admin is a contributor here, before any library is opened
         if who is None and need != PUBLIC:
             return self._sign_in_first(environ, start_response)
         if named and (who is None or who.role_in(self.inner.file_name(named[0])) is None):
@@ -417,7 +418,8 @@ def me():
     who = person()
     role = who.role_in(name) if name else (accounts.ADMIN if who.is_admin else None)
     return jsonify({"success": True, "this_pc": False, "login": who.login, "display_name": who.display_name,
-                    "admin": who.is_admin, "roles": dict(who.roles), "library": name, "role": role, "can": may(role)})
+                    "admin": who.is_admin, "capped": who.capped, "roles": dict(who.roles), "library": name, "role": role,
+                    "can": may(role)})
 
 
 # ---- The remote door's own routes: signing in and out, an invite accepted ---------------------------------------------
@@ -460,7 +462,7 @@ def sign_in():
     try:
         result = accounts.sign_in(accounts_file(), str(body.get("login") or ""), str(body.get("password") or ""),
                                   _door_here(), keep=keep, user_agent=request.headers.get("User-Agent"),
-                                  address=client_address(request.environ), admin=not security.is_public())
+                                  address=client_address(request.environ), public=security.is_public())
     except Unavailable as e:
         return _unavailable(e)
     return _signed_in(result, keep)
@@ -473,7 +475,7 @@ def welcome():
     try:
         result = accounts.accept_invite(accounts_file(), str(body.get("token") or ""), str(body.get("password") or ""),
                                         _door_here(), user_agent=request.headers.get("User-Agent"),
-                                        address=client_address(request.environ), admin=not security.is_public())
+                                        address=client_address(request.environ))
     except Unavailable as e:
         return _unavailable(e)
     return _signed_in(result, False)

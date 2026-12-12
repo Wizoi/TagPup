@@ -85,6 +85,7 @@ async function show() {
     saved.name = reply.display_name || '';
     saved.email = reply.email || '';
     byId('account-who').textContent = `You sign in as ${reply.login}.`;
+    byId('account-capped').hidden = !reply.capped;
     byId('account-login').value = reply.login;
     byId('account-name').value = saved.name;
     byId('account-email').value = saved.email;

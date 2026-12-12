@@ -52,12 +52,13 @@ FAILED = "That login and password did not sign you in. Check them, or wait a whi
 #: What an invite link that cannot be used any more answers.
 INVITE_GONE = "This invite link no longer works: ask for a new one."
 #: Why the last admin who can sign in is not disabled.
-#: What an admin's invite answers at a door that refuses the admin (the public door). Their sign-in there answers FAILED.
 #: Changing one's own email or password asks for the password first, under the sign-in limits (`_confirmed`).
 NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
 EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
 SIGNED_OUT = "You are no longer signed in: sign in again."
+#: What a passkey sign-in or invite of an admin answers at the public door: the passkey paths still refuse the admin
+#: there, where a password sign-in is capped to a contributor (tagpup.web.auth.Door); to be made one rule.
 ADMIN_ELSEWHERE = "The admin does not sign in at this address: sign in on this PC, or at the private address."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 
@@ -196,10 +197,19 @@ class Person:
     is_admin: bool
     roles: Dict[str, str] = field(default_factory=dict)
     signed_in_at: Optional[datetime.datetime] = None
+    #: An admin signed in at the public door (tagpup.web.auth.Door, capped): not an admin there, a contributor in
+    #: every library; the admin's powers are the private address's and this PC's (owner, 2026-12-12).
+    capped: bool = False
 
     def role_in(self, library):
         """ADMIN, VIEWER or CONTRIBUTOR in the library of that file name, or None: not granted, so not there."""
-        return ADMIN if self.is_admin else self.roles.get(library.casefold())
+        if self.is_admin:
+            return ADMIN
+        return CONTRIBUTOR if self.capped else self.roles.get(library.casefold())
+
+    def capped_here(self):
+        """This person at the public door: an admin as a contributor in every library (capped); anyone else as they are."""
+        return replace(self, is_admin=False, capped=True) if self.is_admin else self
 
 
 def _folded(text):
@@ -768,24 +778,23 @@ def forget_limits():
         _locked_until.clear()
 
 
-def sign_in(path, login, password, door, keep=False, user_agent=None, address=None, admin=True):
+def sign_in(path, login, password, door, keep=False, user_agent=None, address=None, public=False):
     """A session for the login and password, on `door` (the caller's name for it, recorded). Details: token (given
-    once), person_id. Every failure is refused with FAILED; the events say which it was. With `admin` False (the public
-    door) an admin's login is a failure whatever the password: checked against the decoy, never their hash, and counted
-    under a login key of that door's own, so it locks there as any login does and the internet neither learns the admin's
-    password nor locks the admin out of the private door."""
+    once), person_id. Every failure is refused with FAILED; the events say which it was. At the public door (`public`)
+    an admin's failures are counted under a login key of that door's own, so strangers on the internet cannot lock the
+    admin out of the private address; signed in there, the admin is a contributor (Person.capped_here)."""
     result = Result(attempted=1)
     login = _folded(login or "")
     if not _LOGIN.fullmatch(login):
         result.refuse(FAILED)   # no account has such a login: nothing counted, nothing written
         return result
     found = store.read(path, lambda cur: store.person(cur, login=login))
-    elsewhere = bool(found and found["is_admin"] and not admin)
-    keys = _keys(path, "%s at door %s" % (login, door) if elsewhere else login, address)
+    apart = bool(public and found and found["is_admin"])
+    keys = _keys(path, "%s at door %s" % (login, door) if apart else login, address)
     if not _admit(keys):
         result.refuse(FAILED)   # the lock's own event was written when it locked
         return result
-    usable = bool(found and found["password_hash"] and not found["disabled_at"]) and not elsewhere
+    usable = bool(found and found["password_hash"] and not found["disabled_at"])
     try:
         right = _verifies(password or "", found["password_hash"] if usable else _decoy()) and usable
     except BaseException:
@@ -793,8 +802,8 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
         raise
     locked = _settle(keys, failed=not right)
     if not right:
-        why = "unknown login" if found is None else "the admin, at door %s" % door if elsewhere else \
-            "disabled" if found["disabled_at"] else "no password yet" if not found["password_hash"] else "wrong password"
+        why = "unknown login" if found is None else "disabled" if found["disabled_at"] else \
+            "no password yet" if not found["password_hash"] else "wrong password"
         _record_failure(path, found, address, why, locked)
         result.refuse(FAILED)
         return result
@@ -832,10 +841,9 @@ def _record_failure(path, found, address, why, locked=()):
 
 # --- invites ---
 
-def accept_invite(path, token, password, door, user_agent=None, address=None, admin=True):
+def accept_invite(path, token, password, door, user_agent=None, address=None):
     """The invite's person given the password and signed in, once, before the invite expires. Details: token (the
-    session's, given once), person_id. With `admin` False (the public door) an admin's invite is refused
-    ADMIN_ELSEWHERE and left unused, for the private address."""
+    session's, given once), person_id."""
     result = Result(attempted=1)
     token_hash = _token_hash(token or "")
     now = _now()
@@ -848,9 +856,6 @@ def accept_invite(path, token, password, door, user_agent=None, address=None, ad
     found = store.read(path, look)
     if found is None or found["disabled_at"]:
         result.refuse(INVITE_GONE)
-        return result
-    if found["is_admin"] and not admin:
-        result.refuse(ADMIN_ELSEWHERE)
         return result
     why = password_refusal(password, found["login"])
     if why:

@@ -560,7 +560,7 @@ class OneNameTwoPorts(unittest.TestCase):
 
 class ThePublicDoor(RemoteDoor):
     """The port a proxy open to the internet forwards to (Tailscale Funnel, a tunnel): family sign in as at the remote
-    door, and the admin never does (the plan's Q5)."""
+    door, and the admin signs in as a contributor, with no admin power (owner, 2026-12-12)."""
 
     def public(self):
         return self.app(public=True)
@@ -595,14 +595,32 @@ class ThePublicDoor(RemoteDoor):
                 self.assertEqual(200, reply.status_code)
                 self.assertIn(words, reply.data)
 
-    def test_the_admin_with_the_right_password_is_told_only_that_it_failed_and_given_no_session(self):
-        client = self.public().test_client()
-        reply = client.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "warden", "password": PASSWORD})
-        self.assertEqual(accounts.FAILED, reply.get_json()["error"])
-        self.assertNotIn("Set-Cookie", reply.headers)
-        self.assertEqual(401, self.get(client, "/library/api/tags").status_code)
-        last = accounts.events(self.accounts, self.admin)[-1]
-        self.assertEqual(("failed", "the admin, at door " + security.PUBLIC_DOOR), (last[2], last[4]))
+    def test_the_admin_signs_in_as_a_contributor_in_every_library_and_is_told_so(self):
+        client, _ = self.signed_in("warden", app=self.public())
+        me = self.get(client, "/meadow/api/me").get_json()
+        self.assertEqual((False, True, accounts.CONTRIBUTOR), (me["admin"], me["capped"], me["role"]))
+        self.assertEqual(["library", "meadow"], self.get(client, "/api/databases").get_json()["databases"])
+        self.assertTrue(self.get(client, "/api/account").get_json()["capped"])
+
+    def test_the_admin_here_can_do_nothing_only_the_admin_may(self):
+        client, _ = self.signed_in("warden", app=self.public())
+        for path in ("/library/api/accounts", "/library/api/settings", "/library/api/sync/review"):
+            with self.subTest(path=path):
+                self.assertEqual(403, self.get(client, path).status_code)
+        reply = client.post("/library/api/accounts/invite", base_url=REMOTE, headers=SIGNED, json={"person_id": self.viewer})
+        self.assertEqual(403, reply.status_code)
+        reply = client.post("/library/api/library/bulk-edit", base_url=REMOTE, headers=SIGNED, json={"op": "delete"})
+        self.assertEqual(403, reply.status_code)
+
+    def test_the_admins_session_from_the_private_address_is_a_contributors_here_and_the_admins_there(self):
+        # A browser sends a name's cookie to every port of it: the tailnet's :8443 and Funnel's :443 alike.
+        private, _ = self.signed_in("warden")
+        public = self.public().test_client()
+        public.set_cookie(auth.COOKIE, private.get_cookie(auth.COOKIE, domain=HOST).value, domain=HOST)
+        self.assertEqual(403, self.get(public, "/library/api/accounts").status_code)
+        self.assertEqual(accounts.CONTRIBUTOR, self.get(public, "/library/api/me").get_json()["role"])
+        self.assertEqual(200, self.get(private, "/library/api/accounts").status_code)
+        self.assertFalse(self.get(private, "/api/account").get_json()["capped"])
 
     def test_strangers_guessing_the_admins_login_on_the_internet_do_not_lock_the_admin_out_of_the_private_door(self):
         public = self.public().test_client()
@@ -610,16 +628,6 @@ class ThePublicDoor(RemoteDoor):
             public.post("/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": "203.0.113.%d" % n},
                         json={"login": "warden", "password": "a wrong guess %d" % n})
         self.signed_in("warden")
-
-    def test_the_admins_login_locks_at_the_public_door_as_any_login_does_so_its_answer_names_no_admin(self):
-        public = self.public().test_client()
-        for n in range(accounts.ACCOUNT_LIMIT.failures):
-            public.post("/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": "203.0.113.%d" % n},
-                        json={"login": "warden", "password": "a wrong guess %d" % n})
-        with mock.patch.object(accounts, "_verifies") as verifies:
-            public.post("/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": "198.51.100.1"},
-                        json={"login": "warden", "password": PASSWORD})
-        verifies.assert_not_called()
 
     def test_an_admins_invite_link_is_the_private_address_and_a_familys_the_public_one(self):
         names = {"TAGPUP_REMOTE_HOSTS": HOST + "," + HOST + ":8443"}
@@ -629,28 +637,6 @@ class ThePublicDoor(RemoteDoor):
             family = client.post("/api/accounts/invite", json={"person_id": self.viewer}).get_json()
         self.assertTrue(admin["link"].startswith("https://%s:8443/welcome#" % HOST), admin)
         self.assertTrue(family["link"].startswith("https://%s/welcome#" % HOST), family)
-
-    def test_the_admins_session_from_the_private_address_is_no_session_here_and_still_works_there(self):
-        # A browser sends a name's cookie to every port of it: the tailnet's :8443 and Funnel's :443 alike.
-        private, _ = self.signed_in("warden")
-        public = self.public().test_client()
-        public.set_cookie(auth.COOKIE, private.get_cookie(auth.COOKIE, domain=HOST).value, domain=HOST)
-        for path in ("/library/api/tags", "/api/accounts"):
-            with self.subTest(path=path):
-                reply = self.get(public, path)
-                self.assertEqual(401, reply.status_code)
-                self.assertNotIn(launcher.VERSION_HEADER, reply.headers)
-        self.assertEqual(302, self.get(public, "/library/").status_code)
-        self.assertEqual(200, self.get(private, "/library/api/tags").status_code)
-
-    def test_an_admins_invite_is_refused_here_and_still_works_at_the_private_address(self):
-        token = accounts.invite(self.accounts, self.admin).details["token"]
-        reply = self.public().test_client().post("/api/welcome", base_url=REMOTE, headers=SIGNED,
-                                                 json={"token": token, "password": PASSWORD})
-        self.assertEqual(accounts.ADMIN_ELSEWHERE, reply.get_json()["error"])
-        reply = self.app().test_client().post("/api/welcome", base_url=REMOTE, headers=SIGNED,
-                                              json={"token": token, "password": PASSWORD})
-        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
 
     def test_only_a_remote_door_is_made_public(self):
         with self.assertRaises(ValueError):

@@ -59,14 +59,16 @@ def _answered(work):
 
 @routes.get("/api/account")
 def account():
-    """{"success", "login", "display_name", "email", "admin", "elsewhere": their other sessions open}."""
+    """{"success", "login", "display_name", "email", "admin", "elsewhere": their other sessions open, "capped": an
+    admin at the public door, a contributor here (tagpup.web.auth)}."""
     try:
         found = accounts.your_account(auth.accounts_file(), _token())
     except Unavailable as e:
         return _unavailable(e)
     if found is None:
         return responses.error(401, auth.SIGN_IN_FIRST)
-    return jsonify({"success": True, **found})
+    who = auth.person()
+    return jsonify({"success": True, **found, "capped": bool(who is not None and who.capped)})
 
 
 @routes.post("/api/account/details")
