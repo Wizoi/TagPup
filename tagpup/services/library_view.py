@@ -12,9 +12,9 @@ union of the rows selected in the navigator (phase 9, #672); or a `search` (phas
 "words"} (search_of). `ids` answers the whole ORDERED list of a source's photo ids with the
 TOTAL; `cards` turns any list of ids into cards.
 
-* **Order**: by Date Taken (`photos.taken`, ExifTool's text, which sorts as time does) and then id; photos with
-  no date after them, by id -- or, asked (`order`, store.ORDERS), newest first (the undated still after the dated,
-  by id from the highest), by file name either way (ties by id), by caption either way (ties by id; photos with no
+* **Order**: by Date Taken (`photos.taken`, ExifTool's text, which sorts as time does), newest first, then id from the
+  highest; photos with no date after them (order_of: a request naming none; the owner, 2026-12-12) -- or, asked (`order`,
+  store.ORDERS), oldest first (the undated still after the dated, by id), by file name either way (ties by id), by caption either way (ties by id; photos with no
   caption after the captioned, by id in the order's direction, as the undated are), or by file size either way (ties by
   id; a size never read after the rest). Never by file time. The page
   holds the list and asks for the cards of the ids near its window.
@@ -318,9 +318,10 @@ def described(source):
 
 
 def order_of(text):
-    """The order a request's `order` names (store.ORDERS; none: by Date Taken, oldest first), or Refused."""
+    """The order a request's `order` names (store.ORDERS; none: by Date Taken, newest first -- the owner, 2026-12-12:
+    people look for recent photos more than old ones), or Refused."""
     if text is None or text == "":
-        return store.TAKEN
+        return store.TAKEN_DESC
     if text not in store.ORDERS:
         raise Refused("order must be one of %s." % ", ".join(store.ORDERS))
     return text
@@ -477,8 +478,8 @@ ROWS_SAID = ("rows are a list of {\"id\": the row's id, \"kind\": ..., \"value\"
 
 def covers(library, section, rows, withheld=None):
     """{"section", "covers": [{"id", "photo", "thumb"}]}: for each browse row of `section` (SECTIONS) the page names,
-    the newest photo of the row's own source -- the photos a tap on the row opens, the first of them as the phone's Grid
-    opens them, newest first (store.TAKEN_DESC: the undated after the dated, the last by id first; the owner, 2026-12-12:
+    the newest photo of the row's own source -- the photos a tap on the row opens, the first of them as a view opened with
+    no order shows them, newest first (store.TAKEN_DESC: the undated after the dated, the last by id first; the owner, 2026-12-12:
     a person's cover is who they are now, not their earliest photo) -- and the URL of its thumbnail (thumbnails.url: a clip's is its poster),
     in the order asked. `photo` and `thumb` are None for a row whose source holds no photo now: a folder emptied, a tag
     no photo carries any more, a row the library no longer has.

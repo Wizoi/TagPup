@@ -51,11 +51,11 @@ class Library(unittest.TestCase):
         self.odd = vl.photo("Beaches", "sandy.jpg", taken="2021:01:01 10:00:00", tags=["Unfiled/Odd one"])
         self.plain = vl.photo("Misc", "c.jpg")
 
-    def found(self, text, order=None, **parts):
+    def found(self, text, order="taken", **parts):
         return library_view.ids(self.vl.library, "search", words(text, **parts), order=order)["ids"]
 
     def every(self):
-        return library_view.ids(self.vl.library, "all")["ids"]
+        return library_view.ids(self.vl.library, "all", order="taken")["ids"]
 
 
 class WhatTheWordsFind(Library):

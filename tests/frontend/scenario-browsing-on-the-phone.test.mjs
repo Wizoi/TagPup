@@ -253,7 +253,7 @@ describe("browsing a library on the phone", () => {
     assert.deepEqual(shown(ctx), ["grid"]);
     assert.deepEqual(JSON.parse(JSON.stringify(pageState(ctx).view)),
       { kind: "search", value: { words: "relay meet" }, recursive: false, order: "taken-desc", media: "both" });
-    assert.deepEqual(ctx.server.lastBody("/api/library/ids"), { kind: "search", value: { words: "relay meet" }, order: "taken-desc" });
+    assert.deepEqual(ctx.server.lastBody("/api/library/ids"), { kind: "search", value: { words: "relay meet" } });
     assert.equal(el(ctx, "grid-count").textContent, "3 photos");
   });
 
@@ -274,9 +274,9 @@ describe("browsing a library on the phone", () => {
     const ctx = await loadOnLibrary({ t, server: library(), url });
 
     assert.deepEqual(shown(ctx), ["grid"]);
-    // An address naming no order reads as it does on the desktop, oldest first: a link means one thing on both pages.
+    // An address naming no order is newest first, on both pages.
     assert.deepEqual({ ...pageState(ctx).view },
-      { kind: "keyword", value: "Events/Track Meet", recursive: false, order: "taken", media: "both" });
+      { kind: "keyword", value: "Events/Track Meet", recursive: false, order: "taken-desc", media: "both" });
     assert.ok(ctx.server.urls().some((u) => u.includes(`kind=keyword&value=${encodeURIComponent("Events/Track Meet")}`)));
     assert.equal(el(ctx, "grid-count").textContent, "3 photos");
 

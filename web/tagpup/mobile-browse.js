@@ -20,7 +20,7 @@
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
-import { DEFAULT_MEDIA, MAX_WORDS, searchAsksSomething, searchValue, searchWords, viewSpecFromSearch }
+import { DEFAULT_MEDIA, DEFAULT_ORDER, MAX_WORDS, searchAsksSomething, searchValue, searchWords, viewSpecFromSearch }
     from './library-source.js';
 import { compress, indexSection, peopleGroupIds, rowTree, sectionRows, specOfMembers, withRowsUnder } from './navigator-model.js';
 import { state } from './mobile-state.js';
@@ -45,18 +45,11 @@ const STRIP_PEOPLE = 24;
 
 const byId = (id) => document.getElementById(id);
 
-/**
- * The order a view opens in on the phone: newest first (the owner, 2026-12-12: people look for recent photos more than old
- * ones; oldest first is a choice in the Filter sheet's head). An address that names no order still reads as the desktop's
- * (library-source.js DEFAULT_ORDER): a link means one thing on both pages.
- */
-export const PHONE_ORDER = 'taken-desc';
-
 /** A view as the page holds it: the names of library-source.js, in one order (mobile-screens.js compares places). */
 export function viewOf(spec) {
     return {
         kind: spec.kind, value: spec.value ?? null, recursive: Boolean(spec.recursive),
-        order: spec.order || PHONE_ORDER, media: spec.media || DEFAULT_MEDIA,
+        order: spec.order || DEFAULT_ORDER, media: spec.media || DEFAULT_MEDIA,
     };
 }
 
