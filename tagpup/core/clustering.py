@@ -321,33 +321,47 @@ class FacesByPerson:
         matrix itself, not a copy."""
         return matrix if self.in_order else matrix[self.order]
 
-    def table(self, similarities, grouped=False, years=None):
+    def table(self, similarities, grouped=False, years=None, only=None):
         """Each face's likeness to each person, from `similarities` (a row a face, a column a face of the matrix; in
         `grouped`'s order when `grouped`; -inf on a face the caller leaves out): a person's is their closest face of those
         `in_era` chooses for the face's year (`years`, one a row, NaN or None undated; None for every row undated: all
         years); -inf where none is. A row that leaves out one of a person's faces has that person's window worked out
-        from the faces left in, as the faces of its own photo were left out of the window before (#1737)."""
+        from the faces left in, as the faces of its own photo were left out of the window before (#1737).
+
+        `only` (column indexes): the table of those people alone, `similarities` (grouped) holding their faces only, one
+        person after another in `only`'s order (`segments`): the same values as those columns of the whole table."""
         similarities = np.atleast_2d(similarities)
-        if not len(self.keys):
+        if not len(self.keys) or (only is not None and not len(only)):
             return np.zeros((len(similarities), 0), dtype=similarities.dtype)
-        values = similarities if grouped else similarities[:, self.order]
+        values = similarities if grouped or only is not None else similarities[:, self.order]
+        if only is None:
+            columns, starts, positions = range(len(self.keys)), self.starts, None
+        else:
+            columns, positions = list(only), self.segments(only)
+            starts = np.r_[0, np.cumsum(self.ends[columns] - self.starts[columns])[:-1]].astype(np.intp)
         if years is None or self.years is None:
-            return np.maximum.reduceat(values, self.starts, axis=1)
+            return np.maximum.reduceat(values, starts, axis=1)
         years = np.array([np.nan if year is None else year for year in years], dtype=np.float64).reshape(-1)
-        found = np.empty((len(values), len(self.keys)), dtype=values.dtype)
+        found = np.empty((len(values), len(columns)), dtype=values.dtype)
         undated = np.isnan(years)
         if undated.any():
-            found[undated] = np.maximum.reduceat(values[undated], self.starts, axis=1)
+            found[undated] = np.maximum.reduceat(values[undated], starts, axis=1)
         for year in np.unique(years[~undated]).tolist():
             rows = np.flatnonzero(years == year)
             part = values[rows]
-            found[rows] = np.maximum.reduceat(part + self._era(int(year)), self.starts, axis=1)
-            left_out = np.logical_or.reduceat(np.isneginf(part), self.starts, axis=1)
-            for row, column in zip(*np.nonzero(left_out)):
-                segment = part[row, self.starts[column]:self.ends[column]]
+            era = self._era(int(year))
+            found[rows] = np.maximum.reduceat(part + (era if positions is None else era[positions]), starts, axis=1)
+            left_out = np.logical_or.reduceat(np.isneginf(part), starts, axis=1)
+            for row, local in zip(*np.nonzero(left_out)):
+                column = columns[local]
+                segment = part[row, starts[local]:starts[local] + self.ends[column] - self.starts[column]]
                 picked = self._picked(segment, column, int(year))
-                found[rows[row], column] = segment[picked].max() if picked.any() else -np.inf
+                found[rows[row], local] = segment[picked].max() if picked.any() else -np.inf
         return found
+
+    def segments(self, only):
+        """The positions, in `grouped`'s order, of the faces of the people of columns `only`, one person after another."""
+        return np.concatenate([np.arange(self.starts[c], self.ends[c]) for c in only]) if len(only) else np.zeros(0, np.intp)
 
 
 class FaceRows(tuple):
@@ -409,22 +423,33 @@ class FaceRows(tuple):
         (the next read of the named faces is the new model's: their cache's fingerprint holds the model)."""
         return self if self.key == key else FaceRows([], [], None, key)
 
-    def likeness(self, vectors, years=None, photos=None, skip=None):
+    def likeness(self, vectors, years=None, photos=None, skip=None, only=None):
         """Each of `vectors`' (a row a face, unit, the rows' model's) likeness to each person of the rows (a column each,
         in `by_person`'s keys): to the person's closest face of the years around the face's own (`years`, one a row, None
         undated; FacesByPerson.table), never a face of the face's own photo (`photos`, a photo id a row, or None) nor the
         face itself (`skip`, a face id a row, or None). The one gallery of who a face looks like: the strip, the boxes,
-        Identify, automatch, Name faces from tags, Suggest and clustering ask it (#1737)."""
+        Identify, automatch, Name faces from tags, Suggest and clustering ask it (#1737).
+
+        `only` (columns of `by_person`'s keys): those people's columns alone, compared with their faces alone -- a
+        person's Identify grid ranks thousands of faces against one person, and the product with every named face was
+        most of its first open (6 s of 12 for a person with 27,802 candidates, 2026-12-12)."""
         grouping, grouped = self.by_person
         if grouped is None:   # nobody named: a row a face, no column
-            return np.zeros((len(np.atleast_2d(vectors)), 0), dtype=np.float32)
-        similarities = np.atleast_2d(vectors) @ grouped.T
+            return np.zeros((len(np.atleast_2d(vectors)), 0 if only is None else len(only)), dtype=np.float32)
+        positions = None if only is None else grouping.segments(only)
+        similarities = np.atleast_2d(vectors) @ (grouped if positions is None else grouped[positions]).T
+        local = None
+        if positions is not None:
+            local = np.full(len(grouped), -1, dtype=np.intp)
+            local[positions] = np.arange(len(positions))
         where = self._where()
-        for row, photo in enumerate(() if photos is None else photos):
-            similarities[row, where[0].get(photo, [])] = -np.inf
-        for row, face in enumerate(() if skip is None else skip):
-            similarities[row, where[1].get(face, [])] = -np.inf
-        return grouping.table(similarities, grouped=True, years=years)
+        for marks, asked in ((where[0], photos), (where[1], skip)):
+            for row, key in enumerate(() if asked is None else asked):
+                found = marks.get(key, [])
+                if local is not None:
+                    found = [n for n in local[found].tolist() if n >= 0] if len(found) else []
+                similarities[row, found] = -np.inf
+        return grouping.table(similarities, grouped=True, years=years, only=only)
 
     def likeness_of(self, person, vectors, years=None, photos=None):
         """`person`'s column of `likeness` (a key of `columns`), worked out against their faces alone: a page of one
