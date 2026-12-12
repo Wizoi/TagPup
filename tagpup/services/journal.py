@@ -339,10 +339,10 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
     asked = by if actor.sees_all() and by else None
     by = asked if actor.sees_all() else actor.login()
     made = journal.made(library.path, by=None if actor.sees_all() else by)
+    kinds_made = {operation: kind_of(operation) or operation for operation, _ in made}
     named = folders_named(library, folder) if folder else None
     filters = {"since": _day(since), "until": _day(until, after=True),
-               "operations": None if kind is None else [operation for operation, _ in made
-                                                        if (kind_of(operation) or operation) == kind],
+               "operations": None if kind is None else [made_as for made_as, its in kinds_made.items() if its == kind],
                "among": None if named is None else journal.changes_under(library.path, named) if named else []}
     while True:
         batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, actors=True, by=by, **filters)
@@ -366,7 +366,7 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
         entry["why_not"] = reasons[entry["id"]]
         entry["summary"] = _without_folder(entry["summary"])
         entry["actor"] = names.get(entry["actor"], entry["actor"])
-    kinds = sorted({kind_of(operation) or operation for operation, _ in made})
+    kinds = sorted(set(kinds_made.values()))
     return {"changes": [line[0] if len(line) == 1 else _group_line(line) for line in kept.values()],
             "by": None if asked is None else {"login": asked, "name": names.get(asked, asked)},
             "kinds": [{"kind": each, "label": re.sub(r"%[sd]", "...", each)} for each in kinds],
@@ -385,7 +385,7 @@ def folders_named(library, typed):
     if paths.is_native_absolute(typed):
         return [roots_service.canonical(library, typed)]
     held = [each["path"] for each in photo_actions.indexed_folders(library)]
-    names = [os.path.normcase(name) for name in re.split(r"[\\/]+", typed) if name]
+    names = [paths.name_key(name) for name in re.split(r"[\\/]+", typed) if name]
     return [folder for folder in held if names and paths.key(folder).split(os.sep)[-len(names):] == names]
 
 
