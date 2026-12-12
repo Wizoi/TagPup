@@ -228,6 +228,11 @@ SCENARIOS = {
             "on the server; a picture that cannot be read or opened makes no file; rapid changes paint the last, rapid "
             "presses share once, a share sheet closed is not a failure, the print shown large stays under it; the phone shares the "
             "story's year and Back closes the sheet."),
+    "V44": ("views", "The owner opens Recent after a day out: the newest folders on the stage and the rest a wall of cards "
+            "that open their folder in Browse, Back returning; Last 12 is remembered and Show more asks the next page; a "
+            "cloud item narrows the folders, pressed again shows all, a narrowing to nothing says so; Slideshow shows a "
+            "folder's photos large and Escape closes it, a folder of clips alone offers none; a slow read answered after a "
+            "second ask is not drawn, a read that fails says so."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -468,6 +473,7 @@ _SCENARIO_FILES = {
     "V41": "scenario-opening-folders-on-disk-in-the-folders-tab",
     "V42": "scenario-sharing-a-day",
     "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
+    "V44": "scenario-recent",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

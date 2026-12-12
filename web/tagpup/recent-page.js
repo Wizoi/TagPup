@@ -1,67 +1,52 @@
 /**
- * Recent (docs/plans/recent-folders.md; owner 2026-12-11, "seeing recent folders"): the folders holding the photos taken
- * last, newest first, each a card of its newest photos, its name, its dates and how many photos it holds (GET
- * /api/library/recent-folders; the server chooses the folders and their photos, by Date Taken). The rail's entry under Home.
- * The address says it is open, `#recent` (web/common/rail.js showHash, no step of history), as Home's says `#today`: a
- * reload stays on it, another page's rail opens it so, and the rail marks it current. A card opens the folder's photos in
- * the Library grid, a new place in the history whose address drops the hash (history-entries.js pushEntry), which closes
- * Recent and leaves it for Back to return to.
+ * Recent (docs/plans/recent-folders.md; designed, docs/plans/recent-redesign.md, cut A; owner 2026-12-12: "make the new
+ * folders pop"): the folders holding the photos taken last, newest first (GET /api/library/recent-folders; the server
+ * chooses the folders, their order and each one's picks, by Today's rule), in Home's look: the stage of the newest few
+ * (recent-stage.js), the cloud of who and what is on them, and the wall of the rest (recent-wall.js). The rail's entry
+ * under Home. The address says it is open, `#recent` (web/common/rail.js showHash, no step of history), as Home's says
+ * `#today`. A card, or Open in Browse, opens the folder's photos in the Library grid, a new place in the history whose
+ * address drops the hash (history-entries.js pushEntry), which closes Recent and leaves it for Back to return to.
  *
- * Each open sends a request, numbered (state.recent.asked), with the library the page was on when it was sent: only the
- * reply to the last, for the library still open, is drawn. A read that fails says so in a sentence.
+ * How many: "Last 12 / 24 / 48 / 96" (remembered in this browser) and Show more, which asks the next as many after those
+ * drawn. The cloud is the first page's; an item pressed narrows Recent to the folders holding a photo with it, the stage
+ * too, and pressed again (or "Show all") shows them all; a narrowing that holds no folder says so, the cloud kept.
+ *
+ * Each ask is numbered (state.recent.asked) and carries the library the page was on when it was sent: only the reply to
+ * the last, for the library still open, is drawn. A read that fails says so in a sentence.
  */
 import { api, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { leafOf } from './common/vocabulary.js';
 import { showHash } from './common/rail.js';
+import { cssOf, treatmentFor } from './common/today-treatment.js';
+import { closeExport } from './common/today-export.js';
+import { deviceDate } from './format.js';
 import { state } from './state.js';
 import { isOpen, openLibraryView } from './library-view.js';
+import { drawStage, stopStage } from './recent-stage.js';
+import { drawWall } from './recent-wall.js';
+import { closeSlideshow } from './common/slideshow.js';
 
 const byId = (id) => document.getElementById(id);
 
 /** The address's hash while Recent is open (the rail's Recent, web/common/rail.js RAIL_ENTRIES). */
 export const RECENT_HASH = '#recent';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** How many folders a page asks (the server's services.recent LIMITS), and where this browser keeps the choice. */
+export const LIMITS = [12, 24, 48, 96];
+const LIMIT_KEY = 'tagpup.recent.limit';
 
-/** A Date Taken as stored ("2026:12:09 20:27:46", a zone after it in a few) as its day: "Dec 9, 2026"; '' for none. */
-export function daySaid(taken) {
-    const match = /^(\d{4}):(\d{2}):(\d{2})/.exec(String(taken || ''));
-    if (!match) return '';
-    const [, year, month, day] = match;
-    return `${MONTHS[Number(month) - 1]} ${Number(day)}, ${year}`;
+/** The choice this browser remembers, else the server's default. */
+function limitKept() {
+    const kept = Number(window.localStorage.getItem(LIMIT_KEY));
+    return LIMITS.includes(kept) ? kept : 24;
 }
 
-/** A folder's dates: its one day, or the span from its oldest photo's to its newest's ("Sep 12 – Dec 2, 2026"). */
-export function spanSaid(newest, oldest) {
-    const last = daySaid(newest);
-    const first = daySaid(oldest);
-    if (!first || first === last) return last;
-    const sameYear = first.slice(-4) === last.slice(-4);
-    return `${sameYear ? first.slice(0, -6) : first} – ${last}`;
-}
-
-/** "1 photo", "93 photos". */
-function countSaid(count) {
-    return count === 1 ? '1 photo' : `${count.toLocaleString()} photos`;
-}
-
-/** Leave Recent for the grid of `spec`: its new place closes Recent (pushEntry); the grid already open under it is shown. */
-function leaveRecentFor(spec) {
+/** Leave Recent for the grid of `folder`'s own photos: its new place closes Recent; the grid already open under it is shown. */
+function openFolder(folder) {
+    const spec = { kind: 'folder', value: folder.path, recursive: false };
     if (isOpen(spec)) return closeRecent();
     return openLibraryView(spec);
-}
-
-/** A folder's card: its newest photos, its name, its dates and its count; a click opens its photos in the grid. */
-function folderCard(folder) {
-    const thumbs = buildElement('div', { className: 'recent-thumbs' }, folder.photos.map(photo =>
-        buildElement('img', { attrs: { src: api.image(photo.thumb), alt: '', loading: 'lazy' } })));
-    const card = buildElement('button', { className: 'recent-card', title: folder.path, attrs: { type: 'button' } }, [
-        thumbs,
-        buildElement('span', { className: 'recent-name', text: folder.name }),
-        buildElement('span', { className: 'recent-when', text: `${spanSaid(folder.newest, folder.oldest)} · ${countSaid(folder.count)}` }),
-    ]);
-    card.addEventListener('click', () => leaveRecentFor({ kind: 'folder', value: folder.path, recursive: false }));
-    return card;
 }
 
 /** Is a reply to request `asked`, sent from `library`, still the one to draw? */
@@ -69,18 +54,62 @@ function current(asked, library) {
     return state.recent.open && asked === state.recent.asked && library === libraryIn(window.location.pathname);
 }
 
-function drawRecent() {
-    const { reply, failed } = state.recent;
+/** Does `among` (Recent narrowed to, or null) name `source`? */
+const sameItem = (among, source) => Boolean(among) && among.source.kind === source.kind && String(among.source.value) === String(source.value);
+
+function cloudItem(item, top) {
+    const named = item.kind === 'person' ? item.name : leafOf(item.tag);
+    const pressed = sameItem(state.recent.among, item.source);
+    const open = buildElement('button', {
+        className: 'today-cloud-open',
+        title: pressed ? 'Show every folder again' : `${item.tag}: ${item.count.toLocaleString()} of these photos; only the folders holding it`,
+        attrs: { type: 'button', 'aria-pressed': String(pressed) },
+    }, [named, ' ', buildElement('span', { className: 'today-cloud-count', text: item.count.toLocaleString() })]);
+    open.style.setProperty('--weight', String(top > 0 ? Math.max(item.score, 0) / top : 0));
+    open.addEventListener('click', () => narrow(pressed ? null : { source: item.source, named }));
+    return buildElement('span', { className: `today-cloud-item is-${item.kind}`, data: { kind: item.kind } }, [open]);
+}
+
+function drawCloud() {
+    const { cloud, among } = state.recent;
+    const items = cloud ? cloud.items : [];
+    byId('recent-cloud').hidden = !items.length && !among;
+    const all = byId('recent-cloud-all');
+    all.hidden = !among;
+    all.textContent = among ? `Only ${among.named} · Show all` : '';
+    const top = Math.max(0, ...items.map(item => item.score));
+    replaceContent(byId('recent-cloud-items'), ...items.map(item => cloudItem(item, top)));
+}
+
+function drawControls() {
+    document.querySelectorAll('#recent-page [data-limit]').forEach(button => {
+        button.setAttribute('aria-pressed', String(Number(button.dataset.limit) === state.recent.limit));
+    });
+    const { reply } = state.recent;
+    byId('recent-more').hidden = !(reply && reply.more);
+}
+
+/** Draw the reply the state holds: `added`, Show more's folders, are appended to the wall; else all is drawn anew. */
+function drawRecent(added = null) {
+    const { reply, failed, among } = state.recent;
     const said = byId('recent-said');
     said.classList.toggle('problem', Boolean(failed));
     const folders = reply ? reply.folders : [];
-    replaceContent(said, failed || (reply && !folders.length ? 'No photo of this library has a Date Taken yet.' : ''));
-    replaceContent(byId('recent-list'), ...folders.map(folderCard));
+    const empty = among ? `No folder of these holds a photo with ${among.named}.` : 'No photo of this library has a Date Taken yet.';
+    replaceContent(said, failed || (reply && !folders.length ? empty : ''));
+    state.recent.today = deviceDate();
+    if (added) drawWall(added, state.recent.today, openFolder, true);
+    else {
+        drawStage(folders, openFolder);
+        drawWall(folders.slice(state.recent.slides.length), state.recent.today, openFolder);
+    }
+    drawCloud();
+    drawControls();
     byId('recent-page').setAttribute('aria-busy', 'false');
 }
 
-/** Ask for the recent folders of the library open; the reply drawn only if it is still the last asked, of this library. */
-export function askRecent() {
+/** Ask the folders of the library open; `more`: the next page after those drawn, appended. */
+export function askRecent({ more = false } = {}) {
     const asked = ++state.recent.asked;
     const library = libraryIn(window.location.pathname);
     if (!library) {
@@ -89,14 +118,26 @@ export function askRecent() {
         state.recent.failed = '';
         return Promise.resolve();
     }
+    const { limit, among, reply } = state.recent;
+    const offset = more && reply ? reply.folders.length : 0;
+    const query = [`limit=${limit}`, `offset=${offset}`];
+    if (among) query.push(`among=${encodeURIComponent(JSON.stringify(among.source))}`);
     byId('recent-page').setAttribute('aria-busy', 'true');
-    return api.fetch('/api/library/recent-folders')
+    return api.fetch(`/api/library/recent-folders?${query.join('&')}`)
         .then(res => api.answered(res, 'The recent folders could not be read.'))
-        .then(reply => {
+        .then(answer => {
             if (!current(asked, library)) return;
-            state.recent.reply = reply;
             state.recent.failed = '';
-            drawRecent();
+            if (offset) {
+                state.recent.reply = { ...reply, folders: [...reply.folders, ...answer.folders], more: answer.more,
+                    people: [...reply.people, ...answer.people] };
+                state.recent.people = state.recent.reply.people;
+                return drawRecent(answer.folders);
+            }
+            if (answer.cloud) state.recent.cloud = answer.cloud;
+            state.recent.reply = answer;
+            state.recent.people = answer.people;
+            return drawRecent();
         }, err => {
             if (!current(asked, library)) return;
             state.recent.reply = null;
@@ -105,18 +146,33 @@ export function askRecent() {
         });
 }
 
-/** Open Recent over the page, read afresh each time: a folder indexed since is in it. */
+/** Narrow Recent to the folders holding a photo with a cloud item (`among`, {source, named}), or show them all (null). */
+export function narrow(among) {
+    state.recent.among = among;
+    drawCloud();
+    return askRecent();
+}
+
+/** Open Recent over the page, read afresh each time (a folder indexed since is in it), in this device's treatment. */
 export function openRecent() {
-    state.recent.open = true;
-    byId('recent-page').hidden = false;
+    const treatment = treatmentFor({ reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches });
+    Object.assign(state.recent, { open: true, treatment, calm: treatment.calm, limit: limitKept() });
+    const page = byId('recent-page');
+    Object.entries(cssOf(treatment)).forEach(([name, value]) => page.style.setProperty(name, value));
+    page.classList.toggle('calm', treatment.calm);
+    page.hidden = false;
     document.body.classList.add('recent-open');
     showHash(RECENT_HASH);
+    drawControls();
     return askRecent();
 }
 
 /** Back to what was open under Recent; nothing it asked is drawn after this. */
 export function closeRecent() {
     state.recent.open = false;
+    stopStage();
+    closeSlideshow();
+    closeExport();
     byId('recent-page').hidden = true;
     document.body.classList.remove('recent-open');
     if (window.location.hash === RECENT_HASH) showHash('');
@@ -129,6 +185,14 @@ export function wireRecent() {
         if (asked && !state.recent.open) openRecent();
         else if (!asked && state.recent.open) closeRecent();
     };
+    document.querySelectorAll('#recent-page [data-limit]').forEach(button => button.addEventListener('click', () => {
+        state.recent.limit = Number(button.dataset.limit);
+        window.localStorage.setItem(LIMIT_KEY, String(state.recent.limit));
+        drawControls();
+        askRecent();
+    }));
+    byId('recent-more').addEventListener('click', () => askRecent({ more: true }));
+    byId('recent-cloud-all').addEventListener('click', () => narrow(null));
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);
     queueMicrotask(followAddress);

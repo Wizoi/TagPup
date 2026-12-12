@@ -25,25 +25,13 @@ afterEach(() => closeAllApps());
 
 const LIBRARY = "birch-lane";
 
-/** Two folders, the one of the photos taken last first, as /api/library/recent-folders answers. */
-const RECENT = {
-  folders: [
-    { path: "D:\\Pictures\\2026-12-09 - Lantern walk", name: "2026-12-09 - Lantern walk", count: 14,
-      newest: "2026:12:09 20:27:46", oldest: "2026:12:09 18:02:10",
-      photos: [{ id: 41, thumb: "/api/photo-thumb?id=41&v=1" }, { id: 40, thumb: "/api/photo-thumb?id=40&v=1" }] },
-    { path: "D:\\Pictures\\Autumn regatta", name: "Autumn regatta", count: 93,
-      newest: "2026:12:02 11:00:00", oldest: "2026:09:12 09:00:00",
-      photos: [{ id: 7, thumb: "/api/photo-thumb?id=7&v=1" }] },
-  ],
-};
-
 function server() {
   return new FakeServer()
     .on("/api/databases", { databases: [LIBRARY, "cedar-yard"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
     .on("/api/today", { years: [], fallback: null })
-    .on("/api/library/recent-folders", RECENT);
+    .on("/api/library/recent-folders", { folders: [], people: [], more: false, cloud: null });
 }
 
 const PAGE_URL = { tagpup: `http://localhost:8090/${LIBRARY}/`, faces: `http://localhost:8090/${LIBRARY}/faces/`,
@@ -266,117 +254,6 @@ describe("Home on TagPup's page", () => {
     assert.equal(ctx.document.getElementById("today-page").hidden, false);
     assert.deepEqual(ctx.current(), ["home"]);
     assert.ok(ctx.server.urls().some((u) => u.includes("/api/today")), "Today was not asked");
-  });
-});
-
-describe("Recent on TagPup's page", () => {
-  test("the rail's Recent shows the folders of the photos taken last, newest first, and Home closes it", async (t) => {
-    const ctx = await open("tagpup", t);
-    const steps = ctx.window.history.length;
-    await ctx.press("recent");
-    await flush(ctx.window, 4);
-    const page = ctx.document.getElementById("recent-page");
-    assert.equal(page.hidden, false, "Recent did not open");
-    assert.equal(ctx.window.location.hash, "#recent");
-    assert.deepEqual(ctx.current(), ["recent"]);
-    assert.equal(ctx.document.getElementById("today-page").hidden, true, "Home stayed open under Recent");
-    assert.equal(ctx.window.history.length, steps, "a step of history the page's Back would walk");
-    const cards = [...page.querySelectorAll(".recent-card")];
-    assert.deepEqual(cards.map((card) => card.querySelector(".recent-name").textContent), ["2026-12-09 - Lantern walk", "Autumn regatta"]);
-    assert.deepEqual(cards.map((card) => card.querySelector(".recent-when").textContent),
-      ["Dec 9, 2026 \u00b7 14 photos", "Sep 12 \u2013 Dec 2, 2026 \u00b7 93 photos"]);
-    assert.equal(cards[0].querySelectorAll("img").length, 2);
-    assert.ok(cards[0].querySelector("img").getAttribute("src").startsWith(`/${LIBRARY}/api/photo-thumb?id=41`), "the thumbnail is not the library's");
-    await ctx.press("home");
-    assert.equal(page.hidden, true, "Home left Recent open");
-    assert.equal(ctx.document.getElementById("today-page").hidden, false);
-  });
-
-  test("a card opens its folder's photos in the grid, and Back comes back to Recent", async (t) => {
-    const ctx = await open("tagpup", t, { url: `${PAGE_URL.tagpup}#recent` });
-    ctx.server.on("/api/library/ids", { ids: [7], total: 1 });
-    ctx.server.on("/api/library/cards", { cards: [] });
-    await flush(ctx.window, 4);
-    const page = ctx.document.getElementById("recent-page");
-    assert.equal(page.hidden, false, "an address with #recent did not open Recent");
-    assert.equal(ctx.document.getElementById("today-page").hidden, true, "Home opened over an address naming Recent");
-    const card = [...page.querySelectorAll(".recent-card")][1];
-    card.click();
-    await flush(ctx.window, 8);
-    assert.equal(page.hidden, true, "the grid opened under Recent");
-    assert.equal(ctx.window.location.hash, "");
-    const asked = ctx.server.urls().filter((u) => u.includes("/api/library/ids")).map((u) => new URL(u, "http://localhost").searchParams);
-    assert.deepEqual(asked.map((q) => [q.get("kind"), q.get("folder") || q.get("value"), q.get("recursive")]),
-      [["folder", "D:\\Pictures\\Autumn regatta", "0"]], "the folder's own photos were not asked by its path");
-    ctx.window.history.back();
-    await flush(ctx.window, 8);
-    assert.equal(ctx.window.location.hash, "#recent");
-    assert.equal(page.hidden, false, "Back did not come back to Recent");
-  });
-
-  test("a card of the folder already open under Recent shows it again", async (t) => {
-    const ctx = await open("tagpup", t, { url: `${PAGE_URL.tagpup}#recent` });
-    ctx.server.on("/api/library/ids", { ids: [7], total: 1 });
-    ctx.server.on("/api/library/cards", { cards: [] });
-    await flush(ctx.window, 4);
-    const page = ctx.document.getElementById("recent-page");
-    page.querySelectorAll(".recent-card")[1].click();
-    await flush(ctx.window, 8);
-    await ctx.press("recent");
-    await flush(ctx.window, 4);
-    assert.equal(page.hidden, false);
-    page.querySelectorAll(".recent-card")[1].click();
-    await flush(ctx.window, 8);
-    assert.equal(page.hidden, true, "the card did nothing: its folder was open under Recent");
-    assert.equal(ctx.window.location.hash, "");
-  });
-
-  test("a grid opened from Recent offers no way back to On This Day", async (t) => {
-    const ctx = await open("tagpup", t);
-    ctx.server.on("/api/library/ids", { ids: [7], total: 1 });
-    ctx.server.on("/api/library/cards", { cards: [] });
-    await ctx.press("home");
-    const { leaveTodayFor } = pageExports(ctx.window, "web/tagpup/today-page.js");
-    leaveTodayFor({ kind: "year", value: 2024, recursive: false });
-    await flush(ctx.window, 8);
-    ctx.window.history.back();
-    await flush(ctx.window, 8);
-    assert.equal(ctx.window.location.hash, "#today", "Back did not come back to On This Day");
-    await ctx.press("recent");
-    await flush(ctx.window, 4);
-    ctx.document.getElementById("recent-page").querySelectorAll(".recent-card")[1].click();
-    await flush(ctx.window, 8);
-    const crumbs = [...ctx.document.querySelectorAll(".back-to-today")];
-    assert.ok(crumbs.length && crumbs.every((crumb) => crumb.hidden), "Back to On This Day offered on a grid opened from Recent");
-  });
-
-  test("only the last ask's reply is drawn: a slow first read answered after a second is not", async (t) => {
-    const ctx = await open("tagpup", t);
-    let release;
-    const slow = new Promise((resolve) => { release = resolve; });
-    let asks = 0;
-    ctx.server.first("/api/library/recent-folders", () => {
-      asks += 1;
-      return asks === 1 ? slow.then(() => ({ folders: [RECENT.folders[1]] })) : { folders: [RECENT.folders[0]] };
-    });
-    await ctx.press("recent");
-    await ctx.press("home");
-    await ctx.press("recent");
-    await flush(ctx.window, 4);
-    release();
-    await flush(ctx.window, 8);
-    const names = [...ctx.document.querySelectorAll("#recent-list .recent-name")].map((name) => name.textContent);
-    assert.deepEqual(names, ["2026-12-09 - Lantern walk"], "the first, slower reply was drawn over the last");
-  });
-
-  test("a read that fails says so", async (t) => {
-    const ctx = await open("tagpup", t);
-    ctx.server.first("/api/library/recent-folders", () => answer(409, { error: "This library's root has no location on this machine." }));
-    await ctx.press("recent");
-    await flush(ctx.window, 4);
-    const said = ctx.document.getElementById("recent-said");
-    assert.ok(said.classList.contains("problem"));
-    assert.equal(said.textContent, "This library's root has no location on this machine.");
   });
 });
 

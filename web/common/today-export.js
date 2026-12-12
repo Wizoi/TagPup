@@ -99,8 +99,8 @@ export function exportTitle(reply, md, scope, words) {
  * only when the picture shows it, the first photo's month and day (what is shown, which a fallback moves off the date
  * asked). `held` is how many years the window holds.
  */
-export function exportFileName(blocks, { focus, details }, held) {
-    const parts = ['on-this-day'];
+export function exportFileName(blocks, { focus, details }, held, stem = 'on-this-day') {
+    const parts = [stem];
     const first = blocks[0];
     if (first && (focus === 'photo' || (blocks.length === 1 && held > 1))) parts.push(String(first.card.year));
     if (details.date && first) parts.push(String(first.picks[0].taken).slice(5, 10).replace(':', '-'));
@@ -254,7 +254,7 @@ async function exportPlan(session) {
         return { lines, words: [x, y, w], unit, prints };
     }));
     const { colours } = paletteOf(laid[0].prints[0].bitmap, () => document.createElement('canvas'));
-    const title = { lines: [exportTitle(session.reply, session.md, session.scope, session.words)], words: [margin, margin, size[0] - 2 * margin], unit: titleUnit };
+    const title = { lines: [session.title || exportTitle(session.reply, session.md, session.scope, session.words)], words: [margin, margin, size[0] - 2 * margin], unit: titleUnit };
     return { size, colours, title, blocks: laid };
 }
 
@@ -397,7 +397,7 @@ async function exportRender(session) {
             canvas.toBlob(made => (made ? resolve(made) : reject(new Error('no image'))), 'image/jpeg', 0.92);
         });
         if (!current()) return;
-        const name = exportFileName(exportBlocks(session.reply, session.choice), session.choice, session.reply.years.length);
+        const name = exportFileName(exportBlocks(session.reply, session.choice), session.choice, session.reply.years.length, session.stem);
         session.file = new File([blob], name, { type: 'image/jpeg' });
         replaceContent(session.sheet.querySelector('.today-export-preview'), canvas);
         exportSay(session, '');
@@ -508,11 +508,12 @@ function exportChoices(session, scope) {
  * wall's), `treatment` the page's (Calm under reduced motion), `scope` its width's word ("day", "week", "month"), `focus` what it starts on
  * ('photo' with `photoId`, 'year' with `year`, 'window'), and `words` the page's ways of saying a card's distance
  * (`ago`), a window (`label`), a photo's date (`when`), and a month-day and a month for the title (`monthDay`, `month`). Asked again while open: the sheet open stays.
+ * Recent shares a folder so (recent-wall.js): its `title` over the picture in place of Today's, its file named from `stem`.
  */
-export function openExport({ reply, md, treatment, scope, focus = 'window', photoId = null, year = null, words }) {
+export function openExport({ reply, md, treatment, scope, focus = 'window', photoId = null, year = null, words, title = '', stem = 'on-this-day' }) {
     if (exportOpen || !reply || !reply.years.length) return;
     const session = {
-        reply, md, treatment, scope, words, asked: 0, file: null, sharing: false, pictures: new Map(), urls: [],
+        reply, md, treatment, scope, words, title, stem, asked: 0, file: null, sharing: false, pictures: new Map(), urls: [],
         choice: {
             focus: focus === 'photo' ? 'photo' : 'years', photoId, years: yearsTicked(reply, { focus, year, photoId }),
             shape: 'square', details: { date: false, caption: false, names: false },

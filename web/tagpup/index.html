@@ -621,10 +621,36 @@
             <div class="today-toast" id="today-toast" role="status" hidden></div>
         </section>
         <!-- Recent (web/tagpup/recent-page.js; docs/plans/recent-folders.md): the folders of the photos taken last. -->
-        <section id="recent-page" class="recent-page" aria-label="Recent folders" hidden>
-            <h1 class="recent-title">Recent folders</h1>
-            <p class="recent-said" id="recent-said" role="status"></p>
-            <div class="recent-list" id="recent-list"></div>
+        <section id="recent-page" class="today-page recent-page" aria-label="Recent folders" hidden>
+            <div class="today-stage" id="recent-stage">
+                <div class="today-slides" id="recent-slides"></div>
+                <div class="today-bar">
+                    <span class="today-scopes" role="group" aria-label="How many folders">
+                        <button type="button" class="today-pill" data-limit="12" aria-pressed="false">Last 12</button>
+                        <button type="button" class="today-pill" data-limit="24" aria-pressed="true">24</button>
+                        <button type="button" class="today-pill" data-limit="48" aria-pressed="false">48</button>
+                        <button type="button" class="today-pill" data-limit="96" aria-pressed="false">96</button>
+                    </span>
+                </div>
+                <div class="today-words recent-words">
+                    <p class="today-ago" id="recent-ago"></p>
+                    <h1 class="today-title" id="recent-title"></h1>
+                    <p class="today-line" id="recent-line"></p>
+                    <div class="recent-stage-actions" id="recent-stage-actions"></div>
+                </div>
+                <div class="today-dots" id="recent-dots" aria-label="The newest folders"></div>
+            </div>
+            <p class="today-said recent-said" id="recent-said" role="status"></p>
+            <!-- The cloud (recent-page.js): the people and keywords of the photos of the folders shown. -->
+            <section class="today-cloud" id="recent-cloud" aria-label="Who and what is in these folders" hidden>
+                <header>
+                    <h3>In these folders</h3>
+                    <button type="button" class="today-chip" id="recent-cloud-all" title="Show every folder again" hidden></button>
+                </header>
+                <div class="today-cloud-items" id="recent-cloud-items"></div>
+            </section>
+            <div class="recent-wall" id="recent-list"></div>
+            <p class="recent-foot"><button type="button" class="today-chip" id="recent-more" hidden>Show more</button></p>
         </section>
     </div>
 
