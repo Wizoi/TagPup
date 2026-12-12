@@ -303,6 +303,21 @@ class ThePagesAskWhatTheRoleMayDo(RemoteDoor):
                 self.assertEqual(403, self.get(viewer, path).status_code)
         self.assertIn(b"<title>TagPup - Faces</title>", self.get(contributor, "/library/faces/").data)
 
+    def test_the_faces_page_naming_no_library_goes_to_choose_one_for_the_admin_alone(self):
+        """/faces/ naming no library is a contributor's rule (auth.LIBRARY_FREE), asked of the libraries the person holds:
+        the admin goes to the page that chooses one; a viewer, a contributor and one granted only another library hold
+        no library in which it is theirs, so are refused rather than handed a page that would choose for them."""
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR})
+        self.person("finch", {"meadow.db": accounts.VIEWER})
+        for login, status in (("wren", 403), ("robin", 403), ("finch", 403), ("warden", 302)):
+            client, _ = self.signed_in(login)
+            for path in ("/faces/", "/faces/main.js", "/faces/style.css"):
+                with self.subTest(login=login, path=path):
+                    reply = self.get(client, path)
+                    self.assertEqual(status, reply.status_code, reply.get_data(as_text=True)[:200])
+                    if status == 302:
+                        self.assertEqual("/", reply.headers["Location"])
+
 
 class TheFacesPageAtTheRemoteDoor(RemoteDoor):
     """A contributor on the Faces page sees its photos: each face list and a photo's details carry the photo's id, the one

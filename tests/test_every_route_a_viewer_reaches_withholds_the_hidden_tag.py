@@ -77,7 +77,9 @@ ASKS = {
                                                   ("folders", "keywords", "people", "dates")],
     ("/api/library/photo", "GET"): lambda t: t.by_hidden_photo(),
     ("/api/library/selection/tally", "POST"): lambda t: [({"selection": {"ids": sorted(t.every_id)}}, ())],
-    ("/api/photo-file", "GET"): lambda t: t.by_hidden_photo(),
+    # And as stored, the Faces page's pixels for its face boxes: the route's other copy.
+    ("/api/photo-file", "GET"): lambda t: t.by_hidden_photo()
+    + [(dict(asked, stored="1"), echoed) for asked, echoed in t.by_hidden_photo()],
     ("/api/photo-thumb", "GET"): lambda t: t.by_hidden_photo(),
     ("/api/video-file", "GET"): lambda t: t.by_hidden_photo(),
     ("/api/clip/convert-plan", "GET"): lambda t: t.by_hidden_photo(),
