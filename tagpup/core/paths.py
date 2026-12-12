@@ -102,6 +102,11 @@ def name_key(name):
     return os.path.normcase(name)
 
 
+def ends_with_names(path, names):
+    """Does `path` end in these folder names, whole names, compared as key() compares? `names` are name_key()s."""
+    return bool(names) and key(path).split(os.sep)[-len(names):] == list(names)
+
+
 def name_order(photo_path):
     """The tie-break of photos taken in the same second: their file names folded, which a camera numbers in the order
     it took them. One rule for a folder's scan (the page's order) and a view's order (store.library_view.taken_paths),

@@ -38,7 +38,6 @@ batches, any process's); an applied one says so (details["roots_changed"]), and 
 the library's roots (tagpup.web.history_routes).
 """
 import datetime
-import os
 import re
 
 from tagpup.core import actor, paths
@@ -389,9 +388,7 @@ def folders_named(library, typed):
         raise paths.RootsError(said)
     if paths.is_native_absolute(typed):
         return [roots_service.canonical(library, typed)]
-    held = [each["path"] for each in photo_actions.indexed_folders(library)]
-    names = [paths.name_key(name) for name in re.split(r"[\\/]+", typed) if name]
-    return [folder for folder in held if names and paths.key(folder).split(os.sep)[-len(names):] == names]
+    return photo_actions.held_folders_ending(library, typed)
 
 
 def _day(day, after=False):
