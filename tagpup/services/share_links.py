@@ -307,16 +307,27 @@ def revoke(data_folder, share_id, asker=None):
 
 def listed(data_folder):
     """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, passcode,
-    live}]}:
-    every link of the home, newest first (the admin's view). A deleted collection's name and library are null."""
+    live, paused}]}:
+    every link of the home, newest first (the admin's view). A deleted collection's name and library are null. `paused`:
+    not ended, but its maker may no longer share it (_maker_away), so it answers 410 until they may again; not `live`."""
     now = _now()
     rows = collections_store.read(_file(data_folder), store.every, nothing=[])
     _sweep(data_folder, now, rows)
-    return {"shares": [{"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
-                        "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
-                        "title": row[8], "count": row[9], "passcode": bool(row[10]),
-                        "live": row[7] is None and (row[6] is None or row[6] > _text(now)) and row[2] is not None}
-                       for row in rows]}
+    sharing = {}
+
+    def paused(made_by, library):
+        if (made_by, library) not in sharing:
+            sharing[made_by, library] = not accounts.still_shares(accounts.file_in(data_folder), made_by, library)
+        return sharing[made_by, library]
+    shares = []
+    for row in rows:
+        open_ = row[7] is None and (row[6] is None or row[6] > _text(now)) and row[2] is not None
+        held = open_ and paused(row[4], row[3])
+        shares.append({"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
+                       "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
+                       "title": row[8], "count": row[9], "passcode": bool(row[10]), "live": open_ and not held,
+                       "paused": held})
+    return {"shares": shares}
 
 
 def _sweep(data_folder, now, rows=None):
@@ -334,9 +345,8 @@ def _sweep(data_folder, now, rows=None):
 def _maker_away(data_folder, row):
     """May the person who made the link of `row` (store.by_hash's) no longer share it: disabled, the library's role or
     the admin's switch taken away (accounts.still_shares)? Its pictures are kept: given back, the link answers again
-    as it was. A link made by this PC with no admin account names no maker, and is this PC's own."""
-    made_by, library = row[8], row[6]
-    return made_by is not None and not accounts.still_shares(accounts.file_in(data_folder), made_by, library)
+    as it was. An accounts file that cannot be read answers 503 (Unavailable): closed, never open."""
+    return not accounts.still_shares(accounts.file_in(data_folder), row[8], row[6])
 
 
 def lookup(data_folder, token, address):

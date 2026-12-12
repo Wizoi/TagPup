@@ -63,9 +63,10 @@ function linkRow(link) {
         buildElement('td', { text: link.made_by }),
         buildElement('td', { text: link.count.toLocaleString() }),
         buildElement('td', { text: day(link.made_at, '') }),
-        buildElement('td', { text: link.live ? day(link.expires_at, 'Never') : (link.revoked_at ? `Revoked ${day(link.revoked_at)}` : 'Ended') }),
+        buildElement('td', { text: link.live ? day(link.expires_at, 'Never')
+            : link.paused ? 'Paused: its maker may not share now' : (link.revoked_at ? `Revoked ${day(link.revoked_at)}` : 'Ended') }),
         buildElement('td', { text: link.passcode ? 'Yes' : 'No' }),
-        buildElement('td', {}, link.live ? [revokeButton] : []),
+        buildElement('td', {}, link.live || link.paused ? [revokeButton] : []),
     ]);
 }
 
