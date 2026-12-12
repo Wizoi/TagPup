@@ -27,8 +27,8 @@ link); the answer's `by` says whose, {login, name}, or null. Anyone else is list
 History's filters (docs/plans/usage-statistics-and-edit-audit.md, cut 3): `what=<kind>`, `days=<n>` (today and the
 n-1 days before, this PC's days) or `from=<date>&to=<date>` (either alone too), `folder=<path>`; the answer's `kinds`
 and `people` are what the bar offers (tagpup.services.journal.lines). GET /api/history/last-change?photo=<id> says
-who last changed a photo and when, {last: {by, when}} or {last: null}: the admin's and this PC's to see, or the
-person's who made it (tagpup.services.journal.last_change).
+who last changed a photo and when, {last: {by, when}} or {last: null}: to the admin and this PC, the newest change's
+maker (null when it has none); to a contributor, their own newest change (tagpup.services.journal.last_change).
 """
 import datetime
 import logging
@@ -100,8 +100,8 @@ def _when(args):
 
 @routes.get("/api/history/last-change")
 def last_change():
-    """Who last changed the photo `?photo=<id>`, and when: {last: {by, when}}, or {last: null} (no change with an actor
-    touched it, or someone else's to a contributor)."""
+    """Who last changed the photo `?photo=<id>`, and when: {last: {by, when}}, or {last: null} (the newest change of
+    it has no actor, or none touched it; a contributor's own newest alone)."""
     library = state.require()
     try:
         photo_id = int(request.args.get("photo", ""))

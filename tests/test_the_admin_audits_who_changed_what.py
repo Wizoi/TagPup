@@ -163,8 +163,9 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.assertIsNone(self.last(self.tern, self.dune[1]), "the admin's change, to a contributor")
         self.assertIsNone(self.last(self.warden, self.photo_id), "changed at this PC alone: no name made up")
         self.tag(self.local, self.pier, "Meadow", remote=False)
-        self.assertEqual("Tern Holloway", self.last(self.warden, self.pier[1])["by"],
-                         "this PC's later change names no one: the last one that does is said")
+        self.assertIsNone(self.last(self.warden, self.pier[1]),
+                          "this PC changed it last: no one is named, not Tern, who was not last")
+        self.assertEqual(said, self.last(self.tern, self.pier[1]), "Tern is told their own change still")
         undone = self.warden.post("/library/api/history/%d/undo" % self.wardens, base_url=REMOTE, headers=SIGNED,
                                   json={"apply": True})
         self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))

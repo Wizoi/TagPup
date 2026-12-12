@@ -378,15 +378,18 @@ def _day(day, after=False):
 
 
 def last_change(library, photo_id, accounts=None):
-    """Who last changed photo `photo_id`, and when: {by, when} of the newest applied change with an actor that touched
-    it (tagpup.store.journal.last_change), `by` the display name the accounts file holds now (_names). None when no
-    change with an actor did (every change before migration 41 has none: no name is made up). Anyone but the admin
+    """Who last changed photo `photo_id`, and when: {by, when} of the newest applied change that touched it
+    (tagpup.store.journal.last_change), `by` the display name the accounts file holds now (_names). None when that
+    change has no actor (this PC, a sync, every change before migration 41: no older name is said in its place, which
+    would name someone who was not last), or none touched it. Anyone but the admin
     and this PC is told of their own newest change alone, asked of the journal by their login: the answer depends on
     nothing anyone else did, so it says nothing of it."""
     found = journal.last_change(library.path, photo_id, by=None if actor.sees_all() else actor.login())
     if found is None:
         return None
     login, applied = found
+    if login is None:
+        return None
     return {"by": _names(accounts, {login}).get(login, login), "when": applied}
 
 
