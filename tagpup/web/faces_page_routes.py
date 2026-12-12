@@ -53,9 +53,9 @@ def a_library_is_named():
 identify_cache = face_routes.identify_cache
 
 #: How far along each grid being built for a library has got (tagpup.jobs.identify
-#: .BuildProgress): written by the request doing the work, read by a status request on
+#: .BuildProgress): written by the request doing the work, or by the build ahead, read by a status request on
 #: another thread.
-identify_progress = state.PerLibrary(lambda library: identify_jobs.BuildProgress())
+identify_progress = identify_jobs.build_progress
 
 #: The names the page's caches are kept under in the process's idle registry (idle_caches).
 POOL, IDENTIFY = "New Person pool", "identify caches"
@@ -75,14 +75,14 @@ def idle_caches(idle):
     (tagpup.core.idle.IdleCaches, the runtime's): New Person's pool of nameless faces --
     about 185 MB on photo_index -- and the rest of Identify Faces' caches -- the queue,
     each grid, the named faces' matrix -- each read again at its next use, never while a
-    grid is being built."""
+    grid is being built; the Unknown Faces grid built ahead is kept (tagpup.jobs.identify.release_caches)."""
     def release_pools():
         for library_key in identify_cache.libraries():
             cache = identify_cache.held(library_key)
             if cache is not None:
                 cache.drop("unnamed_faces")
     idle.register(POOL, release_pools)
-    idle.register(IDENTIFY, identify_cache.release, in_use=_building)
+    idle.register(IDENTIFY, identify_jobs.release_caches, in_use=_building)
     identify_cache.on_use = lambda: idle.used(IDENTIFY)
 
 

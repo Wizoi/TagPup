@@ -26,7 +26,7 @@ routes = Blueprint("faces", __name__)
 
 #: Each library's cached Identify Faces answers: the queue, the grids and the matrix of
 #: named faces (tagpup.jobs.identify.GridCache).
-identify_cache = state.PerLibrary(lambda library: identify_jobs.GridCache())
+identify_cache = identify_jobs.grid_caches
 
 
 def refuse(status, message):

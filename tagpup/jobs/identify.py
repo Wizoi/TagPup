@@ -7,15 +7,24 @@ are added or named, so it is cached against a cheap fingerprint of the faces tab
 rather than recomputed per request (tagpup.store.faces.fingerprint). The reads are
 tagpup.services.identify's; this decides when to read again.
 
-One GridCache and one BuildProgress per library, held by the web layer
-(tagpup.core.per_library.PerLibrary) and handed in. The server kept them in dicts keyed by a
-thread-local "active library" (docs/findings.md, #44).
+One GridCache and one BuildProgress per library, the process's (`grid_caches`, `build_progress`): the routes read
+through them and the build ahead (BuildAhead) writes the Unknown Faces grid into the same one, so a click finds what was
+built before it. The server kept them in dicts keyed by a thread-local "active library" (docs/findings.md, #44).
+
+One build of a grid at a time (GridCache.one_build): a click that arrives while the build ahead, or another click,
+builds the same grid waits for that build and is answered with it.
 """
 import collections
+import contextlib
+import logging
 import threading
 import time
 
+from tagpup.core import vocabulary
+from tagpup.core.per_library import PerLibrary
 from tagpup.services import identify
+
+logger = logging.getLogger(__name__)
 
 #: Where faces are shown once they have grouped with nothing, and the cap on them.
 UNCLUSTERED_LIMIT = identify.UNCLUSTERED_LIMIT
@@ -43,25 +52,32 @@ class BuildProgress:
     the person's node (a page that has the person), a bucket's name, or the name an old page
     or an unresolved name sends -- because two people's grids can be built at once."""
 
-    def __init__(self):
+    def __init__(self, clock=None):
         self._by_key = {}
+        self._clock = clock or time.monotonic
 
     def report(self, key, stage, fraction, message):
         """`fraction` is progress within the stage, 0 to 1. The overall figure comes
-        from the stage weights, so it only ever moves forward."""
-        done = 0.0
-        for stage_name, weight in BUILD_STAGES:
+        from the stage weights, so it only ever moves forward. The build's first report
+        starts its clock: `seconds` says how long it has run, whoever asked for it."""
+        done, step = 0.0, len(BUILD_STAGES)
+        for number, (stage_name, weight) in enumerate(BUILD_STAGES, 1):
             if stage_name == stage:
                 done += weight * max(0.0, min(1.0, fraction))
+                step = number
                 break
             done += weight
+        before = self._by_key.get(key)
         self._by_key[key] = {
             "name": key,
             "stage": stage,
             "message": message,
             "percent": int(round(done * 100)),
+            "step": step,
+            "steps": len(BUILD_STAGES),
             "active": True,
             "updated": time.time(),
+            "started": before["started"] if before else self._clock(),
         }
 
     def done(self, key):
@@ -74,8 +90,18 @@ class BuildProgress:
         return bool(self._by_key)
 
     def of(self, key):
-        """The progress the status route answers with: what was reported, or idle."""
-        return self._by_key.get(key) or {"name": key, "active": False, "percent": 0}
+        """The progress the status route answers with: what was reported, with `seconds` since the build began, or
+        idle."""
+        reported = self._by_key.get(key)
+        if not reported:
+            return {"name": key, "active": False, "percent": 0}
+        answer = dict(reported)
+        answer["seconds"] = max(0, int(self._clock() - answer.pop("started")))
+        return answer
+
+
+class BuildStopped(Exception):
+    """A build given up part-way because its process is ending (BuildAhead.stop): nothing is cached."""
 
 
 class GridCache:
@@ -86,6 +112,50 @@ class GridCache:
     def __init__(self):
         self._entries = {}
         self._lock = threading.Lock()
+        #: key -> the lock its one build holds (one_build).
+        self._builds = {}
+        #: key -> the removals (forget_faces) heard while its build ran, applied to what it built (built).
+        self._missed = {}
+        #: Serializes forget_faces with a build's put, so no removal falls between them.
+        self._forgetting = threading.Lock()
+
+    @contextlib.contextmanager
+    def one_build(self, key):
+        """Held while `key` is built: a second asker waits here for the first build, then finds its answer cached."""
+        with self._lock:
+            lock = self._builds.setdefault(key, threading.Lock())
+        with lock:
+            yield
+
+    def hearing(self, key):
+        """`key` is being built from a read about to begin: each removal from now on is kept for what it builds."""
+        with self._forgetting:
+            self._missed[key] = []
+
+    def abandoned(self, key):
+        """`key`'s build ended with nothing to cache."""
+        with self._forgetting:
+            self._missed.pop(key, None)
+
+    def built(self, key, fingerprint, value):
+        """Cache what a build read under `fingerprint`, with every removal made while it ran taken out of it, in the
+        order they were made (each carries it from the state it began at to the one it left, as forget_faces does). A
+        face named while Unknown Faces was being built is not on its cards, and the grid stays stamped with the table
+        as it is. What it answers: the grid as cached, or as it would be when the removals wore it thin (dropped)."""
+        with self._forgetting:
+            missed = self._missed.pop(key, [])
+            self.put(key, fingerprint, value)
+            for removed, expected, after in missed:
+                value = self._forget_in(key, removed, expected, after) or value
+        return value
+
+    def keep_only(self, keys):
+        """Let go of every entry but `keys`: the idle release (release_caches). How many were let go."""
+        with self._lock:
+            going = [key for key in self._entries if key not in keys]
+            for key in going:
+                del self._entries[key]
+        return len(going)
 
     def get(self, key, fingerprint):
         with self._lock:
@@ -150,76 +220,86 @@ class GridCache:
         if not removed:
             return
 
-        # New Person's pool loses the faces too: its rows are masked, not read again
-        # (docs/findings.md, #5). Only from the state the write began at, as below.
-        pool = self.entry("unnamed_faces")
-        if pool and pool.get("fingerprint") == expected_fingerprint:
-            self.put("unnamed_faces", fingerprint_after, pool["value"].without(removed))
+        with self._forgetting:
+            # A grid being built read the table at some state of its own: what it builds hears this too (built).
+            for missed in self._missed.values():
+                missed.append((removed, expected_fingerprint, fingerprint_after))
 
-        for key in self.keys():
-            if not key.startswith("matches:"):
-                continue
-            entry = self.entry(key)
-            value = entry.get("value") if entry else None
-            if not isinstance(value, dict) or not isinstance(value.get("faces"), list):
-                continue
+            # New Person's pool loses the faces too: its rows are masked, not read again
+            # (docs/findings.md, #5). Only from the state the write began at, as below.
+            pool = self.entry("unnamed_faces")
+            if pool and pool.get("fingerprint") == expected_fingerprint:
+                self.put("unnamed_faces", fingerprint_after, pool["value"].without(removed))
 
-            # Only an entry describing the table as it was a moment ago can be carried
-            # forward. An older one was built before something this code knows nothing
-            # about changed the pool -- a folder removed, a batch of photos indexed,
-            # faces restored -- and those change what the clustering would say, not
-            # merely which cards to drop. Left alone, it stays stamped with a
-            # fingerprint that no longer matches and is rebuilt on the next request,
-            # which is the right answer. Re-stamping it would revive it.
-            if entry.get("fingerprint") != expected_fingerprint:
-                continue
+            for key in self.keys():
+                if key.startswith("matches:"):
+                    self._forget_in(key, removed, expected_fingerprint, fingerprint_after)
 
-            faces = value["faces"]
-            kept = [f for f in faces if f.get("id") not in removed]
-            if len(kept) == len(faces):
-                # This person's grid is untouched, but the table moved. Re-stamp it so
-                # it stays usable rather than being rebuilt for somebody else's edit.
-                self.put(key, fingerprint_after, value)
-                continue
+    def _forget_in(self, key, removed, expected_fingerprint, fingerprint_after):
+        """forget_faces on the grid cached as `key`: re-stamped without `removed`, or dropped to be rebuilt. The grid it
+        leaves (the one it dropped, as it would be), or None when it was none it could carry forward."""
+        entry = self.entry(key)
+        value = entry.get("value") if entry else None
+        if not isinstance(value, dict) or not isinstance(value.get("faces"), list):
+            return None
 
-            # Survivors of a group that has lost all but one member are no longer a
-            # group, and the pile they belong in is the unclustered one.
-            stranded_before = sum(1 for f in kept if f.get("cluster_id") == -1)
-            kept = dissolve_stranded_clusters(kept)
-            shown_unclustered = sum(1 for f in kept if f.get("cluster_id") == -1)
-            newly_stranded = shown_unclustered - stranded_before
+        # Only an entry describing the table as it was a moment ago can be carried
+        # forward. An older one was built before something this code knows nothing
+        # about changed the pool -- a folder removed, a batch of photos indexed,
+        # faces restored -- and those change what the clustering would say, not
+        # merely which cards to drop. Left alone, it stays stamped with a
+        # fingerprint that no longer matches and is rebuilt on the next request,
+        # which is the right answer. Re-stamping it would revive it.
+        if entry.get("fingerprint") != expected_fingerprint:
+            return None
 
-            gone_unclustered = sum(
-                1 for f in faces if f.get("id") in removed and f.get("cluster_id") == -1)
-            # Faces that just fell out of a group join the unclustered pool, so they
-            # count towards its total as well as towards what is on screen.
-            total_unclustered = max(
-                0, int(value.get("unclustered_total") or 0) - gone_unclustered + newly_stranded)
+        faces = value["faces"]
+        kept = [f for f in faces if f.get("id") not in removed]
+        if len(kept) == len(faces):
+            # This person's grid is untouched, but the table moved. Re-stamp it so
+            # it stays usable rather than being rebuilt for somebody else's edit.
+            self.put(key, fingerprint_after, value)
+            return value
 
-            # Unclustered faces are capped, so there can be more waiting behind the
-            # ones on screen, and thinning the visible end without bringing the next
-            # ones forward shrinks the grid towards empty while faces still need a
-            # name. Only a removal that actually took unclustered faces can do that --
-            # ignoring a cluster leaves the tail exactly as it was -- and even then it
-            # is worth letting the tail wear down before paying for a rebuild, because
-            # the rebuild is the whole minute this exists to avoid.
-            #
-            # An earlier version of this rule asked only whether more faces were
-            # waiting, which is true from the moment the grid is built, so every
-            # removal rebuilt and the cache never once got used.
-            wearing_thin = shown_unclustered < UNCLUSTERED_LIMIT // 2
-            if gone_unclustered and total_unclustered > shown_unclustered and wearing_thin:
-                with self._lock:
-                    self._entries.pop(key, None)
-                continue
+        # Survivors of a group that has lost all but one member are no longer a
+        # group, and the pile they belong in is the unclustered one.
+        stranded_before = sum(1 for f in kept if f.get("cluster_id") == -1)
+        kept = dissolve_stranded_clusters(kept)
+        shown_unclustered = sum(1 for f in kept if f.get("cluster_id") == -1)
+        newly_stranded = shown_unclustered - stranded_before
 
-            updated = dict(value)
-            updated["faces"] = kept
-            updated["total_count"] = len(kept)
-            updated["unclustered_total"] = total_unclustered
-            updated["unclustered_shown"] = shown_unclustered
-            updated["has_more"] = total_unclustered > shown_unclustered
-            self.put(key, fingerprint_after, updated)
+        gone_unclustered = sum(
+            1 for f in faces if f.get("id") in removed and f.get("cluster_id") == -1)
+        # Faces that just fell out of a group join the unclustered pool, so they
+        # count towards its total as well as towards what is on screen.
+        total_unclustered = max(
+            0, int(value.get("unclustered_total") or 0) - gone_unclustered + newly_stranded)
+
+        updated = dict(value)
+        updated["faces"] = kept
+        updated["total_count"] = len(kept)
+        updated["unclustered_total"] = total_unclustered
+        updated["unclustered_shown"] = shown_unclustered
+        updated["has_more"] = total_unclustered > shown_unclustered
+
+        # Unclustered faces are capped, so there can be more waiting behind the
+        # ones on screen, and thinning the visible end without bringing the next
+        # ones forward shrinks the grid towards empty while faces still need a
+        # name. Only a removal that actually took unclustered faces can do that --
+        # ignoring a cluster leaves the tail exactly as it was -- and even then it
+        # is worth letting the tail wear down before paying for a rebuild, because
+        # the rebuild is the whole minute this exists to avoid.
+        #
+        # An earlier version of this rule asked only whether more faces were
+        # waiting, which is true from the moment the grid is built, so every
+        # removal rebuilt and the cache never once got used.
+        wearing_thin = shown_unclustered < UNCLUSTERED_LIMIT // 2
+        if gone_unclustered and total_unclustered > shown_unclustered and wearing_thin:
+            with self._lock:
+                self._entries.pop(key, None)
+            return updated
+        self.put(key, fingerprint_after, updated)
+        return updated
 
 
 def dissolve_stranded_clusters(faces):
@@ -341,22 +421,142 @@ def queue(library, cache):
     return value
 
 
-def grid(library, cache, progress, name, progress_key=None):
-    """A person's grid (tagpup.services.identify.grid; `name` is a bucket, or the id of the person's node), from the cache when the faces table has not moved since it was built; else
-    built, its progress published under `progress_key` (what the request called it; `name` as text) from here until it is
-    done, and cached."""
+def grid(library, cache, progress, name, progress_key=None, stop=None):
+    """A person's grid (tagpup.services.identify.grid; `name` is a bucket, or the id of the person's node), from the cache
+    when the faces table has not moved since it was built; else built, its progress published under `progress_key` (what
+    the request called it; `name` as text) from here until it is done, and cached. One build of a grid at a time: an ask
+    while it is built waits for that build (GridCache.one_build) and is answered from the cache, or builds it again when
+    the faces table moved meanwhile in a way the cached grid cannot follow (a face put back). `stop()`, true when the
+    build is to be given up (its process is ending), is asked at each step: BuildStopped, nothing cached."""
     key = "matches:%s" % name
     shown = str(name) if progress_key is None else progress_key
     cached = cache.get(key, identify.fingerprint(library))
     if cached is not None:
         return cached
-    # Nothing was cached, so this is the slow path: reading every candidate and
-    # grouping it. Say so, from here until the answer goes out.
-    try:
-        stamp, value = identify.grid(
-            library, name, lambda: named_faces(library, cache),
-            on_progress=lambda stage, fraction, message: progress.report(shown, stage, fraction, message))
-    finally:
-        progress.done(shown)
-    cache.put(key, stamp, value)
-    return value
+    with cache.one_build(key):
+        # The build this waited for -- the one ahead of the click, another click -- left it here.
+        cached = cache.get(key, identify.fingerprint(library))
+        if cached is not None:
+            return cached
+
+        def report(stage, fraction, message):
+            if stop is not None and stop():
+                raise BuildStopped()
+            progress.report(shown, stage, fraction, message)
+
+        # Nothing was cached, so this is the slow path: reading every candidate and
+        # grouping it. Say so, from here until the answer goes out.
+        cache.hearing(key)
+        try:
+            stamp, value = identify.grid(library, name, lambda: named_faces(library, cache), on_progress=report)
+        except BaseException:
+            cache.abandoned(key)
+            raise
+        finally:
+            progress.done(shown)
+        return cache.built(key, stamp, value)
+
+
+# ---- The process's caches, and the grid built before anyone asks ---------------------------------
+
+#: Each library's cached Identify Faces answers and the progress of each grid being built: the process's, read by the
+#: routes (tagpup.web.face_routes, tagpup.web.faces_page_routes) and written by them and by the build ahead.
+grid_caches = PerLibrary(lambda library: GridCache())
+build_progress = PerLibrary(lambda library: BuildProgress())
+
+#: The grid built ahead of the click: Unknown Faces, the bucket that takes a minute and more on a real library (69,563
+#: faces in 14,005 photos on photo_index, 2026-12-12), asked for as the page asks for it (by the bucket's name).
+AHEAD = vocabulary.BUCKETS["unknown"]
+AHEAD_KEY = "matches:%s" % AHEAD
+
+
+def build_ahead(library, stop=None):
+    """Build `library`'s Unknown Faces grid before anyone asks: the route's own call (grid), into the process's caches,
+    its progress published under the bucket's name as the page polls it. A grid cached and in step is left as it is.
+    Needs no turn on the graphics card: it reads stored vectors and groups them on the processor."""
+    return grid(library, grid_caches.of(library), build_progress.of(library), AHEAD, stop=stop)
+
+
+def release_caches():
+    """The idle release of Identify Faces' caches (tagpup.web.faces_page_routes.idle_caches): every library's queue,
+    matrices and grids let go but the grid built ahead, which is what spares the click its minute; New Person's pool
+    has a release of its own. How many entries were let go: 0 when only the grids ahead were held."""
+    return sum(cache.keep_only((AHEAD_KEY,)) for cache in grid_caches.values())
+
+
+class BuildAhead:
+    """The Unknown Faces grid of each library built on a thread of its own, one library at a time, after the server
+    starts (every library of the home) and after each index run of a library ends (Runtime's index queues): a background
+    task (tagpup.runtime.BACKGROUND). Asked again while it builds, a library is built once more after; asked twice while
+    it waits, once. Never busy: what it builds is a cache, and an update need not wait for it; its stop gives the build
+    up at its next step (BuildStopped), so an install's hand-over is not held by it. A library that cannot be read is
+    logged and passed over: its click builds it, and says why if it fails."""
+
+    def __init__(self, libraries, build=build_ahead):
+        self._libraries = libraries
+        self._build = build
+        self._lock = threading.Lock()
+        self._wanted = []
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self):
+        with self._lock:
+            if self._thread is not None:
+                return self._thread
+            self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._run, args=(self._stop,), name="BuildAheadThread", daemon=True)
+        for library in self._libraries():
+            self.ask(library)
+        self._thread.start()
+        return self._thread
+
+    def ask(self, library):
+        """Build `library`'s grid when its turn comes; nothing while the task is not running (a CLI, a test's runtime)."""
+        with self._lock:
+            if self._thread is None:
+                return
+            if all(each.key != library.key for each in self._wanted):
+                self._wanted.append(library)
+            self._wake.set()
+
+    def waiting(self):
+        """The libraries waiting for their build, in turn."""
+        with self._lock:
+            return list(self._wanted)
+
+    def stop(self, timeout=30):
+        with self._lock:
+            thread, self._thread = self._thread, None
+            self._wanted = []
+            self._stop.set()
+            self._wake.set()
+        if thread is None:
+            return True
+        thread.join(timeout)
+        return not thread.is_alive()
+
+    def busy(self):
+        return False
+
+    def _run(self, stop):
+        while not stop.is_set():
+            self._wake.wait()
+            with self._lock:
+                library = self._wanted.pop(0) if self._wanted else None
+                if not self._wanted:
+                    self._wake.clear()
+            if library is None or stop.is_set():
+                continue
+            started = time.monotonic()
+            try:
+                value = self._build(library, stop=stop.is_set)
+            except BuildStopped:
+                logger.info("The Unknown Faces grid of %s was not built ahead: the server is ending.", library.name)
+                return
+            except Exception:
+                logger.exception("The Unknown Faces grid of %s could not be built ahead", library.name)
+                continue
+            logger.info("The Unknown Faces grid of %s is ready: %d card(s), %.1f s.", library.name,
+                        len((value or {}).get("faces") or ()), time.monotonic() - started)

@@ -73,7 +73,8 @@ SCENARIOS = {
             "asks, and TagPup and TagTuner read their tag lists again when looked at again (a tab shown, a window beside it focused), never with no edit made, nor in a browser keeping no cookies."),
     "P15": ("people", "The Faces page in four tabs (Suggestions, Unknown faces, People, Folders): each opened from a fresh load, a saved "
             "?mode= link or the keyboard, clicked in a row while grids load (the last tab's grid alone is drawn, none stays under "
-            "another tab), and Unknown faces opened while its grid is still being built."),
+            "another tab), and Unknown faces opened while its grid is still being built: the server builds it ahead of the click, "
+            "a click while it builds gets that build, a face named meanwhile is not on it, and it is drawn a screenful at a time."),
     "P13": ("people", "A clip's people are the people its frames show: seen in one frame or four, offered once by the one matrix, Apply All writes the tag and the clip's photo_people row follows, nothing of a face is stored, frames unreadable is tags only, a cancel keeps nothing."),
     "V19": ("people", "Somebody tags the open photo while its faces are shown: the strip keeps its cards, never 'Loading', until the new answer replaces them in one step, and is read again only when the save's reply lists a face of it (named by the one-face rule, unnamed by a person taken off, named again), never for a reply that lists none; a face named by its card, its person then taken off by the pill; two quick saves, another photo chosen meanwhile, back to the grid and the same photo again, an undo of the open photo, a failed read, the focus on a card, a save during a naming or during the first read."),
     "F1": ("files", "A photo write is journaled, one at a time, read back; a click three times writes once."),
@@ -514,7 +515,7 @@ _SCENARIO_FILES = {
     "P13": "test_a_clips_people_are_the_people_its_frames_show",
     "P14": "scenario-editing-the-tags-on-their-page",
     "V19": "scenario-tagging-keeps-the-faces-in-place",
-    "P15": "scenario-the-faces-page-in-four-tabs",
+    "P15": "scenario-the-faces-page-in-four-tabs test_unknown_faces_built_ahead",
     "V1": "test_library_views_scenarios test_a_view_of_photos_or_videos_alone scenario-a-view-of-photos-or-videos-alone "
           "test_photos_with_no_tag",
     "V2": "test_library_search",
@@ -846,7 +847,7 @@ _SIZES = {
         "test_file_journal test_filtering_the_library_by_rows test_folder_membership "
         "test_folder_scan_follows_the_library test_folder_watcher test_frames_of_a_video test_gzip_json "
         "test_heavy_imports_stay_lazy test_hiding_from_today test_history_routes "
-        "test_identify_cache_keeps_others_writes test_identify_ignore_assign_restore_undo test_identify_queries "
+        "test_identify_cache_keeps_others_writes test_identify_ignore_assign_restore_undo test_identify_queries test_unknown_faces_built_ahead "
         "test_index_progress_end_to_end test_index_startup_reads test_install_app test_install_hands_over "
         "test_journal_undo_refusals test_just_look_bin_and_long_names test_just_look_delete_and_rename_rules "
         "test_just_look_edits test_launcher_hands_over test_library_covers test_library_search test_recent_folders "
