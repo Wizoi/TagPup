@@ -89,7 +89,8 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
 
 //: Remembered for each list, because it is a standing preference about how you read it
 //: rather than a per-visit decision.
-const peopleSortKey = mode => `tagtuner.peopleSort.${mode}`;
+//: {mode: 'count' | 'name'}, as JSON: one key, so storage keys stay constants (a-written-photos-copies-have-one-writer).
+const PEOPLE_SORTS_KEY = 'tagtuner.peopleSorts';
 const peopleSort = document.getElementById('people-sort');
 //: How each list starts before an order is chosen. Suggestions by who needs attention: the most faces waiting that may be
 //: them first (docs/plans/faces-four-tabs.md). People by name (#793): its list carries no count of the faces that may not
@@ -157,7 +158,7 @@ function personFaceCard(person, li) {
 /** The order of the mode's list: the one last chosen for it, else the list's first. */
 function currentPeopleSort(mode = state.mode) {
     try {
-        const saved = localStorage.getItem(peopleSortKey(mode));
+        const saved = (JSON.parse(localStorage.getItem(PEOPLE_SORTS_KEY)) || {})[mode];
         if (PEOPLE_SORTS.includes(saved)) return saved;
     } catch (e) { /* not remembered, then */ }
     return PEOPLE_SORT_FIRST[mode] || 'name';
@@ -570,7 +571,8 @@ export function wirePeople() {
         showPeopleSort();
         peopleSort.addEventListener('change', () => {
             try {
-                localStorage.setItem(peopleSortKey(state.mode), peopleSort.value);
+                const sorts = JSON.parse(localStorage.getItem(PEOPLE_SORTS_KEY)) || {};
+                localStorage.setItem(PEOPLE_SORTS_KEY, JSON.stringify({ ...sorts, [state.mode]: peopleSort.value }));
             } catch (e) { /* the preference just will not stick */ }
             // Keep the tab, so re-ordering the list does not throw away the view.
             renderPeopleList(true);

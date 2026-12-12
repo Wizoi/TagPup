@@ -373,7 +373,7 @@ it wrote; the faces of an ignored cluster that carried no name had no photo to w
 
 ### 0.4 Ordering the people list
 
-Each list has its own order, remembered per browser (`tagtuner.peopleSort.<mode>`, `web/faces/people.js`). **Suggestions**
+Each list has its own order, remembered per browser (`tagtuner.peopleSorts`, by mode, `web/faces/people.js`). **Suggestions**
 starts on **Needs attention first**: the people with the most unnamed faces that may be them first (the count its list
 carries; docs/plans/faces-four-tabs.md). **People** starts on **Name (A-Z)** (#793): its list carries only each person's
 named faces, no count of the faces that may not be them, so it cannot be ordered by the attention it wants; **Most faces

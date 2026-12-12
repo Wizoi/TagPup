@@ -61,7 +61,7 @@ describe("the people sidebar", () => {
     const sort = first.document.getElementById("people-sort");
     sort.value = "count";
     sort.dispatchEvent(new first.window.Event("change", { bubbles: true }));
-    assert.equal(first.window.localStorage.getItem("tagtuner.peopleSort.face-matching"), "count");
+    assert.equal(JSON.parse(first.window.localStorage.getItem("tagtuner.peopleSorts"))["face-matching"], "count");
   });
 });
 

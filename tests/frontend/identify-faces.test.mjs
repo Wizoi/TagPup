@@ -942,7 +942,7 @@ describe("ordering the people list", () => {
 
   test("the choice is remembered", async (t) => {
     const { window } = await sidebar(t, "name");
-    assert.equal(window.localStorage.getItem("tagtuner.peopleSort.unmatched-faces"), "name");
+    assert.equal(JSON.parse(window.localStorage.getItem("tagtuner.peopleSorts"))["unmatched-faces"], "name");
   });
 });
 
