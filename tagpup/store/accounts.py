@@ -314,9 +314,9 @@ def add_session(conn, token_hash, person_id, at, expires_at, keep, door, user_ag
 
 
 def session(conn, token_hash):
-    """(person_id, last_seen_at, expires_at, keep, created_at) of a session, or None."""
-    return conn.execute("SELECT person_id, last_seen_at, expires_at, keep, created_at FROM sessions WHERE token_hash = ?",
-                        (token_hash,)).fetchone()
+    """(person_id, last_seen_at, expires_at, keep, created_at, door) of a session, or None."""
+    return conn.execute("SELECT person_id, last_seen_at, expires_at, keep, created_at, door FROM sessions "
+                        "WHERE token_hash = ?", (token_hash,)).fetchone()
 
 
 def touch_session(conn, token_hash, was_seen_at, seen_at, expires_at):

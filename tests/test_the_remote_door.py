@@ -622,6 +622,33 @@ class ThePublicDoor(RemoteDoor):
         self.assertEqual(200, self.get(private, "/library/api/accounts").status_code)
         self.assertFalse(self.get(private, "/api/account").get_json()["capped"])
 
+    def test_the_admins_session_opened_at_the_public_door_stays_capped_at_the_private_address(self):
+        """The admin signs in on their phone at the family address; a proxy forwarding either name, or one name for both
+        ports, brings that cookie to the private address: it is still a contributor's there, never the admin's."""
+        public, _ = self.signed_in("warden", app=self.public())
+        private = self.app().test_client()
+        private.set_cookie(auth.COOKIE, public.get_cookie(auth.COOKIE, domain=HOST).value, domain=HOST)
+        me = self.get(private, "/library/api/me").get_json()
+        self.assertEqual((False, True, accounts.CONTRIBUTOR), (me["admin"], me["capped"], me["role"]))
+        self.assertEqual(403, self.get(private, "/library/api/accounts").status_code)
+        self.assertTrue(self.get(private, "/api/account").get_json()["capped"])
+        # A session opened at the private address is the admin's there.
+        own, _ = self.signed_in("warden")
+        me = self.get(own, "/library/api/me").get_json()
+        self.assertEqual((True, False, accounts.ADMIN), (me["admin"], me["capped"], me["role"]))
+        self.assertEqual(200, self.get(own, "/library/api/accounts").status_code)
+
+    def test_the_admin_signed_in_here_adds_no_passkey_which_would_be_the_admins_uncapped_elsewhere(self):
+        public, _ = self.signed_in("warden", app=self.public())
+        for path in ("/api/passkeys/options", "/api/passkeys/add"):
+            with self.subTest(path=path):
+                reply = public.post(path, base_url=REMOTE, headers=SIGNED, json={})
+                said = reply.get_json()
+                self.assertEqual((400, accounts.ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS), (reply.status_code, said["error"]))
+        own, _ = self.signed_in("warden")
+        reply = own.post("/api/passkeys/options", base_url=REMOTE, headers=SIGNED, json={})
+        self.assertEqual(200, reply.status_code, "at the private address the admin begins one")
+
     def test_strangers_guessing_the_admins_login_on_the_internet_do_not_lock_the_admin_out_of_the_private_door(self):
         public = self.public().test_client()
         for n in range(accounts.ACCOUNT_LIMIT.failures + 1):

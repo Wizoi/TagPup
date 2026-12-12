@@ -4,8 +4,9 @@ What the family lives through: the owner invites a relative by link, the relativ
 and is signed in with no password, and later signs in on that phone, in a fresh browser, with Face ID; a person signed
 in adds a passkey from the rail's menu, lists and removes their own. What must fail, with accounts.FAILED's sentence:
 a disabled person's passkey, a ceremony answered twice (a double tap), an answer signed for another origin or relying
-party, an expired ceremony, one person's passkey offered as another's, a cloned authenticator's count. Two tabs' ceremonies
-at once both work, a server restarted between the options and the answer loses nothing, and an accounts file of
+party, an expired ceremony, one person's passkey offered as another's, a cloned authenticator's count. The admin's
+passkey, or invite by passkey, at the public door signs in capped: a contributor there, no admin route answered (owner,
+2026-12-12). Two tabs' ceremonies at once both work, a server restarted between the options and the answer loses nothing, and an accounts file of
 version 1 is brought to version 2 as the remote door starts, its people, passwords and sessions as they were.
 
 The phone is a software authenticator made here with `cryptography` (P-256, the "none" attestation an iPhone sends), its
@@ -33,6 +34,7 @@ import own_home  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
+from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
@@ -410,6 +412,7 @@ class ThePublicDoorAndItsOwnName(PasskeyDoor):
     def setUp(self):
         super().setUp()
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME + ", pond.example.org"}))
+        library_actions.create(self.home.library("library.db"))   # an admin's route names a library
 
     def public(self):
         made = web.create_app(runtime=self.runtime, door=security.REMOTE_DOOR, public=True)
@@ -420,35 +423,43 @@ class ThePublicDoorAndItsOwnName(PasskeyDoor):
         reply = client.post(route, base_url=self.POND, headers=SIGNED, json=body or {})
         return reply.status_code, reply.get_json()
 
-    def test_an_admins_passkey_is_refused_at_the_public_door_and_signs_in_at_the_remote_door(self):
+    def capped_at_pond(self, client):
+        """The admin's session at the public door: a contributor, told so, and no admin route answers it."""
+        me = client.get("/api/me", base_url=self.POND).get_json()
+        self.assertEqual((False, True), (me["admin"], me["capped"]))
+        self.assertEqual(403, client.get("/library/api/accounts", base_url=self.POND).status_code)
+
+    def test_an_admins_passkey_signs_in_capped_at_the_public_door_and_as_the_admin_at_the_remote_door(self):
+        """The owner on their phone at the family address signs in with Face ID: contributor powers only there."""
         admin = self.signed_in_with_password("warden")
         _s, began = self.post(admin, "/api/passkeys/options")
         phone = Phone(origin=self.POND)
         laptop = Phone()
         self.assertEqual(200, self.post(admin, "/api/passkeys/add", {"ceremony": began["ceremony"],
                                                                      "credential": laptop.create(began["options"])})[0])
-        self.assertEqual(200, self.sign_in(self.browser(), laptop)[0], "the admin's passkey at the remote door")
-        # The same key, as if made for the public door's name: refused there, an admin is not let in.
+        private = self.browser()
+        self.assertEqual(200, self.sign_in(private, laptop)[0], "the admin's passkey at the remote door")
+        me = self.me(private).get_json()
+        self.assertEqual((True, False), (me["admin"], me["capped"]))
+        self.assertEqual(200, private.get("/library/api/accounts", base_url=REMOTE).status_code)
+        # The same key, as if made for the public door's name: signed in there, as a contributor.
         phone.key, phone.credential_id, phone.handle = laptop.key, laptop.credential_id, laptop.handle
         client = self.public()
         _s, asked = self.at_pond(client, "/api/signin/passkey/options")
         status, said = self.at_pond(client, "/api/signin/passkey", {"ceremony": asked["ceremony"],
                                                                      "credential": phone.get(asked["options"])})
-        self.assertEqual((400, accounts.FAILED), (status, said["error"]))
-        failed = [d for _at, _w, kind, _a, d in accounts.events(self.accounts, self.admin) if kind == "failed"]
-        self.assertEqual(["passkey: the admin, at door public"], failed)
+        self.assertEqual(200, status, said)
+        self.capped_at_pond(client)
 
-    def test_an_admins_invite_is_refused_a_passkey_at_the_public_door_and_left_for_the_private_address(self):
+    def test_an_admins_invite_accepted_with_a_passkey_at_the_public_door_signs_in_capped(self):
         token = accounts.invite(self.accounts, self.admin).details["token"]
-        status, said = self.at_pond(self.public(), "/api/welcome/passkey/options", {"token": token})
-        self.assertEqual((400, accounts.ADMIN_ELSEWHERE), (status, said["error"]))
-        party = auth.relying_party("photos.example.org:8443")
-        began = accounts.welcome_options(self.accounts, token, party)   # begun at the private door, answered at the public
-        refused = accounts.accept_invite_with_passkey(self.accounts, token, began.details["ceremony"],
-                                                      Phone().create(began.details["options"]), "iPhone", party,
-                                                      security.PUBLIC_DOOR, admin=False)
-        self.assertEqual(accounts.ADMIN_ELSEWHERE, refused.refused)
-        self.assertEqual(200, self.welcome(self.browser(), token, Phone())[0], "the invite is still unused")
+        client, phone = self.public(), Phone(origin=self.POND)
+        status, began = self.at_pond(client, "/api/welcome/passkey/options", {"token": token})
+        self.assertEqual(200, status, began)
+        status, said = self.at_pond(client, "/api/welcome/passkey", {
+            "token": token, "ceremony": began["ceremony"], "credential": phone.create(began["options"])})
+        self.assertEqual(200, status, said)
+        self.capped_at_pond(client)
 
     def test_a_passkey_made_for_one_doors_name_is_refused_at_the_other(self):
         person, token = self.invited()

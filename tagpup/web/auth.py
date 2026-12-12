@@ -28,7 +28,8 @@ matched to an account the admin made by the accounts service.
 The public door (security.PUBLIC_DOOR) caps the admin: an admin signed in there, or whose cookie from the private address
 a browser sends it (a name's cookie goes to each of its ports), is a contributor in every library and no admin
 (accounts.Person.capped_here), so what only the admin may do is never reached through a proxy open to the internet
-(owner, 2026-12-12).
+(owner, 2026-12-12). A session is bound to the door it was opened at: one opened at the public door is capped at every
+door, so its cookie, sent or forwarded to the private address, never becomes the admin's there.
 """
 import functools
 import json
@@ -323,8 +324,8 @@ class Door:
         except Unavailable as e:
             logger.warning("%s: %s", UNAVAILABLE, e)
             return _error(start_response, "503 SERVICE UNAVAILABLE", UNAVAILABLE)
-        if who is not None and self.capped:
-            who = who.capped_here()   # the public door: an admin is a contributor here, before any library is opened
+        if who is not None and (self.capped or who.door == security.PUBLIC_DOOR):
+            who = who.capped_here()   # the public door, or a session opened there: an admin is a contributor
         if who is None and need != PUBLIC:
             return self._sign_in_first(environ, start_response)
         if named and (who is None or who.role_in(self.inner.file_name(named[0])) is None):
@@ -552,7 +553,7 @@ def passkey_sign_in():
     keep = body.get("keep") is True
     return _signed_in(accounts.sign_in_with_passkey(accounts_file(), body.get("ceremony"), body.get("credential"),
                                                     relying_party(), _door_here(), keep=keep, **_who_asks(),
-                                                    admin=not security.is_public()),
+                                                    public=security.is_public()),
                       keep)
 
 
@@ -562,7 +563,7 @@ def welcome_passkey_options():
     """The options to accept the invite {"token"} with a passkey: {"ceremony", "options"}."""
     body = _body()
     return _ceremony(accounts.welcome_options(accounts_file(), str(body.get("token") or ""), relying_party(),
-                                              admin=not security.is_public(), address=client_address(request.environ)))
+                                              address=client_address(request.environ)))
 
 
 @routes.post("/api/welcome/passkey")
@@ -573,7 +574,7 @@ def welcome_passkey():
     body = _body()
     return _signed_in(accounts.accept_invite_with_passkey(
         accounts_file(), str(body.get("token") or ""), body.get("ceremony"), body.get("credential"), body.get("name"),
-        relying_party(), _door_here(), **_who_asks(), admin=not security.is_public()), False)
+        relying_party(), _door_here(), **_who_asks()), False)
 
 
 @routes.get("/api/passkeys")
@@ -743,7 +744,7 @@ def oidc_callback(provider):
         try:
             result = accounts.sign_in_with_oidc(
                 accounts_file(), provider, oidc.LABELS[provider], args.get("state"), request.cookies.get(OIDC_COOKIE),
-                check, _door_here(), **_who_asks(), admin=not security.is_public())
+                check, _door_here(), **_who_asks())
         except Unavailable as e:
             logger.warning("%s: %s", UNAVAILABLE, e)
             result = None

@@ -64,9 +64,6 @@ NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries
 EMAIL_TAKEN = "That email is someone else's already."
 EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
 SIGNED_OUT = "You are no longer signed in: sign in again."
-#: What a passkey sign-in or invite of an admin answers at the public door: the passkey paths still refuse the admin
-#: there, where a password sign-in is capped to a contributor (tagpup.web.auth.Door); to be made one rule.
-ADMIN_ELSEWHERE = "The admin does not sign in at this address: sign in on this PC, or at the private address."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
 
 #: What adding a passkey while signed in answers when the passkey's answer does not check out (a cancel never posts).
@@ -77,6 +74,11 @@ PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, t
 #: Why a passkey is not added by a session opened more than RECENT_SIGN_IN ago: a stolen session's passkey would
 #: outlive Sign out everywhere.
 SIGN_IN_AGAIN = "To add a passkey, sign out and sign in again first: one is added only in the 10 minutes after a sign-in."
+#: Why the admin signed in at the public door adds no passkey: a passkey signs in as whoever it belongs to, so one
+#: added by a capped session (a cookie stolen on the internet) would be the admin's, uncapped, wherever its name
+#: also reaches the private door.
+ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("The admin adds a passkey at the private address, not this one: here a "
+                                      "session is a contributor's.")
 #: Why the admin's session opened more than RECENT_SIGN_IN ago does not set someone's email: an email is a way in
 #: (Continue with Google), and a session left open on a shared device must not hand one out.
 SIGN_IN_TO_SET_AN_EMAIL = ("To set someone's email, sign out and sign in again first: an email is set only in the 10 "
@@ -208,6 +210,9 @@ class Person:
     is_admin: bool
     roles: Dict[str, str] = field(default_factory=dict)
     signed_in_at: Optional[datetime.datetime] = None
+    #: The door the session was opened at, as its sign-in named it (sessions.door): a session opened at the public door
+    #: is capped at every door (tagpup.web.auth.Door), whichever one its cookie is later presented at.
+    door: Optional[str] = None
     #: An admin signed in at the public door (tagpup.web.auth.Door, capped): not an admin there, a contributor in
     #: every library; the admin's powers are the private address's and this PC's (owner, 2026-12-12).
     capped: bool = False
@@ -680,8 +685,8 @@ def _open_session(conn, now, person, keep, door, user_agent, address, way):
 
 
 def session(path, token):
-    """The Person a session token is, with when it was opened (signed_in_at), or None: unknown, ended, expired or
-    disabled. Its expiry slides on: written at most once a minute, and never by a clock that went back."""
+    """The Person a session token is, with when it was opened (signed_in_at) and at which door (door), or None: unknown,
+    ended, expired or disabled. Its expiry slides on: written at most once a minute, and never by a clock that went back."""
     token_hash = _token_hash(token or "")
     now = _now()
 
@@ -697,7 +702,7 @@ def session(path, token):
     if now - seen >= SEEN_EVERY:
         store.write(path, lambda conn: store.touch_session(
             conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), person, row[3])))
-    return replace(person, signed_in_at=_instant(row[4]))
+    return replace(person, signed_in_at=_instant(row[4]), door=row[5])
 
 
 def sign_out(path, token):
@@ -978,7 +983,10 @@ def _signed_in_lately(person):
 
 def passkey_options(path, person, party):
     """The options for the signed-in `person` to add a passkey (none of theirs made again); refused SIGN_IN_AGAIN when
-    their session was opened more than RECENT_SIGN_IN ago. Details: ceremony, options."""
+    their session was opened more than RECENT_SIGN_IN ago, ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS when it is capped.
+    Details: ceremony, options."""
+    if person.capped:
+        return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
     if not _signed_in_lately(person):
         return _refused(SIGN_IN_AGAIN)
     existing = [row[4] for row in store.read(path, lambda cur: store.passkeys_of(cur, person.id))]
@@ -989,7 +997,10 @@ def passkey_options(path, person, party):
 
 def add_passkey(path, person, ceremony, credential, name, party, address=None):
     """The passkey that answers the signed-in `person`'s ceremony added, named `name`; refused SIGN_IN_AGAIN as
-    passkey_options. Details: passkey_id. Any other failure is PASSKEY_NOT_ADDED."""
+    passkey_options, and ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS. Details: passkey_id. Any other failure is
+    PASSKEY_NOT_ADDED."""
+    if person.capped:
+        return _refused(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
     if not _signed_in_lately(person):
         return _refused(SIGN_IN_AGAIN)
     person_id, now = person.id, _now()
@@ -1047,25 +1058,26 @@ def passkey_sign_in_options(path, party, address=None):
 
 
 def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, user_agent=None, address=None,
-                         admin=True):
+                         public=False):
     """A session for the passkey that answers the ceremony, under the sign-in limits of its person's login and its
-    address. Details: token (given once), person_id. Every failure is FAILED; the events say which it was. With `admin`
-    False (the public door) an admin's passkey is a failure, counted under a login key of that door's own, as sign_in's."""
+    address. Details: token (given once), person_id. Every failure is FAILED; the events say which it was. At the public
+    door (`public`) an admin's failures are counted under a login key of that door's own, as sign_in's; signed in there,
+    the admin is a contributor (Person.capped_here)."""
     credential_id = passkeys.credential_id_of(credential)
 
     def look(cur):
         row = store.passkey(cur, credential_id) if credential_id else None
         return row, (store.person(cur, person_id=row[1]) if row else None)
     row, found = store.read(path, look)
-    elsewhere = bool(found and found["is_admin"] and not admin)
-    login = found and ("%s at door %s" % (found["login"], door) if elsewhere else found["login"])
+    apart = bool(public and found and found["is_admin"])
+    login = found and ("%s at door %s" % (found["login"], door) if apart else found["login"])
     keys = _keys(path, login or None, address)
     if not _admit(keys):
         return _refused(FAILED)   # the lock's own event was written when it locked
     now = _now()
     try:
         used = _used(path, ceremony, PASSKEY_SIGN_IN, now)
-        usable = bool(used and found and not found["disabled_at"]) and not elsewhere
+        usable = bool(used and found and not found["disabled_at"])
         handle = passkeys.handle_of(credential)
         theirs = usable and handle in (None, passkeys.user_handle(found["id"]))
         count = passkeys.checked_sign_in(party, used[2], credential, row[2], row[3]) if theirs else None
@@ -1075,7 +1087,6 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
     locked = _settle(keys, failed=count is None)
     if count is None:
         why = "passkey: " + ("ceremony unknown, expired or used" if not used else "unknown passkey" if found is None
-                             else "the admin, at door %s" % door if elsewhere
                              else "disabled" if found["disabled_at"] else "another person's" if not theirs
                              else "not verified")
         _record_failure(path, found, address, why, locked)
@@ -1102,25 +1113,22 @@ def _invited(cur, token_hash, now):
     return store.person(cur, person_id=row[0])
 
 
-def welcome_options(path, token, party, admin=True, address=None):
+def welcome_options(path, token, party, address=None):
     """The options for an invite's person to accept it with a passkey. Refused INVITE_GONE for an invite that cannot
-    be used; with `admin` False (the public door), ADMIN_ELSEWHERE for an admin's; BUSY when the address has begun
-    BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending. Details: ceremony, options."""
+    be used; BUSY when the address has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending. Details:
+    ceremony, options."""
     if not _may_begin(path, address):
         return _refused(BUSY)
     token_hash = _token_hash(token or "")
     found = store.read(path, lambda cur: _invited(cur, token_hash, _now()))
     if found is None or found["disabled_at"]:
         return _refused(INVITE_GONE)
-    if found["is_admin"] and not admin:
-        return _refused(ADMIN_ELSEWHERE)
     challenge, options = passkeys.options_to_add(party, found["id"], found["login"], found["display_name"], [],
                                                  _timeout_ms())
     return _begin(path, PASSKEY_WELCOME, found["id"], token_hash, challenge, options)
 
 
-def accept_invite_with_passkey(path, token, ceremony, credential, name, party, door, user_agent=None, address=None,
-                               admin=True):
+def accept_invite_with_passkey(path, token, ceremony, credential, name, party, door, user_agent=None, address=None):
     """The invite accepted with the passkey that answers its ceremony: the passkey added, the person signed in, once,
     with no password. Details: token (the session's, given once), person_id. A passkey that does not check out is
     FAILED; an invite that cannot be used, INVITE_GONE."""
@@ -1135,8 +1143,6 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         if store.passkey(conn, made.credential_id):
             return FAILED
         person = _person(conn, store.person(conn, person_id=used[0]))
-        if person is not None and person.is_admin and not admin:
-            return ADMIN_ELSEWHERE   # asked before the invite is used: it stays for the private address
         if person is None or not store.use_invite(conn, token_hash, _text(now)):
             return INVITE_GONE
         store.end_sessions_of(conn, person.id)
@@ -1190,7 +1196,7 @@ def oidc_begin(path, provider, values, binding, address=None):
     return _begin(path, _oidc(provider), None, None, json.dumps(dict(values, binding=_token_hash(binding))), None)
 
 
-def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_agent=None, address=None, admin=True):
+def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_agent=None, address=None):
     """A session for the email the provider vouches for, matched case-folded to an account the admin made (as
     person_by_identity looks it up), under the sign-in limit of the address. `state` names the ceremony oidc_begin
     wrote, used once, and `binding` must be the cookie it was begun with. The provider account
@@ -1201,8 +1207,8 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
     address out of every way in), and another browser's ceremony is written as an event but not counted. `check(values)`, given the ceremony's values, is the provider's say: (email, sub, None) for a verified email
     and the account's subject, else (None, None, why); it raises Unavailable when the provider does not answer. Details: token (given once), person_id, next,
     keep. Refused with a SAID sentence, its code in details["said"]: an email no account has `not-invited`, a provider
-    that did not answer `away`, anything else `failed`, the disabled and, with `admin` False (the public door), the
-    admin among them."""
+    that did not answer `away`, anything else `failed`, the disabled among them. At the public door the admin is let in,
+    and capped there as a password's sign-in is (Person.capped_here)."""
     now, found, code = _now(), None, "failed"
     if not isinstance(binding, str) or not binding:
         return _oidc_refused("failed", label)   # no browser of ours began it: nothing counted, nothing written
@@ -1231,7 +1237,6 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
             found, bound = store.read(path, look)
             other = bound not in (None, subject)
             why = ("unknown email" if found is None else "disabled" if found["disabled_at"]
-                   else "the admin, at door %s" % door if found["is_admin"] and not admin
                    else "another %s account than the first that signed in" % provider if other else None)
             code = "not-invited" if found is None or other else code
     except BaseException:
@@ -1246,7 +1251,7 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
     def open_it(conn):
         row = store.person(conn, person_id=found["id"])
         person = _person(conn, row)
-        if (person is None or (person.is_admin and not admin) or row["email"] != email
+        if (person is None or row["email"] != email
                 or store.subject_of(conn, person.id) not in (None, subject)):
             return None   # disabled, or their email set again, while the provider was asked
         store.bind_subject(conn, person.id, subject)
