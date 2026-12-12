@@ -66,12 +66,12 @@ export const LIBRARY_ORDERS = ['taken', 'taken-desc', 'name', 'name-desc', 'capt
 export const DEFAULT_ORDER = 'taken-desc';
 /**
  * The fields a view is sorted by, as Sort by's menu names them and in its order (sort-menu.js); `ways`, how a field's two
- * directions are said when "ascending" and "descending" say less than its own words. The order `caption` (view_rules.json,
- * a contract) is by the title, and is said so: the photo's caption is another value (fields.caption_of).
+ * directions are said when "ascending" and "descending" say less; `first: 'desc'`, chosen it starts descending (owner,
+ * 2026-12-12). The order `caption` (view_rules.json) is by the title: the photo's caption is another value (fields.caption_of).
  */
 export const SORT_FIELDS = [
-    { field: 'taken', label: 'Date Taken' }, { field: 'caption', label: 'Title' }, { field: 'name', label: 'File name' },
-    { field: 'size', label: 'File size', ways: ['smallest first', 'largest first'] },
+    { field: 'taken', label: 'Date Taken', first: 'desc' }, { field: 'caption', label: 'Title' }, { field: 'name', label: 'File name' },
+    { field: 'size', label: 'File size', ways: ['smallest first', 'largest first'], first: 'desc' },
 ];
 
 /** { field, descending } of an order (one that is none is the default). */

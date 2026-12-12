@@ -37,12 +37,16 @@ function prepare(up) {
     return { token: lib.token, target: menu.items().find(item => item.matches(wanted) && item.getAttribute('aria-checked') === 'true') };
 }
 
-/** An item was chosen: the view is read in the order the item makes of the one it has. */
+/** An item was chosen: the view is read in the order the item makes of the one it has: another field in its own first
+ *  direction (SORT_FIELDS `first`), the same field as it is, a direction on the field shown. */
 function choose(item) {
     const lib = state.library;
     if (!lib || lib.invalid) return;
     const was = orderParts(lib.order);
-    const order = item.dataset.field ? orderOf(item.dataset.field, was.descending) : orderOf(was.field, item.dataset.direction === 'desc');
+    const field = item.dataset.field;
+    const first = (name) => (SORT_FIELDS.find((each) => each.field === name) || {}).first === 'desc';
+    const order = !field ? orderOf(was.field, item.dataset.direction === 'desc')
+        : field === was.field ? lib.order : orderOf(field, first(field));
     if (order === lib.order) return;
     // state.nav.order follows when the view opens (navigator.js navigatorFollows): a person who stays on a photo with
     // unsaved edits keeps the view, and the order of the next one, as they were.
