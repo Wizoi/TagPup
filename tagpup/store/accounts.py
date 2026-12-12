@@ -114,7 +114,7 @@ _UPGRADES = {
 
 UNAVAILABLE = "Sign-in is unavailable: the accounts file %s"
 
-_PERSON = "id, login, email, display_name, password_hash, is_admin, disabled_at"
+_PERSON = "id, login, email, display_name, password_hash, is_admin, disabled_at, may_share"
 
 
 def file_in(data_folder):
@@ -237,15 +237,20 @@ def count_people(conn):
 def person(conn, person_id=None, login=None, email=None):
     """The person row (a dict) by id, case-folded login or case-folded email; None when there is none."""
     column, value = next((c, v) for c, v in (("id", person_id), ("login", login), ("email", email)) if v is not None)
-    row = conn.execute("SELECT %s FROM people WHERE %s = ?" % (_PERSON, column), (value,)).fetchone()
-    return dict(zip(_PERSON.split(", "), row)) if row else None
+    found = conn.execute("SELECT %s FROM people WHERE %s = ?" % (_PERSON, column), (value,))
+    return _as_dict(found)
+
+
+def _as_dict(found):
+    """The one row a cursor found, as a dict by its columns' names; None when it found none."""
+    row = found.fetchone()
+    return dict(zip([column[0] for column in found.description], row)) if row else None
 
 
 def first_admin(conn):
     """The person row (a dict) of the first admin made who is not disabled, the lowest id; None when there is none."""
-    row = conn.execute("SELECT %s FROM people WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY id LIMIT 1"
-                       % _PERSON).fetchone()
-    return dict(zip(_PERSON.split(", "), row)) if row else None
+    return _as_dict(conn.execute("SELECT %s FROM people WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY id LIMIT 1"
+                                 % _PERSON))
 
 
 def add_person(conn, login, email, display_name, is_admin, at, password_hash=None, subject=None):
@@ -357,14 +362,20 @@ def set_details(conn, person_id, display_name, email):
 
 def everyone(conn):
     """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at,
-    passkeys, asked_at), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
+    passkeys, asked_at, may_share), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
     is gone; its sign-in is not), passkeys how many they have, asked_at when they asked to join (None: not asking)."""
     return conn.execute(
         "SELECT p.id, p.login, p.email, p.display_name, p.is_admin, p.disabled_at, p.password_hash IS NOT NULL, "
         "(SELECT MAX(seen) FROM (SELECT s.last_seen_at AS seen FROM sessions s WHERE s.person_id = p.id "
         "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')), "
-        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at "
+        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at, p.may_share "
         "FROM people p ORDER BY p.login").fetchall()
+
+
+def set_may_share(conn, person_id, may):
+    """Whether the person may make public links set (1 or 0). Rows changed: 0 when it already was so."""
+    return conn.execute("UPDATE people SET may_share = ? WHERE id = ? AND may_share != ?",
+                        (int(may), person_id, int(may))).rowcount
 
 
 def every_grant(conn):

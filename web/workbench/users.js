@@ -213,7 +213,7 @@ function shareSwitch(person) {
     const box = checkbox('Can share publicly', person.may_share, 'may_share');
     box.input.addEventListener('change', () => {
         const wanted = box.input.checked;
-        oneWrite(() => ask('/api/accounts/may-share', { id: person.id, may_share: wanted }).then(answer => say(
+        oneWrite(() => ask('/api/accounts/may-share', { person_id: person.id, may_share: wanted }).then(answer => say(
             !answer.changed ? 'Nothing to change.'
                 : wanted ? `${person.display_name} can share publicly.` : `${person.display_name} can no longer share publicly.`)),
         message => {

@@ -3,7 +3,7 @@ makes a link of a collection at this PC, and a stranger opens it at the public d
 model this cut builds is a test here: a guessed token, many tries, another photo or `..` or another link's item, the
 metadata inside a picture, a photo hidden or deleted after sharing, a link revoked or expired or its collection deleted
 (and an image address copied before), the headers, the token in no log line nor in the file, a second view reading no
-photo file, a share that does not answer, and nobody but the admin making one. Each in a home of its own through Flask's
+photo file, a share that does not answer, and nobody but the admin, or a person the admin allows, making one. Each in a home of its own through Flask's
 test client; rows seeded as the indexer stores them (tests/photo_rows.py); fictional names only.
 """
 import datetime
@@ -377,18 +377,114 @@ class AfterSharing(PublicLinks):
         self.assertFalse([line for line in logged.output if token in line])
 
 
-class OnlyTheAdminMakesALink(PublicLinks):
+class WhoMakesALink(PublicLinks):
     def test_a_viewer_a_contributor_and_the_admin_at_the_public_door_are_refused(self):
         for client, base_url in ((self.wren, REMOTE), (self.tern, REMOTE)):
             self.assertEqual(403, self.make(client, base_url=base_url)[0])
             self.assertEqual(403, client.get("/api/shares", base_url=REMOTE).status_code)
             self.assertEqual(403, client.post("/api/shares/revoke", base_url=REMOTE, headers=SIGNED,
                                               json={"id": 1}).status_code)
+            self.assertNotIn("share", client.get("/library/api/me", base_url=REMOTE).get_json()["can"])
         public_admin = self.signed_in("warden", app=self.app(public=True))[0]
         self.assertEqual(403, self.make(public_admin, base_url=REMOTE)[0], "the admin is capped at the public door")
+        self.assertNotIn("share", public_admin.get("/library/api/me", base_url=REMOTE).get_json()["can"])
         own = self.made(self.warden, "Kites")
         self.post(self.warden, "/add", {"id": own, "photos": [self.ids["Garden/rose.jpg"]]})
         self.assertEqual(200, self.make(self.warden, collection=own, base_url=REMOTE)[0], "the admin signed in")
+
+    def allow(self, login, may, client=None):
+        """The admin's switch for `login` (the Users page's), at the remote door: the reply's status and body."""
+        person_id = accounts.person_by_identity(self.accounts, login=login).id
+        reply = (client or self.warden).post("/library/api/accounts/may-share", base_url=REMOTE, headers=SIGNED,
+                                             json={"person_id": person_id, "may_share": may})
+        return reply.status_code, reply.get_json()
+
+    def test_a_viewer_the_admin_allows_shares_their_own_collection_until_it_is_taken_away(self):
+        self.assertEqual(200, self.allow("wren", True)[0])
+        self.assertEqual((200, 0), (lambda s, b: (s, b["changed"]))(*self.allow("wren", True)), "a second press")
+        self.assertIn("share", self.wren.get("/library/api/me", base_url=REMOTE).get_json()["can"],
+                      "the session already open sees it: the page offers Share")
+        listed = {p["login"]: p for p in self.wren_and_the_admin_listed()}
+        self.assertEqual((True, True, False), (listed["wren"]["may_share"], listed["warden"]["may_share"],
+                                               listed["tern"]["may_share"]))
+        kites = self.made(self.wren, "Kites")
+        self.post(self.wren, "/add", {"id": kites, "photos": [self.ids["Garden/rose.jpg"]]})
+        status, made = self.make(self.wren, collection=kites, base_url=REMOTE)
+        self.assertEqual(200, status, made)
+        self.assertEqual(200, self.open(made["path"] + "/data").status_code, "a stranger opens it")
+        self.assertTrue(self.get(self.wren, "/photos", id=kites)[1]["link"], "their collection tells them of its link")
+        again = self.wren.get("/api/shares/address", base_url=REMOTE, query_string={"id": made["id"]}).get_json()
+        self.assertEqual(made["path"], again["path"])
+        self.assertEqual(200, self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED,
+                                             json={"id": made["id"]}).status_code)
+        self.assertEqual(403, self.wren.get("/api/shares", base_url=REMOTE).status_code, "every link is the admin's list")
+        kinds = [kind for _at, _who, kind, _address, _detail in accounts.events(self.accounts)]
+        self.assertIn("public links allowed", kinds)
+
+        self.assertEqual(200, self.allow("wren", False)[0])
+        self.assertEqual(403, self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED,
+                                             json={"id": made["id"]}).status_code, "refused at the next request")
+        self.assertNotIn("share", self.wren.get("/library/api/me", base_url=REMOTE).get_json()["can"])
+        self.assertEqual(410, self.open(made["path"] + "/data").status_code, "their link stops answering")
+        self.assertEqual(410, self.open(made["path"] + "/i/1").status_code, "and its pictures")
+        listed = {s["id"]: s for s in self.warden.get("/api/shares", base_url=REMOTE).get_json()["shares"]}[made["id"]]
+        self.assertEqual((False, True), (listed["live"], listed["paused"]), "the admin's list says it is paused")
+        self.assertIn("public links taken away", [kind for _at, _who, kind, _a, _d in accounts.events(self.accounts)])
+        self.assertEqual(200, self.allow("wren", True)[0])
+        self.assertEqual(200, self.open(made["path"] + "/data").status_code, "given back, the same address answers")
+
+    def test_a_sharer_disabled_or_losing_the_library_stops_their_links(self):
+        self.assertEqual(200, self.allow("wren", True)[0])
+        kites = self.made(self.wren, "Kites")
+        self.post(self.wren, "/add", {"id": kites, "photos": [self.ids["Garden/rose.jpg"]]})
+        made = self.make(self.wren, collection=kites, base_url=REMOTE, days=None)[1]
+        wren = accounts.person_by_identity(self.accounts, login="wren").id
+        self.assertEqual(200, self.open(made["path"] + "/i/1").status_code)
+        self.assertEqual(1, accounts.set_grant(self.accounts, wren, "library.db", None).changed)
+        self.assertEqual(410, self.open(made["path"] + "/i/1").status_code, "no role in the library: the link ends")
+        self.assertEqual(400, self.wren.get("/api/shares/address", base_url=REMOTE,
+                                            query_string={"id": made["id"]}).status_code, "nor its address told")
+        self.assertEqual(1, accounts.set_grant(self.accounts, wren, "library.db", accounts.VIEWER).changed)
+        self.assertEqual(200, self.open(made["path"] + "/i/1").status_code)
+        self.assertEqual(1, accounts.disable(self.accounts, wren).changed)
+        self.assertEqual(410, self.open(made["path"] + "/data").status_code, "a disabled maker's link ends")
+
+    def wren_and_the_admin_listed(self):
+        reply = self.warden.get("/library/api/accounts", base_url=REMOTE)
+        self.assertEqual(200, reply.status_code)
+        return reply.get_json()["people"]
+
+    def test_a_sharer_reaches_only_their_own_collections_and_links(self):
+        self.assertEqual(200, self.allow("wren", True)[0])
+        _token, owners = self.link()                       # this PC's owner's link of the Beach
+        self.assertEqual(404, self.make(self.wren, collection=self.beach, base_url=REMOTE)[0], "another's collection")
+        self.assertEqual(404, self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED,
+                                             json={"id": owners["id"]}).status_code)
+        self.assertEqual(404, self.wren.get("/api/shares/address", base_url=REMOTE,
+                                            query_string={"id": owners["id"]}).status_code, "another's address")
+        self.assertEqual(404, self.wren.post("/api/shares/revoke", base_url=REMOTE, headers=SIGNED,
+                                             json={"id": owners["id"]}).status_code, "another's link")
+        self.assertEqual(200, self.open(owners["path"] + "/data").status_code, "the owner's link still lives")
+        kites = self.made(self.wren, "Kites")
+        self.post(self.wren, "/add", {"id": kites, "photos": [self.ids["Garden/rose.jpg"]]})
+        mine = self.make(self.wren, collection=kites, base_url=REMOTE)[1]
+        self.assertEqual(1, self.wren.post("/api/shares/revoke", base_url=REMOTE, headers=SIGNED,
+                                           json={"id": mine["id"]}).get_json()["changed"], "their own")
+        self.assertEqual(410, self.open(mine["path"] + "/data").status_code)
+
+    def test_a_sharer_signed_in_at_the_public_door_shares_and_the_switch_is_the_admins(self):
+        self.assertEqual(200, self.allow("wren", True)[0])
+        wren_away = self.signed_in("wren", app=self.app(public=True))[0]
+        kites = self.made(wren_away, "Kites")
+        self.post(wren_away, "/add", {"id": kites, "photos": [self.ids["Garden/rose.jpg"]]})
+        self.assertEqual(200, self.make(wren_away, collection=kites, base_url=REMOTE)[0],
+                         "only the admin is capped there, never a person the admin allowed")
+        self.assertEqual(403, self.allow("tern", True, client=self.wren)[0], "a sharer sets no switch")
+        public_admin = self.signed_in("warden", app=self.app(public=True))[0]
+        self.assertEqual(403, self.allow("tern", True, client=public_admin)[0], "nor the capped admin")
+        self.assertEqual(400, self.allow("warden", False)[0], "an admin always may")
+        self.assertEqual(400, self.allow("tern", "yes")[0], "true or false only")
+        self.assertFalse(accounts.person_by_identity(self.accounts, login="tern").may_share)
 
     def test_an_empty_collection_and_a_length_not_offered_are_refused(self):
         empty = self.made(self.local, "Empty", base_url=LOCAL)

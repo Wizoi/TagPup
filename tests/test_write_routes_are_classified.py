@@ -70,6 +70,7 @@ ALLOWED = {
     "/api/accounts/sign-in-providers/remove": "the home's sign-in providers file beside the accounts file: no face, tag or photo",
     "/api/accounts/invite": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/grant": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/may-share": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/disable": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/let-in": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/remove-request": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",

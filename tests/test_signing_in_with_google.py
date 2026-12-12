@@ -346,13 +346,22 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         self.assertEqual("tamsin", self.me(restarted).get_json()["login"])
 
 
-class AVersionTwoAccountsFile(unittest.TestCase):
+class AnOlderAccountsFile(unittest.TestCase):
+    @staticmethod
+    def people_as_they_were():
+        """A person read from a file before version 4, which holds no may_share: as that version's code read them, one
+        who may not share."""
+        return mock.patch.object(store, "_PERSON",
+                                 "id, login, email, display_name, password_hash, is_admin, disabled_at, 0 AS may_share")
+
+
+class AVersionTwoAccountsFile(AnOlderAccountsFile):
     def test_the_remote_door_adds_the_provider_account_column_leaving_its_people(self):
         home = own_home.for_test(self)
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 2):   # the passkeys cut's own making
+        with mock.patch.object(store, "SCHEMA_VERSION", 2), self.people_as_they_were():   # the passkeys cut's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD, email="ada.warden@example.org")
 
         def rows(cur):
@@ -366,13 +375,13 @@ class AVersionTwoAccountsFile(unittest.TestCase):
         self.assertIsNone(accounts.upgrade(path), "a second start finds it done")
 
 
-class AVersionThreeAccountsFile(unittest.TestCase):
+class AVersionThreeAccountsFile(AnOlderAccountsFile):
     def test_the_remote_door_brings_it_to_version_four_nobody_asking_and_nobody_sharing(self):
         home = own_home.for_test(self)
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 3):   # the Google cut's own making
+        with mock.patch.object(store, "SCHEMA_VERSION", 3), self.people_as_they_were():   # the Google cut's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
             accounts.add_person(path, "tamsin", "Tamsin Holloway", grants={"library.db": "viewer"})
         web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR)

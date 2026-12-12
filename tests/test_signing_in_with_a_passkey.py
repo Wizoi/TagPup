@@ -37,6 +37,7 @@ from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
+from test_signing_in_with_google import AnOlderAccountsFile  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
 
 NAME = "photos.example.org:8443"
@@ -475,13 +476,13 @@ class ThePublicDoorAndItsOwnName(PasskeyDoor):
         self.refused(self.sign_in(self.browser(), phone, rp_id="pond.example.org", origin=self.POND))
 
 
-class AVersionOneAccountsFile(unittest.TestCase):
+class AVersionOneAccountsFile(AnOlderAccountsFile):
     def test_the_remote_door_upgrades_a_version_one_file_leaving_its_people_passwords_and_sessions(self):
         home = own_home.for_test(self)
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
         self.enterContext(accounts.cheap_hashing_for_tests())
         path = accounts.file_in(home.data)
-        with mock.patch.object(store, "SCHEMA_VERSION", 1):   # the version-1 code's own making
+        with mock.patch.object(store, "SCHEMA_VERSION", 1), self.people_as_they_were():   # the version-1 code's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
             made = accounts.add_person(path, "tamsin", "Tamsin Holloway",
                                        grants={"library.db": "viewer"}).details["person_id"]

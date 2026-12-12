@@ -279,7 +279,7 @@ def address(data_folder, share_id, asker):
                                                               store.made_of(cursor, share_id)), nothing=(None, None))
     if row is None or row[8] != asker:
         raise NotFound(NO_SUCH)
-    if _ended(row, _now()):
+    if _ended(row, _now()) or _maker_away(data_folder, row):
         raise Refused(ENDED)
     secret = store.secret_in(place)
     token = _token_of(secret, share_id, made[0]) if secret is not None else None
@@ -288,14 +288,16 @@ def address(data_folder, share_id, asker):
     return {"id": share_id, "token": token, "path": "/s/" + token}
 
 
-def revoke(data_folder, share_id):
-    """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing."""
+def revoke(data_folder, share_id, asker=None):
+    """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing. With `asker` (a
+    sharer who is not the admin) only a link that login made: another's is NotFound, as none is."""
     if not _an_id(share_id):
         raise NotFound(NO_SUCH)
     now = _text(_now())
 
     def revoked(conn):
-        if store.by_id(conn, share_id) is None:
+        row = store.by_id(conn, share_id)
+        if row is None or (asker is not None and row[8] != asker):
             raise NotFound(NO_SUCH)
         return store.revoke(conn, share_id, now)
     changed = collections_store.write(_file(data_folder), revoked)
@@ -305,16 +307,27 @@ def revoke(data_folder, share_id):
 
 def listed(data_folder):
     """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, passcode,
-    live}]}:
-    every link of the home, newest first (the admin's view). A deleted collection's name and library are null."""
+    live, paused}]}:
+    every link of the home, newest first (the admin's view). A deleted collection's name and library are null. `paused`:
+    not ended, but its maker may no longer share it (_maker_away), so it answers 410 until they may again; not `live`."""
     now = _now()
     rows = collections_store.read(_file(data_folder), store.every, nothing=[])
     _sweep(data_folder, now, rows)
-    return {"shares": [{"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
-                        "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
-                        "title": row[8], "count": row[9], "passcode": bool(row[10]),
-                        "live": row[7] is None and (row[6] is None or row[6] > _text(now)) and row[2] is not None}
-                       for row in rows]}
+    sharing = {}
+
+    def paused(made_by, library):
+        if (made_by, library) not in sharing:
+            sharing[made_by, library] = not accounts.still_shares(accounts.file_in(data_folder), made_by, library)
+        return sharing[made_by, library]
+    shares = []
+    for row in rows:
+        open_ = row[7] is None and (row[6] is None or row[6] > _text(now)) and row[2] is not None
+        held = open_ and paused(row[4], row[3])
+        shares.append({"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
+                       "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
+                       "title": row[8], "count": row[9], "passcode": bool(row[10]), "live": open_ and not held,
+                       "paused": held})
+    return {"shares": shares}
 
 
 def _sweep(data_folder, now, rows=None):
@@ -329,11 +342,18 @@ def _sweep(data_folder, now, rows=None):
             thumbs.remove_all(_pictures(data_folder, row[0]))
 
 
+def _maker_away(data_folder, row):
+    """May the person who made the link of `row` (store.by_hash's) no longer share it: disabled, the library's role or
+    the admin's switch taken away (accounts.still_shares)? Its pictures are kept: given back, the link answers again
+    as it was. An accounts file that cannot be read answers 503 (Unavailable): closed, never open."""
+    return not accounts.still_shares(accounts.file_in(data_folder), row[8], row[6])
+
+
 def lookup(data_folder, token, address):
     """The live Link `token` opens, asked from `address`, whatever that address's lock: viewers behind one address are
     not locked out of a link they hold by a stranger beside them. NotFound for a token no link has (one not of a token's
     shape is not looked up), counted against the address, or TooMany while the address is refused; Ended for one
-    expired, revoked or whose collection was deleted."""
+    expired, revoked or whose collection was deleted, or whose maker may no longer share it (_maker_away)."""
     row = None
     if isinstance(token, str) and _TOKEN.match(token):
         row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, _hash(token)))
@@ -345,6 +365,8 @@ def lookup(data_folder, token, address):
         raise NotFound(NO_SUCH)
     if _ended(row, _now()):
         thumbs.remove_all(_pictures(data_folder, row[0]))
+        raise Ended(ENDED)
+    if _maker_away(data_folder, row):
         raise Ended(ENDED)
     return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10], row[11])
 
