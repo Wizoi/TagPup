@@ -42,6 +42,11 @@ requests_log = logging.getLogger(REQUESTS)
 #: where that is), and the modules the pages share, served to each at common/.
 PAGE = os.path.join("web", "tagpup")
 COMMON = "common"
+#: The largest request body the remote door reads, in bytes; a larger one is answered 413 before any route reads it
+#: (#4463). The largest a page sends there is a bulk edit of 5,000 photos named by path: 733 KB of the 5,000
+#: longest paths in the largest library, counted 2026-12-12 (its 60,403 ids are 412 KB). Nothing is uploaded. This
+#: PC's own door reads any size: its flows are the owner's.
+MOST_REMOTE_BODY = 2 * 1024 * 1024
 #: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome,
 #: and the signed-in person's passkeys at /passkeys.
 SIGNIN = "signin"
@@ -102,6 +107,8 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app = Flask("tagpup.web.app", static_folder=None)
     app.config["DOOR"] = door
     app.config["PUBLIC"] = public
+    if door == security.REMOTE_DOOR:
+        app.config["MAX_CONTENT_LENGTH"] = MOST_REMOTE_BODY
     app.config["STARTUP_LIBRARY"] = startup
     app.config["RUNTIME"] = runtime
     # What the pages keep only while used, let go on the runtime's idle timer.
