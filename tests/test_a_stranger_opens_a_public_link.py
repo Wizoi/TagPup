@@ -120,6 +120,8 @@ class AStrangerOpensAPublicLink(PublicLinks):
             with self.subTest(path=path, status=reply.status_code):
                 self.assertEqual("noindex, nofollow, noimageindex", reply.headers.get("X-Robots-Tag"))
                 self.assertEqual("no-referrer", reply.headers.get("Referrer-Policy"))
+                kept = reply.headers.get("Cache-Control", "")
+                self.assertTrue(kept == "private, max-age=3600" if reply.mimetype == "image/jpeg" else "no-store" in kept)
         robots = self.open("/robots.txt")
         self.assertEqual(200, robots.status_code)
         self.assertIn("Disallow: /s/", robots.get_data(as_text=True))
@@ -286,6 +288,17 @@ class AfterSharing(PublicLinks):
         self.post(self.local, "/delete", {"id": self.beach}, base_url=LOCAL)
         self.assertEqual(410, self.open("/s/%s/i/1" % token).status_code, "its collection deleted while it was open")
 
+    def test_revoked_while_its_picture_is_made_keeps_nothing(self):
+        token, made = self.link()
+        public_copy = share_links.photos.public_copy
+
+        def made_while_revoked(path):
+            self.local.post("/api/shares/revoke", base_url=LOCAL, headers=SIGNED, json={"id": made["id"]})
+            return public_copy(path)
+        with mock.patch.object(share_links.photos, "public_copy", side_effect=made_while_revoked):
+            self.assertEqual(200, self.open("/s/%s/i/1" % token).status_code, "the picture asked before the revoke")
+        self.assertEqual((0, 410), (self.copies(made["id"]), self.open("/s/%s/i/1" % token).status_code))
+
     def test_two_makes_at_once_are_two_links(self):
         first, second = self.link(), self.link()
         self.assertNotEqual(first[0], second[0])
@@ -329,6 +342,8 @@ class OnlyTheAdminMakesALink(PublicLinks):
         for client, base_url in ((self.wren, REMOTE), (self.tern, REMOTE)):
             self.assertEqual(403, self.make(client, base_url=base_url)[0])
             self.assertEqual(403, client.get("/api/shares", base_url=REMOTE).status_code)
+            self.assertEqual(403, client.post("/api/shares/revoke", base_url=REMOTE, headers=SIGNED,
+                                              json={"id": 1}).status_code)
         public_admin = self.signed_in("warden", app=self.app(public=True))[0]
         self.assertEqual(403, self.make(public_admin, base_url=REMOTE)[0], "the admin is capped at the public door")
         own = self.made(self.warden, "Kites")

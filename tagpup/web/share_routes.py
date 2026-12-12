@@ -5,8 +5,8 @@ picture), registered only at the public door and at this PC's own door (tagpup.w
 route here names a library or takes a photo id: the token names the link, the link its collection, `n` its frozen item.
 Each refusal is plain text, its status's one sentence (SAID), never the service's: a token no link has is 404, one that
 ended 410; 30 unknown tokens from one address in 10 minutes refuse that address further unknown tokens for 15 minutes,
-and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS; a picture
-`Cache-Control: private, max-age=3600`, so no cache between keeps it and a copied address dies with the link. The token is never logged:
+and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS and `Cache-Control:
+private, no-store`, but a picture `private, max-age=3600`, so no cache between keeps it and a copied address dies with the link. The token is never logged:
 `as_logged` is what the requests log writes for a path.
 
 `robots`: /robots.txt at the public door, keeping search engines off /s/.
@@ -80,10 +80,12 @@ def _link(token):
 
 @public.after_app_request
 def _dressed(response):
-    """Every answer under /s/, a refusal or a 404 of Flask's own as much as a picture, carries SHARE_HEADERS."""
+    """Every answer under /s/, a refusal or a 404 of Flask's own as much as a picture, carries SHARE_HEADERS, and is kept
+    by nothing unless it says otherwise (a picture)."""
     if request.path.startswith(PREFIX):
         for name, value in SHARE_HEADERS:
             response.headers[name] = value
+        response.headers.setdefault("Cache-Control", responses.KEPT_BY_NOTHING)
     return response
 
 
