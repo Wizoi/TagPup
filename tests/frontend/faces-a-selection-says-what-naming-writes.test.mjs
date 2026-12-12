@@ -168,6 +168,32 @@ describe("the selection's actions", () => {
     assert.deepEqual(sent.map((c) => c.body.face_ids), [[1], [2]]);
   });
 
+  test("in Ungrouped, with nothing selected, Assign Cluster asks whom and assigns the cluster", async (t) => {
+    const grouped = (id) => ({ ...face(id), cluster_id: 3, cluster_name: "Cluster 3", similarity: 0.9, band: "likely" });
+    const fake = server()
+      .first("/api/unmatched-faces/people", [{ name: "Ungrouped", count: 2, unit: "face" }])
+      .first("/api/unmatched-faces/person-matches", {
+        faces: [grouped(7), grouped(8)], total_count: 2, unclustered_total: 0, unclustered_shown: 0, has_more: false, page: 1,
+        limit: -1,
+      })
+      .on("/api/faces/match-bulk", { success: true, matched: 2, matched_ids: [7, 8], change: 40 });
+    const ctx = await loadApp("faces", { t, server: fake,
+      url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent("Ungrouped")}` });
+    const { window, document } = ctx;
+    answerDialogs(ctx, (q) => (q.kind === "name" ? "Rowan Thackeray" : true));
+    await flush(window, 8);
+    assert.ok(!shown(bar(document)), "fixture: nothing is selected, so the bar and its name field are hidden");
+    const assign = [...document.querySelectorAll("#matching-faces-grid .cluster-action")]
+      .find((b) => b.textContent.includes("Assign Cluster"));
+    assert.ok(assign, "fixture: the cluster offers Assign Cluster");
+    click(window, assign);
+    await flush(window, 10);
+    const sent = fake.calls.filter((c) => c.method === "POST" && c.url.includes("/api/faces/match-bulk"));
+    assert.equal(sent.length, 1, "Assign Cluster asked for a name in a field the owner cannot see");
+    assert.deepEqual(sent[0].body.face_ids.sort(), [7, 8]);
+    assert.equal(sent[0].body.person_id, 21);
+  });
+
   test("the Exclude question says a named face's tag comes off the photo file", async (t) => {
     const { document } = await open(t, `mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`);
     const note = document.getElementById("exclude-writes-note");

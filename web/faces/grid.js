@@ -8,8 +8,8 @@ import {
     inputReassignName, matchingFacesGrid, matchingPersonCount, modeSelect, tabLowConf,
     tabMatches, tabOutliers,
 } from './elements.js';
-import { BAND_OF, BUCKET, UNKNOWN_YEAR } from './rules.js';
-import { askName, askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
+import { BAND_OF, BUCKET, isBucket, UNKNOWN_YEAR } from './rules.js';
+import { askName, askYes, holdWhileAsked } from './common/dialog.js';
 import { resolveTyped, suggestedLabel, suggestedWho } from './shared.js';
 import {
     clearFaceDetails, selectFace, showFaceDetails, updateMatchingSelectionUI,
@@ -325,18 +325,17 @@ export function renderPersonFaces(faces) {
                     });
                 });
 
-                if (state.activePersonName === BUCKET.UNKNOWN) {
+                // The name the owner can see: the selection bar's field while it shows (a face is selected), else the
+                // person whose grid this is. The bar is hidden with nothing selected, and a name left in its field
+                // there is not one the owner is looking at.
+                const shownName = state.selectedFaceIds.length ? inputReassignName.value.trim() : '';
+                const name = shownName
+                    || (state.activePersonName && !isBucket(state.activePersonName) ? state.activePersonName : '');
+                if (state.activePersonName === BUCKET.UNKNOWN || !name) {
                     // Whom the cluster's faces are: a name typed, the people offered as it is typed.
                     holdWhileAsked(assignBtn, () => askName(`Assign ${sectionFaceIds(section).length} faces in cluster to:`, '',
                         { list: 'people-datalist' }).then((typed) => (typed ? executeAssignment(typed) : null)));
                 } else {
-                    const name = inputReassignName.value.trim();
-                    if (!name) {
-                        // The field has the focus first, so the sentence closed gives it back there.
-                        inputReassignName.focus();
-                        tellOwner('Please enter or select a name in the "Assign to name..." input field first.');
-                        return;
-                    }
                     holdWhileAsked(assignBtn, () => executeAssignment(name));
                 }
             });
