@@ -2,20 +2,38 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#F8C267">
     <title>About - TagPup</title>
+    <link rel="icon" href="common/icons/tagpup.ico">
+    <link rel="stylesheet" href="common/fonts.css">
     <link rel="stylesheet" href="common/theme.css">
     <link rel="stylesheet" href="signin/signin.css">
 </head>
-<body>
-    <main class="signin signin-page">
-        <h1>TagPup</h1>
-        <p>This is a private photo library, run with TagPup on its owner's own computer for their family and friends.</p>
-        <p>It is open by invitation only. If someone invited you, open the link they sent, or sign in below.</p>
-        <p>TagPup is open-source software for organizing a home photo collection: tags, people, dates and albums, kept
-            on the owner's computer rather than in a cloud service.</p>
-        <p><a href="signin">Sign in</a></p>
-    </main>
-    <footer class="signin-footer"><a href="about">About</a> · <a href="privacy">Privacy</a> · <a href="terms">Terms</a></footer>
+<body class="door">
+    <div class="door-scene">
+        <img class="door-pup" src="common/icons/welcome-pup.svg" alt="" width="520" height="520">
+        <p class="door-tagline">The family photo album, kept at home.</p>
+    </div>
+    <div class="door-side">
+        <main class="door-card">
+            <p class="door-brand"><img src="common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+            <h1>A private photo library for family and friends</h1>
+            <p class="door-lede">This site is run with TagPup on its owner's own computer.
+                It is open by invitation only: if someone invited you, open the link they sent, or sign in.</p>
+            <ul class="door-points">
+                <li><span><strong>Find anyone, any day.</strong> Photos are tagged with people, dates and topics, so
+                    the one you remember is a search away.</span></li>
+                <li><span><strong>Kept at home.</strong> The photos stay on the owner's computer rather than in a
+                    cloud service.</span></li>
+                <li><span><strong>Invited people only.</strong> Nobody can look in without an account the owner
+                    made for them.</span></li>
+            </ul>
+            <a class="door-button" href="signin">Sign in</a>
+            <p class="door-note">TagPup is open-source software for organizing a home photo collection: tags, people,
+                dates and albums.</p>
+        </main>
+        <footer class="door-footer"><a href="about">About</a> · <a href="privacy">Privacy</a> · <a href="terms">Terms</a></footer>
+    </div>
 </body>
 </html>

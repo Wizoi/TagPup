@@ -1,27 +1,392 @@
-.signin {
-    max-width: 22rem;
-    margin: 4rem auto;
-    padding: 0 1rem;
+/* The pages at the doors (web/signin/): sign in, welcome (an invite), About, Privacy and Terms.
+
+   The door is the first thing a family member sees, so it is warmer than the app behind it: a golden scene with the
+   TagPup pup (common/icons/welcome-pup.svg, drawn, never a photo, since nobody has signed in yet) beside a calm card
+   in the theme's own colours and corners. The card follows the theme (dark unless this browser chose light); the
+   scene's colours are the drawing's (common/icons/welcome-glow.svg behind the pup), the same in both sets as a photo's
+   are. On a phone the scene becomes a band across the top and the card rises over its foot.
+
+   Inputs are 16 px and taller than a finger (--tap), so a phone neither zooms in on focus nor misses a press. */
+
+.door {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(24rem, 1fr);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
 }
 
-.signin form {
+/* The scene: an evening-gold wash with the pup in its glow, and one line of what this is. */
+.door-scene {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    padding: 3rem 2rem 6rem;
+    background: var(--accent) url("../common/icons/welcome-glow.svg") center / 100% 100% no-repeat;
+}
+
+.door-pup {
+    width: min(100%, 34rem);
+    height: auto;
+}
+
+.door-tagline {
+    position: absolute;
+    left: 2.5rem;
+    right: 2.5rem;
+    bottom: 2.25rem;
+    margin: 0;
+    color: var(--on-accent);
+    font-size: clamp(1.25rem, 2.2vw, 1.75rem);
+    font-weight: var(--weight-strong);
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    max-width: 22ch;
+}
+
+/* The card's side: the card, then the footer's links. */
+.door-side {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    justify-items: center;
+    padding: 2.5rem 1.5rem 1.25rem;
+}
+
+.door-card {
+    align-self: center;
+    width: 100%;
+    max-width: 23rem;
+    display: grid;
+    gap: 1.25rem;
+}
+
+.door-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: var(--weight-strong);
+    letter-spacing: 0.01em;
+    color: var(--text-primary);
+}
+
+.door-brand img {
+    width: 2rem;
+    height: 2rem;
+}
+
+.door h1 {
+    margin: 0;
+    font-size: clamp(1.75rem, 3vw, 2.25rem);
+    font-weight: var(--weight-strong);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+}
+
+.door-lede {
+    margin: -0.5rem 0 0;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.door form {
+    display: grid;
+    gap: 1rem;
+}
+
+.door-field {
+    display: grid;
+    gap: 0.4rem;
+    font-size: var(--text-small);
+    font-weight: var(--weight-strong);
+    color: var(--text-secondary);
+}
+
+.door-field input,
+.door-secret input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: max(var(--tap), 3rem);
+    padding: 0 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 1rem;
+    font-weight: var(--weight-regular);
+}
+
+.door-field input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* A password field with Show beside it: a mistyped password is the commonest failed sign-in on a phone. */
+.door-secret {
+    position: relative;
+    display: block;
+}
+
+.door-secret input {
+    padding-right: 4.5rem;
+}
+
+.door-reveal {
+    position: absolute;
+    top: 50%;
+    right: 0.35rem;
+    transform: translateY(-50%);
+    min-width: 3.5rem;
+    min-height: 2.25rem;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--accent-text);
+    font: inherit;
+    font-size: var(--text-small);
+    font-weight: var(--weight-strong);
+    cursor: pointer;
+}
+
+.door-reveal:hover {
+    background: var(--surface-3);
+}
+
+.door-keep {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    min-height: var(--tap);
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.door-keep input {
+    width: 1.15rem;
+    height: 1.15rem;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.door-button,
+.door form button[type="submit"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: max(var(--tap), 3rem);
+    padding: 0 1.25rem;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-size: 1rem;
+    font-weight: var(--weight-strong);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background var(--motion-quick) var(--ease-out), transform var(--motion-quick) var(--ease-out);
+}
+
+.door-button:hover,
+.door form button[type="submit"]:hover {
+    background: var(--accent-hover);
+}
+
+.door form button:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.door-button:active,
+.door form button[type="submit"]:active {
+    transform: translateY(1px);
+}
+
+/* Other ways in (a passkey, Google): outlined, under an "or" that shows only when one of them does. */
+.door form button[type="button"]:not(.door-reveal),
+.door-other {
+    min-height: max(var(--tap), 3rem);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 1rem;
+    font-weight: var(--weight-strong);
+    cursor: pointer;
+}
+
+.door form button[type="button"]:not(.door-reveal):hover,
+.door-other:hover {
+    background: var(--bg-tertiary);
+}
+
+.door-or {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--text-muted);
+    font-size: var(--text-small);
+}
+
+.door-or::before,
+.door-or::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--border-color);
+}
+
+.door-ways {
     display: grid;
     gap: 0.75rem;
 }
 
-.signin label {
-    display: grid;
-    gap: 0.25rem;
-}
-
-.signin .signin-keep {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-}
-
-.signin-said:empty {
+.door-ways:not(:has(> button:not([hidden]))) {
     display: none;
+}
+
+.door-said {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger);
+    line-height: 1.4;
+}
+
+.door-said:empty {
+    display: none;
+}
+
+.door-note {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+    line-height: 1.5;
+}
+
+.door-private {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    margin: 0;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+    line-height: 1.45;
+}
+
+.door-private svg {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: 0.1rem;
+    color: var(--accent-text);
+}
+
+.door-points {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+
+.door-points li {
+    display: grid;
+    grid-template-columns: 1.5rem 1fr;
+    gap: 0.5rem;
+}
+
+.door-points li::before {
+    content: "";
+    width: 0.6rem;
+    height: 0.6rem;
+    margin: 0.45rem 0 0 0.3rem;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+}
+
+.door-points strong {
+    color: var(--text-primary);
+}
+
+.door-footer {
+    margin-top: 2rem;
+    color: var(--text-muted);
+    font-size: var(--text-small);
+    text-align: center;
+}
+
+.door-footer a {
+    color: var(--text-secondary);
+    text-decoration: none;
+    padding: 0.5rem 0.35rem;
+}
+
+.door-footer a:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
+}
+
+/* A phone or a narrow window: the scene a band across the top, the card rising over its foot. */
+@media (max-width: 52rem) {
+    .door {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+    }
+
+    .door-scene {
+        padding: 0.5rem 1rem 2.25rem;
+    }
+
+    .door-pup {
+        width: auto;
+        height: min(27vh, 14rem);
+    }
+
+    .door-tagline {
+        display: none;
+    }
+
+    .door-side {
+        position: relative;
+        margin-top: -1.75rem;
+        padding: 1.75rem 1.25rem calc(1rem + env(safe-area-inset-bottom));
+        background: var(--bg-primary);
+    }
+
+    .door-card {
+        align-self: start;
+        gap: 1rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .door-button,
+    .door form button {
+        transition: none;
+    }
+}
+
+/* The reading pages (Privacy, Terms): a plain column under the brand. */
+.signin {
+    max-width: 22rem;
+    margin: 4rem auto;
+    padding: 0 1rem;
 }
 
 .signin-page {

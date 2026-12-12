@@ -26,6 +26,9 @@ export function nextAddress(search, origin = location.origin) {
 /** POST `body` to `route` under no library; the server's sentence shown in `said` when it refuses. */
 export async function send(route, body, said) {
     said.textContent = '';
+    // The form's button holds still while the server answers, so a second press sends nothing twice.
+    const button = said.closest('form') && said.closest('form').querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
     let reply;
     try {
         reply = await api.site.json(route, {
@@ -34,6 +37,7 @@ export async function send(route, body, said) {
     } catch (err) {
         reply = { success: false, error: 'TagPup did not answer. Try again in a moment.' };
     }
+    if (button) button.disabled = false;
     if (!reply || !reply.success) said.textContent = (reply && reply.error) || 'That did not work.';
     return Boolean(reply && reply.success);
 }
@@ -42,8 +46,28 @@ export function goOn() {
     location.assign(nextAddress(location.search));
 }
 
+/**
+ * A password's Show button (`data-reveal` names its field): shows what was typed and hides it again. A mistyped
+ * password is the commonest failed sign-in on a phone, where each letter shows for a moment only.
+ */
+export function wireReveal(root) {
+    for (const button of root.querySelectorAll('[data-reveal]')) {
+        const field = root.getElementById(button.dataset.reveal);
+        button.addEventListener('click', () => {
+            const shown = field.type === 'password';
+            field.type = shown ? 'text' : 'password';
+            button.textContent = shown ? 'Hide' : 'Show';
+            button.setAttribute('aria-pressed', String(shown));
+            field.focus();
+        });
+    }
+}
+
 const form = typeof document !== 'undefined' ? document.getElementById('signin-form') : null;
+if (form) wireReveal(document);
 if (form && document.getElementById('signin-login')) {
+    // A desktop starts in the login box; a phone does not, or its keyboard would cover the page before it is seen.
+    if (matchMedia('(hover: hover) and (min-width: 52rem)').matches) document.getElementById('signin-login').focus();
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const signedIn = await send('/api/signin', {
