@@ -7,6 +7,25 @@ import {
 import { BAND_OF } from './rules.js';
 import { updateMatchingSelectionUI } from './selection.js';
 
+/**
+ * Whether a grid's candidates were ranked against the person sought (the server sends `person_similarity` when the person has
+ * faces named): then a band says how like THEM a face is; else how like its own group.
+ */
+export function isRanked(faces) {
+    return (faces || []).some(f => f.person_similarity !== undefined);
+}
+
+/**
+ * The tabs' names, said for what each holds: Name faces' three bands (against the person, or within their groups when there
+ * is nobody to rank against), Check people's named faces and those whose name looks wrong. The one place they are spelled.
+ */
+export function tabNames(mode, ranked) {
+    if (mode !== 'unmatched-faces') return { matches: 'Named', outliers: 'May not be them' };
+    return ranked
+        ? { matches: 'Likely them', outliers: 'Maybe them', low: 'Unlikely' }
+        : { matches: 'Close groups', outliers: 'Loose groups', low: 'Unclustered' };
+}
+
 export function updateTabLabels() {
     const tabMatches = document.getElementById('tab-matches');
     const tabOutliers = document.getElementById('tab-outliers');
@@ -28,19 +47,18 @@ export function updateTabLabels() {
         // is still a face somebody may recognise -- often the only ones there are.
         const unclustered = filteredFaces.filter(f => bandOf(f) === 'rest');
 
-        tabMatches.textContent = `Likely (${high.length})`;
-        tabOutliers.textContent = `Possible (${lower.length})`;
+        const ranked = isRanked(filteredFaces);
+        const names = tabNames('unmatched-faces', ranked);
+        tabMatches.textContent = `${names.matches} (${high.length})`;
+        tabOutliers.textContent = `${names.outliers} (${lower.length})`;
         if (tabLowConf) {
             // Named for what it holds, which depends on whether there is anyone
             // to rank these faces against. Neither name is "Ungrouped": the
             // sidebar already has a bucket by that name meaning something else
             // entirely -- faces whose photo names somebody who has only that one
             // candidate in the whole library.
-            const isRanked = filteredFaces.some(f => f.person_similarity !== undefined);
-            tabLowConf.textContent = isRanked
-                ? `Unlikely (${unclustered.length})`
-                : `Unclustered (${unclustered.length})`;
-            tabLowConf.title = isRanked
+            tabLowConf.textContent = `${names.low} (${unclustered.length})`;
+            tabLowConf.title = ranked
                 ? 'These are in photos that name this person, but they do not look '
                   + 'much like the faces already named as them (under 60%). Most of '
                   + 'a crowd photo lands here, and that is the point -- it is what '
@@ -55,8 +73,9 @@ export function updateTabLabels() {
         const standards = filteredFaces.filter(f => !f.possibly_wrong);
         const outliers = filteredFaces.filter(f => f.possibly_wrong);
         
-        tabMatches.textContent = `Matches (${standards.length})`;
-        tabOutliers.textContent = `Outliers (${outliers.length})`;
+        const names = tabNames('face-matching', false);
+        tabMatches.textContent = `${names.matches} (${standards.length})`;
+        tabOutliers.textContent = `${names.outliers} (${outliers.length})`;
     }
 }
 
@@ -96,12 +115,37 @@ function updateFacesHeadingCount() {
         `${shown} ${state.activeFacesLabel} face${shown !== 1 ? 's' : ''}` + windowNote;
 }
 
-export function groupHeadingText(title, isUnclustered, numFaces, numPhotos) {
+/**
+ * A group's heading. The faces in no group, in a grid ranked against the person, are in a band by how like THEM each is --
+ * so the Likely tab holds some -- and "resembled nothing else" was false of them: they formed no group with the other
+ * candidates, nothing more.
+ */
+export function groupHeadingText(title, isUnclustered, numFaces, numPhotos, ranked = false) {
     const faceWord = `${numFaces} face${numFaces !== 1 ? 's' : ''}`;
     const photoWord = `${numPhotos} photo${numPhotos !== 1 ? 's' : ''}`;
-    return isUnclustered
-        ? `Unclustered — ${faceWord} that resembled nothing else, from ${photoWord}`
-        : `${title} (${faceWord} in ${photoWord})`;
+    if (!isUnclustered) return `${title} (${faceWord} in ${photoWord})`;
+    return ranked
+        ? `On their own — ${faceWord} in no group with the others, from ${photoWord}`
+        : `Unclustered — ${faceWord} that resembled nothing else, from ${photoWord}`;
+}
+
+/** Placeholder cards where a grid is coming, so the wait looks like a grid on its way (people.js selectPerson). */
+export function showGridPlaceholders() {
+    matchingFacesGrid.textContent = '';
+    const row = document.createElement('div');
+    row.className = 'grid-placeholders';
+    row.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 24; i += 1) {
+        const card = document.createElement('div');
+        card.className = 'face-skeleton';
+        row.appendChild(card);
+    }
+    matchingFacesGrid.appendChild(row);
+}
+
+/** Take the placeholders away: the grid's load failed or was given up with nothing in its place. */
+export function clearGridPlaceholders() {
+    matchingFacesGrid.querySelectorAll('.grid-placeholders').forEach(el => el.remove());
 }
 
 /**
@@ -130,8 +174,8 @@ export function notAClusterNote() {
     note.className = 'not-a-cluster-note';
     note.textContent = 'these are unrelated — handle them one at a time';
     note.title = 'Face grouping puts together the faces that resemble '
-        + 'each other. These resembled nothing, so they are listed '
-        + 'together only because they have nowhere else to go. Select '
+        + 'each other. These formed no group with the others, so they are '
+        + 'listed together only because they have nowhere else to go. Select '
         + 'the ones you recognise and use Assign Selected, or Exclude.';
     return note;
 }
@@ -222,7 +266,8 @@ function refreshSectionHeading(section) {
         section.dataset.groupTitle || '',
         Boolean(section.dataset.unclustered),
         cards.length,
-        sectionPhotoCount(section));
+        sectionPhotoCount(section),
+        isRanked(state.activePersonFaces));
     if (note) titleSpan.appendChild(note);
 
     // The one-click assign says how many it will assign. While a request is

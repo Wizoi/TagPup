@@ -502,6 +502,13 @@ async function tickFirstFace(ctx) {
   await flush(ctx.window, 4);
 }
 
+/** A face selected and the More menu opened, where Exclude is. */
+async function moreOnFirstFace(ctx) {
+  await tickFirstFace(ctx);
+  click(ctx.window, ctx.document.getElementById("btn-more-actions"));
+  await flush(ctx.window, 2);
+}
+
 const TUNER_DIALOGS = {
   // web/common/new-library.js, one dialog for both pages, from the header's pill (web/common/chrome.js).
   "New library": {
@@ -543,7 +550,7 @@ const TUNER_DIALOGS = {
     view: identifyView,
     opener: (ctx) => ctx.document.getElementById("btn-exclude-selected"),
     open: (ctx) => click(ctx.window, ctx.document.getElementById("btn-exclude-selected")),
-    before: tickFirstFace,
+    before: moreOnFirstFace,
     dialog: (ctx) => ctx.document.getElementById("exclude-reason-modal"),
     focused: (ctx) => ctx.document.querySelector("#exclude-reason-choices button"),
     cancelled: (ctx) => assert.deepEqual(posted(ctx, "/api/faces/exclude"), [], "Escape excluded the face"),
@@ -606,7 +613,7 @@ describe("TagTuner: every dialog keeps the keyboard -- Escape cancels, Tab goes 
   test("Exclude pressed twice at once: one question, one Escape closes it, no face excluded", async (t) => {
     const ctx = await identifyView(t);
     const { window, document } = ctx;
-    await tickFirstFace(ctx);
+    await moreOnFirstFace(ctx);
     const exclude = document.getElementById("btn-exclude-selected");
     exclude.focus();
     click(window, exclude);

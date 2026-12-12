@@ -166,14 +166,22 @@ confirmation says so, and the result reports how many of each were lost.
 
 ### 0.1 Tune Targets
 
-The **Tune target** selector chooses what is being worked on. The three targets are
-deliberately disjoint:
+The **Task** selector chooses what is being worked on (its words are the task; its values, `folder-match`,
+`unmatched-faces`, `face-matching`, are what the address and saved links read, and are kept). The three targets are
+deliberately disjoint; this document calls them by their old names:
 
-| Target | Sidebar lists | Tabs | Answers |
+| Target (shown as) | Sidebar lists | Tabs | Answers |
 | :--- | :--- | :--- | :--- |
-| **Folder Matches** | Photos containing at least one unmatched face | — | *Who is in this picture?* |
-| **Identify Faces** | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely** / **Possible** | *Who are these nameless faces?* |
-| **Review People** | Named people, by face count | **Confirmed** / **Needs Review** | *Are this person's faces correct?* |
+| **Folder Matches** ("Folders: who is in each photo") | Photos containing at least one unmatched face | — | *Who is in this picture?* |
+| **Identify Faces** ("Name faces") | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely them** / **Maybe them** / **Unlikely** against a person with named faces; **Close groups** / **Loose groups** / **Unclustered** with nobody to rank against | *Who are these nameless faces?* |
+| **Review People** ("Check people") | Named people, by face count | **Named** / **May not be them** | *Are this person's faces correct?* |
+
+The tab names are spelled once (`web/faces/grid-parts.js` `tabNames`). In a grid ranked against the person, a face that
+formed no group is banded by how like the person it is, so a Likely tab can hold some: their section is headed "On their own --
+N faces in no group with the others", never "resembled nothing else", which is said only where nobody is ranked against. While
+a person's grid loads, placeholder cards stand in its place (taken away when it is drawn, when it fails, or when the load is
+given up with nothing after it; another person chosen meanwhile keeps theirs, and the first person's late answer draws
+nothing). The face details pane is folded until a face is selected.
 
 The tab pairs are distinct on purpose. In **Review People** they split faces that already
 carry a name by how well each matches that person's visual centroid, so *Needs Review*
@@ -181,6 +189,15 @@ means "named, but probably wrong": less like the person's closest face than a na
 be offered at (`tagpup.core.clustering.Cuts.looks_wrong`, below 0.310 for AdaFace, the face model's own cut). In **Identify Faces** they split
 faces that carry no name at all by how confident the suggestion is. Nameless faces are
 reached through **Identify Faces**, which groups them, never through Review People.
+
+**The selection's actions say what they write** (`web/faces/selection.js`). The bar above a person's grid shows only while a
+face is selected, and only what applies: Assign (and New person) always; Unmatch only in Review People (Identify Faces' faces
+carry no name); Restore in place of Exclude in the Excluded bucket. Unmatch and Exclude sit under one **More** menu, so two red
+buttons never stand together; it closes on a press elsewhere, on Escape, and when the selection is cleared, and stays open
+while the question one of its items asked is answered. A standing line under the bar, and under a face card's Match in Folder
+Matches, says that naming writes the person's tag into the photo file and that taking the name off removes it unless another
+face of the photo is that person, undone from History (`shared.js` `NAMING_WRITES_THE_FILE`); the Exclude question says the
+same of a named face. A face card keeps its id and box behind a closed **details**.
 
 **Two people called alike (identity by id).** A person is the whole tag path, held as the id of their node; the name is its leaf, shown and never the identity (owner, 2026-10-10: two people called alike are two people with two ids, and the doctor does not flag it; 2026-10-11). Every list, chip and question shows the name, with the full tag as the hover. Review People and Identify Faces list the two as two rows, open each one's faces by `person_id`, and keep the address's `person_id` so a reload is the same person. Every request that names a person sends their `person_id` (`web/common/vocabulary.js` `personFields`); a name goes only for a person no tag has. A name TYPED where two people have it (the Assign box, the Assign Cluster popup, a face card's Match box) asks WHICH, offering both with their paths (`web/common/person-choice.js`), and never takes the first; a tag path typed (the picker's list offers each person's tag) asks nothing.
 
@@ -466,7 +483,11 @@ The routes below are the Faces page's own (`tagpup/web/faces_page_routes.py`). E
 - `/api/photo/automatch`: Expects JSON body `{"photo_path": string}`. For each unmatched face in the photo, finds the closest *decided* face in the DB (below). If similarity is the face model's naming cut or more -- the value for naming a face with no one looking (AdaFace's 0.520, `tagpup.core.clustering.Cuts.name_without_asking`, read by the library's `faces.model`) -- assigns the name and appends it to the photo's `people` array, and writes each person it named into the photo's keywords (#861, one journaled change; a tag that cannot be written takes the names back and the answer is `500` with the reason). Returns `matched_count` and `tags_written`.
 - `/api/folder/automatch`: Expects JSON body `{"folder_path": string, "dry_run": bool (optional)}`. Automatches unmatched faces across all photos in the folder recursively, as `/api/photo/automatch` does a photo, comparing only with decided faces: a face named by hand (`name_source` `manual`), or on a photo whose keywords name the same person (`photo_people` source `keyword`, names compared case-insensitively). A name automatch or clustering gave that no keyword bears out is never a reference, so a second Re-examine names nothing more from the first's guesses (docs/findings.md, #640). The other screens' suggestions still compare with every named face. The decided faces are cached against the faces fingerprint and the photos generation (`tagpup.jobs.identify.decided_faces`): Re-examine this folder (`tagpup.services.faces.automatch_folder`). An excluded face is never named. A name already on a face of the photo, or proposed for two of its faces, is not given; nor is a name no face carries any longer when the write begins -- its person was renamed, or unnamed everywhere, after the named faces were read -- since writing it would bring back somebody who no longer exists. With a `dry_run` that is true as JSON values go -- anything but false, null, 0, "" or an empty list or object; "false" as text is a dry run -- nothing is written and the answer says what would be. Returns `dry_run`, `matched_count` (the faces named; 0 for a dry run), `faces` (named, or that would be), `photos` (the photos they are in), `people` (`{name: faces}`) and `renamed` (faces left because their person's name had gone); applied, also `remaining_counts` (`{photo path: unnamed faces}` for the photos under the folder still holding one) and `photos_named` (the photos a face was named in). The apply decides again rather than replaying the dry run: a face named or excluded in between is not named, a name renamed in between is written as it is now, and faces named since may make others match, so its counts can differ from the dry run's. Applied, it is one batch of photo files (`tagpup.services.face_assignment`) that the request waits for: each person is written into the photo's keywords and the photo's guessed faces are named in the transaction that marks the file done (one change in History, whose Undo takes the tags off and unnames the faces); a photo whose tag cannot be written gets no guess. The answer adds `tags_written`, `change` and a `warning` when it did not all happen. A dry run reads only.
 
-The Faces page's Folder Matches list puts a Re-examine button on each folder holding a face still unnamed (`web/faces/reexamine.js`). It asks for a dry run, asks "Name N faces in M photos in this folder and the folders under it (Name n, ...)?", and applies only on Yes; it then updates the photos the apply named faces in, under whichever year and folder the list shows them, and says so when the apply differs from what it asked about, in number or in whose faces, with the faces left for a renamed person as their own share. One re-examination runs at a time on the page: a press while one is being asked or written does nothing. An index's closing sentence that offers Re-examine (its status's `reexamine`: some new faces with a likely name, or their matching failed) offers it for the index's folder, whether a group of the list or not: on the index line, whose sentence stays once the index ends until the next index runs (the same folder's, run again for files that arrived meanwhile, too), and by the address `?mode=folder-match&reexamine=<folder>` (TagPup's status line links to it), which asks as the button does, once (the address loses it). Once it named faces the list is read again.
+The Faces page's Folder Matches list shows each photo on one line, its name and its faces left to name over its faces ("2 / 3";
+an excluded face is neither), and each folder's header its faces left to name as a pill ("125 left": no total, which would move with Show matched) (`shared.js` `paintPhotoCount`,
+`paintFolderCount`, the one painter for the list, a face named in the strip and Re-examine). It puts a Re-examine button on each
+folder holding a face still unnamed (`web/faces/reexamine.js`), shown only while the folder's row is hovered or holds the focus (the
+Tab from the folder's toggle reaches it), so the folder's name is not cut short. It asks for a dry run, asks "Name N faces in M photos in this folder and the folders under it (Name n, ...)?", and applies only on Yes; it then updates the photos the apply named faces in, under whichever year and folder the list shows them, and says so when the apply differs from what it asked about, in number or in whose faces, with the faces left for a renamed person as their own share. One re-examination runs at a time on the page: a press while one is being asked or written does nothing. An index's closing sentence that offers Re-examine (its status's `reexamine`: some new faces with a likely name, or their matching failed) offers it for the index's folder, whether a group of the list or not: on the index line, whose sentence stays once the index ends until the next index runs (the same folder's, run again for files that arrived meanwhile, too), and by the address `?mode=folder-match&reexamine=<folder>` (TagPup's status line links to it), which asks as the button does, once (the address loses it). Once it named faces the list is read again.
 
 Photo actions -- rotate, delete, open in Explorer, save metadata, bulk tags, time shift and
 Smart Rename -- are TagPup's (`SPEC_TAGPUP_GUI.md`); the Faces page has no route of its own for them.

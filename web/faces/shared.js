@@ -6,6 +6,40 @@ import { state } from './state.js';
 import { upper } from './hooks.js';
 import { modeSelect, showMatchedToggle } from './elements.js';
 
+/**
+ * What naming a face does to its photo, said where a name is given (the selection bar, a face's Match): the person's tag is
+ * written into the file (tagpup/services/face_people.py), and unnaming, moving or excluding the face takes it off unless
+ * another face of the photo is that person. Undone from History.
+ */
+export const NAMING_WRITES_THE_FILE = "Naming a face writes the person's tag into the photo file; "
+    + 'taking the name off (Unmatch, Exclude, or naming someone else) removes it, '
+    + 'unless another face in the photo is that person. Undo in History.';
+
+/** "left / total" with its sentence, the faces still to name over the faces named or not (an excluded face is neither). */
+function figure(el, left, total) {
+    el.textContent = `${left} / ${total}`;
+    el.title = `${left} of ${total} face${total === 1 ? '' : 's'} left to name`;
+}
+
+/**
+ * Folder Matches' figures, one painter for each: a photo's (`photo.figureEl`) and its folder's (`group.countEl`), from the
+ * counts the list was sent and each write since keeps (the list itself, a face named in the strip, Re-examine).
+ */
+export function paintPhotoCount(photo) {
+    if (photo.figureEl) figure(photo.figureEl, photo.unmatched_count, photo.unmatched_count + (photo.matched_count || 0));
+}
+
+/**
+ * A folder's pill: its faces left to name. Not over a total: the list holds a folder's finished photos only while Show
+ * matched is on, so a sum of its photos' faces said 125 / 197 with it off and 125 / 507 with it on, for one folder.
+ */
+export function paintFolderCount(group) {
+    if (!group || !group.countEl) return;
+    const left = group.photos.reduce((sum, p) => sum + p.unmatched_count, 0);
+    group.countEl.textContent = `${left} left`;
+    group.countEl.title = `${left} face${left === 1 ? '' : 's'} in this folder left to name`;
+}
+
 // ------------------------------------------------------------------ paths --
 // Every photo and folder path the server sends is already in one spelling -- the
 // native absolute path, exactly as the database holds it -- so server paths can

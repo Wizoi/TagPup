@@ -3,6 +3,9 @@
 import { PeopleDirectory } from './common/vocabulary.js';
 
 export const state = {
+    // A write of the selection's faces on its way: its button stays held until it ends, so a face selected meanwhile
+    // cannot send the faces in flight again (assign.js sets each, selection.js reads them).
+    writing: { exclude: false, restore: false, unmatch: false },
     allPhotos: [],
     activePhotoPath: null,
     currentPhotoDetails: null,

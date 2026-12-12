@@ -231,7 +231,8 @@ describe("cluster buttons act on the faces still in the cluster", () => {
     assert.equal(buttonIn(section, "Assign Cluster"), undefined);
     assert.equal(section.querySelector(".cluster-suggestion-assign"), null);
     const heading = section.querySelector(".matching-group-title").textContent;
-    assert.ok(heading.startsWith("Unclustered"), `heading: ${heading}`);
+    // Its heading claims no group: "Unclustered", or in a grid ranked against the person "On their own".
+    assert.match(heading, /^(Unclustered|On their own) /, `heading: ${heading}`);
   });
 
   test("a cluster emptied entirely disappears", async (t) => {

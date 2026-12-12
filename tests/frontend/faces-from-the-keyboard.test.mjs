@@ -110,7 +110,14 @@ const folderHeader = (document, folder) => [...document.querySelectorAll("#photo
   .find((h) => h.querySelector(".folder-title").title === folder);
 
 /** The stops a browser tabs onto unseen, but the tag editor's: its closed look is web/common/tag-editor.css's, the shared closed-dialog CSS (cut 3a). */
-const unseen = (document) => invisibleStops(document).map(nameOf);
+const unseen = (document) => invisibleStops(document).filter((el) => {
+  // A stop shown only while its row holds the focus (a folder's Re-examine) is seen whenever the Tab lands on it.
+  const before = document.activeElement;
+  el.focus();
+  const still = invisibleStops(document).includes(el);
+  if (before && before.focus) before.focus(); else el.blur();
+  return still;
+}).map(nameOf);
 
 /**
  * What a click acts on that Tab does not reach, each for a reason: a container whose click reaches the same thing as a
@@ -198,6 +205,9 @@ describe("TagTuner from the keyboard", () => {
 
   test("the Tune target select and the Assign field show where the focus is", async (t) => {
     const ctx = await open(t, `mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`);
+    // The Assign field is the selection's: it shows once a face is selected.
+    ctx.document.querySelector(".face-match-item").click();
+    await flush(ctx.window, 4);
     const order = tabOrder(ctx.document);
     for (const id of ["tuner-mode", "input-reassign-name"]) {
       const el = ctx.document.getElementById(id);
@@ -231,9 +241,14 @@ describe("TagTuner from the keyboard", () => {
   test("Identify Faces' stops: none unseen, the banner, then the tabs, then each group's buttons", async (t) => {
     const ctx = await open(t, `mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}`);
     assert.ok(ctx.document.querySelector(".face-match-item"), "a grid of faces is shown");
+    ctx.document.querySelector(".face-match-item").click();
+    ctx.document.getElementById("btn-more-actions").click();
+    await flush(ctx.window, 4);
     checkStops(ctx, { [GRID_FACE]: "the grid's faces: see GRID_FACE" });
     const order = tabOrder(ctx.document).map(nameOf);
     const at = (name) => order.indexOf(name);
+    assert.ok(at("#input-reassign-name") > -1, "the selection's Assign field is a stop");
+    assert.ok(at("#btn-exclude-selected") > at("#btn-more-actions"), "More's Exclude follows More");
     assert.ok(at("#input-reassign-name") < at("#tab-matches"), "the banner before the tabs");
     assert.ok(at("#tab-matches") < order.findIndex((name) => name.startsWith("button.cluster-suggestion")),
       "the tabs before the groups");

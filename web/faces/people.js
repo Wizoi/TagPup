@@ -10,7 +10,7 @@ import {
 import { BUCKET, isBucket } from './rules.js';
 import { updateURLParams } from './shared.js';
 import { clearFaceDetails, updateMatchingSelectionUI } from './selection.js';
-import { updateTabLabels } from './grid-parts.js';
+import { clearGridPlaceholders, showGridPlaceholders, tabNames, updateTabLabels } from './grid-parts.js';
 import { renderPersonFaces } from './grid.js';
 
 const matchingPersonName = document.getElementById('matching-person-name');
@@ -306,14 +306,16 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
     const matchingTabs = document.getElementById('matching-tabs');
     const matchingStaticTitle = document.getElementById('matching-static-title');
 
+    // Until the grid says whether it is ranked: a bucket has nobody to rank against, a person most often has.
+    const names = tabNames(mode, !isBucket(name));
     if (!keepTab) {
         if (mode === 'unmatched-faces') {
             state.activeTab = 'high';
             if (tabMatches && tabOutliers && tabLowConf) {
                 tabMatches.classList.add('active');
-                tabMatches.textContent = 'Likely';
+                tabMatches.textContent = names.matches;
                 tabOutliers.classList.remove('active');
-                tabOutliers.textContent = 'Possible';
+                tabOutliers.textContent = names.outliers;
                 tabLowConf.classList.remove('active');
                 tabLowConf.classList.add('hidden');
             }
@@ -328,9 +330,9 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
             state.activeTab = 'matches';
             if (tabMatches && tabOutliers) {
                 tabMatches.classList.add('active');
-                tabMatches.textContent = 'Confirmed';
+                tabMatches.textContent = names.matches;
                 tabOutliers.classList.remove('active');
-                tabOutliers.textContent = 'Needs Review';
+                tabOutliers.textContent = names.outliers;
             }
             if (tabLowConf) {
                 tabLowConf.classList.add('hidden');
@@ -343,14 +345,14 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
         // Even if keeping the tab, make sure tab text/visibility is correct for the mode
         if (mode === 'unmatched-faces') {
             if (tabMatches && tabOutliers && tabLowConf) {
-                tabMatches.textContent = 'Likely';
-                tabOutliers.textContent = 'Possible';
+                tabMatches.textContent = names.matches;
+                tabOutliers.textContent = names.outliers;
                 tabLowConf.classList.add('hidden');
             }
         } else {
             if (tabMatches && tabOutliers) {
-                tabMatches.textContent = 'Confirmed';
-                tabOutliers.textContent = 'Needs Review';
+                tabMatches.textContent = names.matches;
+                tabOutliers.textContent = names.outliers;
             }
             if (tabLowConf) {
                 tabLowConf.classList.add('hidden');
@@ -368,16 +370,8 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
         if (btnRenamePerson) btnRenamePerson.classList.remove('hidden');
     }
 
-    const matchingActions = document.querySelector('.matching-actions');
-    if (matchingActions) {
-        // Shown for every view, Unknown Faces included. It used to be hidden
-        // there on the assumption that each cluster's own Assign Cluster button
-        // was enough -- but the Unclustered section has no such button, and
-        // cannot have one, because its faces have nothing in common. Selecting
-        // the ones you recognise and assigning them is the only way through it.
-        matchingActions.classList.remove('hidden');
-    }
-
+    // The selection bar is every view's, Unknown Faces included: the Unclustered section has no Assign Cluster, and
+    // cannot have one, because its faces have nothing in common. It shows once a face is selected (selection.js).
     updateMatchingSelectionUI();
     clearFaceDetails();
 
@@ -397,7 +391,8 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
     activeImgs.forEach(img => {
         img.src = '';
     });
-    matchingFacesGrid.innerHTML = '';
+    // Placeholder cards where the grid is coming: a blank panel for the seconds a grid takes read as broken.
+    showGridPlaceholders();
     state.renderedFaceOrder = [];
     // Suggestions belong to the grid they were drawn with. Kept across grids, a
     // badge no longer on any card still filled the name box and split assigns.
@@ -431,12 +426,19 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
     }
 
     state.loadingPersonName = key;
-    api.fetch(apiPath, { signal: state.detailsAbortController.signal })
+    // This load's own controller: another person chosen since replaced it, and their grid is not this one's to draw over.
+    const load = state.detailsAbortController;
+    const overtaken = () => load.signal.aborted || state.detailsAbortController !== load;
+    api.fetch(apiPath, { signal: load.signal })
         .then(res => {
             if (!res.ok) throw new Error('Failed to load faces');
             return res.json();
         })
         .then(data => {
+            if (overtaken()) {
+                if (state.detailsAbortController === load) clearGridPlaceholders();
+                return;
+            }
             stopGridBuildProgress();
             if (state.loadingPersonName === key) state.loadingPersonName = null;
             state.activePersonFaces = data.faces;
@@ -456,6 +458,9 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
             stopGridBuildProgress();
             // Only if it is still this load: an aborted one was replaced by the next.
             if (state.loadingPersonName === key && err.name !== 'AbortError') state.loadingPersonName = null;
+            // Given up with nothing in its place (the list read again), or failed: no placeholders left standing. A load
+            // replaced by the next person's leaves theirs.
+            if (state.detailsAbortController === load) clearGridPlaceholders();
             if (err.name === 'AbortError') return;
             console.error('Error loading person faces:', err);
             matchingPersonCount.textContent = 'Error loading faces';

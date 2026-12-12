@@ -10,7 +10,7 @@ import {
     photoSearch, showMatchedToggle,
 } from './elements.js';
 import { UNKNOWN_YEAR } from './rules.js';
-import { fetchKnownPeople, showGroup, updateURLParams } from './shared.js';
+import { fetchKnownPeople, paintFolderCount, paintPhotoCount, showGroup, updateURLParams } from './shared.js';
 import { fetchPeopleWithCounts, selectPerson, showPeopleViewChoice } from './people.js';
 import { selectPhoto } from './faces-strip.js';
 import { REEXAMINE_TITLE, reexamineFolder } from './reexamine.js';
@@ -233,10 +233,11 @@ function renderPhotoList() {
             const totalUnmatched = folderGroup.photos.reduce((sum, p) => sum + p.unmatched_count, 0);
             const folderCount = document.createElement('span');
             folderCount.className = 'folder-count';
-            folderCount.textContent = ` (${totalUnmatched})`;
             folderGroup.countEl = folderCount;
+            paintFolderCount(folderGroup);
             const folderHeader = groupHeader('folder-header', [folderChevron, folderIcon, folderTitle, folderCount]);
 
+            // Re-examine writes: it shows on the row's hover or focus (style.css), so the folder's name is not cut short.
             if (totalUnmatched > 0) {
                 const btnFolderAutomatch = document.createElement('button');
                 btnFolderAutomatch.className = 'btn-folder-automatch';
@@ -281,32 +282,21 @@ function renderPhotoList() {
                     showGroup(folderHeader, folderContent, true);
                 }
 
-                const title = document.createElement('div');
+                // One line: the file's name, and its faces left to name over its faces.
+                const title = document.createElement('span');
                 title.className = 'photo-title';
                 title.textContent = photo.filename;
+                title.title = photo.filename;
 
-                const badgeContainer = document.createElement('div');
-                badgeContainer.className = 'photo-badges-container';
-                badgeContainer.style.display = 'flex';
-                badgeContainer.style.gap = '6px';
-                badgeContainer.style.marginTop = '6px';
-
-                const badgeUnmatched = document.createElement('span');
-                badgeUnmatched.className = 'photo-badge unmatched';
-                badgeUnmatched.textContent = `${photo.unmatched_count} unmatched`;
-                photo.badgeEl = badgeUnmatched;
-                badgeContainer.appendChild(badgeUnmatched);
-
-                const badgeMatched = document.createElement('span');
-                badgeMatched.className = 'photo-badge matched';
-                badgeMatched.textContent = `${photo.matched_count || 0} matched`;
-                photo.badgeMatchedEl = badgeMatched;
-                badgeContainer.appendChild(badgeMatched);
+                const figure = document.createElement('span');
+                figure.className = 'photo-figure';
+                photo.figureEl = figure;
+                paintPhotoCount(photo);
 
                 photo.liEl = li;
 
                 li.appendChild(title);
-                li.appendChild(badgeContainer);
+                li.appendChild(figure);
 
                 li.addEventListener('click', () => selectPhoto(photo.path, li));
                 folderContent.appendChild(li);
