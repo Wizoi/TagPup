@@ -55,4 +55,3 @@ Findings fixed before 2026-09-23 are in the git log (`git log --grep="^fix"`). T
 
 | # | Found | Finding | Status |
 |---|---|---|---|
-| 4463 | 2026-12-12, review of usage cut 1 (security) | low: the remote door sets no `MAX_CONTENT_LENGTH`, so a signed-in person can send a body of any size to any POST route; pre-existing, not this branch's. user action: a signed-in person posting a huge body. | open |

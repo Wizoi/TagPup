@@ -301,6 +301,11 @@ SCENARIOS = {
             "this PC's own door, a full queue dropping and counting, the first write of a day folding detail older "
             "than 90 days into months and forgetting a photo the library no longer has; the page counts a card seen "
             "after a second in view, never a fly-by, and sends one batch as it goes."),
+    "I31": ("apps", "The admin sees what family look at on the Usage view: Popular's counts, areas of interest, quiet "
+            "areas and photos ranked, People with their days, counts and edits (a disabled or deleted person marked by "
+            "login), one person's folders and recently opened; recording off stops new rows, clearing one person removes "
+            "only theirs; a viewer or contributor is refused; no usage file is a sentence, an unreadable library says so; "
+            "the page draws only the last ask's reply."),
     "I26": ("apps", "Managing who may sign in on the Users view: the admin account made on this PC once, never at the "
             "remote door; family added with a role per library and a one-time link that works once; two admins adding "
             "one login make one; the last admin is not disabled; a role changed or taken away, everyone signed out; a "
@@ -435,6 +440,7 @@ _SCENARIO_FILES = {
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
     "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
     "I30": "test_recording_what_family_look_at usage-recording",
+    "I31": "test_the_admin_sees_what_family_look_at scenario-the-usage-view",
     "I27": "test_signing_in_with_a_passkey",
     "I28": "test_managing_your_own_account scenario-my-account",
     "I29": "test_signing_in_with_google",
@@ -734,7 +740,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_recording_what_family_look_at "
+        "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "

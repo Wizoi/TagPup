@@ -1242,6 +1242,15 @@ def actor_of(conn, change_id):
     return None if row is None else row[0]
 
 
+def made_by_each(conn, since):
+    """{login: how many changes they made} since the time `since` (text, as changes.created is): the changes made and
+    kept or undone since, not one planned or failed, nor an internal one. A scan of `changes`, which holds no BLOB."""
+    internal, params = file_journal.not_internal("operation")
+    return dict(conn.execute(
+        "SELECT actor, COUNT(*) FROM changes WHERE actor IS NOT NULL AND created >= ? "
+        "AND status NOT IN ('planned', 'failed') AND " + internal + " GROUP BY actor", (since,) + tuple(params)))
+
+
 def described(conn, change_id):
     """(operation, summary) of change `change_id` -- its name and its summary read from its JSON -- or None for a change
     the journal has not. The caller's connection."""

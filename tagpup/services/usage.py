@@ -18,7 +18,19 @@ hidden tag, tagpup.web.state.withheld) is dropped before it is written, so the c
 
 Retention: the first flush of a new UTC day folds the detail older than DETAIL_DAYS into months and deletes the rows of
 photos the library no longer has (ids are AUTOINCREMENT, never reused), event-driven: no schedule. A library whose file
-is not in the data folder keeps its rows (it may be back; clearing them is the admin's, cut 2).
+is not in the data folder keeps its rows (it may be back; clearing them is the admin's).
+
+The admin's reads (cut 2, "See"; the routes are ADMIN, tagpup.web.auth.NEEDS): one library in a period (PERIODS), each
+answered from one read of the usage file and one of the library (its folders, read-only, at read time): a photo the
+library no longer has, or has in no folder, is skipped. Nothing is withheld: the admin sees everything. A period is
+grained by the day where the detail is kept and by the month before it, once the detail has folded: Last year (365 days,
+past DETAIL_DAYS) counts its first month whole, from the monthly totals, so it may hold up to a month more than 365 days
+(decided in the cut 2 review: the months keep no days to cut it by); its answer's `months_from` says the month, and the
+page labels the period "since <Mon YYYY>". Everything kept has no start. `clear` deletes a
+person's rows (or everyone's) in every library, after the writer's flush under way and with what is queued for them
+let go, so a clear is not undone by a report already sent. A clear, and recording turned on or off, is an event of the
+home's accounts file (tagpup.services.accounts.viewing_event: the admin who did it, when, what and how many rows), written after the change;
+one that cannot be written is logged, and the answer still says what was changed.
 """
 import atexit
 import datetime
@@ -29,8 +41,11 @@ import threading
 import time
 from typing import NamedTuple, Optional, Tuple
 
+from tagpup.core import dates
 from tagpup.core.result import Refused, Unavailable
-from tagpup.store import db
+from tagpup.services import accounts as accounts_service
+from tagpup.store import db, derived
+from tagpup.store import journal as journal_store
 from tagpup.store import library_view as view_store
 from tagpup.store import usage as store
 
@@ -64,6 +79,22 @@ ON, OFF = "on", "off"
 MALFORMED = ('A report is {"seen": [photo id], "opened": [[photo id, ms, 1 or 0 (time only, a view resumed)]]}, '
              '%d items at most' % MOST_ITEMS)
 NO_LIBRARY = "Name a library"
+
+#: The admin's periods: the last 7, 30 or 365 days, or everything kept (the detail and the months before it).
+PERIODS = {"7": 7, "30": 30, "365": 365, "all": None}
+#: What Popular and Areas of interest rank by: photos opened, photos seen, or the time they were open.
+RANKS = ("opened", "seen", "ms")
+#: Popular's photos an ask answers; Show more asks the next.
+POPULAR = 50
+#: How many folders Areas of interest, Quiet areas and a person's folders list, and their recently opened lines.
+AREAS, QUIET, RECENT_LINES = 20, 10, 60
+#: How many days a person's bars show, ending today.
+BAR_DAYS = 30
+#: A person the usage file names: disabled in the accounts, or no longer in them.
+DISABLED, GONE = "disabled", "gone"
+BAD_PERIOD = "A period is 7, 30 or 365 days, or all"
+BAD_RANK = "Rank by opened, seen or ms"
+NO_FOLDERS = "The library could not be read for its folders (%s)"
 
 _LAST_ID = 2 ** 63 - 1
 
@@ -119,9 +150,13 @@ def report(login, library, batch, withheld=None):
         return 0
     if library is None or not os.path.isfile(library.path):   # unbounded: a library's own file in the data folder
         raise Refused(NO_LIBRARY)
-    found = _Report(login, os.path.basename(library.path).casefold(), library.path, withheld or None, _now(),
-                    seen, opened)
+    found = _Report(login, _key(library), library.path, withheld or None, _now(), seen, opened)
     return _writer(file_of(library)).put(found) if found.size else 0
+
+
+def _key(library):
+    """The library as the usage file and a grant name it: its file name, case-folded."""
+    return os.path.basename(library.path).casefold()
 
 
 def file_of(library):
@@ -134,11 +169,47 @@ def recording(place):
     return store.read(place, lambda cursor: store.setting(cursor, RECORDING), nothing=None) != OFF
 
 
-def set_recording(place, on):
-    """Record, or stop recording, what family look at. Rows changed. Turned off, what is queued is let go unwritten."""
+def recorded(place, accounts):
+    """The Recording tab's: {recording, detail_days, people: each login the usage file `place` names, in any library
+    (whom a clear can name), {login, name, status} by the home's `accounts` (tagpup.services.accounts.people): status
+    GONE when they no longer hold it, DISABLED when disabled}. Unavailable when the usage file cannot be read."""
+    logins, setting = store.read(place, lambda cursor: (store.logins(cursor), store.setting(cursor, RECORDING)),
+                                 nothing=([], None))
+    known = {person["login"]: person for person in accounts}
+    people = [{"login": login, "name": known[login]["display_name"] if login in known else None,
+               "status": GONE if login not in known else DISABLED if known[login]["disabled"] else ""}
+              for login in sorted(logins)]
+    return {"recording": setting != OFF, "detail_days": DETAIL_DAYS, "people": people}
+
+
+def _traced(accounts_file, kind, detail, by, address):
+    """The event of a change to recorded viewing, in the accounts file `accounts_file`: logged when it cannot be written."""
+    try:
+        accounts_service.viewing_event(accounts_file, kind, detail, by, address)
+    except Unavailable as error:
+        logger.warning("The event %r could not be written to the accounts file: %s", kind, error)
+
+
+def set_recording(place, on, accounts_file, by=None, address=None):
+    """Record, or stop recording, what family look at. Rows changed. Turned off, what is queued is let go unwritten.
+    A change is an event of the accounts file `accounts_file`, made by the person id `by` (None: this PC) from
+    `address`."""
     changed = store.write(place, lambda conn: store.set_setting(conn, RECORDING, ON if on else OFF))
     _writer(place).recording = bool(on)
+    if changed:
+        _traced(accounts_file, accounts_service.RECORDING_ON if on else accounts_service.RECORDING_OFF, None, by, address)
     return changed
+
+
+def clear(place, who, accounts_file, by=None, address=None):
+    """Delete the recorded viewing of the person `who` (a login), or of everyone (None), in every library: what is
+    queued for them let go, after a flush under way (so a report sent before is not written after). Rows deleted: 0
+    when there was nothing, or a second clear came first. Each clear is an event of the accounts file `accounts_file`,
+    its count in it, made by the person id `by` (None: this PC) from `address`."""
+    cleared = _writer(place).clear(who)
+    _traced(accounts_file, accounts_service.VIEWING_CLEARED,
+            "cleared %d rows of %s" % (cleared, who if who else "everyone"), by, address)
+    return cleared
 
 
 def flush(place, wait=None):
@@ -236,6 +307,18 @@ class _Writer:
         finally:
             self._flushing.release()
 
+    def clear(self, who):
+        with self._flushing:
+            with self._queue_lock:
+                self._queue = [each for each in self._queue if who is not None and each.who != who]
+                self._queued = sum(each.size for each in self._queue)
+                self._theirs = {}
+                for each in self._queue:
+                    self._theirs[each.who] = self._theirs.get(each.who, 0) + each.size
+            if not os.path.isfile(self.place):   # unbounded: the home's usage file, not a photo
+                return 0
+            return store.write(self.place, lambda conn: store.clear(conn, who))
+
     def _write(self, reports):
         now = _now()
         day = now.strftime("%Y-%m-%d")
@@ -325,3 +408,231 @@ def _rows(reports):
             counts[1] += view
             counts[2] += ms
     return [key + tuple(counts) for key, counts in days.items()]
+
+
+# --- what the admin reads ---
+
+def _since(period):
+    """The first day of `period` (PERIODS), '' for everything kept; Refused for another."""
+    if period not in PERIODS:
+        raise Refused(BAD_PERIOD)
+    days = PERIODS[period]
+    return "" if days is None else (_now() - datetime.timedelta(days=days - 1)).strftime("%Y-%m-%d")
+
+
+def _recorded_from(since):
+    """The UTC day `since` (_since) as the journal records a time (changes.created, local: dates.recorded), '' for
+    everything kept: the period's edits counted from the same instant as its views."""
+    if not since:
+        return ""
+    start = datetime.datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+    return dates.recorded(start.timestamp())
+
+
+def _months_from(period, since):
+    """The month (YYYY-MM) a period reaching past the detail kept starts at, counted whole; None for one that does not,
+    and for everything kept."""
+    days = PERIODS[period]
+    return since[:7] if days is not None and days > DETAIL_DAYS else None
+
+
+def _rank(rank):
+    """Where `rank` is in a folder's counts, [seen, opened, ms]; Refused for one not offered."""
+    if rank not in RANKS:
+        raise Refused(BAD_RANK)
+    return ("seen", "opened", "ms").index(rank)
+
+
+def _of_library(library, work):
+    """`work(cursor)` on the library, read-only; Unavailable when it cannot be read (locked past the busy timeout, gone,
+    damaged), said as such: the page says so, with Try again."""
+    try:
+        return db.read_with_connection(library.path, work)
+    except sqlite3.Error as error:
+        raise Unavailable(NO_FOLDERS % type(error).__name__) from error
+
+
+def _folders(cursor):
+    """(the library's folders by id, {photo id: folder id}): its tree with counts (derived.folder_tree) and photo_folder."""
+    return {each["id"]: each for each in derived.folder_tree(cursor)}, store.photo_folders(cursor)
+
+
+def _direct(rows, folder_of):
+    """{folder id: [seen, opened, ms]} of `rows` (photo_id, seen, opened, ms, ...) by each photo's own folder; a photo
+    the library does not hold is skipped."""
+    sums = {}
+    for photo_id, seen, opened, ms, *_rest in rows:
+        folder = folder_of.get(photo_id)
+        if folder is not None:
+            counts = sums.setdefault(folder, [0, 0, 0])
+            counts[0], counts[1], counts[2] = counts[0] + seen, counts[1] + opened, counts[2] + ms
+    return sums
+
+
+def _opened_below(direct, folders):
+    """The folders holding a photo opened, in them or in a subfolder: each such folder and every folder above it."""
+    found = set()
+    for folder, counts in direct.items():
+        here = folder
+        while counts[1] and here in folders and here not in found:   # a folder found had its parents found with it
+            found.add(here)
+            here = folders[here]["parent_id"]
+    return found
+
+
+def _folder(each, counts=None):
+    """A folder as a line says it: with `counts`, its own photos' (`photos` those in it alone); without, a quiet
+    branch's (`photos` those in it and below)."""
+    if counts is None:
+        return {"id": each["id"], "path": each["path"], "name": each["name"], "photos": each["recursive"]}
+    return {"id": each["id"], "path": each["path"], "name": each["name"], "photos": each["direct"],
+            "seen": counts[0], "opened": counts[1], "ms": counts[2]}
+
+
+def summary(library, period, rank="opened"):
+    """Popular's counts and folders for `library` (a Library) in `period`: {totals: {seen, opened, folders, people} (the
+    photos seen and opened, the folders holding them, the people), areas: the AREAS folders ranked by `rank`, each by its
+    OWN photos alone (never its subfolders', so the lines add up: owner-facing decision of the cut 2 review), quiet: the
+    QUIET largest branches in which nothing was opened (the topmost folder of such a branch), recorded: whether anything
+    is, in any period, popular: Popular's first photos (popular's answer at offset 0)}: ONE read of each file serves the
+    view's first draw (B-1 of the cut 2 timing: two reads of a year's rows were 337-366 ms).
+    Refused for a period or rank not offered; Unavailable when the usage file or the library cannot be read."""
+    since, index, key = _since(period), _rank(rank), _key(library)
+    rows, anything = store.read(file_of(library), lambda cursor: (
+        store.by_photo(cursor, key, since), store.anything(cursor, key)), nothing=([], False))
+    folders, folder_of = _of_library(library, _folders)
+    held = [row for row in rows if row[0] in folder_of]
+    direct = _direct(held, folder_of)
+    areas = [folder_id for folder_id, counts in direct.items() if counts[index] > 0]
+    areas.sort(key=lambda folder_id: (-direct[folder_id][index], -direct[folder_id][1], -direct[folder_id][0], folder_id))
+    opened = _opened_below(direct, folders)
+    quiet = [each for each in folders.values() if each["recursive"] > 0 and each["id"] not in opened
+             and (each["parent_id"] in opened or each["parent_id"] not in folders)]
+    quiet.sort(key=lambda each: (-each["recursive"], each["path"]))
+    return {"period": period, "rank": rank, "recorded": bool(anything), "months_from": _months_from(period, since),
+            "totals": {"seen": sum(1 for row in held if row[1]), "opened": sum(1 for row in held if row[2]),
+                       "folders": len(direct), "people": len(set().union(*(row[4] for row in held)))},
+            "areas": [_folder(folders[folder_id], direct[folder_id]) for folder_id in areas[:AREAS]],
+            "quiet": [_folder(each) for each in quiet[:QUIET]],
+            "popular": _ranked(library, held, folders, folder_of, index, 0)}
+
+
+def popular(library, period, rank="opened", offset=0):
+    """Popular's photos for `library` in `period`: {photos: the POPULAR after the first `offset` ranked by `rank`, each
+    {id, name, folder, mtime, seen, opened, ms, people}, more: whether more follow, next_offset: the offset of the next
+    ask (past the photos ranked here, a photo the library has dropped since among them), total}. A photo with none of
+    `rank` is not ranked. Show more's: the first are summary's. Refused for a period or rank not offered; Unavailable
+    when either file cannot be read."""
+    since, index, key = _since(period), _rank(rank), _key(library)
+    rows = store.read(file_of(library), lambda cursor: store.by_photo(cursor, key, since), nothing=[])
+    folders, folder_of = _of_library(library, _folders)
+    return dict(_ranked(library, rows, folders, folder_of, index, max(0, int(offset))), period=period, rank=rank)
+
+
+def _ranked(library, rows, folders, folder_of, index, offset):
+    """Popular's photos of `rows` (store.by_photo) ranked by the count at `index`, from `offset` (popular)."""
+    ranked = [row for row in rows if row[0] in folder_of and row[1 + index] > 0]
+    ranked.sort(key=lambda row: (-row[1 + index], -row[2], -row[1], -len(row[4]), row[0]))
+    page = ranked[offset:offset + POPULAR]
+    shown = _of_library(library, lambda cursor: store.photos_shown(cursor, [row[0] for row in page]))
+    photos = []
+    for photo_id, seen, opened, ms, people in page:
+        if photo_id in shown:
+            path, mtime = shown[photo_id]
+            photos.append({"id": photo_id, "name": os.path.basename(path), "folder": folders[folder_of[photo_id]]["path"],
+                           "mtime": mtime, "seen": seen, "opened": opened, "ms": ms, "people": len(people)})
+    return {"offset": offset, "photos": photos, "next_offset": offset + len(page),
+            "more": len(ranked) > offset + POPULAR, "total": len(ranked)}
+
+
+def _top_folder(rows, folder_of, folders):
+    direct = _direct(rows, folder_of)
+    if not direct:
+        return None
+    best = min(direct, key=lambda folder_id: (-direct[folder_id][2], -direct[folder_id][1], -direct[folder_id][0],
+                                              folders[folder_id]["path"]))
+    return {"path": folders[best]["path"], "name": folders[best]["name"]}
+
+
+def people(library, period, accounts):
+    """People for `library` in `period`: {days: the BAR_DAYS days ending today, people: each person granted the library
+    or its admin (`accounts`, tagpup.services.accounts.people), and each login the usage file or the journal names whom
+    the accounts no longer hold (status GONE; a disabled person DISABLED), with role, last_seen (a day, or a month when
+    only the monthly totals hold them, or None), active_days (days with a row in the period, of the detail kept), bars
+    (the photos seen and opened each day of `days`), seen, opened (the photos of the library they were shown and
+    opened, each once, as Popular's totals), ms (the time they were open), every count of the photos the library still
+    has, edits (their
+    changes to the library in the period, changes.actor), top_folder (the folder they spent most time in, or None)},
+    recording, detail_days. Refused for a period not offered; Unavailable when either file cannot be read."""
+    since, key, place = _since(period), _key(library), file_of(library)
+    folders, folder_of, edits = _of_library(library, lambda cursor: _folders(cursor) + (
+        journal_store.made_by_each(cursor, _recorded_from(since)),))
+    by_day, by_photo, months = store.read(place, lambda cursor: (
+        store.by_person_day(cursor, key, folder_of), store.by_person_photo(cursor, key, since),
+        store.months_of(cursor, key)), nothing=([], [], {}))
+    today = _now().date()
+    days = [(today - datetime.timedelta(days=back)).strftime("%Y-%m-%d") for back in range(BAR_DAYS - 1, -1, -1)]
+    listed = {}
+    for person in accounts:
+        if person["admin"] or key in person["grants"]:
+            listed[person["login"]] = {"login": person["login"], "name": person["display_name"],
+                                       "role": "admin" if person["admin"] else person["grants"][key],
+                                       "status": DISABLED if person["disabled"] else ""}
+    named = {row[0] for row in by_day} | {row[0] for row in by_photo} | set(months) | set(edits)
+    known = {person["login"]: person for person in accounts}
+    for login in named - set(listed):
+        person = known.get(login)
+        listed[login] = {"login": login, "name": person["display_name"] if person else None, "role": None,
+                         "status": GONE if person is None else DISABLED if person["disabled"] else ""}
+    theirs, daily = {}, {}
+    for row in by_photo:
+        if row[1] in folder_of:
+            theirs.setdefault(row[0], []).append(row[1:])
+    for who, day, seen, opened in by_day:
+        daily.setdefault(who, {})[day] = [seen, opened]
+    found = []
+    for login, person in listed.items():
+        rows, on = theirs.get(login, []), daily.get(login, {})
+        last = max(on) if on else months.get(login)
+        person.update(last_seen=last, active_days=sum(1 for day in on if day >= since),
+                      bars=[list(on.get(day, (0, 0))) for day in days],
+                      seen=sum(1 for row in rows if row[1]), opened=sum(1 for row in rows if row[2]),
+                      ms=sum(row[3] for row in rows),
+                      edits=edits.get(login, 0), top_folder=_top_folder(rows, folder_of, folders))
+        found.append(person)
+    found.sort(key=lambda person: (person["last_seen"] is None, _descending(person["last_seen"] or ""), person["login"]))
+    return {"period": period, "months_from": _months_from(period, since), "days": days, "people": found,
+            "recording": recording(place),
+            "detail_days": DETAIL_DAYS}
+
+
+def _descending(text):
+    return [-ord(each) for each in text]
+
+
+def person(library, period, login):
+    """One person's detail in `library` and `period`: {login, folders: the AREAS folders they spent most time in, each
+    {path, name, seen, opened, ms}, opened: their RECENT_LINES newest lines of a day and a folder in which they opened a
+    photo, each {day, path, name, opened, seen, ms}} (the days kept in detail only). Refused for a period not offered or
+    no login; Unavailable when either file cannot be read."""
+    if not isinstance(login, str) or not login:
+        raise Refused("Name a person")
+    since, key, place = _since(period), _key(library), file_of(library)
+    rows, days = store.read(place, lambda cursor: (
+        store.by_person_photo(cursor, key, since, who=login), store.opened_days(cursor, key, login, since)),
+        nothing=([], []))
+    folders, folder_of = _of_library(library, _folders)
+    direct = _direct([row[1:] for row in rows], folder_of)
+    ranked = sorted(direct, key=lambda folder_id: (-direct[folder_id][2], -direct[folder_id][1], folders[folder_id]["path"]))
+    lines = {}
+    for day, photo_id, seen, opened, ms in days:
+        folder = folder_of.get(photo_id)
+        if folder is not None:
+            counts = lines.setdefault((day, folder), [0, 0, 0])
+            counts[0], counts[1], counts[2] = counts[0] + seen, counts[1] + opened, counts[2] + ms
+    newest = sorted(lines, key=lambda line: (_descending(line[0]), -lines[line][1], folders[line[1]]["path"]))
+    return {"period": period, "login": login,
+            "folders": [_folder(folders[folder_id], direct[folder_id]) for folder_id in ranked[:AREAS]],
+            "opened": [{"day": day, "path": folders[folder]["path"], "name": folders[folder]["name"],
+                        "seen": lines[(day, folder)][0], "opened": lines[(day, folder)][1], "ms": lines[(day, folder)][2]}
+                       for day, folder in newest[:RECENT_LINES]]}

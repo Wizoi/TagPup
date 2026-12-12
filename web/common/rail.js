@@ -7,7 +7,7 @@
  * `#recent`, the folders of the photos taken last: docs/plans/recent-folders.md), Browse (TagPup's page of
  * this library), Faces (the Faces page, /<library>/faces/: naming and matching faces; the people of
  * the library are browsed in Browse's navigator: DECISIONS 2026-12-11, THE FACE PAGE IS FACES), Tags (the workbench page's `#tags`, web/workbench/tags.js) and, at its foot,
- * Status (every library's, `/activity/`), History (the workbench page's `#history`, web/workbench/history.js) and
+ * Status (every library's, `/activity/`), Usage (the workbench page's `#usage`, the admin's: web/workbench/usage.js), History (the workbench page's `#history`, web/workbench/history.js) and
  * Settings (its `#settings`). The phone's page builds no header, so it has no rail.
  *
  * Every page is the one server's (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP), so every entry is an address on it,
@@ -42,6 +42,7 @@ export const RAIL_ENTRIES = Object.freeze([
     { id: 'faces', page: 'faces', hash: '', needs: 'contribute', label: 'Faces', title: 'Faces: identify faces and match them to people' },
     { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
     { id: 'status', path: '/activity/', foot: true, needs: 'this-pc', label: 'Status', title: 'Status: what runs and what ran, in every library' },
+    { id: 'usage', page: 'workbench', hash: '#usage', foot: true, needs: 'admin', label: 'Usage', title: 'Usage: which photos and folders people look at' },
     { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', label: 'History', title: "History: the library's last changes, each undoable" },
     { id: 'users', page: 'workbench', hash: '#users', foot: true, needs: 'admin', label: 'Users', title: 'Users: who may sign in, and their role in each library' },
     { id: 'settings', page: 'workbench', hash: '#settings', foot: true, needs: 'admin', label: 'Settings', title: "Settings: the library's, and this browser's look" },
@@ -50,7 +51,7 @@ export const RAIL_ENTRIES = Object.freeze([
 /** Each entry's icon, by a name written out (tests/frontend/icons.test.mjs reads it). */
 const ICONS = Object.freeze({
     home: () => icon('home'), recent: () => icon('folder'), browse: () => icon('browse'), faces: () => icon('people'), tags: () => icon('tag'),
-    status: () => icon('status'), history: () => icon('clock'), users: () => icon('person'),
+    status: () => icon('status'), usage: () => icon('chart'), history: () => icon('clock'), users: () => icon('person'),
     settings: () => icon('settings'),
 });
 
@@ -154,9 +155,12 @@ export function wireRail(page, leave) {
     });
 
     const withinThePage = (entry) => entry.page === page;
-    /** The hash of this page's own view shown, among the entries': '' for the page itself. */
-    const viewShown = () => (RAIL_ENTRIES.some(e => withinThePage(e) && e.hash && e.hash === window.location.hash)
-        ? window.location.hash : '');
+    /** The hash of this page's own view shown, among the entries' (its words after a `?` not part of it: #history?by=wren
+     * is History's): '' for the page itself. */
+    const viewShown = () => {
+        const hash = window.location.hash.split('?')[0];
+        return RAIL_ENTRIES.some(e => withinThePage(e) && e.hash && e.hash === hash) ? hash : '';
+    };
     // A view of a page is current by its hash (the workbench's views.js gives a bare address the first view's); Status by its path.
     const isCurrent = (entry) => (entry.page ? withinThePage(entry) && entry.hash === viewShown()
         : page === 'status' && entry.path === '/activity/');

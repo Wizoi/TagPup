@@ -2,6 +2,7 @@
 role and their grants allow; the owner's own door is as it was (Integration, I12; docs/plans/logins-roles-and-public-
 access.md, cut 3a). Each test in a home of its own, through Flask's test client at https://photos.example.org.
 """
+import json
 import os
 import re
 import socket
@@ -776,6 +777,37 @@ class WhateverTheRole(RemoteDoor):
         self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS if security.refused_by_door(rule)))
         self.assertTrue(auth.LIBRARY_FREE <= {rule for rule, _method in auth.NEEDS})
 
+
+class ABodyTooLarge(RemoteDoor):
+    """#4463: the remote door reads a body of at most app.MOST_REMOTE_BODY; a bulk edit of 5,000 photos by paths as long
+    as the largest library's longest (733 KB, counted 2026-12-12) is still read. The server takes in at most
+    app.MOST_BODY on either door, refused by Waitress before it is spooled."""
+
+    HUGE = json.dumps({"seen": [1] * (web.MOST_REMOTE_BODY // 2)})
+
+    def post(self, client, path, body, **kwargs):
+        return client.post(path, headers=SIGNED, data=body, content_type="application/json", **kwargs)
+
+    def test_a_body_over_the_limit_is_413_and_the_largest_real_one_is_read(self):
+        self.person("tern", {"library.db": accounts.CONTRIBUTOR})
+        client, _ = self.signed_in("tern")
+        self.assertEqual(413, self.post(client, "/library/api/usage", self.HUGE, base_url=REMOTE).status_code)
+        longest = os.path.join(self.home.root, "Holiday " * 22, "x" * 30)
+        bulk = json.dumps({"op": "tags", "selection": {"paths": ["%s%04d.jpg" % (longest, n) for n in range(5000)]},
+                           "params": {"add": ["Lake"]}})
+        self.assertGreater(len(bulk), 733_000)
+        reply = self.post(client, "/library/api/library/bulk-edit", bulk, base_url=REMOTE)
+        self.assertNotIn(reply.status_code, (413, 500), reply.get_data(as_text=True))
+
+    def test_the_server_takes_in_no_body_over_its_limit_on_either_door(self):
+        with mock.patch.object(web.waitress, "create_server") as created:
+            web.server({8090: self.app(door=security.LOCAL_DOOR)}, sockets=[])
+        self.assertEqual(64 * 1024 * 1024, created.call_args.kwargs["max_request_body_size"])
+        self.assertGreater(web.MOST_BODY, web.MOST_REMOTE_BODY)
+
+    def test_this_pcs_own_door_reads_past_the_remote_doors_limit(self):
+        local = self.app(door=security.LOCAL_DOOR).test_client()
+        self.assertNotEqual(413, self.post(local, "/library/api/usage", self.HUGE).status_code)
 
 if __name__ == "__main__":
     unittest.main()

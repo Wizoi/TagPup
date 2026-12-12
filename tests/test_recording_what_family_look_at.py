@@ -162,12 +162,12 @@ class AViewerIsNotCountedOnAHiddenPhoto(Recording):
 
 class RecordingOffAndThisPC(Recording):
     def test_recording_off_writes_nothing(self):
-        usage.set_recording(self.place, False)
+        usage.set_recording(self.place, False, self.accounts)
         wren, _ = self.signed_in("wren")
         self.assertEqual(204, self.send(wren, {"seen": [self.photo_id]}).status_code)
         self.assertIsNone(usage.flush(self.place))
         self.assertEqual([], self.rows("seen_days"))
-        usage.set_recording(self.place, True)
+        usage.set_recording(self.place, True, self.accounts)
         self.assertEqual(204, self.send(wren, {"seen": [self.photo_id]}).status_code)
         self.assertEqual(1, usage.flush(self.place)["seen"])
 

@@ -59,6 +59,11 @@ _DESKTOP = "This PC's desktop and folders answer this PC only"
 #: (tagpup.web.lifecycle, which also asks for the launcher's token). Paths as the app sees them, under the library the URL
 #: names (tagpup.web.libraries.LibraryFromUrl). The desktop's routes start a program or a dialog on this PC, and the
 #: folder names are this PC's (#4294).
+#: The admin's Usage view (tagpup.web.usage_routes): who looked at what, and recording on or off. Not /api/usage itself,
+#: which a page reports to at either door.
+USAGE_VIEWS = tuple("/api/usage/" + name for name in ("summary", "popular", "people", "person", "recording", "clear"))
+_USAGE = "What people look at is shown and changed from this PC, or by the admin signed in"
+
 THIS_PC_ONLY = (
     ("/api/library", _VIEWS),
     ("/api/today", _VIEWS),
@@ -74,6 +79,7 @@ THIS_PC_ONLY = (
     ("/api/accounts/first-admin", "The admin account is made on this PC only"),
     ("/api/accounts/sign-in-providers", "Sign-in with Google is set on this PC only"),
     ("/api/accounts", "Accounts are managed from this PC, or by the admin signed in"),
+    *((path, _USAGE) for path in USAGE_VIEWS),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
     ("/api/browse-folder", _DESKTOP),
     ("/api/photo/open", _DESKTOP),
@@ -81,10 +87,11 @@ THIS_PC_ONLY = (
     ("/api/autocomplete-folder", _DESKTOP),
 )
 
-#: The entries of THIS_PC_ONLY that are this PC's only because nobody signs in at the local door: the library's views, and the accounts (the admin's).
+#: The entries of THIS_PC_ONLY that are this PC's only because nobody signs in at the local door: the library's views, and the accounts and the Usage view (the admin's).
 #: On the remote door a signed-in person reaches them by their role (tagpup.web.auth.NEEDS); every other entry the
 #: remote door refuses whatever the role (refused_by_door).
-SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip", "/api/accounts")
+SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip", "/api/accounts",
+                 *USAGE_VIEWS)
 
 #: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
 #: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724); a
