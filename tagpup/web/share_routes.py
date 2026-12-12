@@ -59,8 +59,8 @@ MOST_HELD = 8
 #: say their own: share_links.Closed, share_links.TooMany).
 SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
 #: What a link made says when no public name is set: its path alone.
-NO_PUBLIC_NAME = ("No public name is set (TAGPUP_REMOTE_HOSTS holds no name without a port), so this is only the link's "
-                  "path: put the public door's address before it.")
+NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's "
+                  "address before it.")
 #: What a link's request may raise: answered by _refusal.
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 

@@ -276,11 +276,11 @@ def door_addresses():
 
 
 def public_address():
-    """The public door's address (security.PUBLIC_DOOR): `https://` and the first of TAGPUP_REMOTE_HOSTS that names no
-    port (a proxy open to the internet answers at 443: Tailscale Funnel, a tunnel; a name with its port is the private
-    address's), or None when none is set. What a public link's address is made of, never this PC's."""
-    return next((address for name, address in zip(security.remote_hosts(), door_addresses())
-                 if security.hostname_of(name) == name or name.endswith(":443")), None)
+    """The public door's address (security.PUBLIC_DOOR): `https://` and the name TAGPUP_PUBLIC_HOST declares
+    (security.public_host), or None when it is not set. What a public link's address is made of, never this PC's nor
+    the private door's."""
+    host = security.public_host()
+    return None if host is None else "https://" + host
 
 
 def relying_party(host=None):

@@ -249,7 +249,8 @@ programs only. A moved module takes every importer with it and leaves nothing at
   `by_port` picking by the port. The local door (8090) trusts this PC as before; the remote door (8091,
   `tagpup_web.REMOTE_PORT`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
   answers a signed-in person, and the public door beside it (8092, `tagpup_web.PUBLIC_PORT`, `create_app(public=True)`,
-  `security.PUBLIC_DOOR`), for a proxy open to the internet, is the remote door with the admin a contributor: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
+  `security.PUBLIC_DOOR`; its name, what a public link's address is made of, declared in `TAGPUP_PUBLIC_HOST`,
+  `security.public_host`), for a proxy open to the internet, is the remote door with the admin a contributor: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
   cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
   `security.guard`), its sign-in pages `web/signin/` (and the person's own account, `/account`,
   `tagpup/web/account_routes.py`); identity add-ons `tagpup/web/identity/` (no header add-on yet; `oidc.py`, "Continue with Google": OpenID Connect run by TagPup itself, set on this PC in the Users view, its secret in `data/accounts/sign-in-providers.json`). Also served: the Activity page (`/activity/`, the

@@ -186,6 +186,16 @@ def remote_hosts():
     return _named("TAGPUP_REMOTE_HOSTS")
 
 
+def public_host():
+    """The public door's name (PUBLIC_DOOR), as a stranger's browser reaches it: TAGPUP_PUBLIC_HOST, one name, declared
+    and never guessed from TAGPUP_REMOTE_HOSTS (where the private door's name may come first). A proxy open to the
+    internet answers it at 443 (Tailscale Funnel, a tunnel), so a `:443` is left off. None when it is not set."""
+    named = _named("TAGPUP_PUBLIC_HOST")
+    if not named:
+        return None
+    return named[0][:-len(":443")] if named[0].endswith(":443") else named[0]
+
+
 def both_doors():
     """The names both doors would answer, sorted: in TAGPUP_ALLOWED_HOSTS and TAGPUP_REMOTE_HOSTS, or a name of this PC's
     own (at any port) named for the remote door. A tunnel pointed at the local door would be let in by such a name with

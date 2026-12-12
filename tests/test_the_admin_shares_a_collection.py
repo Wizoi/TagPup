@@ -47,7 +47,7 @@ class TheAdminSharesACollection(PublicLinks):
         return sum(len(files) for _folder, _subs, files in os.walk(folder))
 
     def test_the_address_the_sheet_gives_is_the_public_doors_and_a_stranger_opens_it(self):
-        names = {"TAGPUP_REMOTE_HOSTS": "pc.example-tailnet.ts.net:8443," + HOST}
+        names = {"TAGPUP_REMOTE_HOSTS": "pc.example-tailnet.ts.net:8443," + HOST, "TAGPUP_PUBLIC_HOST": HOST}
         with mock.patch.dict(os.environ, names):
             _token, made = self.link(title="Beach days")
         address = urllib.parse.urlsplit(made["address"])
@@ -58,10 +58,17 @@ class TheAdminSharesACollection(PublicLinks):
         self.assertEqual(200, page.status_code)
         told = self.open(address.path + "/data").get_json()
         self.assertEqual(("Beach days", 3), (told["title"], told["count"]))
-        with mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": "pc.example-tailnet.ts.net:8443"}):
-            _token, unnamed = self.link()
-        self.assertEqual((None, share_routes.NO_PUBLIC_NAME), (unnamed["address"], unnamed["note"]),
-                         "no public name: the path alone, and why")
+        self.assertEqual("/s/", made["path"][:3])
+
+    def test_the_private_doors_name_is_never_given_to_strangers(self):
+        # One tunnel name for the family's sign-in, listed first and with no port; or only the private name: neither
+        # is the public door's, so with TAGPUP_PUBLIC_HOST unset the sheet gives the path alone, and says why.
+        for names in ({"TAGPUP_REMOTE_HOSTS": "family.example.org," + HOST},
+                      {"TAGPUP_REMOTE_HOSTS": "pc.example-tailnet.ts.net:8443"}):
+            with self.subTest(names=names), mock.patch.dict(os.environ, names):
+                os.environ.pop("TAGPUP_PUBLIC_HOST", None)
+                _token, unnamed = self.link(collection=self.another_beach())
+                self.assertEqual((None, share_routes.NO_PUBLIC_NAME), (unnamed["address"], unnamed["note"]))
 
     def test_a_collection_opened_tells_its_admin_of_its_link_and_a_viewers_has_none(self):
         self.assertIsNone(self.link_of(self.beach))

@@ -93,6 +93,14 @@ class PublicLinks(Collections):
                                             json=dict(body, collection=collection or self.beach))
         return reply.status_code, reply.get_json()
 
+    def another_beach(self):
+        """A new collection of this PC's owner holding the Beach's photos: a collection has one live link at a time."""
+        self.beaches = getattr(self, "beaches", 0) + 1
+        kept = self.made(self.local, "Beach %d" % self.beaches, base_url=LOCAL)
+        status, body = self.post(self.local, "/add", {"id": kept, "photos": self.kept}, base_url=LOCAL)
+        self.assertEqual(200, status, body)
+        return kept
+
     def link(self, **body):
         status, made = self.make(**body)
         self.assertEqual(200, status, made)
