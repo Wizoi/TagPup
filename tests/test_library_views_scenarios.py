@@ -117,8 +117,10 @@ class ScrollingALibraryOfEqualDates(Views):
                     self.assertEqual(sorted(equal, reverse=direction < 0), equal, "equal dates in id order, the order's way")
                     held = [each for each in listed if each in dated]
                     self.assertEqual(sorted(held, key=lambda each: (self.taken(each), each), reverse=direction < 0), held)
-        everything = self.ids(kind="all")["ids"]
+        everything = self.ids(kind="all", order="taken")["ids"]
         self.assertEqual(self.undated, everything[-3:], "the undated after the dated, by id")
+        self.assertEqual(self.ids(kind="all", order="taken-desc")["ids"], self.ids(kind="all")["ids"],
+                         "a request naming no order is newest first")
         self.assertEqual(sorted(self.undated, reverse=True), self.ids(kind="all", order="taken-desc")["ids"][-3:])
         self.assertEqual(12, len(everything))
 
@@ -126,12 +128,13 @@ class ScrollingALibraryOfEqualDates(Views):
         return self.vl.rows("SELECT taken FROM photos WHERE id = ?", photo_id)[0][0]
 
     def test_a_page_reloaded_in_the_middle_of_the_scroll_goes_on_where_it_was(self):
-        listed, shown = self.scroll(kind="all")
+        # Oldest first, so the photo that arrives sorts after the part already seen (newest first it is at the top).
+        listed, shown = self.scroll(kind="all", order="taken")
         self.assertEqual(listed, shown)
         # The owner scrolled one window, the index added a photo of the same second, and the page was reloaded.
         first = self.cards(listed[:WINDOW])
         arrived = self.vl.photo("Misc", "arrived.jpg", SAME)
-        again, rest = self.scroll(start=WINDOW, kind="all")
+        again, rest = self.scroll(start=WINDOW, kind="all", order="taken")
         self.assertEqual(set(listed) | {arrived}, set(again))
         self.assertEqual(len(again), len(set(again)))
         self.assertEqual(again[WINDOW:], rest)
@@ -458,7 +461,7 @@ class AfterAWriteElsewhere(Views):
         missing = self.get("/api/library/photo", query_string={"id": 999999})
         self.assertEqual(404, missing.status_code)
         self.assertIn("There is no photo", missing.get_json()["error"])
-        self.assertEqual([self.a, self.b, self.c], self.ids(kind="all")["ids"])
+        self.assertEqual([self.c, self.b, self.a], self.ids(kind="all")["ids"], "newest first")
 
     def test_a_folder_the_queue_indexed_has_no_cached_scan_whoever_queued_it(self):
         """#341: only the server's own route dropped the folder's scan when indexing ended; the folders sync, a recurring sync

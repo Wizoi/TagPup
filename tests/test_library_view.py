@@ -30,7 +30,8 @@ class Library(unittest.TestCase):
         self.vl = ViewLibrary(self)
 
     def ids(self, kind, value=None, recursive=False):
-        return library_view.ids(self.vl.library, kind, value, recursive)["ids"]
+        """The source's ids oldest first, as these tests list them (a request naming no order is newest first)."""
+        return library_view.ids(self.vl.library, kind, value, recursive, order="taken")["ids"]
 
 
 class TheOrder(Library):
@@ -212,7 +213,7 @@ class APerson(Library):
     def test_a_path_in_any_case_is_one_person_and_a_photo_is_counted_once(self):
         self.assertEqual([self.wren_b, self.rowan], self.ids("person", "people/rowan thackeray"))
         self.assertEqual([self.wren_b, self.rowan], self.ids("person", "PEOPLE/ROWAN THACKERAY"))
-        found = library_view.ids(self.vl.library, "person", "People/wren halloway")
+        found = library_view.ids(self.vl.library, "person", "People/wren halloway", order="taken")
         self.assertEqual((2, [self.wren_a, self.wren_b]), (found["total"], found["ids"]))
 
     def test_a_percent_or_a_quote_in_a_name_is_a_plain_character(self):

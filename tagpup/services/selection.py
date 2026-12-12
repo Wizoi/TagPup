@@ -438,7 +438,9 @@ def resolve(library, selection):
             ids = [photo_id for photo_id in selection.ids if photo_id in there]
             return Resolved(ids, len(selection.ids), len(selection.ids) - len(ids), 0)
         # The limit is of the photos left once the excluded are out ("everything but these 63,500" is 4,500 photos).
-        found, total = store.source_ids(conn, selection.source, batches.MAX_BATCH + len(selection.excluded))
+        # In the order a view of the source opens in, a request naming none (library_view.order_of).
+        found, total = store.source_ids(conn, selection.source, batches.MAX_BATCH + len(selection.excluded),
+                                        library_view.order_of(None))
     finally:
         conn.close()
     left_out = set(selection.excluded)

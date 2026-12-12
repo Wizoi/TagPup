@@ -311,7 +311,7 @@ class TheRoutes(unittest.TestCase):
         self.assertEqual(([a, b], 2), (reply.get_json()["ids"], reply.get_json()["total"]))
         posted = client.post("/library/api/library/ids", json={"kind": "search", "value": json.loads(value)})
         self.assertEqual(200, posted.status_code, posted.get_data(as_text=True))
-        self.assertEqual(([b, a], 2), (posted.get_json()["ids"], posted.get_json()["total"]))
+        self.assertEqual(([a, b], 2), (posted.get_json()["ids"], posted.get_json()["total"]), "no order named: newest first")
         refused = client.post("/library/api/library/ids", json={"kind": "search", "value": {"within": []}})
         self.assertEqual(400, refused.status_code)
         self.assertIn("no part within", refused.get_json()["error"])

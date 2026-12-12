@@ -90,10 +90,10 @@ class AViewOfVideosAlone(unittest.TestCase):
         reply = self.client.post("/library/api/library/ids", json={
             "kind": "any_of", "media": "video", "value": [member("folder", self.coast, True), member("keyword", "Trips")]})
         self.assertEqual(({self.swim, self.ferry}, 4), (set(reply.get_json()["ids"]), reply.get_json()["of"]))
-        # A cut list: the head of the clips, its count and its clips the whole source's.
+        # A cut list: the head of the clips (newest first, no order named), its count and its clips the whole source's.
         with mock.patch.object(library_view, "MAX_IDS", 1):
             cut = self.ids(kind="all", media="video")
-        self.assertEqual(([self.clips[0]], 3, False, sorted(self.clips), 6),
+        self.assertEqual(([self.clips[-1]], 3, False, sorted(self.clips), 6),
                          (cut["ids"], cut["total"], cut["complete"], cut["videos"], cut["of"]))
 
     def test_a_folder_of_photos_alone_is_empty_under_videos_and_says_how_many_photos_it_holds(self):

@@ -48,7 +48,8 @@ class Library(unittest.TestCase):
         self.undated_b = vl.photo("Misc", "a.jpg")
         self.folder = os.path.join(vl.pictures, "2021")
 
-    def ids(self, kind, value=None, order=None):
+    def ids(self, kind, value=None, order="taken"):
+        """The source's ids, oldest first unless another order is named (a request naming none is newest first)."""
         return library_view.ids(self.vl.library, kind, value, order=order)
 
 
@@ -146,6 +147,7 @@ class TheOrders(Library):
                          found)
         self.assertEqual([self.july_20, self.dashed, self.june_21, self.july_21, self.july_22, self.undated_a, self.undated_b],
                          self.ids("all")["ids"])
+        self.assertEqual(found, self.ids("all", order=None)["ids"], "a request naming no order: newest first")
 
     def test_by_name_without_case_either_way_ties_by_id(self):
         twin = self.vl.photo("Other", "img_0001.JPG", taken="2010:01:01 00:00:00")
