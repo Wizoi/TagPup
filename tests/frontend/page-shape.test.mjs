@@ -52,7 +52,32 @@ function functionsOf(pageDir, html = "index.html", leftOut = new Set()) {
   return found;
 }
 
+/** Every stylesheet under web/, by its path. */
+function stylesheets(dir = path.join(REPO_ROOT, "web")) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const at = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : stylesheets(at);
+    return entry.name.endsWith(".css") ? [at] : [];
+  });
+}
+
 describe("the pages' shape", () => {
+  test("every stylesheet closes every rule it opens: one brace lost in a merge left My account unstyled", () => {
+    const open = [];
+    for (const file of stylesheets()) {
+      const text = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "");
+      let depth = 0;
+      let below = false;
+      for (const c of text) {
+        if (c === "{") depth += 1;
+        if (c === "}") depth -= 1;
+        if (depth < 0) below = true;
+      }
+      if (depth !== 0 || below) open.push(`${path.relative(REPO_ROOT, file)}: ${depth} open`);
+    }
+    assert.deepEqual(open, []);
+  });
+
   test("no page module is over about a thousand lines", () => {
     const over = [];
     for (const dir of [...Object.values(PAGES), path.join(REPO_ROOT, "web", "common"), path.join(REPO_ROOT, "web", "activity")]) {
