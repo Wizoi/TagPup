@@ -480,7 +480,7 @@
     margin: 1.25rem 0;
     padding: 1.25rem;
     border: 1px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--bg-secondary);
 }
 

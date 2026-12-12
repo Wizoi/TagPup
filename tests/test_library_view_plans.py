@@ -189,6 +189,21 @@ class Plans(unittest.TestCase):
                 for column in ("raw_metadata", "tags", "captions", "embedding", "vector"):
                     self.assertNotRegex(statement, r"\b%s\b" % column)
 
+    def test_recent_walks_down_the_date_index_and_reads_its_folders_photos_by_key(self):
+        """Recent (services.recent): the walk is a SEARCH down idx_photos_taken that stops, never a sort of the library;
+        each folder's photos and faces are read by photo_folder's folder index and the photos' key."""
+        from tagpup.store import today as today_store
+
+        def run(conn):
+            found, _more = store.recent_folders(conn, 4, 2)
+            today_store.in_folders(conn, [folder.id for folder in found])
+        text = self.assert_searches(run, "idx_photos_taken")
+        walk = next(lines for statement, lines in self.plan_of(lambda conn: store.recent_folders(conn, 4))
+                    if "ORDER BY p.taken DESC" in statement)
+        self.assertNotIn("TEMP B-TREE", "\n".join(walk))
+        self.assertIn("idx_photo_folder_folder", text)
+        self.assertIn("idx_faces_photo_id", text)
+
     # ---- The cards and the navigator ----------------------------------------------------------
 
     def test_the_cards_are_a_lookup_by_primary_key(self):

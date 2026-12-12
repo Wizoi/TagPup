@@ -35,7 +35,7 @@ NOT_A_PATH = frozenset({
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
-    "include_hidden", "kind", "lease", "let_go", "level", "limit", "md", "media", "mode", "only_folder", "op", "order", "override",
+    "include_hidden", "kind", "lease", "let_go", "level", "limit", "md", "media", "mode", "offset", "only_folder", "op", "order", "override",
     "page", "page_writes_tags", "quiet", "raw", "reason", "recursive", "retire", "run", "runs", "scope", "seconds",
     "section", "shift_minutes", "show_matched", "size", "stamp", "text", "threshold", "title", "undo", "stored", "v",
     "values", "window", "year",

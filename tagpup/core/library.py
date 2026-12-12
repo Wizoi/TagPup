@@ -178,5 +178,5 @@ FACES_PAGE = "faces"
 #: "library name" kind of tagpup.core.validation refuses them. `about`, `privacy` and `terms` are what a remote door shows anyone,
 #: `account` the signed-in person's own account (tagpup.web.app.SIGNIN_PAGES).
 ROUTES = frozenset({ACTIVITY_PAGE, WORKBENCH_PAGE, FACES_PAGE, "api", "common", "gui", "gui_tagpup", "signin", "welcome",
-                    "about", "privacy", "terms", "account"})
+                    "about", "privacy", "terms", "account", "passkeys"})
 
