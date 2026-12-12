@@ -61,7 +61,7 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
       const ctx = await open(app, t, { remembered: app === "activity" ? LIBRARY : "cedar-yard" });
       const rail = ctx.document.querySelector("nav.rail");
       assert.equal(rail.getAttribute("aria-label"), "Pages");
-      assert.deepEqual([...rail.querySelectorAll(":scope > a")].map((a) => a.textContent), ["Home", "Recent", "Browse", "Collections", "Faces", "Tags", "Status", "Usage", "History", "Users", "Settings"]);
+      assert.deepEqual([...rail.querySelectorAll(":scope > a")].map((a) => a.textContent), ["Home", "Recent", "Browse", "Collections", "Faces", "Tags", "Status", "Usage", "History", "Users", "Public links", "Settings"]);
       assert.deepEqual(ctx.current(), [current]);
       assert.ok(ctx.document.body.classList.contains("with-rail"));
       assert.ok(ctx.entry("status").classList.contains("rail-foot"));
@@ -77,7 +77,7 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
       // Home and Browse are TagPup's page of the library, with the view's hash, from every page.
       assert.deepEqual(hrefs(ctx), {
         home: `/${LIBRARY}/#today`, recent: `/${LIBRARY}/#recent`, browse: `/${LIBRARY}/`, collections: `/${LIBRARY}/#collections`, faces: `/${LIBRARY}/faces/`, tags: `/${LIBRARY}/workbench/#tags`,
-        status: "/activity/", usage: `/${LIBRARY}/workbench/#usage`, history: `/${LIBRARY}/workbench/#history`, users: `/${LIBRARY}/workbench/#users`,
+        status: "/activity/", usage: `/${LIBRARY}/workbench/#usage`, history: `/${LIBRARY}/workbench/#history`, users: `/${LIBRARY}/workbench/#users`, links: `/${LIBRARY}/workbench/#links`,
         settings: `/${LIBRARY}/workbench/#settings`,
       });
       assert.equal(ctx.entry("home").querySelector("use").getAttribute("href").split("#")[1], "home", "a home icon");
@@ -113,7 +113,7 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
     const order = tabOrder(ctx.document);
     const pill = order.indexOf(ctx.document.querySelector(".chrome-pill-button"));
     const rail = order.filter((el) => el.closest(".rail")).map((el) => el.dataset.rail);
-    assert.deepEqual(rail, ["home", "recent", "browse", "collections", "faces", "tags", "status", "usage", "history", "users", "settings"]);
+    assert.deepEqual(rail, ["home", "recent", "browse", "collections", "faces", "tags", "status", "usage", "history", "users", "links", "settings"]);
     assert.ok(pill >= 0 && pill < order.indexOf(ctx.entry("home")), "the rail comes before the header");
     const afterRail = order[order.indexOf(ctx.entry("settings")) + 1];
     assert.ok(afterRail && !ctx.document.getElementById("chrome").contains(afterRail), nameOf(afterRail));

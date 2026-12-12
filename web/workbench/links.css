@@ -1,0 +1,42 @@
+/* Public links, a view of the workbench page (links.js): the live links with Revoke, the ended ones greyed below. */
+
+.links-page {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.links-page h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.links-table {
+    border-collapse: collapse;
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+.links-table caption {
+    text-align: left;
+    font-weight: 600;
+    padding: 4px 0;
+}
+
+.links-table th,
+.links-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: left;
+    vertical-align: top;
+}
+
+.links-muted,
+.links-ended td {
+    color: var(--text-muted);
+}
+
+.links-problem {
+    color: var(--text-secondary);
+}

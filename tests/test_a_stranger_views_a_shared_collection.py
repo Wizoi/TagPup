@@ -62,9 +62,9 @@ class AStrangerViewsASharedCollection(PublicLinks):
         _token, made = self.link(title="Beach days")
         told = self.open(made["path"] + "/data").get_json()
         self.assertEqual({"success", "title", "count"}, set(told), "no name unless the sharer asked for it")
-        _token, made = self.link(title="Beach days", show_name="yes")
+        _token, made = self.link(title="Beach days", show_name="yes", collection=self.another_beach())
         self.assertNotIn("shared_by", self.open(made["path"] + "/data").get_json(), "only true shows it")
-        _token, made = self.link(title="Beach days", show_name=True)
+        _token, made = self.link(title="Beach days", show_name=True, collection=self.another_beach())
         said = self.open(made["path"] + "/data").get_data(as_text=True)
         self.assertIn('"shared_by":"Ada Warden"', said)
         for kept in ["library", "Shore", "dune", "warden", "xmp.did"] + [str(i) for i in self.kept]:
@@ -106,10 +106,15 @@ class AStrangerViewsASharedCollection(PublicLinks):
         self.assertEqual((404, "text/plain", share_links.NO_SUCH), (guess.status_code, guess.mimetype, guess.get_data(as_text=True)))
 
     def test_the_private_address_serves_no_page(self):
-        _token, made = self.link()
-        reply = self.app().test_client().get(made["path"], base_url=REMOTE)
-        self.assertNotEqual(200, reply.status_code, "the private address has no /s/")
-        self.assertNotIn(b"share-grid", reply.data)
+        token, made = self.link()
+        private = self.app()
+        for client in (private.test_client(), self.signed_in("wren", app=private)[0]):
+            for path in (made["path"], made["path"] + "/i/1", "/library" + made["path"], "/s/"):
+                reply = client.get(path, base_url=REMOTE)
+                with self.subTest(path=path):
+                    self.assertEqual((404, "text/plain"), (reply.status_code, reply.mimetype), "the plain 404, never the sign-in")
+                    self.assertNotIn("Location", reply.headers)
+                    self.assertNotIn(token, reply.get_data(as_text=True))
         self.assertEqual(200, self.local.get(made["path"], base_url=LOCAL).status_code, "this PC previews it")
 
 
@@ -142,7 +147,7 @@ class APasscodeLink(PublicLinks):
         with mock.patch.object(share_links, "_tick", return_value=later):
             self.assertEqual(401, self.open(made["path"] + "/data").status_code, "a day later it asks again")
         self.assertEqual(400, self.make(passcode="gulls")[0], "a passcode of 5 characters is refused")
-        self.assertFalse(self.link(passcode="")[1]["passcode"], "an empty passcode is none")
+        self.assertFalse(self.link(passcode="", collection=self.another_beach())[1]["passcode"], "an empty passcode is none")
 
     def test_a_relative_typing_it_wrong_five_times_locks_their_address_and_the_sixth_is_refused_even_when_right(self):
         _token, made = self.link(passcode="gull point")
@@ -174,7 +179,7 @@ class APasscodeLink(PublicLinks):
 
     def test_ten_tries_at_one_link_from_one_address_right_or_wrong_refuse_that_address_there_alone(self):
         _token, made = self.link(passcode="gull point")
-        other = self.link(passcode="heron cove")[1]["path"]
+        other = self.link(passcode="heron cove", collection=self.another_beach())[1]["path"]
         self.assertEqual([200] * 9, [self.unlock(made["path"], "gull point").status_code for _ in range(9)],
                          "the right passcode is a try too: each is a hash and a pass")
         self.assertEqual(401, self.unlock(made["path"], "gull pond").status_code, "the tenth")
@@ -192,13 +197,13 @@ class APasscodeLink(PublicLinks):
         self.assertEqual([200] * 40, got)
 
     def test_one_household_address_opens_twelve_passcode_links_in_a_quarter_hour(self):
-        paths = [self.link(passcode="gull point")[1]["path"] for _ in range(12)]
+        paths = [self.link(passcode="gull point", collection=self.another_beach())[1]["path"] for _ in range(12)]
         self.assertEqual([200] * 12, [self.unlock(path, "gull point").status_code for path in paths])
 
     def test_the_pass_opens_its_own_link_alone_and_two_links_live_in_one_browser(self):
         first_token, first = self.link(passcode="gull point")
-        _second_token, second = self.link(passcode="heron cove")
-        _open_token, plain = self.link()
+        _second_token, second = self.link(passcode="heron cove", collection=self.another_beach())
+        _open_token, plain = self.link(collection=self.another_beach())
         self.assertEqual(200, self.unlock(first["path"], "gull point").status_code)
         self.assertEqual((200, 401), (self.open(first["path"] + "/data").status_code,
                                       self.open(second["path"] + "/data").status_code), "the pass is for its link")
@@ -214,7 +219,7 @@ class APasscodeLink(PublicLinks):
 
 
     def test_a_ninth_link_pushes_out_the_oldest_pass_a_forged_one_is_ignored_and_the_server_refuses_past_its_most(self):
-        links = [self.link(passcode="gull point %d" % n)[1]["path"] for n in range(share_routes.MOST_HELD + 1)]
+        links = [self.link(passcode="gull point %d" % n, collection=self.another_beach())[1]["path"] for n in range(share_routes.MOST_HELD + 1)]
         for n, path in enumerate(links):
             self.assertEqual(200, self.unlock(path, "gull point %d" % n).status_code)
         self.assertEqual([401] + [200] * share_routes.MOST_HELD, [self.open(path + "/data").status_code for path in links],

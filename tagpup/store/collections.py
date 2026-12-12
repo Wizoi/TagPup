@@ -40,7 +40,8 @@ _TABLES = (
            position INTEGER NOT NULL, PRIMARY KEY (collection_id, kind, photo_id, folder)) WITHOUT ROWID""" % paths.COLLATE,
 )
 
-#: A public link of a collection (tagpup.services.share_links): its token stored as its SHA-256 alone, who made it and
+#: A public link of a collection (tagpup.services.share_links): its token stored as its SHA-256 (made again from the
+#: home's link secret, tagpup.store.share_links.secret_in), who made it and
 #: when, when it ends (NULL: never) or was revoked, the options a later cut's Share sheet sets, and the photos it holds,
 #: frozen when it was made (`share_items`: item `n`, from 1, is a photo id and its document id as its row held it then).
 _SHARES = (

@@ -19,8 +19,10 @@ private, no-store`, but a picture `private, max-age=3600`, so no cache between k
 `robots`: /robots.txt at the public door, keeping search engines off /s/.
 
 `admin`: the admin's JSON: POST /api/shares/make {collection, title, days, passcode, show_name} in the library the URL names (the token in
-this answer alone), GET /api/shares (every link of the home), POST /api/shares/revoke {id}. ADMIN at the remote door, the
-capped admin of the public door refused; this PC's own at the local door (security.THIS_PC_ONLY).
+this answer alone, with the address to give: the public door's, auth.public_address, never this PC's), POST
+/api/shares/update {id} (Update link, in the library the URL names), GET /api/shares/address?id= (a live link's address
+again, to the admin who made it: decision B-1), GET /api/shares (every link of the home), POST /api/shares/revoke {id}. ADMIN at the remote door, the capped admin of the public door refused; this PC's own at the
+local door (security.THIS_PC_ONLY).
 """
 import os
 import re
@@ -38,8 +40,8 @@ public = Blueprint("share_links", __name__)
 robots = Blueprint("robots", __name__)
 admin = Blueprint("share_admin", __name__)
 
-#: The path every public link is under.
-PREFIX = "/s/"
+#: The path every public link is under (the private door's Door answers it 404 by the same).
+PREFIX = auth.SHARED
 #: Every /s/ answer: kept out of search engines and image search, and no address sent on from it.
 SHARE_HEADERS = (("X-Robots-Tag", "noindex, nofollow, noimageindex"), ("Referrer-Policy", "no-referrer"))
 #: How long a browser may keep a link's picture: only the browser (responses.KEPT_BY_THE_BROWSER).
@@ -56,6 +58,9 @@ MOST_HELD = 8
 #: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library (a 401's and a 429's
 #: say their own: share_links.Closed, share_links.TooMany).
 SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
+#: What a link made says when no public name is set: its path alone.
+NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's "
+                  "address before it.")
 #: What a link's request may raise: answered by _refusal.
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 
@@ -230,10 +235,35 @@ def _body():
 def share_make():
     def made():
         body = _body()
-        return share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
+        link = share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
                                 body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"),
                                 body.get("show_name", False))
+        return _addressed(link)
     return _answered(made)
+
+
+def _addressed(link):
+    """`link` ({path, ...}) with the address to give, the public door's, and a note when there is none."""
+    door = auth.public_address()
+    return dict(link, address=door + link["path"] if door else None, note=None if door else NO_PUBLIC_NAME)
+
+
+@admin.get("/api/shares/address")
+def share_address():
+    """A live link's address again, to the admin who made it; never logged (the query holds only its id)."""
+    def addressed():
+        asked = request.args.get("id", "")
+        share_id = int(asked) if asked.isascii() and asked.isdigit() and len(asked) < 20 else None
+        return _addressed(share_links.address(tagpup_config.data_dir(), share_id, actor.login()))
+    return _answered(addressed)
+
+
+@admin.post("/api/shares/update")
+def share_update():
+    def updated():
+        body = _body()
+        return share_links.update(state.require(), body.get("id"), actor.login())
+    return _answered(updated)
 
 
 @admin.get("/api/shares")

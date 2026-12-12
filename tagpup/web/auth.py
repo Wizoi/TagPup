@@ -48,7 +48,7 @@ from tagpup import launcher
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
-from tagpup.services import passkeys
+from tagpup.services import passkeys, share_links
 from tagpup.web import responses, roots_ingress, security
 from tagpup.web.identity import oidc
 
@@ -178,8 +178,8 @@ NEEDS = {
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
                    "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
     # Public links: made of the admin's own collection in a library, listed and revoked for the home.
-    **_each(ADMIN, "/api/shares/make /api/shares/revoke", "POST"),
-    **_each(ADMIN, "/api/shares"),
+    **_each(ADMIN, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),
+    **_each(ADMIN, "/api/shares /api/shares/address"),
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable "
@@ -218,8 +218,12 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
                                                 "/passkeys", "/api/passkeys", "/api/passkeys/options",
                                                 "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
-                                                "/api/shares/revoke"]
+                                                "/api/shares/address", "/api/shares/revoke"]
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
+
+
+#: The path every public link is under (tagpup.web.share_routes.PREFIX).
+SHARED = "/s/"
 
 
 def need_of(rule, method):
@@ -250,6 +254,15 @@ def acting():
     return request.environ[ACTING]
 
 
+def shares_publicly():
+    """May the asker make public links and be told of them (a collection's `link`): this PC at the local door, or an
+    admin signed in at the remote door -- never one capped at the public door (Door)."""
+    if security.door() == security.LOCAL_DOOR:
+        return security.from_this_pc(request.remote_addr)
+    who = person()
+    return who is not None and who.is_admin
+
+
 def accounts_file():
     """The home's accounts file (tagpup.services.accounts.file_in)."""
     return accounts.file_in(tagpup_config.data_dir())
@@ -273,6 +286,14 @@ def door_addresses():
     in the order of TAGPUP_REMOTE_HOSTS: what a browser's Origin is there, and what a provider is told to send it back
     to (the Users view lists them to paste into the provider's client)."""
     return ["https://" + (name[:-len(":443")] if name.endswith(":443") else name) for name in security.remote_hosts()]
+
+
+def public_address():
+    """The public door's address (security.PUBLIC_DOOR): `https://` and the name TAGPUP_PUBLIC_HOST declares
+    (security.public_host), or None when it is not set. What a public link's address is made of, never this PC's nor
+    the private door's."""
+    host = security.public_host()
+    return None if host is None else "https://" + host
 
 
 def relying_party(host=None):
@@ -349,6 +370,10 @@ class Door:
         path = environ.get("PATH_INFO") or "/"
         named = self.inner.named_in(path)
         rule = self._rule(named[1] if named else path, method)
+        if rule is None and ((named[1] if named else path) + "/").startswith(SHARED):
+            # A public link's path at a door that serves none (the private one): the plain 404 an unknown link has,
+            # never the sign-in page, whose `next=` would carry the token.
+            return _answer(start_response, "404 NOT FOUND", share_links.NO_SUCH, "text/plain; charset=utf-8")
         need = need_of(rule, method) if rule else None
         token = parse_cookie(environ).get(COOKIE)
         place = accounts_file()

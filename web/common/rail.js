@@ -46,6 +46,7 @@ export const RAIL_ENTRIES = Object.freeze([
     { id: 'usage', page: 'workbench', hash: '#usage', foot: true, needs: 'admin', label: 'Usage', title: 'Usage: which photos and folders people look at' },
     { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', label: 'History', title: "History: the library's last changes, each undoable" },
     { id: 'users', page: 'workbench', hash: '#users', foot: true, needs: 'admin', label: 'Users', title: 'Users: who may sign in, and their role in each library' },
+    { id: 'links', page: 'workbench', hash: '#links', foot: true, needs: 'admin', label: 'Public links', title: 'Public links: every link to a collection, and Revoke' },
     { id: 'settings', page: 'workbench', hash: '#settings', foot: true, needs: 'admin', label: 'Settings', title: "Settings: the library's, and this browser's look" },
 ]);
 
@@ -53,7 +54,7 @@ export const RAIL_ENTRIES = Object.freeze([
 const ICONS = Object.freeze({
     home: () => icon('home'), recent: () => icon('folder'), browse: () => icon('browse'), collections: () => icon('photo'), faces: () => icon('people'), tags: () => icon('tag'),
     status: () => icon('status'), usage: () => icon('chart'), history: () => icon('clock'), users: () => icon('person'),
-    settings: () => icon('settings'),
+    links: () => icon('link'), settings: () => icon('settings'),
 });
 
 /** Where each page of a library is under its address (tagpup.core.library: FACES_PAGE, WORKBENCH_PAGE). */

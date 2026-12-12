@@ -3,8 +3,12 @@
 
 A link is made by the admin (the routes ask it: tagpup.web.auth.NEEDS) of a collection of their own, and **frozen**:
 `make` asks the one resolver, collections.photo_ids, with the library's hidden tag withheld, and keeps the photos among
-them (no clip: cut 3's), each id with its document id, as the link's items 1, 2, ... in the home's collections file (tagpup.store.share_links). Its token, 32 random bytes
-(secrets.token_urlsafe), is returned once and stored as its SHA-256 alone. A link ends when it expires (EXPIRY_DAYS,
+them (no clip: cut 3's), each id with its document id, as the link's items 1, 2, ... in the home's collections file
+(tagpup.store.share_links). Its token is HMAC-SHA256 of its id and made_at under the home's link secret (32 random
+bytes in a file beside the collections file, made by the first make: store.secret_in), base64url, and stored as its
+SHA-256: a lookup is by that hash, and the admin who made it may be given its address again (`address`; the plan's
+decision B-1, which can be flipped by giving tokens random again). Revoke and a new link give a new id, so a new
+address; Update link keeps it. A link ends when it expires (EXPIRY_DAYS,
 DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
 transaction); an ended link answers Ended (410), a token no link has NotFound (404).
 
@@ -34,10 +38,18 @@ A token that no link has counts against the address that sent it: UNKNOWN_LIMIT'
 further unknown tokens for 15 minutes (`lookup`; a live link still opens); one address is given at most PICTURE_RATE's
 30 pictures a second (`picture`); both by the sign-in limits' own code (tagpup.services.accounts: failed, locked,
 admitted; an IPv6 address counted by its /64).
-Nothing here logs or returns a token but `make`'s answer.
+
+A link holds its photos as they were when it was made until the admin presses Update link (`update`; decision 2): its
+items are frozen again from what the collection holds now, under the same token and id, items numbered afresh in the
+collection's order, and the kept pictures of each item whose photo changed dropped. What the collection's page tells
+the admin of its link (`of_collection`) counts the photos Update link would add from the collection as the page has
+just resolved it: no second resolve.
+Nothing here logs or returns a token but `make`'s and `address`'s answers.
 """
+import base64
 import datetime
 import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -48,14 +60,14 @@ from typing import NamedTuple
 from tagpup.core import paths
 from tagpup.core import library as core_library
 from tagpup.core.library import Library
-from tagpup.core.result import NotFound, Refused
+from tagpup.core.result import Conflict, NotFound, Refused
 from tagpup.files import thumbs
 from tagpup.services import accounts, collections, photos
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as collections_store
 from tagpup.store import share_links as store
 
-#: The bytes of a token (secrets.token_urlsafe: 43 characters of the URL-safe alphabet).
+#: The bytes of a token, and of a pass (secrets.token_urlsafe): 43 characters of the URL-safe alphabet.
 TOKEN_BYTES = 32
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 #: How long a link lives, in days, as the Share sheet offers it (None: until revoked), and the default.
@@ -77,6 +89,8 @@ NOTHING_TO_SHARE = "This collection holds no photo to share"
 HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
+ONE_LIVE = "This collection has a live link already: update it, or revoke it and make a new one"
+NO_ADDRESS = "This link's address cannot be made again here: revoke it and make a new link"
 #: A passcode's length, as the Share sheet takes one.
 PASSCODE_LENGTH = (6, 64)
 PASSCODE = "A passcode is %d to %d characters" % PASSCODE_LENGTH
@@ -118,6 +132,7 @@ class Link(NamedTuple):
     made_by: str
     show_name: bool
     passcode_hash: str = None
+    updated_at: str = None
 
 
 def _now():
@@ -130,6 +145,12 @@ def _text(instant):
 
 def _hash(token):
     return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def _token_of(secret, share_id, made_at):
+    """A link's token: HMAC-SHA256 of its id and made_at under the home's secret, base64url without padding."""
+    mac = hmac.new(secret, ("%d %s" % (share_id, made_at)).encode("ascii"), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
 
 
 def _file(data_folder):
@@ -155,7 +176,8 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
     to its viewers only when `show_name` is True (written into the row, whatever the table's default). The token is in
-    this answer alone. Two at once on one collection are two links."""
+    this answer and `address`'s alone. Conflict(ONE_LIVE) for a collection with a live link, asked in the write
+    itself, so two at once on one collection make one link."""
     if days not in EXPIRY_DAYS:
         raise Refused(HOW_LONG)
     title = title.strip() if isinstance(title, str) else ""
@@ -168,23 +190,107 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
     if not frozen:
         raise Refused(NOTHING_TO_SHARE)
-    now, token = _now(), secrets.token_urlsafe(TOKEN_BYTES)
+    now, place = _now(), collections.file_of(library)
     expires_at = _text(now + datetime.timedelta(days=days)) if days else None
 
     def made(conn):
         if collections_store.one(conn, owner, library.file_key, collection_id) is None:
             raise NotFound(collections.NO_SUCH)   # deleted since it was read
-        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen, passcode_hash,
-                         show_name is True)
-    share_id = collections_store.write(collections.file_of(library), made)
+        if store.live_of(conn, owner, library.file_key, collection_id, _text(now)) is not None:
+            raise Conflict(ONE_LIVE)
+        secret = store.secret_in(place, make=True)
+        share_id = store.add(conn, lambda made_id: _hash(_token_of(secret, made_id, _text(now))), collection_id, owner,
+                             _text(now), expires_at, title, frozen, passcode_hash, show_name is True)
+        return share_id, _token_of(secret, share_id, _text(now))
+    share_id, token = collections_store.write(place, made)
     _sweep(library.folder, now)
     return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at,
             "passcode": passcode_hash is not None}
 
 
+def _an_id(share_id):
+    return isinstance(share_id, int) and not isinstance(share_id, bool) and 0 < share_id < 2 ** 63
+
+
+def update(library, share_id, asker):
+    """{added, removed, count}: the live link `share_id` that `asker` made, of a collection in `library`, frozen again from the photos the
+    collection holds now that the hidden tag does not withhold (as `make` freezes them), under its same token and id:
+    how many photos it holds that it did not, how many it no longer holds, and how many it holds. The kept pictures of
+    each item whose photo changed are dropped. NotFound for a link of another library, another's, or none; Refused(ENDED) for one
+    that ended (its collection deleted among them), before or while the photos were read; Refused(NOTHING_TO_SHARE),
+    the link left as it was, for a
+    collection that holds no photo to share now. Two at once are one after the other: the second changes nothing."""
+    if not _an_id(share_id):
+        raise NotFound(NO_SUCH)
+    row = collections_store.read(collections.file_of(library), lambda cursor: store.by_id(cursor, share_id))
+    if row is None or row[6] not in (library.file_key, None) or row[8] != asker:
+        raise NotFound(NO_SUCH)
+    if _ended(row, _now()):
+        raise Refused(ENDED)
+    owner, collection_id = row[5], row[1]
+    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
+    if not frozen:
+        raise Refused(NOTHING_TO_SHARE)
+    now = _now()
+
+    def refrozen(conn):
+        if _ended(store.by_id(conn, share_id), now):   # revoked, or its collection deleted, while the photos were read
+            raise Refused(ENDED)
+        old = store.items_of(conn, share_id)
+        store.refreeze(conn, share_id, frozen, _text(now))
+        return old
+    old = collections_store.write(collections.file_of(library), refrozen)
+    whole = _pictures(library.folder, share_id)
+    for n, photo_id, document in old:
+        if n > len(frozen) or frozen[n - 1] != (photo_id, document):
+            thumbs.remove(whole, n)
+            thumbs.remove(os.path.join(whole, GRID), n)
+    was, now_held = {photo_id for _n, photo_id, _document in old}, {photo_id for photo_id, _document in frozen}
+    return {"added": len(now_held - was), "removed": len(was - now_held), "count": len(frozen)}
+
+
+def of_collection(library, owner, collection_id, ids):
+    """{id, made_at, expires_at, title, passcode, show_name, updated_at, count, new} of the newest live link of the
+    owner's collection in `library`, or None: `new`, how many of `ids` -- the collection's photos as its page has just
+    resolved them (collections.opened) -- Update link would add: those the link does not hold, asked again only for
+    the hidden tag and for being photos, not clips. One read of the link's photo ids; no second resolve."""
+    def read(cursor):
+        row = store.live_of(cursor, owner, library.file_key, collection_id, _text(_now()))
+        return (row, store.photo_ids_of(cursor, row[0])) if row is not None else (None, set())
+    row, held = collections_store.read(collections.file_of(library), read, nothing=(None, set()))
+    if row is None:
+        return None
+    unheld = [photo_id for photo_id in ids if photo_id not in held]
+    if unheld:
+        kept = collections.holding(library, owner, collection_id, unheld, hidden_tag(library))
+        unheld = [photo_id for photo_id, _document in photos.shared_photos(library, [i for i in unheld if i in kept])]
+    return {"id": row[0], "made_at": row[1], "expires_at": row[2], "title": row[3], "passcode": bool(row[4]),
+            "show_name": bool(row[5]), "updated_at": row[6], "count": row[7], "new": len(unheld)}
+
+
+def address(data_folder, share_id, asker):
+    """{id, token, path}: the live link `share_id` that `asker` made, its token made again from the home's secret and
+    checked against its stored hash. NotFound for no such link or another's; Refused(ENDED) for one that ended;
+    Refused(NO_ADDRESS) when the token cannot be made again (the secret file gone or not this link's)."""
+    if not _an_id(share_id):
+        raise NotFound(NO_SUCH)
+    place = _file(data_folder)
+    row, made = collections_store.read(place, lambda cursor: (store.by_id(cursor, share_id),
+                                                              store.made_of(cursor, share_id)), nothing=(None, None))
+    if row is None or row[8] != asker:
+        raise NotFound(NO_SUCH)
+    if _ended(row, _now()):
+        raise Refused(ENDED)
+    secret = store.secret_in(place)
+    token = _token_of(secret, share_id, made[0]) if secret is not None else None
+    if token is None or not hmac.compare_digest(_hash(token), made[1]):
+        raise Refused(NO_ADDRESS)
+    return {"id": share_id, "token": token, "path": "/s/" + token}
+
+
 def revoke(data_folder, share_id):
     """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing."""
-    if not isinstance(share_id, int) or isinstance(share_id, bool) or not 0 < share_id < 2 ** 63:
+    if not _an_id(share_id):
         raise NotFound(NO_SUCH)
     now = _text(_now())
 
@@ -198,14 +304,15 @@ def revoke(data_folder, share_id):
 
 
 def listed(data_folder):
-    """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, live}]}:
+    """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, passcode,
+    live}]}:
     every link of the home, newest first (the admin's view). A deleted collection's name and library are null."""
     now = _now()
     rows = collections_store.read(_file(data_folder), store.every, nothing=[])
     _sweep(data_folder, now, rows)
     return {"shares": [{"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
                         "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
-                        "title": row[8], "count": row[9],
+                        "title": row[8], "count": row[9], "passcode": bool(row[10]),
                         "live": row[7] is None and (row[6] is None or row[6] > _text(now)) and row[2] is not None}
                        for row in rows]}
 
@@ -239,7 +346,7 @@ def lookup(data_folder, token, address):
     if _ended(row, _now()):
         thumbs.remove_all(_pictures(data_folder, row[0]))
         raise Ended(ENDED)
-    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10])
+    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10], row[11])
 
 
 _passes = {}   # a pass's SHA-256 -> (the home, the link's id, its passcode's hash then, until when: _tick's)
@@ -294,10 +401,15 @@ def let_in(data_folder, link, passes):
 
 
 def about(data_folder, link):
-    """{title, count, shared_by}: what the viewer page shows of the live `link`, and nothing the link's options do not
-    allow: `shared_by`, the display name of the person who made it, only when it shows it (show_name) and they still
-    have an account; else the key is not there. Unavailable when the accounts file cannot be read."""
+    """{title, count, shared_by, version}: what the viewer page shows of the live `link`, and nothing the link's options
+    do not allow: `shared_by`, the display name of the person who made it, only when it shows it (show_name) and they
+    still have an account; else the key is not there. `version`, for a link Update link has frozen again, a word that
+    changes with each Update and says nothing of when: the page puts it in its picture addresses, so a picture a
+    browser kept from before (PICTURE_SECONDS) is not shown for an item renumbered. Unavailable when the accounts file
+    cannot be read."""
     told = {"title": link.title, "count": link.count}
+    if link.updated_at:
+        told["version"] = hashlib.sha256(("%d %s" % (link.id, link.updated_at)).encode("ascii")).hexdigest()[:12]
     if link.show_name:
         person = accounts.person_by_identity(accounts.file_in(data_folder), login=link.made_by)
         if person is not None:

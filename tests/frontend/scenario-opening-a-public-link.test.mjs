@@ -85,6 +85,15 @@ test('every address the page asks is under its own link', () => {
     for (const url of [at.data, at.passcode, at.grid(1), at.large(40)]) assert.match(url, /^\/s\/Zx9_-token\//);
 });
 
+test('after Update link the pictures are asked at new addresses, so none a browser kept is shown for another item', () => {
+    const before = addressesOf('/s/Zx9_-token');
+    const after = addressesOf('/s/Zx9_-token', '3fa2b1c0d9e8');
+    assert.equal(after.grid(2), '/s/Zx9_-token/t/2?v=3fa2b1c0d9e8');
+    assert.equal(after.large(2), '/s/Zx9_-token/i/2?v=3fa2b1c0d9e8');
+    assert.notEqual(before.grid(2), after.grid(2));
+    assert.equal(after.data, before.data, 'the data is asked where it always is');
+});
+
 test('a link titled with markup shows its title and its sharer as text, never as elements', async (t) => {
     const share = path.join(REPO_ROOT, 'web', 'share');
     const dom = new JSDOM(fs.readFileSync(path.join(share, 'index.html'), 'utf8'), {

@@ -5,7 +5,9 @@ to keep them for (this PC with no admin account) a route refuses with a sentence
 
 GET /api/collections (each counted, with its cover; `photos=1,2,3`, or `photos=` for none: the panel's light read,
 names and how many of those each keeps, nothing counted), GET /api/collections/photos?id= (a collection open:
-its ids, as the grid pages them through /api/library/cards); POST create {name}, rename {id, name}, delete {id}, add and
+its ids, as the grid pages them through /api/library/cards, and `link`, its live public link's options and how many
+photos Update link would add, share_links.of_collection, or null: null too for anyone but this PC and an admin signed
+in who is not capped at the public door, auth.shares_publicly); POST create {name}, rename {id, name}, delete {id}, add and
 remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
 path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
 keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
@@ -14,8 +16,8 @@ from flask import Blueprint, jsonify, request
 
 from tagpup.core import actor
 from tagpup.core.result import Refused
-from tagpup.services import collections, library_view
-from tagpup.web import responses, state
+from tagpup.services import collections, library_view, share_links
+from tagpup.web import auth, responses, state
 
 routes = Blueprint("collections", __name__)
 
@@ -51,9 +53,14 @@ def collections_listed():
 
 @routes.get("/api/collections/photos")
 def collection_photos():
-    """One collection open: its photos' ids in the views' order, its photo items and its folders."""
-    return _answered(lambda: collections.opened(state.require(), actor.login(), _id(request.args.get("id")),
-                                                withheld=state.withheld()))
+    """One collection open: its photos' ids in the views' order, its photo items and its folders, and its live public
+    link (null for none): counted from the ids just resolved, not resolved again."""
+    def opened():
+        library, owner = state.require(), actor.login()
+        reply = collections.opened(library, owner, _id(request.args.get("id")), withheld=state.withheld())
+        link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if auth.shares_publicly() else None
+        return dict(reply, link=link)
+    return _answered(opened)
 
 
 @routes.post("/api/collections/create")
