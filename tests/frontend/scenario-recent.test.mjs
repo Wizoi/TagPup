@@ -8,7 +8,7 @@
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, advance } from "./harness.mjs";
 
 beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
@@ -174,6 +174,76 @@ describe("Recent, designed", () => {
     release();
     await flush(ctx.window, 8);
     assert.deepEqual(ctx.names(), ["Kite day", "2019 Ridge hike"], "the first, slower reply was drawn over the last");
+  });
+
+  test("a failed Show more keeps the folders drawn, says so, and offers Show more again", async (t) => {
+    const ctx = await open(t, { remembered: "12" });
+    ctx.server.first("/api/library/recent-folders", (url) => recentReply(url.replace("limit=12", "limit=4")));
+    await ctx.press(ctx.page.querySelector('[data-limit="12"]'));
+    const more = ctx.document.getElementById("recent-more");
+    ctx.server.first("/api/library/recent-folders", () => answer(500, { error: "The share did not answer." }));
+    await ctx.press(more);
+    assert.deepEqual(ctx.names(), ["Kite day"], "the failed Show more emptied the folders drawn");
+    const said = ctx.document.getElementById("recent-said");
+    assert.ok(said.classList.contains("problem"));
+    assert.equal(said.textContent, "The share did not answer.");
+    assert.equal(more.hidden, false, "Show more was not offered again");
+  });
+
+  test("Recent reopened shows every folder and a fresh cloud, not an earlier narrowing", async (t) => {
+    const ctx = await open(t);
+    await ctx.press(ctx.page.querySelector("#recent-cloud .today-cloud-open"));
+    const stageActions = [...ctx.document.querySelectorAll("#recent-stage-actions button")];
+    await ctx.press(stageActions.at(-1));
+    assert.equal(ctx.page.hidden, true);
+    ctx.window.history.back();
+    await flush(ctx.window, 8);
+    assert.equal(ctx.page.hidden, false);
+    assert.equal(ctx.asked().at(-1).get("among"), null, "the reopened Recent kept its narrowing");
+    assert.equal(ctx.page.querySelector("#recent-cloud .today-cloud-open").getAttribute("aria-pressed"), "false");
+    assert.equal(ctx.document.getElementById("recent-cloud-all").hidden, true);
+  });
+
+  test("a Slideshow whose ids come after Recent closed does not open", async (t) => {
+    const ctx = await open(t);
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/library/ids", () => slow.then(() => ({ ids: [7], total: 1, videos: [] })));
+    await ctx.press(ctx.cards()[1].querySelector(".recent-actions button"));
+    await ctx.press(ctx.cards()[0]);
+    assert.equal(ctx.page.hidden, true);
+    release();
+    await flush(ctx.window, 8);
+    assert.ok(!ctx.document.querySelector(".slideshow.active"), "the slideshow opened over Browse");
+  });
+
+  test("Pause stops a show whose arrow was pressed before its cards came", async (t) => {
+    const ctx = await open(t);
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/library/ids", { ids: [7, 8], total: 2, videos: [] });
+    ctx.server.first("/api/library/cards", () => slow.then(() => ({ cards: [] })));
+    await ctx.press(ctx.cards()[1].querySelector(".recent-actions button"));
+    await ctx.press(ctx.document.querySelector(".slideshow-next"));
+    release();
+    await flush(ctx.window, 8);
+    await ctx.press(ctx.document.querySelector(".slideshow-pause"));
+    await advance(ctx.window, 20000);
+    assert.match(ctx.document.querySelector(".slideshow-said").textContent, /2 of 2$/, "the show stepped after Pause");
+  });
+
+  test("a failed read of a show's cards is asked again by the next step", async (t) => {
+    const ctx = await open(t);
+    ctx.server.first("/api/library/ids", { ids: [7, 8], total: 2, videos: [] });
+    let reads_ = 0;
+    ctx.server.first("/api/library/cards", () => (reads_++ ? { cards: [{ id: 8, thumb: "/api/photo-thumb?id=8&v=1", mtime: 1, media: "photo" }] }
+      : answer(500, { error: "The share did not answer." })));
+    await ctx.press(ctx.cards()[1].querySelector(".recent-actions button"));
+    const reads = () => ctx.server.urls().filter((u) => u.includes("/api/library/cards")).length;
+    const before = reads();
+    await ctx.press(ctx.document.querySelector(".slideshow-next"));
+    assert.equal(reads(), before + 1, "the step did not ask the failed batch again");
+    assert.match(ctx.document.querySelector(".slideshow-said").textContent, /2 of 2$/);
   });
 
   test("a read that fails says so", async (t) => {

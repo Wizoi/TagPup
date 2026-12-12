@@ -6,7 +6,7 @@
  * web/common/today-export.js, of the folder's picks) and Open in Browse; the card itself opens Browse too. The stage's
  * actions are these same three (recent-stage.js). A folder of clips alone is its posters, and offers no slideshow.
  */
-import { api } from './common/api.js';
+import { api, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { cropOf } from './common/today-treatment.js';
 import { openExport } from './common/today-export.js';
@@ -82,13 +82,19 @@ export function shareFolder(folder, today) {
  * read as the grid's are, photos alone (`media=photo`). A read that fails says so on Recent's line.
  */
 export function showFolder(folder) {
+    const asked = ++state.recent.shown;
+    const library = libraryIn(window.location.pathname);
+    // Only the last ask, while Recent is open on the same library, draws anything.
+    const current = () => state.recent.open && asked === state.recent.shown && library === libraryIn(window.location.pathname);
     return api.fetch(`/api/library/ids?kind=folder&folder=${encodeURIComponent(folder.path)}&recursive=0&media=photo`)
         .then(res => api.answered(res, 'The photos of this folder could not be read.'))
         .then(reply => {
+            if (!current()) return;
             if (!reply.ids.length) throw Object.assign(new Error(`${folder.title} holds no photo now.`), { said: true });
             openSlideshow(reply.ids, 0, { label: folder.title });
         })
         .catch(err => {
+            if (!current()) return;
             const said = document.getElementById('recent-said');
             said.classList.add('problem');
             replaceContent(said, err && err.said ? err.message : 'The photos of this folder could not be read.');

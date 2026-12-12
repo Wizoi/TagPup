@@ -140,8 +140,18 @@ export function askRecent({ more = false } = {}) {
             return drawRecent();
         }, err => {
             if (!current(asked, library)) return;
+            const said = err && err.said ? err.message : 'The recent folders could not be read: the server did not answer.';
+            if (offset) {
+                // Show more failed: the folders drawn stay, the failure is said, Show more is offered again.
+                state.recent.failed = said;
+                const line = byId('recent-said');
+                line.classList.add('problem');
+                replaceContent(line, said);
+                byId('recent-page').setAttribute('aria-busy', 'false');
+                return;
+            }
             state.recent.reply = null;
-            state.recent.failed = err && err.said ? err.message : 'The recent folders could not be read: the server did not answer.';
+            state.recent.failed = said;
             drawRecent();
         });
 }
@@ -156,7 +166,7 @@ export function narrow(among) {
 /** Open Recent over the page, read afresh each time (a folder indexed since is in it), in this device's treatment. */
 export function openRecent() {
     const treatment = treatmentFor({ reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches });
-    Object.assign(state.recent, { open: true, treatment, calm: treatment.calm, limit: limitKept() });
+    Object.assign(state.recent, { open: true, treatment, calm: treatment.calm, limit: limitKept(), among: null, cloud: null });
     const page = byId('recent-page');
     Object.entries(cssOf(treatment)).forEach(([name, value]) => page.style.setProperty(name, value));
     page.classList.toggle('calm', treatment.calm);

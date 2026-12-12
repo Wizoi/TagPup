@@ -71,7 +71,10 @@ function cardsFor(show, at) {
     if (!show.batches.has(from)) {
         show.batches.set(from, api.fetch(`/api/library/cards?ids=${show.ids.slice(from, from + BATCH).join(',')}`)
             .then(res => api.answered(res, 'The photos could not be read.'))
-            .then(reply => { reply.cards.forEach(card => { show.cards[card.id] = card; }); }));
+            .then(reply => { reply.cards.forEach(card => { show.cards[card.id] = card; }); }, err => {
+                show.batches.delete(from); // a failed read is asked again by the next step
+                throw err;
+            }));
     }
     return show.batches.get(from);
 }
@@ -92,13 +95,14 @@ function draw(show) {
 function showAt(show, at) {
     show.at = (at + show.ids.length) % show.ids.length;
     clearTimeout(show.timer);
+    const turn = ++show.turn;
     cardsFor(show, show.at).then(() => {
-        if (shown !== show) return;
+        if (shown !== show || turn !== show.turn) return; // a later step owns the screen and the one timer
         draw(show);
         cardsFor(show, (show.at + 1) % show.ids.length);
         if (show.playing && show.ids.length > 1) show.timer = setTimeout(() => showAt(show, show.at + 1), SLIDE_MS);
     }, err => {
-        if (shown === show) replaceContent(part('said'), err && err.said ? err.message : 'The photos could not be read.');
+        if (shown === show && turn === show.turn) replaceContent(part('said'), err && err.said ? err.message : 'The photos could not be read.');
     });
 }
 
@@ -107,7 +111,7 @@ export function openSlideshow(ids, startAt = 0, { label = '' } = {}) {
     closeSlideshow();
     if (!ids || !ids.length) return;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    shown = { ids: [...ids], at: 0, label, cards: {}, batches: new Map(), playing: !calm, timer: null };
+    shown = { ids: [...ids], at: 0, label, cards: {}, batches: new Map(), playing: !calm, timer: null, turn: 0 };
     const dialog = box();
     dialog.classList.add('active');
     replaceContent(part('pic'));
