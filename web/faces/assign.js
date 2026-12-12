@@ -149,6 +149,7 @@ export function postExcludeBulk(faceIds, presetReason) {
     }
     const reason = presetReason;
 
+    state.writing.exclude = true;
     if (btnExcludeSelected) {
         btnExcludeSelected.disabled = true;
         btnExcludeSelected.textContent = 'Excluding...';
@@ -187,11 +188,15 @@ export function postExcludeBulk(faceIds, presetReason) {
         tellOwner('Error excluding faces: ' + err.message);
         return false;
     })
-    .finally(() => updateMatchingSelectionUI());
+    .finally(() => {
+        state.writing.exclude = false;
+        updateMatchingSelectionUI();
+    });
 }
 
 function postRestoreBulk(faceIds, { undo = false } = {}) {
     if (!faceIds.length) return;
+    state.writing.restore = true;
     if (btnRestoreSelected) {
         btnRestoreSelected.disabled = true;
         btnRestoreSelected.textContent = 'Restoring...';
@@ -225,11 +230,15 @@ function postRestoreBulk(faceIds, { undo = false } = {}) {
         console.error(err);
         tellOwner('Error restoring faces: ' + err.message);
     })
-    .finally(() => updateMatchingSelectionUI());
+    .finally(() => {
+        state.writing.restore = false;
+        updateMatchingSelectionUI();
+    });
 }
 
 // POST bulk unmatch to backend API
 function postUnmatchBulk(faceIds) {
+    state.writing.unmatch = true;
     btnUnmatchSelected.disabled = true;
     const originalText = btnUnmatchSelected.textContent;
     btnUnmatchSelected.textContent = 'Unmatching...';
@@ -289,6 +298,9 @@ function postUnmatchBulk(faceIds) {
     .catch(err => {
         console.error('Error during bulk unmatch:', err);
         tellOwner('Error during bulk unmatch: ' + err.message);
+    })
+    .finally(() => {
+        state.writing.unmatch = false;
         updateMatchingSelectionUI();
     });
 }

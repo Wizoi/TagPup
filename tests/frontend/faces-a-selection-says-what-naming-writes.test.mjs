@@ -168,6 +168,30 @@ describe("the selection's actions", () => {
     assert.deepEqual(sent.map((c) => c.body.face_ids), [[1], [2]]);
   });
 
+  test("in Identify Faces: a face selected while an Exclude is on its way cannot send it again", async (t) => {
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    const fake = server().on("/api/faces/exclude", () => held);
+    const ctx = await loadApp("faces", { t, server: fake,
+      url: `http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent("Unknown Faces")}` });
+    const { window, document } = ctx;
+    await flush(window, 8);
+    click(window, document.querySelector('#matching-faces-grid [data-face-id="1"]'));
+    await flush(window, 4);
+    click(window, document.getElementById("btn-more-actions"));
+    click(window, document.getElementById("btn-exclude-selected"));
+    await flush(window, 6);
+    click(window, document.querySelector("#exclude-reason-choices button"));
+    await flush(window, 4);
+    click(window, document.querySelector('#matching-faces-grid [data-face-id="2"]'));
+    await flush(window, 4);
+    assert.equal(document.getElementById("btn-exclude-selected").disabled, true,
+      "a face selected while the Exclude was on its way freed the button");
+    answer({ success: true, excluded: 1 });
+    await flush(window, 8);
+    assert.equal(document.getElementById("btn-exclude-selected").disabled, false, "the button stayed held after the write");
+  });
+
   test("in Ungrouped, with nothing selected, Assign Cluster asks whom and assigns the cluster", async (t) => {
     const grouped = (id) => ({ ...face(id), cluster_id: 3, cluster_name: "Cluster 3", similarity: 0.9, band: "likely" });
     const fake = server()
