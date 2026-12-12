@@ -56,7 +56,7 @@ class OneModuleName(unittest.TestCase):
 
     def test_every_module_the_pages_have_is_named_so(self):
         seen = 0
-        for folder, prefix in (("tagpup", "/"), ("tuner", "/"), ("common", "/common/")):
+        for folder, prefix in (("tagpup", "/"), ("faces", "/"), ("common", "/common/")):
             for entry in os.listdir(os.path.join(ROOT, "web", folder)):
                 if not entry.endswith(".js"):
                     continue

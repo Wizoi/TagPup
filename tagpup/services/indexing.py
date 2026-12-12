@@ -1,7 +1,7 @@
 """Adding a folder's photos to a library: the CLI's `index`, which matches the faces an index made with the named ones
 and writes nothing, with what the CLI prints turned into progress a person can read.
 
-Both apps ran their own copy of these steps, until TagTuner's called TagPup's. When a
+TagPup and the Faces page ran their own copy of these steps, until the Faces page's called TagPup's. When a
 folder is indexed is tagpup.jobs.indexing's to decide.
 """
 import logging
@@ -192,7 +192,7 @@ UP_TO_DATE = "Up to date: no new or changed photos."
 
 def index_folder(library, folder, code_folder, report=None, subfolders=True):
     """Add a folder's photos to the library: the CLI's `index`, which matches the faces an index made with the named
-    ones and writes nothing (tagpup_cli.py; owner, DECISIONS 2026-10-23). Adding a folder, in either app, and sync's
+    ones and writes nothing (tagpup_cli.py; owner, DECISIONS 2026-10-23). Adding a folder, from any page, and sync's
     new files.
 
     The CLI runs in a process of its own, from `code_folder` -- the code this program

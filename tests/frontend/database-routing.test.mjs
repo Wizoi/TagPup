@@ -37,7 +37,7 @@ const baseRoutes = (server) =>
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" });
 
 // Each page of a library, and where it is under the library's address: the apps' at /<library>/, the workbench's below.
-for (const [app, page] of [["tagpup", ""], ["tagtuner", ""], ["workbench", "workbench/"]]) {
+for (const [app, page] of [["tagpup", ""], ["faces", ""], ["workbench", "workbench/"]]) {
   describe(`${app}: database prefix routing`, () => {
     test("API calls carry the database segment from the URL", async (t) => {
       const server = baseRoutes(new FakeServer());

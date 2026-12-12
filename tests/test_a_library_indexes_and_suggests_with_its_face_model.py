@@ -111,7 +111,7 @@ class ALibraryOnItsFaceModel(unittest.TestCase):
 
     def setUp(self):
         self.runtime = Runtime(build_clip=lambda settings: stand_in_models.Clip(CLIP_DIM))
-        app, self.home = web_client.app_for(self, "tuner", startup=None, runtime=self.runtime)
+        app, self.home = web_client.app_for(self, startup=None, runtime=self.runtime)
         self.client = app.test_client()
         self.library = Library(self.home.library("lakeside.db"))
         library_actions.create(self.library.path)

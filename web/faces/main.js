@@ -1,4 +1,4 @@
-// The TagTuner page: start-up and wiring. Each feature is a module beside this one,
+// The Faces page: start-up and wiring. Each feature is a module beside this one,
 // its state in state.js; every request goes through api.js, which puts the library
 // in front of it (web/common/api.js).
 import { wireBatchStrip } from './common/batch-strip.js';
@@ -34,7 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     Object.assign(upper, { selectPhoto, fetchPeopleWithCounts, selectPerson, refreshSidebarQuietly });
 
     // The header and its library pill (web/common/chrome.js): another library is another page.
-    wireChrome({ page: 'tagtuner' });
+    wireChrome({ page: 'faces' });
     // An index, whoever started it, followed to each end from what the header's job line hears (indexing.js).
     onJobsHeard(indexesHeard);
 
@@ -89,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Start ------------------------------------------------------------
     // Last, deliberately: these read the library and pick up an index already running, which calls into
     // most of the page, through the listeners wired above and the calls up the page (hooks.js).
-    // tests/frontend/tuner-starts-last.test.mjs keeps it so.
+    // tests/frontend/faces-starts-last.test.mjs keeps it so.
     fetchPhotos();
     fetchKnownPeople();
     // Opened onto Re-examine of a folder (TagPup's link in an index's closing sentence): it asks, as the button does.

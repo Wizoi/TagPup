@@ -138,32 +138,29 @@ class WhenTheFacesChange(Case):
 
 
 class TheRoute(unittest.TestCase):
-    def test_both_apps_answer_it(self):
+    def test_the_app_answers_it(self):
         import web_client
-        for kind in ("tuner", "tagpup"):
-            with self.subTest(kind):
-                app, home = web_client.app_for(self, kind)
-                client = app.test_client()
-                self.assertEqual({}, client.get("/library/api/people-face-samples").get_json())
+        app, home = web_client.app_for(self)
+        client = app.test_client()
+        self.assertEqual({}, client.get("/library/api/people-face-samples").get_json())
 
-                def seed(conn):
-                    with store_people.tree_edit(conn):
-                        taxonomy.add_path(conn, "People", root_has_face=1)
-                        taxonomy.add_path(conn, "People/" + WREN)
-                    node = conn.execute("SELECT id FROM tag_taxonomy WHERE tag = ?", ("People/" + WREN,)).fetchone()[0]
-                    named = add_face(conn, "a.jpg", name=WREN, name_source="manual", embedding=at(0).tobytes())
-                    add_face(conn, "b.jpg", embedding=at(5).tobytes())
-                    return node, named
-                node, face = db.write_with_connection(home.library("library.db"), seed)
-                # By the id of the node alone; a face of nobody is under no key.
-                self.assertEqual({"id:%d" % node: [face]}, client.get("/library/api/people-face-samples").get_json())
+        def seed(conn):
+            with store_people.tree_edit(conn):
+                taxonomy.add_path(conn, "People", root_has_face=1)
+                taxonomy.add_path(conn, "People/" + WREN)
+            node = conn.execute("SELECT id FROM tag_taxonomy WHERE tag = ?", ("People/" + WREN,)).fetchone()[0]
+            named = add_face(conn, "a.jpg", name=WREN, name_source="manual", embedding=at(0).tobytes())
+            add_face(conn, "b.jpg", embedding=at(5).tobytes())
+            return node, named
+        node, face = db.write_with_connection(home.library("library.db"), seed)
+        # By the id of the node alone; a face of nobody is under no key.
+        self.assertEqual({"id:%d" % node: [face]}, client.get("/library/api/people-face-samples").get_json())
 
     def test_the_crops_are_served_by_the_face_crop_route_of_each_app(self):
         # The popup's crops are /api/face-crop?id=, which both apps already serve.
         import web_client
-        for kind in ("tuner", "tagpup"):
-            app, _home = web_client.app_for(self, kind)
-            self.assertEqual(404, app.test_client().get("/library/api/face-crop?id=1").status_code)
+        app, _home = web_client.app_for(self)
+        self.assertEqual(404, app.test_client().get("/library/api/face-crop?id=1").status_code)
 
 
 if __name__ == "__main__":

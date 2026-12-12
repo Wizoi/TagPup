@@ -62,15 +62,14 @@ function deferred() {
 }
 
 /**
- * The Tags page over `world.tree`, which the tree route answers from and a test may change, served on the port of `app`
- * ("tagpup" or "tagtuner"). Alerts, notes and what scrolled into view are kept.
+ * The Tags page over `world.tree`, which the tree route answers from and a test may change. Alerts, notes and what
+ * scrolled into view are kept.
  */
-async function openEditor(t, { tree = BASE(), app = "tagpup", routes = (server) => server } = {}) {
+async function openEditor(t, { tree = BASE(), routes = (server) => server } = {}) {
   const world = { tree };
   const server = new FakeServer();
   routes(server);
   server
-    .on("/api/apps", { this: app === "tagpup" ? "tagpup" : "tuner", apps: {} })
     .on("/api/taxonomy/tree", () => JSON.parse(JSON.stringify(world.tree)))
     .on("/api/tags", [])
     .on(PEOPLE_ROUTE, () => peopleRecordsOf(world.tree))
@@ -81,8 +80,7 @@ async function openEditor(t, { tree = BASE(), app = "tagpup", routes = (server) 
     .on("/api/photos", [])
     .on("/api/folder/scan", [])
     .on("/api/photo-faces", { faces: [], total: 0, unmatched: 0 });
-  const port = app === "tagpup" ? 8090 : 8080;
-  const ctx = await loadApp("workbench", { t, url: `http://localhost:${port}/${LIBRARY}/workbench/#tags`, server });
+  const ctx = await loadApp("workbench", { t, url: `http://localhost:8090/${LIBRARY}/workbench/#tags`, server });
   await flush(ctx.window, 6);
   const { window, document } = ctx;
   Object.assign(ctx, { world, answers: { prompt: null, confirm: true }, scrolled: [] });
@@ -401,8 +399,8 @@ describe("a rename is shown at once", () => {
     assert.ok(document.getElementById("taxonomy-tree-container").contains(document.activeElement));
   });
 
-  test("it works the same on TagTuner's port, saying what it is doing in its status line", async (t) => {
-    const ctx = await openEditor(t, { app: "tagtuner" });
+  test("a rename says what it is doing in the editor's status line, and clears it when answered", async (t) => {
+    const ctx = await openEditor(t);
     const { window, document, server } = ctx;
     assert.deepEqual(rootNames(document), ["Activity", "People", "Places"]);
     const gate = gated(server, "/api/taxonomy/rename", { success: true });
@@ -705,7 +703,7 @@ describe("opening the editor again", () => {
   });
 
   test("reads the tree each time it is shown, so it shows what someone else changed meanwhile", async (t) => {
-    const ctx = await openEditor(t, { app: "tagtuner" });
+    const ctx = await openEditor(t);
     const { document } = ctx;
     ctx.close();
     ctx.world.tree.push(...treeOf([[4, "Places", null], [9, "Beach", 4]]).slice(1));
@@ -828,8 +826,8 @@ describe("the review's findings", () => {
     assert.equal(marker(document, 3), "");
   });
 
-  test("#540: TagTuner opened again while a rename is under way neither reverts nor repeats it", async (t) => {
-    const ctx = await openEditor(t, { app: "tagtuner" });
+  test("#540: the Tags view opened again while a rename is under way neither reverts nor repeats it", async (t) => {
+    const ctx = await openEditor(t);
     const { window, document, server } = ctx;
     const gate = gated(server, "/api/taxonomy/rename", { success: true },
       () => { ctx.world.tree[3].name = "Venues"; ctx.world.tree[3].tag = "Venues"; ctx.world.tree[7].tag = "Venues/Harbor Town"; });

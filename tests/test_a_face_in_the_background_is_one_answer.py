@@ -81,7 +81,7 @@ class StandInFaces(stand_in_models.Faces):
 class AFaceInTheBackgroundIsOneAnswer(unittest.TestCase):
     def setUp(self):
         self.files = files_table.standing_in(self)
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.path = self.home.library("library.db")
         self.library = Library(self.path)

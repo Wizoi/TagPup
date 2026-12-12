@@ -1,12 +1,12 @@
-"""Draw the apps' icons: a paw print on a dog tag, orange for TagPup, teal for TagTuner; and Status's, the tag in
+"""Draw the app's icons: a paw print on a dog tag, in orange; and Status's, the tag in
 graphite with an amber pulse in place of the paw (owner, 2026-12-07).
 
     .venv/Scripts/python.exe tools/make_icons.py
 
-Writes web/common/icons/tagpup.ico, tagtuner.ico and status.ico (16 to 256 pixels), and tagpup-mark.png, the header's
+Writes web/common/icons/tagpup.ico and status.ico (16 to 256 pixels), and tagpup-mark.png, the header's
 picture of TagPup's tag at 64 pixels (chrome.js shows it at 28), drawn by the same draw() as the .ico. They are
 committed; run this again only to change them. Each page links its own as its tab's icon; scripts/install_app.py
-also puts TagPup's and TagTuner's beside the launchers and gives the shortcuts it makes these icons. It also writes TagPup's at
+also puts TagPup's beside the launchers and gives the shortcut it makes this icon. It also writes TagPup's at
 the two sizes Chrome on Android asks a home-screen page for, beside the phone's page
 (web/tagpup/mobile-icon-192.png and -512.png, named by web/tagpup/manifest.webmanifest).
 
@@ -24,7 +24,7 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = os.path.join(ROOT, "web", "common", "icons")
-COLOURS = {"tagpup": (232, 131, 58), "tagtuner": (42, 157, 143)}
+COLOURS = {"tagpup": (232, 131, 58)}
 #: Status's plate, graphite, and its pulse, the theme's amber (web/common/theme.css --accent); its rim light, so the
 #: dark plate keeps its edge on a dark tab strip.
 STATUS = (58, 58, 60)

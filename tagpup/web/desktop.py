@@ -27,7 +27,7 @@ _FOLDER_DIALOG = (
 
 def ask_for_folder():
     """The folder picked in a folder dialog on this machine's desktop, or "" if it was
-    cancelled. Browse, in either app.
+    cancelled. Browse, on any page.
 
     The dialog runs in an interpreter of its own, so no window or Tk state lives in the
     server.

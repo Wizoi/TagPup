@@ -1,5 +1,5 @@
 """TagPup's routes (docs/SPEC_TAGPUP_GUI.md): the folder view, a photo's metadata,
-its faces, Suggest and the bulk writes. The tag tree's routes are both apps'
+its faces, Suggest and the bulk writes. The tag tree's routes are the app's
 (tagpup.web.taxonomy_routes).
 
 Each route is thin: it reads the request, calls a service, and shapes the reply. What
@@ -629,9 +629,11 @@ def face_crop():
 @routes.get("/api/photo-file")
 def photo_file():
     # By its id, or by its path to this PC's own browser only (#4293); turned upright, and kept by the browser for a
-    # day (PHOTO_CACHE_SECONDS).
+    # day (PHOTO_CACHE_SECONDS). `stored=1`, the Faces page's, is the pixels as stored, kept by nothing: it draws face
+    # boxes over them in their coordinates (docs/findings.md, #1).
+    stored = request.args.get("stored") == "1"
     return responses.photo(request.args.get("id"), request.args.get("path"), request.args.get("size"),
-                           upright=True, cache_seconds=PHOTO_CACHE_SECONDS,
+                           upright=not stored, cache_seconds=None if stored else PHOTO_CACHE_SECONDS,
                            library_of=state.require, own_browser=security.own_browser(), withheld=state.withheld())
 
 

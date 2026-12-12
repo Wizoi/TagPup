@@ -17,7 +17,7 @@ import { OPEN_DIALOG } from "../../web/common/dialog.js";
 afterEach(() => closeAllApps());
 
 const LIBRARY = "hollow-farm";
-const AT = `http://localhost:8080/${LIBRARY}/workbench/#settings`;
+const AT = `http://localhost:8090/${LIBRARY}/workbench/#settings`;
 const GROUP_TITLES = { clip: "The photo model", "face-model": "The face model", library: "Library folders",
                        suggest: "Suggest", renaming: "Smart Rename", audit: "Write audit" };
 /** A setting the page lists: Hidden from Today's are changed from Today's own sheet (services.settings.described). */
@@ -46,10 +46,9 @@ const DECLARED = Object.keys(PUBLISHED_RULES.kinds).filter(onThePage).map((k) =>
 const SAVED = { success: true, changed: 1, settings: ["candidates.tags"], locked: false, change: 7 };
 
 /** The Settings page of LIBRARY; `saved` answers a POST, `read` a GET (a function of the reads so far). */
-async function settingsPage(t, { saved = SAVED, read = () => settingsAnswer(), url = AT, apps = {} } = {}) {
+async function settingsPage(t, { saved = SAVED, read = () => settingsAnswer(), url = AT } = {}) {
   let reads = 0;
   const server = new FakeServer()
-    .on("/api/apps", { this: "tuner", apps })
     .on("/api/databases", { databases: [LIBRARY, "cedar-yard"] })
     .on("/api/server", { version: "20261208-101500-abc1234" })
     .on("/api/settings", (u, body) => (body ? (typeof saved === "function" ? saved() : saved) : read(reads++)));
@@ -107,7 +106,7 @@ describe("the Settings page shows every group of the library", () => {
   });
 
   test("an address with no view shows Settings, its hash given, and the rail marks it", async (t) => {
-    const { window, document } = await settingsPage(t, { url: `http://localhost:8080/${LIBRARY}/workbench/` });
+    const { window, document } = await settingsPage(t, { url: `http://localhost:8090/${LIBRARY}/workbench/` });
     assert.equal(window.location.hash, "#settings");
     assert.ok(document.querySelector(".settings-page"));
     assert.deepEqual([...document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail), ["settings"]);
@@ -214,7 +213,7 @@ describe("a read that fails", () => {
 
 describe("leaving with a change not saved", () => {
   test("Open in Manage folders asks first: Stay keeps the dialog and the path typed in it (#4070)", async (t) => {
-    const ctx = await settingsPage(t, { apps: { tagpup: `http://localhost:8080/${LIBRARY}/` } });
+    const ctx = await settingsPage(t);
     ctx.server.on("/api/roots", { roots: [] }).on("/api/folder/indexed", { folders: [] });
     ctx.type("candidates.tags", "Barn, Orchard");
     const { document, window } = ctx;
@@ -325,9 +324,9 @@ describe("leaving with a change not saved", () => {
 });
 
 describe("from the other pages", () => {
-  for (const app of ["tagpup", "tagtuner"]) {
+  for (const app of ["tagpup", "faces"]) {
     test(`${app}: the rail's foot goes to this library's Settings page`, async (t) => {
-      const server = new FakeServer().on("/api/apps", { this: "tagpup", apps: {} })
+      const server = new FakeServer()
         .on("/api/databases", { databases: [LIBRARY] }).on("/api/tags", []).on("/api/people", [])
         .on("/api/taxonomy/tree", []).on("/api/photos", []).on("/api/people-with-counts", []);
       const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/`, server });
@@ -343,7 +342,7 @@ describe("from the other pages", () => {
   }
 
   test("Status goes to the Settings of the library this browser opened last, and with none to the page that asks for one", async (t) => {
-    const server = new FakeServer().on("/api/apps", { this: "tagpup", apps: {} });
+    const server = new FakeServer();
     const before = (window) => window.localStorage.setItem("tagpup.library", LIBRARY);
     const ctx = await loadApp("activity", { t, url: "http://localhost:8090/activity/", server, before });
     await flush(ctx.window, 4);

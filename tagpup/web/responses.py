@@ -22,9 +22,9 @@ logger = logging.getLogger(__name__)
 
 
 def error(status, message, **extra):
-    """The JSON error both pages read: {"success": false, "error": message}, with
-    `status`. TagTuner's page reads `data.success` on every reply, refusals included,
-    and TagPup's treats the key missing as false; one shape, so neither has to know.
+    """The JSON error every page reads: {"success": false, "error": message}, with
+    `status`. The Faces page reads `data.success` on every reply, refusals included,
+    and the others treat the key missing as false; one shape, so none has to know.
     `extra` goes in beside them (a bulk write's `written`)."""
     return jsonify({"success": False, "error": message, **extra}), status
 
@@ -106,13 +106,16 @@ def file_refused(path):
 #: How a photo's or a video's bytes may be kept: by the browser that asked, for so many seconds, and by no cache between
 #: (a proxy or a tunnel's edge would hand its copy of a photo to the next person who asks; #4293).
 KEPT_BY_THE_BROWSER = "private, max-age=%d"
+#: How an image kept by nothing is sent: a reply saying nothing of it may be kept by the browser on its own heuristics,
+#: or by a proxy at the remote door (a face's crop, the Faces page's stored pixels).
+KEPT_BY_NOTHING = "private, no-store"
 
 
 def image(content, content_type, cache_seconds=None):
-    """An image's bytes. `cache_seconds` lets the browser keep it that long, and only the browser (KEPT_BY_THE_BROWSER)."""
+    """An image's bytes. `cache_seconds` lets the browser keep it that long, and only the browser (KEPT_BY_THE_BROWSER);
+    without it nothing keeps it (KEPT_BY_NOTHING)."""
     response = Response(content, mimetype=content_type)
-    if cache_seconds:
-        response.headers["Cache-Control"] = KEPT_BY_THE_BROWSER % cache_seconds
+    response.headers["Cache-Control"] = KEPT_BY_THE_BROWSER % cache_seconds if cache_seconds else KEPT_BY_NOTHING
     return response
 
 
@@ -159,11 +162,11 @@ def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_
     refused 403 otherwise (#4293). An id a viewer is not shown (`withheld`, tagpup.web.state.withheld) is a 404 as an id
     of no photo. Errors go out as plain error pages.
 
-    The two apps differ in `upright` and `cache_seconds`. TagPup turns a copy upright
-    and lets the browser keep it for a day: its pages put the file's mtime in the URL,
-    so a rotated photo is asked for again. TagTuner draws face boxes over its photos in
-    the stored pixels' coordinates (docs/findings.md, #1), so it asks for them as
-    stored, and keeps nothing.
+    The pages differ in `upright` and `cache_seconds`. A copy is turned upright and the
+    browser keeps it for a day: the pages put the file's mtime in the URL, so a rotated
+    photo is asked for again. The Faces page draws face boxes over its photos in the
+    stored pixels' coordinates (docs/findings.md, #1), so it asks for them as stored
+    (`stored=1`), and keeps nothing.
     """
     if bool(wanted_id) == bool(wanted_path):
         abort(400, description=ONE_OF_ID_OR_PATH)

@@ -1,5 +1,5 @@
 /**
- * TagTuner's lists of people are alphabetical by the page's shared order (web/common/vocabulary.js):
+ * The Faces page's lists of people are alphabetical by the page's shared order (web/common/vocabulary.js):
  * the people sidebar by name, and by count with the alphabet breaking a tie, and the name picker.
  */
 import { test, describe, afterEach } from "node:test";
@@ -18,7 +18,7 @@ const PEOPLE = [
 ];
 
 async function open(t, { mode, order, server }) {
-  const ctx = await loadApp("tagtuner", { t, url: "http://localhost:8080/ridge-track/", server });
+  const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server });
   const select = ctx.document.getElementById("tuner-mode");
   select.value = mode;
   select.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));

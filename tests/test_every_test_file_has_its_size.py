@@ -343,7 +343,7 @@ class EveryTestFileHasItsSize(unittest.TestCase):
             "tests/test_patched.py": (
                 "from unittest import mock\nfrom tagpup.services import thing\n"
                 "def test():\n    mock.patch.object(thing, 'convert')\n"),
-            "tests/test_routes.py": "from tagpup.web import app as web\ndef test():\n    web.create_app('tagpup')\n",
+            "tests/test_routes.py": "from tagpup.web import app as web\ndef test():\n    web.create_app()\n",
             "tests/test_page.py": "from tests import page_server\ndef test():\n    page_server.serve()\n",
             "tests/page_server.py": "def serve():\n    pass\n",
         }

@@ -52,9 +52,9 @@ function server() {
 }
 
 async function open(t, query) {
-  const ctx = await loadApp("tagtuner", {
-    t, url: `http://localhost:8080/ridge-track/?${query}`, server: server(),
-    before: (window) => { withStylesheets("tuner")(window); recordClickTargets(window); },
+  const ctx = await loadApp("faces", {
+    t, url: `http://localhost:8090/ridge-track/faces/?${query}`, server: server(),
+    before: (window) => { withStylesheets("faces")(window); recordClickTargets(window); },
   });
   await flush(ctx.window, 8);
   return ctx;
@@ -119,7 +119,7 @@ const unseen = (document) => invisibleStops(document).map(nameOf);
 const DELEGATED = {
   "div.year-header": "its toggle button is the stop; the header's click covers its padding",
   "div.folder-header": "its toggle button is the stop; the header's click covers its padding",
-  "li.photo-item": "ArrowUp and ArrowDown step the rows from anywhere but a field (web/tuner/sidebar.js)",
+  "li.photo-item": "ArrowUp and ArrowDown step the rows from anywhere but a field (web/faces/sidebar.js)",
   "div.face-card": "its header is the stop (role button); the card's click covers the rest of it",
 };
 

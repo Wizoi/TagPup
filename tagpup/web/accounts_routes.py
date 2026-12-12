@@ -1,7 +1,7 @@
 """The accounts, for the workbench's Users view (web/workbench/users.js; docs/plans/logins-roles-and-public-access.md,
 "Accounts and sign-in" and the Users page's row of "Where each piece is wired").
 
-Both apps serve them at both doors: the admin's at the remote door (tagpup.web.auth.NEEDS), this PC's at the local one.
+The app serves them at both doors: the admin's at the remote door (tagpup.web.auth.NEEDS), this PC's at the local one.
 Every write goes through tagpup.services.accounts, the only writer of the accounts file, told who asked (`by`: the
 admin's person id, None for this PC) and from where (the address the proxy on this PC reports); what it refuses is
 answered with its sentence. A file that cannot be read is 503 with its sentence, never answered as if nobody had an

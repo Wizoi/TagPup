@@ -45,7 +45,7 @@ function reviewPeople(faces = [face(1), face(2)]) {
 }
 
 async function openReviewPeople(t, server = reviewPeople()) {
-  const ctx = await loadApp("tagtuner", { t, url: "http://localhost:8080/ridge-track/", server,
+  const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server,
     before: (window) => window.localStorage.setItem("tagtuner.peopleSort", "name") });
   const select = ctx.document.getElementById("tuner-mode");
   select.value = "face-matching";
@@ -93,8 +93,8 @@ describe("Review People lists the two Sams as two people", () => {
 
   test("an address that names the person and the id opens exactly that person", async (t) => {
     const server = reviewPeople();
-    const ctx = await loadApp("tagtuner", { t, server,
-      url: "http://localhost:8080/ridge-track/?mode=face-matching&person=Sam&person_id=41" });
+    const ctx = await loadApp("faces", { t, server,
+      url: "http://localhost:8090/ridge-track/faces/?mode=face-matching&person=Sam&person_id=41" });
     await flush(ctx.window, 10);
     const asked = server.urls().filter((url) => url.includes("/api/person-faces"));
     assert.ok(asked.length >= 1 && asked.every((url) => url.includes("person_id=41")), asked.join("\n"));
@@ -290,7 +290,7 @@ describe("one question at a time, about the people it was asked about", () => {
       }))
       .on("/api/face-matches", [])
       .on("/api/face/match", () => new Promise((resolve) => { answer = resolve; }));
-    const ctx = await loadApp("tagtuner", { t, url: "http://localhost:8080/ridge-track/", server });
+    const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server });
     await flush(ctx.window, 8);
     click(ctx.window, ctx.document.querySelector("#photo-list .folder-header"));
     click(ctx.window, ctx.document.querySelector("#photo-list .photo-item"));
@@ -326,7 +326,7 @@ describe("a suggestion pill under a face", () => {
       }))
       .on("/api/face-matches", [{ name: "Wren", person: WREN }])
       .on("/api/face/match", () => new Promise((resolve) => { answer = resolve; }));
-    const ctx = await loadApp("tagtuner", { t, url: "http://localhost:8080/ridge-track/", server });
+    const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server });
     await flush(ctx.window, 8);
     click(ctx.window, ctx.document.querySelector("#photo-list .folder-header"));
     click(ctx.window, ctx.document.querySelector("#photo-list .photo-item"));
@@ -364,7 +364,7 @@ describe("Identify Faces with the two Sams", () => {
 
   test("the queue's rows are told apart by id and each opens its own candidates", async (t) => {
     const server = identify([face(1, { cluster_id: 0, cluster_name: "Cluster 1", band: "likely" })]);
-    const ctx = await loadApp("tagtuner", { t, server, url: "http://localhost:8080/ridge-track/?mode=unmatched-faces" });
+    const ctx = await loadApp("faces", { t, server, url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces" });
     await flush(ctx.window, 8);
     const rows = [...ctx.document.querySelectorAll("#photo-list .photo-item")];
     assert.deepEqual(rows.map((row) => row.querySelector(".photo-title").textContent), ["Unknown Faces", "Sam", "Sam"]
@@ -378,8 +378,8 @@ describe("Identify Faces with the two Sams", () => {
     const guessed = face(1, { cluster_id: 0, cluster_name: "Cluster 1", band: "likely", suggested_name: "Sam", suggested_person_id: 41,
       suggested_similarity: 0.93, suggestion_strength: "likely" });
     const server = identify([guessed, face(2, { cluster_id: 0, cluster_name: "Cluster 1", band: "likely" })]);
-    const ctx = await loadApp("tagtuner", { t, server,
-      url: "http://localhost:8080/ridge-track/?mode=unmatched-faces&person=Unknown%20Faces" });
+    const ctx = await loadApp("faces", { t, server,
+      url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=Unknown%20Faces" });
     await flush(ctx.window, 10);
     // Unknown Faces holds the guess; a cluster offers it.
     const label = ctx.document.querySelector(".cluster-suggestion-label");

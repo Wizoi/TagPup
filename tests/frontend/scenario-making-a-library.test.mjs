@@ -53,7 +53,7 @@ async function openDialog(ctx) {
   return newLibrary(ctx.document);
 }
 
-for (const app of ["tagpup", "tagtuner"]) {
+for (const app of ["tagpup", "faces"]) {
   describe(`${app}: a new library`, () => {
     test("Browse fills the folder; Create sends the name and the root and remembers them for one load", async (t) => {
       const ctx = await loadApp(app, { t, url: "http://localhost:8090/alpha/", server: serverFor(

@@ -3,8 +3,8 @@
 // A small face icon on the photo, when faces were found in it, shows a box over each; a click on a
 // box opens a panel to name that face. The faces, their boxes and the pixel size the boxes are in come
 // from /api/photo-faces (the strip below the photo reads the same answer); the people a face is like,
-// with how much, from /api/face-matches -- TagTuner's own, over the one cache of named faces; and the
-// writes are TagTuner's own views of one face (/api/face/match, /api/face/unmatch, /api/faces/exclude).
+// with how much, from /api/face-matches -- the Faces page's own, over the one cache of named faces; and the
+// writes are the Faces page's own views of one face (/api/face/match, /api/face/unmatch, /api/faces/exclude).
 //
 // Choosing a person NAMES THE FACE AND PUTS THE PERSON ON THE PHOTO in one action, so that faces and
 // tags cannot drift apart: the tag goes first, through the page's own save of the photo's keywords
@@ -18,7 +18,7 @@
 // of the photo, and a tag no face bears out is the drift this module exists to stop. The face goes first and
 // the tag second -- the other way round, a failed tag would leave the face named and the photo without the
 // person, the very state the owner saw -- through the page's own save of the keywords (the server says which
-// tags, `untag`: the one owner of the rule is tagpup.services.face_people). Restore is TagTuner's.
+// tags, `untag`: the one owner of the rule is tagpup.services.face_people). Restore is the Faces page's.
 //
 // The strip under the photo names a face through the same function as a box does (nameFaceAs), and every
 // write here draws the strip and the boxes again from one answer (upper.renderPhotoFaces).
@@ -364,7 +364,7 @@ function facePanel(face) {
     const exclude = buildElement('button', {
         className: 'btn btn-secondary btn-sm', text: 'Not important', attrs: { type: 'button' },
         title: 'Leave this face out of naming: a passer-by, or not a face. If it was named, the person comes off the photo '
-            + 'unless another face is them. TagTuner can bring it back.',
+            + 'unless another face is them. The Faces page can bring it back.',
     });
     exclude.addEventListener('click', () => excludeFace(face));
     foot.append(exclude);

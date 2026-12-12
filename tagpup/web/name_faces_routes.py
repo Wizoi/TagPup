@@ -1,6 +1,6 @@
-"""The routes of the button "Name faces from tags", which both apps serve alike (docs/ARCHITECTURE.md, "Name faces from tags", #789).
+"""The routes of the button "Name faces from tags", which every page uses (docs/ARCHITECTURE.md, "Name faces from tags", #789).
 
-TagTuner's Folder Matches header, the Tags page's header and TagPup's folder from the disk start the same job
+The Faces page's Folder Matches header, the Tags page's header and TagPup's folder from the disk start the same job
 (tagpup.jobs.naming_faces): its plan is read first and shown as a question, and only the answer Yes writes. The page polls
 `status`; a job it did not start (another page, another tab, a page that was reloaded) is found by `current`. The job works on the
 whole library, or, when the page asks (`only_folder`), on the folder it has open and its subfolders (#994); `scope` gives the
@@ -16,7 +16,7 @@ from flask import Blueprint, jsonify, request
 from tagpup.core.result import NotFound
 from tagpup.jobs import naming_faces
 from tagpup.web import lifecycle as lifecycles
-from tagpup.web import responses, state, tuner_routes
+from tagpup.web import responses, state, faces_page_routes
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ routes = Blueprint("name_faces", __name__)
 #: elsewhere without going through those: History's Undo, a branch's flags; and a change of the library's roots (Roots,
 #: tagpup.web.roots_routes: a set or removal rewrites the rows' paths, a move re-places them).
 #: Keyed as Flask names the route (`<int:change_id>` stays in it). Answered 409 while names are given (the one owner of the
-#: refusal is tuner_routes.naming_refusal, which TagTuner's own writes ask too); reads are never refused. Every other write
+#: refusal is faces_page_routes.naming_refusal, which the Faces page's own writes ask too); reads are never refused. Every other write
 #: route is guarded, or allowed with a reason, in tests/test_write_routes_are_classified.py.
 GUARDED = frozenset((
     "/api/folder/index-start", "/api/folder/add", "/api/sync/review/include", "/api/library/bulk-edit",
@@ -61,7 +61,7 @@ def refuse_writes_while_naming():
     writes = WRITES_WHEN.get(rule[at:])
     if writes is not None and not writes(request.get_json(silent=True) or {}):
         return None     # a rehearsal reads
-    return tuner_routes.naming_refusal(library)
+    return faces_page_routes.naming_refusal(library)
 
 
 def _busy(library):

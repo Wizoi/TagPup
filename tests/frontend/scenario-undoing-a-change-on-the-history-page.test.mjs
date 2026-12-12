@@ -22,7 +22,7 @@ import { loadApp, FakeServer, flush, click, closeAllApps, fromThePill, pageExpor
 afterEach(() => closeAllApps());
 
 const LIBRARY = "hollow-farm";
-const AT = `http://localhost:8080/${LIBRARY}/workbench/#history`;
+const AT = `http://localhost:8090/${LIBRARY}/workbench/#history`;
 
 function change(id, operation, extra = {}) {
   return { id, operation, status: "applied", created: "2026-12-08 10:00:00", applied: "2026-12-08 10:00:01",
@@ -51,7 +51,6 @@ const group = (photos, members) => change(15, "add to all selected", { summary: 
  */
 async function historyPage(t, { undo = () => REHEARSED, listed = () => CHANGES, cookieJar, url = AT } = {}) {
   const server = new FakeServer()
-    .on("/api/apps", { this: "tuner", apps: {} })
     .on("/api/databases", { databases: [LIBRARY, "cedar-yard"] })
     .on(/\/api\/history\/\d+\/undo/, (u, body) => undo(Number(u.match(/history\/(\d+)\/undo/)[1]), Boolean(body && body.apply)))
     .on("/api/history", (u) => ({ library: LIBRARY, changes: listed(Number(new URL(u, "http://x").searchParams.get("limit"))) }));
@@ -278,7 +277,7 @@ describe("coming back to the page left", () => {
   /** TagPup on its port, on a folder, sharing `jar` with the History page. */
   async function tagpupOn(t, jar) {
     const server = new FakeServer()
-      .on("/api/apps", { this: "tagpup", apps: {} }).on("/api/taxonomy/tree", []).on("/api/people", []).on("/api/tags", [])
+      .on("/api/taxonomy/tree", []).on("/api/people", []).on("/api/tags", [])
       .on("/api/databases", { databases: [LIBRARY] }).on("/api/people-with-counts", []).on("/api/photos", [])
       .on("/api/folder/suggest-status", { status: "idle" })
       .on("/api/folder/scan", []);
@@ -318,7 +317,7 @@ describe("coming back to the page left", () => {
       tagpup.window.dispatchEvent(new tagpup.window.PageTransitionEvent("pageshow", { persisted: true }));
       await flush(tagpup.window, 8);
     };
-    const elsewhere = await historyPage(t, { cookieJar: jar, url: "http://localhost:8080/cedar-yard/workbench/#history",
+    const elsewhere = await historyPage(t, { cookieJar: jar, url: "http://localhost:8090/cedar-yard/workbench/#history",
                                              undo: (id, apply) => (apply ? UNDONE : REHEARSED) });
     await elsewhere.press(12);
     await elsewhere.press(12, 8);
@@ -363,9 +362,9 @@ describe("coming back to the page left", () => {
 });
 
 describe("from the other pages", () => {
-  for (const app of ["tagpup", "tagtuner"]) {
+  for (const app of ["tagpup", "faces"]) {
     test(`${app}: the rail's History goes to this library's History page`, async (t) => {
-      const server = new FakeServer().on("/api/apps", { this: "tagpup", apps: {} })
+      const server = new FakeServer()
         .on("/api/databases", { databases: [LIBRARY] }).on("/api/tags", []).on("/api/people", [])
         .on("/api/taxonomy/tree", []).on("/api/photos", []).on("/api/people-with-counts", []);
       const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/`, server });
@@ -379,7 +378,7 @@ describe("from the other pages", () => {
   }
 
   test("Settings' Elsewhere row goes to History on the same page", async (t) => {
-    const ctx = await historyPage(t, { url: `http://localhost:8080/${LIBRARY}/workbench/#settings` });
+    const ctx = await historyPage(t, { url: `http://localhost:8090/${LIBRARY}/workbench/#settings` });
     const link = [...ctx.document.querySelectorAll(".settings-elsewhere a")].find((a) => a.textContent === "History");
     assert.equal(link.getAttribute("href"), "#history");
     ctx.window.location.hash = "#history";

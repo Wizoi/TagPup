@@ -834,7 +834,7 @@ class AWholeSyncOverASlowShare(unittest.TestCase):
         watcher = watching.Watcher(lambda: [library], lambda lib: [root],
                                    lambda lib, folder: runtime.sync(lib, folder=folder, apply=False),
                                    images.is_photo, whole=recurring.sync_whole, debounce=0.5, recheck=0.2, tick=0.05)
-        app = web.create_app("tagpup", runtime=runtime, lifecycle=Lifecycle(background=runtimes.Background(
+        app = web.create_app(runtime=runtime, lifecycle=Lifecycle(background=runtimes.Background(
             [(runtimes.FOLDER_WATCHER, watcher)]), runtime=runtime))
         app.testing = True
         page = app.test_client()
@@ -920,7 +920,7 @@ class AWholeSyncReadingAMovedFolder(unittest.TestCase):
         watcher = watching.Watcher(lambda: [library], lambda lib: [root],
                                    lambda lib, folder: runtime.sync(lib, folder=folder, apply=False),
                                    images.is_photo, whole=recurring.sync_whole, debounce=0.5, recheck=0.2, tick=0.05)
-        app = web.create_app("tagpup", runtime=runtime, lifecycle=Lifecycle(background=runtimes.Background(
+        app = web.create_app(runtime=runtime, lifecycle=Lifecycle(background=runtimes.Background(
             [(runtimes.FOLDER_WATCHER, watcher)]), runtime=runtime))
         app.testing = True
         page = app.test_client()

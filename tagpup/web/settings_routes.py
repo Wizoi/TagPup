@@ -1,7 +1,7 @@
-"""A library's settings, which both apps serve alike: what the Settings page shows and
+"""A library's settings, which every page uses: what the Settings page shows and
 saves (web/workbench/settings.js; docs/ARCHITECTURE.md, phase 7.6).
 
-GET answers each setting of the library the URL names, the same on either app's port (DECISIONS 2026-12-08, SETTINGS
+GET answers each setting of the library the URL names, the same on either door (DECISIONS 2026-12-08, SETTINGS
 ARE ONE PAGE OF THE LIBRARY), with its declaration -- label, type, default, info text, whether it is locked and what
 changing it does -- in the groups the page shows. POST changes the settings it is sent, as one journaled change
 (tagpup.services.settings.change): refused with the validator's message, and nothing

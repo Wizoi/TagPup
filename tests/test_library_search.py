@@ -298,7 +298,7 @@ class ADeleteOfASearch(test_bulk_delete.Delete):
 
 class TheRoutes(unittest.TestCase):
     def test_a_search_by_get_and_by_post_and_a_refusal(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         vl = ViewLibrary(self, "library", home=home)
         vl.tree("Trips/Coast", "People/" + WREN, face_root="People")
         b = vl.photo("A", "b.jpg", taken="2020:07:01 10:00:00", tags=["Trips/Coast", "People/" + WREN])

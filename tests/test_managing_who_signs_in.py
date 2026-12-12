@@ -46,7 +46,7 @@ class ManagingWhoSignsIn(unittest.TestCase):
         self.runtime = Runtime()
 
     def app(self, door):
-        made = web.create_app("tagpup", startup=self.library, runtime=self.runtime, door=door)
+        made = web.create_app(startup=self.library, runtime=self.runtime, door=door)
         made.testing = True
         return made.test_client()
 

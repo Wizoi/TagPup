@@ -212,11 +212,11 @@ class Records(unittest.TestCase):
         own_home.for_test(self, prefix="launcher_records_")
 
     def test_a_server_says_where_it_answers_and_forgets_only_its_own(self):
-        launcher.say_where({"tagpup": 7, "tuner": 8}, OLD, TOKEN)
-        found = launcher.record(8)
+        launcher.say_where({"tagpup": 7}, OLD, TOKEN)
+        found = launcher.record(7)
         self.assertEqual((os.getpid(), OLD, TOKEN), (found["pid"], found["version"], found["token"]))
         self.assertEqual({OLD}, launcher.versions_running())
-        launcher.forget({"tagpup": 7, "tuner": 8})
+        launcher.forget({"tagpup": 7})
         self.assertIsNone(launcher.record(7))
 
     def test_a_record_left_by_a_process_that_has_ended_is_nobody(self):
@@ -305,7 +305,7 @@ class TheLaunchersMain(unittest.TestCase):
                 mock.patch.object(tagpup_web.web, "bind_all", side_effect=bind or (lambda ports, listen, remote=(): [])) as bound, \
                 mock.patch.object(tagpup_web, "open_page") as opened, \
                 mock.patch.object(tagpup_web.web, "serve", side_effect=serve) as served:
-            code = tagpup_web.main(["--open", "tagpup", "--tagpup-port", "7", "--tuner-port", "8"])
+            code = tagpup_web.main(["--open", "tagpup", "--tagpup-port", "7"])
         return code, bound, opened, served
 
     def test_it_binds_before_it_serves_and_its_record_carries_the_drain_token(self):
@@ -317,7 +317,7 @@ class TheLaunchersMain(unittest.TestCase):
             seen.append(launcher.record(7))
         code, bound, opened, served = self.main([(launcher.SERVE, False)], serve=serve)
         self.assertEqual(0, code)
-        bound.assert_called_once_with([7, 8], "local", remote=[])
+        bound.assert_called_once_with([7], "local", remote=[])
         self.assertEqual([], seen[0], "served on the sockets it bound")
         lifecycle = served.call_args[0][0][7].config["LIFECYCLE"]
         self.assertTrue(lifecycle.allows_launcher(seen[1]["token"]))
@@ -351,7 +351,7 @@ class ForReal(unittest.TestCase):
         self.home = own_home.for_test(self, prefix="launcher_real_")
         # Before anything starts: every process the test started, and theirs (#727).
         self.addCleanup(own_home.end_processes, self.home.root)
-        self.ports = {"tagpup": free_port(), "tuner": free_port()}
+        self.ports = {"tagpup": free_port()}
         self.env = dict(os.environ, TAGPUP_NO_JOBS="1", TAGPUP_NO_MODEL_WEIGHTS="1", TAGPUP_WEB_NO_WARMUP="1",
                         # The browser opens only on a first start: a test's never does.
                         TAGPUP_WEB_RELOADED="1")
@@ -367,7 +367,7 @@ class ForReal(unittest.TestCase):
         log = open(path, "wb")
         self.addCleanup(log.close)
         started = processes.start([sys.executable, os.path.join(code, "tagpup_web.py"),
-                                   "--tagpup-port", str(self.ports["tagpup"]), "--tuner-port", str(self.ports["tuner"])]
+                                   "--tagpup-port", str(self.ports["tagpup"])]
                                   + list(more), env=self.env, cwd=self.home.root, stdin=subprocess.DEVNULL,
                                   stdout=log, stderr=subprocess.STDOUT)
         self.addCleanup(lambda: started.poll() is None and processes.kill_tree(started.pid))
@@ -400,10 +400,10 @@ class ForReal(unittest.TestCase):
         new_code = self.install(NEW)
         new = self.start(new_code, "--open", "tagpup")
         wait_until(lambda: all(self.version(port) == NEW for port in self.ports.values()), 120, 0.2,
-                        what="the new version never answered on both ports:\n" + self.logs())
+                        what="the new version never answered on its port:\n" + self.logs())
         self.assertIsNotNone(old.wait(timeout=30), "the old server still runs")
         self.assertIsNone(new.poll(), "the launch that replaced it is the server")
-        found = launcher.record(self.ports["tuner"])
+        found = launcher.record(self.ports["tagpup"])
         self.assertEqual(NEW, found["version"], "the record is not the new server's")
         # What the owner sees at the launcher's window.
         said = self.said(new)
@@ -416,9 +416,9 @@ class ForReal(unittest.TestCase):
         old = self.start(old_code)
         wait_until(lambda: self.version(self.ports["tagpup"]) == OLD, 90, 0.2, "the old server to answer")
         first = self.start(new_code, "--open", "tagpup")
-        second = self.start(new_code, "--open", "tuner")
+        second = self.start(new_code, "--open", "tagpup")   # TagPup clicked twice
         wait_until(lambda: all(self.version(port) == NEW for port in self.ports.values()), 120, 0.2,
-                        what="the new version never answered on both ports:\n" + self.logs())
+                        what="the new version never answered on its port:\n" + self.logs())
         self.assertIsNotNone(old.wait(timeout=30), "the old server still runs")
         # The one that did not win opens the page of the one that did, and exits.
         wait_until(lambda: (first.poll() is None) != (second.poll() is None), 120, 0.2,
@@ -426,8 +426,7 @@ class ForReal(unittest.TestCase):
         loser = first if first.poll() is not None else second
         self.assertEqual(0, loser.returncode, self.logs())
         winner = second if loser is first else first
-        self.assertEqual({launcher.record(port)["pid"] for port in self.ports.values()},
-                         {launcher.record(self.ports["tagpup"])["pid"]})
+        self.assertEqual(NEW, launcher.record(self.ports["tagpup"])["version"], "the port's record is not the new server's")
         self.assertIsNone(winner.poll())
 
     def test_a_server_that_hangs_is_ended_once_its_tries_are_out(self):

@@ -1,7 +1,7 @@
 /**
  * A photo as large as the window allows -- the one zoom both pages use.
  *
- * TagPup zooms the open photo, to read a sign or a name tag; TagTuner zooms the photo a
+ * TagPup zooms the open photo, to read a sign or a name tag; the Faces page zooms the photo a
  * face was found in, to see the face where it sits. Each page asks for the same thing:
  * openImageZoom(original, { preview, box, opener }). The overlay is made here, once, by
  * wireImageZoom(); its look is web/common/image-zoom.css.

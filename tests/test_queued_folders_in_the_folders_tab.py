@@ -54,7 +54,7 @@ class _Tab(unittest.TestCase):
     """Pictures\\Season\\Meet 1 is indexed (two photos); the rest is on disk, not yet the library's."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.library = Library(self.home.library("library.db"))
         self.pictures = os.path.join(self.home.root, "Pictures")

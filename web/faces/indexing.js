@@ -13,8 +13,8 @@ import { refreshSidebarQuietly } from './sidebar.js';
 import { REEXAMINE_TITLE, reexamineFolderAt } from './reexamine.js';
 
 // ---- Folder indexing ---------------------------------------------------
-// TagTuner owns identity work, so it has to be able to bring new material in
-// rather than requiring a trip through TagPup first. Clustering is deliberately
+// The Faces page owns identity work, so it has to be able to bring new material in
+// rather than requiring a trip through Browse first. Clustering is deliberately
 // not requested here: it rewrites every name in the database, not just the folder
 // being added, and would discard corrections made here.
 const indexEnding = document.getElementById('index-ending');

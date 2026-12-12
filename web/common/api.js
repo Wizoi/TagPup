@@ -60,7 +60,7 @@ const RESTART_RETRY_MS = 1000;
 const FIRST_FAILURE_RETRY_MS = 1500;
 
 /** First URL parts that are no library's name: the routes (tagpup.core.library.ROUTES; tests/test_library.py holds the two alike). */
-const NOT_A_LIBRARY = ['activity', 'api', 'common', 'gui', 'gui_tagpup', 'signin', 'welcome', 'workbench'];
+const NOT_A_LIBRARY = ['activity', 'api', 'common', 'faces', 'gui', 'gui_tagpup', 'signin', 'welcome', 'workbench'];
 
 /**
  * The library a page's URL path names, or '' for none: its first part that is neither

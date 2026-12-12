@@ -62,6 +62,11 @@ function placePaneBox(face) {
 }
 
 // Populate matching details sidebar
+/** The photo a face is on, as photoFileUrl names it: by its row's id, with its path for a face that has none. */
+export function photoOf(face) {
+    return { id: face.photo_id, path: face.photo_path, mtime: face.mtime };
+}
+
 export function showFaceDetails(faceId) {
     if (state.sidebarDetailAbortController) {
         state.sidebarDetailAbortController.abort();
@@ -109,8 +114,8 @@ export function showFaceDetails(faceId) {
     // Prepare image onload
     matchingDetailImg.onload = () => placePaneBox(face);
 
-    // Load original preview
-    matchingDetailImg.src = photoFileUrl({ path: face.photo_path, mtime: face.mtime }, 512);
+    // Load original preview: by the photo's id, as the remote door asks (a path is this PC's browser's alone, #4293)
+    matchingDetailImg.src = photoFileUrl(photoOf(face), 512, { stored: true });
     // A cached image can already be complete, in which case the load event never
     // arrives and the box stays zero-sized -- with its 9999px shadow dimming the
     // whole preview behind it. Position it directly when there is nothing to wait for.

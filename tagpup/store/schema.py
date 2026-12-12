@@ -1,7 +1,7 @@
 """A library's tables, and the migrations that bring a library to them.
 
 The only place a table, a column, an index or a trigger is made. There were four:
-PhotoIndex.load, TagTuner's start-up (without the write lock), the desktop runner
+PhotoIndex.load, the Faces page's start-up (without the write lock), the desktop runner
 (whose faces table had none of the columns every screen now filters on), and the tag
 tree, which made its own table when it saved. Each carried its own idea of the schema.
 
@@ -118,7 +118,7 @@ def newer_sentence(what, found, known, recover=True):
     (`recover`), where the backups are and how to go back."""
     said = ("%s was made by a newer version of TagPup (its schema is %d; this version knows up to %d), so this "
             "version will not open it: it would misread it and write it wrong. Start the newest TagPup you have "
-            "installed (its launchers, TagPup.cmd and TagTuner.cmd, install and start the current version)."
+            "installed (its launcher, TagPup.cmd, installs and starts the current version)."
             % (what, found, known))
     return said + " " + BACKUPS_NOTE if recover else said
 

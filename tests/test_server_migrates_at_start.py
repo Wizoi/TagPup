@@ -83,8 +83,8 @@ class TheServerMigratesAtStart(unittest.TestCase):
         self.assertTrue(any("database is locked" in line for line in said.output), said.output)
 
     def test_main_starts_it_with_the_libraries_it_serves_before_serving(self):
-        # The ports are not bound: ports 1 and 2 bound for real were every run's, and a second process running this
-        # at once found them held and exited PORTS_TAKEN (docs/findings.md, #2217).
+        # The port is not bound: port 1 bound for real was every run's, and a second process running this
+        # at once found it held and exited PORTS_TAKEN (docs/findings.md, #2217).
         order = []
         with mock.patch.dict(os.environ, {"TAGPUP_WEB_NO_WARMUP": "1"}), \
                 mock.patch.object(tagpup_web.web, "bind_all", side_effect=lambda ports, listen, remote=(): []), \
@@ -92,7 +92,7 @@ class TheServerMigratesAtStart(unittest.TestCase):
                 mock.patch.object(library_actions, "bring_up_to_date_in_background",
                                   side_effect=lambda libraries: order.append(("bring", [lib.path for lib in libraries]))), \
                 mock.patch.object(tagpup_web.web, "serve", side_effect=lambda *a, **k: order.append(("serve",))):
-            self.assertEqual(0, tagpup_web.main(["--tagpup-port", "1", "--tuner-port", "2"]))
+            self.assertEqual(0, tagpup_web.main(["--tagpup-port", "1"]))
         self.assertEqual("bring", order[0][0])
         self.assertEqual(sorted(os.path.normcase(p) for p in self.behind), sorted(os.path.normcase(p) for p in order[0][1]))
         self.assertEqual(("serve",), order[1])
@@ -129,7 +129,7 @@ REQUESTS = 24   # more than the server's sixteen threads
 
 class ALibraryBeingMigrated(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.held = [self.home.library(name) for name in ("harbour.db", "regatta.db")]
         current = self.home.library("library.db")
         for path in self.held + [current]:

@@ -13,9 +13,9 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, FakeServer, click, closeAllApps, pageSource } from "./harness.mjs";
 
-// The page is modules now (web/tuner/); the button and its label are in whichever
+// The page is modules now (web/faces/); the button and its label are in whichever
 // holds them.
-const SOURCE = pageSource("tagtuner");
+const SOURCE = pageSource("faces");
 
 function block(startMarker, length = 1400) {
   const at = SOURCE.indexOf(startMarker);
@@ -51,8 +51,8 @@ describe("Select All is one pass over the grid", () => {
       })
       .on("/api/people-with-counts", [])
       .on("/api/people", []);
-    const { window, document } = await loadApp("tagtuner", {
-      t, server, url: "http://localhost:8080/ridge-track/?mode=unmatched-faces&person=Unknown%20Faces",
+    const { window, document } = await loadApp("faces", {
+      t, server, url: "http://localhost:8090/ridge-track/faces/?mode=unmatched-faces&person=Unknown%20Faces",
     });
     await new Promise((r) => window.setTimeout(r, 140));
     const button = document.getElementById("btn-matching-select-all");

@@ -62,7 +62,7 @@ class NewPerson(unittest.TestCase):
 
     def setUp(self):
         files_table.standing_in(self)       # naming a face puts the person on its photo (#861)
-        self.app, self.home = web_client.app_for(self, "tuner")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.db_path = self.home.library("library.db")
         conn = db.connect(self.db_path)

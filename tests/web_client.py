@@ -1,7 +1,7 @@
 """A TagPup or TagTuner app for a test: a home of its own, a library made in it, and
 Flask's test client -- no server, no port, no sleeps (docs/ARCHITECTURE.md, phase 5).
 
-    app, home = web_client.app_for(self, "tagpup")
+    app, home = web_client.app_for(self)
     client = app.test_client()
     client.get("/library/api/databases")
 
@@ -20,7 +20,7 @@ from tagpup.web import app as web  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 
 
-def app_for(testcase, kind, startup="library.db", pages=None, runtime=None):
+def app_for(testcase, startup="library.db", pages=None, runtime=None):
     """(the app, its home). The app is in testing mode: a route that raises, raises.
     `runtime` is the process's models and index queues the app is given (tagpup.runtime), or one of its own."""
     home = own_home.for_test(testcase)
@@ -29,6 +29,6 @@ def app_for(testcase, kind, startup="library.db", pages=None, runtime=None):
         db_path = home.library(startup)
         library_actions.create(db_path)
         library = Library(db_path)
-    app = web.create_app(kind, startup=library, pages=pages, runtime=runtime or Runtime())
+    app = web.create_app(startup=library, pages=pages, runtime=runtime or Runtime())
     app.testing = True
     return app, home

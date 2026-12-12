@@ -69,7 +69,7 @@ logger = logging.getLogger(__name__)
 
 def machine():
     """This machine's map of the roots (machine_roots.json in the TagPup home), as the services take it
-    (tagpup.services.roots.Machine; they do not import tagpup.config): the one constructor, for TagTuner's Roots, the
+    (tagpup.services.roots.Machine; they do not import tagpup.config): the one constructor, for the Faces page's Roots, the
     CLI's `roots` and a library made with its root (tagpup.web.libraries)."""
     return roots_service.Machine(tagpup_config.machine_roots, tagpup_config.add_machine_root,
                                  tagpup_config.machine_roots_path, tagpup_config.set_location)
@@ -374,7 +374,7 @@ def index_folder(library, subfolders=True):
     """How this process adds a folder to `library` from its index queue: the CLI's `index`
     in a process of its own, from this code (tagpup.services.indexing.index_folder); with
     its subfolders unless not `subfolders`. The CLI matches the faces an index made with the named ones and writes
-    nothing (tagpup.services.indexing.NEW_FACES): the same for both apps' index routes, TagPup's Add and sync's. Runs on
+    nothing (tagpup.services.indexing.NEW_FACES): the same for every index route, TagPup's Add and sync's. Runs on
     the queue's thread, with the library it was handed. The
     rows it writes move the photos counter, which lets TagPup's cached scan of the folder go (FolderCache; #341)."""
     def index(folder, report):
@@ -691,7 +691,7 @@ class Runtime:
             return sync_service.sync(library, folder, apply, opened, queue, roots=settings.roots, ignored=settings.ignored)
 
     def add(self, library, folders):
-        """Add `folders` to `library` as the person asked (tagpup.services.libraries.add: TagPup's Add, TagTuner's
+        """Add `folders` to `library` as the person asked (tagpup.services.libraries.add: TagPup's Add, the Faces page's
         folder manager), each queued on this runtime's index queue with its subfolders as new work: a folder added is
         new by definition, so its job waits ahead of any that only re-checks (IndexQueue.start's `new`;
         docs/plans/new-work-first.md)."""

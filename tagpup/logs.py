@@ -18,7 +18,7 @@ process writes its log quietly (to_file's `quiet`): its stdout and stderr are th
 its parent turns into a progress bar, where logging's "--- Logging error ---" showed.
 
 Two groups of file (group_of): a program's own log (SYSTEM: the web server, its console, the
-MCP server, TagTuner), which rotates and never grows past its copies; and a run's (RUN: each
+MCP server, the Faces page), which rotates and never grows past its copies; and a run's (RUN: each
 run of the indexer, each run of a one-off script, each failed test run), which keep coming. The runs' logs are kept the
 last KEEP_RUN_LOGS of each library and kind, removed as the server starts (retire_run_logs;
 owner, DECISIONS 2026-10-28); a failed test run's are tools/run_tests.py's, which keeps ten. The Activity page lists

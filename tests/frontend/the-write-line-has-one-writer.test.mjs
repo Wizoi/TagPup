@@ -32,7 +32,7 @@ const code = (source) => source.split("\n").map((line) => line.replace(/\/\/.*$/
 /** Every module of the pages, {"tagpup/edits.js": its code}. */
 function modules() {
   const found = {};
-  for (const dir of ["tagpup", "common", "tuner"]) {
+  for (const dir of ["tagpup", "common", "faces"]) {
     const folder = new URL(`${dir}/`, WEB);
     for (const name of readdirSync(folder).filter((each) => each.endsWith(".js"))) {
       found[`${dir}/${name}`] = code(readFileSync(new URL(name, folder), "utf-8"));

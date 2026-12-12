@@ -1,7 +1,7 @@
 # TagPup architecture
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
 ---
 
 This is a **map**: what each layer and package owns, the data model on one page, the processes and
@@ -99,7 +99,7 @@ Each time the codebase gained a single owner with a guard test (`db.py`, `paths.
 ## Layers
 
 ```
-   TagPup page    TagTuner page            web/: ES modules sharing web/common/
+   TagPup pages   Faces page               web/: ES modules sharing web/common/
          \            /
    one web server (tagpup.web)     CLI (tagpup_cli.py)  scripts/, tools/
                 \                        |                  /
@@ -223,7 +223,7 @@ tagpup/                config (where the libraries are), logs, runtime (composit
 tagpup_cli.py          the CLI (the whole of it; no module under tagpup/)
 tagpup_web.py          the one server's launcher
 web/                   the pages (ES modules, no build step): common/ (api, paths, vocabulary, validate, dom,
-                       dialog, press, tag-editor, changed-elsewhere, undo-answer, rail), tagpup/, tuner/, activity/,
+                       dialog, press, tag-editor, changed-elsewhere, undo-answer, rail), tagpup/, faces/, activity/,
                        workbench/
 scripts/               programs to run (install_app, sandbox, measure_*, maintenance scripts); nothing imports from it
 tools/                 development tools: run_tests, affected_tests, test_map, covered_unittest, timed_unittest, doctor,
@@ -238,13 +238,15 @@ programs only. A moved module takes every importer with it and leaves nothing at
 
 ## Processes, servers and apps
 
-- **One server, two apps.** One Flask app per page from one factory (`tagpup.web.app.create_app`), served by
-  one Waitress process: TagPup (Home, which is On This Day; browse, tag, the library views, search) on port 8090 and TagTuner
-  (People: Identify Faces, Review People) on 8080. Both apps serve the Roots dialog (`tagpup/web/roots_routes.py`) and
+- **One server, one app.** One Flask app per door from one factory (`tagpup.web.app.create_app`), served by
+  one Waitress process on port 8090: TagPup's pages (Home, which is On This Day; browse, tag, the library views, search) and
+  the Faces page (`/<library>/faces/`, `web/faces/`, `tagpup/web/faces_page_routes.py`: Identify Faces, Review People), which was
+  an app of its own, TagTuner, on 8080 until 2026-12-11 (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP). It is a page of
+  TagPup's on both doors, not a door of its own. The app serves the Roots dialog (`tagpup/web/roots_routes.py`) and
   a library's workbench page (its Settings, History and Tags, `tagpup/web/workbench_routes.py`). The library comes from the URL. It listens on this
-  PC only (127.0.0.1 and ::1). **Two doors** (docs/plans/logins-roles-and-public-access.md): one app per (kind, door),
-  `by_port` picking by the port. The local door (8090, 8080) trusts this PC as before; the remote door (8091, 8081,
-  `tagpup_web.REMOTE_PORTS`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
+  PC only (127.0.0.1 and ::1). **Two doors** (docs/plans/logins-roles-and-public-access.md): one app per door,
+  `by_port` picking by the port. The local door (8090) trusts this PC as before; the remote door (8091,
+  `tagpup_web.REMOTE_PORT`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
   answers a signed-in person: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
   cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
   `security.guard`), its sign-in pages `web/signin/`; identity add-ons `tagpup/web/identity/` (none yet). Also served: the Activity page (`/activity/`, the
@@ -312,7 +314,7 @@ when a library is made (`libraries.create(root=)`, no rows to convert) or later 
 (`services/roots.set_root`, `remove_root`: one journaled change that converts every row under the root's place,
 `store/roots_convert.py`; DECISIONS 2026-12-03); roots may nest, the deeper one wins (`paths.Roots.locate`). The setting
 `library.roots` ("Root folders") is the folders sync walks, a separate list that stays: `set_root` adds the root's place
-to it in the same change and `remove_root` keeps it. The dialog's routes (`tagpup/web/roots_routes.py`) are served by both apps.
+to it in the same change and `remove_root` keeps it. The dialog's routes (`tagpup/web/roots_routes.py`) are the one app's.
 
 | Kind | Tables | Written by |
 |---|---|---|
@@ -409,12 +411,12 @@ same transaction (`store/derived.py`, `people.tree_edit`).
 
 ## Frontend
 
-- `web/workbench/` is the library's own pages beside the apps (Settings, History, Tags; docs/plans/workbench-cut-3-the-rail.md),
-  one page whose view is chosen by the hash (`views.js`'s `VIEWS`), served by both apps at `/<library>/workbench/` through
+- `web/workbench/` is the library's own pages beside TagPup's and the Faces page (Settings, History, Tags; docs/plans/workbench-cut-3-the-rail.md),
+  one page whose view is chosen by the hash (`views.js`'s `VIEWS`), served at `/<library>/workbench/` through
   `tagpup/web/workbench_routes.py`, which is `libraries.page_blueprint` (a page served under a name of its own: its
   modules, its style and `common/`, never cached); `workbench` is a reserved name (`core.library.ROUTES`).
 - `web/common/` holds ES modules shared by the pages: `api.js` (library-aware URLs and JSON, with a read
-  retried across a server update), `batch-strip.js` (the strip of the batches of photo files), `paths.js`, `vocabulary.js`, `chrome.js` (the header every desktop page wears and its library pill), `rail.js` (the rail beside it: the pages there are, `RAIL_ENTRIES`: Home (On This Day, TagPup's page as `#today`, `showHash`), Browse, Faces (TagTuner) and Tags, and at its foot Status, History and Settings, the last three of every library and the workbench page's; each app's address from `/api/apps` (`appUrls`), a move to another page through the page's `beforeLeaving` as the pill's; built by `wireChrome`, its rules at the end of `chrome.css`; no entry before its page exists, `tests/test_every_rail_destination_is_served.py`), `job-line.js` (the running job at the header's right end, read from `/api/activity/now`; Status feeds it from its own Now poll) and `poll.js` (the one poller, with its back-off and its `said(nextAt)` callback, shared with Status), `library.js`, `validate.js` (the rules
+  retried across a server update), `batch-strip.js` (the strip of the batches of photo files), `paths.js`, `vocabulary.js`, `chrome.js` (the header every desktop page wears and its library pill), `rail.js` (the rail beside it: the pages there are, `RAIL_ENTRIES`: Home (On This Day, TagPup's page as `#today`, `showHash`), Browse, Faces (the Faces page) and Tags, and at its foot Status, History and Settings, the last three of every library and the workbench page's; each address the same server's, built from the page's own origin by `pageAddress(page, hash)`, a move to another page through the page's `beforeLeaving` as the pill's; built by `wireChrome`, its rules at the end of `chrome.css`; no entry before its page exists, `tests/test_every_rail_destination_is_served.py`), `job-line.js` (the running job at the header's right end, read from `/api/activity/now`; Status feeds it from its own Now poll) and `poll.js` (the one poller, with its back-off and its `said(nextAt)` callback, shared with Status), `library.js`, `validate.js` (the rules
   `/api/rules` publishes), `dom.js` (elements built from text), `dialog.js` (whether a dialog is open and how every one keeps the keys; the
   page's own questions, `askOwner` (its one yes/no form, `askYes`), `tellOwner` and `askName`, a Promise each, one at a time, where the browser's confirm, alert and
   prompt were: their count in web/ only goes down, `tests/frontend/no-native-dialogs.test.mjs`), `press.js` (a pill, chip, card or row the keyboard presses
@@ -426,9 +428,9 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   and sent once more with the page's base for the server to compare, `postOrSendAgain`), the tag editor (the
   workbench page's Tags view mounts it), and `changed-elsewhere.js` (the one stamp of a change made on another page
   of this browser, a cookie per host: a tag edit sent from the Tags page, every library's, and an undo that changed
-  something on the History page, its library's; TagPup and TagTuner follow both, reading again when looked at again
+  something on the History page, its library's; TagPup and the Faces page follow both, reading again when looked at again
   after one: a tab shown, Back from the browser's cache, a window given the focus).
-- `web/activity/` is the Activity page; `web/tagpup/` and `web/tuner/` have a `main.js` that only wires the
+- `web/activity/` is the Activity page; `web/tagpup/` and `web/faces/` have a `main.js` that only wires the
   page, plus one module per feature, and their mutable state in one `state` object.
 - TagPup's page writes a photo two ways and no third: a selection's edit, a folder's or a library view's, is one request of
   the library's bulk edit (`bulk-edit.js` asks, `bulk-run.js` sends); a single photo's write goes through the write queue
@@ -448,7 +450,7 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   the states (`--ok`, `--warn`, `--danger`), `--scrim` (under a mark over a photo and behind a desktop dialog, the
   same in both sets) with `--on-scrim` its words, `--photo-canvas`, the type (`--font-sans`, `--font-mono`, the
   `--text-*` steps in rem, `--weight-regular`/`--weight-strong`), the corner (`--radius`, `--radius-pill`), the tap target
-  and the motion. TagPup's, TagTuner's and the Activity page's `style.css` and the phone's `mobile.css` each import it; no
+  and the motion. TagPup's, the Faces page's and the Activity page's `style.css` and the phone's `mobile.css` each import it; no
   page holds a colour set of its own, and no stylesheet or page spells a colour, a corner or an effect but a token (words
   over a scrim are `--on-scrim`, on the amber fill `--on-accent`; a shadow is a focus ring; the phone's few left are
   counted, a count that only goes down: `tests/test_no_colour_or_corner_outside_the_theme.py`). Words in both sets read
@@ -456,13 +458,13 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   (4.1 on the page's ground). Which set a page wears is this browser's, not the library's: `web/common/theme-early.js`, a
   classic script first in each desktop page's `<head>`, reads the cookie `tagpup-theme` (the one place its name is spelled) and
   sets `data-theme` before the first paint; Settings' "This browser" row writes it (`window.tagpupTheme.choose`). A
-  cookie is per host and ignores the port, so TagPup, TagTuner and Activity on `localhost` share one choice; the
+  cookie is per host and ignores the port, so TagPup, the Faces page and Activity on `localhost` share one choice, on either door's port; the
   phone's page does not run the script and wears dark until it has a More screen (owner, 2026-12-07); no cookie is dark, and the system's preference is not followed. The desktop pages link
   `web/common/fonts.css`: IBM Plex Sans 400 and 600 and Plex Mono 400 in `web/common/fonts/` with their licence
   (`OFL.txt`), served never cached at `/common/fonts/<name>.woff2` (`tagpup/web/app.py`; `/activity/common/fonts/` by
   `activity_routes.py`), nothing from a CDN; the phone keeps the system font. `tests/test_the_pages_wear_one_theme.py`
   holds every page to it: every token a page uses defined by what it loads, no resource from another host.
-- Icons: one mechanism. Each desktop page links its own tab icon, `web/common/icons/tagpup.ico`, `tagtuner.ico` or
+- Icons: one mechanism. Each desktop page links its own tab icon, `web/common/icons/tagpup.ico` or
   `status.ico` (drawn by `tools/make_icons.py`, as the shortcuts' and the phone's PNGs are); every icon in a page is a
   `<symbol>` of the sprite `web/common/icons/icons.svg`, drawn in the words' colour by `web/common/icons.css`, named by
   `<svg class="icon"><use href="common/icons/icons.svg#name"/></svg>` in markup and `icon(name)` / `withIcon` of
@@ -476,8 +478,7 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   and its list of libraries (`listLibraries` of `library.js`, as the desktop's pill; no New library on the phone); it imports
   `api.js`, `library.js` and `roots-banner.js` as they are, so another library is another page and an update shows
   the same banner. `tagpup/web/app.py` `PHONE_FILES` serves its html, css, manifest and icons (TagPup's alone);
-  its modules are served as every page module is. It has no rail, no link to TagTuner and no `/api/apps` (through
-  Tailscale Serve the other app's address cannot be built from the request). `mobile-browse.js` walks a section a level
+  its modules are served as every page module is. It has no rail and no link to the Faces page. `mobile-browse.js` walks a section a level
   at a time, `mobile-grid.js` shows a view through library-source.js's card windows and `vgrid.js`, `mobile-photo.js`
   shows one photo large, swiped through with `web/common/swipe.js`, the swipe the desktop page uses too, and zoomed with
   `web/common/image-zoom.js`. `mobile-tabs.js` is its bar of tabs at the foot of the screen (Library, Photos, Filter):

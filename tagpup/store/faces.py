@@ -125,7 +125,7 @@ def generation(conn):
 def fingerprint(conn):
     """A cheap signature of the faces table, which moves whenever a face is added, named,
     renamed, given to someone else or excluded, a vector is written, or the library's face model is changed: a grid made of
-    one model's vectors is not another's. TagTuner caches its Identify Faces grids against it."""
+    one model's vectors is not another's. The Faces page caches its Identify Faces grids against it."""
     # SUM(excluded) matters: excluding an unnamed face changes what the queue should show
     # without changing the row count, the name count, or the maximum id, so leaving it
     # out serves a stale queue after every exclusion.
@@ -788,7 +788,7 @@ def unnamed_counts(conn, folder):
         + " AND f.name IS NULL AND f.excluded = 0 GROUP BY f.photo_id", params).fetchall(), 0))
 
 
-# ---- What TagTuner's screens read -----------------------------------------------------
+# ---- What the Faces page's screens read -----------------------------------------------------
 
 def counts_by_person(conn):
     """[(Ref, faces)] for everyone named, most faces first: a person is the node (the id), so two people called alike are two
@@ -917,7 +917,7 @@ def in_photo_with_names(conn, photo_path, key):
 def photos_with_unnamed(conn, every=False):
     """(photo_path, unnamed faces, named faces, mtime, year) of every photo
     with a face still unnamed, newest first; with `every`, of every photo with a face,
-    those whose faces are all named too (TagTuner's Show matched). An excluded face is
+    those whose faces are all named too (the Faces page's Show matched). An excluded face is
     neither: it was listed as unmatched, and a photo whose only nameless face had been
     ruled out stayed in Folder Matches for good (docs/findings.md, #642)."""
     return store_roots.natives(conn, conn.execute(
@@ -960,10 +960,10 @@ def person_page(conn, person, limit, offset, key):
 
 
 def excluded_for_review(conn):
-    """(id, photo_path, box JSON, prob, mtime, year, excluded_reason) of every
+    """(id, photo_path, box JSON, prob, mtime, year, excluded_reason, photo id) of every
     excluded face, the latest excluded first."""
     return store_roots.natives(conn, conn.execute(
-        "SELECT f.id, p.path, f.box, f.prob, p.mtime, p.year, f.excluded_reason"
+        "SELECT f.id, p.path, f.box, f.prob, p.mtime, p.year, f.excluded_reason, f.photo_id"
         " FROM faces f" + PHOTO + " WHERE f.excluded = 1 ORDER BY f.id DESC").fetchall(), 1)
 
 

@@ -44,7 +44,7 @@ class Library:
         self.db_path = self.home.library(name + ".db")
         schema.ensure(self.db_path)
         self.library = PathLibrary(self.db_path)
-        self.app = web.create_app("tagpup", startup=self.library, runtime=Runtime())
+        self.app = web.create_app(startup=self.library, runtime=Runtime())
         self.app.testing = True
         self.client = self.app.test_client()
         testcase.addCleanup(self.close)

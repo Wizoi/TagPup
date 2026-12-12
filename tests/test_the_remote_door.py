@@ -11,6 +11,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import face_rows  # noqa: E402
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 
@@ -67,8 +68,8 @@ class RemoteDoor(unittest.TestCase):
         accounts.accept_invite(self.accounts, token, PASSWORD, "test")
         return made.details["person_id"]
 
-    def app(self, door=security.REMOTE_DOOR, kind="tagpup", lifecycle=None):
-        made = web.create_app(kind, startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
+    def app(self, door=security.REMOTE_DOOR, lifecycle=None):
+        made = web.create_app(startup=self.library, runtime=self.runtime, door=door, lifecycle=lifecycle)
         made.testing = True
         return made
 
@@ -287,7 +288,102 @@ class ThePagesAskWhatTheRoleMayDo(RemoteDoor):
                 said = reply.get_json()
                 self.assertEqual((True, "admin", list(auth.CAPABILITIES)), (said["this_pc"], said["role"], said["can"]))
         self.assertEqual("library.db", client.get("/library/api/me").get_json()["library"])
-        self.assertEqual(200, self.app(security.LOCAL_DOOR, kind="tuner").test_client().get("/library/api/me").status_code)
+        self.assertEqual(200, client.get("/library/faces/").status_code, "the Faces page, at this PC's door")
+
+    def test_the_faces_page_opens_for_a_contributor_and_not_a_viewer(self):
+        """The Faces page names and excludes faces: its files are a contributor's, as the workbench's are (auth.NEEDS), so a
+        viewer is not handed a page every request of which would be refused."""
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR})
+        contributor, _ = self.signed_in("robin")
+        viewer, _ = self.signed_in("wren")
+        for path in ("/library/faces/", "/library/faces/main.js", "/library/faces/style.css",
+                     "/library/faces/common/theme.css"):
+            with self.subTest(path=path):
+                self.assertEqual(200, self.get(contributor, path).status_code)
+                self.assertEqual(403, self.get(viewer, path).status_code)
+        self.assertIn(b"<title>TagPup - Faces</title>", self.get(contributor, "/library/faces/").data)
+
+    def test_the_faces_page_naming_no_library_goes_to_choose_one_for_the_admin_alone(self):
+        """/faces/ naming no library is a contributor's rule (auth.LIBRARY_FREE), asked of the libraries the person holds:
+        the admin goes to the page that chooses one; a viewer, a contributor and one granted only another library hold
+        no library in which it is theirs, so are refused rather than handed a page that would choose for them."""
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR})
+        self.person("finch", {"meadow.db": accounts.VIEWER})
+        for login, status in (("wren", 403), ("robin", 403), ("finch", 403), ("warden", 302)):
+            client, _ = self.signed_in(login)
+            for path in ("/faces/", "/faces/main.js", "/faces/style.css"):
+                with self.subTest(login=login, path=path):
+                    reply = self.get(client, path)
+                    self.assertEqual(status, reply.status_code, reply.get_data(as_text=True)[:200])
+                    if status == 302:
+                        self.assertEqual("/", reply.headers["Location"])
+
+
+class TheFacesPageAtTheRemoteDoor(RemoteDoor):
+    """A contributor on the Faces page sees its photos: each face list and a photo's details carry the photo's id, the one
+    name a photo is asked for by at the remote door (a path is this PC's browser's alone, #4293)."""
+
+    def setUp(self):
+        super().setUp()
+        self.harbour = os.path.join(self.home.root, "harbour.jpg")
+        Image.new("RGB", (80, 60)).save(self.harbour)
+        conn = db.connect(self.library.path)
+        try:
+            # A second photo, so the first's id is not the answer by chance; face ids no photo has.
+            self.harbour_id = photo_rows.add_read(conn, self.harbour, {})
+            face_rows.add_face(conn, self.harbour, box=(5, 5, 30, 30), id=41)
+            face_rows.add_face(conn, self.harbour, box=(40, 5, 70, 30), id=42, name="Rowan Thackeray", name_source="manual")
+            face_rows.add_face(conn, self.harbour, box=(5, 35, 30, 55), id=43, excluded=1, excluded_reason="a poster")
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertNotEqual(self.photo_id, self.harbour_id)
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR})
+
+    def test_each_face_list_names_its_photo_by_id_and_the_photo_is_served_by_it(self):
+        client, _ = self.signed_in("robin")
+        rowan = self.get(client, "/library/api/people-with-counts").get_json()
+        rowan_id = next(each["person"]["id"] for each in rowan if each["name"] == "Rowan Thackeray")
+        lists = {
+            "grid": ("/library/api/unmatched-faces/person-matches", {"name": "Unknown Faces"}, 41),
+            "person": ("/library/api/person-faces", {"person_id": rowan_id, "limit": -1}, 42),
+            "excluded": ("/library/api/faces/excluded", {}, 43),
+        }
+        for kind, (route, query, face_id) in lists.items():
+            with self.subTest(kind=kind):
+                reply = self.get(client, route, query_string=query)
+                self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+                face = next(each for each in reply.get_json()["faces"] if each["id"] == face_id)
+                self.assertEqual(self.harbour_id, face["photo_id"])
+                photo = self.get(client, "/library/api/photo-file",
+                                 query_string={"id": face["photo_id"], "size": 512, "stored": 1})
+                self.assertEqual((200, "image/jpeg"), (photo.status_code, photo.mimetype))
+                by_path = self.get(client, "/library/api/photo-file",
+                                   query_string={"path": face["photo_path"], "size": 512, "stored": 1})
+                self.assertEqual(403, by_path.status_code, "a path is this PC's browser's alone")
+
+    def test_a_photos_details_carry_its_id_and_its_file_is_served_by_it(self):
+        client, _ = self.signed_in("robin")
+        details = self.get(client, "/library/api/photo-details", query_string={"path": self.harbour})
+        self.assertEqual(200, details.status_code, details.get_data(as_text=True))
+        answer = details.get_json()
+        self.assertEqual(self.harbour_id, answer["id"])
+        self.assertEqual([41, 42, 43], sorted(face["id"] for face in answer["faces"]))
+        photo = self.get(client, "/library/api/photo-file", query_string={"id": answer["id"], "size": 1024, "stored": 1})
+        self.assertEqual((200, "image/jpeg"), (photo.status_code, photo.mimetype))
+        # Kept by nothing: neither the proxy nor its edge hands the stored pixels to the next who asks (#4293).
+        self.assertEqual("private, no-store", photo.headers.get("Cache-Control"))
+        crop = self.get(client, "/library/api/face-crop", query_string={"id": 41})
+        self.assertEqual((200, "private, no-store"), (crop.status_code, crop.headers.get("Cache-Control")))
+
+    def test_at_this_pcs_own_door_a_file_with_no_row_still_opens_by_its_path(self):
+        loose = os.path.join(self.home.root, "loose.jpg")
+        Image.new("RGB", (20, 20)).save(loose)
+        client = self.app(door=security.LOCAL_DOOR).test_client()
+        details = client.get("/library/api/photo-details", query_string={"path": loose}).get_json()
+        self.assertIsNone(details["id"], "no row, no id: the page asks by its path")
+        photo = client.get("/library/api/photo-file", query_string={"path": loose, "size": 1024, "stored": 1})
+        self.assertEqual(200, photo.status_code)
 
 
 class InALibraryWithARoot(RemoteDoor):
@@ -477,7 +573,7 @@ class AServerStart(unittest.TestCase):
                 mock.patch.object(tagpup_web.runtimes, "background"), \
                 mock.patch.object(tagpup_web.web, "create_app"), \
                 mock.patch.object(tagpup_web.web, "serve"):
-            code = tagpup_web.main(["--tagpup-port", "7", "--tuner-port", "8"])
+            code = tagpup_web.main(["--tagpup-port", "7"])
         self.assertEqual(2, code)
         bind_all.assert_not_called()
         make_way.assert_not_called()
@@ -530,28 +626,17 @@ class WhateverTheRole(RemoteDoor):
                            query_string={"md": "12-11", "year": "2026", "scope": "day"})
         self.assertEqual((200, "none"), (reply.status_code, reply.get_json()["fallback"]["shown"]))
 
-    def test_this_app_is_named_on_the_pages_own_origin_never_its_loopback_port(self):
-        """The workbench's Home and Browse go to TagPup's address from /api/apps: at the remote door its own path, which the
-        browser keeps on the proxy's https name and port, not http at this PC's loopback port."""
-        made = web.create_app("tagpup", startup=self.library, runtime=self.runtime, door=security.REMOTE_DOOR,
-                              ports={"tagpup": 8091, "tuner": 8081})
-        made.testing = True
-        client, _ = self.signed_in("wren", app=made)
-        for path, own in (("/library/api/apps", "/library/"), ("/api/apps", "/")):
-            with self.subTest(path=path):
-                self.assertEqual(own, self.get(client, path, headers=SIGNED).get_json()["apps"]["tagpup"])
-
     def test_every_route_is_classified_for_roles(self):
-        """A route added to either app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
+        """A route added to the app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
         unclassified = sorted(
-            (rule.rule, method) for kind in ("tagpup", "tuner") for rule in self.app(kind=kind).url_map.iter_rules()
+            (rule.rule, method) for rule in self.app().url_map.iter_rules()
             for method in rule.methods - {"HEAD", "OPTIONS"}
             if (rule.rule, method) not in auth.NEEDS and not security.refused_by_door(rule.rule))
         self.assertEqual([], unclassified)
         self.assertEqual([], sorted(key for key in auth.BY_OP if key not in auth.NEEDS))
 
     def test_the_table_names_routes_there_are_and_nothing_this_pcs_alone(self):
-        rules = {(rule.rule, method) for kind in ("tagpup", "tuner") for rule in self.app(kind=kind).url_map.iter_rules()
+        rules = {(rule.rule, method) for rule in self.app().url_map.iter_rules()
                  for method in rule.methods}
         self.assertEqual([], sorted(key for key in auth.NEEDS if key not in rules))
         self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS if security.refused_by_door(rule)))

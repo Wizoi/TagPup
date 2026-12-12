@@ -21,7 +21,7 @@ from tagpup.store import db  # noqa: E402
 
 class Library(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree("Trips/Coast", "Trips/Lakes", "People/Wren Halloway", face_root="People")
         self.a = self.vl.photo("2024 Coast", "a.jpg", taken="2024:06:01 10:00:00", tags=["Trips/Coast", "People/Wren Halloway"])

@@ -1,4 +1,4 @@
-"""Where this machine keeps each root, and moving one: TagTuner's Roots
+"""Where this machine keeps each root, and moving one: the Faces page's Roots
 (docs/ARCHITECTURE.md, "Roots and machines"; tagpup.services.roots_sample for the sample).
 
 A root's rows say `@pictures/2024/a.jpg`; the machine's map (machine_roots.json) says where

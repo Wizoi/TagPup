@@ -57,7 +57,7 @@ def crash_at(step):
 
 class ADeleteCutShort(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.library = self.vl.library
         self.share = os.path.join(self.vl.pictures, "Share")

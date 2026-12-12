@@ -155,7 +155,7 @@ class WhenTheFacesChange(Case):
 class TheRoute(unittest.TestCase):
     def test_it_answers_id_to_face_and_nothing_for_an_empty_library(self):
         import web_client
-        app, home = web_client.app_for(self, "tuner")
+        app, home = web_client.app_for(self)
         client = app.test_client()
         self.assertEqual(client.get("/library/api/people-faces").get_json(), {})
 

@@ -46,7 +46,7 @@ async function open(app, t, { url = "http://localhost:8090/birch-lane/", databas
   return ctx;
 }
 
-for (const app of ["tagpup", "tagtuner"]) {
+for (const app of ["tagpup", "faces"]) {
   describe(`${app}: the library pill`, () => {
     for (const [where, url] of [["a library's address", "http://localhost:8090/birch-lane/"], ["no library's", "http://localhost:8090/"]]) {
       test(`at the remote door New library is not offered, at ${where}, the admin's role too`, async (t) => {
@@ -237,7 +237,7 @@ describe("tagpup: another library with a folder open", () => {
 describe("the mark", () => {
   // One dog tag on every page (docs/plans/workbench-cut-1-tree-lists-the-disk.md, 1-1): the same picture, addressed
   // beside the other common files, at a size of its own so the header does not move while it loads.
-  for (const [app, url] of [["tagpup", "birch-lane"], ["tagtuner", "birch-lane"], ["activity", "activity"]]) {
+  for (const [app, url] of [["tagpup", "birch-lane"], ["faces", "birch-lane"], ["activity", "activity"]]) {
     test(`${app}: the header wears the dog tag picture, named for nobody`, async (t) => {
       const ctx = await loadApp(app, { t, url: `http://localhost:8090/${url}/`, server: server() });
       const image = ctx.document.querySelector("#chrome .chrome-mark img");
@@ -258,11 +258,11 @@ describe("Status", () => {
     assert.equal(ctx.document.title, "TagPup - Status");
   });
 
-  // Status scrolls the document; TagPup and TagTuner scroll panes inside a shell that fills the window, where a sticky
+  // Status scrolls the document; TagPup and the Faces page scroll panes inside a shell that fills the window, where a sticky
   // header sits where it would anyway. One rule, chrome.css's, for all three (#3947: Status's own lost to it).
-  for (const [app, dir] of [["activity", "activity"], ["tagpup", "tagpup"], ["tagtuner", "tuner"]]) {
+  for (const [app, dir] of [["activity", "activity"], ["tagpup", "tagpup"], ["faces", "faces"]]) {
     test(`${app}: the header stays at the top as the page scrolls, and grows to hold what wraps (#3947, #3949)`, async (t) => {
-      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${app === "activity" ? "activity" : "birch-lane"}/`,
+      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${{ activity: "activity/", tagpup: "birch-lane/", faces: "birch-lane/faces/" }[app]}`,
         server: server(), before: withStylesheets(dir) });
       const style = ctx.window.getComputedStyle(ctx.document.getElementById("chrome"));
       assert.equal(style.position, "sticky");

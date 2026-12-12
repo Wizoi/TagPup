@@ -98,7 +98,7 @@ class ALongLivedProcessAndANewerApp(unittest.TestCase):
             schema.ensure(self.path)
 
     def test_the_server_answers_409_under_the_library_after_the_bound(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         path = home.library("library.db")
         schema.forget()
         client = app.test_client()

@@ -72,7 +72,7 @@ class SuggestRunsOnItsThreadForItsLibrary(unittest.TestCase):
 
     def setUp(self):
         self.models = FakeModels()
-        self.app, self.home = web_client.app_for(self, "tagpup", startup=self.STARTUP, runtime=self.models)
+        self.app, self.home = web_client.app_for(self, startup=self.STARTUP, runtime=self.models)
         self.client = self.app.test_client()
         self.other = Library(self.home.library(self.OTHER))
         library_actions.create(self.other.path)

@@ -304,7 +304,7 @@ class NeedsYouInTheMorning(_Libraries):
         self.assertIn("run it now", held["next_step"])
         self.assertEqual("RuntimeError: the walk stopped", found[2]["items"][1]["sentence"])
 
-        app = web.create_app("tagpup", runtime=self.runtime,
+        app = web.create_app(runtime=self.runtime,
                              lifecycle=Lifecycle(background=runtimes.Background([]), runtime=self.runtime))
         app.testing = True
         reply = app.test_client().get("/api/activity/jobs?runs=1")

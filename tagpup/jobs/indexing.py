@@ -4,7 +4,7 @@ Indexing is GPU-bound, so a library's folders are indexed one at a time: two at 
 not go twice as fast so much as make each other crawl. Asking for ten should still be
 one action, not a wait beside the machine between each.
 
-TagTuner had this queue. TagPup started a thread per folder, so two folders asked for
+The Faces page had this queue. TagPup started a thread per folder, so two folders asked for
 together were indexed at once. A runtime -- one a process -- has one queue per library file
 (tagpup.runtime.Runtime.index_queues), which lasts as long as it: what waits is not saved
 (docs/ARCHITECTURE.md, the `jobs` table).

@@ -48,7 +48,7 @@ class AddingAFolderSaysItsRoot(unittest.TestCase):
         self.assertFalse(made.refused, made.refused)
         library_actions.create(self.home.library("plain.db"))
         self.library = Library(self.home.library("club.db"))
-        app = web.create_app("tagpup", startup=self.library, runtime=runtimes.Runtime())
+        app = web.create_app(startup=self.library, runtime=runtimes.Runtime())
         app.testing = True
         self.client = app.test_client()
         for name, place in (("cross-country", self.cross_country), ("parkrun", self.parkrun)):

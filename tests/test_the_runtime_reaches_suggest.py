@@ -30,7 +30,7 @@ from tagpup.services import settings as library_settings  # noqa: E402
 class TheRuntimeReachesSuggest(unittest.TestCase):
     def setUp(self):
         self.runtime = mock.Mock()
-        self.app, self.home = web_client.app_for(self, "tagpup", runtime=self.runtime)
+        self.app, self.home = web_client.app_for(self, runtime=self.runtime)
         self.client = self.app.test_client()
         self.folder = os.path.join(self.home.root, "Photos", "Harbour Walk")
         os.makedirs(self.folder)

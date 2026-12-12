@@ -36,7 +36,7 @@ COVERS_REPLIES = page_fixtures.path_of("covers_replies.json")
 
 class BrowseRowCovers(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree("Trips/Coast", "Trips/Empty", WREN, face_root="People")
@@ -162,7 +162,7 @@ class TheCoversThePageReads(unittest.TestCase):
     def test_the_covers_reply_the_page_reads_is_written_for_its_test(self):
         # Two photos made as the indexer records a read of each, the second the found row's, so the fixture's id is not
         # the first a library gives; `Empty` holds none.
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         vl = ViewLibrary(self, "library", home=home)
         vl.photo("Lake", "reeds.jpg")
         dawn = vl.photo("Coast", "dawn.jpg", "2024:01:05 07:00:00")

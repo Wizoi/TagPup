@@ -162,7 +162,7 @@ describe("zooming the photo", () => {
     // The overlay's rules are written once, for both pages, and both pages load them.
     const shared = fs.readFileSync(path.join(REPO_ROOT, "web", "common", "image-zoom.css"), "utf8");
     assert.match(shared, /\.image-zoom-overlay\s*\{[^}]*cursor:\s*zoom-out/);
-    for (const app of ["tagpup", "tuner"]) {
+    for (const app of ["tagpup", "faces"]) {
       const html = fs.readFileSync(path.join(REPO_ROOT, "web", app, "index.html"), "utf8");
       assert.match(html, /common\/image-zoom\.css/, `${app} does not load the shared zoom styles`);
     }

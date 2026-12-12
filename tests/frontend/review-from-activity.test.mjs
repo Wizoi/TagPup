@@ -1,7 +1,7 @@
 /**
  * The Activity page's link to a library's folders to review opens TagTuner on it with
  * `?review=1`, and TagTuner opens its Folders to review dialog as it starts
- * (web/tuner/review.js). Opened without it, the dialog waits for its button or the notice.
+ * (web/faces/review.js). Opened without it, the dialog waits for its button or the notice.
  * And both pages' rail goes to the Activity page, its Status, under no library.
  */
 import { test, describe, afterEach } from "node:test";
@@ -14,7 +14,6 @@ const LIBRARY = "ridge-track";
 
 function tunerServer() {
   return new FakeServer()
-    .on("/api/apps", { this: "tuner", apps: {} })
     .on("/api/taxonomy/tree", [])
     .on("/api/databases", { databases: [LIBRARY] })
     .on("/api/people-with-counts", [])
@@ -27,7 +26,7 @@ function tunerServer() {
 describe("TagTuner opened from the Activity page", () => {
   test("with ?review=1 it opens Folders to review as it starts", async (t) => {
     const server = tunerServer();
-    const { document, window } = await loadApp("tagtuner", { t, server, url: `http://localhost:8080/${LIBRARY}/?review=1` });
+    const { document, window } = await loadApp("faces", { t, server, url: `http://localhost:8090/${LIBRARY}/faces/?review=1` });
     await flush(window, 8);
     const modal = document.getElementById("review-modal");
     assert.ok(modal && !modal.classList.contains("hidden"), "the dialog did not open");
@@ -36,7 +35,7 @@ describe("TagTuner opened from the Activity page", () => {
 
   test("without it, the dialog waits to be asked", async (t) => {
     const server = tunerServer();
-    const { document, window } = await loadApp("tagtuner", { t, server, url: `http://localhost:8080/${LIBRARY}/` });
+    const { document, window } = await loadApp("faces", { t, server, url: `http://localhost:8090/${LIBRARY}/faces/` });
     await flush(window, 8);
     const modal = document.getElementById("review-modal");
     assert.ok(!modal || modal.classList.contains("hidden"));
@@ -45,7 +44,7 @@ describe("TagTuner opened from the Activity page", () => {
 });
 
 describe("both pages' rail goes to the Activity page", () => {
-  for (const app of ["tagpup", "tagtuner"]) {
+  for (const app of ["tagpup", "faces"]) {
     test(`${app}'s Status is the Activity page, under no library`, async (t) => {
       const server = tunerServer().on("/api/tags", []);
       const { document } = await loadApp(app, { t, server });

@@ -41,7 +41,7 @@ NAME = "harbour"
 @unittest.skipUnless(WINDOWS, "spellings below are Windows paths")
 class MakingALibraryWithARoot(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.photos = os.path.join(self.home.root, "Harbour Photos")
         rl.make_jpeg(os.path.join(self.photos, "2025 Regatta", "IMG_0001.jpg"))

@@ -98,9 +98,9 @@ async function openGrid(t, statuses) {
     .on("/api/people-with-counts", [])
     .on("/api/people", []);
 
-  const { window, document } = await loadApp("tagtuner", {
+  const { window, document } = await loadApp("faces", {
     server,
-    url: `http://localhost:8080/photo_index/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+    url: `http://localhost:8090/photo_index/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
     t,
   });
   return { window, document, server };

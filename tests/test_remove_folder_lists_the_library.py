@@ -27,7 +27,7 @@ from tagpup.store import db  # noqa: E402
 
 class RemoveFolderListsTheLibrary(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tuner")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.photos = tempfile.mkdtemp(prefix="remove_folder_photos_")
         self.addCleanup(shutil.rmtree, self.photos, True)
@@ -122,7 +122,7 @@ class RemoveFolderListsTheLibrary(unittest.TestCase):
         self.assertNotIn(paths.stored(self.gone), self.folders())
 
     def test_a_library_with_no_photos_lists_none(self):
-        app, _home = web_client.app_for(self, "tuner")
+        app, _home = web_client.app_for(self)
         reply = app.test_client().get("/library/api/folder/indexed")
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertEqual(reply.get_json(), {"folders": []})

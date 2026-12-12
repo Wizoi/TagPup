@@ -48,7 +48,7 @@ def respelled(reply):
 
 class OpeningToday(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.harbour = ViewLibrary(self, "library", home=self.home)
         self.meadow = ViewLibrary(self, "meadow", home=self.home)
@@ -185,7 +185,7 @@ class HidingFromTodaysPage(unittest.TestCase):
     the Hidden sheet, an unhide, and a hide of a photo the library does not hold."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.vl.tree("Trips/Coast", WREN, face_root="People")

@@ -32,7 +32,7 @@ class Machine:
     `add(name, location)` writes the root into it (True if written, False if it already places
     the root there), `path()` where the file is. tagpup.config's machine_roots,
     add_machine_root and machine_roots_path. `set_location(name, location, expected=, must_exist=)`
-    moves a root it already places (tagpup.config; TagTuner's Roots, tagpup.services.roots_location);
+    moves a root it already places (tagpup.config; the Faces page's Roots, tagpup.services.roots_location);
     none where the entry point does not move roots."""
     roots: Callable
     add: Callable

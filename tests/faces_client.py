@@ -5,8 +5,8 @@ The old tests started a socket server per class on a free port and slept a secon
 it to bind, or built a handler with no socket and called its methods by name. Both are
 one app here, on a library the test made:
 
-    app = tuner_client.app_on(db_path)
-    status, body = tuner_client.Requests(app).post("/api/face/match", {...})
+    app = faces_client.app_on(db_path)
+    status, body = faces_client.Requests(app).post("/api/face/match", {...})
 
 A request naming no library goes to the one the app was started on, so the paths are
 the ones the page asks for. What the server keeps of a library between requests --
@@ -23,14 +23,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
-from tagpup.web import tuner_routes  # noqa: E402
+from tagpup.web import faces_page_routes  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 
 
 def app_on(db_path, runtime=None):
     """The TagTuner app started on the library at `db_path`, given `runtime` (tagpup.runtime.Runtime), or one of its own. In
     testing mode: a route that raises, raises."""
-    app = web.create_app("tuner", startup=Library(db_path), runtime=runtime or Runtime())
+    app = web.create_app(startup=Library(db_path), runtime=runtime or Runtime())
     app.testing = True
     return app
 
@@ -39,13 +39,13 @@ def forget(db_path):
     """Drop what the server keeps of this library: its cached grids and queue, and any
     grid's progress. Its index queue is its app's runtime's (Runtime.index_queues)."""
     library = Library(db_path)
-    tuner_routes.identify_cache.forget(library)
-    tuner_routes.identify_progress.forget(library)
+    faces_page_routes.identify_cache.forget(library)
+    faces_page_routes.identify_progress.forget(library)
 
 
 def grid_cache(db_path):
     """The library's Identify Faces cache (tagpup.jobs.identify.GridCache)."""
-    return tuner_routes.identify_cache.of(Library(db_path))
+    return faces_page_routes.identify_cache.of(Library(db_path))
 
 
 def _answer(reply):

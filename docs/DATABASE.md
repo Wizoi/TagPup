@@ -1,7 +1,7 @@
 # TagPup Database Specification
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
 ---
 
 TagPup uses an SQLite database (by default stored at `data/photo_index.db`) to manage photo metadata, each photo's CLIP vectors, detected face crops and identity assignments.
@@ -81,7 +81,7 @@ Stores details of faces detected within photos, including face crop coordinates,
 | `box` | TEXT | | JSON-serialized bounding box coordinates `[x1, y1, x2, y2]`. |
 | `name` | TEXT | INDEXED (first of `idx_faces_person`, with `tag_id`) | The person's name, a CACHE of their node's leaf (`tag_taxonomy.name`), kept in step with `tag_id` by every writer and by a rename in the tree (stage 2, part B); `NULL` if unmatched. A face with a `name` and no `tag_id` is a row from before names had ids: no writer makes one now (DECISIONS 2026-10-11, identity is the id only), it is not counted as a person, and the doctor lists it. |
 | `prob` | REAL | | The detector's confidence score (SCRFD's). |
-| `name_source` | TEXT | | Who decided `name`. `'manual'` marks a decision made by a person in TagTuner — including a deliberate unmatch, which is stored as `name = NULL` with this column set. `cluster-faces` re-derives every other name from scratch but preserves manual rows and uses them as anchors. `NULL` means the name was assigned automatically and may be revised. |
+| `name_source` | TEXT | | Who decided `name`. `'manual'` marks a decision made by a person on the Faces page — including a deliberate unmatch, which is stored as `name = NULL` with this column set. `cluster-faces` re-derives every other name from scratch but preserves manual rows and uses them as anchors. `NULL` means the name was assigned automatically and may be revised. |
 | `excluded` | INTEGER | DEFAULT 0 | `1` marks a face as not-a-person: a passer-by in a crowd shot, or a detection that is not a face at all. Excluded faces are dropped before identity resolution runs, and are hidden from match suggestions and the Identify Faces queue, so they cannot cluster, vote, or pull a person's centroid around. Reversible. |
 | `excluded_reason` | TEXT | | Free text recorded alongside `excluded`, e.g. `stranger`, `bad crop`. |
 | `tag_id` | INTEGER | INDEXED (with `name`) | The person: the id of the `tag_taxonomy` node with `has_face` set, not a root and with no node under it (a branch tag is not a person, *owner, 2026-10-04*) that this face is (ARCHITECTURE.md, "Identity by id" and "People by id, stage 2"). **Since part B it is the key** and `name` its cache: two people called alike are two ids; NULL for no name, or a name no such node is called (or two are, with no id chosen). Written by every writer of a face's person (`tagpup/store/faces.py`, always through `tagpup/store/person_ids.py`), by `person_ids.follow_*` when the tree renames or moves a person, and by the journal (recorded and undone as a column of its own, `name` beside it its cache: `journal.cache_columns`; a row recorded with a name and no `tag_id` is given the id its name is by the settle that follows the write, `person_ids`). A node a face names cannot be deleted, on any connection: the trigger `person_tag_not_deleted_while_named`; the tree operations unname or repoint first (`delete` with `force` unnames; a merge repoints). `idx_faces_person` is on (`name`, `tag_id`): the pairs come out of the index alone, and it serves every lookup by `name`. `idx_faces_tag` on (`tag_id`) serves a lookup by id (`WHERE tag_id = ?` scanned `idx_faces_person` whole before it, findings #1013; on a copy of photo_index it is `SEARCH faces USING COVERING INDEX idx_faces_tag`). The doctor's `face_person_ids_out_of_step` ("faces whose name is not their person's") finds a face whose name is not its node's leaf, an id of a node that is gone, or a name that is one person's and holds no id; `tools/doctor.py --rebuild-derived --apply` puts it right. |
@@ -129,11 +129,11 @@ Each face's crop, a JPEG no larger than 256 px on a side, cut when the face is d
 | `jpeg` | BLOB | NOT NULL | The crop. |
 
 ### 7. `generations` Table
-Counters that move whenever a table changes, whoever changes it: TagPup, TagTuner, the CLI or a script. A cache stores the generations it was built at and is current while they have not moved (`tagpup.store.generations`). Triggers made by `tagpup.store.schema` bump them:
+Counters that move whenever a table changes, whoever changes it: TagPup, the Faces page, the CLI or a script. A cache stores the generations it was built at and is current while they have not moved (`tagpup.store.generations`). Triggers made by `tagpup.store.schema` bump them:
 
 - `photos`: every insert, delete and update of a photo row (`generation_photos_insert`, `_delete`, `_update`). The Suggest index reloads when it moves.
 - `faces`: every insert and delete, and every update of `name`, `tag_id`, `name_source`, `excluded` or `photo_id` (`tag_id` too: a face given to another person called alike changes no name), and every insert, update and delete of a face's vector in `face_embeddings` (`generation_face_embeddings_insert`, `_update`, `_delete`). Caching a crop does not move it. Identify Faces keys its queue and match lists on it.
-- `taxonomy`: every insert and delete in `tag_taxonomy`, and every update of `tag`, `name`, `parent_id` or `has_face`. TagPup keys who the tree says each person is on it, and so sees TagTuner's edits.
+- `taxonomy`: every insert and delete in `tag_taxonomy`, and every update of `tag`, `name`, `parent_id` or `has_face`. TagPup keys who the tree says each person is on it, and so sees the Faces page's edits.
 
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -293,7 +293,7 @@ The columns are `job_runs`'; the run's `changed` is JSON counts and ids, never a
 | `rows`, `from_files`, `relinked`, `removed`, `removed_faces`, `removed_named`, `queued_folders` | What it changed: the rows the change wrote, `from_files`, `relinked` and `removed` (the rows of files confirmed gone) among them, the faces and named faces the removed rows took with them, and the folders of new files put on the index queue. |
 
 ### 17. `added_folders` Table
-The folders the library was asked to add (`tagpup.store.added_folders`): TagPup's Add to <library>, TagTuner's Add Folder, the CLI's `index`. A folder is the library's when it holds a photo directly in it, or when it -- or a folder above it added with its subfolders -- is here: Suggest may start in it before the index has read a photo, and a row is made for a photo as it is used (`photos.ensure_row`). Adding made a row for every photo under the folder instead, tens of thousands for a large tree, which sync then read again. A record of what was asked, not journaled, as indexing is not; removing a folder from the library forgets what was added at or under it.
+The folders the library was asked to add (`tagpup.store.added_folders`): TagPup's Add to <library>, the Faces page's Add Folder, the CLI's `index`. A folder is the library's when it holds a photo directly in it, or when it -- or a folder above it added with its subfolders -- is here: Suggest may start in it before the index has read a photo, and a row is made for a photo as it is used (`photos.ensure_row`). Adding made a row for every photo under the folder instead, tens of thousands for a large tree, which sync then read again. A record of what was asked, not journaled, as indexing is not; removing a folder from the library forgets what was added at or under it.
 
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -550,9 +550,9 @@ flowchart TD
         C["python tagpup_cli.py cluster-faces"]
     end
 
-    subgraph Web App [TagTuner Interface]
+    subgraph Web App [Faces Page]
         D["tagpup_web.py (the one server)"]
-        E["web/tuner/main.js (Web UI)"]
+        E["web/faces/main.js (Web UI)"]
     end
 
     subgraph DB [SQLite Database: photo_index.db]
@@ -576,4 +576,4 @@ flowchart TD
 ```
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)

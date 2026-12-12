@@ -215,7 +215,7 @@ class TheSwitchWaitsForTheVectors(_Libraries):
             self.assertEqual(before, rows_of(harbour.path))
 
     def test_the_page_is_told_the_counts_of_a_switch_it_is_allowed(self):
-        app, home = web_client.app_for(self, "tuner", startup="harbour.db")
+        app, home = web_client.app_for(self, startup="harbour.db")
         reply = app.test_client().post("/harbour/api/settings", json={"values": TO_NEW, "acknowledged": ["clip"]})
         self.assertEqual(200, reply.status_code, reply.get_json())
         counts = reply.get_json()["photo_vectors"]

@@ -18,7 +18,7 @@ from tagpup.files import field_values  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.services import batches, tags  # noqa: E402
 from tagpup.store import taxonomy  # noqa: E402
-from tagpup.web import lifecycle, tuner_routes  # noqa: E402
+from tagpup.web import lifecycle, faces_page_routes  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 
 OLD, NEW = "Trips/Coast", "Trips/Shore"
@@ -179,7 +179,7 @@ class PersonRename(T.Bulk):
         self.assertEqual([stuck], [each["path"] for each in result.details["failed_photos"]])
         self.assertTrue(taxonomy.find(self.library.path, "People/" + self.NAME))
         with self.app.app_context():
-            reply = tuner_routes.not_renamed(result).get_json()
+            reply = faces_page_routes.not_renamed(result).get_json()
         self.assertEqual((False, False), (reply["success"], reply["renamed"]))
 
     def test_stopped_after_the_first_chunk_the_person_keeps_their_node_until_it_is_made_again(self):

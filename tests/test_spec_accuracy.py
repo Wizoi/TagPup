@@ -1,11 +1,12 @@
-"""Guards that the API specifications match the servers they describe.
+"""Guards that the API specifications match the server they describe.
 
 The specs drifted from the code in five places before anyone noticed, and the drift was
 only found by writing tests against the documented contract and watching them fail. That
 is an expensive way to discover a stale document, so the agreement is checked directly.
 
 Three properties are enforced:
-  1. Every implemented `/api/...` route appears in the matching spec.
+  1. Every implemented `/api/...` route appears in one of the specs of the one app: Browse's and the other pages'
+     (docs/SPEC_TAGPUP_GUI.md) or the Faces page's (docs/SPEC_FACES.md), which share its routes.
   2. Every route named in a spec is actually implemented.
   3. Every request parameter a spec documents is one the handler reads.
 And for the CLI: every command of tagpup_cli.py has a heading in docs/SPEC_TAGPUP_CLI.md, and every heading
@@ -22,10 +23,10 @@ import unittest
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WORKSPACE_DIR)
 
-#: Each app (tagpup.web.app.create_app) and its spec.
-SERVER_SPEC_PAIRS = (
-    ("tagpup", os.path.join(WORKSPACE_DIR, "docs/SPEC_TAGPUP_GUI.md")),
-    ("tuner", os.path.join(WORKSPACE_DIR, "docs/SPEC_TAGTUNER.md")),
+#: The specs of the one app (tagpup.web.app.create_app): a route is documented in either.
+SPECS = (
+    os.path.join(WORKSPACE_DIR, "docs/SPEC_TAGPUP_GUI.md"),
+    os.path.join(WORKSPACE_DIR, "docs/SPEC_FACES.md"),
 )
 
 #: How a Flask route reads its request: the JSON body as `body`, the query as
@@ -34,10 +35,10 @@ FLASK_BODY = re.compile(r'body\.get\(\s*"([^"]+)"')
 FLASK_QUERY = re.compile(r'(?:request\.args\.get(?:list)?|_?int_arg)\(\s*"([^"]+)"')
 
 
-def flask_routes(kind):
-    """Each /api route of the Flask app for `kind`, with the parameters its view reads,
-    following one level of the module's own helpers as implemented_routes does: a private one, or an alias of one (TagTuner's
-    `_read_face_ids`), and a public function the module itself defines (`face_routes.read_face_ids`)."""
+def flask_routes():
+    """Each /api route of the app, at either door, with the parameters its view reads,
+    following one level of the module's own helpers as implemented_routes does: a private one, or an alias of one (the
+    Faces page's `_read_face_ids`), and a public function the module itself defines (`face_routes.read_face_ids`)."""
     import inspect
 
     from tagpup.runtime import Runtime
@@ -45,7 +46,7 @@ def flask_routes(kind):
     from tagpup.web import security
 
     out = {}
-    apps = [web.create_app(kind, runtime=Runtime(), door=door) for door in security.DOORS]
+    apps = [web.create_app(runtime=Runtime(), door=door) for door in security.DOORS]
     for app, rule in ((made, rule) for made in apps for rule in made.url_map.iter_rules()):
         if not rule.rule.startswith("/api/"):
             continue
@@ -72,10 +73,10 @@ SPEC_KEY = re.compile(r'"(\w+)"')
 SPEC_QUERY = re.compile(r'[?&](\w+)=')
 
 
-def implemented_routes(kind):
+def implemented_routes():
     """Map each of the app's /api routes to the request parameters its view reads."""
     out = {}
-    for route, found in flask_routes(kind).items():
+    for route, found in flask_routes().items():
         out[route] = {"handler": found["handler"], "body": set(found["body"]), "query": set(found["query"])}
     return out
 
@@ -98,30 +99,25 @@ def documented_routes(spec_path):
 
 class TestSpecMatchesImplementation(unittest.TestCase):
     def test_every_implemented_route_is_documented(self):
-        problems = []
-        for server, spec in SERVER_SPEC_PAIRS:
-            impl = set(implemented_routes(server))
-            doc = set(documented_routes(spec))
-            for route in sorted(impl - doc):
-                problems.append(f"{os.path.basename(spec)} does not document {route}")
+        documented = set()
+        for spec in SPECS:
+            documented |= set(documented_routes(spec))
+        problems = ["no spec documents %s" % route for route in sorted(set(implemented_routes()) - documented)]
         self.assertEqual(problems, [], "\n  " + "\n  ".join(problems))
 
     def test_every_documented_route_exists(self):
         problems = []
-        for server, spec in SERVER_SPEC_PAIRS:
-            impl = set(implemented_routes(server))
+        impl = set(implemented_routes())
+        for spec in SPECS:
             doc = set(documented_routes(spec))
             for route in sorted(doc - impl):
-                problems.append(
-                    f"{os.path.basename(spec)} documents {route}, "
-                    f"which {os.path.basename(server)} does not implement"
-                )
+                problems.append(f"{os.path.basename(spec)} documents {route}, which the app does not implement")
         self.assertEqual(problems, [], "\n  " + "\n  ".join(problems))
 
     def test_documented_request_parameters_are_read_by_the_handler(self):
         problems = []
-        for server, spec in SERVER_SPEC_PAIRS:
-            impl = implemented_routes(server)
+        impl = implemented_routes()
+        for spec in SPECS:
             doc = documented_routes(spec)
             for route, documented in sorted(doc.items()):
                 if route not in impl:
@@ -140,10 +136,9 @@ class TestSpecMatchesImplementation(unittest.TestCase):
 
     def test_extractors_are_not_silently_matching_nothing(self):
         """A parser that stops matching would make the guards above pass vacuously."""
-        for server, spec in SERVER_SPEC_PAIRS:
-            impl = implemented_routes(server)
+        self.assertGreater(len(implemented_routes()), 10, "no routes parsed from the app")
+        for spec in SPECS:
             doc = documented_routes(spec)
-            self.assertGreater(len(impl), 10, f"no routes parsed from {server}")
             self.assertGreater(len(doc), 10, f"no routes parsed from {spec}")
             self.assertTrue(
                 any(v["body"] or v["query"] for v in doc.values()),

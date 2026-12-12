@@ -1,7 +1,7 @@
 """tagpup.services.faces: naming faces, and taking them out of identity work.
 
 Called directly on a temporary library. What the routes add -- parsing, and taking the
-faces a write removed off TagTuner's cached grids -- is in test_tuner_server_api.py and
+faces a write removed off TagTuner's cached grids -- is in test_faces_page_server_api.py and
 test_identify_ignore_assign_restore_undo.py.
 """
 import json

@@ -1,8 +1,10 @@
-"""GET /api/photo-file, as each app serves it (tagpup.web.responses.photo).
+"""GET /api/photo-file, as each page asks it (tagpup.web.responses.photo).
 
-The two apps share the code and differ on purpose in two ways. TagPup turns a photo
-upright and lets the browser keep it for a day. TagTuner draws face boxes over its
-photos in the stored pixels' coordinates, so it serves them as stored, and keeps nothing.
+One route, asked two ways on purpose. Every page but the Faces page is served a photo
+upright, which the browser keeps for a day. The Faces page draws face boxes over its
+photos in the stored pixels' coordinates, so it asks `stored=1` (web/common/file-addresses.js
+photoFileUrl), and is served them as stored, kept by nothing. Each test asks as "tagpup" (a
+page asking plainly) or "faces" (the Faces page, asking stored=1).
 
 A photo is named by its id, a row of the library the URL names; by its path only by this
 PC's own browser (a folder's photo no library holds), never by the phone through
@@ -43,21 +45,24 @@ class ServingAPhoto(unittest.TestCase):
         Image.new("RGB", (60, 30)).save(self.photo, exif=exif)
         self.clients = {}
 
+    #: What each kind of page adds to its ask.
+    ASKS = {"tagpup": {}, "faces": {"stored": "1"}}
+
     def client(self, kind):
         if kind not in self.clients:
-            app, home = web_client.app_for(self, kind)
+            app, home = web_client.app_for(self)
             self.clients[kind] = app.test_client()
             self.library_path = home.library("library.db")
         return self.clients[kind]
 
     def get(self, kind, path, size=None, **headers):
-        query = {"path": path}
+        query = {"path": path, **self.ASKS[kind]}
         if size is not None:
             query["size"] = size
         return self.client(kind).get("/library/api/photo-file", query_string=query, headers=headers)
 
     def recorded(self, kind):
-        """The id of the photo's row in the library `kind`'s app names, recorded as the indexer records it."""
+        """The id of the photo's row in the library `kind`'s client's app names, recorded as the indexer records it."""
         self.client(kind)
         conn = db.connect(self.library_path)
         try:
@@ -71,20 +76,20 @@ class ServingAPhoto(unittest.TestCase):
         with Image.open(io.BytesIO(reply.data)) as img:
             return img.size
 
-    def test_tagpup_serves_it_upright_and_lets_the_browser_keep_it(self):
+    def test_a_page_is_served_it_upright_and_the_browser_keeps_it(self):
         reply = self.get("tagpup", self.photo, "100")
         self.assertEqual((reply.status_code, self.shown_size(reply)), (200, (30, 60)))
         # private: a proxy between (a tunnel's edge, phase two of docs/plans/logins-roles-and-public-access.md)
         # keeps no copy of a photo to hand to the next person who asks (#4293).
         self.assertEqual(reply.headers["Cache-Control"], "private, max-age=86400")
 
-    def test_tagtuner_serves_it_as_stored_and_keeps_nothing(self):
-        reply = self.get("tuner", self.photo, "100")
+    def test_the_faces_page_is_served_it_as_stored_and_keeps_nothing(self):
+        reply = self.get("faces", self.photo, "100")
         self.assertEqual((reply.status_code, self.shown_size(reply)), (200, (60, 30)))
-        self.assertNotIn("Cache-Control", reply.headers)
+        self.assertEqual(reply.headers["Cache-Control"], "private, no-store")
 
     def test_the_file_itself_without_a_size(self):
-        for kind in ("tagpup", "tuner"):
+        for kind in ("tagpup", "faces"):
             reply = self.get(kind, self.photo)
             with open(self.photo, "rb") as f:
                 self.assertEqual(reply.data, f.read(), kind)
@@ -100,7 +105,7 @@ class ServingAPhoto(unittest.TestCase):
         secret = os.path.join(self.dir, "secret.txt")
         with open(secret, "w") as f:
             f.write("private")
-        for kind in ("tagpup", "tuner"):
+        for kind in ("tagpup", "faces"):
             self.assertEqual(self.get(kind, secret).status_code, 400, kind)
             self.assertEqual(self.get(kind, os.path.join(self.dir, "ghost.jpg")).status_code, 404, kind)
             reply = self.clients[kind].get("/library/api/photo-file")
@@ -111,9 +116,10 @@ class ServingAPhoto(unittest.TestCase):
                 self.assertEqual(reply.status_code, 400 if wanted == "x" else 404, (kind, wanted))
 
     def test_a_photo_of_the_library_is_served_by_its_id(self):
-        for kind in ("tagpup", "tuner"):
+        for kind in ("tagpup", "faces"):
             photo_id = self.recorded(kind)
-            reply = self.client(kind).get("/library/api/photo-file", query_string={"id": photo_id, "size": 100})
+            reply = self.client(kind).get("/library/api/photo-file",
+                                          query_string={"id": photo_id, "size": 100, **self.ASKS[kind]})
             self.assertEqual(reply.status_code, 200, kind)
             self.assertEqual(self.shown_size(reply), (30, 60) if kind == "tagpup" else (60, 30), kind)
 
@@ -121,7 +127,7 @@ class ServingAPhoto(unittest.TestCase):
         # The phone through `tailscale serve`: this PC's address, the tailnet name as its Host. A path names any image
         # this PC opens, so it is refused (#4293); the library's photo by its id is served.
         with mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": PHONE_HOST}):
-            for kind in ("tagpup", "tuner"):
+            for kind in ("tagpup", "faces"):
                 photo_id = self.recorded(kind)
                 refused = self.get(kind, self.photo, "100", Host=PHONE_HOST)
                 self.assertEqual(refused.status_code, 403, kind)
@@ -142,7 +148,7 @@ class ServingAPhoto(unittest.TestCase):
         # Over a real socket, as the server runs: Waitress strips X-Forwarded-* from a request through no proxy it
         # trusts unless told not to, and a test client never meets Waitress (the security review of cut 1).
         self.client("tagpup")
-        app, _home = web_client.app_for(self, "tagpup")
+        app, _home = web_client.app_for(self)
         sockets = web.bind(0)
         port = sockets[0].getsockname()[1]
         server = web.server({port: app}, sockets, threads=2)

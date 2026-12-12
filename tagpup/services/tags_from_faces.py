@@ -1,7 +1,7 @@
 """Put on a photo the people its faces name and its keywords do not (#861): `tagpup_cli.py tags-from-faces`.
 
 A face named and the photo's person tag are one decision (tagpup.services.face_people). Faces named before that rule
--- by TagTuner's strip, Match, AutoMatch All, Identify Faces, clustering -- left photos listing a person from a face
+-- by the Faces page's strip, Match, AutoMatch All, Identify Faces, clustering -- left photos listing a person from a face
 alone (`photo_people` source 'face'): the owner's "a green box and No people tags". This is the same rule applied once
 to what is there already, as `faces-from-tags` (tagpup.services.faces_from_tags) is the other way round.
 

@@ -38,7 +38,7 @@ body {
 
 .hidden { display: none !important; }
 
-/* The buttons of the views and of the dialogs opened over them (Manage folders, Roots, New library), as TagTuner's. */
+/* The buttons of the views and of the dialogs opened over them (Manage folders, Roots, New library), as the Faces page's. */
 .btn {
     font-family: var(--font-sans);
     font-size: 12px;

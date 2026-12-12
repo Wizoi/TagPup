@@ -189,13 +189,13 @@ test("at the remote door the rail's foot names who is signed in, and Sign out en
   assert.ok(consoleErrors.some((e) => /navigation/i.test(e && e.message ? e.message : String(e))), "the page did not go to /signin");
 });
 
-test("at the remote door the rail offers no Faces, whatever the role; this PC's own door does", async (t) => {
+test("the rail offers Faces to whoever may contribute, at either door: a viewer is not shown it", async (t) => {
   for (const [who, me] of [["viewer", VIEWER], ["contributor", CONTRIBUTOR], ["admin", ADMIN], ["this PC", null]]) {
     const server = new FakeServer();
     if (me) server.on("/api/me", me);
     const { window } = await loadApp("tagpup", { server, t });
     await flush(window, 4);
-    assert.equal(railShown(window, "faces"), me === null, who);
+    assert.equal(railShown(window, "faces"), who !== "viewer", who);
   }
 });
 

@@ -1,11 +1,12 @@
-"""TagPup's writes of the faces on the open photo (docs/ARCHITECTURE.md, "Faces on the photo").
+"""The writes of one face: those of the faces on the open photo (docs/ARCHITECTURE.md, "Faces on the photo"), and
+the Faces page's of one face.
 
 Organize shows boxes over the open photo and a small panel for the one clicked: name it, take its
-name off, rule it out. These are TagTuner's own views of one face (tagpup.web.face_routes) -- the
-same service functions (tagpup.services.faces), so a face named from a box is the face TagTuner's
-grid names, and the matching a box's suggestions show is TagTuner's (`/api/face-matches`, also
-served here by face_routes). They are registered in this blueprint, which refuses them while names are
-given from tags as TagTuner's does, and is TagPup's alone.
+name off, rule it out. These are the Faces page's views of one face too (tagpup.web.face_routes) -- the
+same service functions (tagpup.services.faces), so a face named from a box is the face the Faces page's
+grid names, and the matching a box's suggestions show is the Faces page's (`/api/face-matches`, served by
+face_routes). They are registered in this blueprint, which refuses them while names are
+given from tags as the Faces page's own blueprint does (tagpup.web.faces_page_routes).
 
 What the page adds is the photo's person tag: choosing a person for a face writes the tag through
 the page's own save of the photo's keywords, and then names the face here, so that the tag and the
@@ -16,12 +17,12 @@ import logging
 from flask import Blueprint, jsonify, request
 
 from tagpup.services import faces as face_actions
-from tagpup.web import face_routes, responses, state, tuner_routes
+from tagpup.web import face_routes, responses, state, faces_page_routes
 
 logger = logging.getLogger(__name__)
 
 routes = Blueprint("photo_faces", __name__)
-routes.before_request(tuner_routes.refuse_face_writes_while_naming)
+routes.before_request(faces_page_routes.refuse_face_writes_while_naming)
 
 #: The most photos one ask of `/api/photo-faces/suggestions` names: Organize asks for nothing over it (selection-faces.js).
 SUGGESTIONS_AT_MOST = 500

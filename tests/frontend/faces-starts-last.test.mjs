@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { REPO_ROOT } from "./harness.mjs";
 
-const LINES = fs.readFileSync(path.join(REPO_ROOT, "web", "tuner", "main.js"), "utf8").split(/\r?\n/);
+const LINES = fs.readFileSync(path.join(REPO_ROOT, "web", "faces", "main.js"), "utf8").split(/\r?\n/);
 const indexOf = (re) => LINES.findIndex((l) => re.test(l));
 const lastIndexOf = (re) => LINES.length - 1 - [...LINES].reverse().findIndex((l) => re.test(l));
 

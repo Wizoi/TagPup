@@ -12,9 +12,9 @@ import path from "node:path";
 import { REPO_ROOT, COMMON_DIR, pageModules } from "./harness.mjs";
 
 const LIMIT = 1000;
-const PAGES = { tagpup: path.join(REPO_ROOT, "web", "tagpup"), tuner: path.join(REPO_ROOT, "web", "tuner") };
+const PAGES = { tagpup: path.join(REPO_ROOT, "web", "tagpup"), faces: path.join(REPO_ROOT, "web", "faces") };
 /** The stylesheets that import the one theme (web/common/theme.css), each [its page's folder, its name]. */
-const THEMED = [["tagpup", "style.css"], ["tagpup", "mobile.css"], ["tuner", "style.css"]];
+const THEMED = [["tagpup", "style.css"], ["tagpup", "mobile.css"], ["faces", "style.css"]];
 
 /** A function's text without its name and spelling of export, async or spacing: what is left is what it does. */
 export function bodyOf(text, name) {
@@ -66,7 +66,7 @@ describe("the pages' shape", () => {
 
   test("no function is written in both pages; a shared one belongs in web/common/", () => {
     const tagpup = functionsOf(PAGES.tagpup);
-    const tuner = functionsOf(PAGES.tuner);
+    const tuner = functionsOf(PAGES.faces);
     const known = (a, b) => KNOWN_PAIRS.some(([x, y]) => x === a && y === b);
     const twice = copiesBetween(tagpup, tuner).filter(([a, b]) => !known(a, b)).map(([a, b]) => `${a}: ${tagpup.get(a).where} and ${b}: ${tuner.get(b).where}`);
     assert.deepEqual(twice, []);
@@ -77,7 +77,7 @@ describe("the pages' shape", () => {
     const desktop = new Set(pageModules(PAGES.tagpup).map((m) => m.file));
     const phone = functionsOf(PAGES.tagpup, "mobile.html", desktop);
     assert.ok(phone.size > 0, "no function of the phone's page was read; this checks nothing");
-    for (const [page, functions] of [["tagpup", functionsOf(PAGES.tagpup)], ["tuner", functionsOf(PAGES.tuner)]]) {
+    for (const [page, functions] of [["tagpup", functionsOf(PAGES.tagpup)], ["faces", functionsOf(PAGES.faces)]]) {
       const twice = copiesBetween(phone, functions).map(([a, b]) => `${a}: ${phone.get(a).where} and ${b}: ${functions.get(b).where}`);
       assert.deepEqual(twice, [], `copied from ${page}'s page`);
     }
@@ -113,7 +113,7 @@ describe("the pages' shape", () => {
     // Cut 2 of the phone redesign appended its covers after cut 1's prefers-reduced-motion block with that block's brace
     // lost: the browser read every rule after it as reduced-motion only, and Browse's People strip fell apart on a phone.
     const open = [];
-    for (const dir of ["tagpup", "tuner", "common", "activity"]) {
+    for (const dir of ["tagpup", "faces", "common", "activity"]) {
       for (const name of fs.readdirSync(path.join(REPO_ROOT, "web", dir)).filter((n) => n.endsWith(".css"))) {
         const text = fs.readFileSync(path.join(REPO_ROOT, "web", dir, name), "utf8")
           .replace(/\/\*[\s\S]*?\*\//g, "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');

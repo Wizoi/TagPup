@@ -192,7 +192,7 @@ class TestBulkWritersTellTheIndex(IndexCase):
     def test_no_tuner_handler_writes_keyword_fields_its_own_way(self):
         # The guard. Each of these built its own ExifTool parameters, and each went
         # wrong in its own way; the journaled write is the one writer.
-        for relative in (os.path.join("tagpup", "web", "tuner_routes.py"), os.path.join("tagpup", "services", "faces.py")):
+        for relative in (os.path.join("tagpup", "web", "faces_page_routes.py"), os.path.join("tagpup", "services", "faces.py")):
             with open(os.path.join(WORKSPACE_DIR, relative), encoding="utf-8") as f:
                 source = f.read()
             for field in ('["XMP:Subject"]', '["IPTC:Keywords"]', '["XMP:HierarchicalSubject"]'):

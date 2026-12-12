@@ -2,7 +2,7 @@
 
 Triggers made by tagpup.store.schema bump `photos`, `faces` or `taxonomy` in the
 `generations` table on every change to those tables, from any process: TagPup,
-TagTuner, the CLI or a script. A cache that stores the generations it was built at
+the Faces page, the CLI or a script. A cache that stores the generations it was built at
 is current exactly while they have not moved, which one small query can tell.
 
 A cache of photos or faces holds the paths of this machine, native, and where a library holds a

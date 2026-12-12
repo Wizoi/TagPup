@@ -31,7 +31,7 @@ PEOPLE = "People/"
 class InStep(Case):
     def setUp(self):
         super().setUp()
-        self.tuner_client = self.tuner()
+        self.faces_client = self.tuner()
 
     def held(self, name, keywords=(), **picture):
         """A photo as the indexer records it, the file ExifTool answers for holding the same keywords."""
@@ -40,7 +40,7 @@ class InStep(Case):
         return photo_path
 
     def tuner_post(self, route, body):
-        return self.tuner_client.post("/library/api/" + route, json=body)
+        return self.faces_client.post("/library/api/" + route, json=body)
 
     def tags(self, photo_path):
         return self.files.tags_of(photo_path)

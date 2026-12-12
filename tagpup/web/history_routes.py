@@ -1,4 +1,4 @@
-"""A library's recent changes, and undoing one, which both apps serve alike: what the
+"""A library's recent changes, and undoing one, which every page uses: what the
 library's History page shows (web/workbench/history.js; docs/ARCHITECTURE.md, phase
 7.5; docs/findings.md, #266).
 

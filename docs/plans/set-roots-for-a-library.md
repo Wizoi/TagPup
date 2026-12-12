@@ -68,7 +68,7 @@ and routes on both pages, add/remove, and the root shown on each folder when add
    `/api/folder/membership` carry `root` / `over_root`; Manage folders prints "under <root>" / "outside every root";
    `libraries.add` refuses neither a folder over a root's place nor one under no root: the page says it as a warning (`placer`'s `root_warns`; #3702 decided, DECISIONS 2026-12-04). The page's own
    sync-root wording (`membership.js`) goes; the server's sentence replaces it.
-7. **TagPup page**: the Roots dialog moves from `web/tuner/roots.js` to `web/common/roots-dialog.js` (both pages), with the
+7. **TagPup page**: the Roots dialog moves from `web/faces/roots.js` to `web/common/roots-dialog.js` (both pages), with the
    routes in a shared `tagpup/web/roots_routes.py` (`GET /api/roots`, `change-location`, new `add`, `remove`) and the one
    `Machine` constructor moved to `tagpup/runtime.py` (two copies today). The empty state becomes the add-a-root form.
 

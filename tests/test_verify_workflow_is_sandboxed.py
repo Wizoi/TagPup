@@ -64,12 +64,12 @@ class VerifyWorkflowIsSandboxed(unittest.TestCase):
         self.assertEqual("1", seen["server_env"]["TAGPUP_NO_JOBS"])
         self.assertFalse(os.path.exists(seen["home"]), "the sandbox home was left behind")
 
-    def test_the_checks_are_given_a_copy_of_the_folder_and_free_ports(self):
+    def test_the_checks_are_given_a_copy_of_the_folder_and_a_free_port(self):
         seen = {}
 
         def run_checks(report, work_db, args):
             seen["folder"] = args.folder
-            seen["ports"] = (verify_workflow.TUNER_PORT, verify_workflow.TAGPUP_PORT)
+            seen["ports"] = (verify_workflow.TAGPUP_PORT,)
             seen["copied"] = sorted(
                 os.path.relpath(os.path.join(root, f), args.folder)
                 for root, _, names in os.walk(args.folder) for f in names)
@@ -86,7 +86,6 @@ class VerifyWorkflowIsSandboxed(unittest.TestCase):
                             "the checks were given the real folder")
         self.assertEqual(["Heats" + os.sep + "b.jpg", "a.jpg"], seen["copied"])
         self.assertNotIn(9401, seen["ports"])
-        self.assertNotIn(9402, seen["ports"])
         self.assertFalse(os.path.exists(seen["folder"]), "the copy was left behind")
 
 

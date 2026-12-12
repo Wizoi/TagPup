@@ -199,7 +199,7 @@ class ThePlans(Library):
 
 class TheRoutes(unittest.TestCase):
     def test_the_ids_route_takes_a_union_and_an_order(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         vl = ViewLibrary(self, "library", home=home)
         b = vl.photo("A", "b.jpg", taken="2020:07:01 10:00:00")
         a = vl.photo("A", "a.jpg", taken="2021:07:01 10:00:00")

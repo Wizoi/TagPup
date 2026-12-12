@@ -1,5 +1,5 @@
 """The Activity page and what it asks: the background work of every library, in one place
-(docs/ARCHITECTURE.md, phase 8.5). Both apps serve it alike, at /activity/ -- not under a
+(docs/ARCHITECTURE.md, phase 8.5). It is served at /activity/ -- not under a
 library's address: it covers every library in the home's data folder.
 
 Modelled on how Immich (Jobs), Jellyfin (Scheduled Tasks, Logs), Hangfire and Sidekiq
@@ -32,7 +32,7 @@ It answers this PC alone: a request from any other address is refused 403 whatev
 address the server listens on (it listens on loopback: tagpup.web.app.bind; the refusal is
 tagpup.web.security.THIS_PC_ONLY's). What it
 shows names folders -- the watched roots, the log lines, a failed run's error -- as
-TagTuner's own dialogs do.
+the Faces page's own dialogs do.
 """
 import logging
 import os
@@ -117,16 +117,9 @@ def _int_arg(name, default, most):
     return max(1, min(value, most))
 
 
-def _app_url(kind, library_name, query=""):
-    """The page of app `kind` for a library on this machine, or None for an app this process
-    does not serve (the ports it was told: create_app's `ports`)."""
-    port = current_app.config["PORTS"].get(kind)
-    if not port:
-        return None
-    host = urllib.parse.urlsplit(request.host_url).hostname or "localhost"
-    if ":" in host:
-        host = "[%s]" % host
-    return "%s://%s:%d/%s/%s" % (request.scheme, host, port, urllib.parse.quote(library_name), query)
+def _review_url(library_name):
+    """The Faces page of a library, opened on its folders to review (web/faces/review.js): an address on this server."""
+    return "/%s/%s/?review=1" % (urllib.parse.quote(library_name), libraries.FACES_PAGE)
 
 
 def _logs_for(run, children=None):
@@ -266,7 +259,7 @@ def sync_state():
     watching = watcher.status() if watcher is not None else None
     listed = []
     for library in _libraries():
-        entry = {"name": library.name, "review_url": _app_url("tuner", library.name, "?review=1")}
+        entry = {"name": library.name, "review_url": _review_url(library.name)}
         try:
             entry.update(activity.sync_state(library))
             children = activity.index_runs_under(library)

@@ -76,11 +76,11 @@ FOLDER_SEPARATOR = chr(10)
 #: Why a face is excluded when no reason is given (tagpup.services.faces.exclude).
 DEFAULT_EXCLUSION_REASON = "not a person"
 
-#: Why the faces of a cluster TagTuner's page was told to ignore are excluded.
+#: Why the faces of a cluster the Faces page was told to ignore are excluded.
 IGNORED_CLUSTER = "ignored cluster"
 
-#: Why a face may be excluded: the four TagTuner's page offers (EXCLUDE_REASONS in
-#: web/tuner/main.js, the first its default), and the one it sets itself when a cluster is
+#: Why a face may be excluded: the four the Faces page offers (EXCLUDE_REASONS in
+#: web/faces/main.js, the first its default), and the one it sets itself when a cluster is
 #: ignored. The page keeps a copy, which tests/test_rules_have_one_owner.py holds to
 #: this. The reason used to be free text, and collected "fuzzy" beside "bad crop"
 #: (docs/findings.md, #53, #74). A kind since #224, as the turn of a photo is.
@@ -182,10 +182,10 @@ KINDS = {
     "tag": {"rules": _text_rules("A tag", levels=True)},
     # A person's name, and one level of a tag: a tree node's own name.
     "name": {"rules": [
-        # Before the rest, as the server always asked: a person called one of TagTuner's
+        # Before the rest, as the server always asked: a person called one of the Faces page's
         # lists opened that list instead of themselves (docs/findings.md, #68).
         {"rule": "reserved", "names": sorted(vocabulary.NOT_A_PERSON),
-         "message": "'{value}' is the name of one of TagTuner's lists, not a person's."},
+         "message": "'{value}' is the name of one of the Faces page's lists, not a person's."},
     ] + _text_rules("A name", levels=False)},
     # A photo's caption, its Description (fields.caption_fields): written to XMP, IPTC and the EXIF copies it holds.
     "caption": {"rules": [

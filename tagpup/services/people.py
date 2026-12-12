@@ -80,7 +80,7 @@ def annotate_suggestions(library, status):
 
 
 def records(library, include_hidden=False, withheld=None):
-    """Everyone with a person tag, as the pages are told of them (/api/people, both apps), alphabetical
+    """Everyone with a person tag, as the pages are told of them (/api/people), alphabetical
     (vocabulary.tag_sort_key) and by group for those that share a leaf; a person whose node is hidden from autocomplete, or
     sits in a hidden branch, is left out unless `include_hidden`: that answers "does this person exist?", which a hidden
     person does. For a viewer (`withheld`, tagpup.web.state.withheld) a person filed under the hidden tag is no one,

@@ -245,7 +245,6 @@ const aPhone = (window) => { window.matchMedia = (query) => ({ matches: query ==
 /** What TagPup's desktop page asks at start, answered enough to start. */
 function desktopServer() {
   return new FakeServer()
-    .on("/api/apps", { this: "tagpup", apps: {} })
     .on("/api/databases", { databases: LIBRARIES })
     .on("/api/taxonomy/tree", [])
     .on("/api/settings", { library: "alpha", stamped: true, groups: [] });

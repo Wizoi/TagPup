@@ -1,4 +1,4 @@
-"""The real apps for a page test, on loopback ports the system chooses (contract table, rows 12 and 22).
+"""The real app for a page test, on a loopback port the system chooses (contract table, rows 12 and 22).
 
     servers = page_server.PageServers(self, {"seed_name": seed})
     servers.run_node("page.test.mjs", "against the server")
@@ -41,18 +41,16 @@ class PageServers:
         self.failed = Failures()
         web.requests_log.addHandler(self.failed)
         testcase.addCleanup(web.requests_log.removeHandler, self.failed)
-        # One runtime for both apps and their gate, as tagpup_web.main builds them: its index queues, its models.
+        # The app, its runtime and its gate, as tagpup_web.main builds them: its index queues, its models.
         runtime = Runtime()
         gate = lifecycle.Lifecycle(version=tagpup_config.code_version(), runtime=runtime)
-        self.urls = {}
-        for kind in ("tagpup", "tuner"):
-            app = web.create_app(kind, startup=None, runtime=runtime, lifecycle=gate)
-            app.testing = True
-            server = make_server("127.0.0.1", 0, self._seeding(app), threaded=True)
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            testcase.addCleanup(self._stop, server, thread)
-            self.urls[kind] = "http://127.0.0.1:%d" % server.server_port
+        app = web.create_app(startup=None, runtime=runtime, lifecycle=gate)
+        app.testing = True
+        server = make_server("127.0.0.1", 0, self._seeding(app), threaded=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        testcase.addCleanup(self._stop, server, thread)
+        self.urls = {"tagpup": "http://127.0.0.1:%d" % server.server_port}
 
     @staticmethod
     def _stop(server, thread):

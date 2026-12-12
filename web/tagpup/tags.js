@@ -184,7 +184,7 @@ export function updatePeopleDatalist() {
  */
 export function loadTaxonomy() {
     // The people with a tag, by id: a tag path names exactly one, and two called alike are two (identity by id). A failed
-    // read is nobody, as in TagTuner (PeopleDirectory lets an error's answer go).
+    // read is nobody, as in the Faces page (PeopleDirectory lets an error's answer go).
     const people = api.json('/api/people?include_hidden=1')
         .then(data => { state.people = new PeopleDirectory(data); })
         .catch(err => console.error('Could not load the people records:', err));

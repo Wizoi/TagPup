@@ -159,7 +159,7 @@ describe("a batch the page did not start", () => {
   });
 
   test("TagTuner draws the same strip", async (t) => {
-    const ctx = await open(t, { batches: [going()] }, { app: "tagtuner" });
+    const ctx = await open(t, { batches: [going()] }, { app: "faces" });
     assert.match(strip(ctx).textContent, /10 of 60/);
   });
 });

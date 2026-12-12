@@ -15,7 +15,7 @@ redirected to the startup library. One Waitress process serves two Flask apps: T
 |---|---|---|---|
 | TagPup (desktop) | `http://localhost:8090/<library>/` | `web/tagpup/index.html` (673 lines) | Browse the library (navigator, search, library views) and Organize one folder on disk: tag, title/caption, date, rename, rotate, delete, Suggest |
 | TagPup phone | `http://<host>:8090/<library>/mobile.html` (reached over Tailscale Serve, DECISIONS 2026-11-14) | `web/tagpup/mobile.html` (184 lines), files listed in `app.py:59-66` `PHONE_FILES` | Browse, filter, look at one photo large, edit tags / title / caption / Date Taken |
-| TagTuner | `http://localhost:8080/<library>/` | `web/tuner/index.html` (432 lines) | Faces: Folder Matches, Identify Faces, Review People, Review Tags |
+| TagTuner | `http://localhost:8080/<library>/` | `web/faces/index.html` (432 lines) | Faces: Folder Matches, Identify Faces, Review People, Review Tags |
 | Activity | `/activity/` on either port, loopback only | `web/activity/index.html` (112 lines), routes `tagpup/web/activity_routes.py:93-115` | Background work of every library: Now, Needs you, jobs, sync, snapshots, server, timeline, logs |
 
 ### TagPup desktop header (`web/tagpup/index.html:35-71`)
@@ -33,7 +33,7 @@ redirected to the startup library. One Waitress process serves two Flask apps: T
 - Bottom tab bar (`:174-179`, `mobile-tabs.js`): **Library** (browse sections), **Photos** (grid), **Filter** (sheet over the grid), **Libraries** (list of libraries). Each tab is a history step (`mobile-screens.js`).
 - Screens: browse (search box + Folders/Keywords/People/Dates sections, rows with cover thumbnails from `GET /api/library/covers`), grid (heading, count, sticky filter chips, zero-result actions), photo (stage + pull-up facts sheet with Edit), libraries.
 
-### TagTuner (`web/tuner/index.html:35-96`)
+### TagTuner (`web/faces/index.html:35-96`)
 - Logo `🎯` + "TagTuner"; title "TagTuner - Photo Metadata and Face Tuning". No library pill.
 - **"DB:"** label + library select (same picker) + `➕`.
 - **"Tune target:"** select: Folder Matches / Identify Faces / Review People / Review Tags (`:47-54`).
@@ -67,7 +67,7 @@ All dialogs share the keyboard rule of `web/common/dialog.js` (owner 2026-11-15:
 | Roots | Gear > Roots... | Each root, where this PC keeps it, Change location, Set root, Remove (check first, confirm once) | `web/common/roots-dialog.js` |
 | Manage folders | Gear > Manage folders... | Browse to a parent, tick subfolders, queue them to index; Remove a held folder (native `window.confirm`, `folder-manager.js:280`) | `web/common/folder-manager.js` |
 | New library | `➕` beside the picker | Name, optional root folder (Browse...) | `web/common/new-library.js` |
-| Name faces from tags | Gear item (whole library), TagPup Organize header button (folder or whole library), TagTuner Folder Matches button | Scope step, plan with progress + Cancel, question with counts, result | `web/common/name-faces.js`; page sides `web/tagpup/name-faces.js`, `web/tuner/name-faces.js` |
+| Name faces from tags | Gear item (whole library), TagPup Organize header button (folder or whole library), TagTuner Folder Matches button | Scope step, plan with progress + Cancel, question with counts, result | `web/common/name-faces.js`; page sides `web/tagpup/name-faces.js`, `web/faces/name-faces.js` |
 | Which one? (person choice) | Typing a name that is two people's | People by name with full tag path | `web/common/person-choice.js` |
 | Image zoom overlay | Click on the open photo (TagPup), on a face's photo (TagTuner), the phone's tap | The original large, preview behind, optional face box | `web/common/image-zoom.js` |
 | Person faces popover | Hover/focus on a suggested person chip | Up to four face crops; not interactive | `web/common/person-faces.js` |

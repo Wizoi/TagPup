@@ -37,7 +37,7 @@ NOT_A_PATH = frozenset({
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
     "include_hidden", "kind", "lease", "let_go", "level", "limit", "md", "media", "mode", "only_folder", "op", "order", "override",
     "page", "page_writes_tags", "quiet", "raw", "reason", "recursive", "retire", "run", "runs", "scope", "seconds",
-    "section", "shift_minutes", "show_matched", "size", "stamp", "text", "threshold", "title", "undo", "upright", "v",
+    "section", "shift_minutes", "show_matched", "size", "stamp", "text", "threshold", "title", "undo", "stored", "v",
     "values", "window", "year",
     # ids, names, tags (`among`: a cloud item, a tag alone or a person, services.today.among_of refuses a folder)
     "among", "db_name", "face_id", "face_ids", "id", "ids", "job", "library", "name", "new_name", "old_name", "parent_id",
@@ -193,12 +193,11 @@ def reads_of_routes():
         return names
 
     routes = {}
-    for kind in ("tagpup", "tuner"):
-        app = web.create_app(kind, runtime=Runtime())
-        for rule in app.url_map.iter_rules():
-            if rule.rule.startswith("/api/"):
-                view = app.view_functions[rule.endpoint]
-                routes[rule.rule] = reads((os.path.basename(view.__code__.co_filename), view.__name__), set())
+    app = web.create_app(runtime=Runtime())
+    for rule in app.url_map.iter_rules():
+        if rule.rule.startswith("/api/"):
+            view = app.view_functions[rule.endpoint]
+            routes[rule.rule] = reads((os.path.basename(view.__code__.co_filename), view.__name__), set())
     return routes
 
 

@@ -1,7 +1,7 @@
 """Replacing a running server with the version being launched
 (docs/ARCHITECTURE.md, "The installed copy"; docs/findings.md, #726).
 
-TagPup.cmd and TagTuner.cmd install a newer commit, then start tagpup_web.py --open from
+TagPup.cmd installs a newer commit, then start tagpup_web.py --open from
 it. A server already answering on the port used to be given the page whatever version
 it was, and the owner ended old servers by hand to reach the version installed. Now:
 
@@ -23,7 +23,7 @@ it was, and the owner ended old servers by hand to reach the version installed. 
 - One that answers with no record -- a version from before records, another user's -- is
   not replaced: the launcher says so and opens its page, as before.
 
-Two launches at once (TagPup.cmd and TagTuner.cmd clicked together) both make way; the
+Two launches at once (TagPup.cmd clicked twice) both make way; the
 ports decide which serves (tagpup.web.app.bind refuses a port in use), and the other opens
 the page of the one that won.
 
@@ -481,8 +481,9 @@ def kind_of(found, installed, current):
 
 
 def ports_of(found):
-    """The ports a record names, as the owner reads them: each once, in order, by commas."""
-    return ", ".join(str(port) for port in sorted(set((found.get("ports") or {}).values())))
+    """The port a record names, as the owner reads it: TagPup's (a record of before the Faces page joined it also names
+    TagTuner's, which no server answers now)."""
+    return str(_main_port(found))
 
 
 def _main_port(found):
@@ -491,13 +492,11 @@ def _main_port(found):
 
 
 def server_command(python, code, ports):
-    """The command line of the server of the code in `code` on `ports` ({"tagpup", "tuner"}),
-    opening no page."""
-    command = [console_python(python), os.path.join(code, "tagpup_web.py"), "--open", "none"]
-    for kind in ("tagpup", "tuner"):
-        if kind in ports:
-            command += ["--%s-port" % kind, str(int(ports[kind]))]
-    return command
+    """The command line of the server of the code in `code` on the port of `ports` (a record's, {"tagpup": port}),
+    opening no page. A record of a server from before the Faces page joined TagPup's also names TagTuner's port,
+    "tuner", which the new server does not answer (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP)."""
+    return [console_python(python), os.path.join(code, "tagpup_web.py"), "--open", "none",
+            "--tagpup-port", str(int(ports["tagpup"]))]
 
 
 def _environment(home):
@@ -673,10 +672,10 @@ def _hand_over(found, installed, python, home, say, sleep, clock):
         if started is not None and started.poll() is None:
             say("Stopped: TagPup %s was started (process %s) and goes on without this window." % (new, started.pid))
         elif answering(port):
-            say("Stopped: TagPup %s still answers on port %s; the next launch of TagPup or TagTuner replaces it."
+            say("Stopped: TagPup %s still answers on port %s; the next launch of TagPup replaces it."
                 % (_name(old), ports_of(found)))
         else:
-            say("Stopped: TagPup %s was ended and nothing answers on port %s; start TagPup or TagTuner."
+            say("Stopped: TagPup %s was ended and nothing answers on port %s; start TagPup."
                 % (_name(old), ports_of(found)))
         raise
 
@@ -687,7 +686,7 @@ def _start_again(found, installed, python, home, say, sleep, clock, new, back):
     old, ports, port = found.get("version"), dict(found.get("ports") or {}), _main_port(found)
     code = os.path.join(installed, "versions", old)
     if answering(port) or not os.path.isfile(os.path.join(code, "tagpup_web.py")):
-        say("TagPup %s was not started again (%s). Start TagPup or TagTuner: its window says why %s does not start."
+        say("TagPup %s was not started again (%s). Start TagPup: its window says why %s does not start."
             % (old, "something answers on port %d" % port if answering(port) else "its folder is gone", new))
         return False
     again = start_server(python, code, home, ports)
@@ -704,6 +703,6 @@ def _start_again(found, installed, python, home, say, sleep, clock, new, back):
         return False
     if again.poll() is None:
         processes.kill_tree(again.pid)
-    say("TagPup %s did not start again either (%s): nothing answers on port %s. Start TagPup or TagTuner."
+    say("TagPup %s did not start again either (%s): nothing answers on port %s. Start TagPup."
         % (old, why, ports_of(found)))
     return False

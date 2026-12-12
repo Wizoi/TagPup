@@ -24,7 +24,7 @@ from tests.test_face_clustering_rules import identity_vector, near
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 from face_rows import people_of, FACE_MODEL  # noqa: E402
 import files_table  # noqa: E402
 
@@ -35,7 +35,7 @@ from tagpup.store import taxonomy  # noqa: E402
 
 class ExclusionTestBase(unittest.TestCase):
     """The TagTuner app over one library per class, through Flask's test client
-    (tests/tuner_client.py)."""
+    (tests/faces_client.py)."""
 
     DB_NAME = "test_face_exclusion.db"   # in a home of the class's own
 
@@ -46,7 +46,7 @@ class ExclusionTestBase(unittest.TestCase):
         pi = PhotoIndex(cls.TEST_DB)
         pi.load()
         pi.close()
-        cls.app = tuner_client.app_on(cls.TEST_DB)
+        cls.app = faces_client.app_on(cls.TEST_DB)
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="tagpup_excl_")
@@ -54,8 +54,8 @@ class ExclusionTestBase(unittest.TestCase):
         # Ruling out a face named a person takes the person's tag off the photo (#861): the photo's file is a table of files.
         self.files = files_table.standing_in(self)
         # A cached grid or matrix from an earlier test describes rows this one deletes.
-        tuner_client.forget(self.TEST_DB)
-        self.requests = tuner_client.Requests(self.app)
+        faces_client.forget(self.TEST_DB)
+        self.requests = faces_client.Requests(self.app)
         conn = db.connect(self.TEST_DB)
         conn.execute("DELETE FROM faces")
         conn.execute("DELETE FROM photos")

@@ -1,5 +1,5 @@
 /**
- * Folders to review, in TagTuner (web/tuner/review.js; docs/ARCHITECTURE.md, phase 8).
+ * Folders to review, in TagTuner (web/faces/review.js; docs/ARCHITECTURE.md, phase 8).
  *
  * Sync walks the library's roots and never indexes a folder that holds no indexed photo
  * on its own: it lists it to review. A notice in the header says how many there are, as
@@ -21,7 +21,6 @@ const SCANS = "D:/Pictures/Scans";
 
 async function tuner(t, { reviewFolders = 2 } = {}) {
   const server = new FakeServer()
-    .on("/api/apps", { this: "tuner", apps: {} })
     .on("/api/taxonomy/tree", [])
     .on("/api/databases", { databases: [LIBRARY] })
     .on("/api/people-with-counts", [])
@@ -34,7 +33,7 @@ async function tuner(t, { reviewFolders = 2 } = {}) {
                               folders: [{ path: LIGHTS, photos: 3 }, { path: SCANS, photos: 2 }] })
     .on("/api/sync", { library: LIBRARY, last_in_step: null,
                        last_run: reviewFolders === null ? null : { found: { review_folders: reviewFolders } } });
-  const ctx = await loadApp("tagtuner", { t, url: `http://localhost:8080/${LIBRARY}/`, server });
+  const ctx = await loadApp("faces", { t, url: `http://localhost:8090/${LIBRARY}/faces/`, server });
   await flush(ctx.window, 6);
   ctx.server = server;
   ctx.notice = ctx.document.getElementById("review-notice");

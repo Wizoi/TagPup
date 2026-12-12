@@ -27,7 +27,7 @@ import corpus  # noqa: E402
 from face_rows import add_face  # noqa: E402
 from handler_harness import Library  # noqa: E402
 import page_writes  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 from test_file_journal import EXIFTOOL, field_of  # noqa: E402
 
 from tagpup.store import db as tagpup_db  # noqa: E402
@@ -164,8 +164,8 @@ class TunerCase(unittest.TestCase):
         self.photo = os.path.join(self.lib.root, "IMG_0100.jpg")
         with open(self.photo, "wb") as f:
             f.write(b"not really a jpeg")
-        self.requests = tuner_client.Requests(tuner_client.app_on(self.db_path))
-        self.addCleanup(tuner_client.forget, self.db_path)
+        self.requests = faces_client.Requests(faces_client.app_on(self.db_path))
+        self.addCleanup(faces_client.forget, self.db_path)
 
     def call(self, path, body):
         """Ask one route as the page would; return (status, what it sent: the JSON, or

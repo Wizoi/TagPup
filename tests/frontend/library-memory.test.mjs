@@ -26,7 +26,7 @@ const remember = (name) => (window) => window.localStorage.setItem(LIBRARY_KEY, 
 const navigated = (consoleErrors) =>
   consoleErrors.some((e) => /navigation/i.test(e && e.message ? e.message : String(e)));
 
-for (const app of ["tagpup", "tagtuner"]) {
+for (const app of ["tagpup", "faces"]) {
   describe(`${app}: the library the browser remembers`, () => {
     test("the library in the URL is remembered", async (t) => {
       const { window } = await loadApp(app, {
@@ -58,15 +58,15 @@ for (const app of ["tagpup", "tagtuner"]) {
     });
 
     test("with no library, the page asks the server about libraries only", async (t) => {
-      // And what a new one may be called (/api/rules), where each app is (/api/apps, the rail's), every library's, and
-      // what the person may do (/api/me: New library is this PC's).
+      // And what a new one may be called (/api/rules), every library's, and what the person may do (/api/me:
+      // New library is this PC's).
       const { server } = await loadApp(app, {
         t, url: "http://localhost:8090/", server: libraries(["photo_index"]),
       });
       const asked = server.urls().filter((u) => u.includes("api/"));
       assert.ok(asked.length > 0, "the page never asked for the libraries");
       for (const url of asked) {
-        assert.match(url, /^\/?api\/(?:databases|rules|apps|me)(?:[/?]|$)/, `asked for more than the libraries: ${url}`);
+        assert.match(url, /^\/?api\/(?:databases|rules|me)(?:[/?]|$)/, `asked for more than the libraries: ${url}`);
       }
     });
 

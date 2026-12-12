@@ -24,7 +24,7 @@ from face_rows import FACE_MODEL  # noqa: E402
 import photo_rows  # noqa: E402
 import face_rows  # noqa: E402
 import files_table  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 
 from tagpup.core import clustering  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
@@ -50,7 +50,7 @@ def blend(a, b, weight):
 
 class TunerAPITestBase(unittest.TestCase):
     """The TagTuner app over one library per class, through Flask's test client
-    (tests/tuner_client.py): no server, no port, no sleeps."""
+    (tests/faces_client.py): no server, no port, no sleeps."""
 
     DB_NAME = "test_tuner_api.db"   # in a home of the class's own
 
@@ -64,16 +64,16 @@ class TunerAPITestBase(unittest.TestCase):
         pi.load()
         pi.close()
         cls.runtime = Runtime()
-        cls.app = tuner_client.app_on(cls.TEST_DB, runtime=cls.runtime)
+        cls.app = faces_client.app_on(cls.TEST_DB, runtime=cls.runtime)
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="tagtuner_api_")
         self.addCleanup(shutil.rmtree, self.tmpdir, True)
         # What the server keeps of the library outlives the rows: a cached grid or the
         # index queue an earlier test left would be served to this one.
-        tuner_client.forget(self.TEST_DB)
+        faces_client.forget(self.TEST_DB)
         self.clear_index_status()
-        self.requests = tuner_client.Requests(self.app)
+        self.requests = faces_client.Requests(self.app)
         conn = db.connect(self.TEST_DB)
         conn.execute("DELETE FROM faces")
         conn.execute("DELETE FROM photos")

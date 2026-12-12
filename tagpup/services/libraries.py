@@ -612,7 +612,7 @@ def _taken_off(unignoring):
 
 @roots_service.canonical_args("folders")
 def add(library, folders, queue):
-    """Add `folders` to the library, as asked: "Add to <library>" in TagPup, TagTuner's Add
+    """Add `folders` to the library, as asked: "Add to <library>" in TagPup, the Faces page's Add
     Folder. Each folder is recorded as added, with its subfolders (record_added), so it is
     the library's at once and Suggest may start before the index reaches it; then
     `queue(folders)` (the index queue's start) indexes them, the indexer making each row

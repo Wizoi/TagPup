@@ -1,5 +1,5 @@
 """A sample of a place: does it hold the files a root's rows describe? Change location shows the
-answer before it moves a root (docs/ARCHITECTURE.md, "Roots and machines", TagTuner's Roots).
+answer before it moves a root (docs/ARCHITECTURE.md, "Roots and machines", the Faces page's Roots).
 
 Asked of a root and a CANDIDATE location -- a place the machine's map may not say yet -- it reads
 the root's rows as the library holds them (`@pictures/2024/a.jpg`), turns each into the path it

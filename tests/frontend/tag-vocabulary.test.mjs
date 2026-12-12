@@ -86,13 +86,13 @@ describe("the tag vocabulary is used, not reinvented", () => {
   test("TagTuner's page keeps the same rule, with the same helpers", () => {
     // It converted a keyword to a name by hand in the photo panel, and the rule
     // above only read TagPup's page.
-    const offenders = handSplits("tagtuner");
+    const offenders = handSplits("faces");
     assert.deepEqual(offenders, [], "split by hand instead of leafOf:\n" + offenders.join("\n"));
   });
 
   test("every other page keeps it too: the phone's, Activity", () => {
     // The phone's page will hold tag names (its edit sheet, docs/plans/phone-viewer.md cut 3); a page added to PAGES is read.
-    const others = Object.keys(PAGES).filter((page) => page !== "tagpup" && page !== "tagtuner");
+    const others = Object.keys(PAGES).filter((page) => page !== "tagpup" && page !== "faces");
     assert.ok(others.includes("phone"), "the phone's page is not where this guard looks");
     const offenders = others.flatMap((page) => handSplits(page));
     assert.deepEqual(offenders, [], "split by hand instead of leafOf:\n" + offenders.join("\n"));

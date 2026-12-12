@@ -37,7 +37,7 @@ describe("TagTuner's elements.js holds what more than one feature reaches (#160)
   // Its header says so. tagViewContent stayed there, used by sidebar.js alone, with the
   // old page's comment on why it was declared early -- a hazard of one closure's `const`
   // that modules do not have.
-  const tuner = path.join(REPO_ROOT, "web", "tuner");
+  const tuner = path.join(REPO_ROOT, "web", "faces");
   const elements = path.join(tuner, "elements.js");
 
   test("every element it exports is imported by two modules or more", () => {

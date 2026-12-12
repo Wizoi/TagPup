@@ -83,7 +83,7 @@ class Base(unittest.TestCase):
     holds three. The library is `library`."""
 
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.library = Library(self.home.library("library.db"))
         self.addCleanup(tagpup_routes.folders.forget, self.library)

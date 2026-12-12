@@ -65,7 +65,7 @@ class Bulk(unittest.TestCase):
 
     def setUp(self):
         batches.reopen()        # a test that drained a server in this process leaves batches stopped
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.library = self.vl.library
@@ -400,8 +400,8 @@ class TimeShift(Bulk):
     def test_a_shift_while_names_are_given_from_tags_is_refused_and_nothing_written(self):
         from flask import jsonify
 
-        from tagpup.web import tuner_routes
-        with mock.patch.object(tuner_routes, "naming_refusal",
+        from tagpup.web import faces_page_routes
+        with mock.patch.object(faces_page_routes, "naming_refusal",
                                side_effect=lambda _library: (jsonify(success=False, error="Names are being given."), 409)):
             self.edit("shift", params={"minutes": 30}, expect=409)
         self.assertEqual([], self.changes("time shift"))

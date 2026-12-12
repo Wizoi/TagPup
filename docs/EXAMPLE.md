@@ -1,7 +1,7 @@
 # TagpupCLI — Quick Start & Usage Examples
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
 ---
 
 This guide walks you through setting up TagpupCLI and running common photo organization workflows.
@@ -15,7 +15,7 @@ Here is a quick reference table of the most common commands you will use in Tagp
 | Workflow / Task | Command | Description |
 | :--- | :--- | :--- |
 | **Index Library** | `run.bat index "path/to/photos"` | Scans photos, extracts CLIP vectors, and detects faces in a single pass. |
-| **Start TagTuner UI** | `python tagpup_web.py --open tuner` | Launches the local server and web browser client for manual face matching. |
+| **Start the app** | `python tagpup_web.py --open tagpup` | Launches the local server and web browser client; the rail's **Faces** is manual face matching. |
 
 
 > [!TIP]
@@ -83,7 +83,7 @@ run.bat index "D:\Photos\Tagged_Archive" --reset
 
 ## Scenario B: Self-Tuning Face Identity Resolution
 An index matches the new faces it made with the faces already named and writes nothing (Scenario A); naming faces from
-the photos' people tags is done when you ask: **Name faces from tags** in TagPup or TagTuner, or this command:
+the photos' people tags is done when you ask: **Name faces from tags** in the app, or this command:
 
 ```cmd
 # Cluster and assign identities using photo-level tags (Self-Tuning)
@@ -104,13 +104,13 @@ A photo's row goes when its file does: `run.bat sync` says how many rows a whole
 
 ---
 
-### Scenario H: Interactive Tuning (TagTuner Web UI)
+### Scenario H: Interactive Tuning (the Faces page)
 Start the interactive web interface in your browser to inspect metadata, tune tags, auto-match faces, and manage face identities.
 
 ```cmd
-# Start TagTuner Web UI (Recommended: runs server inside the virtual environment)
-.venv\Scripts\python tagpup_web.py --open tuner
+# Start the app, then open the rail's Faces (Recommended: runs server inside the virtual environment)
+.venv\Scripts\python tagpup_web.py --open tagpup
 ```
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)

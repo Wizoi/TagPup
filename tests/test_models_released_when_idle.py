@@ -35,7 +35,7 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup.jobs import suggestions as suggestion_jobs  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.web import tagpup_routes, tuner_routes  # noqa: E402
+from tagpup.web import tagpup_routes, faces_page_routes  # noqa: E402
 
 IDLE = 5 * 60
 ELSEWHERE = {"REMOTE_ADDR": "192.168.1.20"}
@@ -82,7 +82,7 @@ class TheServer(unittest.TestCase):
         self.built = []
         self.runtime = Runtime(build_clip=self.make, build_faces=self.make, idle_after=IDLE, clock=self.clock,
                                card=self.card, keep_models=True)
-        self.app, self.home = web_client.app_for(self, self.kind, runtime=self.runtime)
+        self.app, self.home = web_client.app_for(self, runtime=self.runtime)
         self.harbour = Library(self.home.library("library.db"))
         self.client = self.app.test_client()
         self.addCleanup(self.runtime.forget, self.harbour)
@@ -221,38 +221,37 @@ class OnTheCpu(TheServer):
         self.assertEqual(BOTH, self.runtime.unload_models_now()["unloaded"])
 
 
-class TheTunersCaches(TheServer):
-    kind = "tuner"
+class TheFacesPagesCaches(TheServer):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(tuner_routes.identify_cache.forget, self.harbour)
-        self.addCleanup(tuner_routes.identify_progress.forget, self.harbour)
+        self.addCleanup(faces_page_routes.identify_cache.forget, self.harbour)
+        self.addCleanup(faces_page_routes.identify_progress.forget, self.harbour)
 
     def ask(self, route):
         answer = self.client.get("/library/api/" + route)
         self.assertEqual(200, answer.status_code, answer.get_data(as_text=True))
 
     def pool_is_held(self):
-        return "unnamed_faces" in (tuner_routes.identify_cache.held(self.harbour.key) or {}).keys()
+        return "unnamed_faces" in (faces_page_routes.identify_cache.held(self.harbour.key) or {}).keys()
 
     def test_the_queue_and_new_persons_pool_are_let_go_never_under_a_grid_being_built(self):
         def unnamed_like(library, face_id, unnamed=None, *, named):
             unnamed()
             return {"matches": []}
-        with mock.patch.object(tuner_routes.identify_service, "unnamed_like", side_effect=unnamed_like):
+        with mock.patch.object(faces_page_routes.identify_service, "unnamed_like", side_effect=unnamed_like):
             self.ask("unmatched-faces/people")
             self.ask("face-matches-unmatched?id=1")
             self.assertTrue(self.pool_is_held())
             self.assertEqual([], self.later(IDLE - 1))
-            progress = tuner_routes.identify_progress.of(self.harbour)
+            progress = faces_page_routes.identify_progress.of(self.harbour)
             progress.report("Rowan Thackeray", "reading", 0.5, "Reading faces...")
             self.assertEqual(["New Person pool"], self.later(2))
             self.assertFalse(self.pool_is_held(), "the pool is still held")
-            self.assertIsNotNone(tuner_routes.identify_cache.held(self.harbour.key), "let go under a grid")
+            self.assertIsNotNone(faces_page_routes.identify_cache.held(self.harbour.key), "let go under a grid")
             progress.done("Rowan Thackeray")
             self.assertEqual(["identify caches"], self.later(0))
-            self.assertIsNone(tuner_routes.identify_cache.held(self.harbour.key))
+            self.assertIsNone(faces_page_routes.identify_cache.held(self.harbour.key))
             self.ask("unmatched-faces/people")
             self.ask("face-matches-unmatched?id=1")
             self.assertTrue(self.pool_is_held(), "the pool was not read again")
@@ -268,7 +267,7 @@ class TheWebServerRunsIt(unittest.TestCase):
                       mock.patch.object(tagpup_web.web, "bind_all", side_effect=lambda ports, listen, remote=(): [])):
             patch.start()
             self.addCleanup(patch.stop)
-        self.args = ["--tagpup-port", "1", "--tuner-port", "2"]
+        self.args = ["--tagpup-port", "1"]
 
     def test_the_release_is_a_background_task_looking_at_least_once_a_minute_given_a_period(self):
         task = runtimes.BACKGROUND["release idle caches"](Runtime(idle_after=IDLE))

@@ -210,7 +210,7 @@ def resolve(photo_index, on_step=None):
 
     # Faces a person decided by hand. These are never overwritten here: re-clustering
     # re-derives every name from scratch, and without this a single run silently
-    # discards every correction made in TagTuner. They are also the most reliable
+    # discards every correction made in the Faces page. They are also the most reliable
     # evidence available, so they seed the anchor set rather than merely surviving.
     manual_names = _manual_face_names(photo_index)
     if manual_names:

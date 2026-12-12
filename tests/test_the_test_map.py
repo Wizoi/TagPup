@@ -60,7 +60,7 @@ SHARED = {
     "tagpup/runtime.py": ("integration", "views-ai"),
     "tagpup/store/search_index.py": ("data", "views-ai"),
     "tagpup/web/tagpup_routes.py": ("integration", "views-ai"),
-    "tagpup/web/tuner_routes.py": ("integration", "people"),
+    "tagpup/web/faces_page_routes.py": ("integration", "people"),
 }
 
 

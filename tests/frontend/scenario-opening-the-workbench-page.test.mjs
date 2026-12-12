@@ -9,7 +9,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { loadApp, FakeServer, flush, pageExports, fromThePill } from "./harness.mjs";
 
-const AT = "http://localhost:8080/meadow/workbench/";
+const AT = "http://localhost:8090/meadow/workbench/";
 
 /** A view as a page module would give it, which says where it was shown and asks the library once. */
 function aView(window, title, said) {

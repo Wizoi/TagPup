@@ -1,7 +1,7 @@
 /**
  * Settings, a view of the workbench page (/<library>/workbench/#settings; docs/plans/workbench-cut-3-the-rail.md, cut 3c;
  * DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): every group of the library's settings, the same on
- * either app's port, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, and
+ * either door, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, and
  * which version of TagPup answers; Elsewhere, the library's other pages (History).
  *
  * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default, info
@@ -25,7 +25,7 @@ import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { openFolderManager } from './common/folder-manager.js';
 import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
-import { appUrls } from './common/rail.js';
+import { pageAddress } from './common/rail.js';
 import { openRoots } from './common/roots-dialog.js';
 import { choicesOf, loadRules, ruleProblem } from './common/validate.js';
 import { state } from './state.js';
@@ -360,22 +360,15 @@ export function leaving(go, stay, why) {
 
 /**
  * A folder typed or browsed to in Manage folders' Open: shown on TagPup's Browse of this library (its `?path=` address,
- * folder.js openFolder), to look at, never added; asked first with a change not saved, as the rail's moves are. A
- * server that cannot say where TagPup is says so here.
+ * folder.js openFolder), to look at, never added; asked first with a change not saved, as the rail's moves are.
  */
 function openOnBrowse(path, close) {
-    appUrls().then((urls) => {
-        if (!urls.tagpup) {
-            say('This server could not say where TagPup is, so the folder cannot be opened from here: open TagPup.');
-            return;
-        }
-        const address = new URL(urls.tagpup, window.location.href);
-        address.searchParams.set('path', path);
-        leaving(() => {
-            close();
-            window.location.href = address.href;
-        }, () => {}, { page: 'Browse' });
-    });
+    const address = new URL(pageAddress('tagpup'), window.location.href);
+    address.searchParams.set('path', path);
+    leaving(() => {
+        close();
+        window.location.href = address.href;
+    }, () => {}, { page: 'Browse' });
 }
 
 /** Manage folders over the page; a library just made opens it at its root (`welcome`). */

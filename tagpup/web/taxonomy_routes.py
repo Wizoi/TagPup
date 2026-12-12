@@ -1,22 +1,22 @@
-"""The tag tree's routes, which both apps serve alike: the tag editor is one module both
+"""The tag tree's routes, which every page uses: the tag editor is one module both
 pages open (web/common/tag-editor.js; docs/ARCHITECTURE.md, phase 7.6).
 
-They were TagPup's alone, on its blueprint, while TagTuner had no way to edit the tree.
+They were TagPup's alone, on its blueprint, while the Faces page had no way to edit the tree.
 Each is thin: it reads the request, calls tagpup.services.tags, and shapes the reply the
 editor reads.
 
 A rename or a delete rewrites photos, so what TagPup's page was last shown of a folder
 no longer holds: the rewrite moves the photos and taxonomy counters, by which that cache
-lets it go (tagpup.web.tagpup_routes.FolderCache), from either app's page.
+lets it go (tagpup.web.tagpup_routes.FolderCache), from any page.
 
 A rename or a delete also writes faces' names, which Name faces from tags would write over
-while it writes. TagTuner's own writes were refused meanwhile and these were not, on either
-port; they ask the same guard now (tagpup.web.tuner_routes.naming_refusal).
+while it writes. The Faces page's own writes were refused meanwhile and these were not, on either
+port; they ask the same guard now (tagpup.web.faces_page_routes.naming_refusal).
 """
 from flask import Blueprint, jsonify, request
 
 from tagpup.services import tags as tags_service
-from tagpup.web import responses, state, tuner_routes
+from tagpup.web import responses, state, faces_page_routes
 
 routes = Blueprint("taxonomy", __name__)
 
@@ -84,7 +84,7 @@ def taxonomy_delete_check():
 
 @routes.post("/api/taxonomy/delete-confirm")
 def taxonomy_delete_confirm():
-    refused = tuner_routes.naming_refusal(state.current())
+    refused = faces_page_routes.naming_refusal(state.current())
     if refused:
         return refused
     body = request.get_json(silent=True) or {}
@@ -106,7 +106,7 @@ def taxonomy_delete_confirm():
 
 @routes.post("/api/taxonomy/rename")
 def taxonomy_rename():
-    refused = tuner_routes.naming_refusal(state.current())
+    refused = faces_page_routes.naming_refusal(state.current())
     if refused:
         return refused
     body = request.get_json(silent=True) or {}
@@ -121,7 +121,7 @@ def taxonomy_rename():
         return failed
     # The tree has the new name once every photo is rewritten; one that could not be keeps the old, and so does the tree.
     if not result.ok and not result.changed:
-        return tuner_routes.not_renamed(result)
+        return faces_page_routes.not_renamed(result)
     reply = {"success": True, "photos_affected": result.details["photos_affected"],
              "photos_rewritten": result.details["photos_rewritten"]}
     if not result.ok:

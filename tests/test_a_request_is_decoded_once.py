@@ -18,7 +18,7 @@ class APercentInAPath(unittest.TestCase):
         self.folder = None
 
     def app(self, kind):
-        app, home = web_client.app_for(self, kind)
+        app, home = web_client.app_for(self)
         self.folder = os.path.join(home.root, "Photos", "Scan%41")
         os.makedirs(os.path.join(self.folder, "Sub%42"))
         self.photo = os.path.join(self.folder, "IMG_%41.jpg")

@@ -21,7 +21,7 @@ afterEach(() => closeAllApps());
 const LIBRARY = "ridge-track";
 const TAGPUP = `http://localhost:8090/${LIBRARY}/`;
 const SETTINGS_PAGE = `http://localhost:8090/${LIBRARY}/workbench/#settings`;
-const TAGTUNER = `http://localhost:8080/${LIBRARY}/`;
+const FACES = `http://localhost:8090/${LIBRARY}/faces/`;
 const ACTIVITY = "http://localhost:8090/activity/?every=5000";
 const PHONE = `http://desktop-pc.example-tailnet.ts.net/${LIBRARY}/mobile.html`;
 const PHONE_ON_THIS_PC = `http://localhost:8090/${LIBRARY}/mobile.html`;
@@ -30,7 +30,6 @@ const SETTINGS = { library: LIBRARY, stamped: true, groups: [] };
 /** What any of the pages asks at start, answered enough to start; the settings of a library with none to show. */
 function server() {
   return new FakeServer()
-    .on("/api/apps", { this: "tagpup", apps: {} })
     .on("/api/databases", { databases: [LIBRARY] })
     .on("/api/taxonomy/tree", [])
     .on("/api/settings", SETTINGS);
@@ -59,7 +58,7 @@ async function tick(ctx, box, checked) {
 }
 
 describe("a theme chosen on one page holds on every page of this browser", () => {
-  test("Light on the Settings page: TagTuner, Activity and TagPup open light; the phone's host opens dark", async (t) => {
+  test("Light on the Settings page: Faces, Activity and TagPup open light; the phone's host opens dark", async (t) => {
     const jar = new CookieJar();
     const { ctx: tagpup, light } = await openSettings(jar, t);
     assert.equal(worn(tagpup), "dark", "no cookie is dark");
@@ -77,7 +76,7 @@ describe("a theme chosen on one page holds on every page of this browser", () =>
     assert.equal(cookie.sameSite, "strict");
     assert.ok(cookie.expiryTime() - Date.now() > 9 * 365 * 24 * 3600 * 1000, "kept for years, not the session");
 
-    assert.equal(worn(await open("tagtuner", TAGTUNER, jar, t)), "light", "the other port shares the host's cookie");
+    assert.equal(worn(await open("faces", FACES, jar, t)), "light", "the Faces page wears it");
     assert.equal(worn(await open("activity", ACTIVITY, jar, t)), "light");
     assert.equal(worn(await open("tagpup", TAGPUP, jar, t)), "light");
     const again = await openSettings(jar, t);
@@ -91,10 +90,10 @@ describe("a theme chosen on one page holds on every page of this browser", () =>
   test("a tab already open keeps its look until it is loaded again; Light taken off is dark everywhere next", async (t) => {
     const jar = new CookieJar();
     const { ctx: first, light } = await openSettings(jar, t);
-    const second = await open("tagtuner", TAGTUNER, jar, t);
+    const second = await open("faces", FACES, jar, t);
     await tick(first, light, true);
     assert.equal(worn(second), "dark", "nothing listens: the open tab keeps its look");
-    assert.equal(worn(await open("tagtuner", TAGTUNER, jar, t)), "light", "and wears the choice when loaded again");
+    assert.equal(worn(await open("faces", FACES, jar, t)), "light", "and wears the choice when loaded again");
 
     await tick(first, light, false);
     assert.equal(worn(first), "dark");
@@ -105,7 +104,7 @@ describe("a theme chosen on one page holds on every page of this browser", () =>
     for (const value of [null, "dark", "Light", "blue", "", "light2"]) {
       const jar = new CookieJar();
       if (value !== null) jar.setCookieSync(`tagpup-theme=${value}; Path=/`, "http://localhost/");
-      for (const [page, url] of [["tagpup", TAGPUP], ["tagtuner", TAGTUNER], ["activity", ACTIVITY]]) {
+      for (const [page, url] of [["tagpup", TAGPUP], ["faces", FACES], ["activity", ACTIVITY]]) {
         assert.equal(worn(await open(page, url, jar, t)), "dark", `${page} with ${JSON.stringify(value)}`);
       }
     }

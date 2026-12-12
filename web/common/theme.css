@@ -1,4 +1,4 @@
-/* The look every page shares (docs/plans/workbench-first-slice.md): TagPup's, TagTuner's, the Activity page's and the
+/* The look every page shares (docs/plans/workbench-first-slice.md): TagPup's, the Faces page's, the Activity page's and the
    phone's. Graphite with one amber accent, 2 px corners; dark by default, light as an option. Defined here once; each
    page's stylesheet imports this file first and holds no colour set of its own.
 

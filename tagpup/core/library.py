@@ -163,14 +163,18 @@ ACTIVITY_PAGE = "activity"
 #: and Tags (tagpup.web.workbench_routes).
 WORKBENCH_PAGE = "workbench"
 
+#: The Faces page's route, under a library's address: /<library>/faces/ names and matches the library's faces
+#: (tagpup.web.faces_page_routes).
+FACES_PAGE = "faces"
+
 #: The first part of a URL the servers route themselves. A library is reached at
 #: /<its name>/, so one called any of these could be created and never opened: its URL
 #: reaches the route (docs/findings.md, #73). Whatever the case, as file names are.
 #: `common` is where a page opened without a library finds the shared modules
 #: (/common/api.js); `activity` is the Activity page, which covers every library
 #: (tagpup.web.activity_routes); `workbench` is a library's Settings, History and Tags, at /<library>/workbench/,
-#: and a library called so would be read at /workbench/ as that page; gui and gui_tagpup were the pages' folders before
+#: and a library called so would be read at /workbench/ as that page, as one called `faces` would be at /faces/; gui and gui_tagpup were the pages' folders before
 #: web/, kept so that no library takes a name an old bookmark or link still reaches for. The
 #: "library name" kind of tagpup.core.validation refuses them.
-ROUTES = frozenset({ACTIVITY_PAGE, WORKBENCH_PAGE, "api", "common", "gui", "gui_tagpup", "signin", "welcome"})
+ROUTES = frozenset({ACTIVITY_PAGE, WORKBENCH_PAGE, FACES_PAGE, "api", "common", "gui", "gui_tagpup", "signin", "welcome"})
 

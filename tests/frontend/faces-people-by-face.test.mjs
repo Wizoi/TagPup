@@ -24,8 +24,8 @@ const base = (faces = FACES, people = PEOPLE) => new FakeServer()
   .on("/api/people", []);
 
 async function open(t, { server = base(), view, mode = "face-matching" } = {}) {
-  const ctx = await loadApp("tagtuner", {
-    t, url: "http://localhost:8080/ridge-track/", server,
+  const ctx = await loadApp("faces", {
+    t, url: "http://localhost:8090/ridge-track/faces/", server,
     before: (window) => {
       if (view) window.localStorage.setItem("tagtuner.peopleView", view);
       // These tests read the biggest first, so they come with that remembered (the first visit is by name, #793).

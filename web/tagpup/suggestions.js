@@ -3,7 +3,7 @@
 import { api } from './common/api.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent, withAction } from './common/dom.js';
-import { appUrls } from './common/rail.js';
+import { pageAddress } from './common/rail.js';
 import { endsHeard, libraryHeard } from './common/job-line.js';
 import { attachPersonFaces } from './common/person-faces.js';
 import { pressable } from './common/press.js';
@@ -176,7 +176,7 @@ export function cancelSuggestions() {
 
 // ---- Following the library's indexes -------------------------------------------------------------------------------
 // The page follows every run of the library's index queue, whoever queued it -- Manage folders here or on the Settings
-// page, Add, TagTuner, the watcher's sync -- whichever folder or view is open, from the answers of what runs that the
+// page, Add, the Faces page, the watcher's sync -- whichever folder or view is open, from the answers of what runs that the
 // header's job line hears (web/common/job-line.js onJobsHeard: GET /api/activity/now every 3 s while the page is in view).
 // The line is the page's one reader of what runs; this follower asks the queue nothing while it runs
 // (tests/frontend/the-index-queue-has-one-follower.test.mjs, #3960). A run the answer names as ended (`indexing.ended`,
@@ -325,27 +325,22 @@ function indexesFinished(finished, missed = 0) {
 /**
  * The status line after indexes ended: their sentences, each `{head, text, reexamine}` (the folder's name, its words,
  * and the folder it offers Re-examine of or null: its status's `reexamine`, some of its new faces with a likely name or
- * their matching failed); each that offers it has a link to TagTuner's Re-examine of that folder (TagTuner's address
- * `reexamine=`, web/tuner/reexamine.js), on the sentence's word Re-examine or after it. The link is put in once
- * TagTuner's address is known (the rail's, web/common/rail.js appUrls), and only while the line still says this: a
- * status said meanwhile keeps its own words. With no TagTuner to point at, the words stay words.
+ * their matching failed); each that offers it has a link to the Faces page's Re-examine of that folder (its address's
+ * `reexamine=`, web/faces/reexamine.js), on the sentence's word Re-examine or after it.
  */
 function sayIndexesEnded(kind, said) {
     const line = said.map(each => each.head + each.text).join(' ');
     setStatus(kind, line, { transient: false });
     if (!said.some(each => each.reexamine)) return;
-    appUrls().then(urls => {
-        if (!urls.tuner || statusText.textContent !== line) return;
-        replaceContent(statusText, ...said.flatMap((each, at) => [at ? ' ' : null, each.head, ...(each.reexamine
-            ? withAction(each.text, 'Re-examine', () => reexamineLink(urls.tuner, each.reexamine)) : [each.text])]));
-    });
+    replaceContent(statusText, ...said.flatMap((each, at) => [at ? ' ' : null, each.head, ...(each.reexamine
+        ? withAction(each.text, 'Re-examine', () => reexamineLink(each.reexamine)) : [each.text])]));
 }
 
-/** A link to TagTuner, on this library, opened onto Re-examine of `folder` in its Folder Matches. */
-function reexamineLink(tuner, folder) {
-    const address = `${tuner}?mode=folder-match&reexamine=${encodeURIComponent(folder)}`;
+/** A link to the Faces page, on this library, opened onto Re-examine of `folder` in its Folder Matches. */
+function reexamineLink(folder) {
+    const address = `${pageAddress('faces')}?mode=folder-match&reexamine=${encodeURIComponent(folder)}`;
     return buildElement('a', {
-        className: 'status-reexamine', text: 'Re-examine', title: `Re-examine ${folder} in TagTuner`,
+        className: 'status-reexamine', text: 'Re-examine', title: `Re-examine ${folder} on the Faces page`,
         attrs: { href: address, target: '_blank', rel: 'noopener' },
     });
 }

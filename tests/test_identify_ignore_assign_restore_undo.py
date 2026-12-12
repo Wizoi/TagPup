@@ -3,7 +3,7 @@
 Every step keeps the grid in place (the cached payload loses the cards and is not built again: that costs the better part of a minute
 on the 225,000-face library) and gives the counts a build from scratch gives; the Undo bar then puts faces, the photos' person tags
 and photo_people back exactly. Real writers all the way: the bulk routes (tagpup.services.face_assignment), History's undo route, the
-grid cache of tagpup.web.tuner_routes. ExifTool is a table of files; faces are rows with a vector, as the indexer stores them.
+grid cache of tagpup.web.faces_page_routes. ExifTool is a table of files; faces are rows with a vector, as the indexer stores them.
 
 Lifted: the granular GridCache tests of the old tests/test_identify_faces_hot_paths.py (the warm grid after exclude, assign and
 restore; the capped tail rule; a group of one is not a group; an entry another write left behind is not revived; one person's edit
@@ -19,7 +19,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_faces_and_tags_in_step import InStep  # noqa: E402
 from test_organize_faces import ODA, WREN  # noqa: E402
-import tuner_client as grids  # noqa: E402
+import faces_client as grids  # noqa: E402
 
 from tagpup.jobs import identify as identify_jobs  # noqa: E402
 from tagpup.services import identify as identify_service  # noqa: E402
@@ -65,7 +65,7 @@ class IgnoreAssignRestoreUndo(InStep):
                 for n in range(count)]
 
     def grid(self, name="Unknown%20Faces"):
-        return self.tuner_client.get(GRID + name).get_json()
+        return self.faces_client.get(GRID + name).get_json()
 
     @staticmethod
     def shape(grid):
@@ -105,7 +105,7 @@ class IgnoreAssignRestoreUndo(InStep):
         return self.write("faces/match-bulk", face_ids, person_name=WREN)
 
     def undo(self, written):
-        """The Undo bar (web/tuner/assign.js): the journal's undo of the change, then Restore for the faces it did not hold."""
+        """The Undo bar (web/faces/assign.js): the journal's undo of the change, then Restore for the faces it did not hold."""
         if written["change"]:
             reply = self.client.post("/library/api/history/%d/undo" % written["change"], json={"apply": True})
             self.assertEqual(200, reply.status_code, reply.get_json())

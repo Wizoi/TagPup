@@ -206,7 +206,7 @@ class AViewerAndTheHiddenTag(RemoteDoor):
                 offered = client.get("/library/api/tags", base_url=base).get_json()
                 self.assertEqual(not viewer, "Private/Garden" in offered)
                 self.assertIn("Places/Coast", offered)
-                # TagTuner's /api/people answers from the same people_service.records, its app another's test client.
+                # The Faces page's /api/people answers from the same people_service.records.
                 for route in ("/library/api/people",):
                     asked = client.get(route, base_url=base, query_string={"include_hidden": "1"})
                     self.assertEqual(200, asked.status_code, asked.get_data(as_text=True)[:300])

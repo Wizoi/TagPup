@@ -27,7 +27,7 @@ EMPTIED = {"TAGPUP_RECYCLE_BIN": "10,0,0"}  # the same Bin, emptied in Explorer
 
 class BinFull(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.share = os.path.join(self.vl.pictures, "Harbour Share")

@@ -60,7 +60,7 @@ def jpeg(path, size=(60, 40), orientation=None):
 class Case(unittest.TestCase):
     def setUp(self):
         self.files = files_table.standing_in(self)
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.path = self.home.library("library.db")
         self.library = Library(self.path)
@@ -110,7 +110,7 @@ class Case(unittest.TestCase):
         return self.look("SELECT name, name_source, excluded, tag_id FROM faces WHERE id = ?", (face_id,))[0]
 
     def tuner(self):
-        app = web.create_app("tuner", startup=self.library, runtime=Runtime())
+        app = web.create_app(startup=self.library, runtime=Runtime())
         app.testing = True
         return app.test_client()
 

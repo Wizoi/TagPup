@@ -192,7 +192,7 @@ class TheJournalSaysWhatItWasFor(InFolders):
     def test_the_history_dialog_never_gets_the_folder(self):
         from tagpup.web import app as web
         from_tags(self.library, apply=True, folder=self.sibling)
-        app = web.create_app("tagpup", startup=self.library, runtime=Runtime())
+        app = web.create_app(startup=self.library, runtime=Runtime())
         app.testing = True
         body = app.test_client().get("/harbour/api/history").get_json()
         self.assertEqual("folder", body["changes"][0]["summary"]["scope"])

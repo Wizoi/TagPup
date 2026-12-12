@@ -1,13 +1,14 @@
 /**
  * Owner scenario (I21): moving between the pages by the rail (web/common/rail.js; docs/plans/workbench-cut-3-the-rail.md,
- * cut 3a; docs/plans/on-this-day.md, cut 8). TagPup, TagTuner and Status wear a column of the pages there are -- Home,
- * Browse, Faces, Tags and, at its foot, Status and Settings -- with the page shown marked current; the phone's page has
- * none. Each app's address is the server's
- * (/api/apps), so TagTuner on its own port goes to TagPup's; an app the server names none of is a disabled entry saying
- * why, reached by Tab. A move to another page asks what the pill's choice of a library asks (the folder open, the changes
- * waiting): No stays; rapid clicks, and a click while it is asked, make one navigation, to the last. Home (On This Day)
- * is what TagPup's page opens on; pressed over a folder it opens over it, `#today` in the address, nothing asked and no
- * step of history, and Browse is the way back; TagTuner's and Status's Home is TagPup's. Fictional library names only.
+ * cut 3a; docs/plans/on-this-day.md, cut 8). TagPup, its Faces page and Status wear a column of the pages there are --
+ * Home, Browse, Faces, Tags and, at its foot, Status and Settings -- with the page shown marked current; the phone's
+ * page has none. Every page is the one server's, so each entry is an address on it, asked of no one: a page under this
+ * library's address (Faces at /<library>/faces/), and from Status, which is no library's, under the library opened
+ * last, else the address naming none. A move to another page asks what the pill's choice of a library asks (the folder
+ * open, the changes waiting): No stays; rapid clicks, and a click while it is asked, make one navigation, to the last.
+ * Home (On This Day) is what TagPup's page opens on; pressed over a folder it opens over it, `#today` in the address,
+ * nothing asked and no step of history, and Browse is the way back; the Faces page's and Status's Home is TagPup's.
+ * Fictional library names only.
  */
 import { test, describe, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -23,22 +24,22 @@ beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
 
 const LIBRARY = "birch-lane";
-const APPS = { this: "tagpup", apps: { tagpup: `http://localhost:8090/${LIBRARY}/`, tuner: `http://localhost:8080/${LIBRARY}/` } };
 
-function server({ apps = APPS } = {}) {
+function server() {
   return new FakeServer()
-    .on("/api/apps", apps)
     .on("/api/databases", { databases: [LIBRARY, "cedar-yard"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
     .on("/api/today", { years: [], fallback: null });
 }
 
-const PAGE_URL = { tagpup: `http://localhost:8090/${LIBRARY}/`, tagtuner: `http://localhost:8080/${LIBRARY}/`,
-  activity: "http://localhost:8080/activity/" };
+const PAGE_URL = { tagpup: `http://localhost:8090/${LIBRARY}/`, faces: `http://localhost:8090/${LIBRARY}/faces/`,
+  activity: "http://localhost:8090/activity/" };
 
-async function open(app, t, { url = PAGE_URL[app], ...options } = {}) {
-  const ctx = await loadApp(app, { t, url, server: server(options) });
+/** `app` opened at its address; `remembered` the library this browser opened last (web/common/library.js). */
+async function open(app, t, { url = PAGE_URL[app], remembered = LIBRARY } = {}) {
+  const before = (window) => { if (remembered) window.localStorage.setItem("tagpup.library", remembered); };
+  const ctx = await loadApp(app, { t, url, server: server(), before });
   await flush(ctx.window, 4);
   ctx.entry = (id) => ctx.document.querySelector(`.rail [data-rail="${id}"]`);
   ctx.current = () => [...ctx.document.querySelectorAll(".rail [aria-current=page]")].map((a) => a.dataset.rail);
@@ -48,31 +49,44 @@ async function open(app, t, { url = PAGE_URL[app], ...options } = {}) {
   return ctx;
 }
 
+/** Where each entry goes, by its id. */
+const hrefs = (ctx) => Object.fromEntries([...ctx.document.querySelectorAll(".rail a")].map((a) => [a.dataset.rail, a.getAttribute("href")]));
+
 describe("every desktop page wears the rail, and the phone's does not", () => {
-  for (const [app, current] of [["tagpup", "home"], ["tagtuner", "faces"], ["activity", "status"]]) {
-    test(`${app}: the pages there are, in order, ${current} current, each where the server says`, async (t) => {
-      const ctx = await open(app, t);
+  for (const [app, current] of [["tagpup", "home"], ["faces", "faces"], ["activity", "status"]]) {
+    test(`${app}: the pages there are, in order, ${current} current, each an address of this server`, async (t) => {
+      // From Status the library is the one opened last: another than the one of the other pages' address, so a
+      // Status page that took its library from anywhere but this browser's memory would show.
+      const ctx = await open(app, t, { remembered: app === "activity" ? LIBRARY : "cedar-yard" });
       const rail = ctx.document.querySelector("nav.rail");
       assert.equal(rail.getAttribute("aria-label"), "Pages");
       assert.deepEqual([...rail.querySelectorAll("a")].map((a) => a.textContent), ["Home", "Browse", "Faces", "Tags", "Status", "History", "Users", "Settings"]);
       assert.deepEqual(ctx.current(), [current]);
       assert.ok(ctx.document.body.classList.contains("with-rail"));
-      assert.equal(ctx.entry("status").getAttribute("href"), "/activity/");
       assert.ok(ctx.entry("status").classList.contains("rail-foot"));
       // The foot is gathered: only its first entry takes the free height (#4085, the owner's screenshot).
       const css = fs.readFileSync(path.join(REPO_ROOT, "web", "common", "chrome.css"), "utf8");
       assert.match(css, /\.rail-entry:not\(\.rail-foot\) \+ \.rail-foot \{\s*margin-top: auto;/);
       assert.doesNotMatch(css, /(^|\n)\.rail-foot \{\s*margin-top: auto;/, "every foot entry pushed down spreads them");
-      if (app !== "tagtuner") assert.equal(ctx.entry("faces").getAttribute("href"), APPS.apps.tuner);
-      if (app !== "tagpup") {
-        assert.equal(ctx.entry("browse").getAttribute("href"), APPS.apps.tagpup, "TagTuner's port spelled TagPup's");
-        assert.equal(ctx.entry("home").getAttribute("href"), APPS.apps.tagpup + "#today", "Home is TagPup's Home");
-        assert.equal(ctx.entry("home").querySelector("use").getAttribute("href").split("#")[1], "home", "a home icon");
-      }
-      const asked = ctx.server.urls().filter((u) => u.includes("/api/apps"));
-      assert.deepEqual(asked, [app === "activity" ? "/api/apps" : `/${LIBRARY}/api/apps`], "asked once, for this library");
+      // Home and Browse are TagPup's page of the library, with the view's hash, from every page.
+      assert.deepEqual(hrefs(ctx), {
+        home: `/${LIBRARY}/#today`, browse: `/${LIBRARY}/`, faces: `/${LIBRARY}/faces/`, tags: `/${LIBRARY}/workbench/#tags`,
+        status: "/activity/", history: `/${LIBRARY}/workbench/#history`, users: `/${LIBRARY}/workbench/#users`,
+        settings: `/${LIBRARY}/workbench/#settings`,
+      });
+      assert.equal(ctx.entry("home").querySelector("use").getAttribute("href").split("#")[1], "home", "a home icon");
+      assert.deepEqual(ctx.server.urls().filter((u) => /\/api\/apps\b/.test(u)), [], "where the pages are was asked of the server");
     });
   }
+
+  test("Status with no library opened yet: each page's address names none, and the server chooses", async (t) => {
+    const ctx = await open("activity", t, { remembered: null });
+    const { home, browse, faces, tags } = hrefs(ctx);
+    assert.deepEqual({ home, browse, faces, tags }, { home: "/#today", browse: "/", faces: "/faces/", tags: "/workbench/#tags" });
+    await ctx.press("faces");
+    assert.equal(ctx.navigations(), 1);
+    assert.deepEqual(ctx.going(), ["faces"]);
+  });
 
   test("the strip of the batches stands clear of the rail's foot", () => {
     // Fixed at the window's bottom left, over Status, while a batch ran (the strip is above the rail).
@@ -88,32 +102,8 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
     assert.equal(ctx.document.querySelector(".rail"), null);
   });
 
-  test("an app the server names none of is shown disabled, says why, is reached by Tab, and goes nowhere", async (t) => {
-    const ctx = await open("tagtuner", t, { apps: { this: "tuner", apps: {} } });
-    const browse = ctx.entry("browse");
-    assert.equal(browse.getAttribute("aria-disabled"), "true");
-    assert.equal(browse.hasAttribute("href"), false);
-    assert.match(browse.title, /could not say where TagPup is/);
-    assert.ok(tabOrder(ctx.document).includes(browse), "a disabled entry is out of the order of Tab");
-    ctx.server.on("/api/apps", APPS);
-    await ctx.press("browse");
-    assert.equal(ctx.navigations(), 0, "a disabled entry went somewhere");
-    assert.equal(ctx.server.urls().filter((u) => u.includes("/api/apps")).length, 1, "asked again while the answer was kept");
-  });
-
-  test("a read of where the apps are that failed is asked again at the next click, which then goes", async (t) => {
-    let asked = 0;
-    const ctx = await open("activity", t, { apps: () => (asked++ ? APPS : answer(500, { error: "busy" })) });
-    assert.equal(ctx.entry("faces").getAttribute("aria-disabled"), "true");
-    await ctx.press("faces");
-    assert.equal(asked, 2, "the failed read was not asked again");
-    assert.equal(ctx.entry("faces").getAttribute("href"), APPS.apps.tuner);
-    assert.equal(ctx.navigations(), 1);
-    assert.deepEqual(ctx.going(), ["faces"]);
-  });
-
   test("by keyboard: the rail comes after the header and before the page", async (t) => {
-    const ctx = await open("tagtuner", t);
+    const ctx = await open("faces", t);
     const order = tabOrder(ctx.document);
     const pill = order.indexOf(ctx.document.querySelector(".chrome-pill-button"));
     const rail = order.filter((el) => el.closest(".rail")).map((el) => el.dataset.rail);
@@ -126,7 +116,7 @@ describe("every desktop page wears the rail, and the phone's does not", () => {
 
 describe("moving to another page", () => {
   test("a click on the current entry does nothing; rapid clicks make one navigation, to the first gone", async (t) => {
-    const ctx = await open("tagtuner", t);
+    const ctx = await open("faces", t);
     await ctx.press("faces");
     assert.equal(ctx.navigations(), 0, "the page shown was gone to again");
     click(ctx.window, ctx.entry("browse"));
@@ -138,7 +128,7 @@ describe("moving to another page", () => {
   });
 
   test("a Ctrl click opens a new tab by the browser and leaves this page as it is", async (t) => {
-    const ctx = await open("tagtuner", t);
+    const ctx = await open("faces", t);
     ctx.entry("browse").dispatchEvent(new ctx.window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
     await flush(ctx.window, 4);
     assert.deepEqual(ctx.going(), []);

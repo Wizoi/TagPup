@@ -1,12 +1,12 @@
-"""What both apps serve about faces: who a face resembles, the face to show for each person, the
+"""What the app serves about faces: who a face resembles, the face to show for each person, the
 faces a hover shows of one, and the writes of a single face -- name, unname, exclude.
 
-TagTuner's Identify Faces asked for these first; TagPup's Organize shows the faces on the open
+The Faces page's Identify Faces asked for these first; TagPup's Organize shows the faces on the open
 photo (docs/ARCHITECTURE.md, "Faces on the photo") and its Suggest chips show people, and each asks
 the same thing of the same service -- tagpup.services.identify, through tagpup.jobs.identify's
 caches -- so the numbers on one page are the other's. The writes of one face are the same views too, and
-each is one decision of the face AND the photo's person tag (tagpup.services.face_people). The process serves both apps, so the cache
-of named faces is one, kept here; a write of either app moves the faces table's fingerprint, and
+each is one decision of the face AND the photo's person tag (tagpup.services.face_people). The process serves every page, so the cache
+of named faces is one, kept here; a write from any page moves the faces table's fingerprint, and
 what was cached against the old one is read again.
 """
 import logging
@@ -120,7 +120,7 @@ def people_face_samples():
 
 # ---- The writes of one face ------------------------------------------------------------------
 #
-# Views, not routes: TagTuner (tagpup.web.tuner_routes) and TagPup's Organize (tagpup.web.photo_face_routes)
+# Views, not routes: the Faces page (tagpup.web.faces_page_routes) and TagPup's Organize (tagpup.web.photo_face_routes)
 # each register them in their own blueprint, which refuses them while names are given from tags.
 
 

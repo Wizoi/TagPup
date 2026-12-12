@@ -733,12 +733,12 @@ def ids_under(conn, folder):
     return [photo_id for (photo_id,) in conn.execute("SELECT id FROM photos WHERE " + where, params)]
 
 
-# ---- What TagTuner's screens read -----------------------------------------------------
+# ---- What the Faces page's screens read -----------------------------------------------------
 
 def details(conn, photo_path):
-    """(people JSON, tags JSON, captions JSON, mtime, year) of one photo, or None."""
+    """(people JSON, tags JSON, captions JSON, mtime, year, id) of one photo, or None."""
     where, params = store_roots.sql_equals(conn, "path", photo_path)
-    return conn.execute("SELECT " + PEOPLE_JSON + ", p.tags, p.captions, p.mtime, p.year"
+    return conn.execute("SELECT " + PEOPLE_JSON + ", p.tags, p.captions, p.mtime, p.year, p.id"
                         " FROM photos p WHERE " + where, params).fetchone()
 
 

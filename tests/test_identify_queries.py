@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import files_table  # noqa: E402
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 from face_rows import add_face  # noqa: E402
 
 from tagpup.store import faces as store_faces  # noqa: E402
@@ -135,7 +135,7 @@ def unit_vector(seed):
 
 class MatchingTestBase(unittest.TestCase):
     """The TagTuner app over a throwaway library, through Flask's test client
-    (tests/tuner_client.py)."""
+    (tests/faces_client.py)."""
 
     DB_NAME = "test_identify_hot_paths.db"   # in a home of the class's own
 
@@ -146,7 +146,7 @@ class MatchingTestBase(unittest.TestCase):
         pi = PhotoIndex(db_path=cls.TEST_DB)
         pi.load()
         pi.close()
-        cls.app = tuner_client.app_on(cls.TEST_DB)
+        cls.app = faces_client.app_on(cls.TEST_DB)
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="tagpup_hot_")
@@ -160,8 +160,8 @@ class MatchingTestBase(unittest.TestCase):
         conn.close()
         # The identify cache lives as long as the process and outlives the rows it
         # describes, so a payload left by the last test can be served to this one.
-        tuner_client.forget(self.TEST_DB)
-        self.requests = tuner_client.Requests(self.app)
+        faces_client.forget(self.TEST_DB)
+        self.requests = faces_client.Requests(self.app)
 
     def post(self, path, body):
         return self.requests.post(path, body)

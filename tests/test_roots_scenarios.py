@@ -485,9 +485,7 @@ class WhenTheMachineMovesTheRoot(Twins):
 
 
 class RootsDialogCase(unittest.TestCase):
-    """TagTuner's Roots dialog on a library adopted by a root, a second library sharing it, and a copy of the photos."""
-
-    KIND = "tuner"
+    """The Roots dialog on a library adopted by a root, a second library sharing it, and a copy of the photos."""
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="roots_dialog_")
@@ -498,7 +496,7 @@ class RootsDialogCase(unittest.TestCase):
         self.copy = os.path.join(self.home.root, "Copy", "Pictures")
         shutil.copytree(self.side.pictures, self.copy, copy_function=shutil.copy2)
         self.runtime = runtimes.Runtime()
-        app = web.create_app(self.KIND, startup=self.side.library, runtime=self.runtime)
+        app = web.create_app(startup=self.side.library, runtime=self.runtime)
         app.testing = True
         self.client = app.test_client()
         roots_gate.forget(self.side.library)
@@ -630,13 +628,13 @@ class TheMachineThatDoesNotPlaceTheRoot(RootsDialogCase):
         self.assertEqual("1", refused.headers["X-TagPup-Roots-Problem"])
         for words in ("machine_roots.json", '"pictures"'):
             self.assertIn(words, refused.get_json()["error"])
-        tagpup = web.create_app("tagpup", startup=self.side.library, runtime=runtimes.Runtime()).test_client()
+        tagpup = web.create_app(startup=self.side.library, runtime=runtimes.Runtime()).test_client()
         self.assertEqual(409, tagpup.get("/%s/api/taxonomy/tree" % LIBRARY).status_code)
         self.assertEqual(200, self.client.get("/api/databases").status_code)
         self.assertEqual(200, self.get("/api/history").status_code)
         listed = self.get("/api/roots").get_json()["roots"][0]
         self.assertEqual((False, None), (listed["mapped"], listed["active"]))
-        with mock.patch("tagpup.web.tuner_routes.desktop.ask_for_folder", return_value=self.copy):
+        with mock.patch("tagpup.web.tagpup_routes.desktop.ask_for_folder", return_value=self.copy):
             self.assertEqual(self.copy, self.post("/api/browse-folder").get_json()["path"])    # Browse... names the place
         self.assertEqual(200, self.move(self.copy).status_code)
         self.assertEqual(200, self.get("/api/photos").status_code, "placed from the dialog, the library opens")
@@ -689,7 +687,7 @@ class AFolderTheLibraryDoesNotHold(unittest.TestCase):
 
     def setUp(self):
         self.runtime = runtimes.Runtime()
-        self.app, self.home = web_client.app_for(self, "tagpup", runtime=self.runtime)
+        self.app, self.home = web_client.app_for(self, runtime=self.runtime)
         self.client = self.app.test_client()
         self.library = Library(self.home.library("library.db"))
         self.addCleanup(tagpup_routes.folders.forget, self.library)

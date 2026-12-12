@@ -2,7 +2,7 @@
  * What runs has one reader on each page of a library, and the library's index queue one follower (plan
  * docs/plans/working-on-a-new-folder.md, cut F's review; #3960): the header's job line (web/common/job-line.js) asks GET
  * /api/activity/now every 3 s while the page is in view and tells the page each answer (onJobsHeard); TagPup's follower
- * (web/tagpup/suggestions.js indexesHeard) and TagTuner's (web/tuner/indexing.js) follow the queue from those answers,
+ * (web/tagpup/suggestions.js indexesHeard) and TagTuner's (web/faces/indexing.js) follow the queue from those answers,
  * asking a folder's index-status once at its run's end, and nothing while it runs. They were a second reader: each asked
  * GET /api/folder/index-active (a route gone with them) and index-status every second while an index ran. TagPup's follower is the one place that
  * reads again what the queue's moves change -- the Library pane's Folders tab marked out of date when what the queue
@@ -24,9 +24,9 @@ const ASKS = { now: /api\/activity\/now/, status: /api\/folder\/index-status/ };
 /** A module's code without its comments: a comment naming the route is no ask. */
 const code = (source) => source.split("\n").filter((line) => !/^\s*(\/\/|\/?\*)/.test(line)).join("\n");
 
-/** The modules of a library's pages (web/tagpup, web/tuner, web/common) whose source asks `route`. */
+/** The modules of a library's pages (web/tagpup, web/faces, web/common) whose source asks `route`. */
 function askers(route) {
-  return ["tagpup", "tuner", "common"].flatMap((dir) => {
+  return ["tagpup", "faces", "common"].flatMap((dir) => {
     const folder = new URL(`${dir}/`, WEB);
     return readdirSync(folder).filter((name) => name.endsWith(".js"))
       .filter((name) => route.test(code(readFileSync(new URL(name, folder), "utf-8"))))
@@ -37,7 +37,7 @@ function askers(route) {
 describe("what runs has one reader, and the index queue one follower, on each page", () => {
   test("the header's job line alone asks what runs; the two followers alone ask a folder's index-status", () => {
     assert.deepEqual(askers(ASKS.now), ["common/job-line.js"]);
-    assert.deepEqual(askers(ASKS.status), ["tagpup/suggestions.js", "tuner/indexing.js"]);
+    assert.deepEqual(askers(ASKS.status), ["tagpup/suggestions.js", "faces/indexing.js"]);
   });
 
   test("navigator.js keeps no clock of its own: its timers are the counts' pause and the filter's", () => {

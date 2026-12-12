@@ -122,7 +122,7 @@ class APosterIsMadeOnceAndKept(Clips):
         self.assertNotEqual(first.etag, again.etag, "a revalidation is answered the new picture, not a 304")
 
     def test_the_grid_is_answered_the_poster_by_id_and_the_browser_may_keep_it(self):
-        app, home = web_client.app_for(self, "tagpup")
+        app, home = web_client.app_for(self)
         vl = ViewLibrary(self, "regatta", home=home)
         path = os.path.join(vl.pictures, "Coast", "swim.mov")
         make_clip(path, seconds=1)

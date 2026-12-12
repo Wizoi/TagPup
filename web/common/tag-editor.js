@@ -1,8 +1,8 @@
 /**
  * The tag editor: the tag tree, its search, and adding, renaming, flagging and deleting its nodes, over the tree's
- * routes, which both apps serve (tagpup/web/taxonomy_routes.py). It is the Tags page of the library
+ * routes (tagpup/web/taxonomy_routes.py). It is the Tags page of the library
  * (/<library>/workbench/#tags, web/workbench/tags.js; docs/plans/workbench-cut-3-the-rail.md, cut 3e), mounted there by
- * mountTagEditor. It was a dialog over each app's page, over a tree the page lent it, telling the
+ * mountTagEditor. It was a dialog over each page, over a tree the page lent it, telling the
  * page after each edit; now it reads the tree itself, when it is shown and after each edit, says what it does in its
  * own status line, and stamps each edit it sends, so a page that shows tags reads them again when it is shown again
  * after one (web/common/changed-elsewhere.js). Its look is web/common/tag-editor.css.

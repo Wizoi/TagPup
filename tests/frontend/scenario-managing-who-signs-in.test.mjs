@@ -11,7 +11,7 @@ import { loadApp, FakeServer, flush, click, closeAllApps, answerDialogs, answer 
 
 afterEach(() => closeAllApps());
 
-const AT = "http://localhost:8080/hollow-farm/workbench/#users";
+const AT = "http://localhost:8090/hollow-farm/workbench/#users";
 const LIBRARIES = [{ name: "hollow-farm", file: "hollow-farm.db" }, { name: "cedar-yard", file: "cedar-yard.db" }];
 const WREN = { id: 2, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false,
                disabled: null, has_password: true, last_seen: "2026-12-10T08:00:00Z", locked: false,
@@ -22,7 +22,6 @@ const ADA = { id: 1, login: "warden", display_name: "Ada Warden", email: null, a
 
 async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } = {}) {
   const server = new FakeServer()
-    .on("/api/apps", { this: "tuner", apps: {} })
     .on("/api/databases", { databases: ["hollow-farm", "cedar-yard"] })
     .on("/api/server", { version: "20261211-101500-abc1234" })
     .on("/api/accounts/events", { success: true, events: [{ at: "2026-12-10T08:00:00Z", person_id: 2, kind: "signed in",

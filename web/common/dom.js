@@ -46,7 +46,7 @@ export function buildElement(tag, options = {}, children = []) {
 /**
  * `text` as the pieces a line is made of, `word` in it (its first) the element `makeAction()` makes: [the words before,
  * the element, the words after]. The element says `word`: an index's Re-examine, on both pages
- * (web/tagpup/suggestions.js, web/tuner/indexing.js); every sentence offering it holds the word.
+ * (web/tagpup/suggestions.js, web/faces/indexing.js); every sentence offering it holds the word.
  */
 export function withAction(text, word, makeAction) {
     const [before, ...after] = String(text || '').split(word);

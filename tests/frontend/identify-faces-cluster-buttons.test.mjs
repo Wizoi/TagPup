@@ -70,9 +70,9 @@ async function openGrid(t, { clusterSize = 6, matchReply, matchStatus = 200,
     .on("/api/people-with-counts", [])
     .on(PEOPLE_ROUTE, [{ id: 31, name: GUESS, tag: `People/${GUESS}` }]);
 
-  const { window, document } = await loadApp("tagtuner", {
+  const { window, document } = await loadApp("faces", {
     server,
-    url: `http://localhost:8080/photo_index/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+    url: `http://localhost:8090/photo_index/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
     t,
   });
   const dialogs = answerDialogs({ window, document: window.document }, (q) => (q.person ? LEAVE_OPEN : q.kind === "name" ? LEAVE_OPEN : true));

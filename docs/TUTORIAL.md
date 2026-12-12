@@ -1,7 +1,7 @@
 # Getting Started with TagPup: From Raw Pixels to Organized Memories
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
 ---
 
 Welcome to TagPup! This guide will walk you through the journey of transforming a raw, untagged folder of images into a deeply organized library using AI-powered inference.
@@ -46,15 +46,12 @@ Once your training folder is tagged with metadata, run the AI CLI command to sca
 
 ---
 
-## Step 3: Refining Face Profiles (TagTuner)
+## Step 3: Refining Face Profiles (the Faces page)
 
-Open **TagTuner** to view unmatched faces detected during the indexing step and associate them with identities in your taxonomy:
-```cmd
-.venv\Scripts\python tagpup_web.py --open tuner
-```
+Open the **Faces** page (the rail's **Faces**, at `/<library>/faces/`) to view unmatched faces detected during the indexing step and associate them with identities in your taxonomy:
 Clicking on a photo on the left sidebar opens its face cards on the right. You can assign names, view similar match recommendations, or create new people/pet profiles in bulk. The default `Pets` tag category functions identically to the `People` tag category for facial matching:
 
-![TagTuner Face Matching Workspace](images/tagtuner_workspace.png)
+![The Faces page's face matching workspace](images/tagtuner_workspace.png)
 
 ---
 
@@ -84,7 +81,7 @@ Every time you confirm a suggestion in the GUI, you feed data back into the syst
 ## Quick Start Checklist
 1. **Prepare Training Set:** Open the **TagPup GUI** on 50-100 "known" photos to tag them and structure your category tree.
 2. **Index Training Set:** Run the CLI command on your training set folder to generate embeddings and detect faces.
-3. **Resolve Faces:** Open **TagTuner** to name detected faces (e.g., under the `Pets` or `People` categories).
+3. **Resolve Faces:** Open the **Faces** page to name detected faces (e.g., under the `Pets` or `People` categories).
 4. **Run Inference:** Point the **TagPup GUI** at a different, untagged folder and run the AI suggestions.
 
 ---
@@ -105,8 +102,7 @@ This script:
 5. Populates the database so that `Training/puppy.png` has a matched face and `New/cat.png` has an unmatched face.
 
 After running this script, start the servers pointing to `test_photo_index.db` to view or capture the UI states:
-- **GUI:** `python tagpup_web.py --db test_photo_index --open tagpup`
-- **Tuner:** `python tagpup_web.py --db test_photo_index --open tuner`
+- **GUI:** `python tagpup_web.py --db test_photo_index --open tagpup` (its rail's **Faces** opens the Faces page)
 
 ---
 
@@ -115,4 +111,4 @@ After running this script, start the servers pointing to `test_photo_index.db` t
 *   **Slow processing?** The first time you index, TagPup must generate "embeddings." This is a one-time cost; subsequent runs are nearly instant because of the **Smart Skip** logic.
 
 ---
-[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 TagTuner UI Spec](SPEC_TAGTUNER.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)
+[◀ Back to README](../README.md) | [📖 Tutorial](TUTORIAL.md) | [💡 CLI Examples](EXAMPLE.md) | [🖥️ TagPup GUI Spec](SPEC_TAGPUP_GUI.md) | [🎯 Faces page Spec](SPEC_FACES.md) | [🐶 CLI Engine Spec](SPEC_TAGPUP_CLI.md) | [🗄️ Database Spec](DATABASE.md)

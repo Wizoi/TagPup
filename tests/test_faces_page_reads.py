@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tagpup.services.search import PhotoIndex  # noqa: E402
 from face_rows import add_face, add_people  # noqa: E402
-import tuner_client  # noqa: E402
+import faces_client  # noqa: E402
 
 from tagpup.store import db  # noqa: E402
 
@@ -37,9 +37,9 @@ class TunerReads(unittest.TestCase):
         index = PhotoIndex(self.db_path)
         index.load()
         index.close()
-        tuner_client.forget(self.db_path)
-        self.addCleanup(tuner_client.forget, self.db_path)
-        self.requests = tuner_client.Requests(tuner_client.app_on(self.db_path))
+        faces_client.forget(self.db_path)
+        self.addCleanup(faces_client.forget, self.db_path)
+        self.requests = faces_client.Requests(faces_client.app_on(self.db_path))
         self.conn = db.connect(self.db_path)
         self.addCleanup(self.conn.close)
 

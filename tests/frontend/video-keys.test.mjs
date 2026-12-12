@@ -17,7 +17,6 @@ function press(window, target, key, mods = {}) {
 /** TagPup on the first of two photos, the player given a clip of 60 s at `time`, loaded or not. */
 async function onFirstPhoto(t, { readyState = 4, time = 20 } = {}) {
   const server = new FakeServer()
-    .on("/api/apps", { this: "tagpup", apps: {} })
     .on("/api/taxonomy/tree", [])
     .on("/api/tags", [])
     .on("/api/people", [])

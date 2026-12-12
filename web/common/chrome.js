@@ -26,7 +26,7 @@ import { goToLibrary, libraryOfThePage, listLibraries, newLibrary, rememberedAnd
 import { can } from './me.js';
 import { wireRail } from './rail.js';
 
-const PAGE_NAMES = Object.freeze({ tagpup: 'TagPup', tagtuner: 'TagTuner', status: 'Status', workbench: 'Library' });
+const PAGE_NAMES = Object.freeze({ tagpup: 'TagPup', faces: 'Faces', status: 'Status', workbench: 'Library' });
 
 /**
  * The last row of the pill's list, offered only where the person may make one: this PC's own door (me.js `this-pc`;
@@ -71,7 +71,7 @@ function leaving(beforeLeaving) {
 }
 
 /**
- * Build the header of `page` ('tagpup', 'tagtuner' or 'status') and the rail beside it, after it in the order of Tab;
+ * Build the header of `page` ('tagpup', 'faces', 'workbench' or 'status') and the rail beside it, after it in the order of Tab;
  * `beforeLeaving(go, stay)` is asked before another library or another page. Returns the page's one way out, `leave`,
  * for a page's own moves that may leave something behind (the workbench's views).
  */

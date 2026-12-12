@@ -23,8 +23,8 @@ function server() {
 }
 
 test("with Show matched on, the page asks for finished photos and marks them done", async (t) => {
-  const ctx = await loadApp("tagtuner", {
-    t, url: "http://localhost:8080/ridge-track/?mode=folder-match&show_matched=true", server: server(),
+  const ctx = await loadApp("faces", {
+    t, url: "http://localhost:8090/ridge-track/faces/?mode=folder-match&show_matched=true", server: server(),
   });
   await flush();
   assert.ok(ctx.server.urls().some((u) => u.includes("/api/photos") && u.includes("show_matched=true")),

@@ -120,7 +120,7 @@ class WhatAClipHolds(unittest.TestCase):
 @NEEDS_FFMPEG
 class AskingWhatAClipNeeds(unittest.TestCase):
     def setUp(self):
-        self.app, self.home = web_client.app_for(self, "tagpup")
+        self.app, self.home = web_client.app_for(self)
         self.client = self.app.test_client()
         self.vl = ViewLibrary(self, "library", home=self.home)
         folder = os.path.join(self.vl.pictures, "Clips")

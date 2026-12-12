@@ -90,7 +90,7 @@ class TheCounts(unittest.TestCase):
     def test_a_library_that_cannot_be_read_fails_the_tree_request(self):
         """Charter row 38 (#1452): the tree is not shown with every count 0. photo_tags is gone, as a damaged library
         has lost it; the request answers 500 and says why."""
-        app = web.create_app("tagpup", startup=self.vl.library, runtime=Runtime())
+        app = web.create_app(startup=self.vl.library, runtime=Runtime())
         app.testing = True
         client = app.test_client()
         self.assertEqual(200, client.get("/harbour/api/taxonomy/tree").status_code)

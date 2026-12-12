@@ -69,9 +69,9 @@ async function openGrid(t) {
     .on("/api/people-with-counts", [])
     .on("/api/people", []);
 
-  const { window, document } = await loadApp("tagtuner", {
+  const { window, document } = await loadApp("faces", {
     server,
-    url: `http://localhost:8080/photo_index/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+    url: `http://localhost:8090/photo_index/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
     t,
   });
   await advance(window, 150);
@@ -265,9 +265,9 @@ describe("far down a long grid: the banner floats, and a removal keeps the place
       .on("/api/faces/exclude", { success: true, excluded: 3 })
       .on("/api/people-with-counts", [])
       .on("/api/people", []);
-    const { window, document } = await loadApp("tagtuner", {
+    const { window, document } = await loadApp("faces", {
       server,
-      url: `http://localhost:8080/photo_index/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+      url: `http://localhost:8090/photo_index/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
       t,
     });
     await advance(window, 150);

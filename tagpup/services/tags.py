@@ -4,7 +4,7 @@ A tag lives in the photo files, in the index's copy of each photo's tags, and in
 (tag_taxonomy); a person is a node of the tree, named on the faces and in each photo's list of people BY THE
 NODE'S ID, with the name beside it as a cache of the node's leaf (docs/ARCHITECTURE.md, "People by id, stage 2"). The
 tree's edits were TagPup's route handlers, each with SQL of its own,
-and TagTuner's merge and person rename were copies of their own again. Each reached a
+and the Faces page's merge and person rename were copies of their own again. Each reached a
 different set of those places (docs/findings.md, #38). They all come here now, and
 through _retag and _rename_in_place.
 
@@ -30,7 +30,7 @@ from tagpup.store import library_view as view_store
 
 logger = logging.getLogger(__name__)
 
-#: The name TagTuner shows the faces nobody is named on (tagpup.core.vocabulary).
+#: The name the Faces page shows the faces nobody is named on (tagpup.core.vocabulary).
 UNMATCHED = vocabulary.UNMATCHED
 
 
@@ -232,7 +232,7 @@ def rename(library, node_id, new_name, fields):
 
 def merge(library, source, target, fields, retire=False, apply=False, force=False):
     """Rename the tag `source` to `target` everywhere it lives, joining it with `target`
-    where that is a tag already -- or, with `retire`, take it off everything. TagTuner's
+    where that is a tag already -- or, with `retire`, take it off everything. The Faces page's
     Rename, Merge and Retire.
 
     Without `apply` nothing is written, and details is the plan: `photos`,
@@ -304,7 +304,7 @@ def merge(library, source, target, fields, retire=False, apply=False, force=Fals
 def rename_person(library, person, new_name, fields):
     """Rename ONE person: the one picked -- `person` is the id of their node, or a tag path or a name (a name two people have
     is refused, naming them) -- everywhere: their node in the tree (its id stays, so their faces and the photos' lists follow it
-    and take the new name in the same transaction), and the photos carrying their tag. TagTuner's Rename Person.
+    and take the new name in the same transaction), and the photos carrying their tag. The Faces page's Rename Person.
 
     It never merges: a person already filed at the new place is refused ("merge them instead", tags.merge). Other people
     called the same are other people and are left. A photo that could not be rewritten still names the person the old way;

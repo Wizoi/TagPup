@@ -1,6 +1,6 @@
 // Sync & watcher: each library's root folders (on disk or missing, watched), when a change
 // in its folders was last noticed, its last sync of one folder and of the whole library
-// ("last in step"), and the folders to review, opening TagTuner's dialog
+// ("last in step"), and the folders to review, opening the Faces page's dialog
 // (/api/activity/sync).
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
@@ -61,7 +61,7 @@ function librarySync(library) {
         buildElement('span', { className: 'label', text: 'Folders to review' }),
         buildElement('span', { text: review === null || review === undefined ? 'not counted yet' : String(review) }),
         review && library.review_url ? buildElement('a', {
-            className: 'link', text: 'Review in TagTuner',
+            className: 'link', text: 'Review on the Faces page',
             attrs: { href: library.review_url, target: '_blank', rel: 'noopener' } }) : null,
     ]);
     return buildElement('div', { className: 'card', data: { library: library.name } }, [

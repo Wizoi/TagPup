@@ -183,7 +183,7 @@ class _Indexing(unittest.TestCase):
 
     def page(self, url):
         """What the Activity page is answered at `url`, by an app of this home's libraries (Flask's test client)."""
-        app = web.create_app("tagpup", runtime=self.runtime,
+        app = web.create_app(runtime=self.runtime,
                              lifecycle=Lifecycle(background=runtimes.Background([]), runtime=self.runtime))
         app.testing = True
         reply = app.test_client().get(url)
