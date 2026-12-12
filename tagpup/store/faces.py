@@ -960,10 +960,10 @@ def person_page(conn, person, limit, offset, key):
 
 
 def excluded_for_review(conn):
-    """(id, photo_path, box JSON, prob, mtime, year, excluded_reason) of every
+    """(id, photo_path, box JSON, prob, mtime, year, excluded_reason, photo id) of every
     excluded face, the latest excluded first."""
     return store_roots.natives(conn, conn.execute(
-        "SELECT f.id, p.path, f.box, f.prob, p.mtime, p.year, f.excluded_reason"
+        "SELECT f.id, p.path, f.box, f.prob, p.mtime, p.year, f.excluded_reason, f.photo_id"
         " FROM faces f" + PHOTO + " WHERE f.excluded = 1 ORDER BY f.id DESC").fetchall(), 1)
 
 

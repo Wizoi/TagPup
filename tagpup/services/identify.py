@@ -270,7 +270,8 @@ def photo_details(library, photo_path, named):
     """One photo for the panel: its people, tags, caption and year, and each face with
     how like the closest named face it is. A photo with no row still answers, with
     nothing on it: the panel opens on any file the page names. `size` is the pixel size
-    the faces' boxes are in (_box_pixels)."""
+    the faces' boxes are in (_box_pixels). `id` is the photo's row's, by which the page asks for its file (at the remote
+    door a path is refused, #4293), or None when it has none."""
     conn = _reading(library)
     try:
         key = faces.model_key(conn)
@@ -281,7 +282,7 @@ def photo_details(library, photo_path, named):
     finally:
         conn.close()
 
-    people, tags, caption, mtime, year_taken = [], [], None, 0.0, None
+    people, tags, caption, mtime, year_taken, photo_id = [], [], None, 0.0, None, None
     if photo_row:
         try:
             people = json.loads(photo_row[0]) if photo_row[0] else []
@@ -297,7 +298,7 @@ def photo_details(library, photo_path, named):
         except Exception:
             caption = None
         mtime = photo_row[3] if photo_row[3] is not None else 0.0
-        year_taken = photo_row[4]
+        year_taken, photo_id = photo_row[4], photo_row[5]
 
     # Every named face, from the matrix shared with face_matches. This read all of
     # them from SQLite on every click of a face card -- 35,826 rows, half a second --
@@ -333,6 +334,7 @@ def photo_details(library, photo_path, named):
                       "max_similarity": max_sim, "excluded": bool(excluded)})
 
     return {
+        "id": photo_id,
         "path": photo_path,
         "filename": os.path.basename(photo_path),
         "people": people,
@@ -607,6 +609,7 @@ def person_faces(library, person, limit=100, page=1):
         similarity = similarity if similarity is not None and math.isfinite(similarity) else None   # nobody to compare
         found.append({
             "id": r[0],
+            "photo_id": r[7],
             "photo_path": r[1],
             "filename": os.path.basename(r[1]),
             "box": _box(r[2]),
@@ -636,6 +639,7 @@ def excluded(library, default_reason):
     for r in rows:
         found.append({
             "id": r[0],
+            "photo_id": r[7],
             "photo_path": r[1],
             "filename": os.path.basename(r[1]) if r[1] else "",
             "box": _box(r[2]),
@@ -934,6 +938,7 @@ def grid(library, name, named, on_progress=None):
         suggested_name = suggested_person.name if suggested_person else None
         return {
             "id": r[0],
+            "photo_id": r[8],
             "photo_path": r[1],
             "filename": os.path.basename(r[1]),
             "box": _box(r[2]),
