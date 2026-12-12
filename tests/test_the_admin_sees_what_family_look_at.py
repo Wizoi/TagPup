@@ -107,12 +107,12 @@ class TheAdminSeesWhatWasLookedAt(Usage):
         self.assertEqual(200, status, found)
         self.assertEqual({"seen": 5, "opened": 1, "folders": 3, "people": 4}, found["totals"])
         self.assertTrue(found["recorded"])
-        areas = [(area["photos"], area["opened"], area["seen"]) for area in found["areas"]]
-        self.assertEqual([(7, 4, 7), (3, 4, 5), (1, 4, 3)], areas, "the root, Coast, Cliffs: by opened, then seen")
-        self.assertEqual(["Coast", "Cliffs"], [area["name"] for area in found["areas"][1:]])
-        lone = self.ask("/library/api/usage/summary", period="7")[1]["areas"]
-        self.assertEqual(["Cliffs"], [area["name"] for area in lone],
-                         "a week of Cliffs alone: Coast and the root, whose counts are all Cliffs', are its line")
+        areas = [(area["name"], area["photos"], area["opened"], area["seen"]) for area in found["areas"]]
+        self.assertEqual([("Cliffs", 1, 4, 3)], areas, "each folder by its own photos: Coast and the root hold no open")
+        by_seen = self.ask("/library/api/usage/summary", period="30", rank="seen")[1]["areas"]
+        self.assertEqual([("Cliffs", 3), ("Coast", 2), ("Garden", 2)], [(area["name"], area["seen"]) for area in by_seen])
+        views = sum(photo["seen"] for photo in self.ask("/library/api/usage/popular", period="30", rank="seen")[1]["photos"])
+        self.assertEqual(views, sum(area["seen"] for area in by_seen), "the lines add up: no view counted twice")
         self.assertEqual(["Garden"], [area["name"] for area in found["quiet"]],
                          "the largest folder nobody opened in, not its parent with Coast's opens in it")
         everything = self.ask("/library/api/usage/summary", period="all")[1]

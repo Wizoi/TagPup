@@ -426,32 +426,32 @@ def _direct(rows, folder_of):
     return sums
 
 
-def _rolled(direct, folders):
-    """{folder id: [seen, opened, ms]} of each folder with its subfolders: each folder's own added to every folder above."""
-    rolled = {}
+def _opened_below(direct, folders):
+    """The folders holding a photo opened, in them or in a subfolder: each such folder and every folder above it."""
+    found = set()
     for folder, counts in direct.items():
-        here, walked = folder, set()
-        while here is not None and here in folders and here not in walked:   # a tree that loops ends the walk
-            walked.add(here)
-            total = rolled.setdefault(here, [0, 0, 0])
-            for index in range(3):
-                total[index] += counts[index]
+        here = folder
+        while counts[1] and here in folders and here not in found:   # a folder found had its parents found with it
+            found.add(here)
             here = folders[here]["parent_id"]
-    return rolled
+    return found
 
 
 def _folder(each, counts=None):
-    found = {"id": each["id"], "path": each["path"], "name": each["name"], "photos": each["recursive"]}
-    if counts is not None:
-        found.update(seen=counts[0], opened=counts[1], ms=counts[2])
-    return found
+    """A folder as a line says it: with `counts`, its own photos' (`photos` those in it alone); without, a quiet
+    branch's (`photos` those in it and below)."""
+    if counts is None:
+        return {"id": each["id"], "path": each["path"], "name": each["name"], "photos": each["recursive"]}
+    return {"id": each["id"], "path": each["path"], "name": each["name"], "photos": each["direct"],
+            "seen": counts[0], "opened": counts[1], "ms": counts[2]}
 
 
 def summary(library, period, rank="opened"):
     """Popular's counts and folders for `library` (a Library) in `period`: {totals: {seen, opened, folders, people} (the
-    photos seen and opened, the folders holding them, the people), areas: the AREAS folders ranked by `rank` with their
-    subfolders (a folder whose counts are all one subfolder's is that subfolder's line), quiet: the QUIET largest folders
-    in which nothing was opened (the topmost of such a branch), recorded: whether anything is, in any period}.
+    photos seen and opened, the folders holding them, the people), areas: the AREAS folders ranked by `rank`, each by its
+    OWN photos alone (never its subfolders', so the lines add up: owner-facing decision of the cut 2 review), quiet: the
+    QUIET largest branches in which nothing was opened (the topmost folder of such a branch), recorded: whether anything
+    is, in any period}.
     Refused for a period or rank not offered; Unavailable when the usage file or the library cannot be read."""
     since, index, key = _since(period), _rank(rank), _key(library)
     rows, anything = store.read(file_of(library), lambda cursor: (
@@ -459,20 +459,16 @@ def summary(library, period, rank="opened"):
     folders, folder_of = _of_library(library, _folders)
     held = [row for row in rows if row[0] in folder_of]
     direct = _direct(held, folder_of)
-    rolled = _rolled(direct, folders)
-    children = {}
-    for folder_id in rolled:
-        children.setdefault(folders[folder_id]["parent_id"], []).append(folder_id)
-    areas = [folder_id for folder_id, counts in rolled.items() if counts[index] > 0
-             and not any(rolled[child] == counts for child in children.get(folder_id, ()))]
-    areas.sort(key=lambda folder_id: (-rolled[folder_id][index], -rolled[folder_id][1], -rolled[folder_id][0], folder_id))
-    quiet = [each for each in folders.values() if each["recursive"] > 0 and not rolled.get(each["id"], (0, 0))[1]
-             and (rolled.get(each["parent_id"], (0, 0))[1] or each["parent_id"] not in folders)]
+    areas = [folder_id for folder_id, counts in direct.items() if counts[index] > 0]
+    areas.sort(key=lambda folder_id: (-direct[folder_id][index], -direct[folder_id][1], -direct[folder_id][0], folder_id))
+    opened = _opened_below(direct, folders)
+    quiet = [each for each in folders.values() if each["recursive"] > 0 and each["id"] not in opened
+             and (each["parent_id"] in opened or each["parent_id"] not in folders)]
     quiet.sort(key=lambda each: (-each["recursive"], each["path"]))
     return {"period": period, "rank": rank, "recorded": bool(anything),
             "totals": {"seen": sum(1 for row in held if row[1]), "opened": sum(1 for row in held if row[2]),
                        "folders": len(direct), "people": len(set().union(*(row[4] for row in held)))},
-            "areas": [_folder(folders[folder_id], rolled[folder_id]) for folder_id in areas[:AREAS]],
+            "areas": [_folder(folders[folder_id], direct[folder_id]) for folder_id in areas[:AREAS]],
             "quiet": [_folder(each) for each in quiet[:QUIET]]}
 
 

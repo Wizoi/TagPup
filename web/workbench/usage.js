@@ -2,8 +2,9 @@
  * Usage, a view of the workbench page (/<library>/workbench/#usage; docs/plans/usage-statistics-and-edit-audit.md, cut
  * 2): what the family looked at away from this PC, the admin's, over /api/usage/* (tagpup/web/usage_routes.py).
  *
- * Three tabs. Popular: the counts, the photos ranked (Show more asks the next 50), areas of interest and quiet areas, for
- * a period and a Rank by; a photo or folder opens in Browse (a photo, its folder). People: each person's last day, days,
+ * Three tabs. Popular: the counts, the photos ranked (Show more asks the next 50), areas of interest (each folder by its
+ * own photos, opening it alone) and quiet areas (a branch, opening with its subfolders), for a period and a Rank by; a
+ * photo or folder opens in Browse (a photo, its folder). People: each person's last day, days,
  * counts and edits; a row opens their folders and recently opened below, with a link to History filtered to them.
  * Recording: the switch, Clear recorded viewing for one person or everyone (asked first), and who can see it.
  *
@@ -63,7 +64,7 @@ function browseAt(folder, recursive) {
     return `/${libraryIn(window.location.pathname)}/?${query}`;
 }
 
-function folderLink(folder, recursive = true) {
+function folderLink(folder, recursive) {
     return buildElement('a', { className: 'usage-folder', text: folder.name, title: folder.path,
         attrs: { href: browseAt(folder.path, recursive) } });
 }
@@ -92,9 +93,10 @@ function photoCard(photo) {
     return card;
 }
 
-function folderRows(folders, counted) {
+/** A list of folders, each a link to Browse (`recursive`: with its subfolders) and what was counted in it. */
+function folderRows(folders, counted, recursive = false) {
     return buildElement('ul', { className: 'usage-folders' }, folders.map(folder => buildElement('li', {}, [
-        folderLink(folder), buildElement('span', { className: 'usage-muted', text: counted(folder) })])));
+        folderLink(folder, recursive), buildElement('span', { className: 'usage-muted', text: counted(folder) })])));
 }
 
 function popularTab() {
@@ -127,7 +129,7 @@ function popularTab() {
                 summary.areas.length ? folderRows(summary.areas, f => `${f.opened} opened, ${f.seen} seen, ${lasted(f.ms)}`)
                     : buildElement('p', { className: 'usage-muted', text: 'Nothing ranked in this period.' }),
                 buildElement('h3', { text: 'Quiet areas' }),
-                summary.quiet.length ? folderRows(summary.quiet, f => `${f.photos} photos, none opened`)
+                summary.quiet.length ? folderRows(summary.quiet, f => `${f.photos} photos, none opened`, true)
                     : buildElement('p', { className: 'usage-muted', text: 'Every folder had a photo opened.' })];
         });
 }
@@ -160,7 +162,7 @@ function personDetail(person) {
                 : buildElement('p', { className: 'usage-muted', text: 'Nothing in this period.' }),
             buildElement('h4', { text: 'Recently opened' }),
             found.opened.length ? buildElement('ul', { className: 'usage-folders' }, found.opened.map(line => buildElement('li', {}, [
-                buildElement('span', { className: 'usage-day', text: line.day }), folderLink(line),
+                buildElement('span', { className: 'usage-day', text: line.day }), folderLink(line, false),
                 buildElement('span', { className: 'usage-muted', text: `${line.opened} opened, ${lasted(line.ms)}` })])))
                 : buildElement('p', { className: 'usage-muted', text: 'Nothing opened in the days kept.' }));
     }, err => {
