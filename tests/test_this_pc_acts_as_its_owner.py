@@ -1,0 +1,159 @@
+"""This PC acts as its owner (Apps, I32; docs/plans/collections.md, "This PC signed in as the owner").
+
+The owner tags a photo at this PC: History and the photo's last change name the home's admin, and so does the event of
+recording turned off there, while /api/me still says this PC and what this PC looks at is never recorded. The family
+at the remote door are as they were, a stranger there is no one whatever headers or Host they send, and the public door
+the same. A disabled admin is not whom this PC acts as; with no accounts file, or one that cannot be read, this PC's
+page works as before accounts, unnamed, never a 503; a request at the local door from another address (a server
+listening on the network) is never the admin. Each test in a home of its own, through Flask's test client; the names
+are fictional.
+"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_the_remote_door import PASSWORD, REMOTE, SIGNED, RemoteDoor  # noqa: E402
+
+from tagpup.services import accounts  # noqa: E402
+from tagpup.services import usage  # noqa: E402
+from tagpup.store import db  # noqa: E402
+from tagpup.web import security  # noqa: E402
+
+LOCAL = "http://localhost"
+
+
+class ThisPCActsAsItsOwner(RemoteDoor):
+    def setUp(self):
+        super().setUp()
+        self.person("tern", {"library.db": accounts.CONTRIBUTOR})
+        self.tern, _ = self.signed_in("tern")
+        self.warden, _ = self.signed_in("warden")
+        self.local = self.app(security.LOCAL_DOOR).test_client()
+
+    def tag(self, client, tag, base_url=LOCAL, headers=SIGNED, **kwargs):
+        """`client` tags the photo; the reply."""
+        return client.post("/library/api/photos/write", base_url=base_url, headers=headers,
+                           json={"op": "tags", "group": tag, "changes": {self.photo: {"id": self.photo_id, "add": [tag]}}},
+                           **kwargs)
+
+    def tagged(self, client, tag, base_url=LOCAL, **kwargs):
+        reply = self.tag(client, tag, base_url, **kwargs)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        return self.newest()
+
+    def newest(self):
+        return self.actor_of(None)
+
+    def actor_of(self, change_id):
+        """The newest change's id (`change_id` None), or the login change `change_id` records."""
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            if change_id is None:
+                return conn.execute("SELECT MAX(id) FROM changes").fetchone()[0]
+            return conn.execute("SELECT actor FROM changes WHERE id = ?", (change_id,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def listed(self, client, base_url=LOCAL):
+        reply = client.get("/library/api/history", base_url=base_url)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        return {change["id"]: change for change in reply.get_json()["changes"]}
+
+    def last(self, client, base_url=LOCAL):
+        reply = client.get("/library/api/history/last-change?photo=%d" % self.photo_id, base_url=base_url)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        return reply.get_json()["last"]
+
+    def me(self, client=None):
+        reply = (client or self.local).get("/library/api/me", base_url=LOCAL)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        return reply.get_json()
+
+    def gone(self):
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(self.accounts + suffix):
+                os.remove(self.accounts + suffix)
+
+
+class AtTheThreeDoors(ThisPCActsAsItsOwner):
+    def test_a_change_at_this_pc_is_the_admins_and_the_family_and_strangers_are_as_they_were(self):
+        this_pcs = self.tagged(self.local, "Meadow")
+        self.assertEqual("warden", self.actor_of(this_pcs), "the login, as a signed-in change records it")
+        self.assertEqual("Ada Warden", self.listed(self.local)[this_pcs]["actor"])
+        self.assertEqual("Ada Warden", self.listed(self.warden, REMOTE)[this_pcs]["actor"], "the admin away sees it as theirs")
+        self.assertEqual("Ada Warden", self.last(self.local)["by"])
+        said = self.me()
+        self.assertEqual((True, None, "This PC"), (said["this_pc"], said["login"], said["display_name"]),
+                         "this PC still: no Account, no Sign out")
+
+        terns = self.tagged(self.tern, "Kite", REMOTE)
+        self.assertEqual("tern", self.actor_of(terns))
+        self.assertEqual([terns], list(self.listed(self.tern, REMOTE)), "a contributor lists their own alone")
+        self.assertEqual("Tern Holloway", self.last(self.tern, REMOTE)["by"], "their own last change")
+        self.tagged(self.local, "Heather")
+        self.assertEqual("Tern Holloway", self.last(self.tern, REMOTE)["by"], "this PC's later change is not told to them")
+
+        forged = {"X-TagPup": "1", "X-Forwarded-For": "127.0.0.1", "Tailscale-User-Login": "warden"}
+        for public in (False, True):
+            stranger = self.app(public=public).test_client()
+            with self.subTest(public=public):
+                self.assertEqual(401, self.tag(stranger, "Gull", REMOTE, headers=forged).status_code)
+                self.assertEqual(401, stranger.get("/library/api/history", base_url=REMOTE, headers=forged).status_code)
+                self.assertEqual(403, stranger.get("/library/api/history", base_url=LOCAL, headers=forged).status_code,
+                                 "this PC's own name at a remote door is refused, never this PC")
+        self.assertEqual(terns + 1, self.newest(), "no stranger's change written: Heather's the last")
+
+    def test_what_this_pc_looks_at_is_not_recorded_though_it_acts_as_the_admin(self):
+        """The usage recorder decides by the door, not by no one acting: this PC acts as the admin now."""
+        reply = self.local.post("/library/api/usage", base_url=LOCAL, json={"seen": [self.photo_id]})
+        self.assertEqual(204, reply.status_code)
+        self.assertIsNone(usage.flush(usage.file_of(self.library)))
+        self.assertFalse(os.path.exists(usage.file_of(self.library)))
+
+    def test_recording_turned_off_at_this_pc_is_the_admins_event(self):
+        before = len(accounts.events(self.accounts))
+        reply = self.local.post("/library/api/usage/recording", base_url=LOCAL, json={"on": False})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
+        self.assertEqual([(self.admin, accounts.RECORDING_OFF, None)], made, "the admin's, not 'by this PC'")
+
+
+class WhenThereIsNoAdminToActAs(ThisPCActsAsItsOwner):
+    def test_a_disabled_admin_is_not_whom_this_pc_acts_as(self):
+        """A second admin is made and signs in, and the first is disabled: this PC acts as the second."""
+        other = accounts.add_person(self.accounts, "osprey", "Osprey Lindqvist", is_admin=True).details["person_id"]
+        accounts.accept_invite(self.accounts, accounts.invite(self.accounts, other).details["token"], PASSWORD, "test")
+        disabled = accounts.disable(self.accounts, self.admin, by=other)
+        self.assertEqual((None, 1), (disabled.refused, disabled.changed))
+        changed = self.tagged(self.local, "Meadow")
+        self.assertEqual("osprey", self.actor_of(changed), "the first admin who is not disabled")
+
+    def test_with_no_accounts_file_this_pcs_page_works_unnamed(self):
+        self.gone()
+        self.assertTrue(self.me()["this_pc"])
+        changed = self.tagged(self.local, "Meadow")
+        self.assertIsNone(self.actor_of(changed))
+        self.assertIsNone(self.listed(self.local)[changed]["actor"])
+        self.assertIsNone(self.last(self.local), "no name made up")
+        self.assertFalse(os.path.exists(self.accounts), "nothing made the file")
+
+    def test_an_accounts_file_that_cannot_be_read_leaves_this_pc_unnamed_never_a_503(self):
+        self.gone()
+        with open(self.accounts, "wb") as broken:
+            broken.write(b"not a database at all, " * 64)
+        with self.assertLogs("tagpup.web.auth", "WARNING"):
+            changed = self.tagged(self.local, "Meadow")
+        self.assertIsNone(self.actor_of(changed))
+        self.assertTrue(self.me()["this_pc"])
+
+    def test_the_local_door_asked_from_another_address_is_never_the_admin(self):
+        """A server listening on the network (tagpup_web.py --listen lan): a request from another machine at the local
+        door has none of this PC's powers (security.guard) and acts as no one."""
+        away = {"REMOTE_ADDR": "192.0.2.7"}
+        changed = self.tagged(self.local, "Meadow", environ_base=away)
+        self.assertIsNone(self.actor_of(changed))
+
+
+if __name__ == "__main__":
+    unittest.main()

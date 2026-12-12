@@ -5,7 +5,8 @@ span of days and a folder -- the folder's changes found under its name now even 
 old name by the path each change recorded, a bulk write in chunks listed whole under a folder only one chunk
 touched -- and a contributor, whatever they ask, is listed their own changes alone,
 offered no one's name. A photo's details say who last changed it and when: to the admin, and to the person who made
-it, never to another contributor; a photo changed only at this PC, or before accounts, says nothing. The photos are
+it, never to another contributor; this PC acts as the admin, so its changes are the admin's (docs/plans/collections.md).
+The photos are
 under a root, held `@pictures/...` as the live libraries hold theirs (60,100 of 60,403 photos of the largest, counted
 2026-12-12), and a folder is renamed on disk and followed by the real sync. Each test in a home of its own, through
 Flask's test client; the names are fictional.
@@ -111,7 +112,7 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         answer = self.history(self.warden)
         self.assertIn({"kind": "add to all selected", "label": "add to all selected"}, answer["kinds"])
         self.assertEqual([{"login": "warden", "name": "Ada Warden"}, {"login": "tern", "name": "Tern Holloway"}],
-                         answer["people"], "who made a change, by name; this PC is no one's")
+                         answer["people"], "who made a change, by name; this PC's are the admin's")
         self.assertEqual(everyone, [each for each in self.ids(self.warden, "what=add%20to%20all%20selected") if each in everyone])
         self.assertEqual([], self.ids(self.warden, "what=rotate"))
         self.assertEqual([self.terns, self.rooted], self.ids(self.warden, "folder=" + self.north),
@@ -205,10 +206,10 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.assertEqual(said, self.last(self.local, self.pier[1], remote=False), "this PC sees what the admin sees")
         self.assertIsNone(self.last(self.heron, self.pier[1]), "another contributor is told nothing")
         self.assertIsNone(self.last(self.tern, self.dune[1]), "the admin's change, to a contributor")
-        self.assertIsNone(self.last(self.warden, self.photo_id), "changed at this PC alone: no name made up")
+        self.assertEqual("Ada Warden", self.last(self.warden, self.photo_id)["by"], "changed at this PC: the admin")
         self.tag(self.local, self.pier, "Meadow", remote=False)
-        self.assertIsNone(self.last(self.warden, self.pier[1]),
-                          "this PC changed it last: no one is named, not Tern, who was not last")
+        self.assertEqual("Ada Warden", self.last(self.warden, self.pier[1])["by"],
+                         "this PC changed it last: the admin is named, not Tern, who was not last")
         self.assertEqual(said, self.last(self.tern, self.pier[1]), "Tern is told their own change still")
         undone = self.warden.post("/library/api/history/%d/undo" % self.wardens, base_url=REMOTE, headers=SIGNED,
                                   json={"apply": True})
@@ -229,10 +230,11 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
 
     def test_the_admin_at_the_public_door_is_audited_as_a_contributor(self):
         """At the internet's door the admin signs in as a contributor (owner, 2026-12-12): History lists their own
-        changes alone, offers no one's name, and a photo another changed says nothing."""
+        changes alone -- those made at this PC are theirs too, this PC acting as them -- offers no one's name, and a
+        photo another changed says nothing."""
         capped, _ = self.signed_in("warden", app=self.app(public=True))
         answer = self.history(capped, "by=tern")
-        self.assertEqual([self.wardens], [change["id"] for change in answer["changes"]])
+        self.assertEqual([self.this_pcs, self.wardens], [change["id"] for change in answer["changes"]])
         self.assertEqual([], answer["people"])
         self.assertIsNone(answer["by"])
         self.assertIsNone(self.last(capped, self.pier[1]), "Tern's change, to the capped admin")

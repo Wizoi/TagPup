@@ -309,9 +309,10 @@ def _api_failure(error):
 
 def _act_as_the_person():
     """before_request, the last, once the library is open (a migration it ran is this PC's): what this request changes
-    is the person's signed in at the remote door, None at the local door (tagpup.core.actor, the one carrier; the
-    journal stamps each change with it). Let go at its teardown, so a thread the server reuses carries nobody's."""
-    who = auth.person()
+    is the person's signed in at the remote door, and at this PC the home's admin's (auth.acting, the one rule;
+    tagpup.core.actor, the one carrier; the journal stamps each change with it). Let go at its teardown, so a thread
+    the server reuses carries nobody's."""
+    who = auth.acting()
     g.actor_token = actor.begin(None if who is None else actor.Actor(who.login, who.is_admin))
 
 

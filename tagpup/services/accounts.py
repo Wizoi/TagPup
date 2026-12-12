@@ -290,6 +290,14 @@ def person_by_identity(path, email=None, login=None):
         cur, email=_folded(email), login=_folded(login))))
 
 
+def this_pcs_owner(path):
+    """The person this PC acts as (tagpup.web.auth.acting; owner, 2026-12-12): the home's first admin made who is not
+    disabled. None when there is none, or the file is not there yet; Unavailable when it cannot be read."""
+    if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
+        return None
+    return store.read(path, lambda cur: _person(cur, store.first_admin(cur)))
+
+
 # --- what may be written ---
 
 _LOGIN = re.compile(r"^[\w.@-]{1,64}$")

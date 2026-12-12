@@ -1,7 +1,8 @@
 """Who made each change, and a contributor's own History and Undo (Data, D2; docs/plans/logins-roles-and-public-access.md,
 "Who made a change", "A contributor undoes only their own", cut 4).
 
-The family sign in at the remote door and tag a photo; the owner tags it at this PC. Each change records who made it
+The family sign in at the remote door and tag a photo; the owner tags it at this PC, which acts as the admin
+(docs/plans/collections.md). Each change records who made it
 (changes.actor: the login, never the display name), and History names them by the name the accounts file holds now. A
 contributor lists only their own changes and undoes only their own: a change by the admin, or by this PC or before
 accounts (no actor), is refused with a sentence and nothing changed. The admin and this PC see and undo every one. A
@@ -64,10 +65,10 @@ class TheFamilyTagAPhoto(RemoteDoor):
         return held
 
     def test_each_change_records_who_made_it_by_login_and_history_names_them(self):
-        self.assertEqual([("tern",), ("warden",), (None,)], self.rows(
+        self.assertEqual([("tern",), ("warden",), ("warden",)], self.rows(
             "SELECT actor FROM changes WHERE id IN (?, ?, ?) ORDER BY id", (self.mine, self.admins, self.this_pcs)))
         listed = self.listed(self.warden)
-        self.assertEqual(["Tern Holloway", "Ada Warden", None],
+        self.assertEqual(["Tern Holloway", "Ada Warden", "Ada Warden"],
                          [listed[change]["actor"] for change in (self.mine, self.admins, self.this_pcs)])
         self.assertEqual(listed, self.listed(self.local, remote=False), "this PC sees what the admin sees")
 

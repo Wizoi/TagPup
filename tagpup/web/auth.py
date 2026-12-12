@@ -56,6 +56,8 @@ logger = logging.getLogger(__name__)
 
 #: Where Door puts the person signed in: a tagpup.services.accounts.Person at the remote door, None at the local one.
 PERSON = "tagpup.person"
+#: Where acting() keeps whom this PC acts as, once asked in a request at the local door.
+ACTING = "tagpup.acting"
 #: The session cookie: `__Host-` so a browser takes it only Secure, for this host, at Path=/.
 COOKIE = "__Host-tagpup"
 #: The cookie that binds a provider's sign-in to the browser that began it: `__Host-`, and SameSite=Lax so the
@@ -215,6 +217,27 @@ def need_of(rule, method):
 def person():
     """The person signed in for this request at the remote door; None at the local door."""
     return request.environ.get(PERSON)
+
+
+def acting():
+    """Whose this request's changes are (tagpup.core.actor, set by tagpup.web.app; the accounts file's events): the
+    person signed in at the remote door, None there for a stranger; at this PC -- the local door, from this PC's own
+    address, the requests that have this PC's powers (security.guard) -- the home's admin account, this PC acting as
+    its owner (accounts.this_pcs_owner; docs/plans/collections.md, owner 2026-12-12). None at this PC when there is
+    no admin who is not disabled, or the accounts file is not there or cannot be read: unnamed, as before accounts.
+    The remote and public doors never act as the admin but by the admin's own session (Door): no header or Host
+    is read here. Who is asking for what they may see and do is still person(): this changes no power."""
+    if security.door() != security.LOCAL_DOOR:
+        return person()
+    if not security.from_this_pc(request.remote_addr):
+        return None
+    if ACTING not in request.environ:
+        try:
+            request.environ[ACTING] = accounts.this_pcs_owner(accounts_file())
+        except Unavailable as e:
+            logger.warning("This PC acts as no one: %s", e)
+            request.environ[ACTING] = None
+    return request.environ[ACTING]
 
 
 def accounts_file():

@@ -213,6 +213,13 @@ def person(conn, person_id=None, login=None, email=None):
     return dict(zip(_PERSON.split(", "), row)) if row else None
 
 
+def first_admin(conn):
+    """The person row (a dict) of the first admin made who is not disabled, the lowest id; None when there is none."""
+    row = conn.execute("SELECT %s FROM people WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY id LIMIT 1"
+                       % _PERSON).fetchone()
+    return dict(zip(_PERSON.split(", "), row)) if row else None
+
+
 def add_person(conn, login, email, display_name, is_admin, at, password_hash=None):
     cursor = conn.execute(
         "INSERT INTO people (login, email, display_name, password_hash, is_admin, created_at, password_changed_at) "
