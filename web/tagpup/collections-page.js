@@ -99,11 +99,12 @@ function forget(kept) {
             .then(askList, err => say(failureSaid(err, 'The collection could not be deleted.'), true)));
 }
 
-/** Take `body` (`{photos: [id]}` or a folder's `{item}`, as the reply holds it) out of the collection open, and read it again. */
+/** Take `body` (`{photos: [id]}` or a folder's `{item}`, as the reply holds it) out of the collection open, and read it
+ * again, as many photos shown as were. */
 function removeItem(body) {
-    const { id } = state.collections.reply;
+    const { reply: { id }, shown } = state.collections;
     return changeCollections('remove', { id, ...body })
-        .then(() => openCollection(id), err => say(failureSaid(err, 'It could not be removed.'), true));
+        .then(() => openCollection(id, shown), err => say(failureSaid(err, 'It could not be removed.'), true));
 }
 
 /** Leave for the live folder's photos in Browse, with its subfolders, as the collection holds it. */
@@ -130,34 +131,41 @@ function photoTile(card) {
     });
 }
 
-/** The next PAGE photos of the collection open, appended; a failure says so and offers Show more again. */
+/** The next PAGE photos of the collection open, appended: true when they were; a failure says so and offers Show more
+ * again. */
 function showMore() {
     const { reply, asked, shown } = state.collections;
     const ids = reply.ids.slice(shown, shown + PAGE);
     const more = byId('collections-more');
     more.hidden = true;
-    if (!ids.length) return Promise.resolve();
+    if (!ids.length) return Promise.resolve(false);
     return api.fetch(`/api/library/cards?ids=${ids.join(',')}`).then(res => api.answered(res, 'The photos could not be read.'))
         .then(({ cards }) => {
-            if (asked !== state.collections.asked) return;
+            if (asked !== state.collections.asked) return false;
             state.collections.shown = shown + ids.length;
             byId('collections-list').append(...cards.map(photoTile));
             more.hidden = state.collections.shown >= reply.ids.length;
+            return true;
         }, err => {
-            if (asked !== state.collections.asked) return;
+            if (asked !== state.collections.asked) return false;
             more.hidden = false;
             say(failureSaid(err, 'The photos could not be read: the server did not answer.'), true);
+            return false;
         });
 }
 
-/** One collection open: its folders, then its photos a page at a time. */
-export function openCollection(id) {
+/** Pages of photos until `wanted` are shown, or all, or a read fails or is overtaken. */
+const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collections.shown < wanted ? showUpTo(wanted) : null));
+
+/** One collection open: its folders, then its photos a page at a time, `keep` of them at first (a page, or as many as were
+ * shown before a Remove). */
+export function openCollection(id, keep = PAGE) {
     return ask(`/api/collections/photos?id=${encodeURIComponent(id)}`, reply => {
         heading(reply.name, reply);
         state.collections.shown = 0;
         if (!reply.ids.length && !reply.folders.length) say('Nothing in this collection yet.');
         replaceContent(byId('collections-list'), ...reply.folders.map(folderTile));
-        return showMore();
+        return showUpTo(keep);
     });
 }
 
@@ -186,7 +194,7 @@ export function wireCollections() {
         else if (!asked && state.collections.open) closeCollections();
     };
     byId('collections-back').addEventListener('click', askList);
-    byId('collections-more').addEventListener('click', showMore);
+    byId('collections-more').addEventListener('click', () => showMore());
     byId('collections-slideshow').addEventListener('click', () => openSlideshow(state.collections.reply.ids, 0, { label: state.collections.reply.name }));
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);

@@ -112,16 +112,20 @@ def _under(native):
 
 
 def _resolved(conn, items):
-    """(ids in the views' order, {item: (native, photos seen under it)}) of a collection's items, on the library's
-    connection `conn` (a viewer's withholds): the photo items the library has, and each folder's photos with its
-    subfolders, each read once, of ids and dates alone, and put in order once."""
-    taken = {photo_id: row[1] for photo_id, row in _photo_items(conn, items).items()}
+    """(ids in the views' order, {item: (native, photos seen under it)}, the photo items no folder item holds) of a
+    collection's items, on the library's connection `conn` (a viewer's withholds): the photo items the library has, and
+    each folder's photos with its subfolders, each read once, of ids and dates alone, and put in order once."""
+    photos = _photo_items(conn, items)
+    taken = {photo_id: row[1] for photo_id, row in photos.items()}
     folders = {}
     for item, native in _folder_items(conn, items):
         found = view_store.source_taken(conn, _under(native)) if native else {}
         folders[item] = (native, len(found))
         taken.update(found)
-    return view_store.in_taken_order(taken), folders
+    within = _within([native for native, _count in folders.values() if native])
+    alone = [photo_id for kind, photo_id, _folder in items
+             if kind == store.PHOTO and photo_id in photos and not within(photos[photo_id][0])]
+    return view_store.in_taken_order(taken), folders, alone
 
 
 def _within(folders):
@@ -177,7 +181,8 @@ def photo_ids(library, owner, collection_id, withheld=None):
 
 
 def opened(library, owner, collection_id, withheld=None):
-    """{id, name, ids, total, held: the photo items among `ids`, folders: [{item: as held, what remove names, folder:
+    """{id, name, ids, total, held: the photo items among `ids` that no folder item holds (Remove is theirs; one a folder
+    item holds too is there through the folder), folders: [{item: as held, what remove names, folder:
     native (as held when its root is gone), name, count, missing}] in the order added}: a collection open. NotFound for one
     that is not the owner's in this library."""
     owner, key = _owner(owner), library.file_key
@@ -186,9 +191,7 @@ def opened(library, owner, collection_id, withheld=None):
         nothing=(None, None))
     if name is None:
         raise NotFound(NO_SUCH)
-    ids, folders = _reading(library, withheld, lambda conn: _resolved(conn, items))
-    shown = set(ids)
-    held = [photo_id for kind, photo_id, _folder in items if kind == store.PHOTO and photo_id in shown]
+    ids, folders, held = _reading(library, withheld, lambda conn: _resolved(conn, items))
     return {"id": collection_id, "name": name, "ids": ids, "total": len(ids), "held": held,
             "folders": [{"item": item, "folder": native or item, "name": paths.row_name(item), "count": count,
                          "missing": not count} for item, (native, count) in folders.items()]}

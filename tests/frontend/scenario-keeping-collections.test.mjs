@@ -1,7 +1,7 @@
 /**
  * Owner scenario (V45): a person keeps collections (docs/plans/collections.md, cut 2; web/tagpup/collections-page.js,
  * collections-add.js). The rail's Collections lists their own in this library; one opened shows its folders (one gone
- * marked, with Remove) and its photos, with Slideshow and Remove. A slow reply for a collection left is not drawn; this PC
+ * marked, with Remove) and its photos, with Slideshow and Remove (Remove after Show more keeps as many shown). A slow reply for a collection left is not drawn; this PC
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
  * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
  * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
@@ -26,6 +26,7 @@ const OPENED = {
     { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false },
     { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true }] },
   2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], folders: [] },
+  3: { id: 3, name: "Lantern walk", ids: Array.from({ length: 130 }, (_, i) => 1000 + i), total: 130, held: [1000], folders: [] },
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
@@ -72,6 +73,17 @@ describe("Collections, the page", () => {
     const box = ctx.document.querySelector(".slideshow");
     assert.ok(box && box.classList.contains("active"), "Slideshow did not open");
     assert.match(box.querySelector(".slideshow-said").textContent, /Harbour summer/);
+  });
+
+  test("Remove after Show more keeps as many photos shown", async (t) => {
+    const ctx = await open(t, { listed: { collections: [...KEPT, { id: 3, name: "Lantern walk", count: 130, cover: null }] } });
+    await ctx.press(ctx.card("Lantern walk").querySelector(".recent-cover"));
+    await ctx.press(ctx.document.getElementById("collections-more"));
+    assert.equal(ctx.names().length, 120);
+    await ctx.press(ctx.button("Photo 1000", "Remove"));
+    assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 3, photos: [1000] });
+    assert.equal(ctx.names().length, 120, "drawn again from the top, its first page alone");
+    assert.equal(ctx.document.getElementById("collections-more").hidden, false);
   });
 
   test("rapid switches between collections draw only the last one asked", async (t) => {
