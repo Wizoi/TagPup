@@ -53,9 +53,9 @@ ORIGIN = "{{origin}}"
 #: The cookie holding the passes this browser was given, the newest first, joined by ".", and how many it keeps.
 PASS_COOKIE = "__Host-tagpup-s"
 MOST_HELD = 8
-#: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library.
-SAID = {401: share_links.NEEDS_PASSCODE, 404: share_links.NO_SUCH, 410: share_links.ENDED, 429: share_links.TOO_MANY,
-        503: photos.PUBLIC_PICTURE_AWAY}
+#: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library (a 401's and a 429's
+#: say their own: share_links.Closed, share_links.TooMany).
+SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
 #: What a link's request may raise: answered by _refusal.
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 
@@ -79,10 +79,11 @@ def _plain(status, sentence):
 
 
 def _refusal(why):
-    """The plain answer to what a link's request raised: its status's sentence (SAID); a 503 asked again in a moment."""
-    if isinstance(why, share_links.Closed):
-        return _plain(401, str(why))
-    status = 429 if isinstance(why, share_links.TooMany) else 410 if isinstance(why, share_links.Ended) else \
+    """The plain answer to what a link's request raised: its status's sentence (SAID), a 401's or a 429's its own; a 503
+    asked again in a moment."""
+    if isinstance(why, (share_links.Closed, share_links.TooMany)):
+        return _plain(401 if isinstance(why, share_links.Closed) else 429, str(why))
+    status = 410 if isinstance(why, share_links.Ended) else \
         responses.status_of(why)
     reply = _plain(status, SAID[status])
     if status == 503:

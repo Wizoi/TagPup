@@ -21,11 +21,14 @@ collections file's folder, `shared/<link id>/` (the grid's in its `grid/`), so a
 with it, and an ended link's go at its next request, or when the admin lists or makes links.
 
 A link may carry a passcode (`make`), kept as scrypt by the sign-in's own hasher (accounts.hash_password). Its page's
-data and pictures are then let in (`let_in`) only by a pass: `unlock` checks a passcode under the sign-in limits' code
-(accounts.checked_under: PASSCODE_LIMIT's 5 wrong for one link in 15 minutes lock that link's passcode 15 minutes for
-everyone, even the right one; PASSCODE_ADDRESS_LIMIT's 20 from one address refuse the address) and gives a pass, a
-random token good for that link and that passcode alone for PASS_SECONDS. A pass is kept as its SHA-256 in this
-process's memory (MOST_PASSES at most, the oldest let go first), as the limits are: a restart asks the passcode again.
+data and pictures are then let in (`let_in`) only by a pass. `unlock` admits every try, right or wrong, before its
+hash (accounts.admitted: PASSCODE_TRIES' 10 from one address and LINK_PASSCODE_TRIES' 30 at one link in 15 minutes), so
+neither the right passcode nor a crowd of wrong ones keeps the doors' threads hashing; then checks it under the sign-in
+limits' code (accounts.checked_under: PASSCODE_LIMIT's 5 wrong at one link from one address lock that address's tries
+there 15 minutes, even the right one; LINK_PASSCODE_LIMIT's 25 wrong from any addresses lock it for everyone) and gives
+a pass, a random token good for that link and that passcode alone for PASS_SECONDS. A pass is kept as its SHA-256 in
+this process's memory, as the limits are: a restart asks the passcode again. Past MOST_PASSES live passes a new one is
+refused (PASSES_FULL), never a viewer's pass let go.
 
 A token that no link has counts against the address that sent it: UNKNOWN_LIMIT's 30 in 10 minutes refuse that address
 further unknown tokens for 15 minutes (`lookup`; a live link still opens); one address is given at most PICTURE_RATE's
@@ -75,17 +78,21 @@ HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
 #: A passcode's length, as the Share sheet takes one.
-PASSCODE_LENGTH = (4, 64)
+PASSCODE_LENGTH = (6, 64)
 PASSCODE = "A passcode is %d to %d characters" % PASSCODE_LENGTH
 NEEDS_PASSCODE = "This link needs its passcode"
 WRONG_PASSCODE = "That passcode is not right"
-#: Wrong passcodes: for one link, as for one login; from one address, as for one address's sign-ins.
+#: Passcode tries, right or wrong, each a hash: from one address (at any link of the home), and at one link.
+PASSCODE_TRIES = accounts.Limit(10, 15 * 60.0, 0.0)
+LINK_PASSCODE_TRIES = accounts.Limit(30, 15 * 60.0, 0.0)
+#: Wrong passcodes: at one link from one address, as for one login; at one link from every address, more.
 PASSCODE_LIMIT = accounts.ACCOUNT_LIMIT
-PASSCODE_ADDRESS_LIMIT = accounts.ADDRESS_LIMIT
-#: How long the right passcode lets a browser in, and the most passes kept.
+LINK_PASSCODE_LIMIT = accounts.Limit(25, 15 * 60.0, 15 * 60.0)
+#: How long the right passcode lets a browser in, and the most live passes kept.
 PASS_SECONDS = 24 * 60 * 60
 MOST_PASSES = 10000
 TOO_MANY = "Too many requests came from here. Try again later."
+PASSES_FULL = "Too many people are viewing links just now. Try again later."
 
 
 class Ended(Exception):
@@ -244,13 +251,16 @@ def _tick():
 
 def unlock(data_folder, link, passcode, address):
     """A new pass to the live `link` for the right `passcode` asked from `address`, or None for a link with no passcode.
-    TooMany while the link's passcode or the address is locked, the right passcode too; Closed(WRONG_PASSCODE) for a
-    wrong one, counted against both. A passcode longer than any is checked as an empty one."""
+    TooMany, the right passcode too, past the address's or the link's tries, while the link is locked for the address
+    or for everyone, or (PASSES_FULL) past MOST_PASSES live passes; Closed(WRONG_PASSCODE) for a wrong one, counted
+    against both locks. A passcode longer than any is checked as an empty one."""
     if link.passcode_hash is None:
         return None
-    home = paths.key(data_folder)
-    keys = [(("passcode", home, link.id), PASSCODE_LIMIT),
-            (("passcode address", home, accounts.address_key(address)), PASSCODE_ADDRESS_LIMIT)]
+    home, asker = paths.key(data_folder), accounts.address_key(address)
+    if not accounts.admitted(("passcode tries", home, asker), PASSCODE_TRIES) or \
+            not accounts.admitted(("passcode tries", home, link.id), LINK_PASSCODE_TRIES):
+        raise TooMany(TOO_MANY)
+    keys = [(("passcode", home, link.id, asker), PASSCODE_LIMIT), (("passcode", home, link.id), LINK_PASSCODE_LIMIT)]
     typed = passcode if isinstance(passcode, str) and len(passcode) <= PASSCODE_LENGTH[1] else ""
     right = accounts.checked_under(keys, typed, link.passcode_hash)
     if right is None:
@@ -262,8 +272,8 @@ def unlock(data_folder, link, passcode, address):
         if len(_passes) >= MOST_PASSES:
             for old in [old for old, kept in _passes.items() if kept[3] <= now]:
                 del _passes[old]
-            while len(_passes) >= MOST_PASSES:
-                del _passes[next(iter(_passes))]
+            if len(_passes) >= MOST_PASSES:
+                raise TooMany(PASSES_FULL)
         _passes[_hash(token)] = (home, link.id, link.passcode_hash, now + PASS_SECONDS)
     return token
 

@@ -3,8 +3,9 @@ admin makes a link at this PC and a stranger on a phone opens its page at the pu
 shared it when the link says so, the count and the grid; the page's data holds no key the link's options did not allow;
 its Open Graph card is the pup, never a photo or the title; it loads nothing outside /s/ and the door's /common/ theme;
 an ended link's page says it ended. A passcode link's data and pictures answer 401 until its passcode is given: a
-relative typing it wrong five times locks it for everyone, the sixth refused even when right; twenty wrong from one
-address refuse that address; the pass is a cookie good for its own link, two links held in one browser. Each in a home of its own through Flask's test client; fictional names only.
+relative typing it wrong five times locks it for their address alone, the sixth refused even when right; strangers it
+was forwarded to lock it for everyone only at twenty-five wrong; ten tries from one address, right or wrong, refuse that
+address; the pass is a cookie good for its own link, two links held in one browser. Each in a home of its own through Flask's test client; fictional names only.
 """
 import io
 import os
@@ -139,27 +140,46 @@ class APasscodeLink(PublicLinks):
         later = share_links._tick() + share_links.PASS_SECONDS + 1
         with mock.patch.object(share_links, "_tick", return_value=later):
             self.assertEqual(401, self.open(made["path"] + "/data").status_code, "a day later it asks again")
-        self.assertEqual(400, self.make(passcode="gul")[0], "a passcode of 3 characters is refused")
+        self.assertEqual(400, self.make(passcode="gulls")[0], "a passcode of 5 characters is refused")
         self.assertFalse(self.link(passcode="")[1]["passcode"], "an empty passcode is none")
 
-    def test_a_relative_typing_it_wrong_five_times_locks_it_and_the_sixth_is_refused_even_when_right(self):
+    def test_a_relative_typing_it_wrong_five_times_locks_their_address_and_the_sixth_is_refused_even_when_right(self):
         _token, made = self.link(passcode="gull point")
         tick = [7000.0]
         with mock.patch.object(accounts, "_tick", lambda: tick[0]):
             self.assertEqual([401] * 5, [self.unlock(made["path"], "gull pond").status_code for _ in range(5)])
             self.assertEqual(429, self.unlock(made["path"], "gull point").status_code, "the sixth, right, refused")
-            self.assertEqual(429, self.unlock(made["path"], "gull point", headers=ANOTHER).status_code,
-                             "locked for everyone")
             self.assertEqual(401, self.open(made["path"] + "/data").status_code)
+            self.assertEqual(200, self.unlock(made["path"], "gull point", headers=ANOTHER).status_code,
+                             "another address is not locked out by one relative's typing")
             tick[0] += share_links.PASSCODE_LIMIT.lock + 1
             self.assertEqual(200, self.unlock(made["path"], "gull point").status_code, "fifteen minutes later")
 
-    def test_twenty_wrong_from_one_address_refuse_that_address(self):
-        links = [self.link(passcode="gull point %d" % n)[1]["path"] for n in range(6)]
-        for path in links[:5]:
-            self.assertEqual([401] * 4, [self.unlock(path, "gull pond").status_code for _ in range(4)])
-        self.assertEqual(429, self.unlock(links[5], "gull point 5").status_code, "the address is refused")
-        self.assertEqual(200, self.unlock(links[5], "gull point 5", headers=ANOTHER).status_code)
+    def test_strangers_it_was_forwarded_to_lock_it_for_everyone_only_at_twenty_five_wrong(self):
+        _token, made = self.link(passcode="gull point")
+        tick = [7000.0]
+        strangers = [{"X-Forwarded-For": "203.0.113.%d" % n} for n in range(50, 55)]
+        with mock.patch.object(accounts, "_tick", lambda: tick[0]):
+            for stranger in strangers[:4]:
+                self.assertEqual([401] * 5, [self.unlock(made["path"], "gull pond", stranger).status_code
+                                             for _ in range(5)])
+            self.assertEqual(200, self.unlock(made["path"], "gull point").status_code, "twenty wrong: still open")
+            self.assertEqual([401] * 5, [self.unlock(made["path"], "gull pond", strangers[4]).status_code
+                                         for _ in range(5)])
+            self.assertEqual(429, self.unlock(made["path"], "gull point", headers=ANOTHER).status_code,
+                             "twenty-five wrong: locked for everyone")
+            tick[0] += share_links.LINK_PASSCODE_LIMIT.lock + 1
+            self.assertEqual(200, self.unlock(made["path"], "gull point", headers=ANOTHER).status_code)
+
+    def test_ten_tries_from_one_address_right_or_wrong_refuse_that_address(self):
+        _token, made = self.link(passcode="gull point")
+        other = self.link(passcode="heron cove")[1]["path"]
+        self.assertEqual([200] * 9, [self.unlock(made["path"], "gull point").status_code for _ in range(9)],
+                         "the right passcode is a try too: each is a hash and a pass")
+        self.assertEqual(401, self.unlock(other, "gull pond").status_code, "the tenth, at another link")
+        refused = self.unlock(made["path"], "gull point")
+        self.assertEqual((429, share_links.TOO_MANY), (refused.status_code, refused.get_data(as_text=True)))
+        self.assertEqual(200, self.unlock(made["path"], "gull point", headers=ANOTHER).status_code)
 
     def test_the_pass_opens_its_own_link_alone_and_two_links_live_in_one_browser(self):
         first_token, first = self.link(passcode="gull point")
