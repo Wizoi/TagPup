@@ -42,6 +42,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [clip-identity.md](clip-identity.md) | built; the K1 one-off ran and was deleted (dry run 0 left, 2026-12-10) | nothing |
 | [date-undated-by-folder.md](date-undated-by-folder.md) | closed | nothing |
 | [dialogs-keyboard.md](dialogs-keyboard.md) | built | nothing |
+| [faces-four-tabs.md](faces-four-tabs.md) | planned 2026-12-12 | cuts 1-3 |
 | [faces-strip-follows-the-reply.md](faces-strip-follows-the-reply.md) | built | nothing |
 | [family-read-only-access-over-tailscale.md](family-read-only-access-over-tailscale.md) | superseded by logins-roles-and-public-access.md (2026-12-11) | nothing |
 | [logins-roles-and-public-access.md](logins-roles-and-public-access.md) | design, nothing built, owner's questions open | phase one cuts 1-5, phase two; the owner has not chosen to build |
