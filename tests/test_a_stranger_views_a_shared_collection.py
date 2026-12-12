@@ -74,7 +74,7 @@ class AStrangerViewsASharedCollection(PublicLinks):
     def test_the_link_preview_card_is_the_pup_and_photos_shared_with_you(self):
         _token, made = self.link(title="Beach days")
         html = self.open(made["path"]).get_data(as_text=True)
-        self.assertIn('<meta property="og:image" content="%s/common/icons/tagpup-mark.png">' % REMOTE, html)
+        self.assertIn('<meta property="og:image" content="%s/common/icons/tagpup-share.png">' % REMOTE, html)
         self.assertIn('<meta property="og:title" content="Photos shared with you">', html)
         self.assertNotIn("/s/%s" % _token, html, "the card names no picture of the link")
 
