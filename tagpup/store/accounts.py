@@ -237,15 +237,20 @@ def count_people(conn):
 def person(conn, person_id=None, login=None, email=None):
     """The person row (a dict) by id, case-folded login or case-folded email; None when there is none."""
     column, value = next((c, v) for c, v in (("id", person_id), ("login", login), ("email", email)) if v is not None)
-    row = conn.execute("SELECT %s FROM people WHERE %s = ?" % (_PERSON, column), (value,)).fetchone()
-    return dict(zip(_PERSON.split(", "), row)) if row else None
+    found = conn.execute("SELECT %s FROM people WHERE %s = ?" % (_PERSON, column), (value,))
+    return _as_dict(found)
+
+
+def _as_dict(found):
+    """The one row a cursor found, as a dict by its columns' names; None when it found none."""
+    row = found.fetchone()
+    return dict(zip([column[0] for column in found.description], row)) if row else None
 
 
 def first_admin(conn):
     """The person row (a dict) of the first admin made who is not disabled, the lowest id; None when there is none."""
-    row = conn.execute("SELECT %s FROM people WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY id LIMIT 1"
-                       % _PERSON).fetchone()
-    return dict(zip(_PERSON.split(", "), row)) if row else None
+    return _as_dict(conn.execute("SELECT %s FROM people WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY id LIMIT 1"
+                                 % _PERSON))
 
 
 def add_person(conn, login, email, display_name, is_admin, at, password_hash=None, subject=None):

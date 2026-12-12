@@ -349,8 +349,10 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
 class AnOlderAccountsFile(unittest.TestCase):
     @staticmethod
     def people_as_they_were():
-        """A person read with the columns a file before version 4 holds (no may_share), as that version's code read them."""
-        return mock.patch.object(store, "_PERSON", "id, login, email, display_name, password_hash, is_admin, disabled_at")
+        """A person read from a file before version 4, which holds no may_share: as that version's code read them, one
+        who may not share."""
+        return mock.patch.object(store, "_PERSON",
+                                 "id, login, email, display_name, password_hash, is_admin, disabled_at, 0 AS may_share")
 
 
 class AVersionTwoAccountsFile(AnOlderAccountsFile):
