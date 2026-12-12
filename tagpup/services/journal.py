@@ -71,6 +71,7 @@ FACE_PASS = "face pass (%s)"
 
 #: Why a person who is not the admin may not undo a change: it is not theirs (why_not).
 NOT_YOURS = "only the admin or this PC can undo a change you did not make"
+ADMINS_TO_UNDO = "only the admin can undo this kind of change, at this PC or the private address"
 
 #: How many changes History reads at a time while it gathers its lines (lines).
 READ_AT_ONCE = 100
@@ -229,6 +230,21 @@ RETIRED = {
 }
 UNDO_CHECKS.update(RETIRED)
 
+#: The kinds of UNDO_CHECKS only the admin may make: by a route tagpup.web.auth.NEEDS gives the admin alone, by one of
+#: this PC's alone (security.THIS_PC_ONLY), or by the CLI, a script or a migration. Their undo asks the rank their making
+#: did: anyone who does not sees_all() is refused it (ADMINS_TO_UNDO, why_not), their own change included -- the admin
+#: capped at the public door, whom a change made at this PC is the own of (tagpup.web.auth.acting). Every other kind
+#: is one a contributor's route makes (tests/test_every_change_kind_has_an_undo_check.py names each).
+ADMIN_ONLY = frozenset({
+    *library_settings.STAMPS, library_settings.CHANGE, "migration %d: %s", retire_photo_vectors.VECTORS_OPERATION,
+    journal.PERSON_DELETED, journal.PERSON_MERGED, tags_from_faces.OPERATION, baking.INDEX_OPERATION,
+    sync.OPERATION, "rename tag", "remove tag", tagging.CLEAR_DUPLICATES, "smart rename",
+    "smart rename: original names", "faces_from_tags", convert.OPERATION, convert.CARRIED, file_journal.DELETE,
+    roots_convert.SET, roots_convert.REMOVE, bulk_edit.OPERATIONS["delete"],
+    # Every retired kind was a command's or a script's, but the bulk edits run as a job, a contributor's kind.
+    *(set(RETIRED) - {"bulk people (job %d)", "bulk tags (job %d)"}),
+})
+
 
 def _pattern(name):
     """The regular expression an UNDO_CHECKS key matches an operation by: the key whole, a %s any text, a %d digits."""
@@ -264,10 +280,15 @@ ANOTHERS_WRITE = "a later change by someone else wrote the same photos; the admi
 
 def why_not(conn, change_id):
     """Why change `change_id` cannot be undone now, or None when it may be tried: THE one account (#1805), in order -- a
-    change this actor did not make, asked by anyone but the admin and this PC (NOT_YOURS: tagpup.core.actor), then
-    _account's. The caller's connection. Reads only."""
-    if not actor.sees_all() and journal.actor_of(conn, change_id) != actor.login():
-        return NOT_YOURS
+    change this actor did not make, asked by anyone but the admin and this PC (NOT_YOURS: tagpup.core.actor); a kind
+    only the admin makes, asked by them too (ADMIN_ONLY, ADMINS_TO_UNDO); then _account's. The caller's connection.
+    Reads only."""
+    if not actor.sees_all():
+        if journal.actor_of(conn, change_id) != actor.login():
+            return NOT_YOURS
+        described = journal.described(conn, change_id)
+        if described is not None and kind_of(described[0]) in ADMIN_ONLY:
+            return ADMINS_TO_UNDO
     why = _account(conn, change_id)
     if why and not actor.sees_all():
         for other in {int(found) for found in _NAMED_CHANGE.findall(why)} - {change_id}:

@@ -15,7 +15,14 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_the_remote_door import PASSWORD, REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
+from PIL import Image  # noqa: E402
+
+import photo_rows  # noqa: E402
+from tagpup import config  # noqa: E402
+from tagpup.core import actor  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
+from tagpup.services import journal as journal_service  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import usage  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import security  # noqa: E402
@@ -117,6 +124,68 @@ class AtTheThreeDoors(ThisPCActsAsItsOwner):
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
         made = [(person_id, kind, detail) for _at, person_id, kind, _address, detail in accounts.events(self.accounts)[before:]]
         self.assertEqual([(self.admin, accounts.RECORDING_OFF, None)], made, "the admin's, not 'by this PC'")
+
+
+class UndoingThisPCsChangesAway(ThisPCActsAsItsOwner):
+    """A change made at this PC is the owner's own: the admin capped at the public door undoes an ordinary one (a
+    tag), as any change they made there, but never one of a kind only the admin makes (a root set), which the admin
+    at the private address undoes (journal.ADMIN_ONLY)."""
+
+    def setUp(self):
+        super().setUp()
+        self.this_pcs_tag = self.tagged(self.local, "Meadow")
+        pictures = os.path.join(self.home.root, "pictures")
+        os.makedirs(pictures)
+        pier = os.path.join(pictures, "pier.jpg")
+        Image.new("RGB", (60, 30)).save(pier)
+        conn = db.connect(self.library.path)
+        try:
+            photo_rows.add_read(conn, pier, {})
+            conn.commit()
+        finally:
+            conn.close()
+        machine = roots_service.Machine(config.machine_roots, config.add_machine_root, config.machine_roots_path)
+        with actor.acting(actor.Actor("warden", True)):   # as a request at this PC records it (auth.acting)
+            made = roots_service.set_root(self.library, "pictures", pictures, machine, apply=True)
+        self.assertIsNone(made.refused, made.refused)
+        self.this_pcs_root = self.newest()
+        self.assertEqual(("warden", "warden"), (self.actor_of(self.this_pcs_tag), self.actor_of(self.this_pcs_root)))
+
+    def undo(self, client, change_id):
+        return client.post("/library/api/history/%d/undo" % change_id, base_url=REMOTE, headers=SIGNED,
+                           json={"apply": True})
+
+    def test_the_capped_admin_undoes_this_pcs_tag_but_not_its_root(self):
+        capped, _ = self.signed_in("warden", app=self.app(public=True))
+        refused = self.undo(capped, self.this_pcs_root)
+        self.assertNotEqual(200, refused.status_code)
+        self.assertIn(journal_service.ADMINS_TO_UNDO, refused.get_data(as_text=True))
+        self.assertEqual(journal_service.ADMINS_TO_UNDO, self.listed(capped, REMOTE)[self.this_pcs_root]["why_not"],
+                         "History offers no Undo for it")
+        self.assertEqual("applied", self.status_of(self.this_pcs_root), "nothing undone")
+        undone = self.undo(capped, self.this_pcs_tag)
+        self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
+        self.assertEqual(1, undone.get_json()["changed"])
+
+    def test_the_admin_at_the_private_address_undoes_both(self):
+        for change in (self.this_pcs_root, self.this_pcs_tag):
+            with self.subTest(change=change):
+                undone = self.undo(self.warden, change)
+                self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
+                self.assertEqual("undone", self.status_of(change))
+
+    def test_a_contributors_own_tag_is_theirs_to_undo_as_before(self):
+        terns = self.tagged(self.tern, "Kite", REMOTE)
+        undone = self.undo(self.tern, terns)
+        self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
+        self.assertEqual("undone", self.status_of(terns))
+
+    def status_of(self, change_id):
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            return conn.execute("SELECT status FROM changes WHERE id = ?", (change_id,)).fetchone()[0]
+        finally:
+            conn.close()
 
 
 class WhenThereIsNoAdminToActAs(ThisPCActsAsItsOwner):

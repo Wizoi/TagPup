@@ -314,6 +314,18 @@ class EveryChangeKindHasAnUndoCheck(unittest.TestCase):
                               if journal_service.UNDO_CHECKS[kind] is not None},
                          "a kind left as the journal's alone has a way back of its own")
 
+    def test_every_kind_is_the_admins_alone_or_one_a_contributors_route_makes(self):
+        """A new kind is placed: in journal.ADMIN_ONLY, whose undo only the admin may ask, or here, made by a route
+        tagpup.web.auth.NEEDS gives a contributor (a save, tags, people, faces, rotate, Suggest's apply)."""
+        contributors = {"face unnamed for a person taken off the photo", "person added for a named face",
+                        "person taken off for an unnamed face", "add to all selected", "save photo",
+                        "apply all suggestions", "rename after caption", "time shift", "rotate", "bulk tags",
+                        "bulk people", "assign faces to a person", "take the names off faces", "ignore faces",
+                        "re-examine a folder", "bulk people (job %d)", "bulk tags (job %d)"}
+        self.assertEqual(set(), contributors & journal_service.ADMIN_ONLY)
+        self.assertEqual(set(), set(journal_service.UNDO_CHECKS) - journal_service.ADMIN_ONLY - contributors)
+        self.assertEqual(set(), journal_service.ADMIN_ONLY - set(journal_service.UNDO_CHECKS))
+
     def test_the_writers_are_found(self):
         # The scan finds the writers it exists for: were it to find none, it would pass with nothing checked.
         for name in ("change settings", "rotate", "retire vectors (%s)", "migration %d: %s",
