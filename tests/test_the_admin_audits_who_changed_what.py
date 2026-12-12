@@ -5,8 +5,10 @@ span of days and a folder -- the folder's changes found under its name now even 
 old name by the path each change recorded, a bulk write in chunks listed whole under a folder only one chunk
 touched -- and a contributor, whatever they ask, is listed their own changes alone,
 offered no one's name. A photo's details say who last changed it and when: to the admin, and to the person who made
-it, never to another contributor; a photo changed only at this PC, or before accounts, says nothing. Each test in a
-home of its own, through Flask's test client; the names are fictional.
+it, never to another contributor; a photo changed only at this PC, or before accounts, says nothing. The photos are
+under a root, held `@pictures/...` as the live libraries hold theirs (60,100 of 60,403 photos of the largest, counted
+2026-12-12), and a folder is renamed on disk and followed by the real sync. Each test in a home of its own, through
+Flask's test client; the names are fictional.
 """
 import datetime
 import os
@@ -20,7 +22,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
+from tagpup import config  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
+from tagpup.services import sync  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import journal as journal_store  # noqa: E402
@@ -36,12 +41,35 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.heron, _ = self.signed_in("heron")
         self.warden, _ = self.signed_in("warden")
         self.local = self.app(security.LOCAL_DOOR).test_client()
-        self.north = os.path.join(self.home.root, "North")
+        self.pictures = os.path.join(self.home.root, "pictures")
+        self.north = os.path.join(self.pictures, "North")
+        self.south = os.path.join(self.pictures, "South")
         self.pier = self.photo_in(self.north, "pier.jpg")
-        self.dune = self.photo_in(os.path.join(self.home.root, "South"), "dune.jpg")
+        self.dune = self.photo_in(self.south, "dune.jpg")
+        machine = roots_service.Machine(config.machine_roots, config.add_machine_root, config.machine_roots_path)
+        made = roots_service.set_root(self.library, "pictures", self.pictures, machine, apply=True)
+        self.assertIsNone(made.refused, made.refused)
+        self.rooted = self.newest()   # the root's setting: a change of every photo row under it
+        self.assertEqual(["@pictures/North/pier.jpg", "@pictures/South/dune.jpg"],
+                         [self.held(self.pier[1]), self.held(self.dune[1])], "held as the live libraries hold theirs")
         self.terns = self.tag(self.tern, self.pier, "Kite")
         self.wardens = self.tag(self.warden, self.dune, "Harbour")
         self.this_pcs = self.tag(self.local, self.photo, "Meadow", self.photo_id, remote=False)
+
+    def newest(self):
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            return conn.execute("SELECT MAX(id) FROM changes").fetchone()[0]
+        finally:
+            conn.close()
+
+    def held(self, photo_id):
+        """Photo `photo_id`'s path as the library holds it."""
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            return conn.execute("SELECT path FROM photos WHERE id = ?", (photo_id,)).fetchone()[0]
+        finally:
+            conn.close()
 
     def photo_in(self, folder, name):
         os.makedirs(folder, exist_ok=True)
@@ -61,11 +89,7 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         reply = client.post("/library/api/photos/write", base_url=REMOTE if remote else "http://localhost",
                             headers=SIGNED, json={"op": "tags", "changes": {path: {"id": photo_id, "add": [tag]}}})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
-        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
-        try:
-            return conn.execute("SELECT MAX(id) FROM changes").fetchone()[0]
-        finally:
-            conn.close()
+        return self.newest()
 
     def history(self, client, query="", remote=True):
         reply = client.get("/library/api/history?" + query, base_url=REMOTE if remote else "http://localhost")
@@ -90,7 +114,8 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
                          answer["people"], "who made a change, by name; this PC is no one's")
         self.assertEqual(everyone, [each for each in self.ids(self.warden, "what=add%20to%20all%20selected") if each in everyone])
         self.assertEqual([], self.ids(self.warden, "what=rotate"))
-        self.assertEqual([self.terns], self.ids(self.warden, "folder=" + self.north))
+        self.assertEqual([self.terns, self.rooted], self.ids(self.warden, "folder=" + self.north),
+                         "Tern's tag, and the root's setting, which rewrote the photo's row")
         self.assertEqual([self.terns], self.ids(self.warden, "by=tern&folder=" + self.north))
         self.assertEqual([], self.ids(self.warden, "by=warden&folder=" + self.north))
         today = datetime.date.today()
@@ -119,8 +144,7 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
                                            "group": "drain-9"})
             self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
             chunks.insert(0, self.ids(self.warden, "limit=1")[0])
-        south = os.path.join(self.home.root, "South")
-        for folder in (self.north, south):
+        for folder in (self.north, self.south):
             lines = [change for change in self.history(self.warden, "folder=" + folder)["changes"]
                      if change.get("group") == "drain-9"]
             self.assertEqual([chunks], [[member["id"] for member in line["members"]] for line in lines], folder)
@@ -140,17 +164,18 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.assertEqual(1, looks.call_count)
 
     def test_a_renamed_folders_changes_are_found_under_its_new_name_and_its_old(self):
-        """The sync after a folder is renamed outside TagPup moves the photo's row to the new path; the change keeps
+        """The folder is renamed outside TagPup and the sync moves the photo's row to the new path; the change keeps
         the path it wrote."""
-        nord = os.path.join(self.home.root, "Nord")
-        conn = db.connect(self.library.path)
-        try:
-            conn.execute("UPDATE photos SET path = ? WHERE id = ?", (os.path.join(nord, "pier.jpg"), self.pier[1]))
-            conn.commit()
-        finally:
-            conn.close()
-        self.assertEqual([self.terns], self.ids(self.warden, "folder=" + nord), "by the photo, under its name now")
-        self.assertEqual([self.terns], self.ids(self.warden, "folder=" + self.north), "by the path the change wrote")
+        nord = os.path.join(self.pictures, "Nord")
+        os.rename(self.north, nord)
+        synced = sync.sync(self.library, folder=self.pictures, apply=True)
+        self.assertEqual(1, synced.details["counts"]["moved"], synced.details["counts"])
+        self.assertEqual("@pictures/Nord/pier.jpg", self.held(self.pier[1]))
+        moved = self.newest()
+        self.assertEqual([moved, self.terns, self.rooted], self.ids(self.warden, "folder=" + nord),
+                         "by the photo, under its name now: the sync that moved it, Tern's tag, the root's setting")
+        self.assertEqual([self.terns], self.ids(self.warden, "by=tern&folder=" + self.north),
+                         "by the path the change wrote")
 
     def test_a_contributor_is_listed_their_own_whatever_they_ask(self):
         answer = self.history(self.tern, "by=warden&folder=" + self.home.root)
