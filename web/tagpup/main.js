@@ -77,6 +77,8 @@ import { wireActionsMenu } from './actions-menu.js';
 import { leaveTodayFor, narrowToday, todayChanged, wireToday } from './today-page.js';
 import { wireCrumb } from './today-crumb.js';
 import { wireRecent } from './recent-page.js';
+import { wireCollections } from './collections-page.js';
+import { wireCollectionsPanel } from './collections-add.js';
 
 // What a feature calls in a module above it (hooks.js).
 Object.assign(upper, {
@@ -199,6 +201,9 @@ document.addEventListener('DOMContentLoaded', () => {
     wireToday();
     // Recent, the folders of the photos taken last (recent-page.js; the rail's entry under Home, `#recent`).
     wireRecent();
+    // Collections, the person's own (collections-page.js, `#collections`), and adding to them from the panel (collections-add.js).
+    wireCollections();
+    wireCollectionsPanel();
     // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
     wireCrumb();
 

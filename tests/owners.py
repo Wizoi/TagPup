@@ -233,6 +233,10 @@ SCENARIOS = {
             "cloud item narrows the folders, pressed again shows all, a narrowing to nothing says so; Slideshow shows a "
             "folder's photos large and Escape closes it, a folder of clips alone offers none; a slow read answered after a "
             "second ask is not drawn, a read that fails says so."),
+    "V45": ("views", "A person keeps collections: the rail's Collections lists their own in this library, one opened shows "
+            "its folders (one gone marked, with Remove) and its photos, with Slideshow and Remove; a slow reply for a "
+            "collection left is not drawn; this PC with no admin says the server's sentence; another library's page asks "
+            "its own; the panel says which hold the selection, adds it at once to one or a new one, rapid clicks one write."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -518,6 +522,7 @@ _SCENARIO_FILES = {
     "V42": "scenario-sharing-a-day",
     "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
     "V44": "scenario-recent",
+    "V45": "scenario-keeping-collections",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

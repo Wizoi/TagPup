@@ -1,0 +1,90 @@
+/**
+ * The panel's Collections (docs/plans/collections.md, cut 2), a library view's (a folder from the disk has no ids): which
+ * of the person's collections hold the selection (GET /api/collections?photos=, up to ASKABLE photos), and Add to... or
+ * New collection, the selection's ids at once. Read again once the clicks settle (selection.js), the last ask's reply
+ * drawn; a button is held while its question or write is out (holdWhileAsked), so rapid clicks send one write.
+ */
+import { api, libraryIn } from './common/api.js';
+import { askName, askOwner, holdWhileAsked } from './common/dialog.js';
+import { state } from './state.js';
+import { isIdSelected, selectionRequest } from './selected.js';
+import { changeCollections, failureSaid } from './collections-page.js';
+
+const byId = (id) => document.getElementById(id);
+/** The most photos /api/collections?photos= is asked about (the server's /api/library/cards cap, MAX_CARDS). */
+const ASKABLE = 200;
+const SETTLE_MS = 250;
+
+function say(text, problem = false) {
+    const line = byId('selection-collections-said');
+    line.classList.toggle('problem', problem);
+    line.textContent = text;
+}
+
+/** The selection's ids, or the sentence saying why they cannot be sent. */
+function selectedIds() {
+    const plan = selectionRequest();
+    if (!plan.ok) return { sentence: plan.sentence };
+    if (plan.body.ids) return { ids: plan.body.ids };
+    const lib = state.library;
+    // A Select all names the view, not its ids: they are the page's once it holds the whole order.
+    return lib.ids.length === lib.total ? { ids: lib.ids.filter(isIdSelected) } : { sentence: 'Wait for the view to be read, then add.' };
+}
+
+function draw(collections, ids) {
+    state.collections.listed = collections;
+    byId('btn-collections-add').hidden = !collections.length;
+    const holding = collections.filter(kept => kept.holding > 0);
+    if (ids.length > ASKABLE) return say(`${collections.length} collections.`);
+    say(holding.length ? `In ${holding.map(kept => kept.holding === ids.length ? kept.name : `${kept.name} (${kept.holding})`).join(', ')}.`
+        : 'In no collection.');
+}
+
+/** Read the person's collections, and which hold the selection, for the panel. */
+function ask() {
+    const mine = ++state.collections.panelAsked;
+    const library = libraryIn(window.location.pathname);
+    const { ids = [] } = selectedIds();
+    const query = ids.length && ids.length <= ASKABLE ? `?photos=${ids.join(',')}` : '';
+    return api.fetch(`/api/collections${query}`).then(res => api.answered(res, 'The collections could not be read.'))
+        .then(reply => mine === state.collections.panelAsked && library === libraryIn(window.location.pathname) && draw(reply.collections, ids),
+            err => mine === state.collections.panelAsked && say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true));
+}
+
+/** The selection changed: shown in a library view only, and read again once the clicks settle. */
+export function paintCollections() {
+    byId('selection-collections').hidden = !state.library;
+    clearTimeout(state.collections.panelTimer);
+    if (state.library) state.collections.panelTimer = setTimeout(ask, SETTLE_MS);
+}
+
+function chooseCollection(title) {
+    const { listed } = state.collections;
+    return askOwner({ title, choices: [...listed.map(kept => [String(kept.id), kept.name]), ['cancel', 'Cancel']],
+        primary: listed.length ? String(listed[0].id) : 'cancel', cancel: 'cancel', className: 'collection-choice' })
+        .then(choice => listed.find(kept => String(kept.id) === choice) || null);
+}
+
+/** Add `body` to `kept`, and say how many it added: the server's count, not the ones sent. */
+function addTo(kept, body) {
+    if (!kept) return null;
+    return changeCollections('add', { id: kept.id, ...body })
+        .then(reply => ask().then(() => say(`Added ${reply.added.toLocaleString()} to ${kept.name}.`)), err => say(failureSaid(err, 'Nothing was added: the server did not answer.'), true));
+}
+
+function addSelection(choose) {
+    const { ids, sentence } = selectedIds();
+    if (!ids) return say(sentence, true);
+    return choose().then(kept => addTo(kept, { photos: ids }));
+}
+
+function newCollection() {
+    return askName('New collection').then(name => name && changeCollections('create', { name })
+        .then(made => made, err => say(failureSaid(err, 'The collection could not be made.'), true)));
+}
+
+export function wireCollectionsPanel() {
+    const held = (id, work) => byId(id).addEventListener('click', (event) => holdWhileAsked(event.currentTarget, work));
+    held('btn-collections-add', () => addSelection(() => chooseCollection('Add to a collection')));
+    held('btn-collections-new', () => addSelection(newCollection));
+}

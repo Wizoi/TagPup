@@ -1,0 +1,138 @@
+/**
+ * Owner scenario (V45): a person keeps collections (docs/plans/collections.md, cut 2; web/tagpup/collections-page.js,
+ * collections-add.js). The rail's Collections lists their own in this library; one opened shows its folders (one gone
+ * marked, with Remove) and its photos, with Slideshow and Remove. A slow reply for a collection left is not drawn; this PC
+ * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
+ * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write. Fictional names only.
+ */
+import { test, describe, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer } from "./harness.mjs";
+import { loadViewPage, pageErrors } from "./view-page.mjs";
+
+beforeEach((t) => testClock(t));
+afterEach(() => closeAllApps());
+
+const LIST = /\/api\/collections(\?|$)/;
+const KEPT = [
+  { id: 1, name: "Harbour summer", count: 2, cover: { id: 7, thumb: "/api/photo-thumb?id=7&v=1", media: "photo" }, holding: 0 },
+  { id: 2, name: "Kite days", count: 1, cover: null, holding: 0 },
+];
+const OPENED = {
+  1: { id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7], folders: [
+    { folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false },
+    { folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true }] },
+  2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], folders: [] },
+};
+const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
+const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
+  .map((id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}` })) });
+
+async function open(t, { library = "birch-lane", listed = { collections: KEPT } } = {}) {
+  const server = new FakeServer()
+    .on("/api/databases", { databases: ["birch-lane", "rowan-st"] })
+    .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
+    .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
+    .on("/api/collections/photos", (url) => OPENED[asked(url, "id")])
+    .on("/api/collections/remove", { removed: 1 })
+    .on(LIST, listed)
+    .on("/api/library/cards", cardsOf);
+  const before = (window) => window.localStorage.setItem("tagpup.library", library);
+  const ctx = await loadApp("tagpup", { t, url: `http://localhost:8090/${library}/#collections`, server, before });
+  await flush(ctx.window, 8);
+  const page = ctx.document.getElementById("collections-page");
+  const card = (name) => [...page.querySelectorAll(".recent-card")].find((c) => c.querySelector(".recent-name").textContent === name);
+  return Object.assign(ctx, { page, card,
+    names: () => [...page.querySelectorAll(".recent-name")].map((name) => name.textContent),
+    button: (name, words) => [...card(name).querySelectorAll("button")].find((b) => b.textContent === words),
+    press: async (element) => { click(ctx.window, element); await flush(ctx.window, 8); },
+    title: () => ctx.document.getElementById("collections-title").textContent });
+}
+
+describe("Collections, the page", () => {
+  test("lists the person's own, opens one to its folders and photos, and shows it as a slideshow", async (t) => {
+    const ctx = await open(t);
+    assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"]);
+    assert.ok(ctx.button("Kite days", "Share").disabled, "Share is not offered yet");
+    await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
+    assert.equal(ctx.title(), "Harbour summer");
+    assert.deepEqual(ctx.names(), ["Regatta", "Old pier", "Photo 7", "Photo 8"]);
+    assert.match(ctx.card("Old pier").textContent, /Missing/);
+    assert.ok(ctx.card("Old pier").querySelector(".recent-cover").disabled, "a folder gone opens");
+    assert.equal(ctx.button("Photo 8", "Remove"), undefined, "a photo there through a folder offered Remove");
+    await ctx.press(ctx.button("Photo 7", "Remove"));
+    assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 1, photos: [7] });
+    await ctx.press(ctx.document.getElementById("collections-slideshow"));
+    const box = ctx.document.querySelector(".slideshow");
+    assert.ok(box && box.classList.contains("active"), "Slideshow did not open");
+    assert.match(box.querySelector(".slideshow-said").textContent, /Harbour summer/);
+  });
+
+  test("rapid switches between collections draw only the last one asked", async (t) => {
+    const ctx = await open(t);
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/collections/photos?id=1", () => slow.then(() => OPENED[1]));
+    await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
+    await ctx.press(ctx.document.getElementById("collections-back"));
+    await ctx.press(ctx.card("Kite days").querySelector(".recent-cover"));
+    release();
+    await flush(ctx.window, 8);
+    assert.equal(ctx.title(), "Kite days");
+    assert.deepEqual(ctx.names(), ["Photo 9"], "the slower reply was drawn over the last");
+  });
+
+  test("this PC with no admin account says the server's sentence as it is", async (t) => {
+    const refused = "Make an admin account first: collections are kept for a person.";
+    const ctx = await open(t, { listed: () => answer(400, { success: false, error: refused }) });
+    assert.equal(ctx.document.getElementById("collections-said").textContent, refused);
+    assert.deepEqual(ctx.names(), []);
+  });
+
+  test("the page of another library asks that library's collections", async (t) => {
+    const lists = (await open(t, { library: "rowan-st" })).server.urls().filter((u) => LIST.test(u));
+    assert.ok(lists.length && lists.every((u) => u.startsWith("/rowan-st/")), JSON.stringify(lists));
+  });
+});
+
+describe("Collections, adding from the panel", () => {
+  afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
+
+  async function view(t, answerWith) {
+    const ctx = await loadViewPage(t, { search: "?view=all" });
+    ctx.server.first("/api/collections/add", (url, body) => ({ added: body.photos.length }));
+    ctx.server.first("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }));
+    ctx.server.first(LIST, (url) => ({ collections: KEPT.map((kept) => ({ ...kept, holding: url.includes("photos=") && kept.id === 1 ? 1 : 0 })) }));
+    ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
+    ctx.said = () => ctx.document.getElementById("selection-collections-said").textContent;
+    ctx.dialogs.answer = answerWith;
+    for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
+    await ctx.settle(400);
+    return ctx;
+  }
+
+  test("says which hold the selection, and adds it at once to one chosen", async (t) => {
+    const ctx = await view(t, (question) => (question.title === "Add to a collection" ? "2" : true));
+    assert.equal(ctx.said(), "In Harbour summer (1).");
+    ctx.document.getElementById("btn-collections-add").click();
+    await ctx.settle(400);
+    assert.deepEqual(ctx.adds(), [{ id: 2, photos: [12, 14] }]);
+    assert.equal(ctx.said(), "Added 2 to Kite days.", "the server's count, said after the panel is read again");
+  });
+
+  test("New collection makes it and adds the selection to it", async (t) => {
+    const ctx = await view(t, (question) => (question.kind === "name" ? "Lantern walk" : true));
+    ctx.document.getElementById("btn-collections-new").click();
+    await ctx.settle(60);
+    assert.deepEqual(ctx.server.lastBody("/api/collections/create"), { name: "Lantern walk" });
+    assert.deepEqual(ctx.adds(), [{ id: 3, photos: [12, 14] }]);
+  });
+
+  test("rapid clicks on Add to... ask once and send one write", async (t) => {
+    const ctx = await view(t, (question) => (question.title === "Add to a collection" ? "1" : true));
+    for (let n = 0; n < 4; n++) ctx.document.getElementById("btn-collections-add").click();
+    await ctx.settle(400);
+    assert.equal(ctx.dialogs.asked.filter((q) => q.title === "Add to a collection").length, 1);
+    assert.equal(ctx.adds().length, 1);
+  });
+});

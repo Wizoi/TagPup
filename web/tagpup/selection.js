@@ -21,6 +21,7 @@ import { paintSelectAll } from './grid.js';
 import { clearTally, selectionTallied } from './tally.js';
 import { drawDateTaken, drawJumpNote, showPanelFor } from './selection-panel.js';
 import { askSelectionFaces } from './selection-faces.js';
+import { paintCollections } from './collections-add.js';
 
 /**
  * A library view's selection that a request cannot carry says why beside the panel, the moment it is so, not when a bulk
@@ -57,6 +58,7 @@ export function updateSelectedThumbnailsCount() {
     }
 
     showPanelFor(Boolean(state.library));
+    paintCollections();
     if (state.library) {
         showLibrarySelection();
         return;

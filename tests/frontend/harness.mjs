@@ -710,7 +710,9 @@ export class FakeServer {
         || (url.includes("api/rules") ? { body: PUBLISHED_RULES, status: 200 } : undefined)
         // Who is asking (GET /api/me, web/common/me.js): this PC, which may do everything, unless a test answers it.
         || (/\/api\/me(\?|$)/.test(url) ? { body: { success: true, this_pc: true, role: "admin", can: ["view", "contribute", "admin", "this-pc"] }, status: 200 } : undefined)
-        || (/api\/today\?/.test(url) ? { body: structuredClone(NOTHING_TODAY), status: 200 } : undefined);
+        || (/api\/today\?/.test(url) ? { body: structuredClone(NOTHING_TODAY), status: 200 } : undefined)
+        // The selection panel's Collections (collections-add.js): a person with none, unless a test answers it.
+        || (/\/api\/collections(\?|$)/.test(url) ? { body: { success: true, collections: [] }, status: 200 } : undefined);
       const headers = (route && route.headers) || {};
       const reply = (sent) => {
         const { status, body: payload } = sent && sent[ANSWER] ? sent[ANSWER] : { status: route ? route.status : 200, body: sent };
