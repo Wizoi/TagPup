@@ -4,9 +4,10 @@
  * one batch goes as the page goes; nothing leaves the page at this PC's own door. A fake observer and clock: no wait.
  *
  * And the pages that show photos besides the grid and the viewer (docs/plans/usage-statistics-and-edit-audit.md, cut 3),
- * as a relative signed in at the remote door uses them: Recent's wall pictures seen, its stage's cover and each slideshow
- * frame opened, frames turning in a hidden tab counting nothing; On This Day's prints seen, a print shown large opened
- * and closed with its lightbox, the stage turning behind it counting nothing; the phone's Today tiles seen and its
+ * as a relative signed in at the remote door uses them: Recent's wall pictures and its stage's covers seen, each frame
+ * of a slideshow the person started opened, frames turning in a hidden tab counting nothing; On This Day's prints and
+ * its stage's heroes seen, a print shown large opened and closed with its lightbox. A stage left turning and drawn
+ * again opens nothing: opened is the person's act (the main session, 2026-12-12). The phone's Today tiles seen and its
  * story's pick opened until Back. Fictional names only.
  */
 import fs from "node:fs";
@@ -114,13 +115,13 @@ describe("a photo shown while the tab is hidden", () => {
     assert.deepEqual(s.sent.map((batch) => batch.opened), [[[51, 2000]], [[54, 3000]]]);
   });
 
-  test("a view closed by its photo's id closes only that one: a stage stopping behind a lightbox", () => {
+  test("a view closed by its photo's id closes only that one: the phone's story put away after another opened", () => {
     const s = scene();
-    s.usage.opened(61);                         // the stage's photo
+    s.usage.opened(61);                         // the story's pick
     s.pass(1000);
     s.usage.opened(62);                         // a print shown large over it
     s.pass(4000);
-    s.usage.closed(61);                         // the stage stops: not the lightbox's view
+    s.usage.closed(61);                         // the story put away: not the other view
     s.pass(1000);
     s.usage.closed(62);
     s.fire("win:pagehide");
@@ -177,7 +178,7 @@ describe("the pages besides the grid count what they show", () => {
   ];
   const card = (id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, path: `D:\\Pictures\\x\\${id}.jpg`, mtime: 1, media: "photo" });
 
-  test("Recent: the wall's pictures seen, the stage's cover and each slideshow frame opened, a hidden tab's frames not", async (t) => {
+  test("Recent: the wall's pictures and the turning stage's covers seen, each slideshow frame opened, a hidden tab's frames not", async (t) => {
     const server = new FakeServer()
       .on("/api/me", RELATIVE)
       .on("/api/databases", { databases: ["birch-lane"] })
@@ -193,27 +194,32 @@ describe("the pages besides the grid count what they show", () => {
     const pictures = [...document.querySelectorAll("#recent-list .recent-card img")];
     await intersect(window, pictures);
     await advance(window, SEEN_AFTER_MS);
+    for (let turn = 0; turn < 7; turn++) await advance(window, SLIDE_MS);   // the stage left turning: 41, 7, a clip, ...
+    click(window, document.querySelector('#recent-page [data-limit="48"]'));   // and drawn again
+    await flush(window, 8);
+    await advance(window, SLIDE_MS);
+    assert.deepEqual(reported(server).opened, [], "a turning stage opened its covers");
     const kite = [...document.querySelectorAll("#recent-list .recent-card")].find((each) => each.dataset.path.endsWith("Kite day"));
     click(window, [...kite.querySelectorAll("button")].find((button) => button.textContent === "Slideshow"));
-    await flush(window, 8);                    // frame 1: photo 3, over the stage's cover (41)
+    await flush(window, 8);                    // frame 1: photo 3, over the stage
     await advance(window, SLIDE_MS);           // frame 2: photo 2; the stage turning behind it counts nothing
     await flush(window);
     hideTab(window, true);                     // 2's view closed and sent
     await advance(window, SLIDE_MS);           // frame 3 (photo 3 again) drawn in the hidden tab
     await flush(window);
-    assert.deepEqual(reported(server).opened, [41, 3, 2], "a frame drawn in a hidden tab was counted");
+    assert.deepEqual(reported(server).opened, [3, 2], "a frame drawn in a hidden tab was counted");
     hideTab(window, false);                    // photo 3 on show: opened now
     click(window, document.querySelector(".slideshow-close"));
     await goes(window);
     const { seen, opened } = reported(server);
-    assert.deepEqual(seen.sort(), [1, 2, 3], "the wall's covers and strip pictures, each once");
-    assert.deepEqual(opened, [41, 3, 2, 3]);
+    assert.deepEqual(seen.sort((a, b) => a - b), [1, 2, 3, 7, 41], "the wall's pictures and the stage's covers, each once");
+    assert.deepEqual(opened, [3, 2, 3]);
   });
 
   const REPLIES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tests", "frontend", "fixtures", "today_replies.json"), "utf8"));
   const fixture = (name) => answer(REPLIES[name].status, JSON.parse(JSON.stringify(REPLIES[name].reply)));
 
-  test("On This Day: a print seen, shown large opened and closed with the lightbox; the stage turning behind it not", async (t) => {
+  test("On This Day: the turning stage's heroes and a print seen, the print shown large opened and closed with the lightbox", async (t) => {
     const server = new FakeServer()
       .on("/api/me", RELATIVE)
       .on("/api/databases", { databases: ["photo_index"], selected: "photo_index" })
@@ -224,6 +230,11 @@ describe("the pages besides the grid count what they show", () => {
     const ctx = await loadApp("tagpup", { t, server, url: "http://localhost:8090/photo_index/" });
     await flush(ctx.window, 8);
     const { window, document } = ctx;
+    for (let turn = 0; turn < 6; turn++) await advance(window, SLIDE_MS);   // the stage left turning: 1, 19, 13, 7, 1, ...
+    click(window, document.querySelector('#today-page [data-scope="week"]'));   // and drawn again
+    await flush(window, 8);
+    await advance(window, SLIDE_MS);
+    assert.deepEqual(reported(server).opened, [], "a turning stage opened its heroes");
     const print = document.querySelector('#today-wall .today-print[data-id="13"]');
     await intersect(window, [print]);
     await advance(window, SEEN_AFTER_MS);
@@ -233,8 +244,8 @@ describe("the pages besides the grid count what they show", () => {
     click(window, document.getElementById("today-lb-close"));
     await goes(window);
     const { seen, opened } = reported(server);
-    assert.deepEqual(seen, [13]);
-    assert.deepEqual(opened, [1, 13], "the stage's hero, then the print shown large; nothing while it was open");
+    assert.deepEqual(seen.sort((a, b) => a - b), [1, 7, 13, 19], "each hero and the print, once a page load");
+    assert.deepEqual(opened, [13], "the print shown large alone; the stage opened nothing");
   });
 
   test("the phone's Today: a tile seen, the story's pick opened until Back", async (t) => {

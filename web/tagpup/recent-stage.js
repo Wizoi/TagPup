@@ -6,8 +6,8 @@
  * next folder after SLIDE_MS; under Calm (reduced motion) no Ken Burns, no turning and no tilt (cssOf). The thumbnail is
  * shown first and the 1,600 px copy swapped in once it has loaded. A folder of clips alone shows its poster.
  *
- * The cover on show is a photo opened (web/common/usage.js) while nothing is over the stage (the slideshow, the Share
- * sheet), and closed when the stage stops; a clip's poster is not counted.
+ * The cover on show is seen (web/common/usage.js usage.shown) while nothing is over the stage (the slideshow, the Share
+ * sheet), never opened: the stage turns by itself; a clip's poster is not counted.
  */
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
@@ -91,7 +91,7 @@ export function showSlide(at) {
     byId('recent-line').textContent = `${spanSaid(folder.newest, folder.oldest)} · ${countSaid(folder.count)}`;
     replaceContent(byId('recent-stage-actions'), ...actionsOf(folder, 'today-pill', { today: state.recent.today, open: () => state.recent.opener(folder) }));
     enlarge(at);
-    if (coverId(at) !== null && !slideshowIsOpen() && !exportIsOpen()) usage.opened(coverId(at));
+    if (coverId(at) !== null && !slideshowIsOpen() && !exportIsOpen()) usage.shown(coverId(at));
     if (!state.recent.calm && slides.length > 1) state.recent.timer = setTimeout(() => showSlide((at + 1) % slides.length), SLIDE_MS);
 }
 
@@ -99,7 +99,6 @@ export function showSlide(at) {
 export function stopStage() {
     clearTimeout(state.recent.timer);
     state.recent.timer = null;
-    if (coverId(state.recent.at) !== null) usage.closed(coverId(state.recent.at));
 }
 
 /** Draw the stage of the first STAGE_FOLDERS of `folders` (none: an empty stage); `open(folder)` opens one in Browse. */

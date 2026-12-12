@@ -4,8 +4,14 @@
  *
  *     usage.watch(card, photoId)     a grid's card: seen once it is half on screen for SEEN_AFTER_MS, once a page load
  *     usage.unwatch(card)            a card let go (a card removed is let go by itself at the next send)
- *     usage.opened(photoId)          a photo shown large; usage.closed() when it is not: how long, paused while hidden
- *     usage.closed(photoId)          that photo's view closed, and no other's: a stage turning behind a lightbox
+ *     usage.shown(photoId)           a photo put on show by the page itself (a stage's hero): seen, once a page load,
+ *                                    never opened, and not while the tab is hidden
+ *     usage.opened(photoId)          a photo the person opened large; usage.closed() when it is not: how long, paused
+ *                                    while hidden
+ *     usage.closed(photoId)          that photo's view closed, and no other's: the phone's story put away
+ *
+ * Opened is a deliberate act (the main session, 2026-12-12): the lightbox, the photo view, the phone's story, and a
+ * slideshow the person started (one open a frame). A stage turning by itself only shows: Home left open is no opens.
  *
  * A photo shown while the tab is hidden (a slideshow or a stage turning in a tab behind another) is not opened: the last
  * one shown is opened when the tab is shown again, so frames no one saw count nothing.
@@ -79,6 +85,12 @@ export function makeUsage(env) {
         if (size() >= SEND_AT) send();
     }
 
+    function shown(photoId) {
+        if (!Number.isInteger(photoId) || env.doc.hidden) return;
+        start();
+        count(photoId);
+    }
+
     function watch(card, photoId) {
         if (!card || !Number.isInteger(photoId)) return;
         start();
@@ -138,7 +150,7 @@ export function makeUsage(env) {
         } catch { /* dropped */ }
     }
 
-    return { watch, unwatch, opened, closed, send };
+    return { watch, unwatch, shown, opened, closed, send };
 }
 
 /** The page's one counter, made at its first use. */
@@ -159,6 +171,7 @@ function counter() {
 export const usage = Object.freeze({
     watch: (card, photoId) => counter().watch(card, photoId),
     unwatch: (card) => counter().unwatch(card),
+    shown: (photoId) => counter().shown(photoId),
     opened: (photoId) => counter().opened(photoId),
     closed: (photoId) => counter().closed(photoId),
 });

@@ -114,9 +114,10 @@ backfilled (views before cut 1 are unknown, and edits before migration 41 stay "
   change has one. An index `change_files(photo_id)` would make both a seek: a migration, the owner's to decide.
 - **"Show these photos in TagPup"**: left out. No view of the library by a list of ids exists (store `KINDS`); the
   slideshow takes ids but is no view to browse or edit in. A view kind of ids is a feature of the Views domain of its own.
-- **Counting**: Recent's wall pictures and On This Day's prints and the phone's tiles are seen; the stages' photo, the
-  lightbox, the slideshow frame and the phone's story pick are opened. A stage counts only while nothing is over it,
-  and closes only its own view (`usage.closed(id)`).
+- **Counting**: Recent's wall pictures, On This Day's prints, the phone's tiles and the stages' photo are seen (a
+  stage's by `usage.shown`, while nothing is over it); the lightbox, the slideshow frame and the phone's story pick are
+  opened. Opened is a deliberate act (the main session, review of cut 3): a stage turns by itself, and Home left open
+  ten minutes once counted 20 opens a hero. The phone's story closes only its own view (`usage.closed(id)`).
 
 ## The owner's answers (2026-12-12)
 
