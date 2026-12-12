@@ -99,6 +99,13 @@ NOT_ADDING = {
 }
 
 
+#: Routes the gate lets through while the roots are unplaced that read a path on one request only, each with the refusal
+#: that request gets (a RootsError, 409, with the roots sentence); the rest of the route reads no path.
+LET_THROUGH_READING = {
+    "/api/history": "`folder` is refused by journal.folders_named (tests/test_roots_unplaced.py)",
+}
+
+
 def _is_request(node, names):
     return (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "request"
             and node.attr in names)
@@ -219,8 +226,11 @@ class RoutesAreClassified(unittest.TestCase):
     def test_a_route_let_through_without_placed_roots_reads_no_path(self):
         let_through = {rule: sorted(reads & set(roots_ingress.KEYS)) for rule, reads in self.routes.items()
                        if rule.startswith(roots_gate.LET_THROUGH)}
-        self.assertEqual({}, {rule: keys for rule, keys in let_through.items() if keys},
-                         "roots_gate.LET_THROUGH lets a route through that reads a photo's path: take it out")
+        self.assertEqual({}, {rule: keys for rule, keys in let_through.items() if keys and rule not in LET_THROUGH_READING},
+                         "roots_gate.LET_THROUGH lets a route through that reads a photo's path: take it out, or refuse "
+                         "that read while the roots are unplaced and list the route in LET_THROUGH_READING")
+        self.assertEqual([], sorted(rule for rule in LET_THROUGH_READING if not let_through.get(rule)),
+                         "LET_THROUGH_READING names a route that is not let through or reads no path")
         self.assertEqual([], [prefix for prefix in roots_gate.LET_THROUGH
                               if not any(rule.startswith(prefix) for rule in self.routes)], "a prefix no route has")
 

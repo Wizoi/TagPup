@@ -35,6 +35,7 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
+from tagpup.core import paths
 from tagpup.services import journal as journal_service
 from tagpup.web import lifecycle as lifecycles
 from tagpup.web import auth, responses, roots_gate, roots_ingress, state
@@ -80,6 +81,10 @@ def library_history():
         found = journal_service.lines(library, limit=max(1, min(limit, MOST)), accounts=auth.accounts_file(),
                                       by=request.args.get("by") or None, kind=request.args.get("what") or None,
                                       since=since, until=until, folder=request.args.get("folder") or None)
+    except paths.RootsError as why:   # a `folder` while the roots are unplaced (journal_service.folders_named)
+        reply = responses.of(why)
+        reply[0].headers[roots_gate.HEADER] = "1"
+        return reply
     except Exception as e:
         return responses.error(500, str(e))
     return jsonify({"library": library.name, "by": found["by"], "kinds": found["kinds"], "people": found["people"],

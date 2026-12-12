@@ -88,6 +88,14 @@ class WithoutTheMap(RootedCase):
         found = roots_service.listing(self.side.library, rl.machine())
         self.assertEqual([False], [entry["mapped"] for entry in found["roots"]])
 
+    def test_history_lists_but_refuses_a_folder_filter_with_the_roots_sentence(self):
+        from tagpup.core import paths
+        from tagpup.services import journal as journal_service
+        self.assertTrue(journal_service.lines(self.side.library)["changes"])   # the listing is let through
+        with self.assertRaises(paths.RootsError) as raised:
+            journal_service.lines(self.side.library, folder="2024 Regatta")
+        self.assertIn("machine_roots.json", str(raised.exception))
+
     def test_the_problem_at_open_names_the_file_and_the_line_to_add(self):
         said = roots_service.problem(self.side.library)
         self.assertIn("machine_roots.json", said)

@@ -381,7 +381,12 @@ def folders_named(library, typed):
     (roots.canonical), held or not (a folder renamed since keeps its old changes under its old name); anything else --
     a folder's name, or its path under a root ("Kite day", "2024/Kite day") -- every folder the library holds whose
     path ends in those names, whole names, compared as paths.key compares (without case where the file system is).
-    [] when it names none: the page says so, not "no changes"."""
+    [] when it names none: the page says so, not "no changes". paths.RootsError, with the roots sentence, when this machine
+    does not place the library's roots: History is let through the roots gate (roots_gate.LET_THROUGH) to list and undo,
+    and a folder is a path it cannot spell then."""
+    said = roots_service.problem(library)
+    if said:
+        raise paths.RootsError(said)
     if paths.is_native_absolute(typed):
         return [roots_service.canonical(library, typed)]
     held = [each["path"] for each in photo_actions.indexed_folders(library)]
