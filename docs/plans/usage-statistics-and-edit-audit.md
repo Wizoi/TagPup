@@ -1,7 +1,6 @@
 # Usage statistics and edit audit: the admin sees which photos and folders the family looks at, and who edited what
 
-Status: a proposal (2026-12-12), mockups at the owner's design canvas; nothing built. Owner's answers pending on the
-four questions at the end.
+Status: agreed by the owner 2026-12-12 (answers at the end); cut 1 in progress.
 Live count: photo_index holds 60,403 photos (counted 2026-12-12 through the MCP server); changes name their actor since
 migration 41 (change 15230, 2026-12-11), every earlier change has a NULL actor.
 Domains: Views (what a grid and the viewer report seen), Data (a new home-level file), Integration (a route, its role,
@@ -17,8 +16,8 @@ the writer thread); People is untouched. The security reviewer reads cut 1.
 - **Visit**: one line per folder (or view: On This Day, a person, a search) per sitting, for the per-person timeline.
 - **Edits**: already recorded. Every journal change carries `changes.actor` (the login, NULL for this PC); the audit is
   History with filters, not a second log.
-- Not recorded: addresses, user agents, anything but "phone" or "desktop" for a visit; the local door unless the admin
-  turns "Count this PC" on.
+- Not recorded: addresses, user agents, anything but "phone" or "desktop" for a visit; the local door at all (owner,
+  2026-12-12): the page reports nothing there, and the route records nothing for this PC (`actor.login()` is None).
 
 The thumbnail and photo routes cannot count this: the browser keeps a thumbnail a year and a photo a day
 (`THUMB_CACHE_SECONDS`, `PHOTO_CACHE_SECONDS`), so most views never reach the server. The page counts, and reports in
@@ -43,7 +42,7 @@ another machine must not carry who looked at what, and its retention is its own.
 ```
 seen_days (library TEXT, photo_id INTEGER, who TEXT, day TEXT, seen INTEGER, opened INTEGER, ms INTEGER,
            PRIMARY KEY (library, photo_id, who, day)) WITHOUT ROWID
-           -- who: a login, '' for this PC; one row per photo, person and day, upserted
+           -- who: a login; one row per photo, person and day, upserted
 seen_months (same columns, month instead of day)  -- what seen_days folds into after the detail period
 visits (id, who, library, place TEXT, device TEXT, started TEXT, ended TEXT, seen INTEGER, opened INTEGER, ms INTEGER)
            -- place: 'folder:<id>', 'today', 'person:<node id>', 'search'
@@ -75,7 +74,7 @@ days, about 60 MB; the family's real use will be a small part of that.
 - Admin only: the Usage view and its routes are ADMIN in `tagpup.web.auth.NEEDS`; viewers and contributors see no
   one's viewing, their own included (question 2).
 - The Privacy page at the remote door gains one plain paragraph: what is recorded, that the admin sees it, how long.
-- On Usage's Recording tab (owner, 2026-12-12: Usage is its own button on the rail, not a tab of another page): "Record what people look at" (on by default once built; off records nothing), "Count this PC" (off), the
+- On Usage's Recording tab (owner, 2026-12-12: Usage is its own button on the rail, not a tab of another page): "Record what people look at" (on by default once built; off records nothing), the
   detail period, and "Clear recorded viewing" for one person or everyone. These are home settings, not a library's:
   they live in `usage.db`'s own settings table, written only by `services/usage.py`.
 - Withheld photos: a report naming a photo the person cannot see is dropped (`state.withheld()`), so the counts never
@@ -96,9 +95,9 @@ days, about 60 MB; the family's real use will be a small part of that.
 Steady-state writer: the page reports, `services/usage.py` writes; no command is ever run. No one-off: nothing is
 backfilled (views before cut 1 are unknown, and edits before migration 41 stay "before accounts").
 
-## Questions for the owner
+## The owner's answers (2026-12-12)
 
-1. Count this PC's own browsing? Proposed: off, so sorting sessions do not swamp what the family likes.
-2. May each person see their own history ("your most looked at")? Proposed: no, admin only for now.
-3. Keep visit detail 90 days, then monthly totals forever? Proposed: yes.
-4. Say it on the Privacy page at the family door? Proposed: yes, one paragraph.
+1. This PC's own browsing is not counted, and there is no switch for it.
+2. No one sees their own history; admin only.
+3. Visit detail 90 days, then monthly totals.
+4. One paragraph on the Privacy page says viewing is recorded.
