@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import unittest
+from unittest import mock
 
 from PIL import Image
 
@@ -216,6 +217,18 @@ class APersonKeepsCollections(Collections):
             return store_collections.add_photos(conn, beach, kept, "2026-12-12T10:00:00+00:00")
         self.assertEqual(len(kept), store_collections.write(collections.file_of(self.library), seeded))
         self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["ids"])
+
+    def test_the_caps_refuse_with_a_sentence_and_write_nothing(self):
+        with mock.patch.object(collections, "MOST_COLLECTIONS", 1), mock.patch.object(collections, "MOST_ITEMS", 2):
+            beach = self.made(self.wren, "Beach")
+            status, body = self.post(self.wren, "/create", {"name": "Dunes"})
+            self.assertEqual((400, collections.TOO_MANY % 1), (status, body["error"]))
+            self.assertEqual(1, self.post(self.wren, "/add", {"id": beach, "photos": [self.ids["Shore/dune.jpg"]]})[1]["added"])
+            three = [self.ids[name] for name in ("Shore/dune.jpg", "Shore/pier.jpg", "Garden/rose.jpg")]
+            status, body = self.post(self.wren, "/add", {"id": beach, "photos": three})
+            self.assertEqual((400, collections.FULL % 2), (status, body["error"]))
+            self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["held"], "nothing of the refused add")
+            self.made(self.tern, "Tern's")   # another person's count is their own
 
     def test_this_pc_keeps_them_as_the_admins_and_refuses_with_no_admin(self):
         made = self.made(self.local, "Kept here", base_url=LOCAL)

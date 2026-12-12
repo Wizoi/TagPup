@@ -60,6 +60,11 @@ def owned(conn, owner, library):
                         (owner, library)).fetchall()
 
 
+def how_many(conn, owner, library):
+    """How many collections `owner` keeps in `library`."""
+    return conn.execute("SELECT COUNT(*) FROM collections WHERE owner = ? AND library = ?", (owner, library)).fetchone()[0]
+
+
 def one(conn, owner, library, collection_id):
     """The name of `owner`'s collection `collection_id` in `library`, or None: another person's, another library's and
     one that is not there are alike."""
@@ -110,6 +115,11 @@ def items(conn, collection_ids):
                 "ORDER BY collection_id, position" % ",".join("?" * len(chunk)), chunk):
             found[collection_id].append((kind, photo_id, folder))
     return found
+
+
+def item_count(conn, collection_id):
+    """How many items the collection holds."""
+    return conn.execute("SELECT COUNT(*) FROM items WHERE collection_id = ?", (collection_id,)).fetchone()[0]
 
 
 def _next_position(conn, collection_id):

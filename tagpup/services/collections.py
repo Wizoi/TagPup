@@ -31,6 +31,10 @@ from tagpup.store import roots as store_roots
 LONGEST_NAME = 80
 #: The most photos one add or remove may name (as a bulk edit: tagpup.services.batches.MAX_BATCH).
 MOST_AT_ONCE = 5000
+#: The most collections a person keeps in one library, and the most items one collection holds: each asked inside the
+#: write that would pass it, refused with a sentence and nothing written.
+MOST_COLLECTIONS = 200
+MOST_ITEMS = 20_000
 
 NO_ONE = "Collections are kept for a person: make the admin account (Users) and this PC keeps them as the admin's"
 NO_SUCH = "There is no such collection"
@@ -38,6 +42,8 @@ NAME_IT = "Name the collection: up to %d characters" % LONGEST_NAME
 TAKEN = "You have a collection named %s already"
 ONE_THING = "Add photos by id or one folder; remove photos by id or one folder item"
 NOTHING_THERE = "This library holds no photo in that folder"
+TOO_MANY = "You keep %d collections in this library, the most there may be: delete one first"
+FULL = "A collection holds at most %d photos and folders: this would make it more"
 
 
 def file_of(library):
@@ -204,6 +210,8 @@ def create(library, owner, name):
     def made(conn):
         if store.named(conn, owner, key, name) is not None:
             raise Refused(TAKEN % name)
+        if store.how_many(conn, owner, key) >= MOST_COLLECTIONS:
+            raise Refused(TOO_MANY % MOST_COLLECTIONS)
         return store.create(conn, owner, key, name, _now())
     return {"id": store.write(file_of(library), made), "name": name, "changed": 1}
 
@@ -267,6 +275,8 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
         count = store.add_folder(conn, collection_id, folder, now) if folder is not None else \
             store.add_photos(conn, collection_id, wanted, now)
         if count:
+            if store.item_count(conn, collection_id) > MOST_ITEMS:
+                raise Refused(FULL % MOST_ITEMS)   # the transaction rolled back: nothing added
             store.touch(conn, collection_id, now)
         return count
     return {"added": store.write(file_of(library), added)}
