@@ -16,7 +16,8 @@ import { paletteOf } from './common/today-colours.js';
 import { exportIsOpen } from './common/today-export.js';
 import { slideshowIsOpen } from './common/slideshow.js';
 import { usage } from './common/usage.js';
-import { actionsOf, pictureOf, spanSaid, whenChip } from './recent-wall.js';
+import { folderPicture, spanSaid, whenChip } from './common/recent-folders.js';
+import { actionsOf } from './recent-wall.js';
 import { countSaid } from './format.js';
 import { state } from './state.js';
 
@@ -38,7 +39,7 @@ function coverId(at) {
 function slideOf(folder) {
     const [cover, ...rest] = folder.picks;
     const stage = byId('recent-stage');
-    const img = pictureOf(cover, stage.clientHeight ? stage.clientWidth / stage.clientHeight : 1.6, 'today-hero');
+    const img = folderPicture(cover, stage.clientHeight ? stage.clientWidth / stage.clientHeight : 1.6, 'today-hero');
     img.removeAttribute('loading');
     img.addEventListener('load', () => {
         const { colours, fill } = paletteOf(img, () => document.createElement('canvas'));
@@ -51,7 +52,7 @@ function slideOf(folder) {
     const slide = buildElement('div', { className: 'today-slide', data: { path: folder.path } }, [
         buildElement('div', { className: 'today-fill' }), img,
         prints.length ? buildElement('div', { className: 'recent-prints' }, prints.map((pick, i) => {
-            const print = buildElement('figure', { className: 'today-print' }, [buildElement('div', { className: 'today-pic' }, [pictureOf(pick, 4 / 3)])]);
+            const print = buildElement('figure', { className: 'today-print' }, [buildElement('div', { className: 'today-pic' }, [folderPicture(pick, 4 / 3)])]);
             print.style.setProperty('--tilt', `${tilts[i]}deg`);
             return print;
         })) : null,

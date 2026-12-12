@@ -15,6 +15,7 @@
  * the last, for the library still open, is drawn. A read that fails says so in a sentence.
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
+import { RECENT_LIMITS, joinedReply, recentPath } from './common/recent-folders.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { leafOf } from './common/vocabulary.js';
 import { showHash } from './common/rail.js';
@@ -32,14 +33,13 @@ const byId = (id) => document.getElementById(id);
 /** The address's hash while Recent is open (the rail's Recent, web/common/rail.js RAIL_ENTRIES). */
 export const RECENT_HASH = '#recent';
 
-/** How many folders a page asks (the server's services.recent LIMITS), and where this browser keeps the choice. */
-export const LIMITS = [12, 24, 48, 96];
+/** Where this browser keeps how many folders a page asks (one of RECENT_LIMITS). */
 const LIMIT_KEY = 'tagpup.recent.limit';
 
 /** The choice this browser remembers, else the server's default. */
 function limitKept() {
     const kept = Number(window.localStorage.getItem(LIMIT_KEY));
-    return LIMITS.includes(kept) ? kept : 24;
+    return RECENT_LIMITS.includes(kept) ? kept : 24;
 }
 
 /** Leave Recent for the grid of `folder`'s own photos: its new place closes Recent; the grid already open under it is shown. */
@@ -120,17 +120,14 @@ export function askRecent({ more = false } = {}) {
     }
     const { limit, among, reply } = state.recent;
     const offset = more && reply ? reply.folders.length : 0;
-    const query = [`limit=${limit}`, `offset=${offset}`];
-    if (among) query.push(`among=${encodeURIComponent(JSON.stringify(among.source))}`);
     byId('recent-page').setAttribute('aria-busy', 'true');
-    return api.fetch(`/api/library/recent-folders?${query.join('&')}`)
+    return api.fetch(recentPath(limit, offset, among))
         .then(res => api.answered(res, 'The recent folders could not be read.'))
         .then(answer => {
             if (!current(asked, library)) return;
             state.recent.failed = '';
             if (offset) {
-                state.recent.reply = { ...reply, folders: [...reply.folders, ...answer.folders], more: answer.more,
-                    people: [...reply.people, ...answer.people] };
+                state.recent.reply = joinedReply(reply, answer);
                 state.recent.people = state.recent.reply.people;
                 return drawRecent(answer.folders);
             }
