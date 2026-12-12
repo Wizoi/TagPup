@@ -15,7 +15,8 @@
  * A view is shown only to a person who may use it: what its rail entry `needs` (web/common/rail.js, the one place it is
  * said; web/common/me.js `can`), so the page waits for /api/me before its first view (main.js). An address with no hash
  * is given the first view the person may use (a contributor's is History); one naming a view their role may not use
- * says so, and asks nothing. A role changed while the page is open (me.js asks again at a refusal) shows the view the
+ * says so, and asks nothing. A hash may carry the view's own words after a `?` (`#history?by=wren`, from Usage): the view
+ * is the part before it. A role changed while the page is open (me.js asks again at a refusal) shows the view the
  * address names again when what the person may see of it changed.
  */
 import { buildElement } from './common/dom.js';
@@ -25,6 +26,7 @@ import { historyView } from './history.js';
 import { settingsView } from './settings.js';
 import { state } from './state.js';
 import { tagsView } from './tags.js';
+import { usageView } from './usage.js';
 import { usersView } from './users.js';
 
 /** The views by the hash that names them, in the order the page offers them. */
@@ -33,6 +35,7 @@ export const VIEWS = {
     tags: tagsView,
     history: historyView,
     users: usersView,
+    usage: usageView,
 };
 
 /** The tab's title of the page and of each view: 'TagPup - Settings'. */
@@ -49,10 +52,15 @@ function shownOf(asked) {
     return Object.hasOwn(VIEWS, asked) && mayUse(asked) ? asked : '';
 }
 
+/** The view the address's hash names: the part before a `?`. */
+function askedView() {
+    return window.location.hash.replace(/^#/, '').split('?')[0];
+}
+
 /** Show the view the address names, in place of the one shown. */
 export function showView() {
     state.started = true;
-    const asked = window.location.hash.replace(/^#/, '');
+    const asked = askedView();
     const first = Object.keys(VIEWS).find(mayUse);
     if (!asked && first) {
         showHash('#' + first);   // whose hashchange shows it
@@ -98,7 +106,7 @@ export function wireViews(leave) {
     // A role changed (me.js's answer after a refusal): the view the address names shown again, when what this person
     // may see of it changed. Not before the first view: the page shows it once the server has said (main.js).
     document.addEventListener('tagpup:me', () => {
-        const asked = window.location.hash.replace(/^#/, '');
+        const asked = askedView();
         if (state.started && (!asked || shownOf(asked) !== state.view)) showView();
     });
 }

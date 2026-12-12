@@ -35,6 +35,23 @@ export const state = {
         /** The view's parts: { status, body, more, end }. */
         parts: null,
     },
+    /** Usage (usage.js), while its view is shown. */
+    usage: {
+        /** The tab shown: 'popular', 'people' or 'recording'. */
+        tab: 'popular',
+        /** The period asked: '7', '30', '365' or 'all'. */
+        period: '30',
+        /** What Popular ranks by: 'opened', 'seen' or 'ms'. */
+        rank: 'opened',
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        /** A write being sent: one at a time. */
+        busy: false,
+        /** The person whose detail was asked last. */
+        person: '',
+        /** The view's parts: { tabs, controls, status, body, detail }. */
+        parts: null,
+    },
     /** Users (users.js), while its view is shown. */
     users: {
         /** The read last asked: a reply to an earlier one is dropped. */

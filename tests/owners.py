@@ -440,7 +440,7 @@ _SCENARIO_FILES = {
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
     "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
     "I30": "test_recording_what_family_look_at usage-recording",
-    "I31": "test_the_admin_sees_what_family_look_at",
+    "I31": "test_the_admin_sees_what_family_look_at scenario-the-usage-view",
     "I27": "test_signing_in_with_a_passkey",
     "I28": "test_managing_your_own_account scenario-my-account",
     "I29": "test_signing_in_with_google",

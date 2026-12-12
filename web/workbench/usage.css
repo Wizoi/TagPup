@@ -1,0 +1,121 @@
+/* Usage, a view of the workbench page (usage.js): the tabs, Popular's photos and folders, People's table and bars. */
+
+.usage-page {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.usage-page h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.usage-page h3 {
+    margin: 12px 0 4px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.usage-tabs,
+.usage-controls,
+.usage-clear {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.usage-tab {
+    padding: 6px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    color: inherit;
+    cursor: pointer;
+}
+
+.usage-tab[aria-selected="true"] {
+    background: var(--accent);
+    color: var(--accent-text);
+}
+
+.usage-muted,
+.usage-day {
+    color: var(--text-muted);
+}
+
+.usage-problem {
+    color: var(--text-secondary);
+}
+
+.usage-photos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+}
+
+.usage-photo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: inherit;
+    text-decoration: none;
+    font-size: 12px;
+}
+
+.usage-photo img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: var(--radius);
+    background: var(--bg-tertiary);
+}
+
+.usage-photo-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.usage-folders {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.usage-folders li {
+    display: flex;
+    gap: 10px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.usage-table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.usage-table th,
+.usage-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: left;
+}
+
+.usage-person {
+    cursor: pointer;
+}
+
+.usage-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 1px;
+    height: 20px;
+}
+
+.usage-bar {
+    width: 3px;
+    min-height: 1px;
+    background: var(--accent);
+}
