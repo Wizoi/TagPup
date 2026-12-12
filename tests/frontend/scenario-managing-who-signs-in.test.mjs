@@ -200,7 +200,7 @@ describe("the Users view: people", () => {
     toggle.checked = true;
     toggle.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
     await flush(ctx.window, 8);
-    assert.deepEqual(bodyOf(ctx.posted("/api/accounts/may-share")[0]), { id: 2, may_share: true });
+    assert.deepEqual(bodyOf(ctx.posted("/api/accounts/may-share")[0]), { person_id: 2, may_share: true });
     assert.match(ctx.document.querySelector(".users-status").textContent, /Only the admin may change that/);
     assert.equal(ctx.person(2).querySelector('input[name="may_share"]').checked, false, "put back");
   });
