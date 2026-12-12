@@ -28,6 +28,9 @@ NOT_WAITED_FOR = {
                                     "a drain's batches.stop_all stops it at its chunk, or before it begins)",
     "tagpup.services.convert": "a conversion's thread carries a batch of one, asked through batches as a settle's is (its "
                                "stop is ffmpeg's: batches.stop_all kills ffmpeg, the original kept)",
+    "tagpup.services.usage": "the usage writer is best effort by decision (docs/plans/usage-statistics-and-edit-audit.md): "
+                             "an update never waits for it, and the queue it holds when the process ends is lost; it "
+                             "writes only the home's usage file, never a library or a photo",
 }
 
 #: Modules whose work `under_way` reads from the runtime it is handed, not by calling the module: {module: (the argument of
