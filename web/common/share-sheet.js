@@ -2,7 +2,9 @@
  * Share publicly, a collection's (docs/plans/public-share-links.md, cut 2b): the sheet a collection's Share opens. The
  * admin (and this PC) sees, for a collection with no live link, its options -- a title, how long (1 day, 7 days, 30
  * days, or Never, which asks once more), "Show my name" (off), an optional passcode of 6 characters or more -- and Make
- * link; once made, the address to give (the public door's, as the server says: never this PC's) with Copy. A collection
+ * link; once made, the address to give (the public door's, as the server says: never this PC's) with Copy and its QR
+ * code to scan from the screen (web/common/qr.js, made here: the address leaves this PC only as the person gives it;
+ * none when there is no public name, since a path alone opens nothing on another device). A collection
  * with a live link shows its address again with Copy (/api/shares/address, the admin's alone), its options, how many new
  * photos it holds since it was shared, Update link and Revoke. Anyone else is told to ask the admin, and nothing is
  * made.
@@ -16,6 +18,7 @@ import { api, failureSaid } from './api.js';
 import { askYes, holdFocus, releaseFocus, tellOwner } from './dialog.js';
 import { buildElement, replaceContent } from './dom.js';
 import { can } from './me.js';
+import { qrSvg } from './qr.js';
 /** The sheet's own state (both pages; this module alone writes it): `busy` while a link's write is sent (one at a time), `sheet`
  * the sheet open ({kept, overlay, body, said}) or null. */
 const sharing = { busy: false, sheet: null };
@@ -80,7 +83,7 @@ function addressOf(link) {
         .catch(err => ({ error: failureSaid(err, 'Its address could not be read.') }));
 }
 
-/** The link's address with Copy, or why there is none. */
+/** The link's address with Copy and its QR code (the public door's address only), or why there is none. */
 function addressBox(made) {
     if (made.error) return buildElement('p', { className: 'share-note', text: made.error });
     const address = made.address || made.path;
@@ -90,9 +93,11 @@ function addressBox(made) {
         const copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(address) : Promise.reject(new Error('none'));
         copied.then(() => tell('The link is copied.'), () => tell('Press Ctrl+C to copy the selected link.'));
     }, true);
+    const code = made.address ? qrSvg(made.address, 'QR code of the link') : null;
     return buildElement('div', { className: 'share-made' }, [
         buildElement('p', { text: 'Give this address to the people you share with.' }),
         buildElement('div', { className: 'share-address-row' }, [field, copy]),
+        code ? buildElement('figure', { className: 'share-qr' }, [code, buildElement('figcaption', { text: 'Scan to open' })]) : null,
         made.note ? buildElement('p', { className: 'share-note', text: made.note }) : null]);
 }
 
