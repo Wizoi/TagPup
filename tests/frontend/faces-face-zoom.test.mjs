@@ -9,7 +9,7 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, click, closeAllApps } from "./harness.mjs";
+import { loadApp, FakeServer, click, closeAllApps, flush } from "./harness.mjs";
 import { boxInContainedImage } from "../../web/common/image-zoom.js";
 
 const NAME = "Unknown Faces";
@@ -308,5 +308,83 @@ describe("zooming the Face Crop Details photo", () => {
     assert.equal(src.searchParams.has("size"), false);
     loaded(window, document, { w: 400, h: 300, area: { width: 400, height: 300 } });
     assert.equal(document.querySelector(".image-zoom-box").classList.contains("hidden"), true);
+  });
+});
+
+describe("at the remote door the Faces page asks for its photos by id (#4293)", () => {
+  // A path is answered only to this PC's own browser; a family member's photos are named by their row's id.
+  const ON_PHOTO = 7;
+  const PHOTO = "D:\\xc\\harbour.jpg";
+  const withId = (id, box) => ({ ...face(id, box), photo_id: ON_PHOTO, photo_path: PHOTO });
+
+  async function grid(t) {
+    const faces = [withId(1, [10, 10, 40, 40])];
+    const server = new FakeServer()
+      .on("/api/unmatched-faces/people", [{ name: NAME, count: 1, unit: "face" }])
+      .on("/api/unmatched-faces/person-matches", {
+        faces, total: 1, total_count: 1, unclustered_total: 1, unclustered_shown: 1, has_more: false, page: 1, limit: -1,
+      })
+      .on("/api/people-with-counts", [])
+      .on("/api/people", [])
+      .on("/api/photo-details", { tags: [], people: [] })
+      .on("/api/face-matches", []);
+    const { window, document } = await loadApp("faces", {
+      t, server,
+      url: `https://photos.example.org/ridge-track/faces/?mode=unmatched-faces&person=${encodeURIComponent(NAME)}`,
+    });
+    await new Promise((r) => window.setTimeout(r, 140));
+    return { window, document };
+  }
+
+  async function folder(t, id) {
+    const server = new FakeServer()
+      .on("/api/photos", () => [{ path: PHOTO, filename: "harbour.jpg", unmatched_count: 1, matched_count: 0, mtime: 5,
+        year: "2026", folder: "D:\\xc" }])
+      .on("/api/photo-details", { id, path: PHOTO, filename: "harbour.jpg", year: "2026", caption: "", tags: [],
+        people: [], faces: [], mtime: 5, size: [80, 60] })
+      .on("/api/people-with-counts", [])
+      .on("/api/people", [])
+      .on("/api/face-matches", []);
+    const ctx = await loadApp("faces", {
+      t, server, url: `https://photos.example.org/ridge-track/faces/?mode=folder-match&photo=${encodeURIComponent(PHOTO)}`,
+    });
+    await flush(ctx.window, 8);
+    return ctx;
+  }
+
+  const asked = (src) => new URL(src).searchParams;
+
+  test("a face's photo in Face Crop Details, and its zoom, are its photo's id", async (t) => {
+    const { window, document } = await grid(t);
+    await selectFace(window, document, 1);
+    const shown = asked(pane(document).src);
+    assert.equal(shown.get("id"), String(ON_PHOTO));
+    assert.equal(shown.has("path"), false, "a path the remote door refuses");
+    assert.equal(shown.get("size"), "512");
+    click(window, pane(document));
+    const zoomed = asked(document.getElementById("image-zoom-img").src);
+    assert.equal(zoomed.get("id"), String(ON_PHOTO));
+    assert.equal(zoomed.has("path"), false);
+    assert.equal(zoomed.has("size"), false, "the zoom loads a smaller copy");
+  });
+
+  test("the Original Image of a photo whose details carry its id, and its zoom, are that id", async (t) => {
+    const { window, document } = await folder(t, ON_PHOTO);
+    const main = document.getElementById("main-image");
+    assert.equal(asked(main.src).get("id"), String(ON_PHOTO));
+    assert.equal(asked(main.src).has("path"), false);
+    click(window, main);
+    assert.equal(isOpen(document), true);
+    const zoomed = asked(document.getElementById("image-zoom-img").src);
+    assert.equal(zoomed.get("id"), String(ON_PHOTO));
+    assert.equal(zoomed.has("path"), false);
+    assert.equal(zoomed.get("v"), "5");
+  });
+
+  test("a file with no row (this PC's own browser) is still asked for by its path", async (t) => {
+    const { document } = await folder(t, null);
+    const main = asked(document.getElementById("main-image").src);
+    assert.equal(main.get("path"), PHOTO);
+    assert.equal(main.has("id"), false);
   });
 });
