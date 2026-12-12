@@ -9,7 +9,9 @@ would be offered, and opened and migrated as a library.
 Its schema has a version of its own (PRAGMA user_version), made whole by the first write that finds the file without
 one (`write(..., make=True)`, which only the first admin's making asks). A read, and any other write, of a file that is
 not there, cannot be read, or holds another version raises Unavailable: no caller can take a missing file for "no
-accounts, nobody signs in, so let everyone in".
+accounts, nobody signs in, so let everyone in". An older version is brought up by `upgrade`, one write the remote door
+makes as it starts (docs/plans/passkeys-and-google-sign-in.md): each step only adds tables, so the people, passwords and
+sessions of version 1 stay as they were.
 
 Written only by tagpup.services.accounts. Instants are UTC text, `2026-12-11T09:30:00Z`, fixed width, so they compare
 as text in SQL and as datetimes in the service. Tokens are stored only as their SHA-256.
@@ -25,8 +27,9 @@ FOLDER = "accounts"
 FILE = "accounts.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
+#: Version 1's tables; each later version's additions are in _UPGRADES.
 _TABLES = (
     """CREATE TABLE people (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,6 +74,33 @@ _TABLES = (
     "CREATE INDEX events_by_time ON events(at)",
     "CREATE INDEX events_by_person ON events(person_id, at)",
 )
+
+#: What each version adds to the one before it, by the version it makes.
+_UPGRADES = {
+    # A person's passkeys (WebAuthn credentials: the id and the COSE public key, base64url, as the browser gave them),
+    # and the pending ceremonies: a passkey challenge (later an OpenID Connect state's values), one use, short-lived,
+    # kept in the file so a restart between the options and the answer loses nothing.
+    2: ("""CREATE TABLE passkeys (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               person_id INTEGER NOT NULL REFERENCES people(id),
+               credential_id TEXT NOT NULL UNIQUE,
+               public_key TEXT NOT NULL,
+               sign_count INTEGER NOT NULL DEFAULT 0,
+               name TEXT NOT NULL,
+               created_at TEXT NOT NULL,
+               last_used_at TEXT)""",
+        "CREATE INDEX passkeys_by_person ON passkeys(person_id)",
+        """CREATE TABLE ceremonies (
+               id_hash TEXT PRIMARY KEY,
+               purpose TEXT NOT NULL,
+               person_id INTEGER REFERENCES people(id),
+               invite_hash TEXT,
+               secret TEXT NOT NULL,
+               created_at TEXT NOT NULL,
+               expires_at TEXT NOT NULL,
+               used_at TEXT)""",
+        "CREATE INDEX ceremonies_by_expiry ON ceremonies(expires_at)"),
+}
 
 UNAVAILABLE = "Sign-in is unavailable: the accounts file %s"
 
@@ -126,14 +156,43 @@ def write(path, work, make=False):
         if version == 0 and make and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
             for statement in _TABLES:
                 conn.execute(statement)
-            conn.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
-            version = SCHEMA_VERSION
+            version = _upgraded(conn, 1)
         _check_version(version)
         return work(conn)
     try:
         return db.write_with_connection(path, run, label="accounts write")
     except (Unavailable, sqlite3.IntegrityError):
         raise
+    except sqlite3.DatabaseError as error:
+        raise _unavailable(error) from error
+
+
+def _upgraded(conn, version):
+    """The file of `version` brought up to SCHEMA_VERSION in the caller's transaction, by each step's additions."""
+    for step in range(version + 1, SCHEMA_VERSION + 1):
+        for statement in _UPGRADES[step]:
+            conn.execute(statement)
+    conn.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
+    return SCHEMA_VERSION
+
+
+def upgrade(path):
+    """A file of an older version brought up to SCHEMA_VERSION, in one IMMEDIATE transaction under its write lock: a
+    crash part-way leaves it as it was, and of two processes at once one upgrades and the other finds it done. The
+    version it was, or None when there was nothing to do (no file, or of this version). A file of a newer version is
+    left alone, which read and write then refuse; Unavailable when it cannot be read."""
+    if not os.path.isfile(path):
+        return None
+
+    def run(conn):
+        db.begin(conn, immediate=True)
+        version = _version(conn)
+        if not 1 <= version < SCHEMA_VERSION:
+            return None
+        _upgraded(conn, version)
+        return version
+    try:
+        return db.write_with_connection(path, run, label="accounts upgrade")
     except sqlite3.DatabaseError as error:
         raise _unavailable(error) from error
 
@@ -181,12 +240,14 @@ def set_details(conn, person_id, display_name, email):
 
 
 def everyone(conn):
-    """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at), the
-    last the latest of their sessions' last sights and their sign-ins (a session signed out is gone; its sign-in is not)."""
+    """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at,
+    passkeys), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out is gone;
+    its sign-in is not), passkeys how many they have."""
     return conn.execute(
         "SELECT p.id, p.login, p.email, p.display_name, p.is_admin, p.disabled_at, p.password_hash IS NOT NULL, "
         "(SELECT MAX(seen) FROM (SELECT s.last_seen_at AS seen FROM sessions s WHERE s.person_id = p.id "
-        "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')) "
+        "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')), "
+        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id) "
         "FROM people p ORDER BY p.login").fetchall()
 
 
@@ -196,9 +257,10 @@ def every_grant(conn):
 
 
 def admins_who_sign_in(conn, but):
-    """How many admins but person `but` are not disabled and have a password: who could sign in as admin."""
+    """How many admins but person `but` are not disabled and have a password or a passkey: who could sign in as admin."""
     return conn.execute("SELECT COUNT(*) FROM people WHERE is_admin = 1 AND disabled_at IS NULL "
-                        "AND password_hash IS NOT NULL AND id != ?", (but,)).fetchone()[0]
+                        "AND (password_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys k WHERE k.person_id = people.id)) "
+                        "AND id != ?", (but,)).fetchone()[0]
 
 
 def grants_of(conn, person_id):
@@ -280,6 +342,65 @@ def use_invite(conn, token_hash, at):
     """The invite marked used, only while it is unused and unexpired at `at`. Rows changed: 0 when another use won."""
     return conn.execute("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
                         (at, token_hash, at)).rowcount
+
+
+# --- passkeys ---
+
+def add_passkey(conn, person_id, credential_id, public_key, sign_count, name, at):
+    """A passkey of the person's; IntegrityError when its credential is someone's already. Its id."""
+    return conn.execute(
+        "INSERT INTO passkeys (person_id, credential_id, public_key, sign_count, name, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)", (person_id, credential_id, public_key, sign_count, name, at)).lastrowid
+
+
+def passkey(conn, credential_id):
+    """(id, person_id, public_key, sign_count) of the passkey with that credential id, or None."""
+    return conn.execute("SELECT id, person_id, public_key, sign_count FROM passkeys WHERE credential_id = ?",
+                        (credential_id,)).fetchone()
+
+
+def passkeys_of(conn, person_id):
+    """(id, name, created_at, last_used_at, credential_id) of each of the person's passkeys, oldest first."""
+    return conn.execute("SELECT id, name, created_at, last_used_at, credential_id FROM passkeys WHERE person_id = ? "
+                        "ORDER BY id", (person_id,)).fetchall()
+
+
+def used_passkey(conn, passkey_id, sign_count, at):
+    """A passkey's sign count and last use set, only while it is there and its count is below `sign_count`, or both are
+    0 (a synced passkey keeps none): of two sign-ins checked against one count, the later count wins. Rows changed."""
+    return conn.execute("UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ? "
+                        "AND (sign_count < ? OR (sign_count = 0 AND ? = 0))",
+                        (sign_count, at, passkey_id, sign_count, sign_count)).rowcount
+
+
+def remove_passkeys(conn, person_id, passkey_id=None):
+    """The person's passkey of that id, or every one of theirs, removed. Rows changed."""
+    if passkey_id is None:
+        return conn.execute("DELETE FROM passkeys WHERE person_id = ?", (person_id,)).rowcount
+    return conn.execute("DELETE FROM passkeys WHERE id = ? AND person_id = ?", (passkey_id, person_id)).rowcount
+
+
+# --- ceremonies ---
+
+def add_ceremony(conn, id_hash, purpose, person_id, invite_hash, secret, at, expires_at, most):
+    """A pending ceremony, unless `most` are pending (unexpired, unused) already; those expired by `at` removed, so the
+    table holds only the last few minutes'. Whether it was written."""
+    conn.execute("DELETE FROM ceremonies WHERE expires_at <= ?", (at,))
+    if conn.execute("SELECT COUNT(*) FROM ceremonies WHERE expires_at > ? AND used_at IS NULL",
+                    (at,)).fetchone()[0] >= most:
+        return False
+    conn.execute("INSERT INTO ceremonies (id_hash, purpose, person_id, invite_hash, secret, created_at, expires_at) "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?)", (id_hash, purpose, person_id, invite_hash, secret, at, expires_at))
+    return True
+
+
+def use_ceremony(conn, id_hash, purpose, at):
+    """A ceremony of `purpose`, unused and unexpired at `at`, marked used: (person_id, invite_hash, secret), or None
+    when there is no such one or another use won."""
+    if not conn.execute("UPDATE ceremonies SET used_at = ? WHERE id_hash = ? AND purpose = ? AND used_at IS NULL "
+                        "AND expires_at > ?", (at, id_hash, purpose, at)).rowcount:
+        return None
+    return conn.execute("SELECT person_id, invite_hash, secret FROM ceremonies WHERE id_hash = ?", (id_hash,)).fetchone()
 
 
 # --- events ---

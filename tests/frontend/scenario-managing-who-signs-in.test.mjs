@@ -14,11 +14,11 @@ afterEach(() => closeAllApps());
 const AT = "http://localhost:8090/hollow-farm/workbench/#users";
 const LIBRARIES = [{ name: "hollow-farm", file: "hollow-farm.db" }, { name: "cedar-yard", file: "cedar-yard.db" }];
 const WREN = { id: 2, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false,
-               disabled: null, has_password: true, last_seen: "2026-12-10T08:00:00Z", locked: false,
+               disabled: null, has_password: true, passkeys: 0, last_seen: "2026-12-10T08:00:00Z", locked: false,
                grants: [{ library: "hollow-farm.db", role: "viewer", name: "hollow-farm" },
                         { library: "old-barn.db", role: "viewer", name: null }] };
 const ADA = { id: 1, login: "warden", display_name: "Ada Warden", email: null, admin: true, disabled: null,
-              has_password: true, last_seen: null, locked: false, grants: [] };
+              has_password: true, passkeys: 0, last_seen: null, locked: false, grants: [] };
 
 async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } = {}) {
   const server = new FakeServer()
@@ -78,6 +78,17 @@ describe("the Users view", () => {
     await flush(ctx.window, 8);
     assert.match(ctx.document.querySelector(".users-status").textContent, /someone's already/);
     assert.ok(ctx.document.querySelector(".users-link").classList.contains("hidden"));
+  });
+
+  test("a person who accepted with a passkey shows their passkeys, not an invite waiting", async (t) => {
+    const ODILE = { ...WREN, id: 3, login: "odile", display_name: "Odile Fenwick", has_password: false, passkeys: 1 };
+    const NOOR = { ...WREN, id: 4, login: "noor", display_name: "Noor Ashby", has_password: false, passkeys: 0,
+                   last_seen: null };
+    const ctx = await usersPage(t, { people: [ADA, WREN, ODILE, NOOR] });
+    const state = (id) => ctx.document.querySelector(`tr[data-person="${id}"]`).children[3].textContent;
+    assert.doesNotMatch(state(3), /Invited/);
+    assert.match(state(3), /1 passkey/);
+    assert.match(state(4), /Invited, no password yet/);
   });
 
   test("Disable is asked first, and Cancel sends nothing", async (t) => {

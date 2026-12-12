@@ -37,6 +37,16 @@ CARRIES_NOTHING = {
     **{(rule, "GET"): "the page's own code, style or icons: the same file for every library and every person"
        for rule in auth._PAGE_FILES.split()},
     ("/api/signout", "POST"): "ends the person's session; its reply is a status",
+    ("/passkeys", "GET"): "the passkeys page's own html: the same file for every person",
+    ("/account", "GET"): "My account's own html: the same file for every person",
+    ("/api/account", "GET"): "the person's own login, name, email and sessions: nothing of a photo",
+    ("/api/account/details", "POST"): "the person's own name and email set; its reply is a status",
+    ("/api/account/password", "POST"): "the person's own password changed; its reply is a status and a count",
+    ("/api/account/sign-out-elsewhere", "POST"): "the person's other sessions ended; its reply is a status and a count",
+    ("/api/passkeys", "GET"): "the person's own passkeys: names they gave and dates, nothing of a photo",
+    ("/api/passkeys/options", "POST"): "a passkey ceremony's options: the site's name and the person's login",
+    ("/api/passkeys/add", "POST"): "a passkey added to the person's own; its reply is a status and its id",
+    ("/api/passkeys/remove", "POST"): "one of the person's own passkeys removed; its reply is a status",
 }
 
 #: The rules asked whose reply tells nobody, a contributor either, anything of the hidden photos, each with why: every other

@@ -569,7 +569,7 @@ class ThePublicDoor(RemoteDoor):
         client, _ = self.signed_in("wren", app=self.public())
         self.assertEqual(200, self.get(client, "/library/api/tags").status_code)
         last = accounts.events(self.accounts, self.viewer)[-1]
-        self.assertEqual(("signed in", "door " + security.PUBLIC_DOOR), (last[2], last[4]))
+        self.assertEqual(("signed in", "door %s, by password" % security.PUBLIC_DOOR), (last[2], last[4]))
 
     def test_a_stranger_at_the_internet_door_sees_each_page_whole_and_no_photo(self):
         """The door's pages load every file they name (style, fonts, the pup, the mark) before anyone signs in, and none of

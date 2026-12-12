@@ -13,7 +13,8 @@ globalThis.fetch = async (url, options) => {
 };
 
 const { api } = await import('../../web/common/api.js');
-const { nextAddress, send, wireReveal } = await import('../../web/signin/signin.js');
+const { nextAddress, send, wireReveal, wirePasskeyButton } = await import('../../web/signin/signin.js');
+const { readyCeremony } = await import('../../web/signin/passkey.js');
 
 test('a person checks the password they typed with Show, then hides it again', () => {
     const field = { type: 'password', focus() {} };
@@ -72,6 +73,27 @@ test('a 401, signed out in another tab, goes to sign in with the address, once, 
     for (let tick = 0; tick < 10; tick++) await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(moved, ['/signin?next=' + encodeURIComponent('/library/mobile.html?tab=today#7')]);
     assert.deepEqual(settled, [],'a request answered 401 was settled while the page goes to sign in');
+});
+
+test('a passkey button holds a ceremony before the tap, from the load and after each attempt, and a double tap starts one', async () => {
+    let asked = 0;
+    const finished = [];
+    const button = Object.assign(new EventTarget(), { hidden: true, disabled: false });
+    const said = { textContent: '' };
+    const ready = readyCeremony(async () => ({ success: true, ceremony: 'c' + (++asked), options: {} }));
+    wirePasskeyButton(button, ready, async () => ({ id: 'made' }), async (ceremony) => finished.push(ceremony), said);
+    const ticks = async () => { for (let tick = 0; tick < 10; tick++) await new Promise(resolve => setTimeout(resolve, 0)); };
+    await ticks();
+    assert.equal(asked, 1, 'the page asks once as it loads, so the tap finds a ceremony in hand (iOS Safari)');
+    button.dispatchEvent(new Event('focus'));
+    button.dispatchEvent(new Event('pointerdown'));
+    assert.equal(asked, 1, 'a fresh one held: focus and a pointer down ask nothing more');
+    button.dispatchEvent(new Event('click'));
+    button.dispatchEvent(new Event('pointerdown'));
+    button.dispatchEvent(new Event('click'));
+    await ticks();
+    assert.deepEqual(finished, ['c1'], 'the second tap of a double tap starts nothing');
+    assert.equal(asked, 2, 'the attempt over, the next tap\'s ceremony is asked for once, the second tap asking nothing');
 });
 
 test('signed in, the page goes back to an address of this site only', () => {

@@ -214,7 +214,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        maintenance, libraries, photos, photo_writes, file_only, folder_marks, folder_scope, job_runs,
                        rotation, convert, baking + bake_after_index + bake_reading, photo_reembed,
                        retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,
-                       invites, events, the sign-in limits)
+                       invites, passkeys, ceremonies, events, the sign-in limits), passkeys (WebAuthn's options
+                       and checks over py_webauthn, for accounts)
   jobs/                background work: indexing queue, suggestions,
                        naming_faces, identify, watching, recurring
   web/                 one Flask app per page from one factory (app.py), *_routes.py by concern, security,

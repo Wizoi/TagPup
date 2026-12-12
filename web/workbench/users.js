@@ -137,7 +137,9 @@ function stateOf(person) {
     if (person.disabled) return `Disabled ${person.disabled.slice(0, 10)}`;
     const words = [];
     if (person.locked) words.push('Locked for a while after failed sign-ins');
-    if (!person.has_password) words.push('Invited, no password yet');
+    // A person who accepted their invite with a passkey has no password: invited and waiting only with neither.
+    if (!person.has_password && !person.passkeys) words.push('Invited, no password yet');
+    if (person.passkeys) words.push(person.passkeys === 1 ? '1 passkey' : `${person.passkeys} passkeys`);
     words.push(person.last_seen ? `Last seen ${person.last_seen.replace('T', ' ').replace('Z', ' UTC')}` : 'Never signed in');
     return words.join('. ');
 }
@@ -145,7 +147,7 @@ function stateOf(person) {
 function personRow(person, data) {
     const you = person.id === data.you ? ' (you)' : '';
     const actions = person.disabled ? [] : [
-        button('New invite', 'A new one-time link: their password and sessions end', () => invite(person)),
+        button('New invite', 'A new one-time link: their password, passkeys and sessions end', () => invite(person)),
         button('Sign out everywhere', 'End every session of theirs', () => signOutEverywhere(person)),
         button('Disable', 'They can no longer sign in', () => disable(person)),
     ];

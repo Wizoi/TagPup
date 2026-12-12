@@ -18,12 +18,15 @@ and holds: a write elsewhere would be its file's alone, with no journal to undo 
 offers (services.libraries.offers: under a root and not ignored, or held), a viewer's route a look and a contributor's a
 change but for LOOKS. A library view's source names rows, not the disk (ROWS_ONLY). The local door asks none of this.
 
-Identity is the session cookie alone: no header an identity add-on would read (tagpup.web.identity) is looked at.
+Identity is the session cookie alone: no header an identity add-on would read (tagpup.web.identity) is looked at. A
+passkey (docs/plans/passkeys-and-google-sign-in.md) is one more way to that cookie: its relying party is the configured
+name the request came by (`relying_party`), never a name the request makes up.
 
 The public door (security.PUBLIC_DOOR) is a remote door that refuses the admin: an admin's session is no session there (a
 browser sends a name's cookie to each of its ports), and an admin's sign-in and invite are refused
 (accounts.ADMIN_ELSEWHERE), so the account that can do everything is never reached through a proxy open to the internet.
 """
+import functools
 import json
 import logging
 import os
@@ -38,6 +41,7 @@ from tagpup import launcher
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
+from tagpup.services import passkeys
 from tagpup.web import responses, roots_ingress, security
 
 logger = logging.getLogger(__name__)
@@ -92,7 +96,13 @@ NEEDS = {
                     "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
                     "/common/icons/<name>.svg"),
     **_each(PUBLIC, "/api/signin /api/welcome", "POST"),
+    # A passkey's sign-in, and an invite accepted with one: their options, then the answer.
+    **_each(PUBLIC, "/api/signin/passkey/options /api/signin/passkey /api/welcome/passkey/options /api/welcome/passkey",
+            "POST"),
     **_each(VIEW, _PAGE_FILES),
+    # The signed-in person's own passkeys: the page, the list, add and remove.
+    **_each(VIEW, "/passkeys /api/passkeys"),
+    **_each(VIEW, "/api/passkeys/options /api/passkeys/add /api/passkeys/remove", "POST"),
     # Who is signed in, the libraries they are granted, and what a value may be.
     **_each(VIEW, "/api/me /api/databases /api/rules"),
     **_each(VIEW, "/api/signout", "POST"),
@@ -173,7 +183,9 @@ LOOKS = frozenset({"/api/library/folder-children"})
 #: workbench's do) and who they are. Every other rule at the remote door names one.
 LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/api/rules", "/api/signout",
                                                 "/api/server", "/account", "/api/account", "/api/account/details",
-                                                "/api/account/password", "/api/account/sign-out-elsewhere"]
+                                                "/api/account/password", "/api/account/sign-out-elsewhere",
+                                                "/passkeys", "/api/passkeys", "/api/passkeys/options",
+                                                "/api/passkeys/add", "/api/passkeys/remove"]
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 
@@ -190,6 +202,32 @@ def person():
 def accounts_file():
     """The home's accounts file (tagpup.services.accounts.file_in)."""
     return accounts.file_in(tagpup_config.data_dir())
+
+
+def open_accounts():
+    """As the remote door starts: the accounts file of an older version brought up to this one, one write (accounts.
+    upgrade). A file that is not there yet is made at this version by the first admin; one that cannot be read is
+    logged, and the door answers UNAVAILABLE as for any read."""
+    try:
+        was = accounts.upgrade(accounts_file())
+    except Unavailable as e:
+        logger.warning("%s: %s", UNAVAILABLE, e)
+        return
+    if was is not None:
+        logger.info("The accounts file was upgraded from version %d.", was)
+
+
+def relying_party(host=None):
+    """The site passkeys are for: the configured name (security.remote_hosts) the request came by, never a name it
+    makes up (the door refused any other Host). Its id is that name without its port; its origins https:// and every
+    configured entry of that name as written (`name` and `name:8443` both; 443 left out, as a browser does). Each name
+    is its own site, so a passkey made at one door's name signs in only there."""
+    host = (request.headers.get("Host", "") if host is None else host).strip().lower()
+    names = security.remote_hosts()
+    rp_id = security.hostname_of(next(name for name in names if name in (host, security.hostname_of(host))))
+    origins = tuple("https://" + (name[:-len(":443")] if name.endswith(":443") else name)
+                    for name in names if security.hostname_of(name) == rp_id)
+    return passkeys.RelyingParty(rp_id, origins)
 
 
 def client_address(environ):
@@ -439,6 +477,110 @@ def welcome():
     except Unavailable as e:
         return _unavailable(e)
     return _signed_in(result, False)
+
+
+def _accounts_route(route):
+    """A route of the accounts file: Unavailable answered 503 UNAVAILABLE."""
+    @functools.wraps(route)
+    def answered():
+        try:
+            return route()
+        except Unavailable as e:
+            return _unavailable(e)
+    return answered
+
+
+def _ceremony(result):
+    """A begun ceremony's id and the browser's options; a refusal with its sentence."""
+    if result.refused:
+        return responses.refused(result)
+    return jsonify({"success": True, "ceremony": result.details["ceremony"], "options": result.details["options"]})
+
+
+def _who_asks():
+    return dict(user_agent=request.headers.get("User-Agent"), address=client_address(request.environ))
+
+
+@routes.post("/api/signin/passkey/options")
+@_accounts_route
+def passkey_sign_in_options():
+    """The options to sign in with a passkey, and the ceremony they belong to: {"ceremony", "options"}."""
+    return _ceremony(accounts.passkey_sign_in_options(accounts_file(), relying_party(),
+                                                      address=client_address(request.environ)))
+
+
+@routes.post("/api/signin/passkey")
+@_accounts_route
+def passkey_sign_in():
+    """A session for {"ceremony", "credential", "keep"}, the credential navigator.credentials.get()'s answer: its cookie
+    set as /api/signin's. Every failure says accounts.FAILED."""
+    body = _body()
+    keep = body.get("keep") is True
+    return _signed_in(accounts.sign_in_with_passkey(accounts_file(), body.get("ceremony"), body.get("credential"),
+                                                    relying_party(), _door_here(), keep=keep, **_who_asks(),
+                                                    admin=not security.is_public()),
+                      keep)
+
+
+@routes.post("/api/welcome/passkey/options")
+@_accounts_route
+def welcome_passkey_options():
+    """The options to accept the invite {"token"} with a passkey: {"ceremony", "options"}."""
+    body = _body()
+    return _ceremony(accounts.welcome_options(accounts_file(), str(body.get("token") or ""), relying_party(),
+                                              admin=not security.is_public(), address=client_address(request.environ)))
+
+
+@routes.post("/api/welcome/passkey")
+@_accounts_route
+def welcome_passkey():
+    """The invite accepted with a passkey: {"token", "ceremony", "credential", "name"}, the passkey added and the
+    session's cookie set; the person has no password."""
+    body = _body()
+    return _signed_in(accounts.accept_invite_with_passkey(
+        accounts_file(), str(body.get("token") or ""), body.get("ceremony"), body.get("credential"), body.get("name"),
+        relying_party(), _door_here(), **_who_asks(), admin=not security.is_public()), False)
+
+
+@routes.get("/api/passkeys")
+@_accounts_route
+def my_passkeys():
+    """The signed-in person's passkeys: {"passkeys": [{"id", "name", "created", "last_used"}]}."""
+    return jsonify({"success": True, "passkeys": accounts.passkeys_of(accounts_file(), person().id)})
+
+
+@routes.post("/api/passkeys/options")
+@_accounts_route
+def add_passkey_options():
+    """The options for the signed-in person to add a passkey: {"ceremony", "options"}; refused (accounts.SIGN_IN_AGAIN)
+    when their session was opened more than ten minutes ago."""
+    return _ceremony(accounts.passkey_options(accounts_file(), person(), relying_party()))
+
+
+@routes.post("/api/passkeys/add")
+@_accounts_route
+def add_passkey():
+    """{"ceremony", "credential", "name"}: the passkey added to the signed-in person's. {"changed", "passkey_id"}."""
+    body = _body()
+    result = accounts.add_passkey(accounts_file(), person(), body.get("ceremony"), body.get("credential"),
+                                  body.get("name"), relying_party(), address=client_address(request.environ))
+    if result.refused:
+        return responses.refused(result)
+    return jsonify({"success": True, "changed": result.changed, "passkey_id": result.details["passkey_id"]})
+
+
+@routes.post("/api/passkeys/remove")
+@_accounts_route
+def remove_passkey():
+    """{"id"}: one of the signed-in person's own passkeys removed. {"changed": 0 or 1}."""
+    body = _body()
+    asked = body.get("id")
+    if not isinstance(asked, int) or isinstance(asked, bool):
+        return responses.error(400, "Name a passkey by its id.")
+    result = accounts.remove_passkey(accounts_file(), person().id, asked, address=client_address(request.environ))
+    if result.refused:
+        return responses.refused(result)
+    return jsonify({"success": True, "changed": result.changed})
 
 
 @routes.post("/api/signout")

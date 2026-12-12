@@ -400,6 +400,17 @@
     font-size: 0.875rem;
 }
 
+.signin-choice {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.passkeys-list {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0;
+    list-style: none;
 /* My account (account.html): the door's look without its scene, a column of cards roomy enough for a thumb on a
    phone; its fields and buttons are the door's (.door-field, .door-button, .door-other). */
 .account-page {

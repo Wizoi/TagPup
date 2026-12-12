@@ -42,13 +42,15 @@ requests_log = logging.getLogger(REQUESTS)
 #: where that is), and the modules the pages share, served to each at common/.
 PAGE = os.path.join("web", "tagpup")
 COMMON = "common"
-#: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome.
+#: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome,
+#: and the signed-in person's passkeys at /passkeys.
 SIGNIN = "signin"
 #: The remote door's own pages: signing in, an invite, and what this site is and keeps (the homepage, privacy policy
 #: and terms a sign-in provider such as Google asks a published app for), which anyone may open; and the signed-in
-#: person's own account, /account (tagpup.web.auth.NEEDS says which is whose).
+#: person's own account, /account, and their passkeys, /passkeys (tagpup.web.auth.NEEDS says which is whose).
 SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/account": "account.html", "/about": "about.html",
-                "/privacy": "privacy.html", "/terms": "terms.html"}
+                "/privacy": "privacy.html", "/terms": "terms.html",
+                "/passkeys": "passkeys.html"}
 
 #: A page's own files and what they are sent as. They are never cached: a page that
 #: kept an old script after an install argued with its server for a day.
@@ -145,6 +147,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(faces_page_routes.routes)
     app.register_blueprint(photo_face_routes.routes)
     app.register_blueprint(auth.asking)
+    auth.open_accounts()   # at every door's start: the Users view on this PC reads the file too
     if door == security.REMOTE_DOOR:
         app.register_blueprint(auth.routes)
         app.register_blueprint(account_routes.routes)

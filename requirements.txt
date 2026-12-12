@@ -22,6 +22,9 @@ scikit-learn
 # The web layer (tagpup.web): the apps' routes, and the server that runs both.
 flask
 waitress
+# Passkeys at the remote door (tagpup.services.passkeys): every WebAuthn check is py_webauthn's (Duo Labs), never our
+# own CBOR or COSE; a major version is checked before it is taken.
+webauthn>=2.8,<3
 # The MCP server Claude works with a library through (tagpup.mcp), over stdio.
 mcp
 # The always-on process watches each library's folders (tagpup.jobs.watching). Its Windows
