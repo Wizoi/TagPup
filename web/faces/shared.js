@@ -29,11 +29,15 @@ export function paintPhotoCount(photo) {
     if (photo.figureEl) figure(photo.figureEl, photo.unmatched_count, photo.unmatched_count + (photo.matched_count || 0));
 }
 
+/**
+ * A folder's pill: its faces left to name. Not over a total: the list holds a folder's finished photos only while Show
+ * matched is on, so a sum of its photos' faces said 125 / 197 with it off and 125 / 507 with it on, for one folder.
+ */
 export function paintFolderCount(group) {
     if (!group || !group.countEl) return;
     const left = group.photos.reduce((sum, p) => sum + p.unmatched_count, 0);
-    const total = group.photos.reduce((sum, p) => sum + p.unmatched_count + (p.matched_count || 0), 0);
-    figure(group.countEl, left, total);
+    group.countEl.textContent = `${left} left`;
+    group.countEl.title = `${left} face${left === 1 ? '' : 's'} in this folder left to name`;
 }
 
 // ------------------------------------------------------------------ paths --

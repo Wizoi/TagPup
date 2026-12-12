@@ -312,8 +312,8 @@ describe("Re-examine this folder", () => {
     assert.equal(byPath["D:\\Meet\\121.jpg"].style.display, "none", "a finished photo leaves the list");
     // The folder under it is a group of its own, under another year: it follows too.
     assert.equal(byPath["D:\\Meet\\Finish\\7.jpg"].style.display, "none");
-    assert.equal(buttonOf(ctx.document, MEET).header.querySelector(".folder-count").textContent, "1 / 3");
-    assert.equal(buttonOf(ctx.document, FINISH).header.querySelector(".folder-count").textContent, "0 / 1");
+    assert.equal(buttonOf(ctx.document, MEET).header.querySelector(".folder-count").textContent, "1 left");
+    assert.equal(buttonOf(ctx.document, FINISH).header.querySelector(".folder-count").textContent, "0 left");
     assert.equal(button.disabled, false);
     assert.match(button.textContent, /Re-examine/);
   });

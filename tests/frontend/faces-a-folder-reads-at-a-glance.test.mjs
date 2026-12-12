@@ -53,11 +53,22 @@ describe("Folder Matches' tree", () => {
     assert.doesNotMatch(document.getElementById("photo-list").textContent, /matched/i);
   });
 
-  test("a folder's header shows its faces left over its faces", async (t) => {
-    const { document } = await open(t);
-    const pill = header(document).querySelector(".folder-count");
-    assert.equal(pill.textContent, "3 / 4");
-    assert.match(pill.title, /3 of 4 faces left to name/);
+  test("a folder's header shows its faces left to name, the same with Show matched on or off", async (t) => {
+    const { window, document } = await open(t);
+    const pill = () => header(document).querySelector(".folder-count");
+    assert.equal(pill().textContent, "3 left");
+    assert.match(pill().title, /3 faces in this folder left to name/);
+
+    // Show matched lists the folder's finished photos too: what the pill says must not move with it.
+    PHOTOS.push({ path: "D:\\Meet\\122.jpg", filename: "122.jpg", unmatched_count: 0, matched_count: 4, mtime: 0, year: "2026",
+      folder: MEET });
+    t.after(() => PHOTOS.pop());
+    const toggle = document.getElementById("show-matched-toggle");
+    toggle.checked = true;
+    toggle.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await flush(window, 8);
+    assert.equal(document.querySelectorAll(".folder-photo-item").length, 3, "fixture: the finished photo is listed");
+    assert.equal(pill().textContent, "3 left");
   });
 
   test("Re-examine shows only while its row is hovered or holds the focus, and the Tab reaches it", async (t) => {
@@ -77,6 +88,6 @@ describe("Folder Matches' tree", () => {
     row(document, "120.jpg").click();
     await flush(window, 6);
     assert.equal(row(document, "120.jpg").querySelector(".photo-figure").textContent, "1 / 2");
-    assert.equal(header(document).querySelector(".folder-count").textContent, "2 / 4");
+    assert.equal(header(document).querySelector(".folder-count").textContent, "2 left");
   });
 });
