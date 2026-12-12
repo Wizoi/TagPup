@@ -71,7 +71,8 @@ named in the plan's own status line. This table is the one place to read what is
 | [set-roots-for-a-library.md](set-roots-for-a-library.md) | built (cuts A-C merged 2026-12-04, D the docs) | nothing |
 | [stopped-change-follows-faces.md](stopped-change-follows-faces.md) | built | nothing |
 | [suggest-for-clips.md](suggest-for-clips.md) | built | nothing |
-| [usage-statistics-and-edit-audit.md](usage-statistics-and-edit-audit.md) | agreed 2026-12-12; cut 1 in progress | cuts 1-3 |
+| [usage-statistics-and-edit-audit.md](usage-statistics-and-edit-audit.md) | done 2026-12-12 (7ab75544) | cuts 1-3 |
+| [collections.md](collections.md) | agreed 2026-12-12; cut 1 next | cuts 1-3 |
 | [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
 | [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
 | [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |
