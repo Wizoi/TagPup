@@ -3,6 +3,7 @@ role and their grants allow; the owner's own door is as it was (Integration, I12
 access.md, cut 3a). Each test in a home of its own, through Flask's test client at https://photos.example.org.
 """
 import os
+import re
 import socket
 import sys
 import unittest
@@ -569,6 +570,20 @@ class ThePublicDoor(RemoteDoor):
         self.assertEqual(200, self.get(client, "/library/api/tags").status_code)
         last = accounts.events(self.accounts, self.viewer)[-1]
         self.assertEqual(("signed in", "door " + security.PUBLIC_DOOR), (last[2], last[4]))
+
+    def test_a_stranger_at_the_internet_door_sees_each_page_whole_and_no_photo(self):
+        """The door's pages load every file they name (style, fonts, the pup, the mark) before anyone signs in, and none of
+        those is a photo or a library's: the picture there is drawn (web/common/icons/welcome-pup.svg)."""
+        client = self.public().test_client()
+        for page in ("/signin", "/welcome", "/about"):
+            html = self.get(client, page).get_data(as_text=True)
+            named = re.findall(r'(?:href|src)="([^"#:]+)"', html)
+            self.assertIn("common/icons/welcome-pup.svg", named, page)
+            for name in named:
+                with self.subTest(page=page, name=name):
+                    path = "/" + name
+                    self.assertFalse(path.startswith(("/api/", "/library/")), "a door page loads a library's file")
+                    self.assertEqual(200, self.get(client, path).status_code)
 
     def test_a_stranger_reads_what_the_site_is_and_keeps_without_signing_in(self):
         """The homepage and privacy policy a sign-in provider asks a published app for, at the internet's door."""

@@ -2,23 +2,52 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#F8C267">
     <title>Sign in - TagPup</title>
+    <link rel="icon" href="common/icons/tagpup.ico">
+    <link rel="stylesheet" href="common/fonts.css">
     <link rel="stylesheet" href="common/theme.css">
     <link rel="stylesheet" href="signin/signin.css">
 </head>
-<body>
-    <main class="signin">
-        <h1>TagPup</h1>
-        <form id="signin-form">
-            <label>Login <input id="signin-login" name="login" autocomplete="username" required></label>
-            <label>Password <input id="signin-password" name="password" type="password" autocomplete="current-password" required></label>
-            <label class="signin-keep"><input id="signin-keep" type="checkbox"> Keep me signed in</label>
-            <button type="submit">Sign in</button>
-            <p id="signin-said" class="signin-said" role="alert"></p>
-        </form>
-    </main>
-    <footer class="signin-footer"><a href="about">About</a> · <a href="privacy">Privacy</a> · <a href="terms">Terms</a></footer>
+<body class="door">
+    <div class="door-scene">
+        <img class="door-pup" src="common/icons/welcome-pup.svg" alt="" width="520" height="520">
+        <p class="door-tagline">The family photo album, kept at home.</p>
+    </div>
+    <div class="door-side">
+        <main class="door-card">
+            <p class="door-brand"><img src="common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+            <h1>Welcome home</h1>
+            <p class="door-lede">Sign in to look through the family's photos.</p>
+            <form id="signin-form">
+                <label class="door-field">Login
+                    <input id="signin-login" name="login" autocomplete="username" autocapitalize="none"
+                           autocorrect="off" spellcheck="false" required>
+                </label>
+                <label class="door-field">Password
+                    <span class="door-secret">
+                        <input id="signin-password" name="password" type="password" autocomplete="current-password" required>
+                        <button class="door-reveal" type="button" data-reveal="signin-password" aria-pressed="false">Show</button>
+                    </span>
+                </label>
+                <label class="door-keep"><input id="signin-keep" type="checkbox"> Keep me signed in on this device</label>
+                <p id="signin-said" class="door-said" role="alert"></p>
+                <button type="submit">Sign in</button>
+                <div class="door-ways">
+                    <p class="door-or">or</p>
+                    <button id="signin-passkey" type="button" hidden>Sign in with a passkey</button>
+                </div>
+            </form>
+            <p class="door-note">Forgot your password? Ask the person who invited you to send a new link.</p>
+            <p class="door-private">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M10 1.5a4.5 4.5 0 0 0-4.5 4.5v2H5a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-.5V6A4.5 4.5 0 0 0 10 1.5Zm-2.5 4.5a2.5 2.5 0 0 1 5 0v2h-5V6Z"/></svg>
+                <span>Private to family and friends. Only people who were invited can sign in, and the photos stay on the
+                    owner's own computer.</span>
+            </p>
+        </main>
+        <footer class="door-footer"><a href="about">About</a> · <a href="privacy">Privacy</a> · <a href="terms">Terms</a></footer>
+    </div>
     <script type="module" src="signin/signin.js"></script>
 </body>
 </html>
