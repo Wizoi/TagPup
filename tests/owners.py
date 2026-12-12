@@ -515,7 +515,7 @@ _SCENARIO_FILES = {
     "P13": "test_a_clips_people_are_the_people_its_frames_show",
     "P14": "scenario-editing-the-tags-on-their-page",
     "V19": "scenario-tagging-keeps-the-faces-in-place",
-    "P15": "scenario-the-faces-page-in-four-tabs test_unknown_faces_built_ahead",
+    "P15": "scenario-the-faces-page-in-four-tabs scenario-unknown-faces-a-screenful-at-a-time test_unknown_faces_built_ahead",
     "V1": "test_library_views_scenarios test_a_view_of_photos_or_videos_alone scenario-a-view-of-photos-or-videos-alone "
           "test_photos_with_no_tag",
     "V2": "test_library_search",

@@ -104,10 +104,10 @@ function windowTotalMoves(by) {
     if (state.activeFacesTotal && state.activeTab === 'low') state.activeFacesTotal += by;
 }
 
-/** Recount the heading from what is actually on screen, after faces have left. */
+/** Recount the heading from the grid's cards, drawn or still to draw (grid.js), after faces have left. */
 function updateFacesHeadingCount() {
     if (!matchingPersonCount) return;
-    const shown = matchingFacesGrid.querySelectorAll('[data-face-id]').length;
+    const shown = state.renderedFaceOrder.length;
     const windowNote = (state.activeFacesTotal && state.activeTab === 'low')
         ? ` — first ${shown} of ${state.activeFacesTotal}, more appear as you clear these`
         : '';
@@ -205,9 +205,20 @@ export function removeFacesFromGrid(faceIds) {
     const touched = new Set();
     let removed = 0;
 
+    const inGrid = new Set(state.renderedFaceOrder);
     leaving.forEach(id => {
         const card = matchingFacesGrid.querySelector(`[data-face-id="${id}"]`);
-        if (!card) return;
+        if (!card) {
+            // Not drawn yet (a screenful at a time, grid.js): out of the grid's cards, so it is never drawn; Undo puts
+            // it back among them, to be drawn in its place.
+            if (inGrid.has(id)) {
+                state.removedFromGrid.set(id, {
+                    card: null, face: state.renderedFacesById.get(id), suggestion: state.suggestionByFaceId.get(id),
+                });
+                removed += 1;
+            }
+            return;
+        }
         const section = card.closest('.matching-group-section');
         // Where it sat, for Undo.
         state.removedFromGrid.set(id, {
@@ -292,6 +303,14 @@ export function putFacesBack(faceIds) {
         if (!saved) return;
         state.removedFromGrid.delete(id);
         const { card, grid, next, section, sectionParent, sectionNext, face, suggestion } = saved;
+        if (!card) {
+            // Taken out before it was drawn: back among the grid's cards, its group draws it.
+            windowTotalMoves(1);
+            if (face && !state.activePersonFaces.some(f => f.id === id)) state.activePersonFaces.push(face);
+            if (!state.renderedFaceOrder.includes(id)) state.renderedFaceOrder.push(id);
+            if (suggestion) state.suggestionByFaceId.set(id, suggestion);
+            return;
+        }
         if (section && !section.isConnected && sectionParent && sectionParent.isConnected) {
             sectionParent.insertBefore(section,
                 sectionNext && sectionNext.parentElement === sectionParent ? sectionNext : null);

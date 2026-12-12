@@ -66,6 +66,10 @@ export const state = {
     //: on Unknown Faces, and the faces it had just restored were not in it.
     renderedFacesById: new Map(),
     removedFromGrid: new Map(),
+    //: The grid drawn a screenful at a time (grid.js): what draws its next screenful, and what watches for the
+    //: owner scrolling near its end. A grid drawn since replaces both.
+    gridDrawing: null,
+    gridObserver: null,
     //: Where a Shift range measures from: the last face clicked on its own.
     selectionAnchorId: null,
     //: The faces a badge-filled name was meant for. A name typed by hand is the
