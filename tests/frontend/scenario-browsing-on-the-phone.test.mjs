@@ -219,7 +219,7 @@ describe("browsing a library on the phone", () => {
 
     assert.deepEqual(shown(ctx), ["grid"]);
     assert.deepEqual({ ...pageState(ctx).view },
-      { kind: "keyword", value: "Events", recursive: false, order: "taken", media: "both" });
+      { kind: "keyword", value: "Events", recursive: false, order: "taken-desc", media: "both" });
     const url = ctx.server.urls().find((u) => u.includes("/api/library/ids"));
     assert.ok(url.startsWith("/alpha/"), "asked of the page's library");
     assert.match(url, /kind=keyword&value=Events(&|$)/);
@@ -238,7 +238,7 @@ describe("browsing a library on the phone", () => {
     await tap(ctx, row(ctx, "2019"));
     await tap(ctx, el(ctx, "browse-show"));
 
-    assert.deepEqual({ ...pageState(ctx).view }, { kind: "folder", value: YEAR, recursive: true, order: "taken", media: "both" });
+    assert.deepEqual({ ...pageState(ctx).view }, { kind: "folder", value: YEAR, recursive: true, order: "taken-desc", media: "both" });
     const url = ctx.server.urls().find((u) => u.includes("/api/library/ids"));
     assert.ok(url.includes(`folder=${encodeURIComponent(YEAR)}&recursive=1`));
     assert.match(el(ctx, "grid-count").textContent, /holds no photo in .*2019 or below it/);
@@ -252,8 +252,8 @@ describe("browsing a library on the phone", () => {
 
     assert.deepEqual(shown(ctx), ["grid"]);
     assert.deepEqual(JSON.parse(JSON.stringify(pageState(ctx).view)),
-      { kind: "search", value: { words: "relay meet" }, recursive: false, order: "taken", media: "both" });
-    assert.deepEqual(ctx.server.lastBody("/api/library/ids"), { kind: "search", value: { words: "relay meet" } });
+      { kind: "search", value: { words: "relay meet" }, recursive: false, order: "taken-desc", media: "both" });
+    assert.deepEqual(ctx.server.lastBody("/api/library/ids"), { kind: "search", value: { words: "relay meet" }, order: "taken-desc" });
     assert.equal(el(ctx, "grid-count").textContent, "3 photos");
   });
 
@@ -274,6 +274,7 @@ describe("browsing a library on the phone", () => {
     const ctx = await loadOnLibrary({ t, server: library(), url });
 
     assert.deepEqual(shown(ctx), ["grid"]);
+    // An address naming no order reads as it does on the desktop, oldest first: a link means one thing on both pages.
     assert.deepEqual({ ...pageState(ctx).view },
       { kind: "keyword", value: "Events/Track Meet", recursive: false, order: "taken", media: "both" });
     assert.ok(ctx.server.urls().some((u) => u.includes(`kind=keyword&value=${encodeURIComponent("Events/Track Meet")}`)));
@@ -605,7 +606,7 @@ describe("covers on Browse's rows", () => {
 
     await tap(ctx, tiles()[0]);
     assert.deepEqual(JSON.parse(JSON.stringify(pageState(ctx).view)),
-      { kind: "person", value: "People/Family/Rowan Thackeray", recursive: false, order: "taken", media: "both" });
+      { kind: "person", value: "People/Family/Rowan Thackeray", recursive: false, order: "taken-desc", media: "both" });
     await back(ctx);
     await tap(ctx, strip.querySelector(".browse-people-all"));
     assert.deepEqual([...pageState(ctx).place], ["people"]);

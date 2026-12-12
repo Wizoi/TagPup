@@ -126,12 +126,13 @@ describe("Collections on the phone", () => {
 });
 
 describe("The phone's add sheet", () => {
-  /** The Photos tab, and the photo `id` opened from it. */
+  /** Library's All photos, and the photo `id` opened from it. */
   async function onPhoto(t, answer) {
     const ctx = await phone(t);
     ctx.dialogs.answer = answer;
     phoneLayout(ctx);
-    await ctx.press(tab(ctx, "grid"));
+    await ctx.press(tab(ctx, "browse"));
+    await ctx.press(el(ctx, "browse-all"));
     await settle(ctx, 100);
     await ctx.press([...el(ctx, "grid-cards").querySelectorAll(".phone-card[data-id]")].find((c) => c.dataset.id === "2"));
     assert.deepEqual(shown(ctx), ["photo"]);
