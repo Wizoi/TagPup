@@ -27,8 +27,9 @@ collection belongs to a person, and a library is shared).
   rename keeps it, so a later share link can name it. `library` is the library's file name, keyed as the usage file
   keys it. `owner` is the login.
 - `items (collection_id, kind TEXT CHECK (kind IN ('photo','folder')), photo_id INTEGER, folder TEXT, added,
-  position)`. Photos are held by id; folders by `paths.stored()`. A video is a photo row of the library, so it is a
-  photo item.
+  position)`. Photos are held by id; folders as the library holds a row (`store_roots.to_row`: `@root/rel`, the native
+  path only outside every root), so a root's new first place keeps them, and removed by that form (`item`), never a
+  path the door vets. A video is a photo row of the library, so it is a photo item.
 - One service, `tagpup.services.collections`, owns every read and write. `photo_ids(collection)` is the ONE place that
   resolves a collection to photos. It keeps photo items the library still has, expands folders live through the
   library's own folder query, and withholds what the asker may not see (the Private tag rule the views already use).

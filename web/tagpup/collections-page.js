@@ -108,7 +108,7 @@ function forget(kept) {
             .then(askList, err => say(failureSaid(err, 'The collection could not be deleted.'), true)));
 }
 
-/** Take `body` (`{photos: [id]}` or `{folder}`) out of the collection open, and read it again. */
+/** Take `body` (`{photos: [id]}` or a folder's `{item}`, as the reply holds it) out of the collection open, and read it again. */
 function removeItem(body) {
     const { id } = state.collections.reply;
     return changeCollections('remove', { id, ...body })
@@ -125,7 +125,7 @@ const folderTile = (item) => tile({
     name: item.name, title: item.folder, cover: icon('folder'),
     count: item.missing ? 'Missing: renamed or gone' : countSaid(item.count),
     open: item.missing ? null : () => openFolder(item.folder),
-    actions: [chip('Remove', `Take ${item.name} out of this collection`, () => removeItem({ folder: item.folder }))],
+    actions: [chip('Remove', `Take ${item.name} out of this collection`, () => removeItem({ item: item.item }))],
 });
 
 function photoTile(card) {

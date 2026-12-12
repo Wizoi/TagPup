@@ -20,8 +20,8 @@ const KEPT = [
 ];
 const OPENED = {
   1: { id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7], folders: [
-    { folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false },
-    { folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true }] },
+    { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false },
+    { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true }] },
   2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], folders: [] },
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
@@ -62,6 +62,9 @@ describe("Collections, the page", () => {
     assert.equal(ctx.button("Photo 8", "Remove"), undefined, "a photo there through a folder offered Remove");
     await ctx.press(ctx.button("Photo 7", "Remove"));
     assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 1, photos: [7] });
+    await ctx.press(ctx.button("Old pier", "Remove"));
+    assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 1, item: "@pictures/Old pier" },
+      "a folder gone is named as the collection holds it, not by a path the door vets");
     await ctx.press(ctx.document.getElementById("collections-slideshow"));
     const box = ctx.document.querySelector(".slideshow");
     assert.ok(box && box.classList.contains("active"), "Slideshow did not open");

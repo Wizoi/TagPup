@@ -9,9 +9,13 @@ photos now with its subfolders (the views' folder source, tagpup.services.librar
 order by Date Taken; less what the asker may not see, by the views' own rule (`withheld`, tagpup.web.state.withheld,
 read through store.library_view on a viewer's connection). The page, the slideshow and a later share all ask it.
 
-A folder is held by its path. A folder renamed or moved outside the app is not followed: nothing else that names a
-folder of the library by its path follows one either (its folders are derived from its photos' paths; added_folders keeps
-its path), so an item whose folder holds no photo the asker can see is shown missing, with Remove (`opened`'s `missing`).
+A folder is held as the library holds a row (store_roots.to_row: `@root/rel` under a root, the native path outside every
+root), so a root that gains a new first place keeps its items, and the same folder added in another spelling is one
+item. Removed by that held form, `item`, never a path: taking an item out of one's own collection looks at no disk, and
+the door does not vet it as a folder the library offers. A folder renamed or moved outside the app is not followed:
+nothing else that names a folder of the library by its path follows one either (its folders are derived from its photos'
+paths; added_folders keeps its path), so an item whose folder holds no photo the asker can see -- or whose root the
+library no longer has -- is shown missing, with Remove (`opened`'s `missing`).
 """
 import datetime
 import os
@@ -22,6 +26,7 @@ from tagpup.services import library_view
 from tagpup.store import collections as store
 from tagpup.store import db
 from tagpup.store import library_view as view_store
+from tagpup.store import roots as store_roots
 
 #: The longest name a collection may have.
 LONGEST_NAME = 80
@@ -32,7 +37,7 @@ NO_ONE = "Collections are kept for a person: make the admin account (Users) and 
 NO_SUCH = "There is no such collection"
 NAME_IT = "Name the collection: up to %d characters" % LONGEST_NAME
 TAKEN = "You have a collection named %s already"
-ONE_THING = "Add or remove photos by id, or one folder"
+ONE_THING = "Add photos by id or one folder; remove photos by id or one folder item"
 NOTHING_THERE = "This library holds no photo in that folder"
 
 
@@ -81,11 +86,24 @@ def _resolved(conn, library, items):
     folders = {}
     for kind, _photo_id, folder in items:
         if kind == store.FOLDER_ITEM:
-            source = library_view.source_of(library, "folder", folder, recursive=True)
+            native = _native(conn, folder)
+            if native is None:
+                folders[folder] = (None, 0)
+                continue
+            source = library_view.source_of(library, "folder", native, recursive=True)
             ids, total = view_store.all_ids(conn, source, library_view.MAX_IDS)
-            folders[folder] = total
+            folders[folder] = (native, total)
             found.update(ids)
     return view_store.taken_order(conn, found), folders
+
+
+def _native(conn, folder):
+    """A folder item, held as the library holds a row, as this machine spells it; None when its root is one the library
+    no longer has or this machine does not place (user action: the owner removes a root): shown missing."""
+    try:
+        return store_roots.from_row(conn, folder)
+    except paths.RootsError:
+        return None
 
 
 def _reading(library, withheld, work):
@@ -104,8 +122,9 @@ def photo_ids(library, owner, collection_id, withheld=None):
 
 
 def opened(library, owner, collection_id, withheld=None):
-    """{id, name, ids, total, held: the photo items among `ids`, folders: [{folder, name, count, missing}] in the order
-    added}: a collection open. NotFound for one that is not the owner's in this library."""
+    """{id, name, ids, total, held: the photo items among `ids`, folders: [{item: as held, what remove names, folder:
+    native (as held when its root is gone), name, count, missing}] in the order added}: a collection open. NotFound for one
+    that is not the owner's in this library."""
     owner, key = _owner(owner), library.file_key
     name, items = store.read(file_of(library), lambda cursor: (
         _held(cursor, owner, key, collection_id), store.items(cursor, [collection_id])[collection_id]),
@@ -116,8 +135,12 @@ def opened(library, owner, collection_id, withheld=None):
     shown = set(ids)
     held = [photo_id for kind, photo_id, _folder in items if kind == store.PHOTO and photo_id in shown]
     return {"id": collection_id, "name": name, "ids": ids, "total": len(ids), "held": held,
-            "folders": [{"folder": folder, "name": os.path.basename(folder), "count": folders[folder],
-                         "missing": not folders[folder]} for kind, _photo_id, folder in items if kind == store.FOLDER_ITEM]}
+            "folders": [_folder_said(folder, *folders[folder]) for kind, _photo_id, folder in items if kind == store.FOLDER_ITEM]}
+
+
+def _folder_said(item, native, count):
+    return {"item": item, "folder": native or item, "name": os.path.basename(native) if native else item.rsplit("/", 1)[-1],
+            "count": count, "missing": not count}
 
 
 def listed(library, owner, holding=(), withheld=None):
@@ -185,7 +208,8 @@ def _folder(folder):
 
 def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=None):
     """{added}: photos by id (those the library has and the asker may see; another is as one the library lacks), or
-    one folder the library holds a photo the asker may see in; an item already kept is not added again."""
+    one folder the library holds a photo the asker may see in, kept as the library holds a row; an item already kept is not
+    added again."""
     owner, key = _owner(owner), library.file_key
     if (photo_ids is None) == (folder is None):
         raise Refused(ONE_THING)
@@ -193,8 +217,10 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
         folder = _folder(folder)
 
         def holds(conn):
-            return view_store.all_ids(conn, library_view.source_of(library, "folder", folder, recursive=True), 1)[1]
-        if not _reading(library, withheld, holds):
+            held = view_store.all_ids(conn, library_view.source_of(library, "folder", folder, recursive=True), 1)[1]
+            return store_roots.to_row(conn, folder) if held else None
+        folder = _reading(library, withheld, holds)
+        if folder is None:
             raise Refused(NOTHING_THERE)
     else:
         wanted = _ids(photo_ids)
@@ -215,17 +241,17 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
     return {"added": store.write(file_of(library), added)}
 
 
-def remove(library, owner, collection_id, photo_ids=None, folder=None):
-    """{removed}: photo items by id, or one folder item, out of the collection; the photos themselves are not touched."""
+def remove(library, owner, collection_id, photo_ids=None, item=None):
+    """{removed}: photo items by id, or one folder item by its `item` (as `opened` says it), out of the collection; the
+    photos themselves are not touched, and no disk or library is read."""
     owner, key = _owner(owner), library.file_key
-    if (photo_ids is None) == (folder is None):
+    if (photo_ids is None) == (item is None) or (item is not None and not isinstance(item, str)):
         raise Refused(ONE_THING)
-    folder = _folder(folder) if folder is not None else None
-    wanted = _ids(photo_ids) if folder is None else None
+    wanted = _ids(photo_ids) if item is None else None
 
     def removed(conn):
         _held(conn, owner, key, collection_id)
-        count = store.remove_folder(conn, collection_id, folder) if folder is not None else \
+        count = store.remove_folder(conn, collection_id, item) if item is not None else \
             store.remove_photos(conn, collection_id, wanted)
         if count:
             store.touch(conn, collection_id, _now())

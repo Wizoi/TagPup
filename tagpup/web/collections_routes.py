@@ -5,8 +5,9 @@ to keep them for (this PC with no admin account) a route refuses with a sentence
 
 GET /api/collections (`photos=1,2,3`: how many of those each keeps), GET /api/collections/photos?id= (a collection open:
 its ids, as the grid pages them through /api/library/cards); POST create {name}, rename {id, name}, delete {id}, add and
-remove {id, photos: [ids]} or {id, folder}. VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer keeps collections
-too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
+remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
+path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
+keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
 """
 from flask import Blueprint, jsonify, request
 
@@ -80,4 +81,4 @@ def collection_add():
 @routes.post("/api/collections/remove")
 def collection_remove():
     return _answered(lambda: collections.remove(state.require(), actor.login(), _id(_body().get("id")),
-                                                _body().get("photos"), _body().get("folder")))
+                                                _body().get("photos"), _body().get("item")))

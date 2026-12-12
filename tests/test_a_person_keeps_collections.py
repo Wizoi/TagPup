@@ -7,6 +7,7 @@ collection, held or through a folder; this PC keeps them as the admin's, and ref
 admin. Rows are seeded as the indexer stores them (tests/photo_rows.py); fictional names only.
 """
 import os
+import shutil
 import sys
 import unittest
 
@@ -17,11 +18,15 @@ import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL, ThisPCActsAsItsOwner  # noqa: E402
 
+from tagpup import config  # noqa: E402
 from tagpup.services import accounts, collections  # noqa: E402
+from tagpup.services import faces as faces_service  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import collections as store_collections  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
+from tagpup.store import roots as store_roots  # noqa: E402
 
 JUNE = {"EXIF:DateTimeOriginal": "2020:06:14 10:00:00"}
 MAY = {"EXIF:DateTimeOriginal": "2020:05:01 10:00:00"}
@@ -61,6 +66,24 @@ class Collections(ThisPCActsAsItsOwner):
         self.assertEqual(200, status, body)
         return body["id"]
 
+    def rooted(self):
+        """The library's root `shore`, at Shore: its rows become `@shore/...`."""
+        machine = roots_service.Machine(config.machine_roots, config.add_machine_root, config.machine_roots_path)
+        made = roots_service.set_root(self.library, "shore", self.shore, machine, apply=True)
+        self.assertIsNone(made.refused, made.refused)
+
+    def moved(self, folder, to):
+        """The rows of the photos under `folder` moved under `to`, as a move outside the app is synced."""
+        conn = db.connect(self.library.path)
+        try:
+            rows = [path for (path,) in conn.execute("SELECT path FROM photos")]
+            moved = {store_roots.from_row(conn, row): None for row in rows}
+            moved = {path: to + path[len(folder):] for path in moved if path.lower().startswith(folder.lower() + os.sep)}
+            self.assertEqual(len(moved), store_photos.move_rows_in(conn, moved)[0])
+            conn.commit()
+        finally:
+            conn.close()
+
     def opened(self, client, collection_id, base_url=REMOTE):
         status, body = self.get(client, "/photos", base_url, id=str(collection_id))
         self.assertEqual(200, status, body)
@@ -98,20 +121,40 @@ class APersonKeepsCollections(Collections):
         self.assertEqual([("Shore", 3, False)], [(f["name"], f["count"], f["missing"]) for f in found["folders"]])
         later = self.add_photo("Shore/kite.jpg", {})
         self.assertIn(later, self.opened(self.wren, shore)["ids"], "what the folder holds now")
-        conn = db.connect(self.library.path)
-        try:
-            moved = {os.path.join(self.shore, *name.split("/")): os.path.join(self.home.root, "Coast", *name.split("/"))
-                     for name in ("dune.jpg", "pier.jpg", "Rocks/gull.jpg", "vault.jpg", "kite.jpg")}
-            self.assertEqual(5, store_photos.move_rows_in(conn, moved)[0])
-            conn.commit()
-        finally:
-            conn.close()
+        self.moved(self.shore, os.path.join(self.home.root, "Coast"))
         found = self.opened(self.wren, shore)
         self.assertEqual(([], [True]), (found["ids"], [f["missing"] for f in found["folders"]]))
-        self.assertEqual(1, self.post(self.wren, "/remove", {"id": shore, "folder": self.shore})[1]["removed"])
+        self.assertEqual(1, self.post(self.wren, "/remove", {"id": shore, "item": found["folders"][0]["item"]})[1]["removed"])
         self.assertEqual([], self.opened(self.wren, shore)["folders"])
         status, body = self.post(self.wren, "/add", {"id": shore, "folder": self.shore})
         self.assertEqual((400, collections.NOTHING_THERE), (status, body["error"]))
+
+    def test_a_folder_under_a_root_that_moves_to_a_new_first_place_is_still_one_item(self):
+        self.rooted()
+        shore = self.made(self.wren, "Shore")
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": shore, "folder": self.shore})[1]["added"])
+        copy = os.path.join(self.home.root, "Copy", "Shore")
+        shutil.copytree(self.shore, copy)
+        config.set_location("shore", copy)   # the root's new first place; the old one kept after it
+        self.assertEqual(0, self.post(self.wren, "/add", {"id": shore, "folder": copy})[1]["added"], "the same folder")
+        found = self.opened(self.wren, shore)
+        self.assertEqual([("@shore", copy, 3, False)], [(f["item"], f["folder"], f["count"], f["missing"]) for f in found["folders"]])
+        self.assertEqual(1, self.post(self.wren, "/remove", {"id": shore, "item": "@shore"})[1]["removed"])
+        self.assertEqual([], self.opened(self.wren, shore)["folders"])
+
+    def test_a_viewer_removes_a_folder_outside_the_roots_that_the_library_no_longer_offers(self):
+        self.rooted()
+        garden = self.made(self.wren, "Garden")
+        folder = os.path.join(self.home.root, "Garden")
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": garden, "folder": folder})[1]["added"])
+        removed = faces_service.remove_folder(self.library, folder)   # the admin's Remove from library
+        self.assertEqual(1, removed.details["photos_removed"], removed.details)
+        status, body = self.post(self.wren, "/add", {"id": garden, "folder": folder})
+        self.assertEqual(403, status, "the door no longer offers the folder: %s" % body)
+        found = self.opened(self.wren, garden)
+        self.assertEqual([True], [f["missing"] for f in found["folders"]])
+        status, body = self.post(self.wren, "/remove", {"id": garden, "item": found["folders"][0]["item"]})
+        self.assertEqual((200, 1), (status, body.get("removed")), body)
 
     def test_another_library_holds_its_own_and_another_persons_id_is_404_as_none(self):
         theirs = self.made(self.warden, "Heron's")
