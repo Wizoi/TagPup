@@ -356,6 +356,10 @@ class TheFacesPageAtTheRemoteDoor(RemoteDoor):
         self.assertEqual([41, 42, 43], sorted(face["id"] for face in answer["faces"]))
         photo = self.get(client, "/library/api/photo-file", query_string={"id": answer["id"], "size": 1024, "stored": 1})
         self.assertEqual((200, "image/jpeg"), (photo.status_code, photo.mimetype))
+        # Kept by nothing: neither the proxy nor its edge hands the stored pixels to the next who asks (#4293).
+        self.assertEqual("private, no-store", photo.headers.get("Cache-Control"))
+        crop = self.get(client, "/library/api/face-crop", query_string={"id": 41})
+        self.assertEqual((200, "private, no-store"), (crop.status_code, crop.headers.get("Cache-Control")))
 
     def test_at_this_pcs_own_door_a_file_with_no_row_still_opens_by_its_path(self):
         loose = os.path.join(self.home.root, "loose.jpg")

@@ -106,13 +106,16 @@ def file_refused(path):
 #: How a photo's or a video's bytes may be kept: by the browser that asked, for so many seconds, and by no cache between
 #: (a proxy or a tunnel's edge would hand its copy of a photo to the next person who asks; #4293).
 KEPT_BY_THE_BROWSER = "private, max-age=%d"
+#: How an image kept by nothing is sent: a reply saying nothing of it may be kept by the browser on its own heuristics,
+#: or by a proxy at the remote door (a face's crop, the Faces page's stored pixels).
+KEPT_BY_NOTHING = "private, no-store"
 
 
 def image(content, content_type, cache_seconds=None):
-    """An image's bytes. `cache_seconds` lets the browser keep it that long, and only the browser (KEPT_BY_THE_BROWSER)."""
+    """An image's bytes. `cache_seconds` lets the browser keep it that long, and only the browser (KEPT_BY_THE_BROWSER);
+    without it nothing keeps it (KEPT_BY_NOTHING)."""
     response = Response(content, mimetype=content_type)
-    if cache_seconds:
-        response.headers["Cache-Control"] = KEPT_BY_THE_BROWSER % cache_seconds
+    response.headers["Cache-Control"] = KEPT_BY_THE_BROWSER % cache_seconds if cache_seconds else KEPT_BY_NOTHING
     return response
 
 

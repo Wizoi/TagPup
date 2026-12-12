@@ -49,7 +49,7 @@ class APhotoCopyUprightOrAsStored(unittest.TestCase):
     def test_asked_stored_the_copy_is_as_stored_for_the_face_boxes_and_kept_by_nothing(self):
         size, cached = self.served("&stored=1")
         self.assertEqual((60, 30), size)
-        self.assertNotIn("max-age=86400", cached, "the stored pixels were cached as the upright copy is")
+        self.assertEqual("private, no-store", cached, "the stored pixels may be kept by the browser or a proxy")
 
 
 if __name__ == "__main__":
