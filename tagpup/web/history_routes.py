@@ -44,6 +44,10 @@ routes = Blueprint("history", __name__)
 
 #: Changes listed when the page asks for no number, and the most it may ask for.
 LIMIT = 20
+#: The most days History's `days` reaches back: a hundred years, past any library's first change.
+MOST_DAYS = 36500
+#: The largest id SQLite holds: a photo named past it is no photo, said as a 400, not a 500 from the binding.
+MOST_ID = 2 ** 63 - 1
 MOST = 100
 
 
@@ -69,8 +73,8 @@ def library_history():
     except ValueError:
         return responses.error(400, "Say how many changes to list as a number: ?limit=20.")
     try:
-        since, until = _when(request.args)
-    except ValueError:
+        since, until = _when(request.args.get("days"), request.args.get("from"), request.args.get("to"))
+    except (ValueError, OverflowError):
         return responses.error(400, "Say the days as a number (?days=7), or the dates as ?from=2026-12-01&to=2026-12-12.")
     try:
         found = journal_service.lines(library, limit=max(1, min(limit, MOST)), accounts=auth.accounts_file(),
@@ -82,20 +86,21 @@ def library_history():
                     "changes": [_listed(entry) for entry in found["changes"]]})
 
 
-def _when(args):
+def _when(days, first, last):
     """(since, until), the dates History's `days` or `from` and `to` name, each None when not asked: `days=7` is today
-    and the six days before, by this PC's clock, as the journal records its times. ValueError for a text that is not a
-    number or a date."""
-    if args.get("days"):
-        days = int(args["days"])
-        if days < 1:
+    and the six days before, by this PC's clock, as the journal records its times, at most MOST_DAYS. ValueError for a
+    text that is not a number or a date, or a number of days or a last date past what a date holds."""
+    if days:
+        days = int(days)
+        if not 1 <= days <= MOST_DAYS:
             raise ValueError(days)
         return (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat(), None
-    asked = [args.get(name) or None for name in ("from", "to")]
-    for day in asked:
-        if day is not None:
-            datetime.date.fromisoformat(day)
-    return asked[0], asked[1]
+    first, last = first or None, last or None
+    if first is not None:
+        datetime.date.fromisoformat(first)
+    if last is not None and datetime.date.fromisoformat(last) == datetime.date.max:
+        raise ValueError(last)   # the changes before the day after it: no date is after it
+    return first, last
 
 
 @routes.get("/api/history/last-change")
@@ -105,6 +110,8 @@ def last_change():
     library = state.require()
     try:
         photo_id = int(request.args.get("photo", ""))
+        if not 1 <= photo_id <= MOST_ID:
+            raise ValueError(photo_id)
     except ValueError:
         return responses.error(400, "Say which photo by its id: ?photo=12.")
     try:

@@ -99,8 +99,14 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
                                     if each in everyone])
         self.assertEqual([], self.ids(self.warden, "from=%s" % (today + datetime.timedelta(days=1))))
         self.assertEqual([], self.ids(self.warden, "to=%s" % (today - datetime.timedelta(days=1))))
-        bad = self.warden.get("/library/api/history?days=a+week", base_url=REMOTE)
-        self.assertEqual(400, bad.status_code)
+        for query in ("days=a+week", "days=0", "days=99999999999", "to=9999-12-31", "from=10000-01-01"):
+            with self.subTest(query=query):
+                bad = self.warden.get("/library/api/history?" + query, base_url=REMOTE)
+                self.assertEqual(400, bad.status_code, bad.get_data(as_text=True))
+        for photo in ("9" * 30, "0", "pier"):
+            with self.subTest(photo=photo):
+                bad = self.warden.get("/library/api/history/last-change?photo=" + photo, base_url=REMOTE)
+                self.assertEqual(400, bad.status_code, bad.get_data(as_text=True))
 
     def test_a_bulk_write_in_chunks_across_two_folders_is_listed_whole_under_either(self):
         """The page sends a bulk tag write in chunks, one token for all (journal.GROUP): its first chunk wrote the
