@@ -35,6 +35,7 @@ import threading
 import time
 from typing import NamedTuple, Optional, Tuple
 
+from tagpup.core import dates
 from tagpup.core.result import Refused, Unavailable
 from tagpup.store import db, derived
 from tagpup.store import journal as journal_store
@@ -383,6 +384,15 @@ def _since(period):
     return "" if days is None else (_now() - datetime.timedelta(days=days - 1)).strftime("%Y-%m-%d")
 
 
+def _recorded_from(since):
+    """The UTC day `since` (_since) as the journal records a time (changes.created, local: dates.recorded), '' for
+    everything kept: the period's edits counted from the same instant as its views."""
+    if not since:
+        return ""
+    start = datetime.datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+    return dates.recorded(start.timestamp())
+
+
 def _rank(rank):
     """Where `rank` is in a folder's counts, [seen, opened, ms]; Refused for one not offered."""
     if rank not in RANKS:
@@ -510,7 +520,7 @@ def people(library, period, accounts):
         store.by_person_day(cursor, key), store.by_person_photo(cursor, key, since), store.months_of(cursor, key)),
         nothing=([], [], {}))
     folders, folder_of, edits = _of_library(library, lambda cursor: _folders(cursor) + (
-        journal_store.made_by_each(cursor, since),))
+        journal_store.made_by_each(cursor, _recorded_from(since)),))
     today = _now().date()
     days = [(today - datetime.timedelta(days=back)).strftime("%Y-%m-%d") for back in range(BAR_DAYS - 1, -1, -1)]
     listed = {}

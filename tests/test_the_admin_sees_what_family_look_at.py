@@ -21,7 +21,9 @@ import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
 from tagpup.services import accounts, usage  # noqa: E402
+from tagpup.core import dates  # noqa: E402
 from tagpup.store import db  # noqa: E402
+from tagpup.store import file_journal  # noqa: E402
 from tagpup.store import usage as store_usage  # noqa: E402
 
 DAY = datetime.datetime(2026, 3, 30, 10, 0, tzinfo=datetime.timezone.utc)
@@ -150,6 +152,18 @@ class TheAdminSeesWhatWasLookedAt(Usage):
                                                     people["warden"]["status"]))
         self.assertEqual(("admin", None), (people["warden"]["role"], people["warden"]["last_seen"]))
         self.assertEqual("wren", found["people"][0]["login"], "the last seen first")
+
+    def test_an_edit_at_the_periods_first_instant_counts_and_one_a_second_before_does_not(self):
+        """The period starts at a UTC midnight; the journal records local time: an edit is counted by the instant."""
+        start = datetime.datetime(2026, 3, 24, tzinfo=datetime.timezone.utc).timestamp()   # 7 days ending DAY
+        tern, _ = self.signed_in("tern")
+        for at, tag in ((start - 1, "Harbour"), (start, "Jetty")):
+            with mock.patch.object(file_journal, "_now", return_value=dates.recorded(at)):
+                made = self.post("/library/api/photos/write", {"op": "tags", "group": tag, "changes": {
+                    self.photo: {"id": self.photo_id, "add": [tag]}}}, client=tern)
+            self.assertEqual(200, made[0], made[1])
+        people = {person["login"]: person for person in self.ask("/library/api/usage/people", period="7")[1]["people"]}
+        self.assertEqual(2, people["tern"]["edits"], "setUp's edit (now) and Jetty's, at the first instant; not Harbour's")
 
     def test_one_persons_folders_by_time_and_recently_opened(self):
         status, found = self.ask("/library/api/usage/person", period="30", login="wren")
