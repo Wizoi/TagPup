@@ -19,6 +19,7 @@ from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import usage  # noqa: E402
 from tagpup.store import db  # noqa: E402
+from tagpup.store import usage as store_usage  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
 HIDDEN = "Sequestered"
@@ -117,6 +118,15 @@ class TwoPeopleBrowsingAtOnce(Recording):
         usage.flush(self.place)
         self.assertEqual([("library.db", self.photo_id, "wren", "2026-03-02", 0, 1, usage.MOST_VIEW_MS)],
                          self.rows("seen_days"))
+
+
+    def test_one_photo_reported_again_and_again_stops_at_a_days_ceiling(self):
+        wren, _ = self.signed_in("wren")
+        with mock.patch.object(store_usage, "MOST_A_DAY", 3):
+            for _ in range(5):
+                self.send(wren, {"seen": [self.photo_id], "opened": [[self.photo_id, 1000]]})
+                usage.flush(self.place)
+        self.assertEqual([("library.db", self.photo_id, "wren", "2026-03-02", 3, 3, 5000)], self.rows("seen_days"))
 
 
 class AnUpdateWhileFamilyBrowse(Recording):

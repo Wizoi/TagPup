@@ -42,9 +42,10 @@ UNAVAILABLE = "The usage file %s"
 
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
-#: A day row's ceilings: its ms at most a day, its opened grown by at most what one report holds a write.
+#: A day row's ceilings: its ms at most a day, its seen and opened at most MOST_A_DAY each, however many reports a
+#: person sends (the page sends a photo's seen once a page load; counts are what each browser says, so they are held).
 DAY_MS = 24 * 60 * 60 * 1000
-MOST_OPENED_A_WRITE = 500
+MOST_A_DAY = 1000
 
 
 def file_in(data_folder):
@@ -98,13 +99,14 @@ def write(path, work):
 
 def add_seen(conn, rows):
     """Each (library, photo_id, who, day, seen, opened, ms) added to its day's row, made when it has none, held under
-    the row's ceilings (DAY_MS, MOST_OPENED_A_WRITE). Rows given."""
+    the row's ceilings (DAY_MS, MOST_A_DAY). Rows given."""
+    most = MOST_A_DAY
     conn.executemany(
         "INSERT INTO seen_days (library, photo_id, who, day, seen, opened, ms) "
-        "VALUES (?, ?, ?, ?, ?, MIN(?, %d), MIN(?, %d)) "
-        "ON CONFLICT (library, photo_id, who, day) DO UPDATE SET seen = seen + excluded.seen, "
-        "opened = opened + excluded.opened, ms = MIN(ms + excluded.ms, %d)"
-        % (MOST_OPENED_A_WRITE, DAY_MS, DAY_MS), rows)
+        "VALUES (?, ?, ?, ?, MIN(?, %d), MIN(?, %d), MIN(?, %d)) "
+        "ON CONFLICT (library, photo_id, who, day) DO UPDATE SET seen = MIN(seen + excluded.seen, %d), "
+        "opened = MIN(opened + excluded.opened, %d), ms = MIN(ms + excluded.ms, %d)"
+        % (most, most, DAY_MS, most, most, DAY_MS), rows)
     return len(rows)
 
 
