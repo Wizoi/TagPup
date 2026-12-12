@@ -28,7 +28,7 @@ const WREN = { success: true, login: "wren", display_name: "Wren Holloway", emai
 const opened = [];
 afterEach(() => { while (opened.length) opened.pop().close(); });
 
-async function open(server) {
+async function open(server, before = () => {}) {
   const virtualConsole = new VirtualConsole();
   const errors = [];
   virtualConsole.on("jsdomError", (e) => errors.push(e));
@@ -36,6 +36,7 @@ async function open(server) {
   const { window } = dom;
   opened.push(window);
   server.install(window);
+  before(window);
   window.eval(SCRIPT);
   await flush(window, 4);
   const $ = (id) => window.document.getElementById(id);
@@ -124,4 +125,28 @@ test("signed in nowhere else, there is nothing to sign out elsewhere", async () 
   const { $ } = await open(server({ ...WREN, elsewhere: 0 }));
   assert.match($("account-elsewhere").textContent, /only here/);
   assert.equal($("account-sign-out-elsewhere").hidden, true);
+});
+
+test("Back to the photos goes straight to where My account was opened, by the browser's Back: no stop at the site's root", async () => {
+  const from = "/birch-lane/mobile.html?tab=grid#recent";
+  const { window, $ } = await open(server(), (w) => w.sessionStorage.setItem("tagpup.account.from", from));
+  const back = $("account-back");
+  assert.equal(back.getAttribute("href"), from);
+  let backs = 0;
+  window.history.back = () => { backs += 1; };
+  window.history.pushState({}, "", "/account");   // the page it came from is a step back
+  const press = new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  back.dispatchEvent(press);
+  assert.equal(backs, 1);
+  assert.equal(press.defaultPrevented, true, "one step back, not a new load of the page");
+});
+
+test("opened from nowhere said, Back goes to the library opened last; an address of another site is none", async () => {
+  const remembered = (w) => w.localStorage.setItem("tagpup.library", "birch-lane");
+  const plain = await open(server(), remembered);
+  assert.equal(plain.$("account-back").getAttribute("href"), "/birch-lane/");
+  for (const elsewhere of ["//evil.example.org/", "https://evil.example.org/", "/\\evil.example.org", "/account"]) {
+    const { $ } = await open(server(), (w) => { remembered(w); w.sessionStorage.setItem("tagpup.account.from", elsewhere); });
+    assert.equal($("account-back").getAttribute("href"), "/birch-lane/", elsewhere);
+  }
 });

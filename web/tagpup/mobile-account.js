@@ -4,7 +4,7 @@
  * /api/me has said who is signed in (web/common/me.js, `tagpup:me`); this PC's own door has no account. The bar it is
  * on is hidden over a photo and a Today story, as the rest of the bar is.
  */
-import { ACCOUNT_ADDRESS, whoIsSignedIn } from './common/me.js';
+import { ACCOUNT_ADDRESS, openingAccountFrom, whoIsSignedIn } from './common/me.js';
 import { icon } from './common/icons.js';
 
 /** The account button shown while someone is signed in, its title naming them. */
@@ -19,4 +19,5 @@ export function wireAccountButton() {
     };
     document.addEventListener('tagpup:me', show);
     show();
+    button.addEventListener('click', () => openingAccountFrom());   // Back returns to this screen, in one step
 }

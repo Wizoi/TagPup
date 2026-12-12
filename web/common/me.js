@@ -36,6 +36,27 @@ const known = { can: [], who: null, waiting: 0, asking: null, again: null };
 /** The address of the person's own account (web/signin/account.html; the rail's Account, the phone's account button). */
 export const ACCOUNT_ADDRESS = '/account';
 
+/** Where My account was opened from, this tab's (sessionStorage): what its Back goes to, in one step. */
+const ACCOUNT_FROM = 'tagpup.account.from';
+
+/** Say My account is being opened from `place` (the page's own address), for its Back. */
+export function openingAccountFrom(place = window.location) {
+    try {
+        sessionStorage.setItem(ACCOUNT_FROM, place.pathname + place.search + place.hash);
+    } catch (e) { /* storage refused: Back goes to the library opened last instead */ }
+}
+
+/**
+ * The address My account was opened from in this tab, a path of this site; null when none was said. Read as the page
+ * reads a `next` (web/signin/signin.js): a path that starts `//` or names My account itself is none.
+ */
+export function accountOpenedFrom() {
+    let from = null;
+    try { from = sessionStorage.getItem(ACCOUNT_FROM); } catch (e) { from = null; }
+    if (!from || !from.startsWith('/') || from.startsWith('//') || from.startsWith('/\\')) return null;
+    return from.split(/[?#]/)[0] === ACCOUNT_ADDRESS ? null : from;
+}
+
 /** Who is signed in at the remote door, `{ name }`; null at this PC's own door and until the server has said. */
 export function whoIsSignedIn() {
     return known.who;
