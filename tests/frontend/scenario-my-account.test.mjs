@@ -65,6 +65,18 @@ test("their name, email and other devices are shown; a name changed alone asks n
   assert.equal($("account-details-said").textContent, "Saved.");
 });
 
+test("a new email saved signs out the other devices, and says so", async () => {
+  const fake = server().on(/\/api\/account\/details$/, { success: true, changed: 1, elsewhere_ended: 2 });
+  const { window, $, submit } = await open(fake);
+  $("account-email").value = "wren.h@example.org";
+  $("account-email").dispatchEvent(new window.Event("input"));
+  $("account-email-password").value = "a long meadow walk";
+  await submit($("account-details"));
+  assert.equal($("account-details-said").textContent, "Saved, and your other devices are signed out.");
+  assert.match($("account-elsewhere").textContent, /only here/);
+  assert.equal($("account-email-check").hidden, true, "saved, the email is as saved again");
+});
+
 test("a new email asks for the password, and the server's refusal is said as it is", async () => {
   const fake = server().on(/\/api\/account\/details$/, answer(400, { success: false, error: "That email is someone else's already." }));
   const { window, $, submit } = await open(fake);

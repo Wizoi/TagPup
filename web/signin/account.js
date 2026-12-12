@@ -107,7 +107,9 @@ function wire() {
         byId('account-email').value = saved.email;
         byId('account-email-password').value = '';
         askForPasswordIfEmailChanged();
-        said.textContent = reply.changed ? 'Saved.' : 'Nothing to change.';
+        if (reply.elsewhere_ended) showElsewhere(0);
+        said.textContent = !reply.changed ? 'Nothing to change.'
+            : reply.elsewhere_ended ? 'Saved, and your other devices are signed out.' : 'Saved.';
     });
 
     const password = byId('account-password');

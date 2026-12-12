@@ -16,7 +16,7 @@ Status: design; nothing built.
 | The relying party: its id is the remote name without its port, its origins every `TAGPUP_REMOTE_HOSTS` entry | read from the door's configured names, never from a request's Host | Integration | new |
 | OpenID Connect: discovery, the start URL, the code exchange, the ID token checked | `tagpup/web/identity/oidc.py` | Integration | new; providers by environment, `TAGPUP_OIDC_PROVIDERS=google`, then `TAGPUP_OIDC_<NAME>_CLIENT_ID`, `_CLIENT_SECRET`, `_ISSUER` (google and microsoft have a known issuer) |
 | Who a verified email is | `accounts.person_by_identity(email=)`, case-folded, the admin's account only | Data | existing; never an account made, a role granted or a library opened |
-| An account's email, which Google matches | the Users view, `/api/accounts/email` (admin) | Integration | new: today email is set only when an account is added |
+| An account's email, which Google matches | the Users view, `/api/accounts/email` (admin), and the person's own My account, `/api/account/details` (built 2026-12-12: their password asked, their other sessions ended, its event naming the old and the new address) | Integration | new: today email is set when an account is added and on My account |
 | The sign-in, welcome and the signed-in person's passkey pages | `web/signin/`, the rail's menu beside Sign out | Integration | existing pages |
 
 Rules:
@@ -35,7 +35,10 @@ Rules:
 - Remote door only. The local door signs no one in, as today.
 
 Steady-state writer: the person adds or removes their own passkeys from the rail's menu; the admin sets an email in
-the Users view; nothing is automatic and no command is run.
+the Users view, and the person their own on My account (a self-set email is a way in once Google matches it, so setting
+one asks the password and ends their other sessions, and the Users view's events name each address set; a passkey-only
+person, who has no password, needs a passkey's check there before this cut lets them change it); nothing is automatic
+and no command is run.
 One-offs: none.
 
 Cuts:

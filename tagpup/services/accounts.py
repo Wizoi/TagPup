@@ -25,6 +25,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Dict, NamedTuple
@@ -47,6 +48,7 @@ INVITE_GONE = "This invite link no longer works: ask for a new one."
 #: Changing one's own email or password asks for the password first, under the sign-in limits (`_confirmed`).
 NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
 EMAIL_TAKEN = "That email is someone else's already."
+EMAIL_CHANGED = "Your email was changed meanwhile: reload the page and try again."
 SIGNED_OUT = "You are no longer signed in: sign in again."
 ADMIN_ELSEWHERE = "The admin does not sign in at this address: sign in on this PC, or at the private address."
 LAST_ADMIN = "This is the last admin who can sign in: make another admin first, or accounts are managed from this PC alone."
@@ -230,6 +232,9 @@ def person_by_identity(path, email=None, login=None):
 # --- what may be written ---
 
 _LOGIN = re.compile(r"^[\w.@-]{1,64}$")
+#: Characters a name may not hold: control and format (a right-to-left override would reorder the admin's questions),
+#: and line or paragraph separators.
+_UNSHOWN = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
 def _person_refusal(login, display_name, email):
@@ -237,6 +242,8 @@ def _person_refusal(login, display_name, email):
         return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
     if not (display_name or "").strip() or len(display_name) > 100:
         return "A display name is 1 to 100 characters."
+    if any(unicodedata.category(c) in _UNSHOWN for c in display_name):
+        return "A display name is letters, digits, spaces and punctuation: no control characters."
     if email is not None and not re.match(r"^[^@\s]+@[^@\s]+$", email):
         return "That email address is not one."
     return None
@@ -459,35 +466,60 @@ def _written(path, run):
 
 
 def change_your_details(path, token, display_name, email, password=None, address=None):
-    """The signed-in person's display name and email. A new email (it is how an identity add-on finds them) asks for
-    their password first, and one someone else has is refused EMAIL_TAKEN, asked in the write. Changed: 0 or 1."""
+    """The signed-in person's display name and email. A new email is how an identity add-on finds them, so it asks for
+    their password first, ends their other sessions (whoever changed it holds the one it was changed from) and its event
+    names the old and the new; one someone else has is refused EMAIL_TAKEN, asked in the write, at most TAKEN_LIMIT
+    times. An email changed elsewhere meanwhile is refused EMAIL_CHANGED, never written back. Changed: 0 or 1. Details:
+    elsewhere_ended."""
     email = _folded(email) or None
     display_name = (display_name or "").strip()
 
     def work(found, token_hash):
+        asked = email != found["email"]
         why = _person_refusal(found["login"], display_name, email)
-        if why is None and email != found["email"] and not _confirmed(path, found, password, address):
+        if why is None and asked and not _confirmed(path, found, password, address):
             why = NOT_YOUR_PASSWORD
+        taken = [(("email taken", paths.key(path), found["login"]), TAKEN_LIMIT)]
+        if why is None and asked and not _admit(taken):
+            why = NOT_YOUR_PASSWORD   # the lock's own: as many taken emails as wrong passwords
+            taken = []
+        elif why or not asked:
+            taken = []
         if why:
             result = Result(attempted=1)
             result.refuse(why)
             return result
+        ended = {"n": 0}
 
         def run(conn, now):
             row = _yours(conn, token_hash, now)
             if row is None or row["password_hash"] != found["password_hash"]:
                 return SIGNED_OUT   # signed out, disabled or reset while the password was checked
-            if email is not None and email != row["email"]:
+            if row["email"] != found["email"]:
+                return EMAIL_CHANGED
+            if asked and email is not None:
                 other = store.person(conn, email=email)
                 if other is not None and other["id"] != row["id"]:
                     return EMAIL_TAKEN
             changed = store.set_details(conn, row["id"], display_name, email)
-            if changed:
-                what = [kind for kind, old, new in (("name", row["display_name"], display_name),
-                                                    ("email", row["email"], email)) if old != new]
-                _event(conn, now, row["id"], "details changed", address, " and ".join(what) + " by themselves")
+            if changed and row["display_name"] != display_name:
+                _event(conn, now, row["id"], "details changed", address, "name by themselves")
+            if changed and asked:
+                ended["n"] = store.end_sessions_of(conn, row["id"], but=token_hash)
+                _event(conn, now, row["id"], "email changed", address, "by themselves, from %s to %s, %d other sessions "
+                       "ended" % (row["email"] or "none", email or "none", ended["n"]))
             return changed
-        return _written(path, run)
+        try:
+            result = _written(path, run)
+        except BaseException:
+            if taken:
+                _settle(taken, failed=False)
+            raise
+        if taken:
+            _settle(taken, failed=result.refused == EMAIL_TAKEN)
+        if result.ok:
+            result.details["elsewhere_ended"] = ended["n"]
+        return result
     return _for_yourself(path, token, work)
 
 
@@ -603,6 +635,9 @@ class _Limit(NamedTuple):
 
 ACCOUNT_LIMIT = _Limit(5, 15 * 60.0, 15 * 60.0)
 ADDRESS_LIMIT = _Limit(20, 15 * 60.0, 60 * 60.0)
+#: How often a person may be told an email is someone else's: as often as a password may be guessed, so EMAIL_TAKEN is
+#: no way to learn who has an account.
+TAKEN_LIMIT = ACCOUNT_LIMIT
 
 _limits_guard = threading.Lock()
 _failures = {}     # key -> deque of ticks

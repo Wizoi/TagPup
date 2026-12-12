@@ -99,9 +99,83 @@ class ManagingYourOwnAccount(unittest.TestCase):
         self.assertEqual(200, cleared.status_code)
         self.assertIsNone(self.mine(phone)[1]["email"])
         kinds = [(kind, detail) for _at, _id, kind, _address, detail in accounts.events(self.accounts)
-                 if kind == "details changed"]
-        self.assertEqual([("details changed", "name by themselves"), ("details changed", "email by themselves"),
-                          ("details changed", "email by themselves")], kinds)
+                 if kind in ("details changed", "email changed")]
+        self.assertEqual([("details changed", "name by themselves"),
+                          ("email changed", "by themselves, from wren@example.org to wren.h@example.org, 1 other "
+                                            "sessions ended"),
+                          ("email changed", "by themselves, from wren.h@example.org to none, 0 other sessions ended")],
+                         kinds, "the admin can see which address it was, and was made")
+
+    def test_a_new_email_signs_out_the_other_devices_a_name_does_not(self):
+        phone, laptop = self.signed_in(), self.signed_in()
+        self.post(phone, "/api/account/details", {"display_name": "Wren H.", "email": "wren@example.org"})
+        self.assertEqual(200, self.mine(laptop)[0], "a name changed signs nobody out")
+        reply = self.post(phone, "/api/account/details",
+                          {"display_name": "Wren H.", "email": "wren.h@example.org", "password": PASSWORD})
+        self.assertEqual((200, 1), (reply.status_code, reply.get_json()["elsewhere_ended"]))
+        self.assertEqual((401, 200), (self.mine(laptop)[0], self.mine(phone)[0]),
+                         "whoever set the email holds the session it was set from, and only that one")
+
+    def test_an_email_changed_in_another_tab_is_not_written_back(self):
+        first, second = self.signed_in(), self.signed_in()
+        self.post(first, "/api/account/details", {"display_name": "Wren Holloway", "email": "wren.h@example.org",
+                                                  "password": PASSWORD})
+        # The second tab, open on the old email, saves only a new name: it sends the email it showed.
+        reply = self.post(second, "/api/account/details", {"display_name": "Wren H.", "email": "wren@example.org"})
+        self.assertIn(reply.status_code, (400, 401))
+        self.assertEqual("wren.h@example.org", next(p for p in accounts.people(self.accounts)
+                                                     if p["login"] == "wren")["email"])
+
+    def test_a_reset_landing_while_the_password_is_checked_changes_nothing(self):
+        phone = self.signed_in()
+        wren = next(p for p in accounts.people(self.accounts) if p["login"] == "wren")
+        checked = accounts._confirmed
+
+        def reset_meanwhile(*args, **kwargs):
+            answer = checked(*args, **kwargs)
+            accounts.invite(self.accounts, wren["id"])   # the admin's reset lands between the check and the write
+            return answer
+        with mock.patch.object(accounts, "_confirmed", reset_meanwhile):
+            details = self.post(phone, "/api/account/details", {"display_name": "Wren Holloway",
+                                                                "email": "wren.h@example.org", "password": PASSWORD})
+        self.assertEqual(401, details.status_code, details.get_data(as_text=True))
+        self.assertEqual("wren@example.org", next(p for p in accounts.people(self.accounts)
+                                                  if p["login"] == "wren")["email"])
+
+    def test_a_password_change_racing_a_reset_is_refused(self):
+        phone = self.signed_in()
+        wren = next(p for p in accounts.people(self.accounts) if p["login"] == "wren")
+        checked = accounts._confirmed
+
+        def reset_meanwhile(*args, **kwargs):
+            answer = checked(*args, **kwargs)
+            accounts.invite(self.accounts, wren["id"])
+            return answer
+        with mock.patch.object(accounts, "_confirmed", reset_meanwhile):
+            reply = self.post(phone, "/api/account/password", {"current": PASSWORD, "new": NEW_PASSWORD})
+        self.assertEqual(401, reply.status_code)
+        old = self.client().post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                                 json={"login": "wren", "password": NEW_PASSWORD})
+        self.assertEqual(400, old.status_code, "the reset holds: no password set behind it")
+
+    def test_someone_elses_email_is_asked_only_as_often_as_a_password_is_guessed(self):
+        phone = self.signed_in()
+        for _probe in range(accounts.TAKEN_LIMIT.failures):
+            reply = self.post(phone, "/api/account/details",
+                              {"display_name": "Wren Holloway", "email": "tamsin@example.org", "password": PASSWORD})
+            self.assertEqual(accounts.EMAIL_TAKEN, reply.get_json()["error"])
+        locked = self.post(phone, "/api/account/details",
+                           {"display_name": "Wren Holloway", "email": "nobody@example.org", "password": PASSWORD})
+        self.assertEqual((400, accounts.NOT_YOUR_PASSWORD), (locked.status_code, locked.get_json()["error"]),
+                         "no more answers about who has an email")
+
+    def test_a_name_holds_no_control_characters(self):
+        phone = self.signed_in()
+        for name in ("Wren" + chr(0x202E) + "nerW", "Wren" + chr(10) + "Holloway", "Wren" + chr(0) + "H"):
+            reply = self.post(phone, "/api/account/details", {"display_name": name, "email": "wren@example.org"})
+            self.assertEqual(400, reply.status_code, repr(name))
+        self.assertEqual(200, self.post(phone, "/api/account/details",
+                                        {"display_name": "Wrén Hólloway-Ō'Brien", "email": "wren@example.org"}).status_code)
 
     def test_someone_elses_email_is_refused_and_their_account_is_untouched(self):
         phone = self.signed_in()

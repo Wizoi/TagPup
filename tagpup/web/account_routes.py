@@ -44,11 +44,14 @@ def _address():
 
 
 def _answered(work):
-    """`work()` -> Result, answered with what it changed (and its details), or its refusal; 503 on a file unread."""
+    """`work()` -> Result, answered with what it changed (and its details), or its refusal: 401 when the session ended
+    (signed out, disabled or reset meanwhile); 503 on a file unread."""
     try:
         result = work()
     except Unavailable as e:
         return _unavailable(e)
+    if result.refused == accounts.SIGNED_OUT:
+        return responses.error(401, auth.SIGN_IN_FIRST)   # the page goes to sign in (web/common/api.js)
     if result.refused:
         return responses.refused(result)
     return jsonify({"success": True, "changed": result.changed, **result.details})
