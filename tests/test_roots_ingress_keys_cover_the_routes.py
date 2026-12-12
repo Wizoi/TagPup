@@ -30,8 +30,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 #: Read by a route and no path: a flag, a number, an id, a tag or a person's name, text.
 NOT_A_PATH = frozenset({
-    # the remote door's sign-in and invite (tagpup.web.auth): a person's login, password and token, and a flag
-    "keep", "login", "password", "token",
+    # the remote door's sign-in and invite (tagpup.web.auth): a person's login, password and token, and a flag; a
+    # provider's sign-in: the page to go back to (a path of this site, auth._same_site_path, never a photo's), and the
+    # sentence code and the provider it names
+    "keep", "login", "password", "token", "next", "said", "by",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
@@ -61,7 +63,7 @@ RESOLVED_ELSEWHERE = {
 }
 
 #: URL variables of the routes, and no path.
-URL_VARIABLES = frozenset({"name", "change_id"})
+URL_VARIABLES = frozenset({"name", "change_id", "provider"})   # provider: a sign-in provider's name (oidc)
 
 #: Helpers that read a request parameter by a name their caller gives; the callers' literal names are read below.
 NAMED_BY_CALLER = {"_int_arg": 0, "int_arg": 0}

@@ -790,8 +790,11 @@ def grid(library, name, named, on_progress=None):
         db.begin(conn)   # one read transaction: the stamp and the rows see one state, one face model's
         stamp, key = faces.fingerprint(conn), faces.model_key(conn)
         cuts = face_rules.cuts_of(key)
-        unmatched_rows = faces.unnamed_for_matching(conn, key)
-        matched_by_photo = faces.names_by_photo(conn) if unmatched_rows else {}
+        # A person's grid reads the faces on the photos that name them, and only those photos' names: every candidate
+        # below is one of those (seeking_keys), and other_unaccounted_names reads a candidate's own photo. A bucket reads all.
+        one = None if is_bucket(name) else name
+        unmatched_rows = faces.unnamed_for_matching(conn, key, one)
+        matched_by_photo = faces.names_by_photo(conn, one) if unmatched_rows else {}
     finally:
         conn.close()
     if not unmatched_rows:
@@ -987,6 +990,19 @@ def grid(library, name, named, on_progress=None):
                 of_sought[i] = (round(float(likeness), 3) if np.isfinite(likeness) else 0.0, margin)
         return [of_sought[i][0] for i in indexes]
 
+    def ranked_by_sought(indexes):
+        """Each face's likeness to the person sought, as against_sought gives it, compared with their faces alone
+        (FaceRows.likeness, `only`): ranking every unclustered face needs no margin, and the product with every named face
+        was most of a large person's first open. The margins are worked out for the cards shown (against_sought)."""
+        found = []
+        for start in range(0, len(indexes), 512):
+            block = indexes[start:start + 512]
+            table = known.likeness(embs[block], [valid_rows[i][9] for i in block], [valid_rows[i][8] for i in block],
+                                   only=sought_columns)
+            alike = np.max(table, axis=1)
+            found.extend(round(float(each), 3) if np.isfinite(each) else 0.0 for each in alike.tolist())
+        return found
+
     def against_anyone(indexes):
         """Each face's likeness to the person it most resembles, by the same table (the years around its own, never its
         own photo): what a bucket's card shows as `suggested_similarity`. -inf where nobody is left to compare."""
@@ -1009,7 +1025,7 @@ def grid(library, name, named, on_progress=None):
            "Ranking %s faces that grouped with nothing" % format(len(noise_indices), ","))
     ranked = list(noise_indices)
     if len(ranked) and (sought_columns or known_matrix is not None):
-        score = np.asarray(against_sought(ranked) if sought_columns else against_anyone(ranked))
+        score = np.asarray(ranked_by_sought(ranked) if sought_columns else against_anyone(ranked))
         ranked = [ranked[i] for i in np.argsort(-score, kind="stable")]
 
     report("building", 0.0, "Building the grid")

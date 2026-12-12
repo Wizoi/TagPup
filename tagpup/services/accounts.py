@@ -21,12 +21,19 @@ typed, under the same limits (its person's login, once the passkey names one, an
 ceremony is a row of the file (a hashed random id, its purpose and challenge, five minutes, used once), so a restart
 between the options and the answer loses nothing and a second answer to one is refused. Whether an answer is good is
 tagpup.services.passkeys'.
+
+A provider's sign-in ("Continue with Google", OpenID Connect) is a ceremony of the file too: its state the ceremony's id,
+its nonce, PKCE verifier and where to go after kept in the row with the hash of the browser's binding cookie. Whether
+the provider vouches for a verified email is the caller's to say (tagpup.web.identity.oidc, through `check`); the
+email is matched case-folded to an account the admin made, never one made, under the address's limit, into the same
+`_open_session`.
 """
 import base64
 import contextlib
 import datetime
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -38,7 +45,7 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, NamedTuple, Optional
 
 from tagpup.core import paths
-from tagpup.core.result import Result
+from tagpup.core.result import Result, Unavailable
 from tagpup.services import passkeys
 from tagpup.store import accounts as store
 
@@ -70,6 +77,10 @@ PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, t
 #: Why a passkey is not added by a session opened more than RECENT_SIGN_IN ago: a stolen session's passkey would
 #: outlive Sign out everywhere.
 SIGN_IN_AGAIN = "To add a passkey, sign out and sign in again first: one is added only in the 10 minutes after a sign-in."
+#: Why the admin's session opened more than RECENT_SIGN_IN ago does not set someone's email: an email is a way in
+#: (Continue with Google), and a session left open on a shared device must not hand one out.
+SIGN_IN_TO_SET_AN_EMAIL = ("To set someone's email, sign out and sign in again first: an email is set only in the 10 "
+                           "minutes after a sign-in.")
 #: Why a person's last passkey is not removed when they have no password.
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
 
@@ -280,6 +291,10 @@ _LOGIN = re.compile(r"^[\w.@-]{1,64}$")
 _UNSHOWN = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
+NOT_AN_EMAIL = "That email address is not one."
+
+
 def _person_refusal(login, display_name, email):
     if not _LOGIN.match(login or ""):
         return "A login is 1 to 64 letters, digits, dots, dashes, underscores or @."
@@ -287,8 +302,8 @@ def _person_refusal(login, display_name, email):
         return "A display name is 1 to 100 characters."
     if any(unicodedata.category(c) in _UNSHOWN for c in display_name):
         return "A display name is letters, digits, spaces and punctuation: no control characters."
-    if email is not None and not re.match(r"^[^@\s]+@[^@\s]+$", email):
-        return "That email address is not one."
+    if email is not None and not _EMAIL.match(email):
+        return NOT_AN_EMAIL
     return None
 
 
@@ -389,6 +404,36 @@ def set_grant(path, person_id, library, role, by=None, address=None):
         changed = store.set_grant(conn, person_id, key, role)
         if changed:
             _event(conn, now, person_id, "role changed", address, "%s %s %s" % (key, role or "removed", _by(by)))
+        return changed
+    return _change(path, person_id, change, by, address)
+
+
+def set_email(path, person_id, email, by=None, address=None, asker=None):
+    """The person's email set, trimmed and case-folded: the one a provider's sign-in matches; an empty one removes it,
+    and with it their way in by a provider (a new invite leaves the email, so this is how the admin takes it away).
+    Setting it, even to the one it was, forgets the provider account that first signed in by it, so another account
+    holding the address now may sign in. Refused for one that is not an address, or is someone else's, and
+    SIGN_IN_TO_SET_AN_EMAIL when `asker`, the admin's Person at the remote door (None for this PC), signed in more than
+    RECENT_SIGN_IN ago. The event names the domain the email was at. Changed: 0 when it already was so, with no
+    provider account to forget."""
+    email = _folded(email if isinstance(email, str) else "") or None
+    why = (NOT_AN_EMAIL if email is not None and not _EMAIL.match(email)
+           else SIGN_IN_TO_SET_AN_EMAIL if asker is not None and not _signed_in_lately(asker) else None)
+    if why:
+        result = Result(attempted=1)
+        result.refuse(why)
+        return result
+
+    def change(conn, now):
+        was = store.person(conn, person_id=person_id)
+        if was["email"] == email and store.subject_of(conn, person_id) is None:
+            return 0
+        if email is not None and was["email"] != email and store.person(conn, email=email) is not None:
+            return EMAIL_TAKEN
+        changed = store.set_email(conn, person_id, email)
+        kind = "email removed" if email is None else "email changed" if was["email"] != email else "email set again"
+        domain = was["email"].rpartition("@")[2] if was["email"] else None
+        _event(conn, now, person_id, kind, address, "%s, was %s" % (_by(by), "at " + domain if domain else "none"))
         return changed
     return _change(path, person_id, change, by, address)
 
@@ -1103,6 +1148,114 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         return _refused(answer)
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
+    return result
+
+
+# --- a provider's sign-in (OpenID Connect) ---
+
+#: What an email the provider vouches for answers when no account has it; `{}` is the provider's name as shown.
+NOT_INVITED = "That {} account is not invited here: ask the person who runs this site for an invite."
+#: What a provider that did not answer answers.
+PROVIDER_AWAY = "{} did not answer just now. Try again in a minute."
+#: What any other failure of a provider's sign-in answers: no login or password was typed, so not FAILED.
+PROVIDER_FAILED = "That {} sign-in did not go through. Try again, or use another way in."
+#: The sentences the sign-in page is sent back with, by their code (`/signin?said=`): a code, never a sentence, in the
+#: address, so a link cannot make the page say anything else.
+SAID = {"not-invited": NOT_INVITED, "away": PROVIDER_AWAY, "failed": PROVIDER_FAILED}
+
+
+def _oidc(provider):
+    return "oidc " + provider
+
+
+def said(code, label):
+    """The sentence of a `said` code (SAID), naming the provider as `label`; None for a code there is not."""
+    sentence = SAID.get(code) if isinstance(code, str) else None
+    return sentence.format(label) if sentence else None
+
+
+def _oidc_refused(code, label, values=None):
+    result = _refused(said(code, label))
+    result.details.update(said=code, next=(values or {}).get("next"))
+    return result
+
+
+def oidc_begin(path, provider, values, binding, address=None):
+    """A provider's sign-in begun: its ceremony written, carrying `values` (nonce, verifier, redirect_uri, next, keep)
+    and the hash of `binding`, the cookie the browser is given with it. Refused FAILED while the address is locked out,
+    has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending. Details: ceremony, the state the provider
+    hands back."""
+    if _locked(_keys(path, None, address)) or not _may_begin(path, address):
+        return _refused(FAILED)
+    return _begin(path, _oidc(provider), None, None, json.dumps(dict(values, binding=_token_hash(binding))), None)
+
+
+def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_agent=None, address=None, admin=True):
+    """A session for the email the provider vouches for, matched case-folded to an account the admin made (as
+    person_by_identity looks it up), under the sign-in limit of the address. `state` names the ceremony oidc_begin
+    wrote, used once, and `binding` must be the cookie it was begun with. The provider account
+    (`sub`) that first signs in by an email is kept with the person, and another one holding the address later is
+    refused `not-invited` until the admin sets the email again (set_email). Only a callback of a ceremony this browser
+    began is counted against the address: one with no binding cookie, or naming no ceremony there is, is refused with
+    nothing counted or written (another site's <img> to the callback carries no cookie of ours, and must not lock the
+    address out of every way in), and another browser's ceremony is written as an event but not counted. `check(values)`, given the ceremony's values, is the provider's say: (email, sub, None) for a verified email
+    and the account's subject, else (None, None, why); it raises Unavailable when the provider does not answer. Details: token (given once), person_id, next,
+    keep. Refused with a SAID sentence, its code in details["said"]: an email no account has `not-invited`, a provider
+    that did not answer `away`, anything else `failed`, the disabled and, with `admin` False (the public door), the
+    admin among them."""
+    now, found, code = _now(), None, "failed"
+    if not isinstance(binding, str) or not binding:
+        return _oidc_refused("failed", label)   # no browser of ours began it: nothing counted, nothing written
+    used = _used(path, state, _oidc(provider), now)
+    values = json.loads(used[2]) if used else None
+    if values is None:
+        return _oidc_refused("failed", label)   # unknown, expired or used: nothing counted
+    if not hmac.compare_digest(values.get("binding", ""), _token_hash(binding)):
+        _record_failure(path, None, address, "%s: another browser's ceremony" % provider)
+        return _oidc_refused("failed", label)
+    keys = _keys(path, None, address)
+    if not _admit(keys):
+        return _oidc_refused("failed", label, values)   # the lock's own event was written when it locked
+    try:
+        try:
+            email, sub, why = check(values)
+            why = why or ("not vouched for" if email is None or not sub else None)
+        except Unavailable as e:
+            email, why, code = None, "the provider did not answer (%s)" % e, "away"
+        if why is None:
+            email, subject = _folded(email), "%s %s" % (provider, sub)
+
+            def look(cur):
+                row = store.person(cur, email=email)
+                return row, (store.subject_of(cur, row["id"]) if row else None)
+            found, bound = store.read(path, look)
+            other = bound not in (None, subject)
+            why = ("unknown email" if found is None else "disabled" if found["disabled_at"]
+                   else "the admin, at door %s" % door if found["is_admin"] and not admin
+                   else "another %s account than the first that signed in" % provider if other else None)
+            code = "not-invited" if found is None or other else code
+    except BaseException:
+        _settle(keys, failed=True)
+        raise
+    locked = _settle(keys, failed=why is not None)
+    if why is not None:
+        _record_failure(path, found, address, "%s: %s" % (provider, why), locked)
+        return _oidc_refused(code, label, values)
+    keep = values.get("keep") is True
+
+    def open_it(conn):
+        row = store.person(conn, person_id=found["id"])
+        person = _person(conn, row)
+        if (person is None or (person.is_admin and not admin) or row["email"] != email
+                or store.subject_of(conn, person.id) not in (None, subject)):
+            return None   # disabled, or their email set again, while the provider was asked
+        store.bind_subject(conn, person.id, subject)
+        return _open_session(conn, now, person, keep, door, user_agent, address, provider)
+    token = store.write(path, open_it)
+    if token is None:
+        return _oidc_refused("failed", label, values)
+    result = Result(attempted=1, changed=1)
+    result.details.update(token=token, person_id=found["id"], next=values.get("next"), keep=keep)
     return result
 
 

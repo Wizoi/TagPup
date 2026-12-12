@@ -310,6 +310,12 @@ SCENARIOS = {
             "asks their password and is refused when it is someone else's; a new password asks the current one, guessed "
             "only as often as a sign-in, and signs out their other devices while this one stays; Sign out everywhere "
             "else; nobody's account but their own, and only from TagPup's own pages."),
+    "I29": ("apps", "The owner pastes the Google client's id and secret on this PC and sets a relative's email; the relative "
+            "taps Continue with Google and is signed in, sent back where they were; the wrong Google account asks for an "
+            "invite and they try again; an unverified email, another audience, an expired or forged token, a wrong nonce, "
+            "a state used twice or from another browser, the admin at the public door and a disabled person all fail with "
+            "one sentence; a double tap, a restart in between and Google not answering are each handled; the secret is in "
+            "no reply or log."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -425,6 +431,7 @@ _SCENARIO_FILES = {
     "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
     "I27": "test_signing_in_with_a_passkey",
     "I28": "test_managing_your_own_account scenario-my-account",
+    "I29": "test_signing_in_with_google",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -807,7 +814,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

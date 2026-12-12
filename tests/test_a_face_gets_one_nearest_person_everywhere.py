@@ -35,6 +35,7 @@ import stand_in_models  # noqa: E402
 import web_client  # noqa: E402
 import files_table  # noqa: E402
 
+from tagpup.core import clustering, vocabulary  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.files import field_values  # noqa: E402
 from tagpup.services import faces_from_tags  # noqa: E402
@@ -187,6 +188,25 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
         self.assertEqual(2, answer["unclustered_total"])
         self.assertEqual([alike], shown, "the face past the cap was chosen by a rule the grid does not show")
         self.assertNotIn(child_like, shown)
+
+    def test_a_large_persons_grid_ranks_against_their_faces_alone_by_the_galleries_numbers(self):
+        # A person's grid ranks every unclustered face against that person's faces alone (FaceRows.likeness, `only`), not
+        # every named face: the same number the whole gallery gives their column, the years around the face's own and never
+        # a face of its own photo, for faces of any year, undated, and on a photo one of theirs is on.
+        rng = np.random.default_rng(7)
+        people = [vocabulary.Ref(n, "Person %d" % n) for n in (3, 1, 2, 3, 1, 2, 2, 3, 1, 3)]
+        years = [1990, 2020, None, 1992, 2021, 2005, 2006, 2019, 1991, 2018]
+        photos = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        vectors = rng.normal(size=(10, 8)).astype(np.float32)
+        rows = clustering.FaceRows.made(list(zip(range(1, 11), people, vectors, photos, years)), FACE_MODEL)
+        asked = rng.normal(size=(5, 8)).astype(np.float32)
+        asked /= np.linalg.norm(asked, axis=1, keepdims=True)
+        asked_years, asked_photos = [2020, None, 1991, 2006, 2019], [13, 99, 10, 16, 17]
+        whole = rows.likeness(asked, asked_years, asked_photos)
+        for only in ([0], [2], [1, 2], [2, 0]):
+            np.testing.assert_array_equal(whole[:, only], rows.likeness(asked, asked_years, asked_photos, only=only))
+        with self.assertRaises(ValueError):   # a column twice would leave its own photo unmasked in one copy
+            rows.likeness(asked, asked_years, asked_photos, only=[2, 2])
 
     def test_with_nobody_sought_the_faces_past_the_cap_are_chosen_by_the_likeness_the_grid_shows(self):
         # Two unnamed faces of 2020 on photos naming nobody, room for one. The one at 10 degrees from Wren's child face is

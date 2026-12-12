@@ -25,6 +25,11 @@ waitress
 # Passkeys at the remote door (tagpup.services.passkeys): every WebAuthn check is py_webauthn's (Duo Labs), never our
 # own CBOR or COSE; a major version is checked before it is taken.
 webauthn>=2.8,<3
+# "Continue with Google" (tagpup.web.identity.oidc): the ID token's signature checked by PyJWT against the provider's
+# published keys (PyJWKClient), never our own JOSE; [crypto] brings RS256. A major version is checked before it is taken.
+# The floor is the release read and tested: its decode takes the issuer as a list (Google's two spellings), which the
+# installed package carries no changelog to date further back, so nothing older is let in untested.
+PyJWT[crypto]>=2.13,<3
 # The MCP server Claude works with a library through (tagpup.mcp), over stdio.
 mcp
 # The always-on process watches each library's folders (tagpup.jobs.watching). Its Windows

@@ -252,7 +252,7 @@ programs only. A moved module takes every importer with it and leaves nothing at
   `security.PUBLIC_DOOR`), for a proxy open to the internet, is the remote door with the admin a contributor: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
   cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
   `security.guard`), its sign-in pages `web/signin/` (and the person's own account, `/account`,
-  `tagpup/web/account_routes.py`); identity add-ons `tagpup/web/identity/` (none yet). Also served: the Activity page (`/activity/`, the
+  `tagpup/web/account_routes.py`); identity add-ons `tagpup/web/identity/` (no header add-on yet; `oidc.py`, "Continue with Google": OpenID Connect run by TagPup itself, set on this PC in the Users view, its secret in `data/accounts/sign-in-providers.json`). Also served: the Activity page (`/activity/`, the
   background work of every library, loopback only; every run's lifecycle -- its claim, progress, failure and end -- is
   `services/job_runs.run`; why a run failed is one Failure, a kind and its sentence, of
   `services/job_runs.failure`, written in its row, and Needs you, `services/activity.needs_you`, reads the rows). The **CLI**

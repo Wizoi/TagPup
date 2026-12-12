@@ -9,12 +9,16 @@
  * a person makes them and their invite; the one-time link is shown once, in a box with Copy, valid 7 days. Then the
  * newest events.
  *
+ * On this PC, "Google sign-in": the Google client's id and secret (the secret write-only: the server says only whether
+ * one is set), Save and Remove, with the addresses to give the client as its redirect addresses. Each person's Email,
+ * the one their Google account is matched by, is set with Email.
+ *
  * One write at a time: a press while one is sent is told to wait, so rapid clicks post once. Each write's answer is
  * said, and the list read again, so what is shown is what the file holds; a reply to a read asked before the last is
  * dropped. A refusal is the server's sentence (a login someone has, the last admin, the file unreadable).
  */
 import { api } from './common/api.js';
-import { askYes } from './common/dialog.js';
+import { askName, askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { state } from './state.js';
 
@@ -144,10 +148,32 @@ function stateOf(person) {
     return words.join('. ');
 }
 
+function setEmail(person) {
+    return askName(`${person.display_name}'s email, the one their Google account is matched by`, person.email || '')
+        .then(email => {
+            if (!email) return null;
+            return oneWrite(() => ask('/api/accounts/email', { person_id: person.id, email })
+                .then(answer => say(answer.changed ? `${person.display_name}'s email is set.` : 'Nothing to change.')));
+        });
+}
+
+// The Google way in is the email: a new invite leaves it, so taking Google away is clearing it.
+function clearEmail(person) {
+    return askYes(`Clear ${person.display_name}'s email? Continue with Google no longer signs them in.`,
+        { yes: 'Clear email' }).then(yes => {
+        if (!yes) return null;
+        return oneWrite(() => ask('/api/accounts/email', { person_id: person.id, email: '' })
+            .then(answer => say(answer.changed ? `${person.display_name}'s email is cleared.` : 'Nothing to change.')));
+    });
+}
+
 function personRow(person, data) {
     const you = person.id === data.you ? ' (you)' : '';
     const actions = person.disabled ? [] : [
-        button('New invite', 'A new one-time link: their password, passkeys and sessions end', () => invite(person)),
+        button('Email', 'The email their Google account is matched by', () => setEmail(person)),
+        ...(person.email ? [button('Clear email', 'Continue with Google no longer signs them in', () => clearEmail(person))] : []),
+        button('New invite', 'A new one-time link: their password, passkeys and sessions end; Continue with Google by '
+            + 'their email still works until the email is cleared', () => invite(person)),
         button('Sign out everywhere', 'End every session of theirs', () => signOutEverywhere(person)),
         button('Disable', 'They can no longer sign in', () => disable(person)),
     ];
@@ -194,6 +220,33 @@ function addForm(libraries) {
     ]);
 }
 
+/** "Google sign-in", on this PC: the client's id and secret saved (the secret never shown back), or removed. */
+function googleForm(answer) {
+    const set = answer.providers.google;
+    const clientId = field('Client ID', 'client_id');
+    clientId.input.value = set ? set.client_id : '';
+    const secret = field(set && set.secret_set ? 'Client secret (set: leave empty to keep it)' : 'Client secret',
+        'client_secret', 'password');
+    const save = button('Save', 'Keep the client ID and secret on this PC', () =>
+        oneWrite(() => ask('/api/accounts/sign-in-providers', { provider: 'google', client_id: clientId.input.value,
+            client_secret: secret.input.value }).then(reply => {
+            secret.input.value = '';
+            say(reply.changed ? 'Google sign-in is set.' : 'Nothing to change.');
+        })), 'btn-primary');
+    const remove = button('Remove', 'Google sign-in is no longer offered', () =>
+        askYes('Remove Google sign-in? The sign-in page no longer offers it.', { yes: 'Remove' }).then(yes => {
+            if (!yes) return null;
+            return oneWrite(() => ask('/api/accounts/sign-in-providers/remove', { provider: 'google' })
+                .then(() => say('Google sign-in is removed.')));
+        }));
+    return buildElement('section', { className: 'users-add users-google' }, [
+        buildElement('h3', { text: 'Google sign-in' }),
+        buildElement('p', { text: set ? 'Family whose email is set can Continue with Google.'
+            : 'Not set: the sign-in page offers passwords and passkeys only.' }),
+        buildElement('p', { className: 'users-muted', text: `Redirect addresses for the Google client: ${answer.redirect_uris.join(', ') || 'none (no remote name is set)'}` }),
+        clientId.row, secret.row, buildElement('div', { className: 'users-actions' }, set ? [save, remove] : [save])]);
+}
+
 /** The first account, an admin, on this PC: offered only while nobody has one. */
 function firstAdminForm() {
     const login = field('Login', 'login');
@@ -222,11 +275,13 @@ export function readUsers() {
     const u = state.users;
     if (!u.parts) return Promise.resolve();
     const read = ++u.reads;
-    return Promise.all([ask('/api/accounts'), ask('/api/accounts/events')]).then(([data, answer]) => {
+    return Promise.all([ask('/api/accounts'), ask('/api/accounts/events')]).then(([data, answer]) =>
+        (data.this_pc && !data.first_admin ? ask('/api/accounts/sign-in-providers') : Promise.resolve(null))
+            .then(providers => [data, answer, providers])).then(([data, answer, providers]) => {
         if (read !== u.reads || !u.parts) return;
         const body = data.first_admin ? [firstAdminForm()]
-            : [peopleTable(data), addForm(data.libraries), buildElement('h3', { text: 'What happened' }),
-                eventList(answer.events, data.people)];
+            : [peopleTable(data), addForm(data.libraries), providers ? googleForm(providers) : null,
+                buildElement('h3', { text: 'What happened' }), eventList(answer.events, data.people)];
         replaceContent(u.parts.body, ...body);
     }).catch(err => {
         if (read !== u.reads || !u.parts) return;

@@ -10,8 +10,8 @@ Its schema has a version of its own (PRAGMA user_version), made whole by the fir
 one (`write(..., make=True)`, which only the first admin's making asks). A read, and any other write, of a file that is
 not there, cannot be read, or holds another version raises Unavailable: no caller can take a missing file for "no
 accounts, nobody signs in, so let everyone in". An older version is brought up by `upgrade`, one write the remote door
-makes as it starts (docs/plans/passkeys-and-google-sign-in.md): each step only adds tables, so the people, passwords and
-sessions of version 1 stay as they were.
+makes as it starts (docs/plans/passkeys-and-google-sign-in.md): each step only adds tables or columns, so the people,
+passwords and sessions of an older version stay as they were.
 
 Written only by tagpup.services.accounts. Instants are UTC text, `2026-12-11T09:30:00Z`, fixed width, so they compare
 as text in SQL and as datetimes in the service. Tokens are stored only as their SHA-256.
@@ -27,7 +27,7 @@ FOLDER = "accounts"
 FILE = "accounts.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 #: Version 1's tables; each later version's additions are in _UPGRADES.
 _TABLES = (
@@ -100,6 +100,9 @@ _UPGRADES = {
                expires_at TEXT NOT NULL,
                used_at TEXT)""",
         "CREATE INDEX ceremonies_by_expiry ON ceremonies(expires_at)"),
+    # The provider account that first signed in by the person's email (`<provider> <sub>`): another account that comes
+    # to hold the address later is refused until the admin sets the email again, which forgets it.
+    3: ("ALTER TABLE people ADD COLUMN provider_subject TEXT",),
 }
 
 UNAVAILABLE = "Sign-in is unavailable: the accounts file %s"
@@ -228,15 +231,38 @@ def set_password(conn, person_id, password_hash, at, was=None):
                         "WHERE id = ? AND password_hash = ?", (password_hash, at, person_id, was)).rowcount
 
 
+def set_email(conn, person_id, email):
+    """The person's email set (stored case-folded by the service), or None for none, and the provider account that
+    signed in by the one before forgotten. Rows changed."""
+    return conn.execute("UPDATE people SET email = ?, provider_subject = NULL WHERE id = ?", (email, person_id)).rowcount
+
+
+def subject_of(conn, person_id):
+    """The provider account (`<provider> <sub>`) that first signed in by the person's email, or None."""
+    row = conn.execute("SELECT provider_subject FROM people WHERE id = ?", (person_id,)).fetchone()
+    return row[0] if row else None
+
+
+def bind_subject(conn, person_id, subject):
+    """The provider account (`<provider> <sub>`) that signed in by the person's email kept, when none is yet. Rows
+    changed."""
+    return conn.execute("UPDATE people SET provider_subject = ? WHERE id = ? AND provider_subject IS NULL",
+                        (subject, person_id)).rowcount
+
+
 def disable(conn, person_id, at):
     return conn.execute("UPDATE people SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL",
                         (at, person_id)).rowcount
 
 
 def set_details(conn, person_id, display_name, email):
-    """The person's display name and email (case-folded, or None) set. Rows changed: 0 when both were so already."""
-    return conn.execute("UPDATE people SET display_name = ?, email = ? WHERE id = ? AND (display_name != ? OR email IS NOT ?)",
-                        (display_name, email, person_id, display_name, email)).rowcount
+    """The person's display name and email (case-folded, or None) set; a new email forgets the provider account that
+    signed in by the old (set_email). Rows changed: 0 when both were so already."""
+    return conn.execute(
+        "UPDATE people SET display_name = ?, email = ?, "
+        "provider_subject = CASE WHEN email IS ? THEN provider_subject ELSE NULL END "
+        "WHERE id = ? AND (display_name != ? OR email IS NOT ?)",
+        (display_name, email, email, person_id, display_name, email)).rowcount
 
 
 def everyone(conn):

@@ -20,7 +20,10 @@ change but for LOOKS. A library view's source names rows, not the disk (ROWS_ONL
 
 Identity is the session cookie alone: no header an identity add-on would read (tagpup.web.identity) is looked at. A
 passkey (docs/plans/passkeys-and-google-sign-in.md) is one more way to that cookie: its relying party is the configured
-name the request came by (`relying_party`), never a name the request makes up.
+name the request came by (`relying_party`), never a name the request makes up. "Continue with Google" is another
+(tagpup.web.identity.oidc): a redirect to the provider and back to the address it was begun at (`door_address`), its
+state bound to this browser by a cookie of its own (OIDC_COOKIE), its ID token checked by the add-on, and its email
+matched to an account the admin made by the accounts service.
 
 The public door (security.PUBLIC_DOOR) caps the admin: an admin signed in there, or whose cookie from the private address
 a browser sends it (a name's cookie goes to each of its ports), is a contributor in every library and no admin
@@ -31,9 +34,11 @@ import functools
 import json
 import logging
 import os
+import re
+import secrets
 import urllib.parse
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, redirect, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.http import parse_cookie
 
@@ -44,6 +49,7 @@ from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
 from tagpup.services import passkeys
 from tagpup.web import responses, roots_ingress, security
+from tagpup.web.identity import oidc
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +57,9 @@ logger = logging.getLogger(__name__)
 PERSON = "tagpup.person"
 #: The session cookie: `__Host-` so a browser takes it only Secure, for this host, at Path=/.
 COOKIE = "__Host-tagpup"
+#: The cookie that binds a provider's sign-in to the browser that began it: `__Host-`, and SameSite=Lax so the
+#: provider's top-level GET back to the callback carries it; it lives as long as a ceremony.
+OIDC_COOKIE = "__Host-tagpup-oidc"
 #: The header only web/common/api.js sends; a form of another site cannot (the plan's "CSRF").
 PAGE_HEADER = "X-TagPup"
 
@@ -100,6 +109,8 @@ NEEDS = {
     # A passkey's sign-in, and an invite accepted with one: their options, then the answer.
     **_each(PUBLIC, "/api/signin/passkey/options /api/signin/passkey /api/welcome/passkey/options /api/welcome/passkey",
             "POST"),
+    # "Continue with Google": which providers are set, the redirect to one, and the way back from it.
+    **_each(PUBLIC, "/api/signin/providers /api/signin/oidc/<provider>/start /api/signin/oidc/<provider>/callback"),
     **_each(VIEW, _PAGE_FILES),
     # The signed-in person's own passkeys: the page, the list, add and remove.
     **_each(VIEW, "/passkeys /api/passkeys"),
@@ -152,7 +163,7 @@ NEEDS = {
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable "
-                   "/api/accounts/sign-out-everywhere", "POST"),
+                   "/api/accounts/sign-out-everywhere /api/accounts/email", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
     **_each(CONTRIBUTE, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
@@ -218,17 +229,33 @@ def open_accounts():
         logger.info("The accounts file was upgraded from version %d.", was)
 
 
+def door_addresses():
+    """The remote door's addresses, `https://` and each configured name as written (443 left out, as a browser does),
+    in the order of TAGPUP_REMOTE_HOSTS: what a browser's Origin is there, and what a provider is told to send it back
+    to (the Users view lists them to paste into the provider's client)."""
+    return ["https://" + (name[:-len(":443")] if name.endswith(":443") else name) for name in security.remote_hosts()]
+
+
 def relying_party(host=None):
     """The site passkeys are for: the configured name (security.remote_hosts) the request came by, never a name it
-    makes up (the door refused any other Host). Its id is that name without its port; its origins https:// and every
-    configured entry of that name as written (`name` and `name:8443` both; 443 left out, as a browser does). Each name
-    is its own site, so a passkey made at one door's name signs in only there."""
+    makes up (the door refused any other Host). Its id is that name without its port; its origins every
+    door_addresses() entry of that name (`name` and `name:8443` both). Each name is its own site, so a passkey made at
+    one door's name signs in only there."""
     host = (request.headers.get("Host", "") if host is None else host).strip().lower()
     names = security.remote_hosts()
     rp_id = security.hostname_of(next(name for name in names if name in (host, security.hostname_of(host))))
-    origins = tuple("https://" + (name[:-len(":443")] if name.endswith(":443") else name)
-                    for name in names if security.hostname_of(name) == rp_id)
+    origins = tuple(address for name, address in zip(names, door_addresses()) if security.hostname_of(name) == rp_id)
     return passkeys.RelyingParty(rp_id, origins)
+
+
+def door_address(host=None):
+    """The door_addresses() entry the request came by: its name as configured, exactly or, for a name configured
+    without a port, by its host; None for a name not configured (the door refused it before)."""
+    host = (request.headers.get("Host", "") if host is None else host).strip().lower()
+    pairs = list(zip(security.remote_hosts(), door_addresses()))
+    exact = [address for name, address in pairs if host in (name, address[len("https://"):])]
+    by_host = [address for name, address in pairs if name == security.hostname_of(host)]
+    return (exact + by_host + [None])[0]
 
 
 def client_address(environ):
@@ -433,14 +460,19 @@ def _body():
     return body if isinstance(body, dict) else {}
 
 
+def _with_session(reply, token, keep):
+    """`reply` carrying the session cookie of `token`, the one place its flags are spelled: `__Host-`, Secure,
+    HttpOnly, SameSite=Lax, Path=/, and LONG_SESSION with `keep`, else the browser's session."""
+    reply.set_cookie(COOKIE, token, max_age=int(accounts.LONG_SESSION.total_seconds()) if keep else None,
+                     path="/", secure=True, httponly=True, samesite="Lax")
+    return reply
+
+
 def _signed_in(result, keep):
     """A signed-in Result answered with its session cookie; a refusal with its sentence."""
     if result.refused:
         return responses.refused(result)
-    reply = jsonify({"success": True})
-    reply.set_cookie(COOKIE, result.details["token"], max_age=int(accounts.LONG_SESSION.total_seconds()) if keep else None,
-                     path="/", secure=True, httponly=True, samesite="Lax")
-    return reply
+    return _with_session(jsonify({"success": True}), result.details["token"], keep)
 
 
 def _unavailable(error):
@@ -583,6 +615,146 @@ def remove_passkey():
     if result.refused:
         return responses.refused(result)
     return jsonify({"success": True, "changed": result.changed})
+
+
+# ---- "Continue with Google": a provider's sign-in (tagpup.web.identity.oidc) -----------------------------------------
+
+_BINDING = re.compile(r"^[A-Za-z0-9_-]{43}$")
+#: What a start or a callback answers when the browser says another page fetched it (an image, a frame, a script):
+#: only a tap, a navigation, goes to the provider and back.
+NOT_A_NAVIGATION = "Continue with Google is opened by a tap on the sign-in page"
+
+
+def _fetched_by_a_page():
+    """Did the browser say this request is not a navigation (Sec-Fetch-Dest other than `document`)? Another site's
+    <img> to the start or the callback says `image`; a browser too old to say anything is let through, the binding
+    cookie and the limits then answering for it."""
+    dest = request.headers.get("Sec-Fetch-Dest")
+    return dest is not None and dest != "document"
+
+
+def _providers_folder():
+    """The folder the providers file is kept in: the accounts file's."""
+    return os.path.dirname(accounts_file())
+
+
+def _same_site_path(text):
+    """`text` when it is a path of this site (`/...`, never `//` or a backslash, which a browser reads as another
+    site, and no control character), else `/`."""
+    if (not isinstance(text, str) or not text.startswith("/") or text.startswith("//") or "\\" in text
+            or len(text) > 2000 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in text)):
+        return "/"
+    return text
+
+
+def _back_to_sign_in(code, provider, next_path=None):
+    """The sign-in page, told to say the sentence of `code` (accounts.SAID) and where to go once signed in."""
+    query = {"said": code, "by": provider}
+    if next_path and _same_site_path(next_path) != "/":
+        query["next"] = next_path
+    return redirect("/signin?" + urllib.parse.urlencode(query), code=302)
+
+
+def _configured(provider):
+    """The provider's settings on this PC, or None when it is not set; a file that cannot be read is logged and taken
+    as none set, so the page offers passwords and passkeys still."""
+    try:
+        return oidc.configured(_providers_folder()).get(provider)
+    except Unavailable as e:
+        logger.warning("Sign-in with a provider is unavailable: %s", e)
+        return None
+
+
+@routes.get("/api/signin/providers")
+def sign_in_providers():
+    """The providers a person may sign in with here, [{"name", "label"}], and the sentence of the sign-in page's
+    `said` code for the provider `by` (accounts.SAID), or null."""
+    try:
+        names = sorted(oidc.configured(_providers_folder()))
+    except Unavailable as e:
+        logger.warning("Sign-in with a provider is unavailable: %s", e)
+        names = []
+    by = request.args.get("by")
+    return jsonify({"success": True, "said": accounts.said(request.args.get("said"), oidc.LABELS.get(by, "Google")),
+                    "providers": [{"name": name, "label": "Continue with " + oidc.LABELS[name]} for name in names]})
+
+
+@routes.get("/api/signin/oidc/<provider>/start")
+def oidc_start(provider):
+    """To the provider, to sign in with it: its ceremony begun (accounts.oidc_begin) and this browser bound to it by
+    OIDC_COOKIE (one it has kept, so two taps make two ceremonies of one browser), and `next` (a path of this site) and
+    `keep` ("1") kept for the way back. Anything that stops it, the provider not set or not answering among them, sends
+    the browser back to the sign-in page with its sentence."""
+    if _fetched_by_a_page():
+        return responses.error(403, NOT_A_NAVIGATION)
+    next_path, keep = _same_site_path(request.args.get("next")), request.args.get("keep") == "1"
+    settings, base = _configured(provider), door_address()
+    if settings is None or base is None:
+        return _back_to_sign_in("failed", provider, next_path)
+    binding = request.cookies.get(OIDC_COOKIE)
+    if not isinstance(binding, str) or not _BINDING.match(binding):
+        binding = secrets.token_urlsafe(32)
+    nonce, verifier = oidc.new_secrets()
+    redirect_uri = "%s/api/signin/oidc/%s/callback" % (base, provider)
+    try:   # the limits first, then the provider: a flood of starts never reaches it
+        began = accounts.oidc_begin(accounts_file(), provider, {"nonce": nonce, "verifier": verifier,
+                                                                "redirect_uri": redirect_uri, "next": next_path,
+                                                                "keep": keep},
+                                    binding, address=client_address(request.environ))
+    except Unavailable as e:
+        logger.warning("%s: %s", UNAVAILABLE, e)
+        return _back_to_sign_in("failed", provider, next_path)
+    try:
+        target = None if began.refused else oidc.start_url(provider, settings["client_id"], redirect_uri,
+                                                            began.details["ceremony"], nonce, verifier)
+    except Unavailable as e:   # its ceremony is left to expire, counted as begun
+        logger.warning("%s did not answer: %s", oidc.LABELS[provider], e)
+        return _back_to_sign_in("away", provider, next_path)
+    if target is None:
+        return _back_to_sign_in("failed", provider, next_path)
+    reply = redirect(target, code=302)
+    reply.set_cookie(OIDC_COOKIE, binding, max_age=int(accounts.CEREMONY_LIFETIME.total_seconds()), path="/",
+                     secure=True, httponly=True, samesite="Lax")
+    return reply
+
+
+@routes.get("/api/signin/oidc/<provider>/callback")
+def oidc_callback(provider):
+    """Back from the provider: {"state", "code"} (or its "error"). The ceremony used once and checked against this
+    browser's OIDC_COOKIE, the code exchanged and the ID token checked (oidc.verified_email), the email matched to an
+    account (accounts.sign_in_with_oidc): the session's cookie set and the browser sent on to `next`, else back to the
+    sign-in page with its sentence. The binding cookie is cleared either way, so of two ceremonies one browser began,
+    the first back wins and the second is refused."""
+    if _fetched_by_a_page():
+        return responses.error(403, NOT_A_NAVIGATION)   # the binding cookie kept: the tap's own way back still comes
+    settings, args = _configured(provider), request.args
+
+    def check(values):
+        if not args.get("code"):
+            return None, None, "no code (cancelled at the provider, or refused there)"
+        try:
+            return (*oidc.verified_email(provider, settings, args.get("code"), values["redirect_uri"], values["nonce"],
+                                         values["verifier"]), None)
+        except oidc.Refused as e:
+            return None, None, str(e)
+    if settings is None:
+        reply = _back_to_sign_in("failed", provider)
+    else:
+        try:
+            result = accounts.sign_in_with_oidc(
+                accounts_file(), provider, oidc.LABELS[provider], args.get("state"), request.cookies.get(OIDC_COOKIE),
+                check, _door_here(), **_who_asks(), admin=not security.is_public())
+        except Unavailable as e:
+            logger.warning("%s: %s", UNAVAILABLE, e)
+            result = None
+        if result is None or result.refused:
+            details = result.details if result is not None else {}
+            reply = _back_to_sign_in(details.get("said", "failed"), provider, details.get("next"))
+        else:
+            reply = _with_session(redirect(_same_site_path(result.details["next"]), code=302), result.details["token"],
+                                  result.details["keep"])
+    reply.delete_cookie(OIDC_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
+    return reply
 
 
 @routes.post("/api/signout")
