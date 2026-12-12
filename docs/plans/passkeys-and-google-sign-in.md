@@ -14,7 +14,7 @@ Status: design; nothing built.
 | A pending ceremony (a passkey challenge; an OIDC state, nonce and PKCE verifier), one use, five minutes | `ceremonies` table, through `services/accounts.py` | Data | new; shared by both cuts, so a restart or a second process loses nothing |
 | WebAuthn: options, attestation and assertion checked | `tagpup/services/passkeys.py` over `webauthn` (py_webauthn, Duo Labs; pinned major in requirements.txt) | Integration | new; never our own CBOR or COSE |
 | The relying party: its id is the remote name without its port, its origins every `TAGPUP_REMOTE_HOSTS` entry | read from the door's configured names, never from a request's Host | Integration | new |
-| OpenID Connect: discovery, the start URL, the code exchange, the ID token checked | `tagpup/web/identity/oidc.py` | Integration | new; providers by environment, `TAGPUP_OIDC_PROVIDERS=google`, then `TAGPUP_OIDC_<NAME>_CLIENT_ID`, `_CLIENT_SECRET`, `_ISSUER` (google and microsoft have a known issuer) |
+| OpenID Connect: discovery, the start URL, the code exchange, the ID token checked | `tagpup/web/identity/oidc.py` | Integration | new; a provider is configured by the admin on this PC (the Users view, local door only): its client id and secret, kept in a file of their own beside the accounts file (`data/accounts/sign-in-providers.json`), the secret write-only (no reply or log ever carries it); google and microsoft have a known issuer, any other names its issuer. Owner 2026-12-12: the environment does not reach an installed server reliably, so no environment values |
 | Who a verified email is | `accounts.person_by_identity(email=)`, case-folded, the admin's account only | Data | existing; never an account made, a role granted or a library opened |
 | An account's email, which Google matches | the Users view, `/api/accounts/email` (admin) | Integration | new: today email is set only when an account is added |
 | The sign-in, welcome and the signed-in person's passkey pages | `web/signin/`, the rail's menu beside Sign out | Integration | existing pages |
@@ -28,8 +28,7 @@ Rules:
   already nullable). A password stays a way in for whoever set one.
 - Google: code flow with PKCE (S256), state bound to a short `__Host-` cookie, nonce in the token, `iss`, `aud`,
   `exp`, signature against the provider's published keys, `email_verified` true. Scopes `openid email` only. An email
-  that matches no account answers one sentence on the sign-in page: ask for an invite. The client secret is read from
-  the environment only, never logged, never written to the repository or the accounts file.
+  that matches no account answers one sentence on the sign-in page: ask for an invite. The client secret is pasted once on this PC, kept only in that file, never in the repository, the accounts file, a reply or a log.
 - Both end in the core's session cookie: revocation, roles, grants and the event list work the same however a person
   came in. Events: `passkey-added`, `passkey-removed`, `signed-in` with `detail` naming the way in.
 - Remote door only. The local door signs no one in, as today.
