@@ -44,7 +44,10 @@ PAGE = os.path.join("web", "tagpup")
 COMMON = "common"
 #: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome.
 SIGNIN = "signin"
-SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html"}
+#: The pages anyone may open at a remote door: signing in, an invite, and what this site is and keeps (the
+#: homepage, privacy policy and terms a sign-in provider such as Google asks a published app for).
+SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/about": "about.html",
+                "/privacy": "privacy.html", "/terms": "terms.html"}
 
 #: A page's own files and what they are sent as. They are never cached: a page that
 #: kept an old script after an install argued with its server for a day.
