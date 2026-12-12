@@ -19,7 +19,7 @@ const EACH = 10;
 
 function face(id, group) {
   return {
-    id, photo_path: `D:\\regatta\\p${id}.jpg`, filename: `p${id}.jpg`, box: [1, 1, 5, 5], prob: 0.99, mtime: 0,
+    id, photo_path: `D:\\Photos\\p${id}.jpg`, filename: `p${id}.jpg`, box: [1, 1, 5, 5], prob: 0.99, mtime: 0,
     year: 2025, similarity: 0.9, band: "likely", cluster_id: group, cluster_name: `Cluster ${group + 1}`,
     other_names: [], suggested_name: null, suggested_similarity: 0, suggestion_strength: null,
   };
