@@ -105,6 +105,13 @@ def shared_picture(token, n):
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
 
 
+@public.get("/s/")
+@public.get("/s/<path:rest>")
+def shared_nothing(rest=""):
+    """Anything else under /s/: 404, as an unknown link is, never the sign-in page."""
+    return _plain(404, share_links.NO_SUCH)
+
+
 @robots.get("/robots.txt")
 def robots_txt():
     return Response(ROBOTS, mimetype="text/plain")
