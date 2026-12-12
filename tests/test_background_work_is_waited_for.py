@@ -24,6 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOT_WAITED_FOR = {
     "tagpup.jobs.recurring": "the recurring jobs and the idle release run on tagpup.runtime.Background, which a drain stops and waits for (Lifecycle.busy)",
     "tagpup.jobs.watching": "the folder watcher is one of Background's tasks, stopped by the drain the same way",
+    "tagpup.jobs.identify": "the Unknown Faces grid built ahead (BuildAhead) is one of Background's tasks: never busy (a cache); "
+                            "the drain's stop sets its stop and does not wait (a daemon that reads only), the build giving up "
+                            "at its next progress report and caching nothing after it",
     "tagpup.services.file_changes": "a settle on a thread is a batch, asked through batches (under_way's batches.sentences; "
                                     "a drain's batches.stop_all stops it at its chunk, or before it begins)",
     "tagpup.services.convert": "a conversion's thread carries a batch of one, asked through batches as a settle's is (its "

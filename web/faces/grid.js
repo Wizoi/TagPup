@@ -22,7 +22,26 @@ import {
     askBeforeIgnoring, EXCLUDE_IGNORED_CLUSTER, offerAssignUndo, postExcludeBulk, postMatchBulk,
 } from './assign.js';
 
+/**
+ * How many cards a screenful is: the grid is drawn so many at a time, whole groups, the next as the owner scrolls near
+ * the end of what is drawn. Unknown Faces is 7,392 cards on photo_index (2026-12-12); drawn at once, the browser built
+ * every one before the first showed. What is not drawn yet is still the grid's: its faces are in renderedFaceOrder, so
+ * Select All, a Shift range and a naming cover every card.
+ */
+export const SCREENFUL = 200;
+
+/** How far below the screen the next screenful is drawn, so scrolling seldom meets the end. */
+const DRAW_AHEAD = '800px';
+
+/** Stop drawing the grid on screen: another is coming (selectPerson) or this one is drawn whole. */
+export function stopDrawingGrid() {
+    if (state.gridObserver) state.gridObserver.disconnect();
+    state.gridObserver = null;
+    state.gridDrawing = null;
+}
+
 export function renderPersonFaces(faces) {
+    stopDrawingGrid();
     // Cancel any pending face-crop image requests in the grid
     const activeImgs = matchingFacesGrid.querySelectorAll('img');
     activeImgs.forEach(img => {
@@ -376,13 +395,13 @@ export function renderPersonFaces(faces) {
 
         const grid = document.createElement('div');
         grid.className = 'matching-group-grid';
+        // A Set, not includes() for each card: Select All then a scroll draws cards against thousands selected.
+        const chosen = new Set(state.selectedFaceIds);
 
         groupFaces.forEach(face => {
             const item = document.createElement('div');
             item.className = 'face-match-item';
             item.dataset.faceId = String(face.id);
-            state.renderedFacesById.set(face.id, face);
-            state.renderedFaceOrder.push(face.id);
 
             // Why this face was ruled out, on the face. It has been recorded since
             // exclusions existed and never shown, so the one place it could be
@@ -410,9 +429,7 @@ This photo also names ${face.other_names.join(', ')}. `
             // face can carry its own -- and that is exactly what this bucket is
             // full of.
             if (face.suggested_name) {
-                // Held as the label shown: two people called alike are two badges, and typed text finds each again.
                 const guessText = suggestedLabel(face);
-                state.suggestionByFaceId.set(face.id, guessText);
                 const guess = document.createElement('button');
                 guess.className = 'face-guess'
                     + (face.suggestion_strength === 'possible' ? ' is-possible' : '');
@@ -451,7 +468,7 @@ This photo also names ${face.other_names.join(', ')}. `
             // So a group's heading can be recounted from the cards still in it.
             item.dataset.photoPath = face.photo_path || '';
 
-            if (state.selectedFaceIds.includes(face.id)) {
+            if (chosen.has(face.id)) {
                 item.classList.add('selected');
             }
 
@@ -474,6 +491,8 @@ This photo also names ${face.other_names.join(', ')}. `
         }
     }
 
+    // What the grid draws, in order: each group with where it goes. Drawn a screenful at a time (drawScreenful).
+    const pieces = [];
     if (state.mode === 'unmatched-faces') {
         // 1. Group target faces by cluster name
         const clusterMap = {};
@@ -530,23 +549,15 @@ This photo also names ${face.other_names.join(', ')}. `
             return parseInt(b) - parseInt(a);
         });
 
-        // 4. Render year headers and clusters
+        // 4. Year headers and clusters, each year's header drawn with its first cluster
         sortedYears.forEach(year => {
-            const yearContainer = document.createElement('div');
-            yearContainer.className = 'year-section-container';
-            yearContainer.style.marginBottom = '30px';
-
-            const yearHeader = document.createElement('div');
-            yearHeader.className = 'year-section-header';
-            yearHeader.style.padding = '8px 4px';
-            yearHeader.style.fontSize = '18px';
-            yearHeader.style.fontWeight = '700';
-            yearHeader.style.borderBottom = '2px solid var(--border-color)';
-            yearHeader.style.color = 'var(--text-primary)';
-            yearHeader.style.marginBottom = '16px';
-            yearHeader.textContent = `Year: ${year}`;
-            yearContainer.appendChild(yearHeader);
-
+            let drawnYear = null;
+            const into = () => drawnYear || (drawnYear = yearSection(year));
+            const clusters = yearClusters[year];
+            const confidenceOf = (cluster) => {
+                const withGuess = cluster.faces.find(f => f.suggested_name);
+                return withGuess ? (withGuess.suggested_similarity || 0) : 0;
+            };
             // Clusters you can act on, first. A named guess is one click from
             // done; a nameless cluster is a puzzle. Sorting by size put the
             // biggest puzzles at the top and scattered the easy wins, so the page
@@ -554,25 +565,12 @@ This photo also names ${face.other_names.join(', ')}. `
             //
             // Within each band size still decides, because a bigger cluster is
             // more work resolved by the same click.
-            const clusters = yearClusters[year];
-            const confidenceOf = (cluster) => {
-                const withGuess = cluster.faces.find(f => f.suggested_name);
-                return withGuess ? (withGuess.suggested_similarity || 0) : 0;
-            };
             clusters.sort((a, b) => {
                 const diff = confidenceOf(b) - confidenceOf(a);
                 if (Math.abs(diff) > 0.0001) return diff;
                 return (b.faces.length - a.faces.length) || compareTagNames(a.name, b.name);
             });
-
-            clusters.forEach(cluster => {
-                const section = renderGroupSection(cluster.name, cluster.faces, true);
-                if (section) {
-                    yearContainer.appendChild(section);
-                }
-            });
-
-            matchingFacesGrid.appendChild(yearContainer);
+            clusters.forEach(cluster => pieces.push({ title: cluster.name, faces: cluster.faces, into }));
         });
     } else {
         // Group by year
@@ -601,11 +599,75 @@ This photo also names ${face.other_names.join(', ')}. `
             });
         });
 
-        // Render sections
-        sortedGroupNames.forEach(groupName => {
-            renderGroupSection(groupName, groups[groupName]);
-        });
+        sortedGroupNames.forEach(groupName => pieces.push({ title: groupName, faces: groups[groupName], into: null }));
     }
+
+    // Every card of the grid is the grid's from here, drawn or not: Select All, a Shift range, the badges' names.
+    pieces.forEach(piece => piece.faces.forEach(face => {
+        state.renderedFacesById.set(face.id, face);
+        state.renderedFaceOrder.push(face.id);
+        // Held as the label shown: two people called alike are two badges, and typed text finds each again.
+        if (face.suggested_name) state.suggestionByFaceId.set(face.id, suggestedLabel(face));
+    }));
+
+    // Where the next screenful goes: before this, the last thing in the grid, watched as the owner scrolls near it.
+    const more = document.createElement('div');
+    more.className = 'grid-more';
+    more.setAttribute('aria-hidden', 'true');
+    matchingFacesGrid.appendChild(more);
+
+    function yearSection(year) {
+        const yearContainer = document.createElement('div');
+        yearContainer.className = 'year-section-container';
+            yearContainer.style.marginBottom = '30px';
+
+            const yearHeader = document.createElement('div');
+            yearHeader.className = 'year-section-header';
+            yearHeader.style.padding = '8px 4px';
+            yearHeader.style.fontSize = '18px';
+            yearHeader.style.fontWeight = '700';
+            yearHeader.style.borderBottom = '2px solid var(--border-color)';
+            yearHeader.style.color = 'var(--text-primary)';
+            yearHeader.style.marginBottom = '16px';
+            yearHeader.textContent = `Year: ${year}`;
+            yearContainer.appendChild(yearHeader);
+            matchingFacesGrid.insertBefore(yearContainer, more);
+            return yearContainer;
+    }
+
+    // Whole groups until a screenful is drawn, each group's cards those still in the grid (a face named or excluded
+    // before its group was drawn is not drawn); when every group is drawn, nothing is watched any more.
+    function drawScreenful() {
+        if (state.gridDrawing !== drawScreenful) return;
+        const live = new Set(state.renderedFaceOrder);
+        let drawn = 0;
+        while (pieces.length && drawn < SCREENFUL) {
+            const piece = pieces.shift();
+            const shown = piece.faces.filter(face => live.has(face.id));
+            if (!shown.length) continue;
+            const section = renderGroupSection(piece.title, shown, true);
+            if (piece.into) piece.into().appendChild(section);
+            else matchingFacesGrid.insertBefore(section, more);
+            drawn += shown.length;
+        }
+        if (!pieces.length) {
+            stopDrawingGrid();
+            more.remove();
+        } else if (state.gridObserver) {
+            // Watched again, so a sentinel still on screen after this screenful is reported once more.
+            state.gridObserver.unobserve(more);
+            state.gridObserver.observe(more);
+        }
+    }
+
+    state.gridDrawing = drawScreenful;
+    if (pieces.length > 0) {
+        state.gridObserver = new IntersectionObserver((entries) => {
+            if (entries.some(entry => entry.isIntersecting)) drawScreenful();
+        }, { rootMargin: `0px 0px ${DRAW_AHEAD} 0px` });
+        state.gridObserver.observe(more);
+    }
+    drawScreenful();
 
     updateMatchingSelectionUI();
 }

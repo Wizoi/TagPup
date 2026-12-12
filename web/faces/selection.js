@@ -400,15 +400,15 @@ export function updateMatchingSelectionUI() {
 
     const btnMatchingSelectAll = document.getElementById('btn-matching-select-all');
     if (btnMatchingSelectAll) {
-        const faceItems = matchingFacesGrid.querySelectorAll('.face-match-item');
-        if (faceItems.length === 0) {
+        // Every card of the grid, drawn or still to draw (a screenful at a time, grid.js).
+        const faceIds = state.renderedFaceOrder;
+        if (faceIds.length === 0) {
             btnMatchingSelectAll.disabled = true;
             btnMatchingSelectAll.textContent = 'Select All';
         } else {
             btnMatchingSelectAll.disabled = false;
             const selected = new Set(state.selectedFaceIds);
-            const allSelected = Array.from(faceItems)
-                .every(item => selected.has(parseInt(item.getAttribute('data-face-id'))));
+            const allSelected = faceIds.every(id => selected.has(id));
             btnMatchingSelectAll.textContent = allSelected ? 'Select None' : 'Select All';
         }
     }
@@ -435,8 +435,10 @@ export function wireSelection() {
     }
     if (btnMatchingSelectAll) {
         btnMatchingSelectAll.addEventListener('click', () => {
+            // All the grid's cards, not only those drawn yet: a screenful at a time (grid.js) is how it is drawn,
+            // not what it holds.
             const faceItems = matchingFacesGrid.querySelectorAll('.face-match-item');
-            const faceIds = Array.from(faceItems).map(item => parseInt(item.getAttribute('data-face-id')));
+            const faceIds = [...state.renderedFaceOrder];
             // Sets, not Array.includes inside a loop over every card: on a grid of
             // 24,000 faces that was hundreds of millions of comparisons per click.
             const selected = new Set(state.selectedFaceIds);

@@ -89,7 +89,7 @@ class SlowGridServer extends FakeServer {
 }
 
 function building(percent, message) {
-  return { name: NAME, active: true, percent, stage: "grouping", message };
+  return { name: NAME, active: true, percent, stage: "grouping", message, step: 2, steps: 5, seconds: 30 };
 }
 
 async function openGrid(t, statuses) {

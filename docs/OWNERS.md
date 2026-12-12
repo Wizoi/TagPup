@@ -13,7 +13,7 @@ paths are checked by `tests/test_the_test_map.py`: a commit that moves a module 
 | Files and sync | `.claude/agents/tagpup-owner-files.md` | every touch of a photo file, the journaled write path, indexing, sync and the watcher, following a renamed file, shares |
 | Media (clips) | `.claude/agents/tagpup-owner-media.md` | a clip's own code: its frames and codecs through ffmpeg, what it needs to play, where its patch in place goes, Convert and Make smaller, the video panel; the clip parts of Files' modules, reviewed beside Files |
 | Views, search and AI | `.claude/agents/tagpup-owner-views-ai.md` | which photos in what order and how many, the navigator and grid, search, photo vectors, Suggest, the models and the one graphics card |
-| Integration and apps | `.claude/agents/tagpup-owner-integration.md` | the seams: the cross-domain contract table, scenario tests, servers and routes, jobs' lifecycle, update hand-over and install, CLI and MCP (a command's flow is its domain's: `index` Files'), a route's reply against the page that reads it |
+| Integration and apps | `.claude/agents/tagpup-owner-integration.md` | the seams: the cross-domain contract table, scenario tests, servers and routes, jobs' lifecycle and the background tasks (the Unknown Faces grid built ahead: contract row 91), update hand-over and install, CLI and MCP (a command's flow is its domain's: `index` Files'), a route's reply against the page that reads it |
 
 Beside the owners, one reviewer that is not a domain: **security**, `.claude/agents/tagpup-security-reviewer.md`, the red
 team and blue team for anything that decides who can reach the servers, who a request is, what a role may do, or what a

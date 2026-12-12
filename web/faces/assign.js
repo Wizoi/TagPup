@@ -396,7 +396,7 @@ function undoAssignment(faceIds, change, kind, plain = []) {
     .catch(err => {
         console.error(err);
         tellOwner('Could not undo: ' + err.message);
-        state.lastAssignChange = { change, kind };
+        state.assignUndoChange = { change, kind };
         if (assignUndoText) assignUndoText.textContent = was;
         if (btnAssignUndo) btnAssignUndo.disabled = false;
     });
@@ -413,6 +413,8 @@ export function offerAssignUndo(faceIds, name, kind) {
     assignUndoBar.classList.remove('hidden');
     assignUndoBar.dataset.faceIds = JSON.stringify(faceIds);
     assignUndoBar.dataset.undoKind = kind || 'assign';
+    // The bar undoes the change it was offered for: a later Assign Selected moves lastAssignChange, not this.
+    state.assignUndoChange = state.lastAssignChange;
 
     state.assignUndoTimer = setTimeout(() => {
         assignUndoBar.classList.add('hidden');
@@ -724,9 +726,9 @@ ${unmatched} selected face(s) resemble nobody yet and are left alone.`
             const kind = assignUndoBar.dataset.undoKind || 'assign';
             if (!ids.length) return hideAssignUndo();
             // The journal's change is undone: the faces as they were AND the photo files it wrote.
-            const last = state.lastAssignChange;
+            const last = state.assignUndoChange;
             if (last && last.kind === kind) {
-                state.lastAssignChange = null;
+                state.assignUndoChange = null;
                 undoAssignment(ids, last.change, kind, last.plain || []);
                 return;
             }

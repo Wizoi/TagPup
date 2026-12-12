@@ -61,7 +61,7 @@ function server({ building = false } = {}) {
     .on(PEOPLE_ROUTE, [ROWAN, WREN])
     .on("/api/unmatched-faces/people", QUEUE)
     .on("/api/unmatched-faces/build-status", () => (building
-      ? { active: true, percent: 40, message: "Grouping the faces" } : { active: false }))
+      ? { active: true, percent: 40, message: "Grouping the faces", step: 2, steps: 5, seconds: 12 } : { active: false }))
     .on("/api/unmatched-faces/person-matches", (url) => {
       const asked = new URL(url, "http://localhost");
       const key = asked.searchParams.get("person_id") || asked.searchParams.get("name");

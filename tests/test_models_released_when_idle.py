@@ -251,7 +251,7 @@ class TheFacesPagesCaches(TheServer):
             self.assertIsNotNone(faces_page_routes.identify_cache.held(self.harbour.key), "let go under a grid")
             progress.done("Rowan Thackeray")
             self.assertEqual(["identify caches"], self.later(0))
-            self.assertIsNone(faces_page_routes.identify_cache.held(self.harbour.key))
+            self.assertEqual([], faces_page_routes.identify_cache.held(self.harbour.key).keys(), "a cache is still held")
             self.ask("unmatched-faces/people")
             self.ask("face-matches-unmatched?id=1")
             self.assertTrue(self.pool_is_held(), "the pool was not read again")

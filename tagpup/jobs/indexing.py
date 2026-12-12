@@ -91,9 +91,13 @@ class IndexQueue:
     leaving that start's folder with nothing to index it.
     """
 
-    def __init__(self, library=None, recorded_in=None):
+    def __init__(self, library=None, recorded_in=None, on_idle=None):
         #: The library's name: what its runs' tags and the Activity page name it by.
         self.library = library
+        #: Called with nothing once a pass of the worker (run_pending) has found nothing left waiting, its worker gone:
+        #: the Runtime's ask for the library's Unknown Faces grid built ahead, once for a batch of 20 folders, not 20
+        #: times. None for a queue made without a runtime.
+        self._on_idle = on_idle
         #: The Library its runs of the indexer are recorded in (job_runs.INDEX); None for a queue made without one -- the tests of
         #: its scheduling alone -- which records none.
         self._recorded_in = recorded_in
@@ -438,8 +442,10 @@ class IndexQueue:
         """Index the waiting folders one at a time until none is left: the worker.
 
         A folder that fails is recorded against itself and the rest still run. One
-        unreadable folder should not cost the other nine.
+        unreadable folder should not cost the other nine. When nothing is left waiting, and the worker has said so,
+        `on_idle` is called (however each run ended: one stopped part-way may have stored faces).
         """
+        idle = False
         try:
             while True:
                 with self._lock:
@@ -448,7 +454,8 @@ class IndexQueue:
                         # worker and starts one.
                         if self._runner is threading.current_thread():
                             self._runner = None
-                        return
+                        idle = True
+                        break
                     job = self._pending.pop(0)
                     status = {"status": "running", "percent": 0,
                               "message": job.get("message") or "Starting indexing...", "folder": job["folder"]}
@@ -504,6 +511,9 @@ class IndexQueue:
             with self._lock:
                 if self._runner is threading.current_thread():
                     self._runner = None
+        # Outside the lock, the worker gone: what it calls may ask busy() and find the queue idle.
+        if idle and self._on_idle is not None:
+            self._on_idle()
 
     def _queue_what_was_missed(self, job, status):
         """After a run: queue once more the folders that were asked for while it ran, if

@@ -26,7 +26,7 @@ routes = Blueprint("faces", __name__)
 
 #: Each library's cached Identify Faces answers: the queue, the grids and the matrix of
 #: named faces (tagpup.jobs.identify.GridCache).
-identify_cache = state.PerLibrary(lambda library: identify_jobs.GridCache())
+identify_cache = identify_jobs.grid_caches
 
 
 def refuse(status, message):
@@ -150,6 +150,7 @@ def faces_write(library, action, writer=None):
         runs = writer.unpooled.runs()
     for face_ids, before, after in runs:
         identify_cache.of(library).forget_faces(face_ids, before, after)
+    built_again(library)
     if result.refused:
         abort(make_response(responses.refused(result)))
     if not result.ok:
@@ -169,7 +170,16 @@ def assigned(library, plan):
         responses.abort_with(why)
     for face_ids, before, after in outcome.unpooled.runs():
         identify_cache.of(library).forget_faces(face_ids, before, after)
+    built_again(library)
     return outcome
+
+
+def built_again(library):
+    """After a write of the library's faces: its Unknown Faces grid asked to be built ahead again (the runtime's
+    grids_ahead, tagpup.jobs.identify.BuildAhead). A write forget_faces carried the grid through finds it in step and
+    builds nothing; one that put faces back (an Unmatch, a Restore from Excluded) moved the table in a way the grid cannot
+    follow, and it is built before the next click. Asks made while it waits are one: a run of writes builds once."""
+    state.runtime().grids_ahead.ask(library)
 
 
 def with_warning(reply, outcome):

@@ -90,7 +90,7 @@ class TheServerMigratesAtStart(unittest.TestCase):
                 mock.patch.object(tagpup_web.web, "bind_all", side_effect=lambda ports, listen, remote=(): []), \
                 mock.patch.object(tagpup_web.logs, "to_file", return_value="(no log file)"), \
                 mock.patch.object(library_actions, "bring_up_to_date_in_background",
-                                  side_effect=lambda libraries: order.append(("bring", [lib.path for lib in libraries]))), \
+                                  side_effect=lambda libraries, then: order.append(("bring", [lib.path for lib in libraries]))), \
                 mock.patch.object(tagpup_web.web, "serve", side_effect=lambda *a, **k: order.append(("serve",))):
             self.assertEqual(0, tagpup_web.main(["--tagpup-port", "1"]))
         self.assertEqual("bring", order[0][0])

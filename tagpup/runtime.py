@@ -35,7 +35,8 @@ module that builds a model anywhere else.
 
 `background(runtime)` is what the web server runs beside its
 requests (docs/ARCHITECTURE.md, phase 8): the recurring jobs, the release of idle caches,
-and the folder watcher (tagpup.jobs.watching). Each is registered once, in BACKGROUND.
+the folder watcher (tagpup.jobs.watching) and the Unknown Faces grid built ahead (tagpup.jobs.identify.BuildAhead).
+Each is registered once, in BACKGROUND.
 """
 import collections
 import logging
@@ -52,6 +53,7 @@ from tagpup.core.library import Library
 from tagpup.core.per_library import PerLibrary
 from tagpup.files import field_values, images
 from tagpup.ml import gpu
+from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import indexing as indexing_jobs
 from tagpup.jobs import naming_faces
 from tagpup.jobs import recurring, watching
@@ -239,6 +241,7 @@ BACKGROUND = {}
 
 #: The names of the background tasks others ask for by name (Background.task): the Activity page, the drain.
 RECURRING_JOBS, FOLDER_WATCHER = "recurring jobs", "folder watcher"
+GRIDS_AHEAD = "Unknown Faces built ahead"
 
 
 def background_task(name):
@@ -276,6 +279,17 @@ def _folder_watcher_task(runtime):
     if not runs_recurring_jobs():
         return None
     return folder_watcher(home_libraries, lambda library, folder: runtime.sync(library, folder=folder, apply=True))
+
+
+@background_task(GRIDS_AHEAD)
+def _grids_ahead_task(runtime):
+    """Each library's Unknown Faces grid built before the Faces page asks for it (Runtime.grids_ahead): every library of
+    the home as the server starts, and a library again when its index queue has nothing left waiting, its migration ends
+    or the server writes its faces. Where the recurring jobs run
+    (runs_recurring_jobs): never in a process a test started unless it asks, nor in a sandbox with NO_JOBS."""
+    if runtime is None or not runs_recurring_jobs():
+        return None
+    return runtime.grids_ahead
 
 
 def folder_watcher(libraries, sync_with, **timings):
@@ -638,7 +652,15 @@ class Runtime:
         #: Each library's index queue (tagpup.jobs.indexing.IndexQueue), one per library file (its key), made at its
         #: first ask and kept as long as this runtime: what the routes, the syncs, the watcher, Suggest's wait for an
         #: index and the drain (tagpup.web.lifecycle.under_way) reach. A test's runtime keeps its own.
-        self.index_queues = PerLibrary(lambda library: indexing_jobs.IndexQueue(library.name, library))
+        self.index_queues = PerLibrary(lambda library: indexing_jobs.IndexQueue(
+            library.name, library, on_idle=lambda: self.grids_ahead.ask(library)))
+        #: Each library's Unknown Faces grid built before anyone asks (tagpup.jobs.identify.BuildAhead): asked when its
+        #: index queue has nothing left waiting (on_idle above), running only as the background task GRIDS_AHEAD, which
+        #: the web server starts; never while the library is indexed or migrated.
+        self.grids_ahead = identify_jobs.BuildAhead(
+            home_libraries, identify_jobs.grid_caches, identify_jobs.build_progress,
+            indexing=lambda library: self.index_queues.of(library).busy(),
+            updating=lambda library: library_actions.updating(library.path))
 
     # ---- A library's settings --------------------------------------------------------
 

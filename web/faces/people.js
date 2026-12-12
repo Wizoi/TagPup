@@ -11,7 +11,7 @@ import { BUCKET, isBucket } from './rules.js';
 import { updateURLParams } from './shared.js';
 import { clearFaceDetails, updateMatchingSelectionUI } from './selection.js';
 import { clearGridPlaceholders, showGridPlaceholders, tabNames, updateTabLabels } from './grid-parts.js';
-import { renderPersonFaces } from './grid.js';
+import { renderPersonFaces, stopDrawingGrid } from './grid.js';
 import { PEOPLE_LISTS, peopleIn, readPeopleList, readTabCounts } from './tabs.js';
 
 const matchingPersonName = document.getElementById('matching-person-name');
@@ -417,6 +417,7 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
         img.src = '';
     });
     // Placeholder cards where the grid is coming: a blank panel for the seconds a grid takes read as broken.
+    stopDrawingGrid();
     showGridPlaceholders();
     state.renderedFaceOrder = [];
     // Suggestions belong to the grid they were drawn with. Kept across grids, a
@@ -526,8 +527,10 @@ function startGridBuildProgress(who) {
                     matchingPersonCount.textContent = 'Building this grid...';
                 }
                 gridBuildBar.style.width = `${status.percent || 0}%`;
-                gridBuildText.textContent =
-                    `${status.message || 'Working'} — ${status.percent || 0}%`;
+                // The step and the time so far, from when the build began: one the server started before the click
+                // (tagpup.jobs.identify.BuildAhead) says how long it has run, not how long this page has waited.
+                gridBuildText.textContent = `${status.message || 'Working'} — step ${status.step} of ${status.steps}, `
+                    + `${timeSoFar(status.seconds)} so far — ${status.percent || 0}%`;
             })
             .catch(() => {});
     };
@@ -535,6 +538,13 @@ function startGridBuildProgress(who) {
     // Not immediately: a cached grid answers before the first poll would, and a bar
     // that appears and vanishes reads as a glitch.
     state.gridBuildTimer = window.setInterval(poll, 700);
+}
+
+/** Seconds said as a person reads them: "40 s", "2 min 05 s". */
+export function timeSoFar(seconds) {
+    const whole = Math.max(0, Math.floor(seconds || 0));
+    if (whole < 60) return `${whole} s`;
+    return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, '0')} s`;
 }
 
 function stopGridBuildProgress() {

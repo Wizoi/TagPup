@@ -290,6 +290,27 @@ describe("Undo is offered for what the server confirmed", () => {
       "the faces the server named came back; the one left out never left");
   });
 
+  // The Undo bar undoes the change it was offered for: an Assign Selected after the cluster's Assign moves
+  // state.lastAssignChange, and the bar must still undo the cluster's change, not the later one.
+  test("Undo after a cluster's Assign and then an Assign Selected undoes the cluster's change", async (t) => {
+    const { window, document, server } = await openGrid(t, {
+      clusterSize: 4,
+      matchReply: (url, body) => (body.face_ids.includes(1)
+        ? { success: true, matched_ids: body.face_ids, change: 31 }
+        : { success: true, matched_ids: body.face_ids, change: 32 }),
+    });
+    server.on("/api/history/32/undo", { success: true, changed: 1, errors: [] });
+    clickOn(window, clusterSection(document, "Cluster 5").querySelector(".cluster-suggestion-assign"));
+    await advance(window, 150);
+    assert.ok(document.getElementById("assign-undo-text").textContent.includes("Assigned 4"));
+    await assignByHand(window, document, [20]);      // within the Undo's 20 s: the bar still offers the cluster's
+    clickOn(window, document.getElementById("btn-assign-undo"));
+    await advance(window, 100);
+    assert.equal(server.lastBody("/api/history/32/undo"), undefined,
+      "Undo of the cluster's four faces undid the change of the face assigned by hand");
+    assert.deepEqual(server.lastBody("/api/history/31/undo"), { apply: true }, "the cluster's change was not undone");
+  });
+
   test("a refused Ignore Cluster offers no Undo", async (t) => {
     const { window, document } = await openGrid(t, {
       clusterSize: 4,
