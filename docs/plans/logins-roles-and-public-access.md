@@ -420,12 +420,13 @@ The owner chose Funnel for family without Tailscale: "I don't need it using my d
 No identity add-on is involved: Funnel carries no identity, so TagPup's native sign-in is the only gate, and the rules
 below are what make that enough.
 
-- **Its own port, the admin refused there.** Funnel forwards to the public door, 8092, which is the remote door with
-  the admin refused (Q5): an admin's sign-in there is a failure whatever the password (checked against the decoy, never
-  their hash, so the internet learns nothing of it) and counted by the address alone (so strangers guessing cannot lock
-  the admin out of the private door); an admin's invite is refused with `accounts.ADMIN_ELSEWHERE` and left for the
-  private address, which an admin's invite link names (the first entry of `TAGPUP_REMOTE_HOSTS` with its port); and an
-  admin's session cookie, which a browser sends to every port of the name, is no session there. The tailnet keeps `tailscale serve` on 8443 to the remote door, 8091, where the
+- **Its own port, the admin a contributor there (owner, 2026-12-12, reshaping Q5).** Funnel forwards to the public
+  door, 8092, which is the remote door with the admin capped: an admin signed in there, or whose cookie from the private
+  address a browser sends it (a name's cookie goes to every port), is a contributor in every library and no admin
+  (`accounts.Person.capped_here`, applied by `auth.Door` before any library opens), and My account says so. An admin's
+  sign-in failures there count under that door's own login key, so strangers guessing cannot lock the admin out of the
+  private address; an admin's invite link names the private address (the first entry of `TAGPUP_REMOTE_HOSTS` with its
+  port). The tailnet keeps `tailscale serve` on 8443 to the remote door, 8091, where the
   admin signs in. The door is decided by the socket, never by the Host: Funnel picks its target by the name and the port
   it listens on and passes any Host a client sends.
 - **Nothing else is opened.** Funnel is per port: only 443 is public; 8443 (the remote door) and 8090 (this PC's door)

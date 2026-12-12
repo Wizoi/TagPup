@@ -11,8 +11,13 @@ nobody has an account (services.accounts.make_first_admin refuses after).
 
 An invite's link is `https://<remote host>/welcome#<token>`: the token in the fragment, so no server log or Referer
 holds it; the host is the first of TAGPUP_REMOTE_HOSTS. With none named, the link is its path and the reply says so.
+
+"Continue with Google" is set here on this PC alone (security.THIS_PC_ONLY): the client id and secret the owner pasted,
+kept by tagpup.web.identity.oidc in a file of their own beside the accounts file, the secret never answered back. The
+admin sets the email a person's Google account is matched by (`/api/accounts/email`), at either door.
 """
 import logging
+import os
 
 from flask import Blueprint, jsonify, request
 
@@ -21,6 +26,7 @@ from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.web import auth, responses, security
 from tagpup.web import libraries as web_libraries
+from tagpup.web.identity import oidc
 
 logger = logging.getLogger(__name__)
 routes = Blueprint("accounts", __name__)
@@ -67,7 +73,7 @@ def _unavailable(error):
 def _invite_link(result):
     """The reply for an invite made: its one-time link, when it expires, and what is left to say. The link's host is the
     first of TAGPUP_REMOTE_HOSTS; an admin's is the first that names its port, the private address (the public door
-    refuses the admin, tagpup.web.auth), when there is one."""
+    makes the admin a contributor, tagpup.web.auth), when there is one."""
     hosts = security.remote_hosts()
     if result.details.get("admin"):
         hosts = [host for host in hosts if security.hostname_of(host) != host] + list(hosts)
@@ -90,8 +96,9 @@ def people():
     for person in found:
         person["grants"] = [{"library": library, "role": role, "name": names.get(library)}
                             for library, role in sorted(person["grants"].items())]
-    return jsonify({"success": True, "people": found, "libraries": offered, "you": _by(),
-                    "first_admin": not found and security.door() == security.LOCAL_DOOR})
+    this_pc = security.door() == security.LOCAL_DOOR
+    return jsonify({"success": True, "people": found, "libraries": offered, "you": _by(), "this_pc": this_pc,
+                    "first_admin": not found and this_pc})
 
 
 @routes.post("/api/accounts/first-admin")
@@ -166,6 +173,65 @@ def grant():
         return responses.error(400, "A grant is a library's file name and viewer, contributor or null.")
     return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.set_grant(
         path, person_id, library, role, by, address))
+
+
+@routes.post("/api/accounts/email")
+def email():
+    """{"person_id", "email"}: the email their Google account is matched by, set or changed, or removed ("");
+    refused for one that is not an address or is someone's already, and at the remote door when the admin signed in
+    more than ten minutes ago (accounts.SIGN_IN_TO_SET_AN_EMAIL: an email is a way in)."""
+    body = _body()
+    return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.set_email(
+        path, person_id, body.get("email"), by, address, asker=auth.person()))
+
+
+def _providers_folder():
+    return os.path.dirname(auth.accounts_file())
+
+
+def _providers_reply(changed=None):
+    """Each provider set on this PC ({name: {"client_id", "secret_set"}}, never the secret), and the addresses to give
+    the provider's client as its redirect addresses, one a remote door's name."""
+    try:
+        providers = oidc.shown(_providers_folder())
+    except Unavailable as e:
+        return _unavailable(e)
+    reply = {"success": True, "providers": providers,
+             "redirect_uris": [address + "/api/signin/oidc/google/callback" for address in auth.door_addresses()]}
+    if changed is not None:
+        reply["changed"] = changed
+    return jsonify(reply)
+
+
+@routes.get("/api/accounts/sign-in-providers")
+def sign_in_providers():
+    """The providers set on this PC, as _providers_reply. This PC's alone (security.THIS_PC_ONLY)."""
+    return _providers_reply()
+
+
+@routes.post("/api/accounts/sign-in-providers")
+def save_sign_in_provider():
+    """{"provider": "google", "client_id", "client_secret"}: set, trimmed; a secret left empty keeps the one set. The
+    reply is _providers_reply's with `changed`, which says only whether a secret is set."""
+    body = _body()
+    try:
+        changed, why = oidc.save(_providers_folder(), body.get("provider"), body.get("client_id"),
+                                 body.get("client_secret"))
+    except Unavailable as e:
+        return _unavailable(e)
+    if why:
+        return responses.error(400, why)
+    return _providers_reply(changed)
+
+
+@routes.post("/api/accounts/sign-in-providers/remove")
+def remove_sign_in_provider():
+    """{"provider"}: its settings removed, so the sign-in page offers it no more. Changed: 0 when it was not set."""
+    try:
+        changed = oidc.remove(_providers_folder(), _body().get("provider"))
+    except Unavailable as e:
+        return _unavailable(e)
+    return _providers_reply(changed)
 
 
 @routes.post("/api/accounts/disable")

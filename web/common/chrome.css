@@ -315,52 +315,31 @@ body.with-rail {
     outline-offset: -2px;
 }
 
-/* The foot's entries are gathered at the bottom: the first takes the free height, the rest follow it (#4085). */
-.rail-entry:not(.rail-foot) + .rail-foot {
-    margin-top: auto;
+/* The foot's entries are gathered at the bottom, whichever of them a role shows: the spacer before them takes the
+   free height (rail.js; #4085). */
+.rail-spacer {
+    flex: 1 1 auto;
 }
 
-/* Who is signed in, at the remote door (rail.js); the `hidden` of this PC's own door stays. */
+/* Account and Sign out, at the remote door (rail.js): entries as the rest are, under a line; the `hidden` of this PC's
+   own door stays. No name here: a long one spilled; Account's title says who. */
 .rail-who {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 6px 2px;
+    gap: 2px;
+    padding-top: 4px;
     border-top: 1px solid var(--border-color);
-    color: var(--text-secondary);
-    font: 10px/1.15 var(--font-sans);
 }
 
 .rail-who[hidden] {
     display: none;
 }
 
-.rail-who-name {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.rail-signout {
-    max-width: 100%;
-    padding: 2px 4px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
+button.rail-entry {
+    width: 100%;
+    margin: 0;
+    border: 0;
     background: transparent;
-    color: var(--text-primary);
-    font: inherit;
-    cursor: pointer;
-}
-
-.rail-signout:hover {
-    border-color: var(--accent);
-}
-
-.rail-signout:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
 }
 
 @media (max-width: 900px) {

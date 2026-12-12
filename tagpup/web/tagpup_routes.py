@@ -39,6 +39,7 @@ from tagpup.services import tagging as tagging_actions
 from tagpup.services import tags as tags_service
 from tagpup.services import thumbnails
 from tagpup.services import today as on_this_day
+from tagpup.services import recent
 from tagpup.web import desktop, responses, security, state
 
 logger = logging.getLogger(__name__)
@@ -745,11 +746,13 @@ def library_covers():
 
 @routes.get("/api/library/recent-folders")
 def library_recent_folders():
-    """The folders holding the photos taken last, newest first, each with its newest photos: the desktop's Recent view
-    (tagpup.services.library_view.recent_folders)."""
+    """The folders holding the photos taken last, newest first, `limit` of them after the first `offset`, only those holding
+    a photo with a cloud item when `among` names one (its `source` as JSON), each with Today's picks of it, and the cloud of
+    the first page: the desktop's Recent view (tagpup.services.recent.folders)."""
     library = state.require()
     try:
-        return jsonify(library_view.recent_folders(library, state.withheld()))
+        return jsonify(recent.folders(library, request.args.get("limit"), request.args.get("offset"),
+                                      request.args.get("among"), state.withheld()))
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:

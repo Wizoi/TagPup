@@ -54,6 +54,9 @@ ALLOWED = {
     # The accounts (the workbench's Users view): written in the home's accounts file alone.
     "/api/accounts/first-admin": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/add": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/email": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/sign-in-providers": "the home's sign-in providers file beside the accounts file: no face, tag or photo",
+    "/api/accounts/sign-in-providers/remove": "the home's sign-in providers file beside the accounts file: no face, tag or photo",
     "/api/accounts/invite": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/grant": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/disable": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",

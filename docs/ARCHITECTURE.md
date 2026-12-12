@@ -214,7 +214,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        maintenance, libraries, photos, photo_writes, file_only, folder_marks, folder_scope, job_runs,
                        rotation, convert, baking + bake_after_index + bake_reading, photo_reembed,
                        retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,
-                       invites, events, the sign-in limits)
+                       invites, passkeys, ceremonies, events, the sign-in limits), passkeys (WebAuthn's options
+                       and checks over py_webauthn, for accounts)
   jobs/                background work: indexing queue, suggestions,
                        naming_faces, identify, watching, recurring
   web/                 one Flask app per page from one factory (app.py), *_routes.py by concern, security,
@@ -248,9 +249,10 @@ programs only. A moved module takes every importer with it and leaves nothing at
   `by_port` picking by the port. The local door (8090) trusts this PC as before; the remote door (8091,
   `tagpup_web.REMOTE_PORT`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
   answers a signed-in person, and the public door beside it (8092, `tagpup_web.PUBLIC_PORT`, `create_app(public=True)`,
-  `security.PUBLIC_DOOR`), for a proxy open to the internet, is the remote door with the admin refused: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
+  `security.PUBLIC_DOOR`), for a proxy open to the internet, is the remote door with the admin a contributor: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session
   cookie through `services/accounts.py`; `NEEDS`, the one table of what each route needs; `require`, the hook after
-  `security.guard`), its sign-in pages `web/signin/`; identity add-ons `tagpup/web/identity/` (none yet). Also served: the Activity page (`/activity/`, the
+  `security.guard`), its sign-in pages `web/signin/` (and the person's own account, `/account`,
+  `tagpup/web/account_routes.py`); identity add-ons `tagpup/web/identity/` (no header add-on yet; `oidc.py`, "Continue with Google": OpenID Connect run by TagPup itself, set on this PC in the Users view, its secret in `data/accounts/sign-in-providers.json`). Also served: the Activity page (`/activity/`, the
   background work of every library, loopback only; every run's lifecycle -- its claim, progress, failure and end -- is
   `services/job_runs.run`; why a run failed is one Failure, a kind and its sentence, of
   `services/job_runs.failure`, written in its row, and Needs you, `services/activity.needs_you`, reads the rows). The **CLI**
@@ -440,10 +442,13 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   (`edits.js` `queueWriteOf`, shown by `write-queue.js`), a pill's x among them (`removePhotoTags`). The page keeps no
   per-file map of tag changes; `edits.js` owns `deleteWaits` (a Delete waits for a photo's single writes) and `leaveThen`
   (another page asks only while a bulk edit is out).
-- Recent (docs/plans/recent-folders.md) is TagPup's page at `#recent`, the rail's entry under Home: `web/tagpup/recent-page.js`
-  draws the folders of the photos taken last, newest first, from `GET /api/library/recent-folders`
-  (`tagpup.services.library_view.recent_folders`, `tagpup.store.library_view.recent_folders`: a walk down `idx_photos_taken`
-  that stops at the 24th folder); a card opens its folder in the grid.
+- Recent (docs/plans/recent-folders.md, docs/plans/recent-redesign.md) is TagPup's page at `#recent`, the rail's entry under
+  Home: `web/tagpup/recent-page.js` (the request, the controls, the cloud) draws the folders of the photos taken last,
+  newest first, as Home's look (`today.css`, `today-treatment.js`): `recent-stage.js` the newest folders full bleed,
+  `recent-wall.js` a card each with Slideshow (`web/common/slideshow.js`, any page's: `openSlideshow(ids, startAt)`, `closeSlideshow()`), Share (`today-export.js`) and Open in Browse; from
+  `GET /api/library/recent-folders` (`tagpup.services.recent`: `tagpup.store.library_view.recent_folders`, a walk down
+  `idx_photos_taken` that stops one folder past the page, `limit` after `offset`, narrowed by `among`; each folder's picks
+  by Today's rule, `services.today.best` over `store.today.in_folders`; the cloud by `services.today.cloud_of`).
 - On This Day (docs/plans/on-this-day.md) is Home, TagPup's page at `#today`: `web/tagpup/today-*.js` are the
   desktop's (`today-page.js` the view, with its stage, wall, cloud, lightbox and hidden people);
   `web/common/today-*.js` and `today.css` are what the desktop, the phone's screen (`mobile-today.js`) and the image

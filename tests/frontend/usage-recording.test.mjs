@@ -1,5 +1,5 @@
 /**
- * What family look at, counted by the page (Integration, I27; web/common/usage.js): a card half on screen for a second
+ * What family look at, counted by the page (Integration, I30; web/common/usage.js): a card half on screen for a second
  * is seen once a page load, a card scrolled past is not; a photo opened counts its time, not while the tab is hidden;
  * one batch goes as the page goes; nothing leaves the page at this PC's own door. A fake observer and clock: no wait.
  */

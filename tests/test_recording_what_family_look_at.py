@@ -1,4 +1,4 @@
-"""Recording what family look at away from this PC (Integration, I27; docs/plans/usage-statistics-and-edit-audit.md,
+"""Recording what family look at away from this PC (Integration, I30; docs/plans/usage-statistics-and-edit-audit.md,
 cut 1): two people browsing at once are folded into their own rows; a photo of the hidden tag a viewer reports is
 dropped; recording off writes nothing; this PC's own door records nothing; a full queue drops and counts; the first
 write of a new day folds detail older than 90 days into months and forgets a photo the library no longer has. Each in a

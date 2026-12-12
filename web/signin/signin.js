@@ -1,9 +1,13 @@
 /**
  * The remote door's sign-in page (tagpup/web/auth.py): a login, a password and "keep me signed in", sent to
- * POST /api/signin; signed in, the page goes back to where it was sent from (`next`, an address of this site only).
- * The welcome page (welcome.js) shares `send` and `goOn`.
+ * POST /api/signin, or "Sign in with a passkey" (passkey.js: POST /api/signin/passkey/options, then the passkey's
+ * answer to /api/signin/passkey), or "Continue with Google" when the server says a provider is set (GET
+ * /api/signin/providers; the button goes to /api/signin/oidc/<provider>/start, and the server sends the browser back
+ * here with `said`, a code whose sentence it gives); signed in, the page goes back to where it was sent from (`next`,
+ * an address of this site only). The welcome and passkeys pages share `ask`, `send` and `goOn`.
  */
 import { api } from '../common/api.js';
+import { NOT_USED, passkeysWork, readyCeremony, usePasskey } from './passkey.js';
 
 /**
  * Where to go once signed in: `next` when it is a path of this site, else the site's root. Judged as the browser will
@@ -23,6 +27,19 @@ export function nextAddress(search, origin = location.origin) {
     return url.origin === origin && !path.startsWith('//') ? path : '/';
 }
 
+/** POST `body` to `route` under no library: the server's reply, or one with `success` false and a sentence. */
+export async function ask(route, body) {
+    let reply;
+    try {
+        reply = await api.site.json(route, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+    } catch (err) {
+        reply = { success: false, error: 'TagPup did not answer. Try again in a moment.' };
+    }
+    return reply && reply.success ? reply : { success: false, error: (reply && reply.error) || 'That did not work.' };
+}
+
 /** POST `body` to `route` under no library; the server's sentence shown in `said` when it refuses. */
 export async function send(route, body, said) {
     said.textContent = '';
@@ -35,17 +52,86 @@ export async function send(route, body, said) {
     if (form) for (const reveal of form.querySelectorAll('[data-reveal]')) {
         showPassword(reveal, form.ownerDocument.getElementById(reveal.dataset.reveal), false);
     }
+    const reply = await ask(route, body);
+    if (button) button.disabled = false;
+    if (!reply.success) said.textContent = reply.error;
+    return reply.success;
+}
+
+/**
+ * A passkey's button: its ceremony asked for ahead (`ready`, passkey.js readyCeremony) as the page loads and again after
+ * each attempt, so one is in hand before the tap: iOS Safari focuses no tapped button and its pointer down comes only
+ * moments before the click, and a fetch still in flight at the click may spend the tap Safari allows a passkey. A
+ * pointer down or focus asks again only when what is held is stale. Each ceremony is a row the server writes and counts
+ * against the address (BEGUN_LIMIT), so a page asks at most once a load and once a tap. On the tap itself, which alone may start a passkey in Safari, that ceremony is handed to `use`,
+ * which answers the passkey's JSON or null, and that answer sent by `finish(ceremony, credential)`; the button is off
+ * while it runs, so a second tap starts nothing and asks for nothing.
+ */
+export function wirePasskeyButton(button, ready, use, finish, said) {
+    button.hidden = false;
+    const ahead = () => {
+        if (!button.disabled) ready.ahead();
+    };
+    ready.ahead();
+    button.addEventListener('pointerdown', ahead);
+    button.addEventListener('focus', ahead);
+    button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        said.textContent = '';
+        try {
+            const reply = await ready.take();
+            if (!reply.success) {
+                said.textContent = reply.error;
+                return;
+            }
+            const credential = await use(reply.options);
+            if (!credential) {
+                said.textContent = NOT_USED;
+                return;
+            }
+            await finish(reply.ceremony, credential);
+        } finally {
+            button.disabled = false;
+            ready.ahead();
+        }
+    });
+}
+
+/**
+ * The providers the server says are set, each a button that goes to its start with `next` and `keep`; and the
+ * sentence of the `said` code the server sent the browser back with, shown in `said`. One press: a second does nothing
+ * while the browser leaves. Nothing shown when the server does not answer: passwords and passkeys work still.
+ */
+export async function showProviders(search, place, said, keep) {
+    const asked = new URLSearchParams(search);
+    const query = new URLSearchParams();
+    if (asked.get('said')) {
+        query.set('said', asked.get('said'));
+        query.set('by', asked.get('by') || '');
+    }
     let reply;
     try {
-        reply = await api.site.json(route, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-        });
+        reply = await api.site.json('/api/signin/providers' + (query.size ? `?${query}` : ''));
     } catch (err) {
-        reply = { success: false, error: 'TagPup did not answer. Try again in a moment.' };
+        return;
     }
-    if (button) button.disabled = false;
-    if (!reply || !reply.success) said.textContent = (reply && reply.error) || 'That did not work.';
-    return Boolean(reply && reply.success);
+    if (!reply || !reply.success) return;
+    if (reply.said) said.textContent = reply.said;
+    for (const provider of reply.providers || []) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'signin-provider';
+        button.textContent = provider.label;
+        button.addEventListener('click', () => {
+            if (button.disabled) return;
+            button.disabled = true;
+            const go = new URLSearchParams({ next: nextAddress(search) });
+            if (keep.checked) go.set('keep', '1');
+            location.assign(api.site.url(`/api/signin/oidc/${encodeURIComponent(provider.name)}/start`) + `?${go}`);
+        });
+        place.append(button);
+    }
 }
 
 export function goOn() {
@@ -86,4 +172,16 @@ if (form && document.getElementById('signin-login')) {
         }, document.getElementById('signin-said'));
         if (signedIn) goOn();
     });
+    const button = document.getElementById('signin-passkey');
+    if (button && passkeysWork()) {
+        wirePasskeyButton(button, readyCeremony(() => ask('/api/signin/passkey/options', {})), usePasskey,
+            async (ceremony, credential) => {
+                const signedIn = await send('/api/signin/passkey', {
+                    ceremony, credential, keep: document.getElementById('signin-keep').checked,
+                }, document.getElementById('signin-said'));
+                if (signedIn) goOn();
+            }, document.getElementById('signin-said'));
+    }
+    showProviders(location.search, document.getElementById('signin-ways'), document.getElementById('signin-said'),
+        document.getElementById('signin-keep'));
 }

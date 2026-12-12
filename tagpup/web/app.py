@@ -30,7 +30,7 @@ from flask import Flask, Response, abort, g, request
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.logs import REQUESTS
-from tagpup.web import (accounts_routes, activity_routes, auth, face_routes, faces_page_routes, folder_routes, history_routes,
+from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, face_routes, faces_page_routes, folder_routes, history_routes,
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
                         roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
                         taxonomy_routes, usage_routes, workbench_routes)
@@ -42,12 +42,15 @@ requests_log = logging.getLogger(REQUESTS)
 #: where that is), and the modules the pages share, served to each at common/.
 PAGE = os.path.join("web", "tagpup")
 COMMON = "common"
-#: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome.
+#: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome,
+#: and the signed-in person's passkeys at /passkeys.
 SIGNIN = "signin"
-#: The pages anyone may open at a remote door: signing in, an invite, and what this site is and keeps (the
-#: homepage, privacy policy and terms a sign-in provider such as Google asks a published app for).
-SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/about": "about.html",
-                "/privacy": "privacy.html", "/terms": "terms.html"}
+#: The remote door's own pages: signing in, an invite, and what this site is and keeps (the homepage, privacy policy
+#: and terms a sign-in provider such as Google asks a published app for), which anyone may open; and the signed-in
+#: person's own account, /account, and their passkeys, /passkeys (tagpup.web.auth.NEEDS says which is whose).
+SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/account": "account.html", "/about": "about.html",
+                "/privacy": "privacy.html", "/terms": "terms.html",
+                "/passkeys": "passkeys.html"}
 
 #: A page's own files and what they are sent as. They are never cached: a page that
 #: kept an old script after an install argued with its server for a day.
@@ -90,7 +93,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     the routes take from app.config["RUNTIME"]: the apps of one process, one a door, are given the same one.
     `lifecycle` is the process's gate and version (tagpup.web.lifecycle.Lifecycle), one for every app; an app made
     without one has its own. `door` is the door it answers (tagpup.web.security.LOCAL_DOOR, or REMOTE_DOOR:
-    tagpup.web.auth), one app for each. `public` makes a remote door the public door, which refuses the admin
+    tagpup.web.auth), one app for each. `public` makes a remote door the public door, where the admin is a contributor
     (security.PUBLIC_DOOR)."""
     if door not in security.DOORS:
         raise ValueError("no such door: %r" % (door,))
@@ -145,14 +148,16 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(photo_face_routes.routes)
     app.register_blueprint(usage_routes.routes)
     app.register_blueprint(auth.asking)
+    auth.open_accounts()   # at every door's start: the Users view on this PC reads the file too
     if door == security.REMOTE_DOOR:
         app.register_blueprint(auth.routes)
+        app.register_blueprint(account_routes.routes)
     _page_routes(app)
     # The gate outside who is asking, and who is asking outside the library's middleware: a request turned away while
     # the server drains, or by the remote door, opens no library.
     app.wsgi_app = lifecycle.wrap(auth.Door(
         libraries.LibraryFromUrl(app.wsgi_app, startup, unnamed=door == security.LOCAL_DOOR), app, door,
-        admin=not public),
+        capped=public),
         seen=auth.may_be_someone if door == security.REMOTE_DOOR else None)
     if door == security.REMOTE_DOOR:
         app.wsgi_app = auth.Dressed(app.wsgi_app)
@@ -262,8 +267,10 @@ def _gzip_big_json(response):
 
 def _as_sent():
     """The request as the browser sent it, library and all: the middleware has taken
-    the library off the path by now."""
-    return "%s %s" % (request.method, request.script_root + request.full_path.rstrip("?"))
+    the library off the path by now. A sign-in route's query is left off: a provider's
+    callback carries its one-use code and state there."""
+    sent = request.path if request.path.startswith("/api/signin/") else request.full_path.rstrip("?")
+    return "%s %s" % (request.method, request.script_root + sent)
 
 
 def _log_slow(response):

@@ -62,6 +62,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [own-metadata-t1.md](own-metadata-t1.md) | built | nothing |
 | [own-writer-flip.md](own-writer-flip.md) | built | nothing |
 | [passkeys-and-google-sign-in.md](passkeys-and-google-sign-in.md) | design, owner approved 2026-12-12 | cut 1 passkeys, cut 2 the OIDC add-on with Google |
+| [public-share-links.md](public-share-links.md) | proposal, waiting on the owner's five answers (2026-12-12) | cuts 1-3 after collections merge |
 | [phone-redesign.md](phone-redesign.md) | built; cut 5 optional | cut 5 (optional, the owner's call) |
 | [phone-viewer.md](phone-viewer.md) | built; cut 4 optional | cut 4 (optional) |
 | [photo-caption-field.md](photo-caption-field.md) | built | nothing |

@@ -14,11 +14,11 @@ afterEach(() => closeAllApps());
 const AT = "http://localhost:8090/hollow-farm/workbench/#users";
 const LIBRARIES = [{ name: "hollow-farm", file: "hollow-farm.db" }, { name: "cedar-yard", file: "cedar-yard.db" }];
 const WREN = { id: 2, login: "wren", display_name: "Wren Holloway", email: "wren@example.org", admin: false,
-               disabled: null, has_password: true, last_seen: "2026-12-10T08:00:00Z", locked: false,
+               disabled: null, has_password: true, passkeys: 0, last_seen: "2026-12-10T08:00:00Z", locked: false,
                grants: [{ library: "hollow-farm.db", role: "viewer", name: "hollow-farm" },
                         { library: "old-barn.db", role: "viewer", name: null }] };
 const ADA = { id: 1, login: "warden", display_name: "Ada Warden", email: null, admin: true, disabled: null,
-              has_password: true, last_seen: null, locked: false, grants: [] };
+              has_password: true, passkeys: 0, last_seen: null, locked: false, grants: [] };
 
 async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } = {}) {
   const server = new FakeServer()
@@ -29,6 +29,7 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } 
     .on("/api/accounts/add", added || { success: true, changed: 1, person_id: 3,
                                         link: "https://photos.example.org/welcome#tok", expires_at: "x", note: null })
     .on("/api/accounts/disable", { success: true, changed: 1 })
+    .on("/api/accounts/email", { success: true, changed: 1 })
     .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
     .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries: LIBRARIES, you: null,
                                   first_admin: firstAdmin }));
@@ -78,6 +79,32 @@ describe("the Users view", () => {
     await flush(ctx.window, 8);
     assert.match(ctx.document.querySelector(".users-status").textContent, /someone's already/);
     assert.ok(ctx.document.querySelector(".users-link").classList.contains("hidden"));
+  });
+
+  test("a person who accepted with a passkey shows their passkeys, not an invite waiting", async (t) => {
+    const ODILE = { ...WREN, id: 3, login: "odile", display_name: "Odile Fenwick", has_password: false, passkeys: 1 };
+    const NOOR = { ...WREN, id: 4, login: "noor", display_name: "Noor Ashby", has_password: false, passkeys: 0,
+                   last_seen: null };
+    const ctx = await usersPage(t, { people: [ADA, WREN, ODILE, NOOR] });
+    const state = (id) => ctx.document.querySelector(`tr[data-person="${id}"]`).children[3].textContent;
+    assert.doesNotMatch(state(3), /Invited/);
+    assert.match(state(3), /1 passkey/);
+    assert.match(state(4), /Invited, no password yet/);
+  });
+
+  test("Clear email takes Google away from someone with an email, asked first; New invite says Google stays", async (t) => {
+    const ctx = await usersPage(t);
+    const buttons = (id) => [...ctx.document.querySelectorAll(`tr[data-person="${id}"] button`)];
+    assert.equal(buttons(1).find((b) => b.textContent === "Clear email"), undefined, "no email, nothing to clear");
+    const invite = buttons(2).find((b) => b.textContent === "New invite");
+    assert.match(invite.title, /Continue with Google by their email still works until the email is cleared/);
+    const dialogs = answerDialogs(ctx, true);
+    click(ctx.window, buttons(2).find((b) => b.textContent === "Clear email"));
+    await flush(ctx.window, 8);
+    assert.equal(dialogs.asked.length, 1);
+    assert.match(dialogs.asked[0].message, /Continue with Google/);
+    assert.equal(ctx.posted("/api/accounts/email").length, 1);
+    assert.deepEqual(ctx.posted("/api/accounts/email")[0].body, { person_id: 2, email: "" });
   });
 
   test("Disable is asked first, and Cancel sends nothing", async (t) => {

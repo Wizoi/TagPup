@@ -19,8 +19,13 @@
         <main class="door-card">
             <p class="door-brand"><img src="common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
             <h1>You're invited!</h1>
-            <p class="door-lede">Someone in the family made you an account. Choose a password of at least ten characters,
-                and you're in.</p>
+            <p class="door-lede">Someone in the family made you an account. Choose how you'll sign in, and you're in.</p>
+            <div id="welcome-passkey-choice" class="door-ways" hidden>
+                <p>Use Face ID, a fingerprint or your device's PIN: no password to remember.</p>
+                <button id="signin-passkey" type="button">Use a passkey</button>
+                <p class="door-or">or</p>
+            </div>
+            <p id="welcome-password-said" class="door-lede">Choose a password of at least ten characters.</p>
             <form id="signin-form">
                 <label class="door-field">Your new password
                     <span class="door-secret">

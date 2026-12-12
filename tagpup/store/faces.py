@@ -808,13 +808,27 @@ def identify_candidates(conn):
         + " WHERE f.name IS NULL AND f.excluded = 0").fetchall(), 1)
 
 
-def unnamed_for_matching(conn, key):
+def unnamed_for_matching(conn, key, person=None):
     """(id, photo_path, box JSON, prob, mtime, embedding, year, people as JSON [[id, name]], photo id, dates.era_year of the
     photo's Date Taken) of every nameless face still in play with a vector under `key` (WITH_VECTOR), for a person's
-    Identify grid: the faces the queue counts. The last two are where and when, for who it looks like (FaceRows.likeness)."""
+    Identify grid: the faces the queue counts. The last two are where and when, for who it looks like (FaceRows.likeness).
+
+    With `person` (the id of their node), only the faces on the photos that name them (idx_photo_people_tag, then
+    idx_faces_photo_id): a person's grid wants no other, and reading all of them was 117,032 rows of vectors on photo_index,
+    1.7 s of every person's grid (2026-12-12); theirs are read in 0.05 s."""
+    source = " FROM faces f" if person is None else PEOPLE_PHOTOS + " CROSS JOIN faces f INDEXED BY idx_faces_photo_id ON f.photo_id = pp.photo_id"
+    # A person's in the order of the whole read, by id (idx_faces_identify's): grouping (tagpup.ml.grouping) is not blind
+    # to the order it is handed the faces in, and the grid is the one it was.
+    where = " WHERE f.name IS NULL AND f.excluded = 0" + ("" if person is None else " AND pp.tag_id = ? ORDER BY f.id")
+    params = (key,) if person is None else (key, person)   # WITH_VECTOR's model, then the person
     return [(*row[:-1], dates.era_year(row[-1])) for row in store_roots.natives(conn, conn.execute(
         "SELECT f.id, p.path, f.box, f.prob, p.mtime, v.vector, p.year, " + PEOPLE_REFS_JSON + ", f.photo_id, p.taken"
-        " FROM faces f" + PHOTO + WITH_VECTOR + " WHERE f.name IS NULL AND f.excluded = 0", (key,)).fetchall(), 1)]
+        + source + PHOTO + WITH_VECTOR + where, params).fetchall(), 1)]
+
+
+#: The photos that name a person, as `pp`, driving a read of their faces (CROSS JOIN and INDEXED BY keep this order: SQLite otherwise
+#: walks every nameless face, idx_faces_identify, once a photo: 400 s for a person on 12,045 photos, as face_tags found).
+PEOPLE_PHOTOS = " FROM photo_people pp"
 
 
 def count_unnamed(conn):
@@ -855,11 +869,15 @@ def unnamed_among(conn, face_ids, key):
     return store_roots.natives(conn, found, 1)
 
 
-def names_by_photo(conn):
-    """{photo_path as stored: the ids of the people on its faces}, for every photo with a face that names a person."""
+def names_by_photo(conn, person=None):
+    """{photo_path as stored: the ids of the people on its faces}, for every photo with a face that names a person -- or,
+    with `person`, for the photos that name that person (unnamed_for_matching's)."""
     named = {}
-    for photo_path, tag_id in store_roots.natives(conn, conn.execute(
-            "SELECT p.path, f.tag_id FROM faces f" + PHOTO + " WHERE f.tag_id IS NOT NULL").fetchall(), 0):
+    query, params = ("SELECT p.path, f.tag_id FROM faces f" + PHOTO + " WHERE f.tag_id IS NOT NULL", ())
+    if person is not None:
+        query, params = ("SELECT p.path, f.tag_id" + PEOPLE_PHOTOS + " CROSS JOIN faces f INDEXED BY idx_faces_photo_id ON f.photo_id = pp.photo_id"
+                         + PHOTO + " WHERE pp.tag_id = ? AND f.tag_id IS NOT NULL", (person,))
+    for photo_path, tag_id in store_roots.natives(conn, conn.execute(query, params).fetchall(), 0):
         named.setdefault(photo_path, set()).add(tag_id)
     return named
 

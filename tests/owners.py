@@ -228,6 +228,11 @@ SCENARIOS = {
             "on the server; a picture that cannot be read or opened makes no file; rapid changes paint the last, rapid "
             "presses share once, a share sheet closed is not a failure, the print shown large stays under it; the phone shares the "
             "story's year and Back closes the sheet."),
+    "V44": ("views", "The owner opens Recent after a day out: the newest folders on the stage and the rest a wall of cards "
+            "that open their folder in Browse, Back returning; Last 12 is remembered and Show more asks the next page; a "
+            "cloud item narrows the folders, pressed again shows all, a narrowing to nothing says so; Slideshow shows a "
+            "folder's photos large and Escape closes it, a folder of clips alone offers none; a slow read answered after a "
+            "second ask is not drawn, a read that fails says so."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -291,7 +296,7 @@ SCENARIOS = {
             "file gone is 503, never open; a proxy pointed at the owner's own door is refused, and that door is as it was; "
             "their pages show only what their role may do and ask nothing the door refuses, nothing editable while the "
             "role is not known, and learn of a changed role at the next refusal."),
-    "I27": ("apps", "Family browse away from this PC and what they look at is recorded: two people at once fold into "
+    "I30": ("apps", "Family browse away from this PC and what they look at is recorded: two people at once fold into "
             "their own rows, a photo of the hidden tag never counted for a viewer, nothing with recording off or at "
             "this PC's own door, a full queue dropping and counting, the first write of a day folding detail older "
             "than 90 days into months and forgetting a photo the library no longer has; the page counts a card seen "
@@ -300,6 +305,22 @@ SCENARIOS = {
             "remote door; family added with a role per library and a one-time link that works once; two admins adding "
             "one login make one; the last admin is not disabled; a role changed or taken away, everyone signed out; a "
             "library renamed leaves a grant naming none, shown so; an accounts file unreadable is 503, never nobody."),
+    "I27": ("apps", "A relative invited by link taps Use a passkey on their phone and is signed in with no password, then "
+            "signs in on that phone with Face ID in a fresh browser after a restart; a person adds, lists and removes "
+            "their own passkeys; a disabled person's, a ceremony answered twice, another origin's or relying party's, an "
+            "expired one, another person's and a clone's all fail with one sentence; two tabs at once both work; an "
+            "accounts file of version 1 is upgraded as the remote door starts, its people, passwords and sessions kept."),
+    "I28": ("apps", "A family member manages their own account from My account, reached by the rail's Account or the "
+            "phone's account button (no name in the rail to spill): their name changed asking nothing more; a new email "
+            "asks their password and is refused when it is someone else's; a new password asks the current one, guessed "
+            "only as often as a sign-in, and signs out their other devices while this one stays; Sign out everywhere "
+            "else; nobody's account but their own, and only from TagPup's own pages."),
+    "I29": ("apps", "The owner pastes the Google client's id and secret on this PC and sets a relative's email; the relative "
+            "taps Continue with Google and is signed in, sent back where they were; the wrong Google account asks for an "
+            "invite and they try again; an unverified email, another audience, an expired or forged token, a wrong nonce, "
+            "a state used twice or from another browser, the admin at the public door and a disabled person all fail with "
+            "one sentence; a double tap, a restart in between and Google not answering are each handled; the secret is in "
+            "no reply or log."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -413,7 +434,10 @@ _SCENARIO_FILES = {
     "I24": "test_a_test_run_takes_its_turn_and_leaves_nothing",
     "I25": "test_the_remote_door remote-door-pages scenario-a-role-sees-only-what-it-may-do",
     "I26": "test_managing_who_signs_in scenario-managing-who-signs-in",
-    "I27": "test_recording_what_family_look_at usage-recording",
+    "I30": "test_recording_what_family_look_at usage-recording",
+    "I27": "test_signing_in_with_a_passkey",
+    "I28": "test_managing_your_own_account scenario-my-account",
+    "I29": "test_signing_in_with_google",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -474,6 +498,7 @@ _SCENARIO_FILES = {
     "V41": "scenario-opening-folders-on-disk-in-the-folders-tab",
     "V42": "scenario-sharing-a-day",
     "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
+    "V44": "scenario-recent",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -796,7 +821,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

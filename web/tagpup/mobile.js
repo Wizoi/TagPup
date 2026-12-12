@@ -18,10 +18,12 @@ import { filterFollows, wireFilter } from './mobile-filter.js';
 import { leavePhoto, showPhoto, wirePhoto } from './mobile-photo.js';
 import { leaveEdit, wireEdit } from './mobile-edit.js';
 import { leaveToday, showToday, wireToday } from './mobile-today.js';
+import { wireAccountButton } from './mobile-account.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     wireRootsBanner();
     wireMe();   // what the person may do here: the rest is not shown
+    wireAccountButton();
     wireScreens();
     wireTabs();
     for (const name of ['today', 'library', 'browse', 'grid', 'photo']) whenShown(name, drawTabs);

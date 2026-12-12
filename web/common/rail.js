@@ -17,13 +17,14 @@
  * on it does nothing. A move within the page (Home on TagPup's, and back to Browse) changes the address's hash
  * and leaves nothing (`showHash`); a move to another page goes through the page's `beforeLeaving(go, stay)` as the
  * pill's choice of a library does (chrome.js `leaving`): a second click while that is asked replaces where it goes, and
- * once the page goes nothing more is done. At the remote door the rail's foot also names who is signed in
- * (web/common/me.js, `tagpup:me`) and holds Sign out, which ends the session (POST /api/signout) and goes to /signin;
+ * once the page goes nothing more is done. At the remote door the rail's foot also holds Account, the person's own
+ * account (/account, web/signin/account.js; its title names who is signed in, never the rail, where a long name would
+ * spill), and Sign out, which ends the session (POST /api/signout) and goes to /signin (web/common/me.js, `tagpup:me`);
  * this PC's own door shows neither. A click with Ctrl, Shift or the middle button opens the entry's address in a
  * new tab, and leaves this page as it is.
  */
 import { api } from './api.js';
-import { whoIsSignedIn } from './me.js';
+import { ACCOUNT_ADDRESS, whoIsSignedIn } from './me.js';
 import { buildElement } from './dom.js';
 import { icon } from './icons.js';
 import { libraryOfThePage, rememberedLibrary } from './library.js';
@@ -86,22 +87,39 @@ export function showHash(hash) {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
-/** The rail's foot at the remote door: who is signed in and Sign out; hidden until /api/me says it is not this PC. */
-function wireWho() {
-    const name = buildElement('span', { className: 'rail-who-name' });
-    const button = buildElement('button', { className: 'rail-signout', text: 'Sign out', attrs: { type: 'button' } });
-    const box = buildElement('div', { className: 'rail-who' }, [name, button]);
+/**
+ * The rail's foot at the remote door: Account and Sign out, each an entry of a word and an icon as the rest are; hidden
+ * until /api/me says it is not this PC. Account goes the page's way (`leave`, the edits waiting asked of first).
+ */
+function wireWho(leave) {
+    const entry = (tag, picture, label, attrs) => buildElement(tag, { className: 'rail-entry rail-who-entry', attrs }, [
+        picture, buildElement('span', { className: 'rail-label', text: label }),
+    ]);
+    const account = entry('a', icon('account'), 'Account', { href: ACCOUNT_ADDRESS, 'aria-label': 'My account' });
+    account.dataset.rail = 'account';
+    const button = entry('button', icon('sign-out'), 'Sign out', { type: 'button', 'aria-label': 'Sign out', title: 'Sign out' });
+    button.dataset.rail = 'sign-out';
+    const box = buildElement('div', { className: 'rail-who' }, [account, button]);
     box.dataset.rail = 'who';
     box.hidden = true;
     const show = () => {
         const who = whoIsSignedIn();
         box.hidden = !who;
-        name.textContent = who ? who.name : '';
-        box.title = who ? `Signed in as ${who.name}` : '';
+        account.title = who ? `My account: signed in as ${who.name}` : '';
     };
     document.addEventListener('tagpup:me', show);
     show();
+    account.addEventListener('click', (event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        leave((gone) => {
+            gone();
+            account.classList.add('going');
+            window.location.href = ACCOUNT_ADDRESS;
+        }, { page: 'My account' });
+    });
     button.addEventListener('click', () => {
+        if (button.disabled) return;
         button.disabled = true;
         api.site.json('/api/signout', { method: 'POST' })
             .catch(err => console.error('Could not sign out:', err))
@@ -113,7 +131,9 @@ function wireWho() {
 /** The rail of `page` ('tagpup', 'faces', 'workbench' or 'status'); `leave(go)` is the page's one way out (chrome.js). */
 export function wireRail(page, leave) {
     const nav = buildElement('nav', { className: 'rail', attrs: { 'aria-label': 'Pages' } });
-    const links = RAIL_ENTRIES.map((entry) => {
+    const links = RAIL_ENTRIES.map((entry, at) => {
+        // The foot's entries gathered at the bottom, whichever of them the role shows (#4085): a spacer takes the free height.
+        if (entry.foot && !(at && RAIL_ENTRIES[at - 1].foot)) nav.append(buildElement('div', { className: 'rail-spacer' }));
         const link = buildElement('a', { className: entry.foot ? 'rail-entry rail-foot' : 'rail-entry' }, [
             ICONS[entry.id](), buildElement('span', { className: 'rail-label', text: entry.label }),
         ]);
@@ -173,7 +193,7 @@ export function wireRail(page, leave) {
         }, { page: entry.label });
     }
 
-    nav.append(wireWho());
+    nav.append(wireWho(leave));
     draw();
     window.addEventListener('hashchange', draw);
     // Back or Forward to an address that differs in more than its hash fires no hashchange in a browser, only popstate.

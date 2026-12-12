@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Passkeys - TagPup</title>
+    <link rel="stylesheet" href="common/theme.css">
+    <link rel="stylesheet" href="signin/signin.css">
+</head>
+<body class="door">
+    <div class="door-scene">
+        <img class="door-pup" src="common/icons/welcome-pup.svg" alt="" width="520" height="520">
+        <p class="door-tagline">The family photo album, kept at home.</p>
+    </div>
+    <div class="door-side">
+        <main class="door-card">
+            <p class="door-brand"><img src="common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+            <h1>Your passkeys</h1>
+            <p class="door-lede">A passkey signs you in with Face ID, a fingerprint or your device's PIN. Add one on each
+                device you use.</p>
+            <ul id="passkeys-list" class="passkeys-list"></ul>
+            <form id="passkeys-form" hidden>
+                <label class="door-field">Name this device
+                    <input id="passkeys-name" name="name" maxlength="60" autocomplete="off" placeholder="My phone">
+                </label>
+                <button id="signin-passkey" type="button">Add a passkey on this device</button>
+            </form>
+            <p id="signin-said" class="door-said" role="alert"></p>
+            <p class="door-note"><a href="account">Back to My account</a> · <a href="/">Back to TagPup</a></p>
+        </main>
+        <footer class="door-footer"><a href="about">About</a> · <a href="privacy">Privacy</a> · <a href="terms">Terms</a></footer>
+    </div>
+    <script type="module" src="signin/passkeys.js"></script>
+</body>
+</html>

@@ -39,6 +39,16 @@ CARRIES_NOTHING = {
     ("/api/signout", "POST"): "ends the person's session; its reply is a status",
     ("/api/usage", "POST"): "what a page saw, reported; its reply is 204 and empty (test_recording_what_family_look_at "
                             "holds a hidden photo out of what is written)",
+    ("/passkeys", "GET"): "the passkeys page's own html: the same file for every person",
+    ("/account", "GET"): "My account's own html: the same file for every person",
+    ("/api/account", "GET"): "the person's own login, name, email and sessions: nothing of a photo",
+    ("/api/account/details", "POST"): "the person's own name and email set; its reply is a status",
+    ("/api/account/password", "POST"): "the person's own password changed; its reply is a status and a count",
+    ("/api/account/sign-out-elsewhere", "POST"): "the person's other sessions ended; its reply is a status and a count",
+    ("/api/passkeys", "GET"): "the person's own passkeys: names they gave and dates, nothing of a photo",
+    ("/api/passkeys/options", "POST"): "a passkey ceremony's options: the site's name and the person's login",
+    ("/api/passkeys/add", "POST"): "a passkey added to the person's own; its reply is a status and its id",
+    ("/api/passkeys/remove", "POST"): "one of the person's own passkeys removed; its reply is a status",
 }
 
 #: The rules asked whose reply tells nobody, a contributor either, anything of the hidden photos, each with why: every other
@@ -69,7 +79,10 @@ ASKS = {
         ({"section": "folders", "rows": '[{"id": "f", "kind": "folder", "value": "%s", "recursive": true}]'
           % t.folder.replace("\\", "\\\\")}, ("Hollowmere",)),
         ({"section": "people", "rows": '[{"id": "p", "kind": "person", "value": "%s"}]' % t.kin}, t.person_words)],
-    ("/api/library/recent-folders", "GET"): lambda t: [({}, ())],
+    ("/api/library/recent-folders", "GET"): lambda t: [
+        ({}, ()), ({"limit": "96"}, ()), ({"limit": "1", "offset": "1"}, ()),
+        ({"among": '{"kind": "keyword_only", "value": "%s"}' % HIDDEN}, (HIDDEN,)),
+        ({"among": '{"kind": "person", "value": "%s"}' % t.kin}, t.person_words)],
     ("/api/library/find", "GET"): lambda t: [({"path": path}, (word,)) for path, word in t.hidden_paths],
     ("/api/library/ids", "GET"): lambda t: [
         ({"kind": "all"}, ()), ({"kind": "keyword", "value": HIDDEN}, (HIDDEN,)),

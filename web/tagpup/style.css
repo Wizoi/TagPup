@@ -3288,23 +3288,42 @@ button.detail-value.clickable {
     text-decoration: none;
 }
 
-/* Recent (web/tagpup/recent-page.js; docs/plans/recent-folders.md): the folders of the photos taken last, a card each. */
+/* Recent (web/tagpup/recent-page.js; docs/plans/recent-redesign.md): the folders of the photos taken last. */
 
 body.recent-open .app-content { display: none; }
 
-.recent-page { flex: 1; overflow-y: auto; padding: 24px 28px; background: var(--bg-primary); color: var(--text-primary); }
-.recent-page[hidden] { display: none; }
-.recent-title { margin: 0 0 4px; font-size: 1.4rem; font-weight: 600; }
-.recent-said { margin: 0 0 16px; min-height: 1.2em; color: var(--text-secondary); }
-.recent-said.problem { color: var(--danger); }
-
-.recent-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
-.recent-card { display: flex; flex-direction: column; gap: 4px; padding: 0 0 10px; text-align: left; cursor: pointer;
-    background: var(--bg-secondary); color: inherit; border: 1px solid var(--border-color); border-radius: var(--radius);
-    overflow: hidden; font: inherit; }
-.recent-card:hover, .recent-card:focus-visible { border-color: var(--text-secondary); }
-.recent-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; aspect-ratio: 4 / 1.1;
-    background: var(--photo-canvas); margin-bottom: 6px; }
-.recent-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.recent-name { padding: 0 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-when { padding: 0 10px; color: var(--text-secondary); font-size: 0.9rem; }
+/* The look is Home's (today.css: the page is a .today-page, its stage, pills, chips, cloud and prints Today's classes);
+   here only what a folder adds. */
+.recent-words { pointer-events: auto; }
+.recent-stage-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.recent-stage-actions .today-pill { height: 32px; }
+/* The collage beside the cover: its next picks, taped prints down the right. */
+.recent-prints { position: absolute; right: max(20px, 4vw); top: 76px; bottom: 56px; z-index: 2; display: grid;
+    grid-auto-rows: 1fr; gap: 18px; width: min(22%, 280px); }
+.recent-prints .today-print { aspect-ratio: 4 / 3; max-height: 100%; }
+.recent-said { padding-bottom: 4px; }
+/* The wall: a card a folder, lifted on hover or focus (none under Calm). */
+.recent-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px;
+    padding: 18px max(20px, 4vw) 12px; }
+.recent-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; cursor: pointer;
+    border: 1px solid var(--border-color); border-radius: var(--radius); background: var(--bg-secondary);
+    transition: transform var(--motion-standard) var(--ease-out), filter var(--motion-standard) var(--ease-out); }
+.recent-card:hover, .recent-card:focus-within { transform: translateY(-4px) scale(1.015); filter: var(--today-depth);
+    border-color: var(--accent); }
+.recent-page.calm .recent-card:hover, .recent-page.calm .recent-card:focus-within { transform: none; }
+.recent-cover { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0;
+    border-radius: var(--radius); overflow: hidden; background: var(--bg-tertiary); cursor: pointer; }
+.recent-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.recent-cover .today-play { pointer-events: none; }
+.recent-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.recent-strip img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
+.recent-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 0 2px; }
+.recent-name { flex: 1 1 100%; overflow: hidden; font-family: var(--today-words); font-size: var(--text-title);
+    text-overflow: ellipsis; white-space: nowrap; }
+.recent-chip { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent);
+    font-size: var(--text-caption); }
+.recent-count { color: var(--text-secondary); font-size: var(--text-small); }
+.recent-actions { display: flex; flex-wrap: wrap; gap: 6px; opacity: 0; transition: opacity var(--motion-standard) var(--ease-out); }
+.recent-card:hover .recent-actions, .recent-card:focus-within .recent-actions { opacity: 1; }
+.recent-foot { margin: 0; padding: 0 max(20px, 4vw) 40px; text-align: center; }
+.recent-foot .today-chip { padding: 6px 18px; font-size: var(--text-small); }

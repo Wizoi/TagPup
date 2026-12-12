@@ -29,9 +29,10 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 #: The two doors an app may be (tagpup.web.app.create_app's `door`).
 LOCAL_DOOR, REMOTE_DOOR = "local", "remote"
 DOORS = (LOCAL_DOOR, REMOTE_DOOR)
-#: The public door: a remote door on a port of its own that refuses the admin (tagpup.web.app.create_app's `public`), the
-#: one a proxy open to the internet forwards to (Tailscale Funnel, a tunnel); the remote door proper stays the private
-#: address, a tailnet's (the plan's Q5: the admin is never reachable from the open internet). Recorded as a session's door.
+#: The public door: a remote door on a port of its own where the admin is a contributor (tagpup.web.app.create_app's
+#: `public`, tagpup.web.auth), the one a proxy open to the internet forwards to (Tailscale Funnel, a tunnel); the remote
+#: door proper stays the private address, a tailnet's, where the admin's powers are (the plan's Q5, as the owner reshaped
+#: it 2026-12-12). Recorded as a session's door.
 PUBLIC_DOOR = "public"
 
 #: The headers a proxy adds to what it forwards (a reverse proxy, `tailscale serve`, a tunnel): a request carrying one
@@ -71,6 +72,7 @@ THIS_PC_ONLY = (
     ("/api/databases/create", "A library is made from this PC only: its root is this machine's"),
     # Before /api/accounts, which the remote door's admin reaches: the first entry a path is under is its own.
     ("/api/accounts/first-admin", "The admin account is made on this PC only"),
+    ("/api/accounts/sign-in-providers", "Sign-in with Google is set on this PC only"),
     ("/api/accounts", "Accounts are managed from this PC, or by the admin signed in"),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
     ("/api/browse-folder", _DESKTOP),
@@ -123,7 +125,7 @@ def door():
 
 
 def is_public():
-    """Is the app answering the request the public door: a remote door that refuses the admin (PUBLIC_DOOR)?"""
+    """Is the app answering the request the public door: a remote door where the admin is a contributor (PUBLIC_DOOR)?"""
     return bool(current_app.config.get("PUBLIC"))
 
 

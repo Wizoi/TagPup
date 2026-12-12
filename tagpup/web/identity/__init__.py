@@ -6,6 +6,11 @@ add-on is a module beside this one, chosen per door by TAGPUP_IDENTITY_<DOOR>, a
 identity header (`Cf-Access-*`, `Tailscale-User-*`). None is built yet: phase two's cut adds `cloudflare-access` and
 `tailscale`, each to the interface below. An add-on never grants a role, makes an account or opens a library; the
 person it names is matched to an account the admin made, and the core then issues its own session.
+
+OpenID Connect (`oidc`, "Continue with Google") is not one of these: no proxy vouches for anyone, TagPup runs the
+redirect to the provider and back itself (tagpup.web.auth's start and callback routes), and the add-on answers only
+whether the provider's ID token vouches for a verified email. It is set on this PC in the Users view, never by the
+environment, and ends the same way: the email matched to an account the admin made, then the core's session.
 """
 from typing import Mapping, Optional, Protocol, Union
 
