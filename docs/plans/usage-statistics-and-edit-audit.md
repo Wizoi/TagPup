@@ -33,7 +33,7 @@ batches.
 | The file | `tagpup/store/usage.py`, `data/usage/usage.db` (a folder of its own, as accounts: the picker offers every `.db` in `data/`); opened only through `tagpup.store.db` | Data | new |
 | Popular, people, quiet areas | `tagpup/services/usage.py` reads; folders from the library's `photo_folder` read-only at read time, so a moved photo counts in its folder now | Views | new |
 | Edit audit filters | `tagpup.services.journal` history: `by` (exists), plus operation kind, a date range and a folder | Data | existing: extended |
-| Admin screens | workbench: a Usage view (Popular, People); History gains the filter bar; Settings gains "Usage and privacy" | Views | new view, existing views extended |
+| Admin screens | a Usage entry on the left rail (`web/common/rail.js` RAIL_ENTRIES, at the foot above History, `needs: 'admin'`, a new `chart` icon in the sprite) opening the workbench's `#usage` view with three tabs: Popular, People, Recording; History gains the filter bar | Views, Integration (the rail) | new entry and view, History extended |
 
 ## The data model
 
@@ -75,7 +75,7 @@ days, about 60 MB; the family's real use will be a small part of that.
 - Admin only: the Usage view and its routes are ADMIN in `tagpup.web.auth.NEEDS`; viewers and contributors see no
   one's viewing, their own included (question 2).
 - The Privacy page at the remote door gains one plain paragraph: what is recorded, that the admin sees it, how long.
-- A setting "Record what people look at" (on by default once built; off records nothing), "Count this PC" (off), the
+- On Usage's Recording tab (owner, 2026-12-12: Usage is its own button on the rail, not a tab of another page): "Record what people look at" (on by default once built; off records nothing), "Count this PC" (off), the
   detail period, and "Clear recorded viewing" for one person or everyone. These are home settings, not a library's:
   they live in `usage.db`'s own settings table, written only by `services/usage.py`.
 - Withheld photos: a report naming a photo the person cannot see is dropped (`state.withheld()`), so the counts never
@@ -88,8 +88,8 @@ days, about 60 MB; the family's real use will be a small part of that.
    `POST /api/usage`, `web/common/usage.js`, wired into the library grid and the viewer (desktop and phone). Security
    review. Tests: two people browsing at once, a report during an update hand-over, a full queue, a withheld id, a
    forgotten photo.
-2. **See** (Views): the workbench Usage view (Popular with areas of interest and quiet areas, People with one person's
-   detail), Settings' Usage and privacy section, the Privacy page paragraph. Timed on photo_index.
+2. **See** (Views): the rail's Usage entry and its view (Popular with areas of interest and quiet areas, People with one person's
+   detail, Recording), the Privacy page paragraph. Timed on photo_index.
 3. **Audit**: History's filter bar (who, what, when, folder), "Show these photos in TagPup", and a photo's details line
    "Last changed by". Recent and On This Day get `usage.watch` here, after their threads merge.
 
