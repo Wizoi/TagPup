@@ -299,7 +299,7 @@ button:disabled {
     opacity: 0.4;
 }
 
-/* Tabs on a narrow phone (320-360 px): the labels a step smaller and the tabs without side padding, so
+/* Tabs on a narrow phone (320-380 px), four of them: the labels a step smaller and the tabs without side padding, so
    Collections is not cut off. */
 @media (max-width: 380px) {
     .tab {
@@ -344,6 +344,7 @@ button:disabled {
     --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z'/%3E%3C/svg%3E");
 }
 
+.tab[data-tab="recent"],
 .browse-section[data-section="folders"] {
     --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'/%3E%3C/svg%3E");
 }
@@ -1630,6 +1631,121 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
 .today-all {
     min-height: 2.25rem;
     margin-top: 0.75rem;
+}
+
+/* Recent (mobile-recent.js; docs/plans/recent-redesign.md, cut B): the newest folder's cover the screen's width, its
+   words on Today's foot; the cloud's chips one row that scrolls sideways (the one thing wider than the screen); a card a
+   folder, one column; theme colours only (web/common/theme.css). */
+.recent-screen {
+    padding: 0.75rem 1rem 1.5rem;
+}
+
+.recent-top-cover,
+.recent-card-cover {
+    position: relative;
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    padding: 0;
+    background-color: var(--photo-canvas);
+    border: none;
+    border-radius: var(--radius);
+}
+
+.recent-top-cover {
+    aspect-ratio: 4 / 5;
+    max-height: 70vh;
+}
+
+.recent-card-cover {
+    aspect-ratio: 4 / 3;
+}
+
+.recent-top-pic,
+.recent-card-cover img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.recent-card-cover .today-play {
+    pointer-events: none;
+}
+
+.recent-top-words {
+    position: absolute;
+    inset: auto 0 0 0;
+    display: grid;
+    gap: 0.25rem;
+    padding: 3rem 1rem 1rem;
+    color: var(--on-scrim);
+    text-align: left;
+    background: var(--today-foot, color-mix(in srgb, var(--scrim) 60%, transparent));
+}
+
+.recent-top-chip {
+    font-size: var(--text-caption);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.recent-top-title {
+    font-size: var(--text-title);
+    overflow-wrap: anywhere;
+}
+
+.recent-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.recent-actions .today-chip,
+.recent-chips .today-chip {
+    min-height: 2.25rem;
+}
+
+.recent-chips {
+    display: flex;
+    gap: 0.5rem;
+    margin: 1rem -1rem 0;
+    padding: 0 1rem 0.25rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+}
+
+.recent-chips .today-chip {
+    flex: none;
+    white-space: nowrap;
+}
+
+.recent-list {
+    display: grid;
+    gap: 1.25rem;
+    margin-top: 1rem;
+}
+
+.recent-card-about {
+    display: grid;
+    gap: 0.125rem;
+    margin-top: 0.5rem;
+}
+
+.recent-name {
+    overflow-wrap: anywhere;
+}
+
+.recent-when {
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+}
+
+.recent-said.problem-text {
+    color: var(--danger);
 }
 
 /* The story: over the bar and the tabs, the whole screen. */

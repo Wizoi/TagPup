@@ -15,6 +15,7 @@
  * the last, for the library still open, is drawn. A read that fails says so in a sentence.
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
+import { RECENT_LIMITS, heldReply, joinedReply, recentPath } from './common/recent-folders.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { leafOf } from './common/vocabulary.js';
 import { showHash } from './common/rail.js';
@@ -32,14 +33,13 @@ const byId = (id) => document.getElementById(id);
 /** The address's hash while Recent is open (the rail's Recent, web/common/rail.js RAIL_ENTRIES). */
 export const RECENT_HASH = '#recent';
 
-/** How many folders a page asks (the server's services.recent LIMITS), and where this browser keeps the choice. */
-export const LIMITS = [12, 24, 48, 96];
+/** Where this browser keeps how many folders a page asks (one of RECENT_LIMITS). */
 const LIMIT_KEY = 'tagpup.recent.limit';
 
 /** The choice this browser remembers, else the server's default. */
 function limitKept() {
     const kept = Number(window.localStorage.getItem(LIMIT_KEY));
-    return LIMITS.includes(kept) ? kept : 24;
+    return RECENT_LIMITS.includes(kept) ? kept : 24;
 }
 
 /** Leave Recent for the grid of `folder`'s own photos: its new place closes Recent; the grid already open under it is shown. */
@@ -86,7 +86,8 @@ function drawControls() {
         button.setAttribute('aria-pressed', String(Number(button.dataset.limit) === state.recent.limit));
     });
     const { reply } = state.recent;
-    byId('recent-more').hidden = !(reply && reply.more);
+    // Not offered while the list is read again from the top: the list it would page is on its way out.
+    byId('recent-more').hidden = !(reply && reply.more) || state.recent.reading;
 }
 
 /** Draw the reply the state holds: `added`, Show more's folders, are appended to the wall; else all is drawn anew. */
@@ -118,29 +119,31 @@ export function askRecent({ more = false } = {}) {
         state.recent.failed = '';
         return Promise.resolve();
     }
-    const { limit, among, reply } = state.recent;
+    const { limit, reply } = state.recent;
     const offset = more && reply ? reply.folders.length : 0;
-    const query = [`limit=${limit}`, `offset=${offset}`];
-    if (among) query.push(`among=${encodeURIComponent(JSON.stringify(among.source))}`);
+    const among = offset ? reply.among : state.recent.among;
+    state.recent.reading = !offset;
     byId('recent-page').setAttribute('aria-busy', 'true');
-    return api.fetch(`/api/library/recent-folders?${query.join('&')}`)
+    drawControls();
+    return api.fetch(recentPath(limit, offset, among))
         .then(res => api.answered(res, 'The recent folders could not be read.'))
         .then(answer => {
             if (!current(asked, library)) return;
             state.recent.failed = '';
+            state.recent.reading = false;
             if (offset) {
-                state.recent.reply = { ...reply, folders: [...reply.folders, ...answer.folders], more: answer.more,
-                    people: [...reply.people, ...answer.people] };
+                state.recent.reply = joinedReply(reply, answer);
                 state.recent.people = state.recent.reply.people;
                 return drawRecent(answer.folders);
             }
             if (answer.cloud) state.recent.cloud = answer.cloud;
-            state.recent.reply = answer;
+            state.recent.reply = heldReply(answer, among);
             state.recent.people = answer.people;
             return drawRecent();
         }, err => {
             if (!current(asked, library)) return;
             const said = failureSaid(err, 'The recent folders could not be read: the server did not answer.');
+            state.recent.reading = false;
             if (offset) {
                 // Show more failed: the folders drawn stay, the failure is said, Show more is offered again.
                 state.recent.failed = said;
@@ -201,7 +204,7 @@ export function wireRecent() {
         drawControls();
         askRecent();
     }));
-    byId('recent-more').addEventListener('click', () => askRecent({ more: true }));
+    byId('recent-more').addEventListener('click', () => { if (!state.recent.reading) askRecent({ more: true }); });
     byId('recent-cloud-all').addEventListener('click', () => narrow(null));
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);

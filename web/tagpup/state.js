@@ -226,13 +226,13 @@ export const state = {
     },
 
     // Recent (recent-page.js): whether it is open, `asked` the number of the request whose reply counts (a reply to an
-    // older one, or for a library left since, is dropped), `shown` the same for a folder's Slideshow ids (recent-wall.js), `reply` the one drawn (Show more's folders added to it), `failed`
+    // older one, or for a library left since, is dropped), `shown` the same for a folder's Slideshow ids (recent-wall.js), `reply` the one drawn (Show more's folders added to it; its `among` what it was asked for), `reading` a read from the top is out (Show more not offered), `failed`
     // the sentence of a read that failed; `limit` how many a page asks, `among` the cloud item it is narrowed to
     // ({source, named}) and `cloud` the first page's, kept while narrowed; `people` everyone on the picks drawn (the
     // export's names); `today` the device's day the chips were said against; the treatment and `calm`; the stage's
     // `slides` (folders), `at` and `timer`, and `opener` what opens a folder in Browse (recent-stage.js).
     recent: {
-        open: false, asked: 0, shown: 0, reply: null, failed: '', limit: 24, among: null, cloud: null, people: [], today: '',
+        open: false, asked: 0, shown: 0, reply: null, reading: false, failed: '', limit: 24, among: null, cloud: null, people: [], today: '',
         treatment: null, calm: false, slides: [], at: 0, timer: null, opener: null,
     },
 

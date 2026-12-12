@@ -86,6 +86,11 @@ export const state = {
     // place changed, is dropped), the collection open as its reply holds it (null on the list), and how many of its
     // photos' cards were drawn.
     collections: { asked: 0, reply: null, shown: 0 },
+    // Recent (mobile-recent.js): the asks numbered (a reply to an older one is dropped), the reply drawn (Show more's pages
+    // joined to it), whether one is out, the failure's sentence and whether it was Show more's; the cloud of the first page
+    // unnarrowed and the item the folders are narrowed to ({source, named}, or null); the device's day the chips are said
+    // against; this device's treatment (the export's); the slideshow's asks numbered (leaving the screen drops one out).
+    recent: { asked: 0, reply: null, busy: false, failed: '', failedMore: false, cloud: null, among: null, today: '', treatment: null, shown: 0 },
     // How many times the library list was asked for: a reply to an older ask is dropped.
     librariesAsked: 0,
 };

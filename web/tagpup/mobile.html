@@ -86,6 +86,20 @@
             </div>
         </section>
 
+        <!-- Recent (mobile-recent.js; docs/plans/recent-redesign.md, cut B): the newest folder large, the cloud's chips in a row
+             that scrolls sideways, a card a folder with Slideshow and Share, Show more. -->
+        <section id="recent-screen" class="screen recent-screen hidden" data-screen="recent">
+            <div id="recent-top" class="recent-top hidden"></div>
+            <div id="recent-chips" class="recent-chips hidden" aria-label="People and keywords of these folders"></div>
+            <button type="button" id="recent-all" class="today-chip today-all hidden" aria-pressed="true">Show all</button>
+            <div class="today-status">
+                <p id="recent-said" class="today-said recent-said" role="status"></p>
+                <button type="button" id="recent-retry" class="problem-retry hidden">Try again</button>
+            </div>
+            <div id="recent-list" class="recent-list"></div>
+            <button type="button" id="recent-more" class="browse-show hidden">Show more</button>
+        </section>
+
         <section class="screen hidden" data-screen="browse">
             <div id="browse-top">
                 <form id="browse-search" class="browse-search" role="search">
@@ -252,10 +266,11 @@
         </section>
     </main>
 
-    <!-- The bar of tabs (mobile-tabs.js), Today first: each opens its screen as a step of history; Collections the person's own
-         (mobile-collections.js). The Grid is Library's All photos, its Filter the chip above the grid. -->
+    <!-- The bar of tabs (mobile-tabs.js), Today first, Recent beside it: each opens its screen as a step of history; Collections
+         the person's own (mobile-collections.js). The Grid is Library's All photos, its Filter the chip above the grid. -->
     <nav id="tabs" class="tabs hidden" aria-label="Screens">
         <button type="button" class="tab" data-tab="today"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Today</span></button>
+        <button type="button" class="tab" data-tab="recent"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Recent</span></button>
         <button type="button" class="tab" data-tab="browse"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Library</span></button>
         <button type="button" class="tab" data-tab="collections"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Collections</span></button>
     </nav>
