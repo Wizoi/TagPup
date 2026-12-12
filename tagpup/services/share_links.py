@@ -3,8 +3,12 @@
 
 A link is made by the admin (the routes ask it: tagpup.web.auth.NEEDS) of a collection of their own, and **frozen**:
 `make` asks the one resolver, collections.photo_ids, with the library's hidden tag withheld, and keeps the photos among
-them (no clip: cut 3's), each id with its document id, as the link's items 1, 2, ... in the home's collections file (tagpup.store.share_links). Its token, 32 random bytes
-(secrets.token_urlsafe), is returned once and stored as its SHA-256 alone. A link ends when it expires (EXPIRY_DAYS,
+them (no clip: cut 3's), each id with its document id, as the link's items 1, 2, ... in the home's collections file
+(tagpup.store.share_links). Its token is HMAC-SHA256 of its id and made_at under the home's link secret (32 random
+bytes in a file beside the collections file, made by the first make: store.secret_in), base64url, and stored as its
+SHA-256: a lookup is by that hash, and the admin who made it may be given its address again (`address`; the plan's
+decision B-1, which can be flipped by giving tokens random again). Revoke and a new link give a new id, so a new
+address; Update link keeps it. A link ends when it expires (EXPIRY_DAYS,
 DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
 transaction); an ended link answers Ended (410), a token no link has NotFound (404).
 
@@ -40,10 +44,12 @@ items are frozen again from what the collection holds now, under the same token 
 collection's order, and the kept pictures of each item whose photo changed dropped. What the collection's page tells
 the admin of its link (`of_collection`) counts the photos Update link would add from the collection as the page has
 just resolved it: no second resolve.
-Nothing here logs or returns a token but `make`'s answer.
+Nothing here logs or returns a token but `make`'s and `address`'s answers.
 """
+import base64
 import datetime
 import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -61,7 +67,7 @@ from tagpup.services import settings as library_settings
 from tagpup.store import collections as collections_store
 from tagpup.store import share_links as store
 
-#: The bytes of a token (secrets.token_urlsafe: 43 characters of the URL-safe alphabet).
+#: The bytes of a token, and of a pass (secrets.token_urlsafe): 43 characters of the URL-safe alphabet.
 TOKEN_BYTES = 32
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 #: How long a link lives, in days, as the Share sheet offers it (None: until revoked), and the default.
@@ -83,6 +89,7 @@ NOTHING_TO_SHARE = "This collection holds no photo to share"
 HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
+NO_ADDRESS = "This link's address cannot be made again here: revoke it and make a new link"
 #: A passcode's length, as the Share sheet takes one.
 PASSCODE_LENGTH = (6, 64)
 PASSCODE = "A passcode is %d to %d characters" % PASSCODE_LENGTH
@@ -138,6 +145,12 @@ def _hash(token):
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
+def _token_of(secret, share_id, made_at):
+    """A link's token: HMAC-SHA256 of its id and made_at under the home's secret, base64url without padding."""
+    mac = hmac.new(secret, ("%d %s" % (share_id, made_at)).encode("ascii"), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
+
+
 def _file(data_folder):
     return collections_store.file_in(data_folder)
 
@@ -161,7 +174,7 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
     to its viewers only when `show_name` is True (written into the row, whatever the table's default). The token is in
-    this answer alone. Two at once on one collection are two links."""
+    this answer and `address`'s alone. Two at once on one collection are two links."""
     if days not in EXPIRY_DAYS:
         raise Refused(HOW_LONG)
     title = title.strip() if isinstance(title, str) else ""
@@ -174,15 +187,17 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
     if not frozen:
         raise Refused(NOTHING_TO_SHARE)
-    now, token = _now(), secrets.token_urlsafe(TOKEN_BYTES)
+    now, place = _now(), collections.file_of(library)
     expires_at = _text(now + datetime.timedelta(days=days)) if days else None
 
     def made(conn):
         if collections_store.one(conn, owner, library.file_key, collection_id) is None:
             raise NotFound(collections.NO_SUCH)   # deleted since it was read
-        return store.add(conn, _hash(token), collection_id, owner, _text(now), expires_at, title, frozen, passcode_hash,
-                         show_name is True)
-    share_id = collections_store.write(collections.file_of(library), made)
+        secret = store.secret_in(place, make=True)
+        share_id = store.add(conn, lambda made_id: _hash(_token_of(secret, made_id, _text(now))), collection_id, owner,
+                             _text(now), expires_at, title, frozen, passcode_hash, show_name is True)
+        return share_id, _token_of(secret, share_id, _text(now))
+    share_id, token = collections_store.write(place, made)
     _sweep(library.folder, now)
     return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at,
             "passcode": passcode_hash is not None}
@@ -246,6 +261,26 @@ def of_collection(library, owner, collection_id, ids):
         unheld = [photo_id for photo_id, _document in photos.shared_photos(library, [i for i in unheld if i in kept])]
     return {"id": row[0], "made_at": row[1], "expires_at": row[2], "title": row[3], "passcode": bool(row[4]),
             "show_name": bool(row[5]), "updated_at": row[6], "count": row[7], "new": len(unheld)}
+
+
+def address(data_folder, share_id, asker):
+    """{id, token, path}: the live link `share_id` that `asker` made, its token made again from the home's secret and
+    checked against its stored hash. NotFound for no such link or another's; Refused(ENDED) for one that ended;
+    Refused(NO_ADDRESS) when the token cannot be made again (the secret file gone or not this link's)."""
+    if not _an_id(share_id):
+        raise NotFound(NO_SUCH)
+    place = _file(data_folder)
+    row, made = collections_store.read(place, lambda cursor: (store.by_id(cursor, share_id),
+                                                              store.made_of(cursor, share_id)), nothing=(None, None))
+    if row is None or row[8] != asker:
+        raise NotFound(NO_SUCH)
+    if _ended(row, _now()):
+        raise Refused(ENDED)
+    secret = store.secret_in(place)
+    token = _token_of(secret, share_id, made[0]) if secret is not None else None
+    if token is None or not hmac.compare_digest(_hash(token), made[1]):
+        raise Refused(NO_ADDRESS)
+    return {"id": share_id, "token": token, "path": "/s/" + token}
 
 
 def revoke(data_folder, share_id):

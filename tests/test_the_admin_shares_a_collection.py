@@ -16,10 +16,10 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_opens_a_public_link import PublicLinks  # noqa: E402
-from test_the_remote_door import HOST, REMOTE, SIGNED  # noqa: E402
+from test_the_remote_door import HOST, PASSWORD, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
-from tagpup.services import photos, share_links  # noqa: E402
+from tagpup.services import accounts, photos, share_links  # noqa: E402
 from tagpup.web import share_routes  # noqa: E402
 
 
@@ -34,6 +34,10 @@ class TheAdminSharesACollection(PublicLinks):
     def update(self, share_id, client=None, base_url=LOCAL):
         reply = (client or self.local).post("/library/api/shares/update", base_url=base_url, headers=SIGNED,
                                             json={"id": share_id})
+        return reply.status_code, reply.get_json()
+
+    def address(self, share_id, client=None, base_url=LOCAL):
+        reply = (client or self.local).get("/library/api/shares/address", base_url=base_url, query_string={"id": share_id})
         return reply.status_code, reply.get_json()
 
     def link_of(self, collection_id):
@@ -69,6 +73,40 @@ class TheAdminSharesACollection(PublicLinks):
                 os.environ.pop("TAGPUP_PUBLIC_HOST", None)
                 _token, unnamed = self.link(collection=self.another_beach())
                 self.assertEqual((None, share_routes.NO_PUBLIC_NAME), (unnamed["address"], unnamed["note"]))
+
+    def test_the_sheet_opened_again_gives_the_address_its_admin_was_given(self):
+        token, made = self.link(collection=self.shore_kept)
+        self.assertNotIn(token, str(self.link_of(self.shore_kept)), "the collection's read carries no address")
+        with mock.patch.dict(os.environ, {"TAGPUP_PUBLIC_HOST": HOST}):
+            status, again = self.address(made["id"])
+        self.assertEqual((200, made["path"], REMOTE + made["path"]), (status, again["path"], again["address"]))
+        self.assertEqual(200, self.open(again["path"] + "/data").status_code, "the stranger opens it")
+        self.add_photo("Shore/kite.jpg", {})
+        self.assertEqual(200, self.update(made["id"])[0])
+        self.assertEqual(made["path"], self.address(made["id"])[1]["path"], "Update link keeps the address")
+        self.assertEqual(200, self.address(made["id"], client=self.warden, base_url=REMOTE)[0], "the admin signed in")
+        for client in (self.wren, self.tern, self.signed_in("warden", app=self.app(public=True))[0]):
+            self.assertEqual(403, self.address(made["id"], client=client, base_url=REMOTE)[0])
+        other = accounts.add_person(self.accounts, "osprey", "Osprey Lindqvist", is_admin=True).details["person_id"]
+        token_of_invite = accounts.invite(self.accounts, other).details["token"]
+        accounts.accept_invite(self.accounts, token_of_invite, PASSWORD, "test")
+        osprey, _ = self.signed_in("osprey")
+        self.assertEqual(404, self.address(made["id"], client=osprey, base_url=REMOTE)[0], "another admin's link")
+        self.assertEqual(404, self.address("x")[0])
+        key = os.path.join(self.home.data, "collections", "share-links.key")
+        with open(key, "rb") as handle:
+            kept = handle.read()
+        self.assertNotIn(token.encode("ascii"), kept)
+        os.remove(key)
+        self.assertEqual((400, share_links.NO_ADDRESS), (lambda s, b: (s, b["error"]))(*self.address(made["id"])),
+                         "the key gone: said, never a wrong address")
+        with open(key, "wb") as handle:
+            handle.write(kept)
+        self.local.post("/api/shares/revoke", base_url=LOCAL, headers=SIGNED, json={"id": made["id"]})
+        self.assertEqual((400, share_links.ENDED), (lambda s, b: (s, b["error"]))(*self.address(made["id"])))
+        _token, remade = self.link(collection=self.shore_kept)
+        self.assertNotEqual(made["path"], remade["path"], "Revoke and a new link: a new address")
+        self.assertEqual(remade["path"], self.address(remade["id"])[1]["path"])
 
     def test_a_collection_opened_tells_its_admin_of_its_link_and_a_viewers_has_none(self):
         self.assertIsNone(self.link_of(self.beach))

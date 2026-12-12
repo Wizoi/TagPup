@@ -179,7 +179,7 @@ NEEDS = {
                    "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
     # Public links: made of the admin's own collection in a library, listed and revoked for the home.
     **_each(ADMIN, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),
-    **_each(ADMIN, "/api/shares"),
+    **_each(ADMIN, "/api/shares /api/shares/address"),
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable "
@@ -218,7 +218,7 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
                                                 "/passkeys", "/api/passkeys", "/api/passkeys/options",
                                                 "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
-                                                "/api/shares/revoke"]
+                                                "/api/shares/address", "/api/shares/revoke"]
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 

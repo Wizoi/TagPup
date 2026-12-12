@@ -20,8 +20,8 @@ private, no-store`, but a picture `private, max-age=3600`, so no cache between k
 
 `admin`: the admin's JSON: POST /api/shares/make {collection, title, days, passcode, show_name} in the library the URL names (the token in
 this answer alone, with the address to give: the public door's, auth.public_address, never this PC's), POST
-/api/shares/update {id} (Update link, in the library the URL names), GET /api/shares (every link of the home), POST
-/api/shares/revoke {id}. ADMIN at the remote door, the capped admin of the public door refused; this PC's own at the
+/api/shares/update {id} (Update link, in the library the URL names), GET /api/shares/address?id= (a live link's address
+again, to the admin who made it: decision B-1), GET /api/shares (every link of the home), POST /api/shares/revoke {id}. ADMIN at the remote door, the capped admin of the public door refused; this PC's own at the
 local door (security.THIS_PC_ONLY).
 """
 import os
@@ -238,9 +238,24 @@ def share_make():
         link = share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
                                 body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"),
                                 body.get("show_name", False))
-        door = auth.public_address()
-        return dict(link, address=door + link["path"] if door else None, note=None if door else NO_PUBLIC_NAME)
+        return _addressed(link)
     return _answered(made)
+
+
+def _addressed(link):
+    """`link` ({path, ...}) with the address to give, the public door's, and a note when there is none."""
+    door = auth.public_address()
+    return dict(link, address=door + link["path"] if door else None, note=None if door else NO_PUBLIC_NAME)
+
+
+@admin.get("/api/shares/address")
+def share_address():
+    """A live link's address again, to the admin who made it; never logged (the query holds only its id)."""
+    def addressed():
+        asked = request.args.get("id", "")
+        share_id = int(asked) if asked.isascii() and asked.isdigit() and len(asked) < 20 else None
+        return _addressed(share_links.address(tagpup_config.data_dir(), share_id, actor.login()))
+    return _answered(addressed)
 
 
 @admin.post("/api/shares/update")

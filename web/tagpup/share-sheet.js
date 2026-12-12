@@ -2,9 +2,9 @@
  * Share publicly, a collection's (docs/plans/public-share-links.md, cut 2b): the sheet a collection's Share opens. The
  * admin (and this PC) sees, for a collection with no live link, its options -- a title, how long (1 day, 7 days, 30
  * days, or Never, which asks once more), "Show my name" (off), an optional passcode of 6 characters or more -- and Make
- * link; once made, the address to give (the public door's, as the server says: never this PC's) with Copy, shown only
- * then, since the server keeps the link's token only as a hash. A collection with a live link shows its options, how many
- * new photos it holds since it was shared, Update link and Revoke. Anyone else is told to ask the admin, and nothing is
+ * link; once made, the address to give (the public door's, as the server says: never this PC's) with Copy. A collection
+ * with a live link shows its address again with Copy (/api/shares/address, the admin's alone), its options, how many new
+ * photos it holds since it was shared, Update link and Revoke. Anyone else is told to ask the admin, and nothing is
  * made.
  *
  * One write at a time (state.sharing.busy): a second press while one is sent does nothing, so rapid clicks make one
@@ -71,8 +71,16 @@ function tell(text) {
     if (state.sharing.sheet) state.sharing.sheet.said.textContent = text || '';
 }
 
-/** The address made, with Copy: shown this once. */
+/** The address of a live link, as the server makes it again (/api/shares/address): its reply, or {error} said. */
+function addressOf(link) {
+    return api.fetch(`/api/shares/address?id=${encodeURIComponent(link.id)}`)
+        .then(res => api.answered(res, 'Its address could not be read.'))
+        .catch(err => ({ error: failureSaid(err, 'Its address could not be read.') }));
+}
+
+/** The link's address with Copy, or why there is none. */
 function addressBox(made) {
+    if (made.error) return buildElement('p', { className: 'share-note', text: made.error });
     const address = made.address || made.path;
     const field = buildElement('input', { className: 'share-address', attrs: { type: 'text', readonly: true, value: address, 'aria-label': 'The link' } });
     const copy = sheetButton('Copy', () => {
@@ -81,7 +89,7 @@ function addressBox(made) {
         copied.then(() => tell('The link is copied.'), () => tell('Press Ctrl+C to copy the selected link.'));
     }, true);
     return buildElement('div', { className: 'share-made' }, [
-        buildElement('p', { text: 'Give this address to the people you share with. Copy it now: it is shown only this once.' }),
+        buildElement('p', { text: 'Give this address to the people you share with.' }),
         buildElement('div', { className: 'share-address-row' }, [field, copy]),
         made.note ? buildElement('p', { className: 'share-note', text: made.note }) : null]);
 }
@@ -92,8 +100,7 @@ function linkParts(link, made) {
         link.expires_at ? `ends ${day(link.expires_at)}` : 'until revoked',
         link.passcode ? 'with a passcode' : 'no passcode', link.show_name ? 'shows your name' : 'does not show your name'];
     return [
-        made ? addressBox(made) : buildElement('p', { className: 'share-note',
-            text: 'Its address was shown when it was made and is not kept. To give it again, Revoke and make a new link.' }),
+        made ? addressBox(made) : null,
         buildElement('p', { text: (link.title ? `"${link.title}": ` : '') + facts.join(', ') + '.' }),
         link.new ? buildElement('p', { className: 'share-new', text: `${link.new.toLocaleString()} new photos since you shared.` }) : null,
         buildElement('div', { className: 'share-actions' }, [
@@ -119,12 +126,16 @@ function draw(kept, link, made = null) {
     replaceContent(sheet.body, ...(link ? linkParts(link, made) : newLinkParts(kept)));
 }
 
-/** The collection read again and the sheet drawn from it, `said` then said (the server's sentence when it is gone). */
+/**
+ * The collection read again and the sheet drawn from it, a live link with its address (`made`'s, or asked again), `said`
+ * then said (the server's sentence when it is gone).
+ */
 function redraw(kept, said, made = null) {
-    return readCollections(openedPath(kept.id)).then(reply => {
-        draw(kept, reply.link, made);
-        tell(said);
-    }, err => {
+    return readCollections(openedPath(kept.id)).then(reply => (reply.link && !made ? addressOf(reply.link) : Promise.resolve(made))
+        .then(given => {
+            draw(kept, reply.link, given);
+            tell(said);
+        }), err => {
         if (state.sharing.sheet) replaceContent(state.sharing.sheet.body);
         tell(failureSaid(err, 'The collection could not be read.'));
     });

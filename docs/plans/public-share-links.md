@@ -47,7 +47,7 @@ foothold on the signed-in app.
 
 | Attack | The defence | Its guard (a test, in the cut that builds it) |
 |---|---|---|
-| Guess a link | 32 bytes from `secrets.token_urlsafe` (192 bits after the prefix); stored as SHA-256 only, as sessions are | the token's length and alphabet; the file holds no token |
+| Guess a link | 32 bytes of HMAC-SHA256 of the link's id and made_at under the home's secret (32 random bytes in `collections/share-links.key`, made by the first make), base64url; stored as its SHA-256, which is still the lookup. Not "SHA-256 only": the address is recomputable by whoever holds the home's secret file and the collections file (decision B-1 below) | the token's length and alphabet; the collections file holds no token; the key gone, the address is refused, never a wrong one |
 | Try many links | An unknown token answers 404 like any other path; 30 unknown tokens from one address in 10 minutes refuse that address for 15 minutes (the sign-in limits' code, `services/accounts.py`) | the 31st try is refused |
 | Brute-force a passcode | 5 wrong passcodes for one link in 15 minutes lock that link's passcode for 15 minutes, for everyone; 20 from one address refuse the address. Passcode stored as scrypt, as passwords are. Right passcode gives a cookie for that link only (`__Host-tagpup-s`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/s/`, 24 hours) | the 6th try is refused even when right |
 | Reach another photo | No route under `/s/` takes a photo id, a path or a library. Each picture is `/s/<token>/i/<n>`: `n` is the item's place in the link's frozen list. The server looks up the link, then item `n`, then that photo's file: nothing a request says can name anything else | a request for `n` past the end, a photo id, `..`, and another link's `n` all answer 404 |
@@ -80,6 +80,19 @@ foothold on the signed-in app.
 4. **Default expiry.** Proposed: 30 days, with 1 day, 7 days and Never offered; Never asks once more.
 5. **Clips.** Proposed: included as stripped 1080p copies made when the link is made. *Alternative:* photos only in
    the first version.
+
+### Decided by the main session, 2026-12-12 (each can be flipped)
+
+- **B-1, the address again.** The admin who made a live link may see its address any time: the Share sheet asks
+  `GET /api/shares/address` (admin-only, never in `link` of `/api/collections/photos`, never logged). No new column:
+  the token is derived (the "Guess a link" row), Revoke and a new link give a new id and so a new address, Update link
+  keeps it. *To flip:* make tokens random again in `share_links.make` and drop the route; links made since stay
+  addressable until revoked.
+- **B-2, one live link a collection.** Make link on a collection that has a live link is refused (409), checked in
+  the same write as the insert, so two tabs at once make one; the sheet shows the one there is. *To flip:* drop the
+  check in `share_links.make`.
+- **B-3, the public name is declared.** `TAGPUP_PUBLIC_HOST` names the public door; unset, Make link gives the path and
+  says why. Never guessed from `TAGPUP_REMOTE_HOSTS`.
 
 ## The viewer (mockups alongside)
 

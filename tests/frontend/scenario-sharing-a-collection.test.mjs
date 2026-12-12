@@ -1,7 +1,7 @@
 /**
  * Owner scenario (I36): the admin shares a collection (docs/plans/public-share-links.md, cut 2b; web/tagpup/share-sheet.js,
  * web/workbench/links.js). A collection's Share opens the sheet: its options, Make link (rapid clicks make one link), the
- * address the server gave shown once with Copy; Never asks once more; a collection deleted meanwhile is said in the
+ * address the server gave with Copy, and again with Copy when the sheet is opened later; Never asks once more; a collection deleted meanwhile is said in the
  * server's sentence. A collection with a live link shows it, Update link and Revoke; one opened that holds photos its link
  * does not says how many, with Update link (rapid clicks one update). A viewer is told to ask the admin and nothing is
  * sent. The workbench's Public links lists the live links with Revoke (asked first) and the ended ones greyed.
@@ -27,6 +27,7 @@ async function collectionsPage(t, { link = null, can = null, made = MADE } = {})
     .on("/api/databases", { databases: ["birch-lane"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
+    .on("/api/shares/address", { id: 9, token: "t", path: "/s/t", address: "https://photos.example.org/s/t", note: null })
     .on("/api/shares/make", () => { shared = made.error ? null : { ...LINK, passcode: false, new: 0 }; return made; })
     .on("/api/shares/update", { added: 3, removed: 0, count: 5 })
     .on("/api/collections/photos", () => opened(shared))
@@ -45,7 +46,7 @@ async function collectionsPage(t, { link = null, can = null, made = MADE } = {})
 }
 
 describe("Share publicly, a collection's sheet", () => {
-  test("Make link: rapid clicks make one link, and the address the server gave is shown once with Copy", async (t) => {
+  test("Make link: rapid clicks make one link, and the address the server gave is shown with Copy", async (t) => {
     const ctx = await collectionsPage(t);
     await ctx.press(ctx.share());
     const make = ctx.inSheet("Make link");
@@ -56,8 +57,24 @@ describe("Share publicly, a collection's sheet", () => {
     assert.deepEqual(ctx.server.lastBody("/api/shares/make"),
       { collection: 1, title: "Harbour summer", days: 30, show_name: false, passcode: null });
     assert.equal(ctx.sheet().querySelector(".share-address").value, "https://photos.example.org/s/t");
-    assert.match(ctx.sheet().textContent, /shown only this once/);
     assert.ok(ctx.inSheet("Copy") && ctx.inSheet("Revoke") && ctx.inSheet("Update link"));
+    assert.equal(ctx.server.calls.filter((c) => c.url.includes("/api/shares/address")).length, 0, "the made address, not asked again");
+  });
+
+  test("a shared collection's sheet opened later shows its address again with Copy", async (t) => {
+    const ctx = await collectionsPage(t, { link: LINK });
+    await ctx.press(ctx.share());
+    assert.equal(ctx.sheet().querySelector(".share-address").value, "https://photos.example.org/s/t");
+    assert.ok(ctx.inSheet("Copy") && ctx.inSheet("Update link") && ctx.inSheet("Revoke"));
+    assert.ok(ctx.server.calls.some((c) => c.url.includes("/api/shares/address?id=9") && c.method === "GET"));
+  });
+
+  test("a live link whose address cannot be made again says the server's sentence", async (t) => {
+    const ctx = await collectionsPage(t, { link: LINK });
+    ctx.server.first("/api/shares/address", answer(400, { success: false, error: "This link's address cannot be made again here" }));
+    await ctx.press(ctx.share());
+    assert.equal(ctx.sheet().querySelector(".share-address"), null);
+    assert.match(ctx.sheet().textContent, /cannot be made again here/);
   });
 
   test("Never asks once more, and a short passcode is refused before anything is sent", async (t) => {
