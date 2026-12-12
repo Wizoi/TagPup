@@ -436,6 +436,8 @@ class FaceRows(tuple):
         grouping, grouped = self.by_person
         if grouped is None:   # nobody named: a row a face, no column
             return np.zeros((len(np.atleast_2d(vectors)), 0 if only is None else len(only)), dtype=np.float32)
+        if only is not None and len(set(only)) != len(only):
+            raise ValueError("a person's column is asked once")   # one position, one column: the masks would miss a copy
         positions = None if only is None else grouping.segments(only)
         similarities = np.atleast_2d(vectors) @ (grouped if positions is None else grouped[positions]).T
         local = None

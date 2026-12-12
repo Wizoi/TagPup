@@ -205,6 +205,8 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
         whole = rows.likeness(asked, asked_years, asked_photos)
         for only in ([0], [2], [1, 2], [2, 0]):
             np.testing.assert_array_equal(whole[:, only], rows.likeness(asked, asked_years, asked_photos, only=only))
+        with self.assertRaises(ValueError):   # a column twice would leave its own photo unmasked in one copy
+            rows.likeness(asked, asked_years, asked_photos, only=[2, 2])
 
     def test_with_nobody_sought_the_faces_past_the_cap_are_chosen_by_the_likeness_the_grid_shows(self):
         # Two unnamed faces of 2020 on photos naming nobody, room for one. The one at 10 degrees from Wren's child face is
