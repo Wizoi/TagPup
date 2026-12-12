@@ -25,8 +25,14 @@ tagpup.services.passkeys'.
 A provider's sign-in ("Continue with Google", OpenID Connect) is a ceremony of the file too: its state the ceremony's id,
 its nonce, PKCE verifier and where to go after kept in the row with the hash of the browser's binding cookie. Whether
 the provider vouches for a verified email is the caller's to say (tagpup.web.identity.oidc, through `check`); the
-email is matched case-folded to an account the admin made, never one made, under the address's limit, into the same
-`_open_session`.
+email is matched case-folded to an account, under the address's limit, into the same `_open_session`. An email no account
+has asks to join (docs/plans/ask-to-join-with-google.md): a person made with no library, their provider account bound and
+`asked_at` set, at most ASKING_LIMIT asking at once, and no session; the admin lets them in (`let_in`) or turns them
+away (`disable`). A ceremony begun from an invite's welcome page carries the invite's hash, and its way back binds that
+provider account and its email to the invited person, spending the invite in the same write.
+
+No library, no session: `_open_session`, where every way in ends, opens none for a person who is not an admin and holds
+no library, answering `_Shut` (WAITING while they ask to join, NO_ACCESS otherwise) instead.
 """
 import base64
 import contextlib
@@ -269,8 +275,8 @@ def people(path):
     """Everyone with an account, by login, for the Users page: dicts of id, login, display_name, email, admin, grants
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
     None) and locked (the
-    sign-in limit holds their login now, in this process). [] when the file is not there yet; Unavailable when it
-    cannot be read."""
+    sign-in limit holds their login now, in this process), asked (when they asked to join, or None: not asking). [] when
+    the file is not there yet; Unavailable when it cannot be read."""
     if not os.path.exists(path):   # unbounded: the home's accounts file, not a photo
         return []
     rows, grants = store.read(path, lambda cur: (store.everyone(cur), store.every_grant(cur)))
@@ -282,8 +288,15 @@ def people(path):
         held.setdefault(person_id, {})[library] = role
     return [{"id": row[0], "login": row[1], "email": row[2], "display_name": row[3], "admin": bool(row[4]),
              "disabled": row[5], "has_password": bool(row[6]), "passkeys": row[8], "last_seen": row[7],
-             "locked": row[1] in locked,
+             "locked": row[1] in locked, "asked": row[9],
              "grants": held.get(row[0], {})} for row in rows]
+
+
+def asking(path):
+    """How many people are asking to join (the rail's count on Users): asked, not let in, not turned away. Read with
+    this PC's owner, in the same read and kept as long (this_pcs_owner): every page's /api/me asks it. 0 when the file
+    is not there yet, None when it cannot be read within OWNER_READ_WAIT."""
+    return _owner_look(path)[1]
 
 
 def person_by_identity(path, email=None, login=None):
@@ -308,17 +321,22 @@ def this_pcs_owner(path):
     """The person this PC acts as (tagpup.web.auth.acting; owner, 2026-12-12): the home's first admin made who is not
     disabled. None when there is none, the file is not there yet, or it cannot be read within OWNER_READ_WAIT
     (logged): this PC unnamed. Kept OWNER_KEPT seconds, or until this process writes an accounts file."""
+    return _owner_look(path)[0]
+
+
+def _owner_look(path):
+    """(this PC's owner, how many ask to join), kept OWNER_KEPT seconds or until this process writes an accounts file."""
     home, now, writes = paths.key(path), _tick(), store.writes()
     with _owner_guard:
         kept = _owner_kept.get(home)
     if kept is not None and kept[0] == writes and kept[1] > now:
         return kept[2]
     try:
-        found = None if not os.path.exists(path) else store.read(   # unbounded: the home's accounts file
-            path, lambda cur: _person(cur, store.first_admin(cur)), timeout=OWNER_READ_WAIT)
+        found = (None, 0) if not os.path.exists(path) else store.read(   # unbounded: the home's accounts file
+            path, lambda cur: (_person(cur, store.first_admin(cur)), store.asking(cur)), timeout=OWNER_READ_WAIT)
     except Unavailable as e:
         logger.warning("This PC acts as no one: %s", e)
-        found = None
+        found = (None, None)
     with _owner_guard:
         _owner_kept[home] = (writes, now + OWNER_KEPT, found)
     return found
@@ -382,7 +400,10 @@ def viewing_event(path, kind, detail=None, by=None, address=None):
     return store.write(path, run)
 
 
-def _add(path, login, display_name, email, is_admin, grants, password, make, by, address):
+def _add(path, login, display_name, email, is_admin, grants, password, make, by, address, subject=None):
+    """A person written. With `subject` (`<provider> <sub>`), one who asks to join by that account: their login `login`
+    made unique, refused with a `_Shut` code in details["said"] when the email is someone's already (`waiting` while
+    they ask, `turned-away` once disabled) or ASKING_LIMIT are asking."""
     result = Result(attempted=1)
     login, email = _folded(login or ""), _folded(email) or None
     why = _person_refusal(login, display_name, email) or (password_refusal(password, login) if make else None)
@@ -400,15 +421,30 @@ def _add(path, login, display_name, email, is_admin, grants, password, make, by,
     def add(conn):
         if make and store.count_people(conn):
             return "There is an account already: the first admin is made once."
-        if store.person(conn, login=login) or (email and store.person(conn, email=email)):
+        made = login
+        if subject is not None:
+            row = store.person(conn, email=email)   # two sign-ins of one new account at once: the second reads the first's
+            if row is not None:
+                return _Shut("turned-away" if row["disabled_at"]
+                             else "waiting" if store.asked_at(conn, row["id"]) else "failed")
+            if store.asking(conn) >= ASKING_LIMIT:
+                return _Shut("full")
+            made = store.free_login(conn, login)
+        elif store.person(conn, login=login) or (email and store.person(conn, email=email)):
             return "That login or email is someone's already."
-        person_id = store.add_person(conn, login, email, display_name.strip(), is_admin, _text(now), hashed)
+        person_id = store.add_person(conn, made, email, display_name.strip(), is_admin, _text(now), hashed, subject)
         for library, role in keys.items():
             store.set_grant(conn, person_id, library, role)
-        _event(conn, now, person_id, "added", address, ("admin " if is_admin else "") + _by(by))
+        if subject is None:
+            _event(conn, now, person_id, "added", address, ("admin " if is_admin else "") + _by(by))
+        else:
+            _event(conn, now, person_id, "asked to join", address, "by %s" % subject.partition(" ")[0])
         return person_id
     answer = store.write(path, add, make=make)
-    if isinstance(answer, str):
+    if isinstance(answer, _Shut):
+        result.refuse(SAID[answer.code])
+        result.details["said"] = answer.code
+    elif isinstance(answer, str):
         result.refuse(answer)
     else:
         result.changed = 1
@@ -446,7 +482,9 @@ def _change(path, person_id, change, by, address):
 
 
 def set_grant(path, person_id, library, role, by=None, address=None):
-    """The person's role in the library of that file name set to VIEWER or CONTRIBUTOR, or taken away (None)."""
+    """The person's role in the library of that file name set to VIEWER or CONTRIBUTOR, or taken away (None). A role
+    given to one asking to join ends their asking in the same write (one who asks holds no library), as Let in does,
+    but a turned-away one stays disabled."""
     key = _library_key(library)
     if key is None or role not in ROLES + (None,):
         result = Result(attempted=1)
@@ -456,7 +494,9 @@ def set_grant(path, person_id, library, role, by=None, address=None):
     def change(conn, now):
         changed = store.set_grant(conn, person_id, key, role)
         if changed:
-            _event(conn, now, person_id, "role changed", address, "%s %s %s" % (key, role or "removed", _by(by)))
+            ended = role is not None and store.let_in(conn, person_id, enable=False)
+            _event(conn, now, person_id, "role changed", address, "%s %s %s%s" % (
+                key, role or "removed", _by(by), ", no longer asking to join" if ended else ""))
         return changed
     return _change(path, person_id, change, by, address)
 
@@ -505,6 +545,64 @@ def disable(path, person_id, by=None, address=None):
             _event(conn, now, person_id, "disabled", address, _by(by))
         return changed
     return _change(path, person_id, change, by, address)
+
+
+def let_in(path, person_id, grants, by=None, address=None):
+    """The person who asked to join let in: their role in each library of `grants` ({library file name: VIEWER or
+    CONTRIBUTOR}, at least one) set and their asking ended, in one write; one turned away (asked, then disabled) is let
+    in the same way, the turn away undone. Changed: 0, nothing written, when they did not ask or are let in already (a
+    second press, another admin) or their request was removed (remove_request)."""
+    keys = {}
+    for library, role in (grants.items() if isinstance(grants, dict) else ()):
+        keys[_library_key(library) if isinstance(library, str) else None] = role
+    if not keys or None in keys or any(role not in ROLES for role in keys.values()):
+        return _refused(LET_IN_WHERE)
+
+    now = _now()
+
+    def run(conn):
+        row = store.person(conn, person_id=person_id)
+        if row is None or not store.let_in(conn, person_id):
+            return 0
+        for library, role in keys.items():
+            store.set_grant(conn, person_id, library, role)
+        _event(conn, now, person_id, "let in", address, "%s, %s%s" % (
+            ", ".join("%s %s" % pair for pair in sorted(keys.items())), _by(by),
+            ", turned away before" if row["disabled_at"] else ""))
+        return 1
+    result = Result(attempted=1)
+    result.changed = store.write(path, run)
+    return result
+
+
+#: Why Remove was refused: only a request to join is removed, never a person let in nor an admin.
+NOT_A_REQUEST = "Only someone who asked to join and was not let in can be removed."
+
+
+def remove_request(path, person_id, by=None, address=None):
+    """A request to join removed: one who asked, asking or turned away (asked_at set, never let in, never an admin),
+    deleted with their sessions, invites, ceremonies, passkeys and grants, so their name and email are kept no longer
+    (the privacy page's promise); the event `request removed` names only the domain their email was at. Asking again
+    afterwards is a fresh request. Changed: 0, nothing written, when they are gone already (a second press, another
+    admin); refused NOT_A_REQUEST for anyone else, a person let in in between among them."""
+    now = _now()
+
+    def run(conn):
+        row = store.person(conn, person_id=person_id)
+        if row is None:
+            return 0
+        if not store.remove_asker(conn, person_id):
+            return NOT_A_REQUEST
+        _event(conn, now, person_id, "request removed", address, "was at %s, %s" % (
+            (row["email"] or "").rpartition("@")[2] or "none", _by(by)))
+        return 1
+    answer = store.write(path, run)
+    result = Result(attempted=1)
+    if isinstance(answer, str):
+        result.refuse(answer)
+    else:
+        result.changed = answer
+    return result
 
 
 def invite(path, person_id, by=None, address=None):
@@ -721,9 +819,19 @@ def _expiry(now, created, person, keep):
     return _text(min(now + _lifetime(person, keep), created + MOST_SESSION))
 
 
+class _Shut(NamedTuple):
+    """No session: what the person is told, by its code (SAID). A way in that was right for a person who may not come
+    in (`waiting`, `no-access`), or a request to join or an invite that went no further."""
+    code: str
+
+
 def _open_session(conn, now, person, keep, door, user_agent, address, way):
     """A new session's token, its row written and the person's expired ones removed; its event names the door and the
-    way in (`password`, `passkey`)."""
+    way in (`password`, `passkey`, the provider). The one place every way in ends, so the one rule of who comes in: a
+    person who is not an admin and holds no library gets no session but `_Shut`, `waiting` while they ask to join (the
+    admin has not let them in), else `no-access`; nothing is written for it."""
+    if not person.is_admin and not person.roles:
+        return _Shut("waiting" if store.asked_at(conn, person.id) else "no-access")
     token = secrets.token_urlsafe(32)
     store.end_sessions_of(conn, person.id, expired_before=_text(now))
     store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
@@ -995,8 +1103,8 @@ def sign_in(path, login, password, door, keep=False, user_agent=None, address=No
             store.set_password(conn, person.id, again, None, was=stored)
         return _open_session(conn, now, person, keep, door, user_agent, address, "password")
     token = store.write(path, open_it)
-    if token is None:
-        result.refuse(FAILED)
+    if token is None or isinstance(token, _Shut):
+        result.refuse(FAILED if token is None else SAID[token.code])
         return result
     result.changed = 1
     result.details.update(token=token, person_id=found["id"])
@@ -1049,8 +1157,8 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
         _event(conn, now, person.id, "password set", address, "from an invite")
         return _open_session(conn, now, person, False, door, user_agent, address, "password")
     session_token = store.write(path, accept)
-    if session_token is None:
-        result.refuse(INVITE_GONE)
+    if session_token is None or isinstance(session_token, _Shut):   # no library: the password is set, the invite used
+        result.refuse(INVITE_GONE if session_token is None else SAID[session_token.code])
         return result
     result.changed = 1
     result.details.update(token=session_token, person_id=found["id"])
@@ -1223,8 +1331,8 @@ def sign_in_with_passkey(path, ceremony, credential, party, door, keep=False, us
             return None   # disabled, the passkey removed, or a later count used, while it was checked
         return _open_session(conn, now, person, keep, door, user_agent, address, "passkey")
     token = store.write(path, open_it)
-    if token is None:
-        return _refused(FAILED)
+    if token is None or isinstance(token, _Shut):
+        return _refused(FAILED if token is None else SAID[token.code])
     result = Result(attempted=1, changed=1)
     result.details.update(token=token, person_id=found["id"])
     return result
@@ -1273,10 +1381,11 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         store.end_sessions_of(conn, person.id)
         store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now))
         _event(conn, now, person.id, "passkey added", address, "%s, from an invite" % name)
-        return {"token": _open_session(conn, now, person, False, door, user_agent, address, "passkey")}
+        opened = _open_session(conn, now, person, False, door, user_agent, address, "passkey")
+        return opened if isinstance(opened, _Shut) else {"token": opened}
     answer = store.write(path, accept)
-    if isinstance(answer, str):
-        return _refused(answer)
+    if isinstance(answer, (str, _Shut)):
+        return _refused(answer if isinstance(answer, str) else SAID[answer.code])
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
     return result
@@ -1292,7 +1401,22 @@ PROVIDER_AWAY = "{} did not answer just now. Try again in a minute."
 PROVIDER_FAILED = "That {} sign-in did not go through. Try again, or use another way in."
 #: The sentences the sign-in page is sent back with, by their code (`/signin?said=`): a code, never a sentence, in the
 #: address, so a link cannot make the page say anything else.
-SAID = {"not-invited": NOT_INVITED, "away": PROVIDER_AWAY, "failed": PROVIDER_FAILED}
+#: What one who asked to join is told, again until the admin lets them in: no session (`_open_session`).
+WAITING = "Thanks, you've asked to join. The admin will let you in."
+#: What one the admin turned away (disabled) is told when they sign in with the provider again.
+TURNED_AWAY = "The admin hasn't let this account in."
+#: What a person who is not an admin and holds no library is told, by any way in: no session (`_open_session`).
+NO_ACCESS = "Your account has no library to show yet. Ask the admin to give you one."
+#: What a request to join answers while ASKING_LIMIT people are asking.
+NOT_TAKING_REQUESTS = "The admin is not taking requests to join just now. Try again another day."
+#: Why Let in was refused: it names the libraries and a role in each.
+LET_IN_WHERE = "To let someone in, choose a library and viewer or contributor for it."
+#: The most people asking to join at once: past it a request is refused (NOT_TAKING_REQUESTS), so a stranger cannot
+#: fill the Users view.
+ASKING_LIMIT = 20
+SAID = {"not-invited": NOT_INVITED, "away": PROVIDER_AWAY, "failed": PROVIDER_FAILED, "waiting": WAITING,
+        "turned-away": TURNED_AWAY, "no-access": NO_ACCESS, "full": NOT_TAKING_REQUESTS, "invite-gone": INVITE_GONE,
+        "email-taken": EMAIL_TAKEN}
 
 
 def _oidc(provider):
@@ -1311,30 +1435,41 @@ def _oidc_refused(code, label, values=None):
     return result
 
 
-def oidc_begin(path, provider, values, binding, address=None):
+def oidc_begin(path, provider, values, binding, address=None, invite=None):
     """A provider's sign-in begun: its ceremony written, carrying `values` (nonce, verifier, redirect_uri, next, keep)
-    and the hash of `binding`, the cookie the browser is given with it. Refused FAILED while the address is locked out,
-    has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending. Details: ceremony, the state the provider
-    hands back."""
+    and the hash of `binding`, the cookie the browser is given with it; with `invite`, an invite's token, the invite's
+    hash too, so the way back accepts that invite (sign_in_with_oidc). Refused FAILED while the address is locked out,
+    has begun BEGUN_LIMIT ceremonies, or PENDING_CEREMONIES are pending; INVITE_GONE (`said` invite-gone) for an invite
+    that cannot be used. Details: ceremony, the state the provider hands back."""
     if _locked(_keys(path, None, address)) or not _may_begin(path, address):
         return _refused(FAILED)
-    return _begin(path, _oidc(provider), None, None, json.dumps(dict(values, binding=_token_hash(binding))), None)
+    invite_hash = None if invite is None else _token_hash(invite)
+    if invite_hash is not None:
+        found = store.read(path, lambda cur: _invited(cur, invite_hash, _now()))
+        if found is None or found["disabled_at"]:
+            return _oidc_refused("invite-gone", "")
+    return _begin(path, _oidc(provider), None, invite_hash, json.dumps(dict(values, binding=_token_hash(binding))),
+                  None)
 
 
 def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_agent=None, address=None):
-    """A session for the email the provider vouches for, matched case-folded to an account the admin made (as
-    person_by_identity looks it up), under the sign-in limit of the address. `state` names the ceremony oidc_begin
+    """A session for the email the provider vouches for, matched case-folded to an account (as person_by_identity looks
+    it up), under the sign-in limit of the address; an email no account has asks to join (`_add` with the provider
+    account: no session, `waiting`, counted against the address as a failure is); a ceremony begun from an invite binds
+    the provider account and its email to the invited person and spends the invite in one write (`email-taken` when
+    another person has the email, `invite-gone` when the invite went first). `state` names the ceremony oidc_begin
     wrote, used once, and `binding` must be the cookie it was begun with. The provider account
     (`sub`) that first signs in by an email is kept with the person, and another one holding the address later is
     refused `not-invited` until the admin sets the email again (set_email). Only a callback of a ceremony this browser
     began is counted against the address: one with no binding cookie, or naming no ceremony there is, is refused with
     nothing counted or written (another site's <img> to the callback carries no cookie of ours, and must not lock the
-    address out of every way in), and another browser's ceremony is written as an event but not counted. `check(values)`, given the ceremony's values, is the provider's say: (email, sub, None) for a verified email
-    and the account's subject, else (None, None, why); it raises Unavailable when the provider does not answer. Details: token (given once), person_id, next,
+    address out of every way in), and another browser's ceremony is written as an event but not counted. `check(values)`, given the ceremony's values, is the provider's say: (email, sub, name, None) for a verified email (name: what it gives, or None)
+    and the account's subject, else (None, None, None, why); it raises Unavailable when the provider does not answer. Details: token (given once), person_id, next,
     keep. Refused with a SAID sentence, its code in details["said"]: an email no account has `not-invited`, a provider
-    that did not answer `away`, anything else `failed`, the disabled among them. At the public door the admin is let in,
-    and capped there as a password's sign-in is (Person.capped_here)."""
-    now, found, code = _now(), None, "failed"
+    that did not answer `away`, the disabled `turned-away`, one asking `waiting`, one with no library `no-access`,
+    anything else `failed`. At the public door the admin is let in, and capped there as a password's sign-in is
+    (Person.capped_here)."""
+    now, found, asked, code = _now(), None, None, "failed"
     if not isinstance(binding, str) or not binding:
         return _oidc_refused("failed", label)   # no browser of ours began it: nothing counted, nothing written
     used = _used(path, state, _oidc(provider), now)
@@ -1344,34 +1479,43 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
     if not hmac.compare_digest(values.get("binding", ""), _token_hash(binding)):
         _record_failure(path, None, address, "%s: another browser's ceremony" % provider)
         return _oidc_refused("failed", label)
+    invite_hash = used[1]
     keys = _keys(path, None, address)
     if not _admit(keys):
         return _oidc_refused("failed", label, values)   # the lock's own event was written when it locked
     try:
         try:
-            email, sub, why = check(values)
+            email, sub, name, why = check(values)
             why = why or ("not vouched for" if email is None or not sub else None)
         except Unavailable as e:
-            email, why, code = None, "the provider did not answer (%s)" % e, "away"
+            email, name, why, code = None, None, "the provider did not answer (%s)" % e, "away"
         if why is None:
             email, subject = _folded(email), "%s %s" % (provider, sub)
 
             def look(cur):
                 row = store.person(cur, email=email)
-                return row, (store.subject_of(cur, row["id"]) if row else None)
-            found, bound = store.read(path, look)
+                return (row, store.subject_of(cur, row["id"]), store.asked_at(cur, row["id"])) if row else (None,) * 3
+            found, bound, asked = (None, None, None) if invite_hash else store.read(path, look)
             other = bound not in (None, subject)
-            why = ("unknown email" if found is None else "disabled" if found["disabled_at"]
+            why = ("disabled" if found and found["disabled_at"]
                    else "another %s account than the first that signed in" % provider if other else None)
-            code = "not-invited" if found is None or other else code
+            code = "turned-away" if found and found["disabled_at"] else "not-invited" if other else code
     except BaseException:
         _settle(keys, failed=True)
         raise
-    locked = _settle(keys, failed=why is not None)
+    asks = why is None and not invite_hash and found is None
+    # A request, and each try of one still asking, counts against the address as a failure does: a stranger tries
+    # ADDRESS_LIMIT times, not without end.
+    locked = _settle(keys, failed=why is not None or asks or bool(asked))
     if why is not None:
         _record_failure(path, found, address, "%s: %s" % (provider, why), locked)
         return _oidc_refused(code, label, values)
+    if asks:
+        return _ask_to_join(path, provider, label, values, email, name, subject, address, locked)
     keep = values.get("keep") is True
+    if invite_hash:
+        return _opened(store.write(path, lambda conn: _accept_with_provider(
+            conn, now, invite_hash, email, subject, door, user_agent, address, provider)), label, values, False)
 
     def open_it(conn):
         row = store.person(conn, person_id=found["id"])
@@ -1379,14 +1523,58 @@ def sign_in_with_oidc(path, provider, label, state, binding, check, door, user_a
         if (person is None or row["email"] != email
                 or store.subject_of(conn, person.id) not in (None, subject)):
             return None   # disabled, or their email set again, while the provider was asked
-        store.bind_subject(conn, person.id, subject)
-        return _open_session(conn, now, person, keep, door, user_agent, address, provider)
-    token = store.write(path, open_it)
-    if token is None:
-        return _oidc_refused("failed", label, values)
+        opened = _open_session(conn, now, person, keep, door, user_agent, address, provider)
+        if not isinstance(opened, _Shut):
+            store.bind_subject(conn, person.id, subject)
+        return opened, person.id
+    return _opened(store.write(path, open_it), label, values, keep)
+
+
+def _opened(answer, label, values, keep):
+    """A provider's sign-in answered by its write: (token, person_id) signed in, else a `_Shut` or None (`failed`)."""
+    if answer is None or isinstance(answer, _Shut):
+        return _oidc_refused(answer.code if answer else "failed", label, values)
+    if isinstance(answer[0], _Shut):
+        return _oidc_refused(answer[0].code, label, values)
     result = Result(attempted=1, changed=1)
-    result.details.update(token=token, person_id=found["id"], next=values.get("next"), keep=keep)
+    result.details.update(token=answer[0], person_id=answer[1], next=values.get("next"), keep=keep)
     return result
+
+
+#: The longest login made from an email's local part, leaving room for the digits that make it unique.
+_ASKER_LOGIN = 56
+
+
+def _ask_to_join(path, provider, label, values, email, name, subject, address, locked):
+    """A request to join by the provider account `subject` whose verified `email` no account has: the person made
+    (`_add`, no library), named `name` as the provider gives it (else the email's local part), their login the local
+    part made unique; refused `waiting` either way, `turned-away` or `full` as `_add` says."""
+    local = email.partition("@")[0]
+    login = re.sub(r"[^\w.-]", "", local)[:_ASKER_LOGIN] or "guest"
+    shown = "".join(c for c in (name or "") if unicodedata.category(c) not in _UNSHOWN).strip()[:100].strip()
+    made = _add(path, login, shown or local[:100], email, False, None, None, False, None, address, subject=subject)
+    if locked:
+        _record_failure(path, None, address, "%s: asked to join" % provider, locked)
+    return _oidc_refused(made.details.get("said", "failed") if made.refused else "waiting", label, values)
+
+
+def _accept_with_provider(conn, now, invite_hash, email, subject, door, user_agent, address, provider):
+    """The invite of `invite_hash` accepted with the provider account `subject`, in the caller's write: its verified
+    `email` and the account bound to the invited person, the invite spent, their other sessions ended, then a session
+    (`_open_session`). `_Shut` `invite-gone` when the invite went first (a second browser), `email-taken` when another
+    person has the email; nothing is written for either."""
+    person = _person(conn, _invited(conn, invite_hash, now))
+    if person is None:
+        return _Shut("invite-gone")
+    holder = store.person(conn, email=email)
+    if holder is not None and holder["id"] != person.id:
+        return _Shut("email-taken")
+    if not store.use_invite(conn, invite_hash, _text(now)):
+        return _Shut("invite-gone")
+    store.bind_account(conn, person.id, email, subject)
+    store.end_sessions_of(conn, person.id)
+    _event(conn, now, person.id, "%s account bound" % provider, address, "from an invite, at %s" % email.rpartition("@")[2])
+    return _open_session(conn, now, person, False, door, user_agent, address, provider), person.id
 
 
 def events(path, person_id=None, newest=None):

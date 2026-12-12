@@ -91,3 +91,7 @@
 .users-note {
     color: var(--text-secondary);
 }
+
+/* The people asking to join, above the table. */
+.users-asking { margin-bottom: 1rem; }
+.users-asker { padding: 0.5rem 0; border-bottom: 1px solid var(--border-color); }

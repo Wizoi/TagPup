@@ -483,7 +483,8 @@ class AVersionOneAccountsFile(unittest.TestCase):
         path = accounts.file_in(home.data)
         with mock.patch.object(store, "SCHEMA_VERSION", 1):   # the version-1 code's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
-            made = accounts.add_person(path, "tamsin", "Tamsin Holloway").details["person_id"]
+            made = accounts.add_person(path, "tamsin", "Tamsin Holloway",
+                                       grants={"library.db": "viewer"}).details["person_id"]
             hashed = accounts.hash_password(PASSWORD)
             store.write(path, lambda conn: store.set_password(conn, made, hashed, "2026-12-11T09:00:00Z"))
             tokens = [accounts.sign_in(path, login, PASSWORD, "remote").details["token"]

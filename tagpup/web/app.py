@@ -61,7 +61,7 @@ SIGNIN = "signin"
 #: and terms a sign-in provider such as Google asks a published app for), which anyone may open; and the signed-in
 #: person's own account, /account, and their passkeys, /passkeys (tagpup.web.auth.NEEDS says which is whose).
 SIGNIN_PAGES = {"/signin": "index.html", "/welcome": "welcome.html", "/account": "account.html", "/about": "about.html",
-                "/privacy": "privacy.html", "/terms": "terms.html",
+                "/privacy": "privacy.html", "/terms": "terms.html", "/help": "help.html",
                 "/passkeys": "passkeys.html"}
 
 #: A page's own files and what they are sent as. They are never cached: a page that

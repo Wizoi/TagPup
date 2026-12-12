@@ -34,6 +34,8 @@ NOT_A_PATH = frozenset({
     # provider's sign-in: the page to go back to (a path of this site, auth._same_site_path, never a photo's), and the
     # sentence code and the provider it names
     "keep", "login", "password", "token", "next", "said", "by",
+    # an invite's token handed to Continue with Google from its welcome page
+    "invite",
     # the admin's Usage view (tagpup.web.usage_routes): a period, what to rank by, a person's login, and recording on or
     # off and whose viewing to clear (a page's offset is below)
     "period", "rank", "on", "who", "everyone",

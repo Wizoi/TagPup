@@ -65,6 +65,10 @@ COOKIE = "__Host-tagpup"
 OIDC_COOKIE = "__Host-tagpup-oidc"
 #: The header only web/common/api.js sends; a form of another site cannot (the plan's "CSRF").
 PAGE_HEADER = "X-TagPup"
+#: The writes a page of ours sends as a form, a navigation, which cannot carry PAGE_HEADER: let through without it only
+#: with an Origin, which the door checks is one of its own names (security.refusal) and the route that it is the very
+#: name the request came by (oidc_start_with_invite).
+FORM_POSTS = frozenset({("/api/signin/oidc/<provider>/start", "POST")})
 
 UNAVAILABLE = "Sign-in is unavailable"
 SIGN_IN_FIRST = "Sign in first"
@@ -105,7 +109,7 @@ _PAGE_FILES = ("/ /index.html /style.css /<name>.js /mobile.html /mobile.css /ma
 #: What each route needs at the remote door, by (rule, method). Anything else is refused there.
 NEEDS = {
     # The sign-in and welcome pages, their code, and the shared code, style, fonts and icons they load.
-    **_each(PUBLIC, "/signin /welcome /about /privacy /terms /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
+    **_each(PUBLIC, "/signin /welcome /about /privacy /terms /help /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
                     "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
                     "/common/icons/<name>.svg"),
     **_each(PUBLIC, "/api/signin /api/welcome", "POST"),
@@ -114,6 +118,8 @@ NEEDS = {
             "POST"),
     # "Continue with Google": which providers are set, the redirect to one, and the way back from it.
     **_each(PUBLIC, "/api/signin/providers /api/signin/oidc/<provider>/start /api/signin/oidc/<provider>/callback"),
+    # An invite accepted with a provider: the welcome page's form (FORM_POSTS), never a link.
+    **_each(PUBLIC, "/api/signin/oidc/<provider>/start", "POST"),
     # A public link's page, its data and pictures, and robots.txt: served at the public door only
     # (tagpup.web.share_routes).
     **_each(PUBLIC, "/s/ /s/<path:rest> /s/<token> /s/share.js /s/share.css /s/<token>/data /s/<token>/i/<int:n> "
@@ -182,7 +188,8 @@ NEEDS = {
     **_each(ADMIN, "/api/shares /api/shares/address"),
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
-    **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable "
+    **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
+                   "/api/accounts/remove-request "
                    "/api/accounts/sign-out-everywhere /api/accounts/email", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
@@ -365,11 +372,12 @@ class Door:
         if problem:
             return _answer(start_response, "403 FORBIDDEN", problem, "text/plain; charset=utf-8")
         method = environ.get("REQUEST_METHOD", "GET")
-        if method not in ("GET", "HEAD") and environ.get("HTTP_X_TAGPUP") != "1":
-            return _error(start_response, "403 FORBIDDEN", NOT_FROM_A_PAGE)
         path = environ.get("PATH_INFO") or "/"
         named = self.inner.named_in(path)
         rule = self._rule(named[1] if named else path, method)
+        if (method not in ("GET", "HEAD") and environ.get("HTTP_X_TAGPUP") != "1"
+                and not ((rule, method) in FORM_POSTS and not named and environ.get("HTTP_ORIGIN"))):
+            return _error(start_response, "403 FORBIDDEN", NOT_FROM_A_PAGE)
         if rule is None and ((named[1] if named else path) + "/").startswith(SHARED):
             # A public link's path at a door that serves none (the private one): the plain 404 an unknown link has,
             # never the sign-in page, whose `next=` would carry the token.
@@ -505,12 +513,18 @@ def me():
     name = os.path.basename(library.path) if library is not None else None
     if security.door() == security.LOCAL_DOOR:
         return jsonify({"success": True, "this_pc": True, "login": None, "display_name": "This PC", "admin": True,
-                        "roles": {}, "library": name, "role": accounts.ADMIN, "can": list(CAPABILITIES)})
+                        "roles": {}, "library": name, "role": accounts.ADMIN, "can": list(CAPABILITIES),
+                        "asking": _asking()})
     who = person()
     role = who.role_in(name) if name else (accounts.ADMIN if who.is_admin else None)
     return jsonify({"success": True, "this_pc": False, "login": who.login, "display_name": who.display_name,
                     "admin": who.is_admin, "capped": who.capped, "roles": dict(who.roles), "library": name, "role": role,
-                    "can": may(role)})
+                    "can": may(role), "asking": _asking() if who.is_admin else None})
+
+
+def _asking():
+    """How many people ask to join (the rail's count on Users), or None when the accounts file cannot be read."""
+    return accounts.asking(accounts_file())
 
 
 # ---- The remote door's own routes: signing in and out, an invite accepted ---------------------------------------------
@@ -687,6 +701,8 @@ _BINDING = re.compile(r"^[A-Za-z0-9_-]{43}$")
 #: What a start or a callback answers when the browser says another page fetched it (an image, a frame, a script):
 #: only a tap, a navigation, goes to the provider and back.
 NOT_A_NAVIGATION = "Continue with Google is opened by a tap on the sign-in page"
+#: What a start naming an invite answers unless it is the welcome page's own form: a link or another site's page.
+INVITE_BY_FORM = "An invite is accepted with Google from its welcome page"
 
 
 def _fetched_by_a_page():
@@ -748,10 +764,34 @@ def oidc_start(provider):
     """To the provider, to sign in with it: its ceremony begun (accounts.oidc_begin) and this browser bound to it by
     OIDC_COOKIE (one it has kept, so two taps make two ceremonies of one browser), and `next` (a path of this site) and
     `keep` ("1") kept for the way back. Anything that stops it, the provider not set or not answering among them, sends
-    the browser back to the sign-in page with its sentence."""
+    the browser back to the sign-in page with its sentence. One naming an invite is refused 403: an invite is accepted
+    only by the welcome page's form (oidc_start_with_invite), so a link cannot start it."""
     if _fetched_by_a_page():
         return responses.error(403, NOT_A_NAVIGATION)
-    next_path, keep = _same_site_path(request.args.get("next")), request.args.get("keep") == "1"
+    if "invite" in request.args:
+        return responses.error(403, INVITE_BY_FORM)
+    return _oidc_start(provider, _same_site_path(request.args.get("next")), request.args.get("keep") == "1", None)
+
+
+@routes.post("/api/signin/oidc/<provider>/start")
+def oidc_start_with_invite(provider):
+    """The welcome page's Continue with Google: its form, {"invite": the invite's token} in the body, never the
+    address. Begun as oidc_start, the invite's hash kept with the ceremony so the way back accepts that invite with this
+    Google account, and only when the form's Origin is the door's own name the request came by (door_address): another
+    site's form, or one with no Origin, is refused 403 with nothing begun."""
+    if _fetched_by_a_page():
+        return responses.error(403, NOT_A_NAVIGATION)
+    origin, base = (request.headers.get("Origin") or "").strip().lower(), door_address()
+    if base is None or origin != base.lower():
+        return responses.error(403, INVITE_BY_FORM)
+    invite = request.form.get("invite")
+    if not isinstance(invite, str) or not invite:
+        return _back_to_sign_in("invite-gone", provider)
+    return _oidc_start(provider, "/", False, invite)
+
+
+def _oidc_start(provider, next_path, keep, invite):
+    """A provider's ceremony begun, with `invite` (an invite's token) or None, and the browser sent to the provider."""
     settings, base = _configured(provider), door_address()
     if settings is None or base is None:
         return _back_to_sign_in("failed", provider, next_path)
@@ -764,18 +804,18 @@ def oidc_start(provider):
         began = accounts.oidc_begin(accounts_file(), provider, {"nonce": nonce, "verifier": verifier,
                                                                 "redirect_uri": redirect_uri, "next": next_path,
                                                                 "keep": keep},
-                                    binding, address=client_address(request.environ))
+                                    binding, address=client_address(request.environ), invite=invite)
     except Unavailable as e:
         logger.warning("%s: %s", UNAVAILABLE, e)
         return _back_to_sign_in("failed", provider, next_path)
+    if began.refused:
+        return _back_to_sign_in(began.details.get("said", "failed"), provider, next_path)
     try:
-        target = None if began.refused else oidc.start_url(provider, settings["client_id"], redirect_uri,
+        target = oidc.start_url(provider, settings["client_id"], redirect_uri,
                                                             began.details["ceremony"], nonce, verifier)
     except Unavailable as e:   # its ceremony is left to expire, counted as begun
         logger.warning("%s did not answer: %s", oidc.LABELS[provider], e)
         return _back_to_sign_in("away", provider, next_path)
-    if target is None:
-        return _back_to_sign_in("failed", provider, next_path)
     reply = redirect(target, code=302)
     reply.set_cookie(OIDC_COOKIE, binding, max_age=int(accounts.CEREMONY_LIFETIME.total_seconds()), path="/",
                      secure=True, httponly=True, samesite="Lax")
@@ -795,12 +835,12 @@ def oidc_callback(provider):
 
     def check(values):
         if not args.get("code"):
-            return None, None, "no code (cancelled at the provider, or refused there)"
+            return None, None, None, "no code (cancelled at the provider, or refused there)"
         try:
             return (*oidc.verified_email(provider, settings, args.get("code"), values["redirect_uri"], values["nonce"],
                                          values["verifier"]), None)
         except oidc.Refused as e:
-            return None, None, str(e)
+            return None, None, None, str(e)
     if settings is None:
         reply = _back_to_sign_in("failed", provider)
     else:

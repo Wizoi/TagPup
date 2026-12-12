@@ -71,6 +71,8 @@ ALLOWED = {
     "/api/accounts/invite": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/grant": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/disable": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/let-in": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/remove-request": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/sign-out-everywhere": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     # Decided from the code: not guarded (a folder's Time Shift is op shift of /api/library/bulk-edit, guarded whole).
     "/api/folder/rename-photos": "renames files and re-points the photo row by id; faces, tags and vectors follow the photo id, "

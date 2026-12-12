@@ -235,6 +235,24 @@ def remove_sign_in_provider():
     return _providers_reply(changed)
 
 
+@routes.post("/api/accounts/let-in")
+def let_in():
+    """{"person_id", "grants": {library file name: "viewer" | "contributor"}}: a person asking to join let in, their
+    roles set and their asking ended in one write. Changed: 0 when they were not asking (a second press)."""
+    body = _body()
+    grants = body.get("grants")
+    return _about_a_person(body.get("person_id"), lambda path, person_id, by, address: accounts.let_in(
+        path, person_id, grants, by, address))
+
+
+@routes.post("/api/accounts/remove-request")
+def remove_request():
+    """{"person_id"}: one who asked to join and was not let in (asking or turned away) removed with everything of
+    theirs. Changed: 0 when they are gone already; refused for anyone else."""
+    body = _body()
+    return _about_a_person(body.get("person_id"), accounts.remove_request)
+
+
 @routes.post("/api/accounts/disable")
 def disable():
     """{"person_id"}: they may no longer sign in, their sessions ended. The last admin who can sign in is refused."""

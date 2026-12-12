@@ -121,7 +121,7 @@ class AStranger(RemoteDoor):
         reply = self.get(client, "/library/mobile.html", query_string={"tab": "today"})
         self.assertEqual(302, reply.status_code)
         self.assertEqual("/signin?next=%2Flibrary%2Fmobile.html%3Ftab%3Dtoday", reply.headers["Location"])
-        for path in ("/signin", "/welcome", "/about", "/privacy", "/terms", "/signin/signin.js", "/common/api.js", "/common/theme.css"):
+        for path in ("/signin", "/welcome", "/about", "/privacy", "/terms", "/help", "/signin/signin.js", "/common/api.js", "/common/theme.css"):
             with self.subTest(path=path):
                 self.assertEqual(200, self.get(client, path).status_code)
 
@@ -590,7 +590,7 @@ class ThePublicDoor(RemoteDoor):
         """The homepage and privacy policy a sign-in provider asks a published app for, at the internet's door."""
         client = self.public().test_client()
         for path, words in (("/about", b"by invitation only"), ("/privacy", b"What is kept about you"),
-                            ("/terms", b"Terms of use")):
+                            ("/terms", b"Terms of use"), ("/help", b"asked to join")):
             with self.subTest(path=path):
                 reply = self.get(client, path)
                 self.assertEqual(200, reply.status_code)

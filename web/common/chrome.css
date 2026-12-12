@@ -355,3 +355,9 @@ button.rail-entry {
         min-height: 44px;
     }
 }
+
+/* The number of people asking to join, on the rail's Users (rail.js). */
+.rail-entry { position: relative; }
+.rail-count { position: absolute; top: 2px; right: 6px; min-width: 1.1rem; padding: 0 4px;
+    border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: 0.7rem;
+    line-height: 1.1rem; text-align: center; }

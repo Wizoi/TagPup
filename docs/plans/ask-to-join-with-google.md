@@ -11,11 +11,12 @@ Status: design, owner approved; one cut.
 | Mechanism | The ONE place it lives | Its owner | New or existing |
 |---|---|---|---|
 | A request to join: a person made by a Google sign-in whose verified email no account has | `accounts.sign_in_with_oidc` (the one Google path), through `_add` | Data | new: the person is made with no grants, their Google account bound, `asked_at` set |
-| Whether a person is asking (asked, never let in, not turned away) | `people.asked_at` (accounts file version 4, additive) | Data | new column; cleared by the admin's Let in, never by the person |
+| Whether a person is asking (asked, never let in, not turned away) | `people.asked_at` (accounts file version 4, additive; version 4 also adds `people.may_share INTEGER NOT NULL DEFAULT 0`, whether the admin lets the person make public links, its checks and switch another thread's) | Data | new column; cleared by the admin's Let in, never by the person |
 | Let in | the Users view's Asking to join list: a role in the libraries the admin picks (`set_grant`), then `asked_at` cleared, one write | Integration | existing `set_grant`, one new route `/api/accounts/let-in` |
-| Turn away | `disable` (existing): the person stays, so asking again answers the turned-away sentence, not a new request | Data | existing |
+| Turn away | `disable` (existing): the person stays, so asking again answers the turned-away sentence, not a new request; Let in undoes it in its one write | Data | existing |
+| Remove a request | `remove_request` (`/api/accounts/remove-request`): one who asked and was not let in (asking or turned away), deleted with every row of theirs; asking again is a new request | Data | new (security review) |
 | No library, no session | `_open_session`'s callers refuse a non-admin with no grant: `WAITING` while asking, `NO_ACCESS` otherwise | Data | new rule in the one place every way in ends |
-| The invite's welcome page: Continue with Google | `/api/signin/oidc/<provider>/start?invite=<token>`: the callback binds that Google account and its verified email to the invited person and spends the invite | Integration | new; the invite is the authority, so the Google email need not match one the admin typed |
+| The invite's welcome page: Continue with Google | `POST /api/signin/oidc/<provider>/start`, the welcome page's form with the token in its body and the door's own Origin (a GET naming an invite is refused): the callback binds that Google account and its verified email to the invited person and spends the invite | Integration | new; the invite is the authority, so the Google email need not match one the admin typed |
 
 Rules:
 - A request is made only at a remote door, only for a verified Google email, only when Google is configured. At most
@@ -28,8 +29,10 @@ Rules:
 - The Users view lists the people asking first, each with their email, when they asked, and Let in (libraries and a
   role, viewer by default) or Turn away. The rail's Users button shows their count.
 - A person the admin made with no library (as today) is answered `NO_ACCESS` at sign-in rather than an empty app.
-- The privacy page says that asking to join keeps your name and Google email until the admin removes it.
-- Events: `asked to join`, `let in` (libraries and role), `turned away` (disable's own).
+- The privacy page says that asking to join keeps your name and Google email, while you ask and if turned away, until
+  the admin removes them (Remove); let in, they are your account's. A role granted one who asks ends their asking.
+- Events: `asked to join`, `let in` (libraries and role), `turned away` (disable's own), `request removed` (the email's
+  domain only).
 
 Steady-state writer: a stranger's Google sign-in at a remote door makes the request; the admin's Let in or Turn away
 settles it; nothing is automatic and no command is run.

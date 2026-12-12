@@ -9,6 +9,12 @@
  * a person makes them and their invite; the one-time link is shown once, in a box with Copy, valid 7 days. Then the
  * newest events.
  *
+ * People asking to join (their own Continue with Google, docs/plans/ask-to-join-with-google.md) are listed first, each
+ * headed by their email (the name Google gives beneath it: a name can imitate a relative), when they asked, a role per
+ * library (none chosen: Let in is refused until one is) and Let in (POST /api/accounts/let-in, one write), Turn away
+ * (Disable, asked first) or Remove (POST /api/accounts/remove-request, asked first). Those turned away are listed next,
+ * with Let in (it undoes the turn away) and Remove. The table below holds everyone else.
+ *
  * On this PC, "Google sign-in": the Google client's id and secret (the secret write-only: the server says only whether
  * one is set), Save and Remove, with the addresses to give the client as its redirect addresses. Each person's Email,
  * the one their Google account is matched by, is set with Email.
@@ -167,6 +173,60 @@ function clearEmail(person) {
     });
 }
 
+function turnAway(person) {
+    return askYes(`Turn ${person.email} away? They are told the admin hasn't let them in.`, { yes: 'Turn away' })
+        .then(yes => {
+            if (!yes) return null;
+            return oneWrite(() => ask('/api/accounts/disable', { person_id: person.id })
+                .then(() => say(`${person.email} is turned away.`)));
+        });
+}
+
+function removeRequest(person) {
+    return askYes(`Remove ${person.email}'s request? Their name and email are deleted; asking again is a new request.`,
+        { yes: 'Remove' }).then(yes => {
+        if (!yes) return null;
+        return oneWrite(() => ask('/api/accounts/remove-request', { person_id: person.id })
+            .then(answer => say(answer.changed ? `${person.email}'s request is removed.` : 'Nothing to change.')));
+    });
+}
+
+/** One who asked to join: their email the heading, the name Google gives beneath it, a role per library (none chosen),
+ * Let in, and Turn away while they ask, Remove either way. */
+function asker(person, libraries) {
+    const roles = libraries.map(library => ({ library, select: roleSelect('', null) }));
+    const letIn = button('Let in', 'Let them in to the libraries chosen', () => {
+        const grants = {};
+        for (const { library, select } of roles) if (select.value) grants[library.file] = select.value;
+        oneWrite(() => ask('/api/accounts/let-in', { person_id: person.id, grants })
+            .then(answer => say(answer.changed ? `${person.email} is let in.` : 'Nothing to change.')));
+    }, 'btn-primary');
+    const when = person.asked.replace('T', ' ').replace('Z', ' UTC');
+    return buildElement('div', { className: 'users-asker', data: { person: person.id } }, [
+        buildElement('p', {}, [buildElement('strong', { text: person.email || person.login }), buildElement('br'),
+            buildElement('span', { className: 'users-muted', text: `Google's name for them: ${person.display_name}; `
+                + (person.disabled ? `turned away, asked ${when}` : `asked ${when}`) })]),
+        ...roles.map(({ library, select }) => buildElement('label', { className: 'users-grant' },
+            [buildElement('span', { text: library.name }), select])),
+        buildElement('div', { className: 'users-actions' }, [letIn,
+            ...(person.disabled ? [] : [button('Turn away', "They are told the admin hasn't let them in", () => turnAway(person))]),
+            button('Remove', 'Delete their request: their name and email are kept no longer', () => removeRequest(person))]),
+    ]);
+}
+
+/** The people who asked to join, first: those asking, then those turned away. */
+function askingList(asked, libraries) {
+    const asking = asked.filter(person => !person.disabled);
+    const away = asked.filter(person => person.disabled);
+    if (!asked.length) return null;
+    return buildElement('section', { className: 'users-asking' }, [
+        ...(asking.length ? [buildElement('h3', { text: `Asking to join (${asking.length})` }),
+            ...asking.map(person => asker(person, libraries))] : []),
+        ...(away.length ? [buildElement('h3', { text: `Turned away (${away.length})` }),
+            ...away.map(person => asker(person, libraries))] : []),
+    ]);
+}
+
 function personRow(person, data) {
     const you = person.id === data.you ? ' (you)' : '';
     const actions = person.disabled ? [] : [
@@ -191,7 +251,8 @@ function peopleTable(data) {
     return buildElement('table', { className: 'users-table' }, [
         buildElement('thead', {}, [buildElement('tr', {},
             ['Name', 'Email', 'Role per library', 'State', ''].map(text => buildElement('th', { text })))]),
-        buildElement('tbody', {}, data.people.map(person => personRow(person, data))),
+        buildElement('tbody', {}, data.people.filter(person => !person.asked)
+            .map(person => personRow(person, data))),
     ]);
 }
 
@@ -280,7 +341,8 @@ export function readUsers() {
             .then(providers => [data, answer, providers])).then(([data, answer, providers]) => {
         if (read !== u.reads || !u.parts) return;
         const body = data.first_admin ? [firstAdminForm()]
-            : [peopleTable(data), addForm(data.libraries), providers ? googleForm(providers) : null,
+            : [askingList(data.people.filter(person => person.asked), data.libraries),
+                peopleTable(data), addForm(data.libraries), providers ? googleForm(providers) : null,
                 buildElement('h3', { text: 'What happened' }), eventList(answer.events, data.people)];
         replaceContent(u.parts.body, ...body);
     }).catch(err => {

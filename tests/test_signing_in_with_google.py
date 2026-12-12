@@ -148,12 +148,20 @@ class GoogleDoor(unittest.TestCase):
         return reply
 
     def start(self, client, base=REMOTE, **query):
-        """The relative taps Continue with Google: where the browser is sent, and Google's authorization request."""
-        reply = client.get(START, base_url=base, query_string=query)
+        """The relative taps Continue with Google: where the browser is sent, and Google's authorization request. With
+        `invite`, from the welcome page: its form posted, the token in the body, the page's own Origin."""
+        invite = query.pop("invite", None)
+        reply = (client.get(START, base_url=base, query_string=query) if invite is None
+                 else self.from_the_welcome_page(client, invite, base))
         self.assertEqual(302, reply.status_code)
         target = reply.headers["Location"]
         asked = {key: values[0] for key, values in urllib.parse.parse_qs(urllib.parse.urlsplit(target).query).items()}
         return target, asked
+
+    def from_the_welcome_page(self, client, invite, base=REMOTE, origin=None):
+        """The welcome page's Continue with Google: a form posted to the start, as a browser sends one."""
+        return client.post(START, base_url=base, data={"invite": invite},
+                           headers={"Origin": base if origin is None else origin, "Sec-Fetch-Dest": "document"})
 
     def back(self, client, asked, code, base=REMOTE):
         return client.get(CALLBACK, base_url=base, query_string={"state": asked.get("state"), "code": code})
@@ -193,7 +201,7 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         page = browser.get("/api/signin/providers", base_url=REMOTE).get_json()
         self.assertEqual([{"name": "google", "label": "Continue with Google"}], page["providers"])
         target, asked = self.start(browser, next="/library/mobile.html?tab=today", keep="1")
-        self.assertEqual(("code", "openid email", "S256", CLIENT_ID, REMOTE + CALLBACK),
+        self.assertEqual(("code", "openid email profile", "S256", CLIENT_ID, REMOTE + CALLBACK),
                          (asked["response_type"], asked["scope"], asked["code_challenge_method"], asked["client_id"],
                           asked["redirect_uri"]), "the redirect address is the configured name the request came by")
         binding = browser.get_cookie(auth.OIDC_COOKIE, domain=HOST)
@@ -240,7 +248,7 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         self.assertEqual((200, 0), (again.status_code, again.get_json()["changed"]), "a write reports what it changed")
         self.assertEqual([None], [p["email"] for p in accounts.people(self.accounts) if p["login"] == "tamsin"])
         self.assertIn("email removed", [kind for _at, _w, kind, _a, _d in accounts.events(self.accounts, self.relative)])
-        self.said(self.with_google(self.app().test_client()), "not-invited")
+        self.said(self.with_google(self.app().test_client()), "waiting")
 
     def test_another_google_account_given_the_address_later_is_refused_until_the_admin_sets_it_again(self):
         """The first Google account that signs in is the person's (Google's `sub`); a different account that comes to
@@ -307,10 +315,9 @@ class ARelativeContinuesWithGoogle(GoogleDoor):
         target, asked = self.start(browser, next="/library/")
         self.assertEqual("select_account", asked["prompt"], "Google offers its account chooser")
         query = self.said(self.back(browser, asked, self.google.grant(asked, "tamsin.at.work@example.org")),
-                          "not-invited")
+                          "waiting")
         self.assertEqual(["/library/"], query["next"], "the page keeps where to go")
-        self.assertEqual("That Google account is not invited here: ask the person who runs this site for an invite.",
-                         self.sentence("not-invited"))
+        self.assertEqual(accounts.WAITING, self.sentence("waiting"), "the account no one has asks to join")
         self.assertEqual(401, self.me(browser).status_code)
         self.assertEqual(302, self.with_google(browser).status_code)
         self.assertEqual("tamsin", self.me(browser).get_json()["login"])
@@ -347,11 +354,31 @@ class AVersionTwoAccountsFile(unittest.TestCase):
         path = accounts.file_in(home.data)
         with mock.patch.object(store, "SCHEMA_VERSION", 2):   # the passkeys cut's own making
             accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD, email="ada.warden@example.org")
-            before = accounts.people(path)
+
+        def rows(cur):
+            return cur.execute("SELECT id, login, email, display_name, password_hash, is_admin FROM people").fetchall()
+        with mock.patch.object(store, "SCHEMA_VERSION", 2):
+            before = store.read(path, rows)
         web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR)
-        self.assertEqual(before, accounts.people(path))
-        self.assertIsNone(store.read(path, lambda cur: store.subject_of(cur, before[0]["id"])))
+        self.assertEqual(before, store.read(path, rows))
+        self.assertEqual([None], [person["asked"] for person in accounts.people(path)], "version 4: nobody asking")
+        self.assertIsNone(store.read(path, lambda cur: store.subject_of(cur, before[0][0])))
         self.assertIsNone(accounts.upgrade(path), "a second start finds it done")
+
+
+class AVersionThreeAccountsFile(unittest.TestCase):
+    def test_the_remote_door_brings_it_to_version_four_nobody_asking_and_nobody_sharing(self):
+        home = own_home.for_test(self)
+        self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": NAME}))
+        self.enterContext(accounts.cheap_hashing_for_tests())
+        path = accounts.file_in(home.data)
+        with mock.patch.object(store, "SCHEMA_VERSION", 3):   # the Google cut's own making
+            accounts.make_first_admin(path, "warden", "Ada Warden", PASSWORD)
+            accounts.add_person(path, "tamsin", "Tamsin Holloway", grants={"library.db": "viewer"})
+        web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR)
+        rows = store.read(path, lambda cur: cur.execute("SELECT login, asked_at, may_share FROM people ORDER BY id").fetchall())
+        self.assertEqual([("warden", None, 0), ("tamsin", None, 0)], rows)
+        self.assertEqual(0, accounts.asking(path))
 
 
 class _Reply:
@@ -564,6 +591,11 @@ class WhoMayNotComeInThisWay(GoogleDoor):
         me = self.me(pond, base=self.POND).get_json()
         self.assertEqual((False, True), (me["admin"], me["capped"]))
         self.assertEqual(403, pond.get("/library/api/accounts", base_url=self.POND).status_code)
+        for route in ("let-in", "remove-request"):
+            with self.subTest(route=route):
+                sent = pond.post("/library/api/accounts/" + route, base_url=self.POND, headers=SIGNED,
+                                 json={"person_id": self.relative, "grants": {"library.db": "viewer"}})
+                self.assertEqual(403, sent.status_code)
         private = self.app().test_client()
         self.assertEqual(302, self.with_google(private, email="ada.warden@example.org").status_code)
         me = self.me(private).get_json()
@@ -572,12 +604,207 @@ class WhoMayNotComeInThisWay(GoogleDoor):
 
     def test_a_disabled_person_is_refused(self):
         accounts.disable(self.accounts, self.relative)
-        self.refused_plainly()
-
-    def refused_plainly(self):
         browser = self.app().test_client()
-        self.said(self.with_google(browser))
+        self.said(self.with_google(browser), "turned-away")
         self.assertEqual(401, self.me(browser).status_code)
+
+
+class AStrangerAsksToJoin(GoogleDoor):
+    """docs/plans/ask-to-join-with-google.md: the owner sends the family address to a relative, who taps Continue with
+    Google; the relative is asked to wait, the owner sees them in Users on this PC and lets them in. A stranger does the
+    same and is turned away; asking again makes no second row."""
+    ROWAN = "rowan.pike+photos@example.org"
+
+    def asker(self):
+        return [p for p in accounts.people(self.accounts) if p["email"] == self.ROWAN]
+
+    def test_a_relative_asks_and_the_admin_lets_them_in(self):
+        browser = self.app().test_client()
+        self.said(self.with_google(browser, email=self.ROWAN, name="Rowan Pike"), "waiting")
+        self.assertEqual(accounts.WAITING, self.sentence("waiting"))
+        [person] = self.asker()
+        self.assertEqual(("rowan.pikephotos", "Rowan Pike", {}, False), (person["login"], person["display_name"],
+                                                                        person["grants"], person["has_password"]))
+        self.assertIsNotNone(person["asked"])
+        here = self.this_pc()
+        self.assertEqual(1, here.get("/api/me", base_url="http://localhost").get_json()["asking"])
+        self.said(self.with_google(browser, email=self.ROWAN), "waiting")
+        self.assertEqual(1, len(self.asker()), "asking again makes no second row")
+        body = {"person_id": person["id"], "grants": {"library.db": "viewer"}}
+        let = here.post("/api/accounts/let-in", base_url="http://localhost", json=body)
+        self.assertEqual((200, 1), (let.status_code, let.get_json()["changed"]))
+        again = here.post("/api/accounts/let-in", base_url="http://localhost", json=body)
+        self.assertEqual(0, again.get_json()["changed"], "a second press changes nothing")
+        self.assertEqual(0, here.get("/api/me", base_url="http://localhost").get_json()["asking"])
+        self.assertEqual(302, self.with_google(browser, email=self.ROWAN).status_code)
+        self.assertEqual(("rowan.pikephotos", {"library.db": "viewer"}),
+                         tuple(self.me(browser).get_json()[k] for k in ("login", "roles")))
+        kinds = [kind for _at, _w, kind, _a, _d in accounts.events(self.accounts, person["id"])]
+        self.assertEqual(["asked to join", "let in", "signed in"], kinds)
+
+    def test_a_stranger_turned_away_is_told_so_and_asking_again_makes_no_row(self):
+        self.said(self.with_google(self.app().test_client(), email=self.ROWAN), "waiting")
+        [person] = self.asker()
+        here = self.this_pc()
+        self.assertEqual(200, here.post("/api/accounts/disable", base_url="http://localhost",
+                                        json={"person_id": person["id"]}).status_code)
+        self.said(self.with_google(self.app().test_client(), email=self.ROWAN), "turned-away")
+        self.assertEqual(accounts.TURNED_AWAY, self.sentence("turned-away"))
+        self.assertEqual(1, len(self.asker()))
+
+    def test_the_admin_turns_a_relative_away_by_mistake_and_lets_them_in_after_all(self):
+        """Turn away is undone by Let in, in its one write: the turn away and the asking both end."""
+        browser = self.app().test_client()
+        self.said(self.with_google(browser, email=self.ROWAN), "waiting")
+        [person] = self.asker()
+        here = self.this_pc()
+        here.post("/api/accounts/disable", base_url="http://localhost", json={"person_id": person["id"]})
+        body = {"person_id": person["id"], "grants": {"library.db": "viewer"}}
+        let = here.post("/api/accounts/let-in", base_url="http://localhost", json=body)
+        self.assertEqual((200, 1), (let.status_code, let.get_json()["changed"]))
+        [person] = self.asker()
+        self.assertEqual((None, None, {"library.db": "viewer"}), (person["asked"], person["disabled"], person["grants"]))
+        self.assertEqual(0, here.post("/api/accounts/let-in", base_url="http://localhost", json=body).get_json()["changed"])
+        self.assertEqual(302, self.with_google(browser, email=self.ROWAN).status_code)
+        self.assertEqual({"library.db": "viewer"}, self.me(browser).get_json()["roles"])
+
+    def test_a_library_granted_one_who_asks_ends_their_asking(self):
+        """The Users table's grant (set_grant) on one asking is a let in by another way: they no longer ask, so the
+        rail stops counting them and Remove no longer reaches them."""
+        self.said(self.with_google(self.app().test_client(), email=self.ROWAN), "waiting")
+        [person] = self.asker()
+        here = self.this_pc()
+        granted = here.post("/api/accounts/grant", base_url="http://localhost",
+                            json={"person_id": person["id"], "library": "library.db", "role": "viewer"})
+        self.assertEqual((200, 1), (granted.status_code, granted.get_json()["changed"]))
+        self.assertIsNone(self.asker()[0]["asked"])
+        self.assertEqual(0, here.get("/api/me", base_url="http://localhost").get_json()["asking"])
+
+    def test_the_admin_removes_a_turned_away_stranger_who_then_asks_again_as_new(self):
+        """Remove deletes the request with every row of theirs, so the privacy page's 'until the admin removes them'
+        holds; the event names only the email's domain; a second press changes nothing; asking again is a fresh
+        request."""
+        self.said(self.with_google(self.app().test_client(), email=self.ROWAN), "waiting")
+        [person] = self.asker()
+        here = self.this_pc()
+        accounts.invite(self.accounts, person["id"])   # an invite of theirs, removed with them
+        here.post("/api/accounts/disable", base_url="http://localhost", json={"person_id": person["id"]})
+        body = {"person_id": person["id"]}
+        removed = here.post("/api/accounts/remove-request", base_url="http://localhost", json=body)
+        self.assertEqual((200, 1), (removed.status_code, removed.get_json()["changed"]))
+        self.assertEqual([], self.asker())
+
+        def theirs(cur):
+            return [cur.execute("SELECT COUNT(*) FROM %s WHERE person_id = ?" % table, (person["id"],)).fetchone()[0]
+                    for table in ("sessions", "invites", "ceremonies", "passkeys", "grants")]
+        self.assertEqual([0] * 5, store.read(self.accounts, theirs))
+        [(kind, detail)] = [(k, d) for _at, _w, k, _a, d in accounts.events(self.accounts, person["id"])
+                            if k == "request removed"]
+        self.assertTrue(detail.startswith("was at example.org, "), detail)
+        self.assertNotIn("rowan", detail)
+        self.assertEqual(0, here.post("/api/accounts/remove-request", base_url="http://localhost",
+                                      json=body).get_json()["changed"], "a second press changes nothing")
+        self.assertEqual(0, here.post("/api/accounts/let-in", base_url="http://localhost", json=dict(
+            body, grants={"library.db": "viewer"})).get_json()["changed"], "Let in after Remove changes nothing")
+        self.said(self.with_google(self.app().test_client(), email=self.ROWAN), "waiting")
+        [again] = self.asker()
+        self.assertNotEqual(person["id"], again["id"])
+        self.assertEqual((None, True), (again["disabled"], again["asked"] is not None))
+
+    def test_remove_reaches_only_a_request_never_one_let_in_nor_an_admin(self):
+        self.said(self.with_google(self.app().test_client(), email=self.ROWAN), "waiting")
+        [person] = self.asker()
+        here = self.this_pc()
+        here.post("/api/accounts/let-in", base_url="http://localhost",
+                  json={"person_id": person["id"], "grants": {"library.db": "viewer"}})
+        before = accounts.people(self.accounts)
+        for who in (person["id"], self.relative, self.admin):
+            with self.subTest(who=who):
+                refused = here.post("/api/accounts/remove-request", base_url="http://localhost", json={"person_id": who})
+                self.assertEqual((400, accounts.NOT_A_REQUEST), (refused.status_code, refused.get_json()["error"]))
+        self.assertEqual(before, accounts.people(self.accounts), "nothing deleted")
+
+    def test_two_callbacks_of_one_new_account_make_one_request(self):
+        first, second = self.app().test_client(), self.app().test_client()
+        _t, one = self.start(first)
+        _t, two = self.start(second)
+        self.said(self.back(first, one, self.google.grant(one, self.ROWAN)), "waiting")
+        self.said(self.back(second, two, self.google.grant(two, self.ROWAN)), "waiting")
+        self.assertEqual(1, len(self.asker()))
+
+    def test_a_stranger_cannot_fill_the_list(self):
+        self.enterContext(mock.patch.object(accounts, "ASKING_LIMIT", 2))
+        for n in range(2):
+            self.said(self.with_google(self.app().test_client(), email="caller%d@example.net" % n, sub=str(n)), "waiting")
+        self.said(self.with_google(self.app().test_client(), email="caller9@example.net", sub="9"), "full")
+        self.assertEqual(4, len(accounts.people(self.accounts)), "the admin, the relative and two asking")
+
+    def test_no_library_no_session_by_any_way_in(self):
+        """A person the admin made with no library sets their password from the invite and is told so, not let into
+        an empty app; the same by their password, until a library is granted."""
+        made = accounts.add_person(self.accounts, "wren", "Wren Pellow").details["person_id"]
+        token = accounts.invite(self.accounts, made).details["token"]
+        browser = self.app().test_client()
+        welcomed = browser.post("/api/welcome", base_url=REMOTE, headers=SIGNED, json={"token": token, "password": PASSWORD})
+        self.assertEqual((400, accounts.NO_ACCESS), (welcomed.status_code, welcomed.get_json()["error"]))
+        signed = browser.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "wren", "password": PASSWORD})
+        self.assertEqual((400, accounts.NO_ACCESS), (signed.status_code, signed.get_json()["error"]))
+        self.assertEqual(401, self.me(browser).status_code)
+        accounts.set_grant(self.accounts, made, "library.db", accounts.VIEWER)
+        self.assertEqual(200, browser.post("/api/signin", base_url=REMOTE, headers=SIGNED,
+                                           json={"login": "wren", "password": PASSWORD}).status_code)
+
+
+class AnInviteAcceptedWithGoogle(GoogleDoor):
+    """The invite's welcome page offers Continue with Google: the invite is the authority, so the Google account and its
+    verified email are bound to the invited person, whatever email the admin typed, and the invite is spent."""
+
+    def setUp(self):
+        super().setUp()
+        self.wren = accounts.add_person(self.accounts, "wren", "Wren Pellow", grants={"library.db": "viewer"}).details["person_id"]
+        self.token = accounts.invite(self.accounts, self.wren).details["token"]
+
+    def test_the_invited_person_continues_with_google_and_is_in(self):
+        browser = self.app().test_client()
+        self.assertEqual(302, self.with_google(browser, email="Wren.At.Home@example.org", query={"invite": self.token}).status_code)
+        self.assertEqual("wren", self.me(browser).get_json()["login"])
+        self.assertEqual(["wren.at.home@example.org"], [p["email"] for p in accounts.people(self.accounts) if p["id"] == self.wren])
+        self.said(self.from_the_welcome_page(self.app().test_client(), self.token), "invite-gone")
+        self.assertEqual(302, self.with_google(self.app().test_client(), email="wren.at.home@example.org").status_code,
+                         "Google signs them in again by the email it bound")
+
+    def test_an_invite_starts_only_from_the_welcome_pages_own_form(self):
+        """Another site's link or form naming the invite begins nothing: a GET with it, a POST with another Origin, a
+        POST with none. The invite is left to its person."""
+        def ceremonies(cur):
+            return cur.execute("SELECT COUNT(*) FROM ceremonies").fetchone()[0]
+        browser = self.app().test_client()
+        tries = {"a link": browser.get(START, base_url=REMOTE, query_string={"invite": self.token}),
+                 "another site's form": self.from_the_welcome_page(browser, self.token, origin="https://evil.example.net"),
+                 "a form of no site": browser.post(START, base_url=REMOTE, data={"invite": self.token}),
+                 "another site's page with the header": browser.post(
+                     START, base_url=REMOTE, data={"invite": self.token}, headers=dict(SIGNED, Origin="https://evil.example.net"))}
+        for what, reply in tries.items():
+            with self.subTest(what=what):
+                self.assertEqual(403, reply.status_code)
+                self.assertFalse([c for c in reply.headers.getlist("Set-Cookie") if c.startswith(auth.OIDC_COOKIE)])
+        self.assertEqual(0, store.read(self.accounts, ceremonies), "nothing begun")
+        self.assertEqual(302, self.with_google(browser, email="wren@example.org", query={"invite": self.token}).status_code)
+        self.assertEqual("wren", self.me(browser).get_json()["login"])
+
+    def test_two_browsers_with_one_invite_let_one_in(self):
+        first, second = self.app().test_client(), self.app().test_client()
+        _t, one = self.start(first, invite=self.token)
+        _t, two = self.start(second, invite=self.token)
+        self.assertEqual(302, self.back(first, one, self.google.grant(one, "wren@example.org")).status_code)
+        self.said(self.back(second, two, self.google.grant(two, "wren.other@example.org", sub="77")), "invite-gone")
+        self.assertEqual(401, self.me(second).status_code)
+
+    def test_an_email_someone_else_has_is_refused_and_the_invite_kept(self):
+        browser = self.app().test_client()
+        self.said(self.with_google(browser, query={"invite": self.token}), "email-taken")
+        self.assertEqual(accounts.EMAIL_TAKEN, self.sentence("email-taken"))
+        self.assertEqual(302, self.with_google(browser, email="wren@example.org", query={"invite": self.token}).status_code)
 
 
 class TheProviderAndItsSecret(GoogleDoor):

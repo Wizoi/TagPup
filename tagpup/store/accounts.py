@@ -28,7 +28,7 @@ FOLDER = "accounts"
 FILE = "accounts.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 #: Version 1's tables; each later version's additions are in _UPGRADES.
 _TABLES = (
@@ -104,6 +104,12 @@ _UPGRADES = {
     # The provider account that first signed in by the person's email (`<provider> <sub>`): another account that comes
     # to hold the address later is refused until the admin sets the email again, which forgets it.
     3: ("ALTER TABLE people ADD COLUMN provider_subject TEXT",),
+    # When a person made by their own Google sign-in asked to join (docs/plans/ask-to-join-with-google.md); cleared by
+    # the admin's Let in, never by the person. A person the admin made never has one.
+    # And whether the admin lets the person make public share links (0: not; the checks and the switch are another
+    # cut's: docs/plans/public-share-links.md).
+    4: ("ALTER TABLE people ADD COLUMN asked_at TEXT",
+        "ALTER TABLE people ADD COLUMN may_share INTEGER NOT NULL DEFAULT 0"),
 }
 
 UNAVAILABLE = "Sign-in is unavailable: the accounts file %s"
@@ -242,12 +248,60 @@ def first_admin(conn):
     return dict(zip(_PERSON.split(", "), row)) if row else None
 
 
-def add_person(conn, login, email, display_name, is_admin, at, password_hash=None):
+def add_person(conn, login, email, display_name, is_admin, at, password_hash=None, subject=None):
+    """A person; with `subject` (`<provider> <sub>`), one who asked to join by that provider account, `asked_at` set to
+    `at`. Their id. A person the admin makes names neither column."""
+    if subject is None:
+        return conn.execute(
+            "INSERT INTO people (login, email, display_name, password_hash, is_admin, created_at, password_changed_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (login, email, display_name, password_hash, 1 if is_admin else 0, at, at if password_hash else None)).lastrowid
     cursor = conn.execute(
-        "INSERT INTO people (login, email, display_name, password_hash, is_admin, created_at, password_changed_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (login, email, display_name, password_hash, 1 if is_admin else 0, at, at if password_hash else None))
+        "INSERT INTO people (login, email, display_name, password_hash, is_admin, created_at, password_changed_at, "
+        "provider_subject, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (login, email, display_name, password_hash, 1 if is_admin else 0, at, at if password_hash else None, subject,
+         at if subject else None))
     return cursor.lastrowid
+
+
+def free_login(conn, stem):
+    """`stem`, or `stem2`, `stem3` ... the first no person has."""
+    login, n = stem, 1
+    while conn.execute("SELECT 1 FROM people WHERE login = ?", (login,)).fetchone():
+        n += 1
+        login = "%s%d" % (stem, n)
+    return login
+
+
+def asked_at(conn, person_id):
+    """When the person asked to join, or None: not asking (or made by the admin)."""
+    row = conn.execute("SELECT asked_at FROM people WHERE id = ?", (person_id,)).fetchone()
+    return row[0] if row else None
+
+
+def asking(conn):
+    """How many people are asking to join: asked, not let in, not turned away."""
+    return conn.execute("SELECT COUNT(*) FROM people WHERE asked_at IS NOT NULL AND disabled_at IS NULL").fetchone()[0]
+
+
+def let_in(conn, person_id, enable=True):
+    """The person no longer asking: the admin let them in, and with `enable` a turn away undone (disabled_at cleared
+    too); without, only their asking ended (a library granted them by set_grant). Rows changed: 0 when they were not
+    asking."""
+    return conn.execute("UPDATE people SET asked_at = NULL%s WHERE id = ? AND asked_at IS NOT NULL"
+                        % (", disabled_at = NULL" if enable else ""), (person_id,)).rowcount
+
+
+def remove_asker(conn, person_id):
+    """One who asked to join, asking or turned away (asked_at set; never an admin), removed with every row of theirs:
+    sessions, invites, ceremonies, passkeys and grants. Their events stay, naming an id no one has again (people's ids
+    are AUTOINCREMENT). Rows changed of people: 0 when they are not one who asks."""
+    if not conn.execute("SELECT 1 FROM people WHERE id = ? AND asked_at IS NOT NULL AND is_admin = 0",
+                        (person_id,)).fetchone():
+        return 0
+    for table in ("sessions", "invites", "ceremonies", "passkeys", "grants"):
+        conn.execute("DELETE FROM %s WHERE person_id = ?" % table, (person_id,))
+    return conn.execute("DELETE FROM people WHERE id = ?", (person_id,)).rowcount
 
 
 def set_password(conn, person_id, password_hash, at, was=None):
@@ -270,6 +324,13 @@ def subject_of(conn, person_id):
     """The provider account (`<provider> <sub>`) that first signed in by the person's email, or None."""
     row = conn.execute("SELECT provider_subject FROM people WHERE id = ?", (person_id,)).fetchone()
     return row[0] if row else None
+
+
+def bind_account(conn, person_id, email, subject):
+    """The person's email (case-folded) and the provider account (`<provider> <sub>`) that vouches for it set together:
+    an invite accepted with that account. Rows changed."""
+    return conn.execute("UPDATE people SET email = ?, provider_subject = ? WHERE id = ?",
+                        (email, subject, person_id)).rowcount
 
 
 def bind_subject(conn, person_id, subject):
@@ -296,13 +357,13 @@ def set_details(conn, person_id, display_name, email):
 
 def everyone(conn):
     """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at,
-    passkeys), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out is gone;
-    its sign-in is not), passkeys how many they have."""
+    passkeys, asked_at), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
+    is gone; its sign-in is not), passkeys how many they have, asked_at when they asked to join (None: not asking)."""
     return conn.execute(
         "SELECT p.id, p.login, p.email, p.display_name, p.is_admin, p.disabled_at, p.password_hash IS NOT NULL, "
         "(SELECT MAX(seen) FROM (SELECT s.last_seen_at AS seen FROM sessions s WHERE s.person_id = p.id "
         "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')), "
-        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id) "
+        "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at "
         "FROM people p ORDER BY p.login").fetchall()
 
 

@@ -3,7 +3,9 @@
  * web/workbench/users.js; docs/plans/logins-roles-and-public-access.md, cut 4). With nobody yet it offers only Make the
  * admin account; then the people, a role per library the picker lists, a grant naming a library gone shown as such;
  * Add makes the person and shows their one-time link once; a refusal is the server's sentence; rapid clicks post once;
- * Disable is asked first. Fictional names only.
+ * Disable is asked first. Someone asking to join is listed first, headed by their email (the name Google gives beneath
+ * it), with Let in (no library chosen until the admin picks one, rapid clicks posting once), Turn away and Remove; one
+ * turned away is listed after, with Let in and Remove. Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -29,6 +31,8 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } 
     .on("/api/accounts/add", added || { success: true, changed: 1, person_id: 3,
                                         link: "https://photos.example.org/welcome#tok", expires_at: "x", note: null })
     .on("/api/accounts/disable", { success: true, changed: 1 })
+    .on("/api/accounts/let-in", { success: true, changed: 1 })
+    .on("/api/accounts/remove-request", { success: true, changed: 1 })
     .on("/api/accounts/email", { success: true, changed: 1 })
     .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
     .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries: LIBRARIES, you: null,
@@ -40,7 +44,49 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } 
   return ctx;
 }
 
+const ROWAN = { id: 4, login: "rowan.pike", display_name: "Rowan Pike", email: "rowan.pike@example.org", admin: false,
+                disabled: null, has_password: false, passkeys: 0, last_seen: null, locked: false, grants: [],
+                asked: "2026-12-12T09:00:00Z" };
+
 describe("the Users view", () => {
+  test("someone asking to join is headed by their email, and Let in posts once with the library the admin picks", async (t) => {
+    const ctx = await usersPage(t, { people: [ADA, ROWAN, WREN] });
+    const asking = ctx.document.querySelector(".users-asking");
+    assert.match(asking.textContent, /Asking to join \(1\)/);
+    assert.equal(asking.querySelector(".users-asker strong").textContent, "rowan.pike@example.org", "the email heads it");
+    assert.match(asking.textContent, /Google's name for them: Rowan Pike; asked 2026-12-12 09:00:00 UTC/);
+    assert.equal(ctx.document.querySelector('tr[data-person="4"]'), null, "not in the table below");
+    const selects = [...asking.querySelectorAll("select")];
+    assert.deepEqual(selects.map((s) => s.value), ["", ""], "no library chosen for the admin");
+    selects[1].value = "contributor";
+    const letIn = ctx.button("Let in");
+    click(ctx.window, letIn);
+    click(ctx.window, letIn);
+    await flush(ctx.window, 8);
+    const posted = ctx.posted("/api/accounts/let-in");
+    assert.equal(posted.length, 1);
+    assert.deepEqual(typeof posted[0].body === "string" ? JSON.parse(posted[0].body) : posted[0].body, { person_id: 4, grants: { "cedar-yard.db": "contributor" } });
+    assert.ok(ctx.button("Turn away"));
+  });
+
+  test("one turned away is listed after, with Let in and Remove, and Remove is asked first", async (t) => {
+    const away = { ...ROWAN, disabled: "2026-12-12T10:00:00Z" };
+    const ctx = await usersPage(t, { people: [ADA, away, WREN] });
+    const asking = ctx.document.querySelector(".users-asking");
+    assert.match(asking.textContent, /Turned away \(1\)/);
+    assert.doesNotMatch(asking.textContent, /Asking to join/);
+    assert.equal(ctx.button("Turn away"), undefined);
+    assert.ok(ctx.button("Let in"));
+    assert.equal(ctx.document.querySelector('tr[data-person="4"]'), null, "not in the table below");
+    const dialogs = answerDialogs(ctx, true);
+    click(ctx.window, ctx.button("Remove"));
+    await flush(ctx.window, 8);
+    assert.match(dialogs.asked[0].message, /rowan\.pike@example\.org/);
+    const posted = ctx.posted("/api/accounts/remove-request");
+    assert.equal(posted.length, 1);
+    assert.deepEqual(typeof posted[0].body === "string" ? JSON.parse(posted[0].body) : posted[0].body, { person_id: 4 });
+  });
+
   test("with nobody yet, only Make the admin account is offered", async (t) => {
     const ctx = await usersPage(t, { firstAdmin: true });
     assert.equal(ctx.document.querySelector(".users-table"), null);

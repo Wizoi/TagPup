@@ -199,6 +199,18 @@ export function wireRail(page, leave) {
         }, { page: entry.label });
     }
 
+    // Users counts the people asking to join (the admin's, from /api/me): a small number on its icon.
+    const users = links.find(({ entry }) => entry.id === 'users').link;
+    const count = buildElement('span', { className: 'rail-count', attrs: { 'aria-hidden': 'true' } });
+    count.hidden = true;
+    users.append(count);
+    document.addEventListener('tagpup:me', (event) => {
+        const asking = (event.detail && event.detail.asking) || 0;
+        count.hidden = !asking;
+        count.textContent = asking ? String(asking) : '';
+        users.setAttribute('aria-label', asking ? `Users, ${asking} asking to join` : 'Users');
+    });
+
     nav.append(wireWho(leave));
     draw();
     window.addEventListener('hashchange', draw);

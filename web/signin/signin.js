@@ -3,7 +3,7 @@
  * POST /api/signin, or "Sign in with a passkey" (passkey.js: POST /api/signin/passkey/options, then the passkey's
  * answer to /api/signin/passkey), or "Continue with Google" when the server says a provider is set (GET
  * /api/signin/providers; the button goes to /api/signin/oidc/<provider>/start, and the server sends the browser back
- * here with `said`, a code whose sentence it gives); signed in, the page goes back to where it was sent from (`next`,
+ * here with `said`, a code whose sentence it gives: one who asked to join is told to wait); signed in, the page goes back to where it was sent from (`next`,
  * an address of this site only). The welcome and passkeys pages share `ask`, `send` and `goOn`.
  */
 import { api } from '../common/api.js';
@@ -100,10 +100,12 @@ export function wirePasskeyButton(button, ready, use, finish, said) {
 
 /**
  * The providers the server says are set, each a button that goes to its start with `next` and `keep`; and the
- * sentence of the `said` code the server sent the browser back with, shown in `said`. One press: a second does nothing
- * while the browser leaves. Nothing shown when the server does not answer: passwords and passkeys work still.
+ * sentence of the `said` code the server sent the browser back with, shown in `said`. With `invite` (the welcome
+ * page's), the start is a form posted with the invite's token in its body, never the address: the server begins an
+ * invite's sign-in only from a form of this site. One press: a second does nothing while the browser leaves. Nothing
+ * shown when the server does not answer: passwords and passkeys work still.
  */
-export async function showProviders(search, place, said, keep) {
+export async function showProviders(search, place, said, keep, invite = '') {
     const asked = new URLSearchParams(search);
     const query = new URLSearchParams();
     if (asked.get('said')) {
@@ -126,11 +128,27 @@ export async function showProviders(search, place, said, keep) {
         button.addEventListener('click', () => {
             if (button.disabled) return;
             button.disabled = true;
+            const start = api.site.url(`/api/signin/oidc/${encodeURIComponent(provider.name)}/start`);
+            if (invite) {
+                const form = document.createElement('form');
+                form.method = 'post';
+                form.action = start;
+                form.hidden = true;
+                const token = document.createElement('input');
+                token.type = 'hidden';
+                token.name = 'invite';
+                token.value = invite;
+                form.append(token);
+                document.body.append(form);
+                form.submit();
+                return;
+            }
             const go = new URLSearchParams({ next: nextAddress(search) });
-            if (keep.checked) go.set('keep', '1');
-            location.assign(api.site.url(`/api/signin/oidc/${encodeURIComponent(provider.name)}/start`) + `?${go}`);
+            if (keep && keep.checked) go.set('keep', '1');
+            location.assign(`${start}?${go}`);
         });
         place.append(button);
+        place.hidden = false;
     }
 }
 

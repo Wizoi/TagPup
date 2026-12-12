@@ -269,19 +269,20 @@ def new_secrets():
 
 
 def start_url(name, client_id, redirect_uri, state, nonce, verifier):
-    """Where the browser is sent to sign in: the provider's authorization address asking for a code, `openid email`,
-    the state, the nonce and the verifier's S256 challenge. The provider offers its account chooser, so a person who
+    """Where the browser is sent to sign in: the provider's authorization address asking for a code, `openid email
+    profile` (`profile` is the scope that carries the `name` claim, the display name of one who asks to join), the state, the nonce and the verifier's S256 challenge. The provider offers its account chooser, so a person who
     signed into the wrong account can choose another. Unavailable when the provider does not answer its discovery."""
     endpoint = discovery(name)["authorization_endpoint"]
     query = urllib.parse.urlencode({
-        "response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri, "scope": "openid email",
+        "response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri, "scope": "openid email profile",
         "state": state, "nonce": nonce, "prompt": "select_account",
         "code_challenge": _b64url(hashlib.sha256(verifier.encode("ascii")).digest()), "code_challenge_method": "S256"})
     return endpoint + ("&" if "?" in endpoint else "?") + query
 
 
 def verified_email(name, settings, code, redirect_uri, nonce, verifier):
-    """The email the provider vouches for and the account's subject (`sub`), (email, sub): `code` exchanged with the client's secret and the verifier, and the ID token
+    """The email the provider vouches for, the account's subject (`sub`) and the name it gives (`name`, None when it
+    gives none), (email, sub, name): `code` exchanged with the client's secret and the verifier, and the ID token
     it answers checked (signed by one of the provider's keys, RS256; its issuer the provider's; its audience the client
     id, and its authorized party this client whenever named, and named when the audience is more than one; unexpired; the ceremony's nonce; `email_verified` true).
     Refused with why not; Unavailable when the provider does not answer."""
@@ -316,4 +317,5 @@ def verified_email(name, settings, code, redirect_uri, nonce, verifier):
         raise Refused("no verified email")
     if not isinstance(claims["sub"], str) or not claims["sub"] or len(claims["sub"]) > 255:
         raise Refused("no subject")
-    return email, claims["sub"]
+    name = claims.get("name")
+    return email, claims["sub"], name if isinstance(name, str) else None

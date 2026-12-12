@@ -200,7 +200,7 @@ class ManagingWhoSignsIn(unittest.TestCase):
         for login, client in clients.items():
             for method, path in (("get", ""), ("get", "/events"), ("post", "/add"), ("post", "/invite"),
                                  ("post", "/grant"), ("post", "/disable"), ("post", "/sign-out-everywhere"),
-                                 ("post", "/first-admin")):
+                                 ("post", "/first-admin"), ("post", "/let-in"), ("post", "/remove-request")):
                 with self.subTest(login=login, path=path, method=method):
                     sent = getattr(client, method)("/library/api/accounts" + path, base_url=REMOTE, headers=AWAY,
                                                    **({"json": {"login": "mallory", "person_id": 1}}
