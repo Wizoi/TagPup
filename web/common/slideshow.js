@@ -24,23 +24,23 @@ const BATCH = 200;
 /** The show open now, or null: one at a time. */
 let shown = null;
 
-const iconButton = (className, label, name) => {
-    return buildElement('button', { className: `today-lb-button ${className}`, attrs: { type: 'button', 'aria-label': label } }, [icon(name)]);
+const iconButton = (className, label, drawn) => {
+    return buildElement('button', { className: `today-lb-button ${className}`, attrs: { type: 'button', 'aria-label': label } }, [drawn]);
 };
 
 /** The dialog, made once a page and kept. */
 function box() {
-    let made = document.getElementById('slideshow');
+    let made = document.querySelector('.slideshow');
     if (made) return made;
     made = buildElement('div', { className: 'modal-overlay today-lightbox slideshow', attrs: { id: 'slideshow', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Slideshow' } }, [
-        iconButton('today-lb-close slideshow-close', 'Close', 'close'),
-        iconButton('slideshow-prev', 'Previous', 'back'),
+        iconButton('today-lb-close slideshow-close', 'Close', icon('close')),
+        iconButton('slideshow-prev', 'Previous', icon('back')),
         buildElement('figure', { className: 'today-lb-figure' }, [
             buildElement('div', { className: 'today-lb-pic slideshow-pic' }),
             buildElement('figcaption', { className: 'today-lb-said slideshow-said' }),
             buildElement('div', { className: 'today-lb-actions' }, [buildElement('button', { className: 'today-pill slideshow-pause', text: 'Pause', attrs: { type: 'button' } })]),
         ]),
-        iconButton('slideshow-next', 'Next', 'forward'),
+        iconButton('slideshow-next', 'Next', icon('forward')),
     ]);
     const step = (by) => () => { if (shown) showAt(shown, shown.at + by); };
     made.querySelector('.slideshow-close').addEventListener('click', closeSlideshow);

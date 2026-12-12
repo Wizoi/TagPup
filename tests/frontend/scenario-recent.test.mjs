@@ -151,7 +151,7 @@ describe("Recent, designed", () => {
     await ctx.press(ctx.cards()[1].querySelector(".recent-actions button"));
     const ids = ctx.server.urls().filter((u) => u.includes("/api/library/ids")).map((u) => new URL(u, "http://localhost").searchParams);
     assert.deepEqual(ids.map((q) => [q.get("folder"), q.get("media")]), [["D:\\Pictures\\2019 Ridge hike", "photo"]]);
-    const box = ctx.document.getElementById("slideshow");
+    const box = ctx.document.querySelector(".slideshow");
     assert.ok(box.classList.contains("active"));
     assert.equal(box.querySelector(".slideshow-said").textContent, "2019 Ridge hike \u00b7 1 of 1");
     assert.equal(ctx.page.hidden, false, "the card under the action opened Browse too");

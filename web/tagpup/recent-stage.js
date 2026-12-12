@@ -19,9 +19,6 @@ export const STAGE_FOLDERS = 3;
 const PRINTS = 3;
 const HERO_PX = 1600;
 
-/** What opens a folder in Browse: the page's (drawStage). */
-let openOf = () => {};
-
 const byId = (id) => document.getElementById(id);
 
 function slideOf(folder) {
@@ -79,7 +76,7 @@ export function showSlide(at) {
     byId('recent-ago').textContent = at === 0 ? `Newest · ${whenChip(folder.newest, state.recent.today)}` : whenChip(folder.newest, state.recent.today);
     byId('recent-title').textContent = folder.title;
     byId('recent-line').textContent = `${spanSaid(folder.newest, folder.oldest)} · ${countSaid(folder.count)}`;
-    replaceContent(byId('recent-stage-actions'), ...actionsOf(folder, 'today-pill', { today: state.recent.today, open: () => openOf(folder) }));
+    replaceContent(byId('recent-stage-actions'), ...actionsOf(folder, 'today-pill', { today: state.recent.today, open: () => state.recent.opener(folder) }));
     enlarge(at);
     if (!state.recent.calm && slides.length > 1) state.recent.timer = setTimeout(() => showSlide((at + 1) % slides.length), SLIDE_MS);
 }
@@ -93,7 +90,7 @@ export function stopStage() {
 /** Draw the stage of the first STAGE_FOLDERS of `folders` (none: an empty stage); `open(folder)` opens one in Browse. */
 export function drawStage(folders, open) {
     stopStage();
-    openOf = open;
+    state.recent.opener = open;
     state.recent.slides = folders.filter(folder => folder.picks.length).slice(0, STAGE_FOLDERS);
     const slides = state.recent.slides;
     replaceContent(byId('recent-slides'), ...slides.map(slideOf));
