@@ -44,7 +44,6 @@ FAILED = "That login and password did not sign you in. Check them, or wait a whi
 #: What an invite link that cannot be used any more answers.
 INVITE_GONE = "This invite link no longer works: ask for a new one."
 #: Why the last admin who can sign in is not disabled.
-#: What an admin's invite answers at a door that refuses the admin (the public door). Their sign-in there answers FAILED.
 #: Changing one's own email or password asks for the password first, under the sign-in limits (`_confirmed`).
 NOT_YOUR_PASSWORD = ("That is not your current password. After a few wrong tries, wait a while before trying again.")
 EMAIL_TAKEN = "That email is someone else's already."
