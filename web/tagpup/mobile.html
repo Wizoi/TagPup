@@ -27,8 +27,6 @@
         <h1 class="bar-title"><button type="button" id="bar-library" class="bar-pill" aria-controls="library-list"
             aria-expanded="false"><span id="bar-library-name" class="bar-pill-name">TagPup</span><span class="bar-pill-caret"
             aria-hidden="true">&#9662;</span></button></h1>
-        <!-- The person's own account, at the remote door only (mobile-account.js). -->
-        <a id="bar-account" class="bar-account hidden" aria-label="My account"></a>
     </header>
 
     <main>
@@ -271,12 +269,14 @@
     </main>
 
     <!-- The bar of tabs (mobile-tabs.js), Today first, Recent beside it: each opens its screen as a step of history; Collections
-         the person's own (mobile-collections.js). The Grid is Library's All photos, its Filter the chip above the grid. -->
+         the person's own (mobile-collections.js), Account last. The Grid is Library's All photos, its Filter the chip above the grid. -->
     <nav id="tabs" class="tabs hidden" aria-label="Screens">
         <button type="button" class="tab" data-tab="today"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Today</span></button>
         <button type="button" class="tab" data-tab="recent"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Recent</span></button>
         <button type="button" class="tab" data-tab="browse"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Library</span></button>
         <button type="button" class="tab" data-tab="collections"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Collections</span></button>
+        <!-- The person's own account, last, at the remote door only (mobile-account.js): a page of its own, not a screen. -->
+        <a id="bar-account" class="tab tab-account hidden" href="/account"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Account</span></a>
     </nav>
     <div id="edit-toasts" class="edit-toasts" aria-live="polite"></div>
 
