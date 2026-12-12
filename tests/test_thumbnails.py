@@ -546,6 +546,31 @@ class Warming(Cache):
         self.assertEqual((0, True), (counts["made"], counts["stopped_unwritable"]))
         self.assertGreaterEqual(counts["unwritable"], 1)
 
+    def test_a_share_that_stops_answering_after_a_decode_does_not_end_the_run(self):
+        for n in range(6):
+            self.vl.photo("Many", "m%d.jpg" % n, real=True, size=(200, 200))
+        real_look, real_render, decoded, slept = shares.stamp_of, thumbs.render, [], []
+
+        def render(path):
+            made = real_render(path)
+            decoded.append(path)
+            return made
+
+        def asleep_once_after_a_decode(path, *args, **kwargs):
+            if path.endswith("m2.jpg") and path in decoded and not slept:   # the look after its decode, once
+                slept.append(path)
+                return shares.UNANSWERED
+            return real_look(path, *args, **kwargs)
+
+        with mock.patch.object(shares, "stamp_of", asleep_once_after_a_decode), \
+                mock.patch.object(thumbs, "render", render):
+            counts = thumbnails.warm(self.library, config.locate_ffmpeg, apply=True)
+        self.assertEqual((False, 0), (counts["stopped_unwritable"], counts["unwritable"]))
+        self.assertEqual(counts["to_make"] - 1, counts["made"], "every other photo made")
+        self.assertEqual(1, counts["failed"], "the one, said not reachable, made by the next run")
+        again = thumbnails.warm(self.library, config.locate_ffmpeg, apply=True)
+        self.assertEqual(1, again["made"])
+
     def test_progress_is_reported_after_each_batch(self):
         seen = []
         thumbnails.warm(self.library, config.locate_ffmpeg, apply=True, progress=seen.append)

@@ -78,10 +78,13 @@ WORKERS = 4
 
 class Thumb:
     """One answer: `content` (JPEG bytes), `kind` (one of KINDS), `etag` (names this picture: None for a
-    placeholder), `mtime` (the file's, None when it is not there) and `kept` -- whether it is in the cache."""
+    placeholder), `mtime` (the file's, None when it is not there), `kept` -- whether it is in the cache -- and
+    `unwritable`: not kept because the cache could not be written (a picture not kept because its file could not be
+    looked at again, or had changed, is not that)."""
 
-    def __init__(self, content, kind, etag=None, mtime=None, kept=False):
+    def __init__(self, content, kind, etag=None, mtime=None, kept=False, unwritable=False):
         self.content, self.kind, self.etag, self.mtime, self.kept = content, kind, etag, mtime, kept
+        self.unwritable = unwritable
 
     def is_version(self, version):
         """Is `version` -- the mtime a page was told of the file, in its url -- the file's (store.photos.same_mtime)?"""
@@ -197,14 +200,15 @@ def _make(root, photo_id, row_path, path, stamp, kind, find_ffmpeg, seconds=None
             return Thumb(thumbs.placeholder(), UNREADABLE)
         # The file changed while it was decoded: what was made is a picture of neither state, and is not kept.
         again = shares.stamp_of(path)
-        kept = False
+        kept = unwritable = False
         if again == stamp:
             try:
                 thumbs.write(root, photo_id, path_hash, mtime, size, made)
                 kept = True
             except OSError as why:
+                unwritable = True
                 _warn_once(root, why.strerror or type(why).__name__)
-        return Thumb(made, OK, etag if kept else None, mtime, kept=kept)
+        return Thumb(made, OK, etag if kept else None, mtime, kept=kept, unwritable=unwritable)
 
 
 def serve(library, photo_id, find_ffmpeg, withheld=None):
@@ -400,8 +404,10 @@ def warm(library, find_ffmpeg, folder=None, limit=None, apply=False, progress=No
 
 def _warm_one(root, photo_id, row_path, path, stamp, kind, find_ffmpeg, stop):
     """Make one entry for `warm`: its size in bytes, or DAMAGED / UNREADABLE for a picture that does not decode,
-    UNWRITABLE for one made and not kept (which sets `stop`: the rest are SKIPPED, not decoded), or None when the
-    file could not be read, or TOO_LONG for a clip whose poster passed even warm's deadline."""
+    UNWRITABLE for one made and not kept because the cache could not be written (which sets `stop`: the rest are
+    SKIPPED, not decoded), or None when the file could not be read, or could not be looked at again once it was
+    decoded (a share that stopped answering, a file that changed: the next run makes it), or TOO_LONG for a clip whose
+    poster passed even warm's deadline."""
     if stop.is_set():
         return SKIPPED
     try:
@@ -412,9 +418,11 @@ def _warm_one(root, photo_id, row_path, path, stamp, kind, find_ffmpeg, stop):
         return None
     if made.kind != OK:
         return made.kind
-    if not made.kept:
+    if made.unwritable:
         stop.set()
         return UNWRITABLE
+    if not made.kept:
+        return None
     return len(made.content)
 
 
