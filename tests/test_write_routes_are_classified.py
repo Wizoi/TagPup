@@ -53,6 +53,7 @@ ALLOWED = {
     "/api/collections/add": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/remove": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/shares/make": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",
+    "/api/shares/update": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",
     "/api/shares/revoke": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",
     "/s/<token>/passcode": "a pass to a public link, kept in the server's memory (tagpup.services.share_links): no library, face, tag or photo",
     "/api/usage/recording": "a setting of the home's usage file, never the library's",

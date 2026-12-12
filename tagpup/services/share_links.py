@@ -34,6 +34,12 @@ A token that no link has counts against the address that sent it: UNKNOWN_LIMIT'
 further unknown tokens for 15 minutes (`lookup`; a live link still opens); one address is given at most PICTURE_RATE's
 30 pictures a second (`picture`); both by the sign-in limits' own code (tagpup.services.accounts: failed, locked,
 admitted; an IPv6 address counted by its /64).
+
+A link holds its photos as they were when it was made until the admin presses Update link (`update`; decision 2): its
+items are frozen again from what the collection holds now, under the same token and id, items numbered afresh in the
+collection's order, and the kept pictures of each item whose photo changed dropped. What the collection's page tells
+the admin of its link (`of_collection`) counts the photos Update link would add from the collection as the page has
+just resolved it: no second resolve.
 Nothing here logs or returns a token but `make`'s answer.
 """
 import datetime
@@ -182,9 +188,69 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
             "passcode": passcode_hash is not None}
 
 
+def _an_id(share_id):
+    return isinstance(share_id, int) and not isinstance(share_id, bool) and 0 < share_id < 2 ** 63
+
+
+def update(library, share_id):
+    """{added, removed, count}: the live link `share_id`, of a collection in `library`, frozen again from the photos the
+    collection holds now that the hidden tag does not withhold (as `make` freezes them), under its same token and id:
+    how many photos it holds that it did not, how many it no longer holds, and how many it holds. The kept pictures of
+    each item whose photo changed are dropped. NotFound for a link of another library or none; Refused(ENDED) for one
+    that ended (its collection deleted among them), before or while the photos were read; Refused(NOTHING_TO_SHARE),
+    the link left as it was, for a
+    collection that holds no photo to share now. Two at once are one after the other: the second changes nothing."""
+    if not _an_id(share_id):
+        raise NotFound(NO_SUCH)
+    row = collections_store.read(collections.file_of(library), lambda cursor: store.by_id(cursor, share_id))
+    if row is None or row[6] not in (library.file_key, None):
+        raise NotFound(NO_SUCH)
+    if _ended(row, _now()):
+        raise Refused(ENDED)
+    owner, collection_id = row[5], row[1]
+    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
+    if not frozen:
+        raise Refused(NOTHING_TO_SHARE)
+    now = _now()
+
+    def refrozen(conn):
+        if _ended(store.by_id(conn, share_id), now):   # revoked, or its collection deleted, while the photos were read
+            raise Refused(ENDED)
+        old = store.items_of(conn, share_id)
+        store.refreeze(conn, share_id, frozen, _text(now))
+        return old
+    old = collections_store.write(collections.file_of(library), refrozen)
+    whole = _pictures(library.folder, share_id)
+    for n, photo_id, document in old:
+        if n > len(frozen) or frozen[n - 1] != (photo_id, document):
+            thumbs.remove(whole, n)
+            thumbs.remove(os.path.join(whole, GRID), n)
+    was, now_held = {photo_id for _n, photo_id, _document in old}, {photo_id for photo_id, _document in frozen}
+    return {"added": len(now_held - was), "removed": len(was - now_held), "count": len(frozen)}
+
+
+def of_collection(library, owner, collection_id, ids):
+    """{id, made_at, expires_at, title, passcode, show_name, updated_at, count, new} of the newest live link of the
+    owner's collection in `library`, or None: `new`, how many of `ids` -- the collection's photos as its page has just
+    resolved them (collections.opened) -- Update link would add: those the link does not hold, asked again only for
+    the hidden tag and for being photos, not clips. One read of the link's photo ids; no second resolve."""
+    def read(cursor):
+        row = store.live_of(cursor, owner, library.file_key, collection_id, _text(_now()))
+        return (row, store.photo_ids_of(cursor, row[0])) if row is not None else (None, set())
+    row, held = collections_store.read(collections.file_of(library), read, nothing=(None, set()))
+    if row is None:
+        return None
+    unheld = [photo_id for photo_id in ids if photo_id not in held]
+    if unheld:
+        kept = collections.holding(library, owner, collection_id, unheld, hidden_tag(library))
+        unheld = [photo_id for photo_id, _document in photos.shared_photos(library, [i for i in unheld if i in kept])]
+    return {"id": row[0], "made_at": row[1], "expires_at": row[2], "title": row[3], "passcode": bool(row[4]),
+            "show_name": bool(row[5]), "updated_at": row[6], "count": row[7], "new": len(unheld)}
+
+
 def revoke(data_folder, share_id):
     """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing."""
-    if not isinstance(share_id, int) or isinstance(share_id, bool) or not 0 < share_id < 2 ** 63:
+    if not _an_id(share_id):
         raise NotFound(NO_SUCH)
     now = _text(_now())
 
@@ -198,14 +264,15 @@ def revoke(data_folder, share_id):
 
 
 def listed(data_folder):
-    """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, live}]}:
+    """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, passcode,
+    live}]}:
     every link of the home, newest first (the admin's view). A deleted collection's name and library are null."""
     now = _now()
     rows = collections_store.read(_file(data_folder), store.every, nothing=[])
     _sweep(data_folder, now, rows)
     return {"shares": [{"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
                         "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
-                        "title": row[8], "count": row[9],
+                        "title": row[8], "count": row[9], "passcode": bool(row[10]),
                         "live": row[7] is None and (row[6] is None or row[6] > _text(now)) and row[2] is not None}
                        for row in rows]}
 

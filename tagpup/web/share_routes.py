@@ -19,8 +19,10 @@ private, no-store`, but a picture `private, max-age=3600`, so no cache between k
 `robots`: /robots.txt at the public door, keeping search engines off /s/.
 
 `admin`: the admin's JSON: POST /api/shares/make {collection, title, days, passcode, show_name} in the library the URL names (the token in
-this answer alone), GET /api/shares (every link of the home), POST /api/shares/revoke {id}. ADMIN at the remote door, the
-capped admin of the public door refused; this PC's own at the local door (security.THIS_PC_ONLY).
+this answer alone, with the address to give: the public door's, auth.public_address, never this PC's), POST
+/api/shares/update {id} (Update link, in the library the URL names), GET /api/shares (every link of the home), POST
+/api/shares/revoke {id}. ADMIN at the remote door, the capped admin of the public door refused; this PC's own at the
+local door (security.THIS_PC_ONLY).
 """
 import os
 import re
@@ -56,6 +58,9 @@ MOST_HELD = 8
 #: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library (a 401's and a 429's
 #: say their own: share_links.Closed, share_links.TooMany).
 SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
+#: What a link made says when no public name is set: its path alone.
+NO_PUBLIC_NAME = ("No public name is set (TAGPUP_REMOTE_HOSTS holds no name without a port), so this is only the link's "
+                  "path: put the public door's address before it.")
 #: What a link's request may raise: answered by _refusal.
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 
@@ -230,10 +235,20 @@ def _body():
 def share_make():
     def made():
         body = _body()
-        return share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
+        link = share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
                                 body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"),
                                 body.get("show_name", False))
+        door = auth.public_address()
+        return dict(link, address=door + link["path"] if door else None, note=None if door else NO_PUBLIC_NAME)
     return _answered(made)
+
+
+@admin.post("/api/shares/update")
+def share_update():
+    def updated():
+        body = _body()
+        return share_links.update(state.require(), body.get("id"))
+    return _answered(updated)
 
 
 @admin.get("/api/shares")

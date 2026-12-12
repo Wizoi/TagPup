@@ -351,6 +351,12 @@ SCENARIOS = {
             "pup; it loads nothing outside /s/ and the common theme; an ended link's page says it ended; a passcode "
             "link's data and pictures 401 until its passcode, five wrong locking it for everyone (the sixth refused "
             "even when right), twenty from one address refusing it, the pass good for its own link, two in one browser."),
+    "I36": ("apps", "The admin shares a collection: Make link gives the public door's address, never this PC's, and a "
+            "stranger opens it; the collection opened says how many photos Update link would add, the hidden ones not "
+            "among them; photos dropped into a shared folder wait for Update link, which keeps the address, and the "
+            "stranger then sees them; two Update presses at once are one after the other; a link revoked from the list "
+            "or whose collection was deleted while its sheet is open is told ended; a viewer is told to ask the admin; "
+            "the Public links list revokes a link and greys the ended."),
     "I32": ("apps", "The owner changes a photo at this PC, which acts as the home's admin: History and the photo's "
             "last change name the admin, and so does recording turned off there, while /api/me still says this PC "
             "and what this PC looks at is never recorded; the family at the remote door and a stranger there or at "
@@ -480,6 +486,7 @@ _SCENARIO_FILES = {
     "I33": "test_a_person_keeps_collections",
     "I34": "test_a_stranger_opens_a_public_link",
     "I35": "test_a_stranger_views_a_shared_collection scenario-opening-a-public-link",
+    "I36": "test_the_admin_shares_a_collection",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -781,7 +788,7 @@ _SIZES = {
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_a_stranger_opens_a_public_link "
-        "test_a_stranger_views_a_shared_collection "
+        "test_a_stranger_views_a_shared_collection test_the_admin_shares_a_collection "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

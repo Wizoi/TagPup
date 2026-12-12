@@ -178,7 +178,7 @@ NEEDS = {
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
                    "/api/folder/subfolders /api/sync/review /api/settings /api/today/hidden"),
     # Public links: made of the admin's own collection in a library, listed and revoked for the home.
-    **_each(ADMIN, "/api/shares/make /api/shares/revoke", "POST"),
+    **_each(ADMIN, "/api/shares/make /api/shares/update /api/shares/revoke", "POST"),
     **_each(ADMIN, "/api/shares"),
     # The accounts (the workbench's Users view): the admin's. The first admin is made on this PC only.
     **_each(ADMIN, "/api/accounts /api/accounts/events"),
@@ -273,6 +273,14 @@ def door_addresses():
     in the order of TAGPUP_REMOTE_HOSTS: what a browser's Origin is there, and what a provider is told to send it back
     to (the Users view lists them to paste into the provider's client)."""
     return ["https://" + (name[:-len(":443")] if name.endswith(":443") else name) for name in security.remote_hosts()]
+
+
+def public_address():
+    """The public door's address (security.PUBLIC_DOOR): `https://` and the first of TAGPUP_REMOTE_HOSTS that names no
+    port (a proxy open to the internet answers at 443: Tailscale Funnel, a tunnel; a name with its port is the private
+    address's), or None when none is set. What a public link's address is made of, never this PC's."""
+    return next((address for name, address in zip(security.remote_hosts(), door_addresses())
+                 if security.hostname_of(name) == name or name.endswith(":443")), None)
 
 
 def relying_party(host=None):

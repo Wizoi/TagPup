@@ -2,7 +2,8 @@
 written by tagpup.services.share_links alone, on a cursor or connection that file's `read` and `write` give.
 
 A link names its collection by id; the collection's owner and library are read from the collection's row. Its token is
-stored as its SHA-256 alone. Its items are frozen when it is made: item `n` (from 1) is a photo id and its path.
+stored as its SHA-256 alone. Its items are frozen when it is made, and again by Update link (`refreeze`, the same id and
+token): item `n` (from 1) is a photo id and its document id.
 """
 
 #: The columns of a link a lookup reads, the collection's owner and library with them (None for a collection deleted),
@@ -41,6 +42,37 @@ def item(conn, share_id, n):
     return conn.execute("SELECT photo_id, document_id FROM share_items WHERE share_id = ? AND n = ?", (share_id, n)).fetchone()
 
 
+def items_of(conn, share_id):
+    """[(n, photo id, document id)] of the link's items, in order."""
+    return conn.execute("SELECT n, photo_id, document_id FROM share_items WHERE share_id = ? ORDER BY n",
+                        (share_id,)).fetchall()
+
+
+def photo_ids_of(conn, share_id):
+    """{photo id} of the link's items."""
+    return {row[0] for row in conn.execute("SELECT photo_id FROM share_items WHERE share_id = ?", (share_id,))}
+
+
+def refreeze(conn, share_id, photos, now):
+    """The link's items made `photos`, [(photo id, document id)], as items 1, 2, ..., and its updated_at `now`."""
+    conn.execute("DELETE FROM share_items WHERE share_id = ?", (share_id,))
+    conn.executemany("INSERT INTO share_items (share_id, n, photo_id, document_id) VALUES (?, ?, ?, ?)",
+                     ((share_id, n, photo_id, document_id) for n, (photo_id, document_id) in enumerate(photos, 1)))
+    conn.execute("UPDATE shares SET updated_at = ? WHERE id = ?", (now, share_id))
+
+
+def live_of(conn, owner, library, collection_id, now):
+    """(id, made_at, expires_at, title, has a passcode, show_name, updated_at, count) of the newest link of the owner's
+    collection in `library` that has not ended at `now` (its text), or None."""
+    return conn.execute(
+        "SELECT s.id, s.made_at, s.expires_at, s.title, s.passcode_hash IS NOT NULL, s.show_name, s.updated_at, "
+        "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id) "
+        "FROM shares s JOIN collections c ON c.id = s.collection_id "
+        "WHERE s.collection_id = ? AND c.owner = ? AND c.library = ? AND s.revoked_at IS NULL "
+        "AND (s.expires_at IS NULL OR s.expires_at > ?) ORDER BY s.id DESC LIMIT 1",
+        (collection_id, owner, library, now)).fetchone()
+
+
 def revoke(conn, share_id, now):
     """Links revoked: the link, unless it was already."""
     return conn.execute("UPDATE shares SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", (now, share_id)).rowcount
@@ -48,8 +80,8 @@ def revoke(conn, share_id, now):
 
 def every(conn):
     """[(id, collection id, collection name or None, library or None, made_by, made_at, expires_at, revoked_at, title,
-    count)] of every link of the home, newest first."""
+    count, has a passcode)] of every link of the home, newest first."""
     return conn.execute(
         "SELECT s.id, s.collection_id, c.name, c.library, s.made_by, s.made_at, s.expires_at, s.revoked_at, s.title, "
-        "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id) "
+        "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.passcode_hash IS NOT NULL "
         "FROM shares s LEFT JOIN collections c ON c.id = s.collection_id ORDER BY s.id DESC").fetchall()
