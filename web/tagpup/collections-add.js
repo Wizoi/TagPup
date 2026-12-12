@@ -4,11 +4,11 @@
  * New collection, the selection's ids at once. Read again once the clicks settle (selection.js), the last ask's reply
  * drawn; a button is held while its question or write is out (holdWhileAsked), so rapid clicks send one write.
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { askName, askOwner, holdWhileAsked } from './common/dialog.js';
 import { state } from './state.js';
 import { isIdSelected, selectionRequest } from './selected.js';
-import { changeCollections, failureSaid } from './collections-page.js';
+import { changeCollections } from './collections-page.js';
 
 const byId = (id) => document.getElementById(id);
 /** The most photos /api/collections?photos= is asked about (the server's /api/library/cards cap, MAX_CARDS). */

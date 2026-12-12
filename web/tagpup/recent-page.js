@@ -14,7 +14,7 @@
  * Each ask is numbered (state.recent.asked) and carries the library the page was on when it was sent: only the reply to
  * the last, for the library still open, is drawn. A read that fails says so in a sentence.
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { leafOf } from './common/vocabulary.js';
 import { showHash } from './common/rail.js';
@@ -140,7 +140,7 @@ export function askRecent({ more = false } = {}) {
             return drawRecent();
         }, err => {
             if (!current(asked, library)) return;
-            const said = err && err.said ? err.message : 'The recent folders could not be read: the server did not answer.';
+            const said = failureSaid(err, 'The recent folders could not be read: the server did not answer.');
             if (offset) {
                 // Show more failed: the folders drawn stay, the failure is said, Show more is offered again.
                 state.recent.failed = said;

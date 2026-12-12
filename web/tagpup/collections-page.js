@@ -4,16 +4,15 @@
  * PAGE at a time, with Slideshow and Remove. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
  */
-import { api, libraryIn } from './common/api.js';
+import { api, failureSaid, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { askName, askYes } from './common/dialog.js';
 import { icon } from './common/icons.js';
 import { showHash } from './common/rail.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
-import { usage } from './common/usage.js';
 import { state } from './state.js';
 import { isOpen, openLibraryView } from './library-view.js';
-import { countSaid } from './recent-wall.js';
+import { countSaid, watched } from './recent-wall.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
@@ -25,9 +24,6 @@ export function changeCollections(verb, body) {
     return api.fetch(`/api/collections/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         .then(res => api.answered(res, 'The collection could not be changed: the server did not answer.'));
 }
-
-/** What a failed read or write says: the server's own sentence, else `fallback`. */
-export const failureSaid = (err, fallback) => (err && err.said ? err.message : fallback);
 
 function say(text, problem = false) {
     byId('collections-said').classList.toggle('problem', problem);
@@ -46,13 +42,6 @@ function ask(path, draw) {
         replaceContent(byId('collections-list'));
         say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true);
     });
-}
-
-/** A card's picture, seen once it has been half on screen a second (web/common/usage.js). */
-function picture(card) {
-    const img = buildElement('img', { attrs: { alt: '', loading: 'lazy', decoding: 'async', src: api.image(card.thumb) } });
-    usage.watch(img, card.id);
-    return img;
 }
 
 /** A button of a tile; none to do (`act` null) is shown held. */
@@ -87,7 +76,7 @@ function drawList(reply) {
     heading('Collections', null);
     if (!reply.collections.length) say("No collection yet: select photos in Browse and add them from the panel's Collections.");
     replaceContent(byId('collections-list'), ...reply.collections.map(kept => tile({
-        name: kept.name, count: countSaid(kept.count), cover: kept.cover ? picture(kept.cover) : icon('photo'),
+        name: kept.name, count: countSaid(kept.count), cover: kept.cover ? watched(kept.cover, 4 / 3) : icon('photo'),
         open: () => openCollection(kept.id),
         actions: [chip('Rename', `Rename ${kept.name}`, () => rename(kept)),
             chip('Delete', `Delete ${kept.name}; its photos stay where they are`, () => forget(kept)),
@@ -131,7 +120,7 @@ const folderTile = (item) => tile({
 function photoTile(card) {
     const { reply } = state.collections;
     return tile({
-        name: card.title || '', count: '', cover: picture(card),
+        name: card.title || '', count: '', cover: watched(card, 4 / 3),
         open: () => openSlideshow(reply.ids, Math.max(0, reply.ids.indexOf(card.id)), { label: reply.name }),
         // A photo there through a folder is not an item of its own: taking it out is the folder's Remove.
         actions: reply.held.includes(card.id)

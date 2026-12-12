@@ -394,6 +394,9 @@ export const imagesAfterAnUpdate = (() => {
 
 if (typeof document !== 'undefined') imagesAfterAnUpdate.watch(document);
 
+/** What a failed request says: the server's own sentence (a rejection `answered` made from its `error`), else `fallback`. */
+export const failureSaid = (err, fallback) => (err && err.said ? err.message : fallback);
+
 export const api = Object.freeze({
     url: apiUrl,
     image: apiUrl,
