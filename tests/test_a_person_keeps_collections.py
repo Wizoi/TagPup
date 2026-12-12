@@ -251,6 +251,16 @@ class APersonKeepsCollections(Collections):
             self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["held"], "nothing of the refused add")
             self.made(self.tern, "Tern's")   # another person's count is their own
 
+    def test_a_first_write_refused_leaves_the_home_readable(self):
+        """The home's first collections write, refused inside its transaction, leaves a file of no schema behind: read
+        as nothing kept yet, never as a file of another version (503 for every read of the home)."""
+        self.assertEqual(404, self.post(self.wren, "/rename", {"id": 7, "name": "Dunes"})[0], "a stale id")
+        self.assertTrue(os.path.isfile(collections.file_of(self.library)), "the refused write made the file")
+        self.assertEqual((200, []), (lambda status, body: (status, body.get("collections")))(*self.get(self.wren)))
+        self.assertEqual(200, self.get(self.wren, photos=str(self.ids["Shore/dune.jpg"]))[0])
+        beach = self.made(self.wren, "Beach")
+        self.assertEqual([beach], [c["id"] for c in self.get(self.wren)[1]["collections"]], "the next write makes it whole")
+
     def test_this_pc_keeps_them_as_the_admins_and_refuses_with_no_admin(self):
         made = self.made(self.local, "Kept here", base_url=LOCAL)
         self.assertEqual([made], [c["id"] for c in self.get(self.warden)[1]["collections"]], "the admin's, signed in away")

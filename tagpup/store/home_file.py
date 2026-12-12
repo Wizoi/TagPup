@@ -3,7 +3,8 @@
 
 Its schema has a version (PRAGMA user_version), made whole by the first write that finds the file without one, in that
 write's IMMEDIATE transaction: two processes making it make it once; the folder is made then too. A read of a file that
-is not there answers `nothing` (nothing kept yet); a file of another version, or one that cannot be read or written,
+is not there, or of one with no schema yet (a first write that raised leaves one, rolled back), answers `nothing`
+(nothing kept yet); a file of another version, or one that cannot be read or written,
 raises Unavailable with a sentence naming the file. Reads are read-only. Through tagpup.store.db alone, which owns the
 journal mode, the busy timeout and the per-file write lock.
 """
@@ -24,6 +25,12 @@ class HomeFile:
     def _unavailable(self, why):
         return Unavailable("%s %s" % (self.what, why))
 
+    @staticmethod
+    def _unmade(conn):
+        """No schema yet: version 0 and no table, the file a first write makes whole."""
+        return (conn.execute("PRAGMA user_version").fetchone()[0] == 0
+                and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone())
+
     def _check(self, conn):
         found = conn.execute("PRAGMA user_version").fetchone()[0]
         if found != self.version:
@@ -35,6 +42,8 @@ class HomeFile:
             return nothing
 
         def checked(cursor):
+            if self._unmade(cursor):
+                return nothing
             self._check(cursor)
             return work(cursor)
         try:
@@ -49,8 +58,7 @@ class HomeFile:
 
         def run(conn):
             db.begin(conn, immediate=True)
-            if (conn.execute("PRAGMA user_version").fetchone()[0] == 0
-                    and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()):
+            if self._unmade(conn):
                 for statement in self.tables:
                     conn.execute(statement)
                 conn.execute("PRAGMA user_version = %d" % self.version)
