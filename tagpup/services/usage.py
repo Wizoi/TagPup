@@ -42,6 +42,8 @@ FLUSH_SECONDS = 5
 MOST_ITEMS = 500
 #: The most items the queue holds; what comes beyond is dropped and counted.
 MOST_QUEUED = 10000
+#: The most items one person's reports may hold of the queue: one person's flood drops only their own.
+PER_PERSON = MOST_QUEUED // 8
 #: The longest one view of a photo counts: five minutes.
 MOST_VIEW_MS = 5 * 60 * 1000
 #: The most ms one report may say a view lasted: a number past it is no page's.
@@ -100,7 +102,10 @@ def _checked(batch):
     if not all(isinstance(each, list) and len(each) == 2 and _whole(each[0], least=1) and _whole(each[1], MOST_COUNT)
                for each in opened):
         raise Refused(MALFORMED)
-    return tuple(dict.fromkeys(seen)), tuple((photo_id, min(ms, MOST_VIEW_MS)) for photo_id, ms in opened)
+    views = {}
+    for photo_id, ms in opened:   # one view a photo a report, its time summed under the cap
+        views[photo_id] = min(MOST_VIEW_MS, views.get(photo_id, 0) + ms)
+    return tuple(dict.fromkeys(seen)), tuple(views.items())
 
 
 def report(login, library, batch, withheld=None):
@@ -170,6 +175,7 @@ class _Writer:
         self._queue_lock = threading.Lock()
         self._flushing = threading.Lock()
         self._queue, self._queued = [], 0
+        self._theirs = {}
         self.dropped = 0
         self._said = {}
         self._folded = None
@@ -184,12 +190,13 @@ class _Writer:
         with self._queue_lock:
             if not self.recording:
                 return 0
-            if self._queued + report.size > MOST_QUEUED:
+            if self._queued + report.size > MOST_QUEUED or self._theirs.get(report.who, 0) + report.size > PER_PERSON:
                 self.dropped += report.size
                 self._say("full", "Usage: the queue is full; %d items dropped since the server started", self.dropped)
                 return 0
             self._queue.append(report)
             self._queued += report.size
+            self._theirs[report.who] = self._theirs.get(report.who, 0) + report.size
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name=THREAD, daemon=True)
                 self._thread.start()
@@ -212,7 +219,7 @@ class _Writer:
             return None
         try:
             with self._queue_lock:
-                reports, self._queue, self._queued = self._queue, [], 0
+                reports, self._queue, self._queued, self._theirs = self._queue, [], 0, {}
             if not reports:
                 return None
             try:
@@ -268,28 +275,36 @@ class _Writer:
 
 
 def _shown(reports):
-    """`reports`, each without the photos its person is not shown: one read of each library and withheld tag, of the ids
-    asked. A report whose library cannot be read is dropped whole: what it may name is not known."""
+    """`reports`, each holding only the photos its library has and its person is shown: one read of each library (and
+    withheld tag) of the ids asked, a chunk at a time. Made-up ids write nothing. A report whose library cannot be read
+    is dropped whole: what it names is not known."""
     asked = {}
     for each in reports:
-        if each.withheld:
-            asked.setdefault((each.path, each.withheld), set()).update(each.seen, (i for i, _ms in each.opened))
-    hidden = {}
+        asked.setdefault((each.path, each.withheld), set()).update(each.seen, (i for i, _ms in each.opened))
+    kept_ids = {}
     for (path, tag), ids in asked.items():
         try:
-            hidden[(path, tag)] = db.read_with_connection(
-                path, lambda cursor, t=tag, i=ids: view_store.withheld_among(view_store.withhold(cursor.connection, t), i))
+            kept_ids[(path, tag)] = db.read_with_connection(path, lambda cursor, t=tag, i=ids: _kept(cursor, t, i))
         except sqlite3.Error as error:
-            logger.warning("Usage: a library could not be read for what a viewer is not shown (%s); dropped", error)
+            logger.warning("Usage: a library could not be read for the photos a report names (%s); dropped", error)
     kept = []
     for each in reports:
-        if not each.withheld:
-            kept.append(each)
-        elif (each.path, each.withheld) in hidden:
-            out = hidden[(each.path, each.withheld)]
-            kept.append(each._replace(seen=tuple(i for i in each.seen if i not in out),
-                                      opened=tuple(v for v in each.opened if v[0] not in out)))
+        ids = kept_ids.get((each.path, each.withheld))
+        if ids is not None:
+            kept.append(each._replace(seen=tuple(i for i in each.seen if i in ids),
+                                      opened=tuple(v for v in each.opened if v[0] in ids)))
     return kept
+
+
+def _kept(cursor, tag, ids):
+    """The ids of `ids` the library has and a person not shown the photos of `tag` is shown."""
+    there = view_store.existing_ids(cursor, ids)
+    if not tag or not there:
+        return there
+    conn, listed, out = view_store.withhold(cursor.connection, tag), sorted(there), set()
+    for start in range(0, len(listed), store.CHUNK):
+        out |= view_store.withheld_among(conn, listed[start:start + store.CHUNK])
+    return there - out
 
 
 def _rows(reports):

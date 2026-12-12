@@ -42,6 +42,9 @@ UNAVAILABLE = "The usage file %s"
 
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
+#: A day row's ceilings: its ms at most a day, its opened grown by at most what one report holds a write.
+DAY_MS = 24 * 60 * 60 * 1000
+MOST_OPENED_A_WRITE = 500
 
 
 def file_in(data_folder):
@@ -94,11 +97,14 @@ def write(path, work):
 # --- what was seen and opened ---
 
 def add_seen(conn, rows):
-    """Each (library, photo_id, who, day, seen, opened, ms) added to its day's row, made when it has none. Rows given."""
+    """Each (library, photo_id, who, day, seen, opened, ms) added to its day's row, made when it has none, held under
+    the row's ceilings (DAY_MS, MOST_OPENED_A_WRITE). Rows given."""
     conn.executemany(
-        "INSERT INTO seen_days (library, photo_id, who, day, seen, opened, ms) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO seen_days (library, photo_id, who, day, seen, opened, ms) "
+        "VALUES (?, ?, ?, ?, ?, MIN(?, %d), MIN(?, %d)) "
         "ON CONFLICT (library, photo_id, who, day) DO UPDATE SET seen = seen + excluded.seen, "
-        "opened = opened + excluded.opened, ms = ms + excluded.ms", rows)
+        "opened = opened + excluded.opened, ms = MIN(ms + excluded.ms, %d)"
+        % (MOST_OPENED_A_WRITE, DAY_MS, DAY_MS), rows)
     return len(rows)
 
 

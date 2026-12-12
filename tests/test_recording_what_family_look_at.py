@@ -86,12 +86,33 @@ class TwoPeopleBrowsingAtOnce(Recording):
         self.assertIsNone(usage.flush(self.place))
 
     def test_a_full_queue_drops_and_counts_what_came_after(self):
+        more = [self.add_photo("crake%d.jpg" % n) for n in range(4)]
         wren, _ = self.signed_in("wren")
         with mock.patch.object(usage, "MOST_QUEUED", 3):
-            for body in ({"seen": [self.photo_id, 2]}, {"seen": [3, 4]}, {"seen": [5]}):
+            for body in ({"seen": [self.photo_id, more[0]]}, {"seen": more[1:3]}, {"seen": [more[3]]}):
                 self.assertEqual(204, self.send(wren, body).status_code)
         self.assertEqual(2, usage.dropped(self.place))
         self.assertEqual(3, usage.flush(self.place)["seen"])
+
+    def test_one_persons_flood_leaves_anothers_report_queued(self):
+        other = self.add_photo("heron.jpg")
+        wren, _ = self.signed_in("wren")
+        tern, _ = self.signed_in("tern")
+        with mock.patch.object(usage, "PER_PERSON", 2):
+            for _ in range(5):
+                self.send(wren, {"seen": [self.photo_id, other]})
+            self.send(tern, {"seen": [other]})
+        usage.flush(self.place)
+        self.assertEqual([("tern", other), ("wren", self.photo_id), ("wren", other)],
+                         sorted((row[2], row[1]) for row in self.rows("seen_days")))
+
+    def test_made_up_ids_write_nothing_and_a_photo_opened_twice_is_one_view(self):
+        wren, _ = self.signed_in("wren")
+        made_up = list(range(9_000_001, 9_000_400))
+        self.assertEqual(204, self.send(wren, {"seen": made_up, "opened": [[self.photo_id, 200_000]] * 3}).status_code)
+        usage.flush(self.place)
+        self.assertEqual([("library.db", self.photo_id, "wren", "2026-03-02", 0, 1, usage.MOST_VIEW_MS)],
+                         self.rows("seen_days"))
 
 
 class AViewerIsNotCountedOnAHiddenPhoto(Recording):
