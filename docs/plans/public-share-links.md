@@ -108,7 +108,7 @@ last opened, expiry, and Revoke.
 | The viewer | `web/share/` (`index.html`, `share.js`, `share.css`), the door's `common/` theme | Integration | new |
 
 Data: `shares` (id, token_hash, collection_id, made_by, made_at, expires_at, revoked_at, passcode_hash, options as
-columns: download, captions, dates, show_name, clips; title, updated_at) and `share_items` (share_id, n, photo_id),
+columns: download, captions, dates, show_name, clips; title, updated_at) and `share_items` (share_id, n, photo_id, path: the photo as its row held it, so a restored library cannot put another photo behind an item),
 in the home's collections file beside the collections. Deleting a collection revokes its links.
 
 Steady-state writer: a photo changed or hidden after sharing is asked again on every answer (no stored copy of its
