@@ -337,7 +337,7 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
     filters = {"since": _day(since), "until": _day(until, after=True),
                "operations": None if kind is None else [operation for operation, _ in made
                                                         if (kind_of(operation) or operation) == kind],
-               "folder": folder or None}
+               "among": journal.changes_under(library.path, folder) if folder else None}
     while True:
         batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, actors=True, by=by, **filters)
         entries += batch

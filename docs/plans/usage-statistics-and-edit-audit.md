@@ -108,7 +108,7 @@ backfilled (views before cut 1 are unknown, and edits before migration 41 stay "
   forgotten since). Not found: a change of face rows alone (a face pass, the indexer's), and an old change whose file
   path was absolute before roots (1,417 of 108,704 file rows, counted 2026-12-12) of a photo now outside the folder.
 - **Plans on photo_index** (read-only, 2026-12-12): the folder filter scans `change_files` (no index of its photos;
-  108,704 rows, about 120 ms warm), the photos by `idx_photos_path_nocase`, `change_rows` by `idx_change_rows_row`;
+  108,704 rows, about 315 ms warm, read once a request: changes_under), the photos by `idx_photos_path_nocase`, `change_rows` by `idx_change_rows_row`;
   the last change walks the changes with an actor by `idx_changes_status` and each one's files by
   `idx_change_files_change`: 3 ms today (no change has an actor), about 120 ms for a photo none touched once every
   change has one. An index `change_files(photo_id)` would make both a seek: a migration, the owner's to decide.

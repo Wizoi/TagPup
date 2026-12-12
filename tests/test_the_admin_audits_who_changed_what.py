@@ -12,6 +12,7 @@ import datetime
 import os
 import sys
 import unittest
+from unittest import mock
 
 from PIL import Image
 
@@ -20,7 +21,9 @@ import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
 from tagpup.services import accounts  # noqa: E402
+from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.store import db  # noqa: E402
+from tagpup.store import journal as journal_store  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
 
@@ -119,6 +122,16 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         lines = [change for change in self.history(self.warden, "days=1&what=add%20to%20all%20selected")["changes"]
                  if change.get("group") == "drain-9"]
         self.assertEqual([chunks], [[member["id"] for member in line["members"]] for line in lines])
+
+    def test_the_folder_is_looked_for_once_however_many_changes_history_reads(self):
+        """The folder's changes cost a scan of every file the journal wrote (about 315 ms on the largest library):
+        read once for the request, not again for each batch History reads to fill its lines."""
+        looks = mock.Mock(wraps=journal_store._under_folder)
+        with mock.patch.object(journal_service, "READ_AT_ONCE", 1), \
+                mock.patch.object(journal_store, "_under_folder", looks):
+            listed = self.ids(self.warden, "folder=" + self.home.root)
+        self.assertEqual([self.this_pcs, self.wardens, self.terns], listed[:3])
+        self.assertEqual(1, looks.call_count)
 
     def test_a_renamed_folders_changes_are_found_under_its_new_name_and_its_old(self):
         """The sync after a folder is renamed outside TagPup moves the photo's row to the new path; the change keeps
