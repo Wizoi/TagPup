@@ -10,7 +10,7 @@
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, click, closeAllApps, testClock, answerDialogs, observed } from "./harness.mjs";
+import { loadApp, FakeServer, click, closeAllApps, testClock, answerDialogs, observed, LEAVE_OPEN } from "./harness.mjs";
 import { PHONE_PAGE, el, shown, settle, tab, pageState, phoneCard, phoneLayout } from "./phone-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -176,5 +176,18 @@ describe("The phone's add sheet", () => {
     ctx.dialogs.answer = () => null;
     await ctx.press(el(ctx, "photo-collect"));
     assert.equal(ctx.adds().length, 1, "Cancel added");
+  });
+
+  test("the phone's Back with Add to... open closes the question and stays on the photo", async (t) => {
+    const ctx = await onPhoto(t, LEAVE_OPEN);
+    await ctx.press(el(ctx, "photo-collect"));
+    assert.equal(ctx.document.querySelectorAll(".page-question").length, 1);
+    ctx.window.history.back();
+    await settle(ctx, 100);
+    assert.equal(ctx.document.querySelectorAll(".page-question").length, 0, "Back left the question open over the Grid");
+    assert.deepEqual(shown(ctx), ["photo"], "Back closed the question and the photo too");
+    assert.deepEqual(ctx.adds(), []);
+    await ctx.press(el(ctx, "bar-back"));
+    assert.deepEqual(shown(ctx), ["grid"], "the next Back leaves the photo");
   });
 });

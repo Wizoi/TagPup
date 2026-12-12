@@ -222,6 +222,14 @@ export function wireDialogKeys() {
 let questionOpen = null;
 const waiting = [];
 
+/** The question open answered its cancel value, as Escape answers it: true when one was open. The phone's Back
+ * (mobile-screens.js) closes it, and only it, as a phone's Back closes a dialog. */
+export function cancelQuestion() {
+    if (!questionOpen) return false;
+    questionOpen.cancel();
+    return true;
+}
+
 // The controls whose question is open, or whose answer is still being acted on (holdWhileAsked).
 const heldControls = new WeakSet();
 
@@ -288,10 +296,11 @@ function questionFrame(kind, { className, title, text }, field, buttons) {
     }, [
         buildElement('div', { className: 'modal-container' }, [
             title ? buildElement('div', { className: 'modal-header' }, [buildElement('h2', { text: title })]) : null,
-            buildElement('div', { className: 'modal-body' }, [
+            // No words and no field (a list of choices alone): no empty band between the title and the choices.
+            text || field ? buildElement('div', { className: 'modal-body' }, [
                 text ? buildElement('p', { className: 'page-question-text', text }) : null,
                 field,
-            ]),
+            ]) : null,
             buildElement('div', { className: 'modal-footer' }, buttons),
         ]),
     ]);
