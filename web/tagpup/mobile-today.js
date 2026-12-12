@@ -23,6 +23,9 @@
  * says so with an Undo (an unhide) and reads Today again. Each read is numbered (state.today.asked): only the reply to
  * the last is drawn, whatever screen is shown; another library is another page. Its Share opens the image export
  * (web/common/today-export.js) on the year of the story open, else the window, over the menu: Back closes both.
+ *
+ * A tile's picture is seen once half of it has been on screen a second, and the story's pick on show is a photo opened
+ * until the story closes or another screen is shown (web/common/usage.js).
  */
 import { api } from './common/api.js';
 import { can } from './common/me.js';
@@ -38,6 +41,7 @@ import { memberLabel } from './library-source.js';
 import { state } from './mobile-state.js';
 import { closeSheetStep, openScreen, openSheetStep, replacePlace, sheetShown, upAScreen, whenSheet } from './mobile-screens.js';
 import { toast } from './mobile-edit.js';
+import { usage } from './common/usage.js';
 
 /** The long side of the copy a story shows (the phone's; the desktop stage asks 1,600), and the cloud's length. */
 const HERO_PX = 1080;
@@ -149,13 +153,15 @@ function tileOf(card, at) {
     const copy = cover.kind === 'video' ? {} : { copy: photoFileUrl(cover, HERO_PX) };
     // A copy already loaded is the picture drawn again: a rebuilt tile never blinks back to the thumbnail (#4119).
     const src = copy.copy && state.today.copies.get(copy.copy) === true ? copy.copy : api.image(cover.thumb);
-    return buildElement('button', { className: 'today-tile', attrs: { type: 'button' }, data: { at } }, [
+    const tile = buildElement('button', { className: 'today-tile', attrs: { type: 'button' }, data: { at } }, [
         buildElement('img', { className: 'today-tile-pic', attrs: { alt: '', loading: 'lazy', decoding: 'async', src }, data: copy }),
         buildElement('span', { className: 'today-tile-words' }, [
             buildElement('b', { text: agoSaid(card.ago) }),
             buildElement('span', { text: card.title ? `${card.year} · ${card.title}` : String(card.year) }),
         ]),
     ]);
+    usage.watch(tile, cover.id);
+    return tile;
 }
 
 /** Tile picture `pic` came near the screen: its sized copy asked (once an address), shown in place of the thumbnail once loaded. */
@@ -245,7 +251,10 @@ function drawStory() {
     const index = storyAt();
     const player = byId('today-story');
     player.classList.toggle('hidden', index < 0);
-    if (index < 0) return;
+    if (index < 0) {
+        storyClosed();
+        return;
+    }
     const card = cards()[index];
     const at = Math.min(today.at, card.picks.length - 1);
     const pick = card.picks[at];
@@ -266,6 +275,7 @@ function drawStory() {
     if (picture.dataset.id !== String(pick.id)) picture.classList.add('waiting');   // never the pick before under its words
     picture.dataset.id = String(pick.id);
     picture.src = api.image(pick.thumb);
+    usage.opened(pick.id);
     replaceContent(byId('today-clip'));
     byId('today-play').classList.toggle('hidden', !clip);
     if (!clip) {
@@ -403,9 +413,16 @@ export function showToday() {
     return askToday();
 }
 
-/** Another screen shown: the story's turning stops. */
+/** The story's pick is no longer on show: its view closed, and no other's. */
+function storyClosed() {
+    const shown = byId('today-picture').dataset.id;
+    if (shown) usage.closed(Number(shown));
+}
+
+/** Another screen shown: the story's turning stops, and its pick is no longer on show. */
 export function leaveToday() {
     clearTimeout(state.today.timer);
+    storyClosed();
 }
 
 function chosen(event, selector) {

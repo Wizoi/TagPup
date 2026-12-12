@@ -58,6 +58,8 @@ async function press(ctx, element) {
 }
 
 const tiles = (ctx) => [...el(ctx, "today-years").querySelectorAll(".today-tile")].map((tile) => tile.textContent);
+/** The tile pictures watched for their copies (the tiles themselves are watched by web/common/usage.js). */
+const pictures = (ctx) => observed(ctx.window).filter((watched) => watched.tagName === "IMG");
 const storyOpen = (ctx) => !el(ctx, "today-story").classList.contains("hidden");
 const asked = (ctx, route) => ctx.server.calls.filter((call) => call.url.split("?")[0].endsWith(route));
 
@@ -269,7 +271,7 @@ describe("Today on the phone", () => {
     assert.equal(pics.length, 3);
     assert.ok(pics.every((pic) => /photo-thumb/.test(pic.getAttribute("src"))), "each tile shows its thumbnail first, unveiled");
     assert.equal(pics[2].dataset.copy, undefined, "a year of a clip alone is its poster: no copy to ask");
-    assert.deepEqual(observed(ctx.window), pics.slice(0, 2), "the photos' tiles are watched");
+    assert.deepEqual(pictures(ctx), pics.slice(0, 2), "the photos' tiles are watched");
     assert.equal(copies(1080).length, 0, "nothing asked before a tile is near the screen");
 
     await intersect(ctx.window, [pics[0]]);
@@ -313,7 +315,7 @@ describe("Today on the phone", () => {
     const now = [...el(ctx, "today-years").querySelectorAll(".today-tile-pic")];
     assert.equal(now.length, 1);
     assert.match(now[0].getAttribute("src"), /photo-thumb/, "nothing of the window before lands on the new tiles");
-    assert.deepEqual(observed(ctx.window), now, "only the new window's tiles are watched");
+    assert.deepEqual(pictures(ctx), now, "only the new window's tiles are watched");
   });
 
   test("hide the photo shown: said with an Undo, Today read again; the Hidden list lists what is hidden", async (t) => {

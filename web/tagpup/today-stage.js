@@ -4,13 +4,17 @@
  * 1,600 px copy, asked by its path, once that has loaded; a copy that never comes (a share asleep) leaves the thumbnail,
  * said by nothing. The hero's colours and its blurred fill are made from the thumbnail (today-colours.js); the motion is
  * the treatment's (today-treatment.js, as CSS variables on the page): Ken Burns towards the faces, the next year after
- * SLIDE_MS; none of it under Calm; nothing follows the pointer (#4086). A clip is never on the stage.
+ * SLIDE_MS; none of it under Calm; nothing follows the pointer (#4086). A clip is never on the stage. The photo on show
+ * is opened (web/common/usage.js) while nothing is over the stage (a print shown large, the Share sheet), and closed when
+ * the stage stops.
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { SLIDE_MS, STAGE_YEARS, cropOf } from './common/today-treatment.js';
 import { paletteOf } from './common/today-colours.js';
+import { exportIsOpen } from './common/today-export.js';
+import { usage } from './common/usage.js';
 import { agoSaid } from './format.js';
 import { state } from './state.js';
 
@@ -81,6 +85,7 @@ export function showSlide(at) {
     byId('today-line').textContent = card.title ? `${card.year} · ${card.title}` : String(card.year);
     enlarge(at);
     enlarge((at + 1) % slides.length);
+    if (!state.today.lightbox && !exportIsOpen()) usage.opened(slides[at].pick.id);
     if (!state.today.calm && slides.length > 1) state.today.timer = setTimeout(() => showSlide((at + 1) % slides.length), SLIDE_MS);
 }
 
@@ -88,6 +93,8 @@ export function showSlide(at) {
 export function stopStage() {
     clearTimeout(state.today.timer);
     state.today.timer = null;
+    const shown = state.today.slides[state.today.at];
+    if (shown) usage.closed(shown.pick.id);
 }
 
 /** Draw the stage of `reply` (none: an empty stage), on slide 0. */

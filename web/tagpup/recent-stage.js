@@ -5,11 +5,17 @@
  * colour its chip, its name without the date, its dates and count, and its three actions (recent-wall.js actionsOf). The
  * next folder after SLIDE_MS; under Calm (reduced motion) no Ken Burns, no turning and no tilt (cssOf). The thumbnail is
  * shown first and the 1,600 px copy swapped in once it has loaded. A folder of clips alone shows its poster.
+ *
+ * The cover on show is a photo opened (web/common/usage.js) while nothing is over the stage (the slideshow, the Share
+ * sheet), and closed when the stage stops; a clip's poster is not counted.
  */
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { SLIDE_MS, tiltsOf } from './common/today-treatment.js';
 import { paletteOf } from './common/today-colours.js';
+import { exportIsOpen } from './common/today-export.js';
+import { slideshowIsOpen } from './common/slideshow.js';
+import { usage } from './common/usage.js';
 import { actionsOf, countSaid, pictureOf, spanSaid, whenChip } from './recent-wall.js';
 import { state } from './state.js';
 
@@ -20,6 +26,13 @@ const PRINTS = 3;
 const HERO_PX = 1600;
 
 const byId = (id) => document.getElementById(id);
+
+/** The photo id slide `at` shows large, or null (none, or a clip's poster). */
+function coverId(at) {
+    const folder = state.recent.slides[at];
+    const cover = folder && folder.picks[0];
+    return cover && cover.kind !== 'video' ? cover.id : null;
+}
 
 function slideOf(folder) {
     const [cover, ...rest] = folder.picks;
@@ -78,6 +91,7 @@ export function showSlide(at) {
     byId('recent-line').textContent = `${spanSaid(folder.newest, folder.oldest)} · ${countSaid(folder.count)}`;
     replaceContent(byId('recent-stage-actions'), ...actionsOf(folder, 'today-pill', { today: state.recent.today, open: () => state.recent.opener(folder) }));
     enlarge(at);
+    if (coverId(at) !== null && !slideshowIsOpen() && !exportIsOpen()) usage.opened(coverId(at));
     if (!state.recent.calm && slides.length > 1) state.recent.timer = setTimeout(() => showSlide((at + 1) % slides.length), SLIDE_MS);
 }
 
@@ -85,6 +99,7 @@ export function showSlide(at) {
 export function stopStage() {
     clearTimeout(state.recent.timer);
     state.recent.timer = null;
+    if (coverId(state.recent.at) !== null) usage.closed(coverId(state.recent.at));
 }
 
 /** Draw the stage of the first STAGE_FOLDERS of `folders` (none: an empty stage); `open(folder)` opens one in Browse. */
