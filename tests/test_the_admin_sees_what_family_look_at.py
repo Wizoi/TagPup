@@ -184,6 +184,16 @@ class TheAdminSeesWhatWasLookedAt(Usage):
         self.assertEqual((TODAY, 2, [0, 0]), (wren["last_seen"], wren["active_days"], wren["bars"][-2]),
                          "wren's day of the gone photo alone is no day")
 
+    def test_a_day_holding_a_photo_the_library_lost_counts_the_photos_it_still_has_alone(self):
+        def days():
+            found = {person["login"]: (person["bars"], person["active_days"], person["last_seen"])
+                     for person in self.ask("/library/api/usage/people", period="30")[1]["people"]}
+            return found
+        before = days()
+        gone = max(self.ids.values()) + 100
+        store_usage.write(self.place, lambda conn: store_usage.add_seen(conn, [
+            ("library.db", gone, who, day, 3, 3, 10) for who in before for day in (TODAY, EARLIER)]))
+        self.assertEqual(before, days(), "a day of a kept photo and a lost one counts the kept one")
     def test_one_persons_folders_by_time_and_recently_opened(self):
         status, found = self.ask("/library/api/usage/person", period="30", login="wren")
         self.assertEqual(200, status, found)

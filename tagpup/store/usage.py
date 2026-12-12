@@ -197,11 +197,16 @@ def by_person_photo(conn, library, since, who=None):
     return [(person, photo_id, *counts) for (person, photo_id), counts in found.items()]
 
 
-def by_person_day(conn, library):
-    """(who, day, photo_id, seen, opened) of each row of `library` kept in detail, seen and opened 1 or 0: a person's
-    days counted by the photos the library still has (the caller knows which)."""
-    return conn.execute("SELECT who, day, photo_id, seen > 0, opened > 0 FROM seen_days WHERE library = ?",
-                        (library,)).fetchall()
+def by_person_day(conn, library, held):
+    """(who, day, seen, opened) of each person and day of `library` kept in detail: the photos seen and the photos
+    opened that day, of the photos in `held` (a container of the photo ids the library still has) alone. The few ids
+    the usage file names that `held` lacks are left out in SQL (written as integers, so no bound values to run out
+    of): one row a person and day comes back, not one a photo."""
+    gone = sorted(photo_id for (photo_id,) in conn.execute(
+        "SELECT DISTINCT photo_id FROM seen_days WHERE library = ?", (library,)) if photo_id not in held)
+    apart = " AND photo_id NOT IN (%s)" % ",".join(str(int(photo_id)) for photo_id in gone) if gone else ""
+    return conn.execute("SELECT who, day, SUM(seen > 0), SUM(opened > 0) FROM seen_days WHERE library = ?%s "
+                        "GROUP BY who, day" % apart, (library,)).fetchall()
 
 
 def logins(conn):

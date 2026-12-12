@@ -566,11 +566,11 @@ def people(library, period, accounts):
     changes to the library in the period, changes.actor), top_folder (the folder they spent most time in, or None)},
     recording, detail_days. Refused for a period not offered; Unavailable when either file cannot be read."""
     since, key, place = _since(period), _key(library), file_of(library)
-    by_day, by_photo, months = store.read(place, lambda cursor: (
-        store.by_person_day(cursor, key), store.by_person_photo(cursor, key, since), store.months_of(cursor, key)),
-        nothing=([], [], {}))
     folders, folder_of, edits = _of_library(library, lambda cursor: _folders(cursor) + (
         journal_store.made_by_each(cursor, _recorded_from(since)),))
+    by_day, by_photo, months = store.read(place, lambda cursor: (
+        store.by_person_day(cursor, key, folder_of), store.by_person_photo(cursor, key, since),
+        store.months_of(cursor, key)), nothing=([], [], {}))
     today = _now().date()
     days = [(today - datetime.timedelta(days=back)).strftime("%Y-%m-%d") for back in range(BAR_DAYS - 1, -1, -1)]
     listed = {}
@@ -589,10 +589,8 @@ def people(library, period, accounts):
     for row in by_photo:
         if row[1] in folder_of:
             theirs.setdefault(row[0], []).append(row[1:])
-    for who, day, photo_id, seen, opened in by_day:
-        if photo_id in folder_of:
-            counts = daily.setdefault(who, {}).setdefault(day, [0, 0])
-            counts[0], counts[1] = counts[0] + seen, counts[1] + opened
+    for who, day, seen, opened in by_day:
+        daily.setdefault(who, {})[day] = [seen, opened]
     found = []
     for login, person in listed.items():
         rows, on = theirs.get(login, []), daily.get(login, {})
