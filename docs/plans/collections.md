@@ -24,7 +24,8 @@ Home-level file `data/collections/collections.db`, opened through `tagpup.store.
 collection belongs to a person, and a library is shared).
 
 - `collections (id INTEGER PRIMARY KEY, owner TEXT, library TEXT, name TEXT, created, changed)`. `id` is stable: a
-  rename keeps it, so a later share link can name it. `library` is the library's file name, keyed as the usage file
+  rename keeps it. A later share link names a collection by a random token of its own, never the id (ids count up
+  across the home). `library` is the library's file name, keyed as the usage file
   keys it. `owner` is the login.
 - `items (collection_id, kind TEXT CHECK (kind IN ('photo','folder')), photo_id INTEGER, folder TEXT, added,
   position)`. Photos are held by id; folders as the library holds a row (`store_roots.to_row`: `@root/rel`, the native
@@ -65,7 +66,8 @@ What it changes:
 2. **Collections, see and keep**: the store, the service with `photo_ids`, the routes (each a person's own, by
    `owner = actor.login()`, 404 for another person's id), the rail entry and the `#collections` page with the
    slideshow, and adding a selection from the inspector and a folder from its menu. (~1,000 lines)
-3. **Phone**: the Collections tab, the add sheet, and counting through `web/common/usage.js`.
+3. **Phone**: the Collections tab, the add sheet, and counting through `web/common/usage.js`; and "Add this folder to a
+   collection" in a folder's Actions menu (desktop), which `/api/collections/add` `{id, folder}` takes already.
 
 How it fails, for each cut's brief:
 - Two tabs add the same photo at once: one item (a unique key).

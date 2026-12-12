@@ -9,7 +9,8 @@ Its schema has a version of its own, made whole by its first write (tagpup.store
 there answers as nothing kept. Written only by tagpup.services.collections.
 
 `owner` is a login; `library` the library's file name as the usage file keys it (Library.file_key). An id is
-AUTOINCREMENT, never reused; a rename keeps it. An item is a photo by its library id or a folder as the library holds a
+AUTOINCREMENT, never reused; a rename keeps it. A later share link names a collection by a random token of its own,
+never the id (ids count up across the home). An item is a photo by its library id or a folder as the library holds a
 row (store_roots.to_row: `@root/rel`, the native path outside every root; compared as the library compares paths), once
 each in a collection (the primary key): two tabs adding the same photo make one item. A photo item whose photo the library no
 longer has is left (its id is never another photo's) and resolves to nothing (services.collections.photo_ids).
