@@ -2,7 +2,8 @@
 
 The family tag photos at the remote door, the owner at this PC. The admin narrows History to one kind of change, a
 span of days and a folder -- the folder's changes found under its name now even after it was renamed, and under its
-old name by the path each change recorded -- and a contributor, whatever they ask, is listed their own changes alone,
+old name by the path each change recorded, a bulk write in chunks listed whole under a folder only one chunk
+touched -- and a contributor, whatever they ask, is listed their own changes alone,
 offered no one's name. A photo's details say who last changed it and when: to the admin, and to the person who made
 it, never to another contributor; a photo changed only at this PC, or before accounts, says nothing. Each test in a
 home of its own, through Flask's test client; the names are fictional.
@@ -97,6 +98,27 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.assertEqual([], self.ids(self.warden, "to=%s" % (today - datetime.timedelta(days=1))))
         bad = self.warden.get("/library/api/history?days=a+week", base_url=REMOTE)
         self.assertEqual(400, bad.status_code)
+
+    def test_a_bulk_write_in_chunks_across_two_folders_is_listed_whole_under_either(self):
+        """The page sends a bulk tag write in chunks, one token for all (journal.GROUP): its first chunk wrote the
+        photo under North, its second the one under South. Filtered to either folder it is one line holding both, so
+        Undo puts back the whole action, not the chunk the filter matched."""
+        chunks = []
+        for path, photo_id in (self.pier, self.dune):
+            reply = self.warden.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED,
+                                     json={"op": "tags", "changes": {path: {"id": photo_id, "add": ["Regatta"]}},
+                                           "group": "drain-9"})
+            self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+            chunks.insert(0, self.ids(self.warden, "limit=1")[0])
+        south = os.path.join(self.home.root, "South")
+        for folder in (self.north, south):
+            lines = [change for change in self.history(self.warden, "folder=" + folder)["changes"]
+                     if change.get("group") == "drain-9"]
+            self.assertEqual([chunks], [[member["id"] for member in line["members"]] for line in lines], folder)
+            self.assertEqual(2, lines[0]["summary"]["photos"])
+        lines = [change for change in self.history(self.warden, "days=1&what=add%20to%20all%20selected")["changes"]
+                 if change.get("group") == "drain-9"]
+        self.assertEqual([chunks], [[member["id"] for member in line["members"]] for line in lines])
 
     def test_a_renamed_folders_changes_are_found_under_its_new_name_and_its_old(self):
         """The sync after a folder is renamed outside TagPup moves the photo's row to the new path; the change keeps

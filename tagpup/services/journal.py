@@ -326,8 +326,9 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
     History's filters (Audit: docs/plans/usage-statistics-and-edit-audit.md, cut 3), each None for all: `kind`, the
     changes of one kind (kind_of: "migration %d: %s" is one); `since` and `until`, dates ("2026-12-12", this PC's
     days, as changes record their times), the changes made from the first through the last; `folder`, the changes that
-    touched a photo under it, now or when it was made (tagpup.store.journal._under_folder). A group's line is completed
-    by its older changes whatever the filters say: it is one action. The answer's `kinds` are what the person's changes
+    touched a photo under it, now or when it was made (tagpup.store.journal._under_folder). A group found by the filters
+    is listed with EVERY change of its token, newer and older, whatever the filters say: it is one action, listed and
+    undone whole (a chunk under a folder, the rest under another, is not undone half). The answer's `kinds` are what the person's changes
     hold, [{kind, label}], and `people`, for the admin and this PC alone, who made any, [{login, name}]."""
     entries, before = [], None
     asked = by if actor.sees_all() and by else None
@@ -346,9 +347,11 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
     kept = dict(list(_by_line(entries).items())[:limit])
     tokens = [token for kind, token in kept if kind == journal.GROUP]
     if tokens:
-        # The older changes of a group listed: past what was read, however many.
-        for older in journal.history(library.path, before=entries[-1]["id"], groups=tokens, actors=True, by=by):
-            kept[(journal.GROUP, older["summary"][journal.GROUP])].append(older)
+        # Every change of a group listed, newest first: past what was read, and those the filters left out.
+        for key in [(journal.GROUP, token) for token in tokens]:
+            kept[key] = []
+        for member in journal.history(library.path, groups=tokens, actors=True, by=by):
+            kept[(journal.GROUP, member["summary"][journal.GROUP])].append(member)
     members = [entry for line in kept.values() for entry in line]
     reasons = refusals(library, members)
     makers = {login for _, login in made} - {None} if actor.sees_all() else set()
