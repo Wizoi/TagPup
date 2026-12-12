@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 520" role="img" aria-label="A smiling pup wearing a TagPup tag, among drawn snapshots">
+<!-- The pages at the doors' picture (web/signin/): the TagPup pup, its orange paw tag, and three drawn snapshots. Drawn,
+     never a photo: anyone may open these pages before signing in. It moves a little, and holds still for a browser that
+     asked for less motion. -->
+<style>
+  .tail { transform-box: fill-box; transform-origin: 0% 100%; animation: wag 1.4s ease-in-out infinite; }
+  .tag { transform-box: fill-box; transform-origin: 50% 0%; animation: swing 3.2s ease-in-out infinite; }
+  .eye { transform-box: fill-box; transform-origin: 50% 50%; animation: blink 6s infinite; }
+  .float-a { animation: bob 6s ease-in-out infinite; }
+  .float-b { animation: bob 7s ease-in-out -2s infinite; }
+  .float-c { animation: bob 6.5s ease-in-out -4s infinite; }
+  .twinkle { transform-box: fill-box; transform-origin: 50% 50%; animation: twinkle 3s ease-in-out infinite; }
+  .twinkle.late { animation-delay: -1.5s; }
+  @keyframes wag { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(14deg); } }
+  @keyframes swing { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+  @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+  @keyframes twinkle { 0%, 100% { transform: scale(0.7); opacity: 0.5; } 50% { transform: scale(1.1); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .tail, .tag, .eye, .float-a, .float-b, .float-c, .twinkle { animation: none; }
+  }
+</style>
+<defs>
+  <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#FFF6E3" stop-opacity="0.95"/>
+    <stop offset="60%" stop-color="#FFE7BD" stop-opacity="0.45"/>
+    <stop offset="100%" stop-color="#FFE7BD" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+
+<circle cx="260" cy="270" r="215" fill="url(#glow)"/>
+
+<!-- Three snapshots, drawn: a sunny day, a heart, a home. -->
+<g transform="translate(22 52) rotate(-9 47 55)">
+  <g class="float-a">
+    <rect x="3" y="5" width="94" height="110" rx="5" fill="#7A3E12" opacity="0.18"/>
+    <rect width="94" height="110" rx="5" fill="#FFFDF8"/>
+    <rect x="8" y="8" width="78" height="72" rx="2" fill="#BFE3F0"/>
+    <circle cx="66" cy="28" r="10" fill="#FFD35A"/>
+    <path d="M8 66 Q30 46 52 62 T86 58 V80 H8 Z" fill="#8CC48A"/>
+    <path d="M8 74 Q36 60 62 72 T86 70 V80 H8 Z" fill="#6AAE72"/>
+    <rect x="18" y="90" width="44" height="5" rx="2.5" fill="#E6DDD0"/>
+  </g>
+</g>
+<g transform="translate(392 40) rotate(9 47 55)">
+  <g class="float-b">
+    <rect x="3" y="5" width="94" height="110" rx="5" fill="#7A3E12" opacity="0.18"/>
+    <rect width="94" height="110" rx="5" fill="#FFFDF8"/>
+    <rect x="8" y="8" width="78" height="72" rx="2" fill="#FFD9C7"/>
+    <path d="M47 67 C30 55 22 46 22 36 C22 28 28 23 35 23 C40 23 44 26 47 31 C50 26 54 23 59 23 C66 23 72 28 72 36 C72 46 64 55 47 67 Z" fill="#F26D5B"/>
+    <rect x="24" y="90" width="46" height="5" rx="2.5" fill="#E6DDD0"/>
+  </g>
+</g>
+<g transform="translate(404 214) rotate(-5 47 55)">
+  <g class="float-c">
+    <rect x="3" y="5" width="94" height="110" rx="5" fill="#7A3E12" opacity="0.18"/>
+    <rect width="94" height="110" rx="5" fill="#FFFDF8"/>
+    <rect x="8" y="8" width="78" height="72" rx="2" fill="#D9D2F2"/>
+    <path d="M8 80 V70 Q47 60 86 70 V80 Z" fill="#9FCB8F"/>
+    <path d="M30 70 V48 L47 34 L64 48 V70 Z" fill="#FFF3E0"/>
+    <path d="M26 50 L47 31 L68 50" fill="none" stroke="#D3653F" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="42" y="56" width="10" height="14" rx="2" fill="#C98A4B"/>
+    <rect x="18" y="90" width="40" height="5" rx="2.5" fill="#E6DDD0"/>
+  </g>
+</g>
+
+<!-- Sparkles -->
+<path class="twinkle" d="M140 40 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4 Z" fill="#FFFFFF"/>
+<path class="twinkle late" d="M372 186 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3 Z" fill="#FFFFFF"/>
+<path class="twinkle late" d="M58 250 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3 Z" fill="#FFFFFF"/>
+
+<!-- The pup's shadow, then the pup: tail, haunches, body, legs, head. -->
+<ellipse cx="260" cy="494" rx="150" ry="15" fill="#7A3E12" opacity="0.16"/>
+
+<path class="tail" d="M338 432 C382 424 394 386 384 356" fill="none" stroke="#C98A4B" stroke-width="20" stroke-linecap="round"/>
+
+<ellipse cx="186" cy="462" rx="48" ry="36" fill="#EFCB98"/>
+<ellipse cx="334" cy="462" rx="48" ry="36" fill="#EFCB98"/>
+<ellipse cx="260" cy="420" rx="96" ry="82" fill="#F6DDB4"/>
+<ellipse cx="260" cy="430" rx="52" ry="60" fill="#FFF1DC"/>
+<rect x="210" y="410" width="36" height="84" rx="18" fill="#F6DDB4"/>
+<rect x="274" y="410" width="36" height="84" rx="18" fill="#F6DDB4"/>
+<ellipse cx="228" cy="490" rx="22" ry="11" fill="#FFF1DC"/>
+<ellipse cx="292" cy="490" rx="22" ry="11" fill="#FFF1DC"/>
+<path d="M221 492 v-6 M228 493 v-7 M235 492 v-6 M285 492 v-6 M292 493 v-7 M299 492 v-6" stroke="#D9B58A" stroke-width="2" stroke-linecap="round"/>
+
+<!-- Ears behind the head -->
+<path d="M190 222 C146 210 126 262 134 318 C138 346 166 352 176 326 C186 298 194 262 206 240 Z" fill="#A9693A"/>
+<path d="M330 222 C374 210 394 262 386 318 C382 346 354 352 344 326 C334 298 326 262 314 240 Z" fill="#A9693A"/>
+
+<ellipse cx="260" cy="276" rx="90" ry="82" fill="#F6DDB4"/>
+<ellipse cx="296" cy="258" rx="32" ry="28" fill="#D9A46A"/>
+<ellipse cx="260" cy="310" rx="46" ry="34" fill="#FFF1DC"/>
+
+<circle cx="210" cy="300" r="11" fill="#F6A38A" opacity="0.55"/>
+<circle cx="310" cy="300" r="11" fill="#F6A38A" opacity="0.55"/>
+
+<g class="eye">
+  <circle cx="230" cy="266" r="11" fill="#3B2A20"/>
+  <circle cx="290" cy="266" r="11" fill="#3B2A20"/>
+  <circle cx="234" cy="261" r="4" fill="#FFFFFF"/>
+  <circle cx="294" cy="261" r="4" fill="#FFFFFF"/>
+</g>
+<path d="M216 244 q14 -8 26 -2 M278 242 q12 -6 26 2" fill="none" stroke="#8A5A35" stroke-width="4" stroke-linecap="round"/>
+
+<path d="M246 292 C246 284 274 284 274 292 C274 300 266 306 260 306 C254 306 246 300 246 292 Z" fill="#2E211A"/>
+<ellipse cx="255" cy="290" rx="4" ry="2.5" fill="#FFFFFF" opacity="0.6"/>
+<path d="M253 320 C253 338 267 338 267 320 Z" fill="#F08A8A"/>
+<path d="M260 306 v10 M242 316 Q251 326 260 316 Q269 326 278 316" fill="none" stroke="#3B2A20" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+<!-- Collar and the TagPup tag, with its paw -->
+<path d="M192 346 Q260 382 328 346" fill="none" stroke="#3E7C8C" stroke-width="13" stroke-linecap="round"/>
+<g class="tag">
+  <circle cx="260" cy="368" r="6" fill="none" stroke="#B9B2A6" stroke-width="3"/>
+  <rect x="240" y="372" width="40" height="48" rx="9" fill="#E8833A"/>
+  <rect x="240" y="372" width="40" height="48" rx="9" fill="none" stroke="#C8662A" stroke-width="2"/>
+  <ellipse cx="260" cy="401" rx="8.5" ry="7" fill="#FFFFFF"/>
+  <circle cx="250" cy="389" r="3.4" fill="#FFFFFF"/>
+  <circle cx="256.5" cy="384.5" r="3.4" fill="#FFFFFF"/>
+  <circle cx="263.5" cy="384.5" r="3.4" fill="#FFFFFF"/>
+  <circle cx="270" cy="389" r="3.4" fill="#FFFFFF"/>
+</g>
+</svg>
