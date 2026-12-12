@@ -84,8 +84,8 @@ export const state = {
              at: 0, timer: null, treatment: null, near: null, copies: new Map() },
     // Collections (mobile-collections.js): the asks numbered (a reply to an older one, or landing after the screen or its
     // place changed, is dropped), the collection open as its reply holds it (null on the list), and how many of its
-    // photos' cards were drawn.
-    collections: { asked: 0, reply: null, shown: 0 },
+    // photos' cards were drawn, and whether Edit is on (a Remove on each item the person put there).
+    collections: { asked: 0, reply: null, shown: 0, editing: false },
     // Recent (mobile-recent.js): the asks numbered (a reply to an older one is dropped), the reply drawn (Show more's pages
     // joined to it), whether one is out, the failure's sentence and whether it was Show more's; the cloud of the first page
     // unnarrowed and the item the folders are narrowed to ({source, named}, or null); the device's day the chips are said

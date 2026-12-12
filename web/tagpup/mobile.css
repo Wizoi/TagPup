@@ -1992,6 +1992,74 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     object-fit: cover;
 }
 
+/* A collection open: Slideshow (the accent), Share and Edit on a row of their own under its name. Each folder and photo
+   sits in a .collections-item, so Edit can put a Remove over its corner without a button inside a button. */
+.collections-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.collections-actions .today-chip {
+    min-height: 2.5rem;
+}
+
+.collections-actions .collections-primary {
+    color: var(--on-accent);
+    background-color: var(--accent);
+}
+
+.collections-actions .today-chip[aria-pressed="true"] {
+    color: var(--on-accent);
+    background-color: var(--accent);
+}
+
+.collections-item {
+    position: relative;
+    display: grid;
+}
+
+.collections-item > .today-tile,
+.collections-item > .collections-photo {
+    width: 100%;
+}
+
+.collections-item > .today-tile {
+    aspect-ratio: 3 / 4;
+}
+
+.collections-list > .collections-item:first-child {
+    grid-column: 1 / -1;
+}
+
+.collections-list > .collections-item:first-child > .today-tile {
+    aspect-ratio: 4 / 3;
+}
+
+.collections-remove {
+    display: none;
+    position: absolute;
+    top: 0.375rem;
+    right: 0.375rem;
+    min-height: 2rem;
+    padding: 0 0.75rem;
+    color: var(--text-primary);
+    font-size: var(--text-small);
+    background-color: color-mix(in srgb, var(--bg-primary) 82%, transparent);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill);
+}
+
+.collections-screen.editing .collections-remove {
+    display: block;
+}
+
+/* Under Edit a photo is dimmed a little, so the Removes read as the thing to tap. */
+.collections-screen.editing .collections-photo img {
+    opacity: 0.8;
+}
+
 /* The slideshow (web/common/slideshow.js) over the whole page, on the photo's canvas: the desktop's look (today.css's
    .today-lightbox) is not linked here, so its frame is given here, the arrows at the sides and Close at the top. */
 .slideshow {

@@ -36,6 +36,7 @@ async function phone(t) {
     .on("/api/collections/photos", (url) => OPENED[param(url, "id")])
     .on("/api/collections/add", () => ({ added: 0 }))   // not the 1 sent: the page says the server's count
     .on("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }))
+    .on("/api/collections/remove", { removed: 1 })
     .on(LIST, (url) => ({ collections: url.includes("photos=")
       ? KEPT.map((kept) => ({ id: kept.id, name: kept.name, holding: kept.id === 1 ? 1 : 0 })) : KEPT }))
     .on("/api/library/ids", () => ({ ids: [1, 2, 3], total: 3, of: 3, videos: [] }))
@@ -83,6 +84,34 @@ describe("Collections on the phone", () => {
     assert.equal(el(ctx, "collections-heading").textContent, "Collections");
     assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"]);
     assert.equal(ctx.photos().length, 0);
+  });
+
+  test("Edit puts a Remove on what the person put there; a Remove takes it out and keeps Edit on; Share opens the sheet", async (t) => {
+    const ctx = await phone(t);
+    await ctx.press(tab(ctx, "collections"));
+    await ctx.press(ctx.tile("Harbour summer"));
+    const removes = () => [...ctx.document.querySelectorAll(".collections-remove")];
+    const screen = ctx.document.querySelector(".collections-screen");
+    assert.ok(!screen.classList.contains("editing"), "Edit on before it was pressed");
+    assert.equal(removes().length, 3, "a Remove on each folder and each photo held of its own (Photo 8 is there through a folder)");
+    await ctx.press(el(ctx, "collections-edit"));
+    assert.ok(screen.classList.contains("editing"));
+    assert.equal(el(ctx, "collections-edit").textContent, "Done");
+    const photo7 = ctx.photos()[0].parentElement.querySelector(".collections-remove");
+    assert.ok(photo7, "Photo 7, held of its own, offers no Remove");
+    assert.equal(ctx.photos()[1].parentElement.querySelector(".collections-remove"), null, "a photo there through a folder offered Remove");
+    await ctx.press(photo7);
+    assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 1, photos: [7] });
+    assert.ok(screen.classList.contains("editing"), "a Remove turned Edit off");
+    await ctx.press(ctx.tile("Old pier").parentElement.querySelector(".collections-remove"));
+    assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 1, item: "@pictures/Old pier" });
+    ctx.dialogs.answer = LEAVE_OPEN;
+    await ctx.press(el(ctx, "collections-share"));
+    assert.ok(ctx.document.querySelector(".share-sheet") || ctx.dialogs.asked.some((q) => q.title === "Share publicly"),
+      "Share opened neither the sheet nor what to ask");
+    await ctx.press(el(ctx, "bar-back"));
+    await ctx.press(ctx.tile("Kite days"));
+    assert.ok(!screen.classList.contains("editing"), "Edit stayed on into another collection");
   });
 
   test("a folder of a collection opens live in the Grid, with its subfolders", async (t) => {
