@@ -4,7 +4,17 @@
  *
  *     usage.watch(card, photoId)     a grid's card: seen once it is half on screen for SEEN_AFTER_MS, once a page load
  *     usage.unwatch(card)            a card let go (a card removed is let go by itself at the next send)
- *     usage.opened(photoId)          a photo shown large; usage.closed() when it is not: how long, paused while hidden
+ *     usage.shown(photoId)           a photo put on show by the page itself (a stage's hero): seen, once a page load,
+ *                                    never opened, and not while the tab is hidden
+ *     usage.opened(photoId)          a photo the person opened large; usage.closed() when it is not: how long, paused
+ *                                    while hidden
+ *     usage.closed(photoId)          that photo's view closed, and no other's: the phone's story put away
+ *
+ * Opened is a deliberate act (the main session, 2026-12-12): the lightbox, the photo view, the phone's story, and a
+ * slideshow the person started (one open a frame). A stage turning by itself only shows: Home left open is no opens.
+ *
+ * A photo shown while the tab is hidden (a slideshow or a stage turning in a tab behind another) is not opened: the last
+ * one shown is opened when the tab is shown again, so frames no one saw count nothing.
  *
  * Scrolling does no work per frame but the observer's callback: a timer started or cleared for a card. Batches go every
  * SEND_EVERY_MS, at SEND_AT items and as the page goes (pagehide, or hidden: a phone may end a hidden tab), through
@@ -27,8 +37,9 @@ export function makeUsage(env) {
     const ids = new Map();           // card watched -> its photo id
     const out = { seen: [], opened: [] };
     let observer = null;
-    let view = null;                 // { id, ms, since }: the photo shown large, `since` null while hidden
-    let resume = null;               // the photo shown large when the tab was hidden: its time goes on when shown
+    let view = null;                 // { id, ms, since }: the photo shown large while the tab is shown
+    let resume = null;               // { id, fresh }: the photo shown large while the tab is hidden, opened when it is
+                                     // shown (`fresh`: never counted, an open; else its time goes on, not a second view)
 
     const size = () => out.seen.length + out.opened.length;
 
@@ -42,12 +53,12 @@ export function makeUsage(env) {
         // again, it is opened again.
         env.doc.addEventListener('visibilitychange', () => {
             if (env.doc.hidden) {
-                if (view) { resume = view.id; closed(); }
+                if (view) { resume = { id: view.id, fresh: false }; close(); }
                 send();
             } else if (resume !== null) {
-                const id = resume;
+                const { id, fresh } = resume;
                 resume = null;
-                if (!view) { opened(id); view.resumed = true; }
+                if (!view) view = { id, ms: 0, since: env.now(), resumed: !fresh };
             }
         });
     }
@@ -74,6 +85,12 @@ export function makeUsage(env) {
         if (size() >= SEND_AT) send();
     }
 
+    function shown(photoId) {
+        if (!Number.isInteger(photoId) || env.doc.hidden) return;
+        start();
+        count(photoId);
+    }
+
     function watch(card, photoId) {
         if (!card || !Number.isInteger(photoId)) return;
         start();
@@ -91,22 +108,34 @@ export function makeUsage(env) {
 
     function opened(photoId) {
         if (!Number.isInteger(photoId) || (view && view.id === photoId)) return;
-        closed();
+        close();
         start();
+        if (env.doc.hidden) {
+            resume = { id: photoId, fresh: !(resume && resume.id === photoId) || resume.fresh };
+            return;
+        }
         resume = null;
-        view = { id: photoId, ms: 0, since: env.doc.hidden ? null : env.now() };
+        view = { id: photoId, ms: 0, since: env.now() };
     }
 
-    function closed() {
+    /** The view closed by the page: any (no id), or only `photoId`'s, open or waiting for the tab to be shown. */
+    function closed(photoId) {
+        const open = view ? view.id : resume ? resume.id : null;
+        if (photoId !== undefined && photoId !== open) return;
+        resume = null;
+        close();
+    }
+
+    function close() {
         if (!view) return;
-        const ms = Math.min(MOST_VIEW_MS, view.ms + (view.since === null ? 0 : env.now() - view.since));
+        const ms = Math.min(MOST_VIEW_MS, view.ms + env.now() - view.since);
         out.opened.push(view.resumed ? [view.id, Math.round(ms), 0] : [view.id, Math.round(ms)]);   // 0: time only
         view = null;
         if (size() >= SEND_AT) send();
     }
 
     function going() {
-        closed();
+        close();
         send();
     }
 
@@ -121,7 +150,7 @@ export function makeUsage(env) {
         } catch { /* dropped */ }
     }
 
-    return { watch, unwatch, opened, closed, send };
+    return { watch, unwatch, shown, opened, closed, send };
 }
 
 /** The page's one counter, made at its first use. */
@@ -142,6 +171,7 @@ function counter() {
 export const usage = Object.freeze({
     watch: (card, photoId) => counter().watch(card, photoId),
     unwatch: (card) => counter().unwatch(card),
+    shown: (photoId) => counter().shown(photoId),
     opened: (photoId) => counter().opened(photoId),
-    closed: () => counter().closed(),
+    closed: (photoId) => counter().closed(photoId),
 });

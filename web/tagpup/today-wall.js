@@ -3,13 +3,15 @@
  * prints, each tilted as today-treatment.js seeds it from the card's photo ids and the date (none under Calm), laid out by
  * how many there are and the first one's shape (collageOf); "+N" on the last when the year holds more, and the card's
  * grid in the Library a click away. A clip is its poster with a play mark, and plays where it is on a tap. A click on a
- * print shows it large (today-lightbox.js); its hide mark hides it from Today (today-hiding.js).
+ * print shows it large (today-lightbox.js); its hide mark hides it from Today (today-hiding.js). A print is seen once half
+ * of it has been on screen a second (web/common/usage.js).
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { videoRoute } from './common/file-addresses.js';
 import { COLLAGE_MAX, collageOf, cropOf, shapeOf, tiltsOf } from './common/today-treatment.js';
 import { icon } from './common/icons.js';
+import { usage } from './common/usage.js';
 import { agoSaid } from './format.js';
 import { openLightbox, pickNamed } from './today-lightbox.js';
 import { hideFromToday } from './today-hiding.js';
@@ -34,6 +36,7 @@ function printOf(pick, tilt, area, more) {
         more ? buildElement('span', { className: 'today-more', text: `+${more.toLocaleString()}` }) : null,
     ]);
     print.style.gridArea = area;
+    usage.watch(print, pick.id);
     print.style.setProperty('--tilt', `${tilt}deg`);
     print.querySelector('.today-pic').addEventListener('click', () => { if (!print.classList.contains('playing')) openLightbox(pick.id); });
     const named = pickNamed(pick);

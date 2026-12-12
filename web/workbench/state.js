@@ -35,10 +35,12 @@ export const state = {
         making: false,
         /** The change whose undo was rehearsed and waits for Confirm undo, `{ id, drop }`, or null. */
         confirming: null,
-        /** The view's parts: { status, body, more, end, by }. */
+        /** The view's parts: { status, body, more, end, by, filters }. */
         parts: null,
-        /** The login whose changes alone are listed (`#history?by=wren`), or ''. */
-        by: '',
+        /** The filters the hash names (`#history?by=wren&when=7`): by, what, when, from, to, folder, each '' when not. */
+        filters: {},
+        /** What the last reply offered the filter bar, { kinds, people }, kept while the view is shown again, or null. */
+        offered: null,
     },
     /** Usage (usage.js), while its view is shown. */
     usage: {

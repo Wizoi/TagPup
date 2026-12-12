@@ -40,7 +40,7 @@ NOT_A_PATH = frozenset({
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
-    "include_hidden", "kind", "lease", "let_go", "level", "limit", "md", "media", "mode", "offset", "only_folder", "op", "order", "override",
+    "days", "include_hidden", "kind", "what", "lease", "let_go", "level", "limit", "md", "media", "mode", "offset", "only_folder", "op", "order", "override",
     "page", "page_writes_tags", "quiet", "raw", "reason", "recursive", "retire", "run", "runs", "scope", "seconds",
     "section", "shift_minutes", "show_matched", "size", "stamp", "text", "threshold", "title", "undo", "stored", "v",
     "values", "window", "year",
@@ -89,12 +89,21 @@ NOT_ADDING = {
     "/api/folder/suggest-cancel": "names a run, by its folder's key",
     "/api/folder/suggest-start": "the folder the page has open, scanned first",
     "/api/folder/suggest-status": "names a run, by its folder's key",
+    "/api/history": "filters the journal by a folder the library holds or held: its rows and the paths changes recorded",
     "/api/library/ids": "a library view's folder source: the library's rows, not the disk",
     "/api/name-faces/scope": "counts what the library holds under the folder",
     "/api/name-faces/start": "names faces the library holds under the folder",
     "/api/sync": "a folder the library holds; a gone one is what sync is for",
     "/api/sync/review/ignore": "a folder sync found, recorded as ignored",
     "/api/sync/review/include": "a folder sync found, queued as found",
+}
+
+
+#: Routes the gate lets through while the roots are unplaced that read a path on one request only: each route's path
+#: keys, each with the refusal that request gets (a RootsError, 409, with the roots sentence); the rest of the route reads
+#: no path. The keys the route reads must be exactly these, so a second one read later is classified here first.
+LET_THROUGH_READING = {
+    "/api/history": {"folder": "refused by journal.folders_named (tests/test_roots_unplaced.py)"},
 }
 
 
@@ -218,8 +227,12 @@ class RoutesAreClassified(unittest.TestCase):
     def test_a_route_let_through_without_placed_roots_reads_no_path(self):
         let_through = {rule: sorted(reads & set(roots_ingress.KEYS)) for rule, reads in self.routes.items()
                        if rule.startswith(roots_gate.LET_THROUGH)}
-        self.assertEqual({}, {rule: keys for rule, keys in let_through.items() if keys},
-                         "roots_gate.LET_THROUGH lets a route through that reads a photo's path: take it out")
+        self.assertEqual({}, {rule: keys for rule, keys in let_through.items()
+                              if keys and keys != sorted(LET_THROUGH_READING.get(rule, ()))},
+                         "roots_gate.LET_THROUGH lets a route through that reads a photo's path: take it out, or refuse "
+                         "that read while the roots are unplaced and list the route and its key in LET_THROUGH_READING")
+        self.assertEqual([], sorted(rule for rule in LET_THROUGH_READING if not let_through.get(rule)),
+                         "LET_THROUGH_READING names a route that is not let through or reads no path")
         self.assertEqual([], [prefix for prefix in roots_gate.LET_THROUGH
                               if not any(rule.startswith(prefix) for rule in self.routes)], "a prefix no route has")
 

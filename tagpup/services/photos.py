@@ -3,6 +3,7 @@ import collections
 import json
 import logging
 import os
+import re
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
 from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
@@ -1315,6 +1316,13 @@ def indexed_by_folder(library):
         return {}
     finally:
         conn.close()
+
+
+def held_folders_ending(library, typed):
+    """Every folder of indexed_folders whose path ends in the names `typed` holds ("Kite day", "2024/Kite day"), whole
+    names, compared as paths.key compares; [] for a text with no name."""
+    names = [paths.name_key(name) for name in re.split(r"[\\/]+", typed) if name]
+    return [each["path"] for each in indexed_folders(library) if paths.ends_with_names(each["path"], names)]
 
 
 def indexed_folders(library):

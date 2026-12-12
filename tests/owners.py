@@ -333,7 +333,8 @@ _SCENARIO_FILES = {
     "D1": "test_a_library_from_a_newer_tagpup test_newer_library_guard_in_a_long_lived_process",
     "D2": (
         "test_journal test_maintenance test_undo_after_every_later_kind test_a_chunked_tag_write_is_one_line_of_history "
-        "test_setting_a_root test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked"
+        "test_setting_a_root test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked "
+        "test_the_admin_audits_who_changed_what"
     ),
     # test_a_photo_written_by_its_own_editors runs F1 too (the own writer's saves); its crash settles are D3's.
     "D3": (
@@ -600,7 +601,7 @@ _FILES = {
         "unit": (
             "details-panel folder-view-clips grid-keys grid-window library-header-strip-toolbar library-moves library-photo-back organize-step-keeps-clear-of-header "
             "library-selection library-selection-jumps library-tally library-view looking-suggestions navigator "
-            "navigator-multi photo-camera photo-details-layout photo-position photo-suggestions-panel search-page selection "
+            "navigator-multi photo-camera photo-details-layout photo-last-changed photo-position photo-suggestions-panel search-page selection "
             "selection-follows-the-photo selection-panel selection-suggestions stale-cards suggest-cancel suggest-stale-press suggestions-follow-a-saved-photo "
             "today-look-is-the-same-each-time "
             "tagging-by-keyboard tagging-flow carry-tags-forward-clips faces-from-the-keyboard "
@@ -741,7 +742,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
-        "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked "
+        "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "
         "test_a_bulk_edit_of_real_files test_a_bulk_edit_whose_share_stops_answering "

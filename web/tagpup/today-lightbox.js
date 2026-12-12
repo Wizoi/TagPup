@@ -5,6 +5,7 @@
  * Hide hides the pick shown (today-hiding.js) and closes once the server has: the cards are then read again. It leads to
  * the Library (owner 2026-12-11): "Open in the Library" opens the grid of the pick's folder with the pick open over it, as
  * a click on its card there would; the folder's own button, that grid alone. Both leave Today as a card's See all does.
+ * The pick shown is a photo opened (web/common/usage.js) until it is put away.
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -17,6 +18,7 @@ import { state } from './state.js';
 import { agoSaid } from './format.js';
 import { hideFromToday } from './today-hiding.js';
 import { exportIsOpen } from './common/today-export.js';
+import { usage } from './common/usage.js';
 
 /** The long side of the copy shown large. */
 const LARGE_PX = 1600;
@@ -39,6 +41,7 @@ function draw() {
         large.src = photoFileUrl(pick, LARGE_PX);
     }
     replaceContent(byId('today-lb-pic'), shown);
+    usage.opened(pick.id);
     replaceContent(byId('today-lb-said'), buildElement('b', { text: card.year }), ` · ${agoSaid(card.ago)}`,
         card.title ? ` · ${card.title}` : '', buildElement('span', { className: 'today-lb-count', text: `${at + 1} of ${list.length}` }));
     const hide = byId('today-lb-hide');
@@ -84,6 +87,7 @@ function toTheLibrary(open) {
 export function closeLightbox() {
     if (!state.today.lightbox) return;
     state.today.lightbox = null;
+    usage.closed();
     const box = byId('today-lightbox');
     box.classList.remove('active');
     replaceContent(byId('today-lb-pic'));

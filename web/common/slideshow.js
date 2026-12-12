@@ -9,6 +9,9 @@
  * Its cards are read BATCH at a time as the show reaches them (GET /api/library/cards, through api.js); every read is of
  * the show it was asked for: closing it, or opening another, drops what was still out. A photo gone since its id was read
  * shows nothing, its place kept.
+ *
+ * Each frame drawn is a photo opened (web/common/usage.js), for as long as it stays; closing the show closes the view. A
+ * frame drawn while the tab is hidden is not counted (usage.js opens only the one shown when the tab is shown again).
  */
 import { api } from './api.js';
 import { buildElement, replaceContent } from './dom.js';
@@ -16,6 +19,7 @@ import { holdFocus, releaseFocus } from './dialog.js';
 import { icon } from './icons.js';
 import { photoFileUrl } from './file-addresses.js';
 import { SLIDE_MS } from './today-treatment.js';
+import { usage } from './usage.js';
 
 /** The long side of the copy shown; the cards read at a time (the cards route's most). */
 const LARGE_PX = 1600;
@@ -84,6 +88,7 @@ function draw(show) {
     replaceContent(part('said'), `${show.label ? `${show.label} · ` : ''}${show.at + 1} of ${show.ids.length}`);
     part('pause').textContent = show.playing ? 'Pause' : 'Play';
     if (!card) return replaceContent(part('pic'));
+    usage.opened(card.id);
     const img = buildElement('img', { attrs: { alt: '', decoding: 'async', src: api.image(card.thumb) } });
     const large = new Image();
     large.addEventListener('load', () => { if (img.isConnected) img.src = large.src; }, { once: true });
@@ -127,6 +132,7 @@ export function closeSlideshow() {
     if (!shown) return;
     clearTimeout(shown.timer);
     shown = null;
+    usage.closed();
     const dialog = box();
     dialog.classList.remove('active');
     replaceContent(part('pic'));

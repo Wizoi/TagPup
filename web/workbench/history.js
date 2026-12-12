@@ -23,7 +23,14 @@
  * leaving while an undo is being made stays, saying so, and closing the tab then is the browser's own question.
  *
  * `#history?by=<login>` (Usage's "Their changes in History") lists that person's changes alone, the admin's: the line
- * above says whose, "Changes by <name> · Show everyone", and Show everyone is the bare #history.
+ * above says whose, "Changes by <name> · Show everyone", and Show everyone drops it.
+ *
+ * The filter bar (docs/plans/usage-statistics-and-edit-audit.md, cut 3): who (the admin's: the people the server says made
+ * a change), what (the kinds the journal holds), when (today, 7 days, 30 days, or from and to) and a folder (the changes
+ * of photos under it, now or when they were made: a renamed folder's old changes too). Each filter lives in the hash
+ * (`#history?by=tern&what=bulk%20tags&when=7&folder=...`), so Back and a link keep it: a change of one sets the hash and
+ * the view is shown again by it; a reply to a read asked before the last is dropped. A contributor is listed their own
+ * changes whatever the hash says (the server's rule), and offered no one's name.
  */
 import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -34,10 +41,76 @@ import { state } from './state.js';
 /** Lines asked at the first read, and added by each Show more. */
 const HISTORY_PAGE = 20;
 
-/** The login the address's hash asks the changes of (`#history?by=wren`), or ''. */
-function byOf(hash) {
-    const words = hash.split('?')[1] || '';
-    return new URLSearchParams(words).get('by') || '';
+/** The filters the hash names, each '' when not: by, what, when ('1', '7', '30' or 'range'), from, to, folder. */
+const FILTERS = ['by', 'what', 'when', 'from', 'to', 'folder'];
+
+/** The filters of the address's hash (`#history?by=wren&when=7`). */
+function filtersOf(hash) {
+    const words = new URLSearchParams(hash.split('?')[1] || '');
+    return Object.fromEntries(FILTERS.map(name => [name, words.get(name) || '']));
+}
+
+/** The hash of `filters`: #history, and each filter given after a `?`. */
+function hashOf(filters) {
+    const words = new URLSearchParams(FILTERS.filter(name => filters[name]).map(name => [name, filters[name]]));
+    return `#history${words.toString() ? `?${words}` : ''}`;
+}
+
+/** The request's words for `filters`: `when` as days, or from and to. */
+function askedOf(filters) {
+    const words = new URLSearchParams();
+    for (const name of ['by', 'what', 'folder']) if (filters[name]) words.set(name, filters[name]);
+    if (filters.when === 'range') {
+        if (filters.from) words.set('from', filters.from);
+        if (filters.to) words.set('to', filters.to);
+    } else if (filters.when) words.set('days', filters.when);
+    return words.toString() ? `&${words}` : '';
+}
+
+/** Show the view again by the hash of the filters with `changed` (a change of the hash is the one way: Back keeps it). */
+function filterBy(changed) {
+    window.location.hash = hashOf({ ...state.history.filters, ...changed });
+}
+
+/** A select of `options` ([value, label]) holding `value`, which calls filterBy({ [name]: its value }) when changed. */
+function selectOf(name, label, value, options) {
+    const select = buildElement('select', { className: `history-filter-${name}`, attrs: { 'aria-label': label } },
+        options.map(([each, said]) => buildElement('option', { text: said, attrs: { value: each } })));
+    select.value = value;
+    select.addEventListener('change', () => filterBy({ [name]: select.value }));
+    return select;
+}
+
+/**
+ * The filter bar, drawn from the filters and what a reply offers (`kinds`, and `people` to the admin): at once from the
+ * last reply's, so another filter can be chosen while a read is out, and again from each reply.
+ */
+function drawFilters(data) {
+    const f = state.history.filters;
+    const kinds = (data.kinds || []).map(each => [each.kind, each.label]);
+    if (f.what && !kinds.some(([kind]) => kind === f.what)) kinds.push([f.what, f.what]);
+    const people = (data.people || []).map(each => [each.login, each.name]);
+    if (f.by && !people.some(([login]) => login === f.by) && people.length) people.push([f.by, f.by]);
+    const dated = (name, label) => {
+        const input = buildElement('input', { className: `history-filter-${name}`, attrs: { type: 'date', 'aria-label': label } });
+        input.value = f[name];
+        input.addEventListener('change', () => filterBy({ [name]: input.value }));
+        return input;
+    };
+    const folder = buildElement('input', { className: 'history-filter-folder',
+        attrs: { type: 'text', placeholder: 'Folder', title: 'A folder\'s name, its path under a root, or its full path',
+            'aria-label': 'Changes of photos under this folder' } });
+    folder.value = f.folder;
+    folder.addEventListener('change', () => filterBy({ folder: folder.value.trim() }));
+    const any = FILTERS.some(name => f[name]);
+    replaceContent(state.history.parts.filters,
+        people.length ? selectOf('by', 'Who', f.by, [['', 'Everyone'], ...people]) : null,
+        selectOf('what', 'What', f.what, [['', 'Every kind'], ...kinds]),
+        selectOf('when', 'When', f.when, [['', 'Any time'], ['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['range', 'Between dates']]),
+        f.when === 'range' ? dated('from', 'From') : null,
+        f.when === 'range' ? dated('to', 'To') : null,
+        folder,
+        any ? buildElement('a', { className: 'history-clear', text: 'Clear filters', attrs: { href: '#history' } }) : null);
 }
 
 /** "Changes by <name> · Show everyone" while one person's are listed; nothing otherwise. */
@@ -48,7 +121,7 @@ function drawBy(by) {
         return;
     }
     replaceContent(line, `Changes by ${by.name || by.login} · `,
-        buildElement('a', { className: 'history-everyone', text: 'Show everyone', attrs: { href: '#history' } }));
+        buildElement('a', { className: 'history-everyone', text: 'Show everyone', attrs: { href: hashOf({ ...state.history.filters, by: '' }) } }));
 }
 
 function historySay(text) {
@@ -182,9 +255,13 @@ function renderHistory(data) {
     const h = state.history;
     h.confirming = null;
     const changes = data.changes || [];
+    const filtered = FILTERS.some(name => h.filters[name]);
+    // A folder box naming no folder of the library (the server resolves a name or a path under a root) is said as such.
+    const empty = data.folders === 0 ? `No folder ${h.filters.folder} in this library.`
+        : filtered ? 'No changes match these filters.' : 'No changes yet.';
     replaceContent(h.parts.body, changes.length
         ? buildElement('ul', { className: 'history-list' }, changes.map(historyRow))
-        : buildElement('p', { className: 'history-empty', text: 'No changes yet.' }));
+        : buildElement('p', { className: 'history-empty', text: empty }));
     const all = changes.length < h.limit;
     h.parts.more.classList.toggle('hidden', all);
     h.parts.end.textContent = all && changes.length >= HISTORY_PAGE
@@ -207,12 +284,13 @@ function readHistory() {
     const h = state.history;
     const read = ++h.reads;
     const current = () => read === h.reads;
-    const by = h.by ? `&by=${encodeURIComponent(h.by)}` : '';
-    return api.json(`/api/history?limit=${h.limit}${by}`).then(data => {
+    return api.json(`/api/history?limit=${h.limit}${askedOf(h.filters)}`).then(data => {
         if (!current()) return;
         if (!data || !Array.isArray(data.changes)) historyFailed((data && data.error) || 'Could not read the history.');
         else {
             drawBy(data.by);
+            h.offered = { kinds: data.kinds, people: data.people };
+            drawFilters(h.offered);
             renderHistory(data);
         }
     }).catch(err => {
@@ -359,14 +437,17 @@ function showHistory(main) {
         title: `The ${HISTORY_PAGE} changes before these`, attrs: { type: 'button' } });
     const end = buildElement('p', { className: 'history-end' });
     const by = buildElement('p', { className: 'history-by' });
-    Object.assign(state.history, { parts: { status, body, more, end, by }, limit: HISTORY_PAGE, confirming: null,
-        busy: false, making: false, by: byOf(window.location.hash) });
+    const filters = buildElement('div', { className: 'history-filters', attrs: { role: 'group', 'aria-label': 'Filters' } });
+    Object.assign(state.history, { parts: { status, body, more, end, by, filters }, limit: HISTORY_PAGE, confirming: null,
+        busy: false, making: false, filters: filtersOf(window.location.hash) });
+    drawFilters(state.history.offered || {});
     more.addEventListener('click', () => {
         state.history.limit += HISTORY_PAGE;
         readHistory();
     });
     main.append(buildElement('div', { className: 'history-page' }, [
         buildElement('h2', { text: 'History' }),
+        filters,
         by,
         status,
         body,

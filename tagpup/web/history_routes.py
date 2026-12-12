@@ -23,11 +23,19 @@ At the remote door a contributor reaches both (tagpup.web.auth.NEEDS): the servi
 and refuses the undo of any other (tagpup.services.journal.why_not, NOT_YOURS). Each line says who made it, `actor`, a
 display name, or null for this PC. `?by=<login>` lists that person's changes alone, for the admin and this PC (Usage's
 link); the answer's `by` says whose, {login, name}, or null. Anyone else is listed their own whatever `by` says.
+
+History's filters (docs/plans/usage-statistics-and-edit-audit.md, cut 3): `what=<kind>`, `days=<n>` (today and the
+n-1 days before, this PC's days) or `from=<date>&to=<date>` (either alone too), `folder=<path>`; the answer's `kinds`
+and `people` are what the bar offers (tagpup.services.journal.lines). GET /api/history/last-change?photo=<id> says
+who last changed a photo and when, {last: {by, when}} or {last: null}: to the admin and this PC, the newest change's
+maker (null when it has none); to a contributor, their own newest change (tagpup.services.journal.last_change).
 """
+import datetime
 import logging
 
 from flask import Blueprint, jsonify, request
 
+from tagpup.core import paths
 from tagpup.services import journal as journal_service
 from tagpup.web import lifecycle as lifecycles
 from tagpup.web import auth, responses, roots_gate, roots_ingress, state
@@ -37,6 +45,10 @@ routes = Blueprint("history", __name__)
 
 #: Changes listed when the page asks for no number, and the most it may ask for.
 LIMIT = 20
+#: The most days History's `days` reaches back: a hundred years, past any library's first change.
+MOST_DAYS = 36500
+#: The largest id SQLite holds: a photo named past it is no photo, said as a 400, not a 500 from the binding.
+MOST_ID = 2 ** 63 - 1
 MOST = 100
 
 
@@ -62,12 +74,57 @@ def library_history():
     except ValueError:
         return responses.error(400, "Say how many changes to list as a number: ?limit=20.")
     try:
+        since, until = _when(request.args.get("days"), request.args.get("from"), request.args.get("to"))
+    except (ValueError, OverflowError):
+        return responses.error(400, "Say the days as a number (?days=7), or the dates as ?from=2026-12-01&to=2026-12-12.")
+    try:
         found = journal_service.lines(library, limit=max(1, min(limit, MOST)), accounts=auth.accounts_file(),
-                                      by=request.args.get("by") or None)
+                                      by=request.args.get("by") or None, kind=request.args.get("what") or None,
+                                      since=since, until=until, folder=request.args.get("folder") or None)
+    except paths.RootsError as why:   # a `folder` while the roots are unplaced (journal_service.folders_named)
+        reply = responses.of(why)
+        reply[0].headers[roots_gate.HEADER] = "1"
+        return reply
     except Exception as e:
         return responses.error(500, str(e))
-    return jsonify({"library": library.name, "by": found["by"],
+    return jsonify({"library": library.name, "by": found["by"], "kinds": found["kinds"], "people": found["people"],
+                    "folders": found["folders"],
                     "changes": [_listed(entry) for entry in found["changes"]]})
+
+
+def _when(days, first, last):
+    """(since, until), the dates History's `days` or `from` and `to` name, each None when not asked: `days=7` is today
+    and the six days before, by this PC's clock, as the journal records its times, at most MOST_DAYS. ValueError for a
+    text that is not a number or a date, or a number of days or a last date past what a date holds."""
+    if days:
+        days = int(days)
+        if not 1 <= days <= MOST_DAYS:
+            raise ValueError(days)
+        return (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat(), None
+    first, last = first or None, last or None
+    if first is not None:
+        datetime.date.fromisoformat(first)
+    if last is not None and datetime.date.fromisoformat(last) == datetime.date.max:
+        raise ValueError(last)   # the changes before the day after it: no date is after it
+    return first, last
+
+
+@routes.get("/api/history/last-change")
+def last_change():
+    """Who last changed the photo `?photo=<id>`, and when: {last: {by, when}}, or {last: null} (the newest change of
+    it has no actor, or none touched it; a contributor's own newest alone)."""
+    library = state.require()
+    try:
+        photo_id = int(request.args.get("photo", ""))
+        if not 1 <= photo_id <= MOST_ID:
+            raise ValueError(photo_id)
+    except ValueError:
+        return responses.error(400, "Say which photo by its id: ?photo=12.")
+    try:
+        found = journal_service.last_change(library, photo_id, accounts=auth.accounts_file())
+    except Exception as e:
+        return responses.error(500, str(e))
+    return jsonify({"last": found})
 
 
 def _answer(result, change_id):

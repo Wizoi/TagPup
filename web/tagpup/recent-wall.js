@@ -4,13 +4,15 @@
  * strip of its next picks, its name without the date in front, a chip of when its newest photo was taken ("3 days
  * ago", "Nov 22") and its count -- and its actions: Slideshow (web/common/slideshow.js), Share (Today's image export,
  * web/common/today-export.js, of the folder's picks) and Open in Browse; the card itself opens Browse too. The stage's
- * actions are these same three (recent-stage.js). A folder of clips alone is its posters, and offers no slideshow.
+ * actions are these same three (recent-stage.js). A folder of clips alone is its posters, and offers no slideshow. Each
+ * picture of a card, its cover and its strip, is seen once half of it has been on screen a second (web/common/usage.js).
  */
 import { api, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { cropOf } from './common/today-treatment.js';
 import { openExport } from './common/today-export.js';
 import { openSlideshow } from './common/slideshow.js';
+import { usage } from './common/usage.js';
 import { state } from './state.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -126,15 +128,22 @@ export function pictureOf(pick, boxAspect, className = '') {
     return img;
 }
 
+/** pictureOf, seen once it has been half on screen a second. */
+function watched(pick, boxAspect) {
+    const img = pictureOf(pick, boxAspect);
+    usage.watch(img, pick.id);
+    return img;
+}
+
 function cardOf(folder, today, open) {
     const [cover, ...rest] = folder.picks;
     const strip = rest.slice(0, STRIP);
     const card = buildElement('article', { className: 'recent-card', title: folder.path, data: { path: folder.path } }, [
         buildElement('button', { className: 'recent-cover', attrs: { type: 'button', 'aria-label': `Open ${folder.title} in Browse` } }, [
-            cover ? pictureOf(cover, 4 / 3) : null,
+            cover ? watched(cover, 4 / 3) : null,
             cover && cover.kind === 'video' ? buildElement('span', { className: 'today-play', attrs: { 'aria-hidden': 'true' } }) : null,
         ]),
-        strip.length ? buildElement('div', { className: 'recent-strip' }, strip.map(pick => pictureOf(pick, 1))) : null,
+        strip.length ? buildElement('div', { className: 'recent-strip' }, strip.map(pick => watched(pick, 1))) : null,
         buildElement('div', { className: 'recent-about' }, [
             buildElement('span', { className: 'recent-name', text: folder.title }),
             buildElement('span', { className: 'recent-chip', text: whenChip(folder.newest, today), title: spanSaid(folder.newest, folder.oldest) }),

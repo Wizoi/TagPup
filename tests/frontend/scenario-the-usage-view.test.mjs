@@ -154,6 +154,52 @@ describe("the Usage view", () => {
     assert.equal(document.querySelectorAll(".history-change").length, 2, "Show everyone lists every change");
   });
 
+  test("History's filter bar: each filter is in the hash and the ask, rapid changes draw only the last reply", async (t) => {
+    const change = (id) => ({ id, operation: "bulk tags", status: "applied", created: "2026-12-12 10:00:00",
+      applied: "2026-12-12 10:00:00", undone: null, summary: {}, rows: {}, files: {}, actor: "Wren Holloway", undoable: false, why_not: null });
+    const out = [];
+    const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] })
+      .on("/api/history", (url) => new Promise((resolve) => out.push({ url, resolve })));
+    const reply = (at, ids) => out[at].resolve({ library: LIBRARY, by: null, changes: ids.map(change),
+      kinds: [{ kind: "bulk tags", label: "bulk tags" }, { kind: "rotate", label: "rotate" }],
+      people: [{ login: "wren", name: "Wren Holloway" }] });
+    const ctx = await loadApp("workbench", { t, url: `http://localhost:8090/${LIBRARY}/workbench/#history?folder=D%3A%5CPictures%5CKite%20day`, server });
+    const { document, window } = ctx;
+    await flush(window, 8);
+    assert.match(out[0].url, /folder=D%3A%5CPictures%5CKite\+day/, "the hash's folder is asked");
+    reply(0, [9, 8]);
+    await flush(window, 8);
+    assert.equal(document.querySelector(".history-filter-folder").value, "D:\\Pictures\\Kite day");
+    assert.deepEqual([...document.querySelectorAll(".history-filter-by option")].map((o) => o.textContent), ["Everyone", "Wren Holloway"]);
+    const pick = async (name, value) => {
+      const select = document.querySelector(`.history-filter-${name}`);
+      select.value = value;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      await flush(window, 8);
+    };
+    await pick("what", "rotate");
+    await pick("when", "7");
+    assert.equal(window.location.hash, "#history?what=rotate&when=7&folder=D%3A%5CPictures%5CKite+day");
+    assert.match(out[2].url, /what=rotate&folder=D%3A%5CPictures%5CKite\+day&days=7/);
+    reply(2, [7]);
+    await flush(window, 8);
+    reply(1, [6, 5, 4]);                       // the reply to the ask before: dropped
+    await flush(window, 8);
+    assert.deepEqual([...document.querySelectorAll(".history-change")].map((li) => li.dataset.change), ["7"]);
+    assert.equal(document.querySelector(".history-filter-when").value, "7");
+    assert.ok(document.querySelector(".history-clear"), "Clear filters is offered");
+    const box = document.querySelector(".history-filter-folder");
+    box.value = "Westward ";                  // a folder's name, which the library holds no folder of
+    box.dispatchEvent(new window.Event("change", { bubbles: true }));
+    window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+    await flush(window, 8);
+    assert.match(out[3].url, /folder=Westward&/);
+    out[3].resolve({ library: LIBRARY, by: null, changes: [], kinds: [], people: [], folders: 0 });
+    await flush(window, 8);
+    assert.equal(document.querySelector(".history-empty").textContent, "No folder Westward in this library.");
+  });
+
   test("Recording turns recording off and clears one person after asking", async (t) => {
     const server = new FakeServer().on("/api/usage/summary", summary(5)).on("/api/usage/popular", POPULAR)
       .on("/api/usage/recording", (u, body) => (body ? { success: true, recording: body.on, changed: 1 }

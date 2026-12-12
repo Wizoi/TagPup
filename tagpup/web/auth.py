@@ -151,7 +151,7 @@ NEEDS = {
     **_each(CONTRIBUTE, "/api/folder/scan /api/folder/membership /api/library/folder-children"),
     # History and undo: a contributor's own changes only, which the journal's service holds them to
     # (tagpup.services.journal.why_not, NOT_YOURS; its lines list no other).
-    **_each(CONTRIBUTE, "/api/history"),
+    **_each(CONTRIBUTE, "/api/history /api/history/last-change"),
     **_each(CONTRIBUTE, "/api/history/<int:change_id>/undo", "POST"),
     **_each(CONTRIBUTE, "/api/folder/suggest-status /api/face-matches-unmatched /api/faces/excluded "
                         "/api/people-with-counts /api/person-faces /api/photo-details /api/photos "
