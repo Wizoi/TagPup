@@ -436,7 +436,6 @@ export function showPhoto(path) {
 
     renderPhotoFaces(path);
 
-    // Fetch photo data from local array
     const photo = state.folderPhotos.find(p => p.path === path);
     // A photo whose file is gone cannot be edited (stale.js); any other is editable.
     applyPhotoStale(photo);
