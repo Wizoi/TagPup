@@ -89,7 +89,7 @@ describe("moving between the tabs of the phone page", () => {
     assert.deepEqual([shown(ctx), lit(ctx)], [["grid"], ["browse"]], "the library's photos, under Library");
     assert.equal(el(ctx, "grid-heading").textContent, "The whole library");
     assert.equal(el(ctx, "grid-order").value, "taken-desc", "newest first");
-    assert.ok(idsAsked(ctx).every((u) => /order=taken-desc/.test(u)), idsAsked(ctx).join(" "));
+    assert.ok(idsAsked(ctx).every((u) => !/order=/.test(u)), "the default, newest first, is not named: " + idsAsked(ctx).join(" "));
 
     const steps = ctx.window.history.length;
     const chip = () => el(ctx, "grid-chips").querySelector(".grid-chip-filter");
@@ -112,7 +112,7 @@ describe("moving between the tabs of the phone page", () => {
     order.value = "taken";
     order.dispatchEvent(new ctx.window.Event("change"));
     await settle(ctx);
-    assert.ok(/order=/.test(idsAsked(ctx)[0]) && !/order=/.test(idsAsked(ctx).at(-1)), "read again oldest first, the address's default");
+    assert.ok(!/order=/.test(idsAsked(ctx)[0]) && /order=taken(&|$)/.test(idsAsked(ctx).at(-1)), "read again oldest first, asked by name");
     await press(ctx, el(ctx, "grid-cards").querySelector(".phone-card[data-id]"));
     await back(ctx);
     assert.equal(el(ctx, "grid-order").value, "taken");

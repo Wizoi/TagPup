@@ -60,10 +60,10 @@ export const MAX_ADDRESS = 100000;
  * The orders a view is read in (#671, #714), as the address and the server name them: a field and, `-desc`, the direction --
  * by Date Taken (photos with none after the dated ones, either way), by file name, by caption (photos with none after the
  * captioned ones, either way), or by file size (the owner, 2026-11-12: Videos and Largest first are the biggest clips first).
- * `taken` is the order an address that names none has; an address of the first review's four orders reads as it did.
+ * `taken-desc` (newest first; the owner, 2026-12-12) is the order an address naming none has, here and at the server.
  */
 export const LIBRARY_ORDERS = ['taken', 'taken-desc', 'name', 'name-desc', 'caption', 'caption-desc', 'size', 'size-desc'];
-export const DEFAULT_ORDER = 'taken';
+export const DEFAULT_ORDER = 'taken-desc';
 /**
  * The fields a view is sorted by, as Sort by's menu names them and in its order (sort-menu.js); `ways`, how a field's two
  * directions are said when "ascending" and "descending" say less than its own words. The order `caption` (view_rules.json,

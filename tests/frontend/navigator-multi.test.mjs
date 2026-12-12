@@ -354,7 +354,7 @@ describe("the sort", () => {
     assert.equal(asked(ctx).order, "name");
     await ctx.popTo(`?view=year&value=${YEAR - 1}`);
     assert.equal(asked(ctx).order, null);
-    assert.equal(ctx.state.nav.order, "taken");
+    assert.equal(ctx.state.nav.order, "taken-desc");
   });
 
   test("an order an address names that is none is a sentence, not a request", async (t) => {

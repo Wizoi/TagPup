@@ -41,7 +41,7 @@ export const state = {
     nav: {
         tab: 'folders',
         followed: null,
-        order: 'taken',
+        order: 'taken-desc',   // library-source.js DEFAULT_ORDER
         media: 'both',
         timer: null,
         filter: { on: false, leaving: false, notice: '' },

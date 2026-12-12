@@ -210,12 +210,12 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     assert.equal(ctx.document.activeElement, button(ctx));
     assert.equal(ctx.idsAsked.length, asked, "Escape chooses nothing");
     press(ctx, "ArrowUp");
-    assert.equal(ctx.document.activeElement, item(ctx, "Ascending"), "ArrowUp opens on the direction chosen");
-    press(ctx, "ArrowDown");
+    assert.equal(ctx.document.activeElement, item(ctx, "Descending"), "ArrowUp opens on the direction chosen: newest first, the default");
+    press(ctx, "ArrowUp");
     const enter = press(ctx, "Enter");
     assert.ok(enter.defaultPrevented);
     await ctx.settle();
-    assert.equal(lastOrder(ctx), "taken-desc");
+    assert.equal(lastOrder(ctx), "taken", "oldest first, asked by name");
     assert.ok(!isOpen(ctx));
     assert.equal(ctx.document.activeElement, button(ctx));
   });
@@ -245,7 +245,7 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     assert.ok(isOpen(ctx), "five clicks: open");
     click(ctx.window, item(ctx, "Date Taken"));
     click(ctx.window, button(ctx));
-    click(ctx.window, item(ctx, "Ascending"));
+    click(ctx.window, item(ctx, "Descending"));
     await ctx.settle();
     assert.equal(ctx.idsAsked.length, asked, "what is chosen already is not asked again");
     ctx.hold.ids = true;
@@ -256,9 +256,9 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     await ctx.settle(20);
     await ctx.release("ids");
     await ctx.settle();
-    assert.equal(ctx.state.library.order, "caption");
+    assert.equal(ctx.state.library.order, "caption-desc", "the field chosen, in the direction kept");
     assert.equal(ctx.state.library.status, "ready", "the view is the last one chosen, and it is read");
-    assert.equal(ctx.window.location.search, "?view=all&order=caption");
+    assert.equal(ctx.window.location.search, "?view=all&order=caption-desc");
   });
 
   test("the menu open while the view changes under it (Back, a navigator row) closes, its focus back on the button", async (t) => {
@@ -292,10 +292,10 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
     modal.querySelector("[data-choice='cancel']").click();
     await ctx.settle(60);
     assert.equal(ctx.idsAsked.length, asked);
-    assert.equal(ctx.state.library.order, "taken");
-    assert.equal(ctx.state.nav.order, "taken", "the next view is not read in an order that was never shown");
+    assert.equal(ctx.state.library.order, "taken-desc");
+    assert.equal(ctx.state.nav.order, "taken-desc", "the next view is not read in an order that was never shown");
     assert.equal(ctx.window.location.search, "?view=all");
-    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Date Taken, ascending");
+    assert.equal(button(ctx).getAttribute("aria-label"), "Sort by: Date Taken, descending");
   });
 
   test("a bookmark of the first review's orders opens in them; caption orders are the address's own", async (t) => {
@@ -304,7 +304,7 @@ describe("#714: Sort by, in the header: the field and the direction", () => {
       ["caption-desc", "Title, descending"]]) {
       const ctx = await loadViewPage(t, { search: `?view=all&order=${order}` });
       assert.equal(ctx.state.library.invalid, undefined, order);
-      assert.equal(lastOrder(ctx), order === "taken" ? null : order);
+      assert.equal(lastOrder(ctx), order === "taken-desc" ? null : order, "the default, newest first, is not named");
       assert.equal(button(ctx).getAttribute("aria-label"), `Sort by: ${label}`);
     }
   });
