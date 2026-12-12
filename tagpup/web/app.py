@@ -266,8 +266,10 @@ def _gzip_big_json(response):
 
 def _as_sent():
     """The request as the browser sent it, library and all: the middleware has taken
-    the library off the path by now."""
-    return "%s %s" % (request.method, request.script_root + request.full_path.rstrip("?"))
+    the library off the path by now. A sign-in route's query is left off: a provider's
+    callback carries its one-use code and state there."""
+    sent = request.path if request.path.startswith("/api/signin/") else request.full_path.rstrip("?")
+    return "%s %s" % (request.method, request.script_root + sent)
 
 
 def _log_slow(response):

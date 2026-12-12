@@ -484,7 +484,7 @@ class AVersionOneAccountsFile(unittest.TestCase):
         with mock.patch.object(store, "SCHEMA_VERSION", 1):
             before = store.read(path, rows)
         with self.assertRaises(Unavailable):
-            accounts.people(path)   # read() asks for version 2
+            accounts.people(path)   # read() asks for the current version
         web.create_app(runtime=Runtime())   # this PC's door alone, no remote door bound
         self.assertEqual(before, store.read(path, rows))
         self.assertEqual(["warden", "tamsin", "tamsin"], [accounts.session(path, token).login for token in tokens])

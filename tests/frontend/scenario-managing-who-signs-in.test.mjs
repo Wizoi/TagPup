@@ -29,6 +29,7 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added } 
     .on("/api/accounts/add", added || { success: true, changed: 1, person_id: 3,
                                         link: "https://photos.example.org/welcome#tok", expires_at: "x", note: null })
     .on("/api/accounts/disable", { success: true, changed: 1 })
+    .on("/api/accounts/email", { success: true, changed: 1 })
     .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
     .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries: LIBRARIES, you: null,
                                   first_admin: firstAdmin }));
@@ -89,6 +90,21 @@ describe("the Users view", () => {
     assert.doesNotMatch(state(3), /Invited/);
     assert.match(state(3), /1 passkey/);
     assert.match(state(4), /Invited, no password yet/);
+  });
+
+  test("Clear email takes Google away from someone with an email, asked first; New invite says Google stays", async (t) => {
+    const ctx = await usersPage(t);
+    const buttons = (id) => [...ctx.document.querySelectorAll(`tr[data-person="${id}"] button`)];
+    assert.equal(buttons(1).find((b) => b.textContent === "Clear email"), undefined, "no email, nothing to clear");
+    const invite = buttons(2).find((b) => b.textContent === "New invite");
+    assert.match(invite.title, /Continue with Google by their email still works until the email is cleared/);
+    const dialogs = answerDialogs(ctx, true);
+    click(ctx.window, buttons(2).find((b) => b.textContent === "Clear email"));
+    await flush(ctx.window, 8);
+    assert.equal(dialogs.asked.length, 1);
+    assert.match(dialogs.asked[0].message, /Continue with Google/);
+    assert.equal(ctx.posted("/api/accounts/email").length, 1);
+    assert.deepEqual(ctx.posted("/api/accounts/email")[0].body, { person_id: 2, email: "" });
   });
 
   test("Disable is asked first, and Cancel sends nothing", async (t) => {

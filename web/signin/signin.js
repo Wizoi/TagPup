@@ -1,8 +1,10 @@
 /**
  * The remote door's sign-in page (tagpup/web/auth.py): a login, a password and "keep me signed in", sent to
  * POST /api/signin, or "Sign in with a passkey" (passkey.js: POST /api/signin/passkey/options, then the passkey's
- * answer to /api/signin/passkey); signed in, the page goes back to where it was sent from (`next`, an address of this
- * site only). The welcome and passkeys pages share `ask`, `send` and `goOn`.
+ * answer to /api/signin/passkey), or "Continue with Google" when the server says a provider is set (GET
+ * /api/signin/providers; the button goes to /api/signin/oidc/<provider>/start, and the server sends the browser back
+ * here with `said`, a code whose sentence it gives); signed in, the page goes back to where it was sent from (`next`,
+ * an address of this site only). The welcome and passkeys pages share `ask`, `send` and `goOn`.
  */
 import { api } from '../common/api.js';
 import { NOT_USED, passkeysWork, readyCeremony, usePasskey } from './passkey.js';
@@ -96,6 +98,42 @@ export function wirePasskeyButton(button, ready, use, finish, said) {
     });
 }
 
+/**
+ * The providers the server says are set, each a button that goes to its start with `next` and `keep`; and the
+ * sentence of the `said` code the server sent the browser back with, shown in `said`. One press: a second does nothing
+ * while the browser leaves. Nothing shown when the server does not answer: passwords and passkeys work still.
+ */
+export async function showProviders(search, place, said, keep) {
+    const asked = new URLSearchParams(search);
+    const query = new URLSearchParams();
+    if (asked.get('said')) {
+        query.set('said', asked.get('said'));
+        query.set('by', asked.get('by') || '');
+    }
+    let reply;
+    try {
+        reply = await api.site.json('/api/signin/providers' + (query.size ? `?${query}` : ''));
+    } catch (err) {
+        return;
+    }
+    if (!reply || !reply.success) return;
+    if (reply.said) said.textContent = reply.said;
+    for (const provider of reply.providers || []) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'signin-provider';
+        button.textContent = provider.label;
+        button.addEventListener('click', () => {
+            if (button.disabled) return;
+            button.disabled = true;
+            const go = new URLSearchParams({ next: nextAddress(search) });
+            if (keep.checked) go.set('keep', '1');
+            location.assign(api.site.url(`/api/signin/oidc/${encodeURIComponent(provider.name)}/start`) + `?${go}`);
+        });
+        place.append(button);
+    }
+}
+
 export function goOn() {
     location.assign(nextAddress(location.search));
 }
@@ -144,4 +182,6 @@ if (form && document.getElementById('signin-login')) {
                 if (signedIn) goOn();
             }, document.getElementById('signin-said'));
     }
+    showProviders(location.search, document.getElementById('signin-ways'), document.getElementById('signin-said'),
+        document.getElementById('signin-keep'));
 }

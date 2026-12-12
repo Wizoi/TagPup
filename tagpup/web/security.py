@@ -71,6 +71,7 @@ THIS_PC_ONLY = (
     ("/api/databases/create", "A library is made from this PC only: its root is this machine's"),
     # Before /api/accounts, which the remote door's admin reaches: the first entry a path is under is its own.
     ("/api/accounts/first-admin", "The admin account is made on this PC only"),
+    ("/api/accounts/sign-in-providers", "Sign-in with Google is set on this PC only"),
     ("/api/accounts", "Accounts are managed from this PC, or by the admin signed in"),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
     ("/api/browse-folder", _DESKTOP),
