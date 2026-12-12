@@ -119,11 +119,17 @@ class APersonKeepsCollections(Collections):
         self.assertEqual({self.ids[n] for n in ("Shore/dune.jpg", "Shore/pier.jpg", "Shore/Rocks/gull.jpg")}, set(found["ids"]),
                          "its subfolders too; the Private photo withheld from a viewer")
         self.assertEqual([("Shore", 3, False)], [(f["name"], f["count"], f["missing"]) for f in found["folders"]])
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": shore, "photos": [self.ids["Shore/dune.jpg"]]})[1]["added"])
+        asked = ",".join(str(self.ids[n]) for n in ("Shore/Rocks/gull.jpg", "Shore/dune.jpg", "Garden/rose.jpg"))
+        listed = self.get(self.wren, photos=asked)[1]["collections"]
+        self.assertEqual([(3, 2, self.ids["Shore/pier.jpg"])], [(c["count"], c["holding"], c["cover"]["id"]) for c in listed],
+                         "a photo item under the folder counted once; a selected photo held through the folder")
         later = self.add_photo("Shore/kite.jpg", {})
         self.assertIn(later, self.opened(self.wren, shore)["ids"], "what the folder holds now")
         self.moved(self.shore, os.path.join(self.home.root, "Coast"))
         found = self.opened(self.wren, shore)
-        self.assertEqual(([], [True]), (found["ids"], [f["missing"] for f in found["folders"]]))
+        self.assertEqual(([self.ids["Shore/dune.jpg"]], [True]), (found["ids"], [f["missing"] for f in found["folders"]]),
+                         "a photo item follows its id; the folder does not follow")
         self.assertEqual(1, self.post(self.wren, "/remove", {"id": shore, "item": found["folders"][0]["item"]})[1]["removed"])
         self.assertEqual([], self.opened(self.wren, shore)["folders"])
         status, body = self.post(self.wren, "/add", {"id": shore, "folder": self.shore})

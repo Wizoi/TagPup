@@ -824,16 +824,32 @@ def paths_of(conn, photo_ids):
     return found
 
 
-def taken_order(conn, photo_ids):
-    """The ids of `photo_ids` that have a row, each once, in the views' order by Date Taken (TAKEN: photos.taken, then
-    id; the undated after every dated, by id): what a list of ids from elsewhere (a collection's items) is shown in. One
-    primary-key read in batches of CHUNK of ids and dates alone."""
-    found, ids = [], sorted(set(photo_ids))
+def held_rows(conn, photo_ids):
+    """{photo id: (path -- native --, photos.taken)} of the photos `photo_ids` that have a row: one primary-key read in
+    batches of CHUNK of ids, paths and dates alone (a collection's photo items; a selection asked which collections hold
+    it). Raises paths.RootsError for a root this machine does not place, as paths_of."""
+    found, ids = {}, list(dict.fromkeys(photo_ids))
     for start in range(0, len(ids), CHUNK):
         chunk = ids[start:start + CHUNK]
-        found += conn.execute("SELECT id, taken FROM photos WHERE id IN (%s)" % ",".join("?" * len(chunk)), chunk).fetchall()
-    found.sort(key=lambda row: (row[1] is None, row[1] or "", row[0]))
-    return [photo_id for photo_id, _taken in found]
+        rows = conn.execute("SELECT id, path, taken FROM photos WHERE id IN (%s)" % ",".join("?" * len(chunk)), chunk).fetchall()
+        for photo_id, path, taken in store_roots.natives(conn, rows, 1):
+            found[photo_id] = (path, taken)
+    return found
+
+
+def source_taken(conn, source):
+    """{photo id: photos.taken} of every photo `source` holds, less what the connection withholds, in no order: one read
+    of ids and dates alone, for a list merged with others and put in order once (in_taken_order)."""
+    scope = _scope(conn, source)
+    if scope is None:
+        return {}
+    return dict(conn.execute("SELECT p.id, p.taken FROM %s WHERE (%s)" % (scope.from_, scope.where), scope.params))
+
+
+def in_taken_order(taken):
+    """The ids of `taken` ({photo id: photos.taken}) in the views' order by Date Taken (TAKEN: the date, then id; the
+    undated after every dated, by id): what a list of ids from elsewhere (a collection's items) is shown in."""
+    return sorted(taken, key=lambda photo_id: (taken[photo_id] is None, taken[photo_id] or "", photo_id))
 
 
 def taken_paths(conn, photo_ids):
