@@ -8,6 +8,8 @@
  * Sign out ends this browser's session and goes to /signin, as the rail's does.
  */
 import { api } from '../common/api.js';
+import { rememberedLibrary } from '../common/library.js';
+import { accountOpenedFrom } from '../common/me.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -93,7 +95,25 @@ async function show() {
     showElsewhere(reply.elsewhere);
 }
 
+/**
+ * Back to the photos: straight to the page My account was opened from. The site's root would choose a library, then a
+ * phone's page, a load each (the page flipping the owner saw); with history to go back through it is the browser's
+ * Back, which shows that page as it was left. Opened from nowhere said (a bookmark), the library opened last.
+ */
+function wireBack() {
+    const back = byId('account-back');
+    const from = accountOpenedFrom();
+    const library = rememberedLibrary();
+    back.href = from || (library ? '/' + library + '/' : '/');   // the library's front page, not this page in it
+    back.addEventListener('click', (event) => {
+        if (!from || history.length < 2 || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        history.back();
+    });
+}
+
 function wire() {
+    wireBack();
     byId('account-email').addEventListener('input', askForPasswordIfEmailChanged);
 
     const details = byId('account-details');

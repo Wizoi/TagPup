@@ -186,6 +186,10 @@ test("at the remote door the rail's foot holds Account and Sign out, no name to 
   assert.equal(account.textContent, "Account");
   assert.match(account.title, /signed in as Mara Ellery-Fitzwilliam of the Northern Orchard/, "the name is the title's");
   assert.equal(account.querySelector("use").getAttribute("href").split("#")[1], "account");
+  click(window, account);
+  await flush(window, 2);
+  assert.equal(window.sessionStorage.getItem("tagpup.account.from"), window.location.pathname + window.location.search + window.location.hash,
+    "My account's Back comes straight back here");
   const button = who.querySelector('[data-rail="sign-out"]');
   assert.equal(button.textContent, "Sign out");
   click(window, button);

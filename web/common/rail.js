@@ -24,7 +24,7 @@
  * new tab, and leaves this page as it is.
  */
 import { api } from './api.js';
-import { ACCOUNT_ADDRESS, whoIsSignedIn } from './me.js';
+import { ACCOUNT_ADDRESS, openingAccountFrom, whoIsSignedIn } from './me.js';
 import { buildElement } from './dom.js';
 import { icon } from './icons.js';
 import { libraryOfThePage, rememberedLibrary } from './library.js';
@@ -113,6 +113,7 @@ function wireWho(leave) {
     document.addEventListener('tagpup:me', show);
     show();
     account.addEventListener('click', (event) => {
+        openingAccountFrom();   // My account's Back comes straight here, a tab opened by Ctrl too (it copies the tab's storage)
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         leave((gone) => {
