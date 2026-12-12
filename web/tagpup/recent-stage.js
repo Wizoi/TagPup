@@ -16,7 +16,8 @@ import { paletteOf } from './common/today-colours.js';
 import { exportIsOpen } from './common/today-export.js';
 import { slideshowIsOpen } from './common/slideshow.js';
 import { usage } from './common/usage.js';
-import { actionsOf, countSaid, pictureOf, spanSaid, whenChip } from './recent-wall.js';
+import { actionsOf, pictureOf, spanSaid, whenChip } from './recent-wall.js';
+import { countSaid } from './format.js';
 import { state } from './state.js';
 
 /** The newest folders the stage turns through. */

@@ -5,12 +5,13 @@
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
  * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
  * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
- * panel asks the light read (names and holding), and with nothing selected asks nothing once the list is known.
- * Fictional names only.
+ * panel asks the light read (names and holding), and with nothing selected asks nothing once the list is known. A
+ * folder's Actions menu adds the folder (cut 3): to one picked or a new one, the server's count said, rapid clicks one
+ * write; a keyword's view does not offer it. Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, openFolder } from "./harness.mjs";
 import { loadViewPage, pageErrors } from "./view-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -118,7 +119,7 @@ describe("Collections, adding from the panel", () => {
 
   async function view(t, answerWith, { ids, selectAll = false } = {}) {
     const ctx = await loadViewPage(t, { search: "?view=all", ...(ids ? { ids } : {}) });
-    ctx.server.first("/api/collections/add", (url, body) => ({ added: body.photos.length }));
+    ctx.server.first("/api/collections/add", () => ({ added: 1 }));   // not the 2 sent: the page says the server's count
     ctx.server.first("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }));
     ctx.server.first(LIST, (url) => ({ collections: KEPT.map((kept) => ({ ...kept, holding: url.includes("photos=") && kept.id === 1 ? 1 : 0 })) }));
     ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
@@ -160,7 +161,15 @@ describe("Collections, adding from the panel", () => {
     ctx.document.getElementById("btn-collections-add").click();
     await ctx.settle(400);
     assert.deepEqual(ctx.adds(), [{ id: 2, photos: [12, 14] }]);
-    assert.equal(ctx.said(), "Added 2 to Kite days.", "the server's count, said after the panel is read again");
+    assert.equal(ctx.said(), "Added 1 to Kite days.", "the server's count, said after the panel is read again");
+  });
+
+  test("a collection holding 1 of the 2 selected says so, not that it has it", async (t) => {
+    const ctx = await view(t, (question) => (question.title === "Add to a collection" ? "cancel" : true));
+    ctx.document.getElementById("btn-collections-add").click();
+    await ctx.settle(400);
+    const asked = ctx.dialogs.asked.filter((q) => q.title === "Add to a collection");
+    assert.deepEqual(asked[0].choices.map(([, words]) => words), ["Harbour summer (has 1 of 2)", "Kite days", "Cancel"]);
   });
 
   test("New collection makes it and adds the selection to it", async (t) => {
@@ -177,5 +186,66 @@ describe("Collections, adding from the panel", () => {
     await ctx.settle(400);
     assert.equal(ctx.dialogs.asked.filter((q) => q.title === "Add to a collection").length, 1);
     assert.equal(ctx.adds().length, 1);
+  });
+});
+
+describe("Collections, adding a folder from its Actions menu", () => {
+  afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
+  const FOLDER = "D:\\Pictures\\Regatta";
+
+  async function folderView(t, answerWith, search = `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1`, { added = 1, ...page } = {}) {
+    const ctx = await loadViewPage(t, { search, ...page });
+    ctx.server.first("/api/collections/add", () => ({ added }));
+    ctx.server.first("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }));
+    ctx.server.first(LIST, () => ({ collections: KEPT.map(({ id, name }) => ({ id, name, holding: 0 })) }));
+    ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
+    ctx.item = ctx.document.getElementById("btn-collect-folder");
+    ctx.dialogs.answer = answerWith;
+    await ctx.settle(100);
+    return ctx;
+  }
+
+  test("adds the folder to the one picked, once however fast the clicks, and says the server's count", async (t) => {
+    const ctx = await folderView(t, (question) => (question.title === "Add this folder to a collection" ? "2" : true));
+    assert.ok(!ctx.item.hidden && !ctx.item.classList.contains("hidden") && !ctx.item.disabled, "a folder's view does not offer it");
+    for (let n = 0; n < 4; n++) ctx.item.click();
+    await ctx.settle(100);
+    assert.equal(ctx.dialogs.asked.filter((q) => q.title === "Add this folder to a collection").length, 1);
+    assert.deepEqual(ctx.adds(), [{ id: 2, folder: FOLDER }]);
+    assert.equal(ctx.document.getElementById("status-text").textContent, "Added this folder to Kite days.");
+  });
+
+  test("a collection that held the folder says so", async (t) => {
+    const ctx = await folderView(t, (question) => (question.title === "Add this folder to a collection" ? "2" : true), undefined, { added: 0 });
+    ctx.item.click();
+    await ctx.settle(100);
+    assert.equal(ctx.document.getElementById("status-text").textContent, "Kite days already has this folder.");
+  });
+
+  test("a disk folder the library holds offers it; one only looked at has it disabled", async (t) => {
+    const DISK = "E:\\Elsewhere\\Holiday";
+    const open = async (membership) => {
+      const ctx = await folderView(t, () => true, "", { membership });
+      await openFolder(ctx, DISK);
+      await ctx.settle(100);
+      return ctx;
+    };
+    const held = await open({ folder: DISK, mark: "in_library", photos_held: 2 });
+    assert.ok(!held.item.classList.contains("hidden") && !held.item.disabled, "a disk folder the library holds does not offer it");
+    const looked = await open({ folder: DISK, mark: "disk_only", photos_held: 0 });
+    assert.ok(looked.item.disabled, "a folder only looked at is offered it");
+  });
+
+  test("New collection makes one and adds the folder to it", async (t) => {
+    const ctx = await folderView(t, (question) => (question.kind === "name" ? "Lantern walk" : "new"));
+    ctx.item.click();
+    await ctx.settle(100);
+    assert.deepEqual(ctx.server.lastBody("/api/collections/create"), { name: "Lantern walk" });
+    assert.deepEqual(ctx.adds(), [{ id: 3, folder: FOLDER }]);
+  });
+
+  test("a keyword's view does not offer it", async (t) => {
+    const ctx = await folderView(t, () => true, "?view=keyword&value=Trips");
+    assert.ok(ctx.item.classList.contains("hidden"), "offered on a view with no folder");
   });
 });

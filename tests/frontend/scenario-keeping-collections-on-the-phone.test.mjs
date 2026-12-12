@@ -1,0 +1,179 @@
+/**
+ * Owner scenario (V46): a person keeps collections on the phone (docs/plans/collections.md, cut 3;
+ * web/tagpup/mobile-collections.js). The Collections tab lists their own in this library, each tile's picture counted
+ * as the Grid's are; a tile opens the collection, a step of history: its folders (one gone marked, not opened) and its
+ * photos, with Slideshow; Back returns to the list; a folder opens live in the Grid. A reply that lands after another tab,
+ * or after Back, is not drawn. On a photo, Add to... lists the collections with New collection and adds the photo once
+ * however fast the taps, saying the server's count.
+ *
+ * Every name is made up; the real library is photographs of real people, many of them minors.
+ */
+import { test, describe, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { loadApp, FakeServer, click, closeAllApps, testClock, answerDialogs, observed } from "./harness.mjs";
+import { PHONE_PAGE, el, shown, settle, tab, pageState, phoneCard, phoneLayout } from "./phone-page.mjs";
+
+beforeEach((t) => testClock(t));
+afterEach(() => closeAllApps());
+
+const LIST = /\/api\/collections(\?|$)/;
+const KEPT = [
+  { id: 1, name: "Harbour summer", count: 3, cover: { id: 7, thumb: "/api/photo-thumb?id=7&v=1", media: "photo" } },
+  { id: 2, name: "Kite days", count: 1, cover: null },
+];
+const OPENED = {
+  1: { id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7], folders: [
+    { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false },
+    { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true }] },
+  2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], folders: [] },
+};
+const param = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
+const cardsOf = (url) => ({ cards: param(url, "ids").split(",").map(Number).map((id) => phoneCard(id, { title: `Photo ${id}` })) });
+
+async function phone(t) {
+  const server = new FakeServer()
+    .on("/api/databases", { databases: ["alpha", "beta"] })
+    .on("/api/collections/photos", (url) => OPENED[param(url, "id")])
+    .on("/api/collections/add", () => ({ added: 0 }))   // not the 1 sent: the page says the server's count
+    .on("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }))
+    .on(LIST, (url) => ({ collections: url.includes("photos=")
+      ? KEPT.map((kept) => ({ id: kept.id, name: kept.name, holding: kept.id === 1 ? 1 : 0 })) : KEPT }))
+    .on("/api/library/ids", () => ({ ids: [1, 2, 3], total: 3, of: 3, videos: [] }))
+    .on("/api/library/cards", cardsOf)
+    .on("/api/library/photo", (url) => ({ photo: { ...phoneCard(Number(param(url, "id"))), tags: [], title: "", caption: "" } }))
+    .on("/api/tags", [])
+    .on("/api/people", []);
+  const ctx = await loadApp("phone", { t, server, url: PHONE_PAGE });
+  ctx.dialogs = answerDialogs(ctx, () => null);
+  return Object.assign(ctx, {
+    press: async (element) => { click(ctx.window, element); await settle(ctx); },
+    names: () => [...el(ctx, "collections-list").querySelectorAll(".collections-tile b")].map((b) => b.textContent),
+    tile: (name) => [...el(ctx, "collections-list").querySelectorAll(".collections-tile")].find((b) => b.querySelector("b").textContent === name),
+    photos: () => [...el(ctx, "collections-photos").querySelectorAll(".collections-photo")],
+    lists: () => server.urls().filter((u) => LIST.test(u)),
+  });
+}
+
+describe("Collections on the phone", () => {
+  test("the tab lists the person's own and opens one to its folders and photos, with Slideshow; Back returns", async (t) => {
+    const ctx = await phone(t);
+    await ctx.press(tab(ctx, "collections"));
+    assert.deepEqual(shown(ctx), ["collections"]);
+    assert.equal(tab(ctx, "collections").getAttribute("aria-current"), "page");
+    assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"]);
+    assert.match(ctx.tile("Harbour summer").textContent, /3 photos/);
+    assert.ok(ctx.lists().every((u) => u.startsWith("/alpha/")), "another library's collections asked: " + ctx.lists());
+    assert.ok(observed(ctx.window).includes(ctx.tile("Harbour summer")), "the cover's tile is not counted as the Grid's are");
+
+    await ctx.press(ctx.tile("Harbour summer"));
+    assert.equal(el(ctx, "collections-heading").textContent, "Harbour summer");
+    assert.deepEqual(ctx.names(), ["Regatta", "Old pier"]);
+    assert.ok(ctx.tile("Old pier").disabled, "a folder gone opens");
+    assert.match(ctx.tile("Old pier").textContent, /Missing/);
+    assert.equal(ctx.photos().length, 2);
+    assert.ok(ctx.photos().every((photo) => observed(ctx.window).includes(photo)), "the photos are not counted");
+
+    await ctx.press(ctx.photos()[1]);
+    const show = ctx.document.querySelector(".slideshow");
+    assert.ok(show && show.classList.contains("active"), "a photo did not open the slideshow");
+    assert.match(show.querySelector(".slideshow-said").textContent, /Harbour summer · 2 of 2/);
+
+    await ctx.press(el(ctx, "bar-back"));
+    assert.ok(!show.classList.contains("active"), "Back left the slideshow over the list");
+    assert.equal(el(ctx, "collections-heading").textContent, "Collections");
+    assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"]);
+    assert.equal(ctx.photos().length, 0);
+  });
+
+  test("a folder of a collection opens live in the Grid, with its subfolders", async (t) => {
+    const ctx = await phone(t);
+    phoneLayout(ctx);
+    await ctx.press(tab(ctx, "collections"));
+    await ctx.press(ctx.tile("Harbour summer"));
+    await ctx.press(ctx.tile("Regatta"));
+    assert.deepEqual(shown(ctx), ["grid"]);
+    const view = pageState(ctx).view;
+    assert.deepEqual([view.kind, view.value, view.recursive], ["folder", "D:\\Pictures\\Regatta", true]);
+  });
+
+  test("a reply that lands after another tab, or after Back, is not drawn", async (t) => {
+    const ctx = await phone(t);
+    let release = null;
+    // The first list read is slow; every later one answers at once.
+    ctx.server.first(LIST, () => (release ? { collections: KEPT }
+      : new Promise((resolve) => { release = () => resolve({ collections: [KEPT[1]] }); })));
+    await ctx.press(tab(ctx, "collections"));
+    await ctx.press(tab(ctx, "today"));
+    release();
+    await settle(ctx);
+    assert.deepEqual(shown(ctx), ["today"]);
+    assert.deepEqual(ctx.names(), [], "the list was drawn under Today");
+
+    await ctx.press(tab(ctx, "collections"));
+    assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"], "shown again, it asks again");
+
+    let opened = null;
+    ctx.server.first("/api/collections/photos", () => (opened ? OPENED[2]
+      : new Promise((resolve) => { opened = () => resolve(OPENED[2]); })));
+    await ctx.press(ctx.tile("Kite days"));
+    await ctx.press(el(ctx, "bar-back"));
+    opened();
+    await settle(ctx);
+    assert.equal(el(ctx, "collections-heading").textContent, "Collections");
+    assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"], "the collection left was drawn over the list");
+    assert.equal(ctx.photos().length, 0);
+  });
+});
+
+describe("The phone's add sheet", () => {
+  /** The Photos tab, and the photo `id` opened from it. */
+  async function onPhoto(t, answer) {
+    const ctx = await phone(t);
+    ctx.dialogs.answer = answer;
+    phoneLayout(ctx);
+    await ctx.press(tab(ctx, "grid"));
+    await settle(ctx, 100);
+    await ctx.press([...el(ctx, "grid-cards").querySelectorAll(".phone-card[data-id]")].find((c) => c.dataset.id === "2"));
+    assert.deepEqual(shown(ctx), ["photo"]);
+    ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
+    ctx.toasts = () => [...el(ctx, "edit-toasts").children].map((toast) => toast.textContent);
+    return ctx;
+  }
+
+  test("rapid taps on Add to... ask once and add the photo once, saying the server's count", async (t) => {
+    const ctx = await onPhoto(t, (question) => (question.title === "Add to a collection" ? "2" : null));
+    for (let n = 0; n < 4; n++) click(ctx.window, el(ctx, "photo-collect"));
+    await settle(ctx);
+    const asked = ctx.dialogs.asked.filter((q) => q.title === "Add to a collection");
+    assert.equal(asked.length, 1);
+    assert.deepEqual(asked[0].choices, [["1", "Harbour summer (has it)"], ["2", "Kite days"], ["new", "New collection"], ["cancel", "Cancel"]]);
+    assert.deepEqual(ctx.lists().filter((u) => u.includes("photos=")), ["/alpha/api/collections?photos=2"]);
+    assert.deepEqual(ctx.adds(), [{ id: 2, photos: [2] }]);
+    assert.deepEqual(ctx.toasts(), ["Added 0 to Kite days."]);
+  });
+
+  test("Add to... read slowly, with another photo shown by then, asks nothing and adds nothing", async (t) => {
+    const ctx = await onPhoto(t, () => "2");
+    let release = null;
+    ctx.server.first(LIST, () => new Promise((resolve) => { release = () => resolve({ collections: KEPT }); }));
+    click(ctx.window, el(ctx, "photo-collect"));
+    await settle(ctx);
+    await ctx.press(el(ctx, "bar-back"));
+    release();
+    await settle(ctx);
+    assert.equal(ctx.dialogs.asked.filter((q) => q.title === "Add to a collection").length, 0, "asked about a photo no longer on screen");
+    assert.deepEqual(ctx.adds(), []);
+  });
+
+  test("New collection makes one and adds the photo to it; Cancel adds nothing", async (t) => {
+    const ctx = await onPhoto(t, (question) => (question.kind === "name" ? "Lantern walk" : "new"));
+    await ctx.press(el(ctx, "photo-collect"));
+    assert.deepEqual(ctx.server.lastBody("/api/collections/create"), { name: "Lantern walk" });
+    assert.deepEqual(ctx.adds(), [{ id: 3, photos: [2] }]);
+    assert.deepEqual(ctx.toasts(), ["Added 0 to Lantern walk."]);
+
+    ctx.dialogs.answer = () => null;
+    await ctx.press(el(ctx, "photo-collect"));
+    assert.equal(ctx.adds().length, 1, "Cancel added");
+  });
+});

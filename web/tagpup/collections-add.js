@@ -4,16 +4,22 @@
  * to ASKABLE photos; for more, or a selection refused, or none, how many there are or why, never that none holds it; with
  * nothing selected not asked again once the list is known), and Add to... or New collection, the selection's ids at once. Read again once the clicks settle (selection.js), the last ask's reply
  * drawn; a button is held while its question or write is out (holdWhileAsked), so rapid clicks send one write.
+ *
+ * And a folder's Actions menu's Add this folder to a collection (docs/plans/collections.md, cut 3; offered by verbs.js's
+ * table on a folder the library holds): `{folder}` sent to the one picked or a new one, the server's count said on the
+ * status line.
  */
-import { api, failureSaid, libraryIn } from './common/api.js';
-import { askName, askOwner, holdWhileAsked } from './common/dialog.js';
+import { failureSaid, libraryIn } from './common/api.js';
+import { holdWhileAsked } from './common/dialog.js';
 import { state } from './state.js';
 import { isIdSelected, selectionCount, selectionRequest } from './selected.js';
+import { btnCollectFolder } from './elements.js';
+import { workFolder } from './looking.js';
+import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
+import { ASKABLE, addAsked, addedSaid, chooseCollection, folderAddedSaid, listPath, newCollection, readCollections } from './collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
-/** The most photos /api/collections?photos= is asked about (the server's /api/library/cards cap, MAX_CARDS). */
-const ASKABLE = 200;
 const SETTLE_MS = 250;
 
 function say(text, problem = false) {
@@ -49,8 +55,7 @@ function ask() {
     const library = libraryIn(window.location.pathname);
     const chosen = selectedIds();
     const { ids = [] } = chosen;
-    const query = ids.length <= ASKABLE ? ids.join(',') : '';
-    return api.fetch(`/api/collections?photos=${query}`).then(res => api.answered(res, 'The collections could not be read.'))
+    return readCollections(listPath(ids.length <= ASKABLE ? ids : []))
         .then(reply => mine === state.collections.panelAsked && library === libraryIn(window.location.pathname) && draw(reply.collections, chosen, library),
             err => mine === state.collections.panelAsked && say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true));
 }
@@ -68,33 +73,34 @@ export function paintCollections() {
     } else state.collections.panelTimer = setTimeout(ask, SETTLE_MS);
 }
 
-function chooseCollection(title) {
-    const { listed } = state.collections;
-    return askOwner({ title, choices: [...listed.map(kept => [String(kept.id), kept.name]), ['cancel', 'Cancel']],
-        primary: listed.length ? String(listed[0].id) : 'cancel', cancel: 'cancel', className: 'collection-choice' })
-        .then(choice => listed.find(kept => String(kept.id) === choice) || null);
-}
-
 /** Add `body` to `kept`, and say how many it added: the server's count, not the ones sent. */
 function addTo(kept, body) {
     if (!kept) return null;
     return changeCollections('add', { id: kept.id, ...body })
-        .then(reply => ask().then(() => say(`Added ${reply.added.toLocaleString()} to ${kept.name}.`)), err => say(failureSaid(err, 'Nothing was added: the server did not answer.'), true));
+        .then(reply => ask().then(() => say(addedSaid(reply.added, kept.name))), err => say(failureSaid(err, 'Nothing was added: the server did not answer.'), true));
 }
 
 function addSelection(choose) {
     const { ids, sentence } = selectedIds();
     if (!ids || !ids.length) return say(sentence || 'Nothing is selected.', true);
-    return choose().then(kept => addTo(kept, { photos: ids }));
+    return choose(ids.length).then(kept => addTo(kept, { photos: ids }));
 }
 
-function newCollection() {
-    return askName('New collection').then(name => name && changeCollections('create', { name })
-        .then(made => made, err => say(failureSaid(err, 'The collection could not be made.'), true)));
+const madeHere = () => newCollection(changeCollections)
+    .catch(err => { say(failureSaid(err, 'The collection could not be made.'), true); return null; });
+
+/** The folder open, with its subfolders, added to a collection picked or made: the server's count on the status line. */
+function addFolder() {
+    const folder = workFolder();
+    if (!folder) return null;
+    return addAsked({ folder }, { title: 'Add this folder to a collection', send: changeCollections })
+        .then(done => done && setStatus('ready', folderAddedSaid(done.added, done.name)),
+            err => setStatus('error', failureSaid(err, 'The folder was not added: the server did not answer.'), { transient: false }));
 }
 
 export function wireCollectionsPanel() {
     const held = (id, work) => byId(id).addEventListener('click', (event) => holdWhileAsked(event.currentTarget, work));
-    held('btn-collections-add', () => addSelection(() => chooseCollection('Add to a collection')));
-    held('btn-collections-new', () => addSelection(newCollection));
+    held('btn-collections-add', () => addSelection((asked) => chooseCollection(state.collections.listed, 'Add to a collection', { asked })));
+    held('btn-collections-new', () => addSelection(madeHere));
+    btnCollectFolder.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, addFolder));
 }

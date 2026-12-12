@@ -174,6 +174,8 @@
                 <!-- Edit on the date's line: in reach with the sheet down, however many chips the sheet cuts off. -->
                 <div class="photo-head">
                     <p id="photo-when" class="photo-when"></p>
+                    <!-- The add sheet (mobile-collections.js): this photo to a collection picked or made. -->
+                    <button type="button" id="photo-collect" class="photo-edit" aria-label="Add this photo to a collection">Add to...</button>
                     <button type="button" id="photo-edit" class="photo-edit" data-needs="contribute">Edit</button>
                 </div>
                 <p id="photo-title" class="photo-title"></p>
@@ -224,6 +226,22 @@
             </div>
         </section>
 
+        <!-- Collections (mobile-collections.js; docs/plans/collections.md, cut 3): the person's own in this library, a tile
+             each; one opened shows its folders and its photos, with Slideshow. -->
+        <section class="screen collections-screen hidden" data-screen="collections">
+            <div class="today-top">
+                <h2 id="collections-heading" class="today-heading">Collections</h2>
+                <button type="button" id="collections-slideshow" class="today-chip hidden">Slideshow</button>
+            </div>
+            <div class="today-status">
+                <p id="collections-said" class="today-said" role="status"></p>
+                <button type="button" id="collections-retry" class="problem-retry hidden">Try again</button>
+            </div>
+            <div id="collections-list" class="today-years collections-list"></div>
+            <div id="collections-photos" class="collections-photos"></div>
+            <button type="button" id="collections-more" class="browse-show hidden">Show more</button>
+        </section>
+
         <section class="screen hidden" data-screen="library">
             <div id="library-list" class="library-list"></div>
             <div id="library-problem" class="problem hidden" role="alert">
@@ -234,12 +252,13 @@
     </main>
 
     <!-- The bar of tabs (mobile-tabs.js), Today first: each opens its screen as a step of history; Filter the Filter sheet over the
-         Grid (mobile-filter.js). -->
+         Grid (mobile-filter.js); Collections the person's own (mobile-collections.js). -->
     <nav id="tabs" class="tabs hidden" aria-label="Screens">
         <button type="button" class="tab" data-tab="today"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Today</span></button>
         <button type="button" class="tab" data-tab="browse"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Library</span></button>
         <button type="button" class="tab" data-tab="grid"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Photos</span></button>
         <button type="button" class="tab" data-tab="filter"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Filter</span></button>
+        <button type="button" class="tab" data-tab="collections"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Collections</span></button>
     </nav>
     <div id="edit-toasts" class="edit-toasts" aria-live="polite"></div>
 

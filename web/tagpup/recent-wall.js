@@ -13,6 +13,7 @@ import { cropOf } from './common/today-treatment.js';
 import { openExport } from './common/today-export.js';
 import { openSlideshow } from './common/slideshow.js';
 import { usage } from './common/usage.js';
+import { countSaid } from './format.js';
 import { state } from './state.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -51,11 +52,6 @@ export function whenChip(taken, today) {
     if (days === 1) return 'Yesterday';
     if (days > 1 && days < 7) return `${days} days ago`;
     return `${MONTHS[month - 1]} ${day}${year === ty ? '' : `, ${year}`}`;
-}
-
-/** "1 photo", "93 photos". */
-export function countSaid(count) {
-    return count === 1 ? '1 photo' : `${count.toLocaleString()} photos`;
 }
 
 /** The ways the export says a folder (today-export.js `words`): its chip in place of "years ago", its dates for a window. */

@@ -82,6 +82,10 @@ export const state = {
     // IntersectionObserver over the tiles' pictures, and the copies sized for the tiles asked, by address (true once loaded).
     today: { date: '', scope: 'day', asked: 0, reply: null, failed: '', busy: false, cloud: null, among: null, hidden: null, hiddenAsked: 0,
              at: 0, timer: null, treatment: null, near: null, copies: new Map() },
+    // Collections (mobile-collections.js): the asks numbered (a reply to an older one, or landing after the screen or its
+    // place changed, is dropped), the collection open as its reply holds it (null on the list), and how many of its
+    // photos' cards were drawn.
+    collections: { asked: 0, reply: null, shown: 0 },
     // How many times the library list was asked for: a reply to an older ask is dropped.
     librariesAsked: 0,
 };

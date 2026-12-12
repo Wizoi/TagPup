@@ -4,7 +4,7 @@
  * PAGE at a time, with Slideshow and Remove. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
  */
-import { api, failureSaid, libraryIn } from './common/api.js';
+import { failureSaid, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { askName, askYes } from './common/dialog.js';
 import { icon } from './common/icons.js';
@@ -12,19 +12,18 @@ import { showHash } from './common/rail.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { state } from './state.js';
 import { isOpen, openLibraryView } from './library-view.js';
-import { countSaid, watched } from './recent-wall.js';
+import { watched } from './recent-wall.js';
+import { countSaid } from './format.js';
+import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
-/** How many photo cards one Show more reads (the server reads at most 200, /api/library/cards). */
-const PAGE = 60;
 
-/** POST `body` to /api/collections/<verb>: its reply, or a rejection in the server's sentence. The panel's list is read
- * again after (state.collections.listedIn). */
+/** POST `body` to /api/collections/<verb> (collections-calls.js): the panel's list is read again after
+ * (state.collections.listedIn). */
 export function changeCollections(verb, body) {
     state.collections.listedIn = null;
-    return api.fetch(`/api/collections/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(res => api.answered(res, 'The collection could not be changed: the server did not answer.'));
+    return sendCollections(verb, body);
 }
 
 function say(text, problem = false) {
@@ -37,7 +36,7 @@ function ask(path, draw) {
     const asked = ++state.collections.asked;
     const library = libraryIn(window.location.pathname);
     const current = () => state.collections.open && asked === state.collections.asked && library === libraryIn(window.location.pathname);
-    return api.fetch(path).then(res => api.answered(res, 'The collections could not be read.')).then(reply => {
+    return readCollections(path).then(reply => {
         if (current()) { say(''); draw(reply); }
     }, err => {
         if (!current()) return;
@@ -86,7 +85,7 @@ function drawList(reply) {
     })));
 }
 
-export const askList = () => ask('/api/collections', drawList);
+export const askList = () => ask(listPath(), drawList);
 
 function rename(kept) {
     return askName('Rename collection', kept.name).then(name => name && changeCollections('rename', { id: kept.id, name })
@@ -139,8 +138,7 @@ function showMore() {
     const more = byId('collections-more');
     more.hidden = true;
     if (!ids.length) return Promise.resolve(false);
-    return api.fetch(`/api/library/cards?ids=${ids.join(',')}`).then(res => api.answered(res, 'The photos could not be read.'))
-        .then(({ cards }) => {
+    return readCards(ids).then(({ cards }) => {
             if (asked !== state.collections.asked) return false;
             state.collections.shown = shown + ids.length;
             byId('collections-list').append(...cards.map(photoTile));
@@ -160,7 +158,7 @@ const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collection
 /** One collection open: its folders, then its photos a page at a time, `keep` of them at first (a page, or as many as were
  * shown before a Remove). */
 export function openCollection(id, keep = PAGE) {
-    return ask(`/api/collections/photos?id=${encodeURIComponent(id)}`, reply => {
+    return ask(openedPath(id), reply => {
         heading(reply.name, reply);
         state.collections.shown = 0;
         if (!reply.ids.length && !reply.folders.length) say('Nothing in this collection yet.');
