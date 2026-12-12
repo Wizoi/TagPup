@@ -261,6 +261,36 @@ class UnknownFacesBuiltAhead(InStep):
         self.assertEqual(sorted(faces), self.cards(self.click()))
         self.assertEqual(["BuildAheadThread", "MainThread"], self.builds, "the click did not build the grid itself")
 
+    def test_the_drains_stop_does_not_wait_for_the_build(self):
+        self.faces_of("a", 5, group=100)
+        self.go_on.clear()
+        ahead, thread = self.ahead()
+        self.assertTrue(self.read.wait(WAIT), "the build ahead never started")
+        # The build is in a step that reports nothing yet (ranking, 44 s on photo_index): the drain's stop returns at once.
+        self.assertTrue(ahead.stop(), "the stop waited for the build, or said it still runs")
+        self.assertTrue(thread.is_alive(), "the build ended before the test let it")
+        self.go_on.set()
+        thread.join(WAIT)
+        self.assertIsNone(grids.grid_cache(self.path).entry(KEY), "a build stopped cached its grid")
+
+    def test_ranking_reports_as_it_goes_so_a_stop_is_heard_in_it(self):
+        named = self.faces_of("named", 1, group=300)
+        reply = self.tuner_post("faces/match-bulk", {"face_ids": named, "person_name": WREN})
+        self.assertEqual(200, reply.status_code, reply.get_json())
+        self.faces_of("loose", 600)        # more than one block of 512 to rank, none of them a group
+        said = []
+
+        def report(stage, fraction, message):
+            said.append((stage, fraction))
+            if len([each for each in said if each[0] == "ranking"]) == 3:
+                raise identify_jobs.BuildStopped()
+        with self.assertRaises(identify_jobs.BuildStopped):
+            self.real_grid(self.library, identify_jobs.AHEAD, lambda: identify_jobs.named_faces(
+                self.library, grids.grid_cache(self.path)), on_progress=report)
+        ranked = [fraction for stage, fraction in said if stage == "ranking"]
+        self.assertEqual(3, len(ranked), "ranking said nothing between its start and its end: %r" % said)
+        self.assertGreater(ranked[-1], ranked[0], "the building card stood still through ranking")
+
     def test_another_grid_is_not_held_by_the_build_ahead(self):
         self.faces_of("a", 5, group=100)
         self.go_on.clear()

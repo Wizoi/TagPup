@@ -449,6 +449,8 @@ def grid(library, cache, progress, name, progress_key=None, stop=None):
         cache.hearing(key)
         try:
             stamp, value = identify.grid(library, name, lambda: named_faces(library, cache), on_progress=report)
+            if stop is not None and stop():
+                raise BuildStopped()        # stopped after its last report: nothing cached after a stop
         except BaseException:
             cache.abandoned(key)
             raise
@@ -492,9 +494,12 @@ class BuildAhead:
     and after the server's own face writes (tagpup.web.face_routes, the History's undo, Name faces from tags). Asked again
     while it builds, a library is built once more after; asked twice while it waits, once: repeated writes coalesce. A
     library whose index queue is busy, or which is being migrated, is passed over: its queue's end, or its migration's,
-    asks it again. A library whose root this machine does not place is one line in the log. Never busy: what it builds is a cache, and an update need not wait for it; its stop gives the build
-    up at its next step (BuildStopped), so an install's hand-over is not held by it. A library that cannot be read is
-    logged and passed over: its click builds it, and says why if it fails."""
+    asks it again. A library whose root this machine does not place is one line in the log; one that cannot be read is
+    logged and passed over: its click builds it, and says why if it fails.
+
+    Never busy: what it builds is a cache, and an update need not wait for it. Its stop sets the stop and returns at once,
+    never joining the thread: the thread is a daemon, reads only, and the build hears the stop at its next progress report
+    (each block of grouping and of ranking), gives up (BuildStopped) and caches nothing after it."""
 
     def __init__(self, libraries, caches, progress, indexing, updating):
         """`libraries()` the home's, asked as it starts; `caches` and `progress` each library's GridCache and
@@ -536,16 +541,15 @@ class BuildAhead:
         with self._lock:
             return list(self._wanted)
 
-    def stop(self, timeout=30):
+    def stop(self, timeout=None):
+        """Give the build up at its next report, without waiting for it (the class's docstring): True, stopped. A click
+        waiting on that build (GridCache.one_build) builds the grid itself, inside the drain's deadline."""
         with self._lock:
-            thread, self._thread = self._thread, None
+            self._thread = None
             self._wanted = []
             self._stop.set()
             self._wake.set()
-        if thread is None:
-            return True
-        thread.join(timeout)
-        return not thread.is_alive()
+        return True
 
     def busy(self):
         return False
