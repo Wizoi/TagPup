@@ -1,0 +1,145 @@
+"""The admin audits who changed what (Data, D2; docs/plans/usage-statistics-and-edit-audit.md, cut 3, "Audit").
+
+The family tag photos at the remote door, the owner at this PC. The admin narrows History to one kind of change, a
+span of days and a folder -- the folder's changes found under its name now even after it was renamed, and under its
+old name by the path each change recorded -- and a contributor, whatever they ask, is listed their own changes alone,
+offered no one's name. A photo's details say who last changed it and when: to the admin, and to the person who made
+it, never to another contributor; a photo changed only at this PC, or before accounts, says nothing. Each test in a
+home of its own, through Flask's test client; the names are fictional.
+"""
+import datetime
+import os
+import sys
+import unittest
+
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo_rows  # noqa: E402
+from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
+
+from tagpup.services import accounts  # noqa: E402
+from tagpup.store import db  # noqa: E402
+from tagpup.web import security  # noqa: E402
+
+
+class TheAdminAuditsWhoChangedWhat(RemoteDoor):
+    def setUp(self):
+        super().setUp()
+        self.person("tern", {"library.db": accounts.CONTRIBUTOR})
+        self.person("heron", {"library.db": accounts.CONTRIBUTOR})
+        self.tern, _ = self.signed_in("tern")
+        self.heron, _ = self.signed_in("heron")
+        self.warden, _ = self.signed_in("warden")
+        self.local = self.app(security.LOCAL_DOOR).test_client()
+        self.north = os.path.join(self.home.root, "North")
+        self.pier = self.photo_in(self.north, "pier.jpg")
+        self.dune = self.photo_in(os.path.join(self.home.root, "South"), "dune.jpg")
+        self.terns = self.tag(self.tern, self.pier, "Kite")
+        self.wardens = self.tag(self.warden, self.dune, "Harbour")
+        self.this_pcs = self.tag(self.local, self.photo, "Meadow", self.photo_id, remote=False)
+
+    def photo_in(self, folder, name):
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        Image.new("RGB", (60, 30)).save(path)
+        conn = db.connect(self.library.path)
+        try:
+            photo_id = photo_rows.add_read(conn, path, {})
+            conn.commit()
+        finally:
+            conn.close()
+        return path, photo_id
+
+    def tag(self, client, photo, tag, photo_id=None, remote=True):
+        """`client` tags `photo` (a path, or (path, id)); the change's id."""
+        path, photo_id = photo if isinstance(photo, tuple) else (photo, photo_id)
+        reply = client.post("/library/api/photos/write", base_url=REMOTE if remote else "http://localhost",
+                            headers=SIGNED, json={"op": "tags", "changes": {path: {"id": photo_id, "add": [tag]}}})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            return conn.execute("SELECT MAX(id) FROM changes").fetchone()[0]
+        finally:
+            conn.close()
+
+    def history(self, client, query="", remote=True):
+        reply = client.get("/library/api/history?" + query, base_url=REMOTE if remote else "http://localhost")
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        return reply.get_json()
+
+    def ids(self, client, query="", remote=True):
+        return [change["id"] for change in self.history(client, query, remote)["changes"]]
+
+    def last(self, client, photo_id, remote=True):
+        reply = client.get("/library/api/history/last-change?photo=%d" % photo_id,
+                           base_url=REMOTE if remote else "http://localhost")
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        return reply.get_json()["last"]
+
+    def test_the_admin_narrows_history_by_what_when_and_folder(self):
+        everyone = [self.this_pcs, self.wardens, self.terns]
+        self.assertEqual(everyone, [each for each in self.ids(self.warden) if each in everyone])
+        answer = self.history(self.warden)
+        self.assertIn({"kind": "add to all selected", "label": "add to all selected"}, answer["kinds"])
+        self.assertEqual([{"login": "warden", "name": "Ada Warden"}, {"login": "tern", "name": "Tern Holloway"}],
+                         answer["people"], "who made a change, by name; this PC is no one's")
+        self.assertEqual(everyone, [each for each in self.ids(self.warden, "what=add%20to%20all%20selected") if each in everyone])
+        self.assertEqual([], self.ids(self.warden, "what=rotate"))
+        self.assertEqual([self.terns], self.ids(self.warden, "folder=" + self.north))
+        self.assertEqual([self.terns], self.ids(self.warden, "by=tern&folder=" + self.north))
+        self.assertEqual([], self.ids(self.warden, "by=warden&folder=" + self.north))
+        today = datetime.date.today()
+        self.assertEqual(everyone, [each for each in self.ids(self.warden, "days=1") if each in everyone])
+        self.assertEqual(everyone, [each for each in self.ids(self.warden, "from=%s&to=%s" % (today, today))
+                                    if each in everyone])
+        self.assertEqual([], self.ids(self.warden, "from=%s" % (today + datetime.timedelta(days=1))))
+        self.assertEqual([], self.ids(self.warden, "to=%s" % (today - datetime.timedelta(days=1))))
+        bad = self.warden.get("/library/api/history?days=a+week", base_url=REMOTE)
+        self.assertEqual(400, bad.status_code)
+
+    def test_a_renamed_folders_changes_are_found_under_its_new_name_and_its_old(self):
+        """The sync after a folder is renamed outside TagPup moves the photo's row to the new path; the change keeps
+        the path it wrote."""
+        nord = os.path.join(self.home.root, "Nord")
+        conn = db.connect(self.library.path)
+        try:
+            conn.execute("UPDATE photos SET path = ? WHERE id = ?", (os.path.join(nord, "pier.jpg"), self.pier[1]))
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual([self.terns], self.ids(self.warden, "folder=" + nord), "by the photo, under its name now")
+        self.assertEqual([self.terns], self.ids(self.warden, "folder=" + self.north), "by the path the change wrote")
+
+    def test_a_contributor_is_listed_their_own_whatever_they_ask(self):
+        answer = self.history(self.tern, "by=warden&folder=" + self.home.root)
+        self.assertEqual([self.terns], [change["id"] for change in answer["changes"]])
+        self.assertEqual([], answer["people"], "no one's name offered")
+        self.assertEqual(["add to all selected"], [kind["kind"] for kind in answer["kinds"]], "the kinds of their own changes")
+        self.assertEqual([], self.ids(self.heron, "folder=" + self.north), "another contributor sees none of it")
+
+    def test_a_photos_last_change_names_who_to_the_admin_and_to_them_alone(self):
+        said = self.last(self.warden, self.pier[1])
+        self.assertEqual("Tern Holloway", said["by"])
+        self.assertTrue(said["when"])
+        self.assertEqual(said, self.last(self.tern, self.pier[1]), "theirs to see")
+        self.assertEqual(said, self.last(self.local, self.pier[1], remote=False), "this PC sees what the admin sees")
+        self.assertIsNone(self.last(self.heron, self.pier[1]), "another contributor is told nothing")
+        self.assertIsNone(self.last(self.tern, self.dune[1]), "the admin's change, to a contributor")
+        self.assertIsNone(self.last(self.warden, self.photo_id), "changed at this PC alone: no name made up")
+        self.tag(self.local, self.pier, "Meadow", remote=False)
+        self.assertEqual("Tern Holloway", self.last(self.warden, self.pier[1])["by"],
+                         "this PC's later change names no one: the last one that does is said")
+        undone = self.warden.post("/library/api/history/%d/undo" % self.wardens, base_url=REMOTE, headers=SIGNED,
+                                  json={"apply": True})
+        self.assertEqual(200, undone.status_code, undone.get_data(as_text=True))
+        self.assertIsNone(self.last(self.warden, self.dune[1]), "an undone change is no last change")
+
+    def test_a_viewer_is_not_told(self):
+        viewer, _ = self.signed_in("wren")
+        reply = viewer.get("/library/api/history/last-change?photo=%d" % self.pier[1], base_url=REMOTE)
+        self.assertEqual(403, reply.status_code)
+
+
+if __name__ == "__main__":
+    unittest.main()

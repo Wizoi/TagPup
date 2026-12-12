@@ -37,6 +37,7 @@ refused, the rehearsal too, while anything of the library runs, as the change it
 batches, any process's); an applied one says so (details["roots_changed"]), and the caller lets go of what it kept of
 the library's roots (tagpup.web.history_routes).
 """
+import datetime
 import re
 
 from tagpup.core import actor
@@ -311,7 +312,7 @@ def _without_folder(summary):
     return {key: value for key, value in summary.items() if key != "folder"}
 
 
-def lines(library, limit=20, accounts=None, by=None):
+def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, until=None, folder=None):
     """The library's history as the History dialog lists it: up to `limit` lines, newest first, each one change (an entry
     of history's, with its why_not, without its folder) -- or the changes of one action of the owner's written in chunks,
     each holding one token in its summary (journal.GROUP: a page's bulk tag write, tagging.change_each), all of them,
@@ -320,12 +321,24 @@ def lines(library, limit=20, accounts=None, by=None):
     is listed only their own changes; the admin and this PC, the changes of the login `by` alone when it is given
     (Usage's "Their changes in History"), and the answer's `by` says whose, {login, name} (None when everyone's). Each
     entry says who made it, `actor` the display name the home's accounts file `accounts` holds (_names) or None (this
-    PC)."""
+    PC).
+
+    History's filters (Audit: docs/plans/usage-statistics-and-edit-audit.md, cut 3), each None for all: `kind`, the
+    changes of one kind (kind_of: "migration %d: %s" is one); `since` and `until`, dates ("2026-12-12", this PC's
+    days, as changes record their times), the changes made from the first through the last; `folder`, the changes that
+    touched a photo under it, now or when it was made (tagpup.store.journal._under_folder). A group's line is completed
+    by its older changes whatever the filters say: it is one action. The answer's `kinds` are what the person's changes
+    hold, [{kind, label}], and `people`, for the admin and this PC alone, who made any, [{login, name}]."""
     entries, before = [], None
     asked = by if actor.sees_all() and by else None
     by = asked if actor.sees_all() else actor.login()
+    made = journal.made(library.path, by=None if actor.sees_all() else by)
+    filters = {"since": _day(since), "until": _day(until, after=True),
+               "operations": None if kind is None else [operation for operation, _ in made
+                                                        if (kind_of(operation) or operation) == kind],
+               "folder": folder or None}
     while True:
-        batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, actors=True, by=by)
+        batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, actors=True, by=by, **filters)
         entries += batch
         if len(batch) < READ_AT_ONCE or len(_by_line(entries)) >= limit:
             break
@@ -338,13 +351,41 @@ def lines(library, limit=20, accounts=None, by=None):
             kept[(journal.GROUP, older["summary"][journal.GROUP])].append(older)
     members = [entry for line in kept.values() for entry in line]
     reasons = refusals(library, members)
-    names = _names(accounts, ({entry["actor"] for entry in members} | {asked}) - {None})
+    makers = {login for _, login in made} - {None} if actor.sees_all() else set()
+    names = _names(accounts, ({entry["actor"] for entry in members} | {asked} | makers) - {None})
     for entry in members:
         entry["why_not"] = reasons[entry["id"]]
         entry["summary"] = _without_folder(entry["summary"])
         entry["actor"] = names.get(entry["actor"], entry["actor"])
+    kinds = sorted({kind_of(operation) or operation for operation, _ in made})
     return {"changes": [line[0] if len(line) == 1 else _group_line(line) for line in kept.values()],
-            "by": None if asked is None else {"login": asked, "name": names.get(asked, asked)}}
+            "by": None if asked is None else {"login": asked, "name": names.get(asked, asked)},
+            "kinds": [{"kind": each, "label": re.sub(r"%[sd]", "...", each)} for each in kinds],
+            "people": sorted(({"login": login, "name": names.get(login, login)} for login in makers),
+                             key=lambda person: person["name"].casefold())}
+
+
+def _day(day, after=False):
+    """A date ("2026-12-12") as the recorded time its day starts at (tagpup.core.dates.RECORDED), or the next day's
+    (`after`: changes before it); None for None. ValueError for a text that is not a date."""
+    if day is None:
+        return None
+    start = datetime.date.fromisoformat(day) + datetime.timedelta(days=1 if after else 0)
+    return start.strftime("%Y-%m-%d 00:00:00")
+
+
+def last_change(library, photo_id, accounts=None):
+    """Who last changed photo `photo_id`, and when: {by, when} of the newest applied change with an actor that touched
+    it (tagpup.store.journal.last_change), `by` the display name the accounts file holds now (_names). None when no
+    change with an actor did (every change before migration 41 has none: no name is made up), and to anyone but the
+    admin and this PC when someone else made it."""
+    found = journal.last_change(library.path, photo_id)
+    if found is None:
+        return None
+    login, applied = found
+    if not actor.sees_all() and login != actor.login():
+        return None
+    return {"by": _names(accounts, {login}).get(login, login), "when": applied}
 
 
 def _names(path, logins):

@@ -1574,7 +1574,8 @@ def _shown(value):
     return "<%d bytes>" % len(value) if isinstance(value, bytes) else value
 
 
-def history(db_path, limit=20, change_id=None, values=False, before=None, groups=(), actors=False, by=None):
+def history(db_path, limit=20, change_id=None, values=False, before=None, groups=(), actors=False, by=None,
+            operations=None, since=None, until=None, folder=None):
     """The library's changes, newest first (or change `change_id` alone): id, operation,
     status, schema version, when made, applied and undone, its summary, how many rows
     of each table it inserted, updated and deleted, and how many photo files it planned
@@ -1587,7 +1588,11 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
     in the largest library, counted 2026-11-16), asked only when a line listed is a group. `actors`: each entry
     also says who made it (`actor`, a login or None: migration 41), and `by` lists only the changes that login made --
     asked by History's page alone, whose library is open and so migrated (the MCP server's look reads one that may not
-    be). A scan of `changes` too, 11,771 rows in the largest library (counted 2026-12-11)."""
+    be). A scan of `changes` too, 11,771 rows in the largest library (counted 2026-12-11).
+
+    History's filters (tagpup.services.journal.lines): `operations`, only changes made as one of these; `since` and
+    `until`, only those made from and before these recorded times (tagpup.core.dates.recorded); `folder`, only those
+    that touched a photo under it (_under_folder)."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
         internal, params = file_journal.not_internal("operation")
@@ -1595,6 +1600,16 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
                  " WHERE " % (", actor" if actors or by is not None else ", NULL") + internal)
         if by is not None:
             query, params = query + " AND actor = ?", params + (by,)
+        if operations is not None:
+            query += " AND operation IN (%s)" % ",".join("?" * len(operations))
+            params += tuple(operations)
+        if since is not None:
+            query, params = query + " AND created >= ?", params + (since,)
+        if until is not None:
+            query, params = query + " AND created < ?", params + (until,)
+        if folder is not None:
+            under, under_params = _under_folder(conn, folder)
+            query, params = query + " AND id IN (" + under + ")", params + under_params
         if change_id is not None:
             query, params = query + " AND id = ?", params + (change_id,)
         if before is not None:
@@ -1641,6 +1656,52 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
                     "new": None if change.new is None else {c: _shown(v) for c, v in change.new.items()},
                 } for change in changes]
         return entries
+    finally:
+        conn.close()
+
+
+def _under_folder(conn, folder):
+    """(SQL, params): the ids of the changes that touched a photo under `folder`, any depth -- a file of one written
+    (change_files, its state done), or its row (change_rows of `photos`) -- whether the photo is under it now (by its
+    id: a folder renamed since keeps its old changes) or its file was then (by the path the change recorded: a photo
+    moved out since, or forgotten). A scan of change_files, which has no index of its photos (108,704 rows in the
+    largest library, about 120 ms warm, counted 2026-12-12); the photos by the path index; change_rows by its row index."""
+    photos, photo_params = store_roots.sql_under(conn, "path", folder)
+    files, file_params = store_roots.sql_under(conn, "f.path", folder)
+    return ("SELECT f.change_id FROM change_files f WHERE f.state = 'done' AND (f.photo_id IN"
+            " (SELECT id FROM photos WHERE " + photos + ") OR " + files + ")"
+            " UNION SELECT r.change_id FROM change_rows r WHERE r.table_name = 'photos' AND r.row_key IN"
+            " (SELECT '[' || id || ']' FROM photos WHERE " + photos + ")",
+            photo_params + file_params + photo_params)
+
+
+def made(db_path, by=None):
+    """[(operation, actor)] of every change the library's History lists (none internal), each pair once: the kinds and
+    the people its filters offer; `by`, the changes that login made alone. A scan of `changes` (11,772 rows in the
+    largest library, 3 ms, counted 2026-12-12)."""
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        internal, params = file_journal.not_internal("operation")
+        query = "SELECT DISTINCT operation, actor FROM changes WHERE " + internal
+        if by is not None:
+            query, params = query + " AND actor = ?", params + (by,)
+        return conn.execute(query, params).fetchall()
+    finally:
+        conn.close()
+
+
+def last_change(db_path, photo_id):
+    """(actor, applied) of the newest applied change with an actor (migration 41) that touched photo `photo_id`: wrote
+    its file (change_files, done) or its row (change_rows of `photos`); None when none did. The changes with an actor,
+    newest first, each asked by its own indexes: 3 ms today, when none has one; once every change has one, about 120 ms
+    for a photo none touched (counted on the largest library, 2026-12-12), since change_files has no index of photos."""
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        return conn.execute(
+            "SELECT c.actor, c.applied FROM changes c WHERE c.status = 'applied' AND c.actor IS NOT NULL AND ("
+            "EXISTS (SELECT 1 FROM change_files f WHERE f.change_id = c.id AND f.photo_id = ? AND f.state = 'done')"
+            " OR EXISTS (SELECT 1 FROM change_rows r WHERE r.table_name = 'photos' AND r.row_key = ?"
+            " AND r.change_id = c.id)) ORDER BY c.id DESC LIMIT 1", (photo_id, json.dumps([photo_id]))).fetchone()
     finally:
         conn.close()
 

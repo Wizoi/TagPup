@@ -50,7 +50,7 @@ OPEN = {
         "/api/folder/remove "
         "/api/folder/rename-photos /api/folder/scan /api/folder/subfolders /api/folder/suggest-cancel "
         "/api/folder/suggest-start /api/folder/suggest-status /api/history "
-        "/api/history/<int:change_id>/undo /api/people /api/people-face-samples /api/people-faces "
+        "/api/history/last-change /api/history/<int:change_id>/undo /api/people /api/people-face-samples /api/people-faces "
         "/api/people-with-counts /api/person-faces /api/person/rename /api/photo-details /api/photo-faces "
         "/api/photo-faces/suggestions /api/photo-file /api/photo/automatch /api/photo/delete /api/photo/rotate "
         "/api/photo/smart-rename /api/photo/smart-rename-parts /api/photo/unmatch-all "

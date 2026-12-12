@@ -23,7 +23,14 @@ At the remote door a contributor reaches both (tagpup.web.auth.NEEDS): the servi
 and refuses the undo of any other (tagpup.services.journal.why_not, NOT_YOURS). Each line says who made it, `actor`, a
 display name, or null for this PC. `?by=<login>` lists that person's changes alone, for the admin and this PC (Usage's
 link); the answer's `by` says whose, {login, name}, or null. Anyone else is listed their own whatever `by` says.
+
+History's filters (docs/plans/usage-statistics-and-edit-audit.md, cut 3): `what=<kind>`, `days=<n>` (today and the
+n-1 days before, this PC's days) or `from=<date>&to=<date>` (either alone too), `folder=<path>`; the answer's `kinds`
+and `people` are what the bar offers (tagpup.services.journal.lines). GET /api/history/last-change?photo=<id> says
+who last changed a photo and when, {last: {by, when}} or {last: null}: the admin's and this PC's to see, or the
+person's who made it (tagpup.services.journal.last_change).
 """
+import datetime
 import logging
 
 from flask import Blueprint, jsonify, request
@@ -62,12 +69,49 @@ def library_history():
     except ValueError:
         return responses.error(400, "Say how many changes to list as a number: ?limit=20.")
     try:
+        since, until = _when(request.args)
+    except ValueError:
+        return responses.error(400, "Say the days as a number (?days=7), or the dates as ?from=2026-12-01&to=2026-12-12.")
+    try:
         found = journal_service.lines(library, limit=max(1, min(limit, MOST)), accounts=auth.accounts_file(),
-                                      by=request.args.get("by") or None)
+                                      by=request.args.get("by") or None, kind=request.args.get("what") or None,
+                                      since=since, until=until, folder=request.args.get("folder") or None)
     except Exception as e:
         return responses.error(500, str(e))
-    return jsonify({"library": library.name, "by": found["by"],
+    return jsonify({"library": library.name, "by": found["by"], "kinds": found["kinds"], "people": found["people"],
                     "changes": [_listed(entry) for entry in found["changes"]]})
+
+
+def _when(args):
+    """(since, until), the dates History's `days` or `from` and `to` name, each None when not asked: `days=7` is today
+    and the six days before, by this PC's clock, as the journal records its times. ValueError for a text that is not a
+    number or a date."""
+    if args.get("days"):
+        days = int(args["days"])
+        if days < 1:
+            raise ValueError(days)
+        return (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat(), None
+    asked = [args.get(name) or None for name in ("from", "to")]
+    for day in asked:
+        if day is not None:
+            datetime.date.fromisoformat(day)
+    return asked[0], asked[1]
+
+
+@routes.get("/api/history/last-change")
+def last_change():
+    """Who last changed the photo `?photo=<id>`, and when: {last: {by, when}}, or {last: null} (no change with an actor
+    touched it, or someone else's to a contributor)."""
+    library = state.require()
+    try:
+        photo_id = int(request.args.get("photo", ""))
+    except ValueError:
+        return responses.error(400, "Say which photo by its id: ?photo=12.")
+    try:
+        found = journal_service.last_change(library, photo_id, accounts=auth.accounts_file())
+    except Exception as e:
+        return responses.error(500, str(e))
+    return jsonify({"last": found})
 
 
 def _answer(result, change_id):
