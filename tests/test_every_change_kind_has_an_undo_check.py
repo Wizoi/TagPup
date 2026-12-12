@@ -38,7 +38,9 @@ NOT_NAMES = {("tagpup.store.db", "write"), ("tagpup.store.db", "write_with_conne
              ("tagpup.services.journal", "undo_rule"), ("tagpup.services.batches", "claim"),
              ("tagpup.services.file_changes", "batch_exclusively"),
              # A read of the changes made as `operation`: the face pass's undo asks it of a retired kind (pass_check).
-             ("tagpup.store.journal", "kept_named")}
+             ("tagpup.store.journal", "kept_named"),
+             # A reader that classifies a name the journal already holds (History's kinds): it makes no change.
+             ("tagpup.services.journal", "kind_of")}
 #: What is scanned besides tagpup/: the programs, the tools and the entry points (index --reset stamps its settings in
 #: tagpup_cli).
 PROGRAMS = ("scripts", "tools", "tagpup_cli.py", "tagpup_web.py")
