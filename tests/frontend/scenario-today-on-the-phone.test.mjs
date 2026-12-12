@@ -2,8 +2,9 @@
  * Owner scenario (V38): the owner opens TagPup on the phone and it opens on Today (web/tagpup/mobile-today.js,
  * docs/plans/on-this-day.md cut 6; DECISIONS 2026-12-07, THE PHONE OPENS ON TODAY). Every reply is one the real routes
  * wrote (fixtures/today_replies.json, tests/test_opening_today.py):
- *  - the page opens on Today: a tile a year, the window's words, the cloud of 15 under them; a chip opens the Grid on the
- *    window and the item;
+ *  - the page opens on Today: a tile a year, the window's words, the cloud of 15 under them; a chip narrows Today to its
+ *    photos, as the desktop's cloud does (owner 2026-12-11): pressed, "Only X · Show all"; tapped again, Show all or
+ *    another width shows them all; a narrowed reply that comes late is dropped; none left says so;
  *  - rapid taps through a story: one step for the story, a tap each pick, past the last back to the tiles;
  *  - a clip is its poster with a play mark, played on a tap, never a tile's cover beside a photo;
  *  - rapid presses of the width in the menu: only the reply to the last is drawn, whichever lands last;
@@ -27,6 +28,9 @@ beforeEach((t) => testClock(t));   // the page's timers run when a test advances
 
 const REPLIES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tests", "frontend", "fixtures", "today_replies.json"), "utf8"));
 const fixture = (name) => answer(REPLIES[name].status, JSON.parse(JSON.stringify(REPLIES[name].reply)));
+// The day, its cloud and the day narrowed to the cloud's person, as the real route answers them (tests/test_opening_today.py).
+const HIDING = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tests", "frontend", "fixtures", "today_hiding_replies.json"), "utf8"));
+const hiding = (name) => answer(HIDING[name].status, JSON.parse(JSON.stringify(HIDING[name].reply)));
 
 /** The phone's page on alpha, /api/today held until the test answers it (`out`, in the order sent); the rest from fixtures. */
 async function phone(t, routes = {}, before = undefined) {
@@ -75,13 +79,72 @@ describe("Today on the phone", () => {
     const chips = [...el(ctx, "today-cloud").querySelectorAll(".today-chip")];
     assert.deepEqual(chips.map((chip) => chip.textContent), ["Coast", "Wren Halloway"], "a keyword its leaf, a person their name");
 
+    const steps = ctx.window.history.length;
     await press(ctx, chips[1]);
-    assert.deepEqual(shown(ctx), ["grid"]);
-    assert.ok(ctx.server.urls().some((u) => u.includes("/api/library/ids")), "the Grid reads the window and the person");
-    ctx.window.history.back();
+    assert.deepEqual(shown(ctx), ["today"], "a chip narrows Today, as the desktop's cloud does; no Library search opens");
+    assert.equal(ctx.window.history.length, steps, "no step of history: Back still leaves Today");
+    assert.ok(!ctx.server.urls().some((u) => u.includes("/api/library/")), "the Grid is not read");
+    assert.equal(ctx.out.length, 2, "the same day asked again");
+    assert.deepEqual(JSON.parse(new URL(ctx.out[1].url, "http://x").searchParams.get("among")),
+      { kind: "person", value: "People/Wren Halloway" });
+  });
+
+  test("a chip narrows Today to its photos; tapped again, Show all or another width shows them all", async (t) => {
+    const ctx = await phone(t, { "/api/today/cloud": () => hiding("cloud") });
+    const among = (at) => new URL(ctx.out[at].url, "http://x").searchParams.get("among");
+    const chip = (name) => [...el(ctx, "today-cloud").querySelectorAll(".today-chip")].find((each) => each.textContent === name);
+    const all = el(ctx, "today-all");
+    ctx.out[0].resolve(hiding("today"));
     await settle(ctx);
-    assert.deepEqual(shown(ctx), ["today"], "Back is Today again, drawn as it was, not read again");
-    assert.equal(ctx.out.length, 1);
+    const every = tiles(ctx);
+    assert.equal(every.length, 2, "2019 and 2020");
+    assert.ok(all.classList.contains("hidden"), "nothing narrowed, no Show all");
+    const clouds = asked(ctx, "/api/today/cloud").length;
+
+    await press(ctx, chip("Wren Halloway"));
+    assert.equal(chip("Wren Halloway").getAttribute("aria-pressed"), "true", "pressed at once, while her photos are asked");
+    assert.equal(all.textContent, "Only Wren Halloway · Show all");
+    assert.ok(!all.classList.contains("hidden"));
+    ctx.out[1].resolve(hiding("today_wren"));
+    await settle(ctx);
+    assert.deepEqual(tiles(ctx), every.filter((tile) => tile.includes("2019")), "her photos alone: 2019");
+    assert.equal(asked(ctx, "/api/today/cloud").length, clouds, "the cloud is the window's: kept, not asked again");
+    assert.equal(chip("Wren Halloway").getAttribute("aria-pressed"), "true");
+
+    await press(ctx, chip("Wren Halloway"));
+    assert.equal(among(2), null, "tapped again: every photo");
+    assert.equal(chip("Wren Halloway").getAttribute("aria-pressed"), "false");
+    assert.ok(all.classList.contains("hidden"));
+    ctx.out[2].resolve(hiding("today"));
+    await settle(ctx);
+    assert.equal(tiles(ctx).length, 2);
+
+    await press(ctx, chip("Coast"));
+    await press(ctx, chip("Coast"));   // tapped again before the narrowed reply came: every photo, and that reply dropped
+    assert.notEqual(among(3), null);
+    assert.equal(among(4), null);
+    ctx.out[4].resolve(hiding("today"));
+    ctx.out[3].resolve(hiding("today_wren"));
+    await settle(ctx);
+    assert.equal(tiles(ctx).length, 2, "the late narrowed reply is not drawn");
+
+    await press(ctx, chip("Wren Halloway"));
+    await press(ctx, all);
+    assert.equal(among(6), null, "Show all asks for every photo");
+    ctx.out[5].resolve(hiding("today_wren"));
+    ctx.out[6].resolve(hiding("today"));
+    await settle(ctx);
+    assert.equal(tiles(ctx).length, 2);
+
+    await press(ctx, chip("Wren Halloway"));
+    // Her photos hidden from Today elsewhere since: the narrowed day holds none.
+    ctx.out[7].resolve(answer(200, { ...HIDING.today_wren.reply, years: [] }));
+    await settle(ctx);
+    assert.equal(el(ctx, "today-said").textContent, "None of these photos has Wren Halloway now.");
+    await press(ctx, el(ctx, "today-screen").querySelector(".today-menu-open"));
+    await press(ctx, el(ctx, "today-sheet").querySelector('[data-scope="week"]'));
+    assert.equal(among(8), null, "another width: every photo of it");
+    assert.ok(all.classList.contains("hidden"));
   });
 
   test("rapid taps through a story: one step for the story, a tap a pick, past the last back to the tiles", async (t) => {

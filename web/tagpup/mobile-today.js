@@ -6,7 +6,9 @@
  * its tile comes near the screen (one IntersectionObserver), once an address, and dropped when a reply of another window
  * is drawn; a copy that never comes (a share asleep) leaves the thumbnail, said by nothing (DECISIONS 2026-12-08, PHONE
  * TODAY'S TILES ARE SHARP). Under them the cloud of the window's people and keywords (GET /api/today/cloud, the phone's
- * 15), a tap opening the Grid on the window and the item.
+ * 15). A tap on a chip narrows Today to the photos holding it, as the desktop's cloud does (owner 2026-12-11; the same
+ * window asked again with `among`, the cloud kept, since it is the window's): the chip pressed, "Only X · Show all" over
+ * the tiles; a second tap, Show all, or another date or width shows every photo again.
  *
  * A tile opens its year's story, a step of history (the screen's place `{ year }`; Back closes it): the year's picks one
  * at a time, a segment each, the next after SLIDE_MS (none under Calm); a tap on the left third goes back, elsewhere on;
@@ -32,9 +34,8 @@ import { closeExport, openExport } from './common/today-export.js';
 import { enableSwipeNavigation } from './common/swipe.js';
 import { leafOf } from './common/vocabulary.js';
 import { agoSaid, deviceDate, monthDaySaid, monthSaid, whenSaid } from './format.js';
-import { memberLabel, searchValue } from './library-source.js';
+import { memberLabel } from './library-source.js';
 import { state } from './mobile-state.js';
-import { viewOf } from './mobile-browse.js';
 import { closeSheetStep, openScreen, openSheetStep, replacePlace, sheetShown, upAScreen, whenSheet } from './mobile-screens.js';
 import { toast } from './mobile-edit.js';
 
@@ -57,20 +58,35 @@ function sendJson(route, body) {
         .then((res) => api.answered(res, 'the server did not say why.'));
 }
 
-/** Ask Today of the date and width the state holds; only the reply to the last ask is drawn. */
-export function askToday() {
+/** Does `cloud` (as drawn, or null) describe the window of `reply`? */
+const sameWindow = (cloud, reply) => Boolean(cloud && cloud.window && reply.window && cloud.window.value === reply.window.value);
+
+/** Is `source` the item Today is narrowed to? */
+const narrowedTo = (source) => {
+    const { among } = state.today;
+    return Boolean(among) && among.source.kind === source.kind && String(among.source.value) === String(source.value);
+};
+
+/**
+ * Ask Today of the date and width the state holds, narrowed to `state.today.among` when it names an item; only the reply
+ * to the last ask is drawn. `keepCloud` (true: a chip tapped, Show all) keeps the cloud drawn when the window is the same.
+ */
+export function askToday(keepCloud = false) {
     const today = state.today;
     const asked = ++today.asked;
     const [year, month, day] = today.date.split('-');
+    const { among } = today;
+    const narrowed = among ? `&among=${encodeURIComponent(JSON.stringify({ kind: among.source.kind, value: among.source.value }))}` : '';
     today.busy = true;
     drawToday();
-    return api.fetch(`/api/today?md=${month}-${day}&year=${year}&scope=${today.scope}`)
+    return api.fetch(`/api/today?md=${month}-${day}&year=${year}&scope=${today.scope}${narrowed}`)
         .then((res) => api.answered(res, 'Today could not be read.'))
         .then((reply) => {
             if (asked !== today.asked) return;
             today.reply = reply && Array.isArray(reply.years) ? reply : null;
             today.failed = today.reply ? '' : 'Today could not be read.';
-            if (today.reply) askCloud(asked);
+            // Narrowed or shown whole again, the window is the same: its cloud is the one drawn, not asked again.
+            if (today.reply && !(keepCloud === true && sameWindow(today.cloud, today.reply))) askCloud(asked);
         }, (err) => {
             if (asked !== today.asked) return;
             today.reply = null;
@@ -81,6 +97,22 @@ export function askToday() {
             today.busy = false;
             drawToday();
         });
+}
+
+/**
+ * Narrow Today to the photos holding a cloud item (`item`: {source, named}), or show them all again: null, or the item it
+ * is narrowed to tapped again. The same date and width, asked again; the chip pressed at once.
+ */
+function narrowToday(item) {
+    state.today.among = item && !narrowedTo(item.source) ? item : null;
+    drawCloud();
+    return askToday(true);
+}
+
+/** A new date or width: every photo of it, whatever the last one was narrowed to (its cloud is another). */
+function askAnother() {
+    state.today.among = null;
+    return askToday();
 }
 
 function askCloud(asked) {
@@ -160,9 +192,10 @@ function watchTiles() {
 
 /** The line under the heading: the failure, the fallback's reason, Loading, or a day with nothing. */
 function drawSaid() {
-    const { reply, failed, busy } = state.today;
+    const { reply, failed, busy, among } = state.today;
     let said = failed;
     if (!said && busy && !reply) said = 'Loading...';
+    else if (!said && among && reply && !reply.years.length) said = `None of these photos has ${among.named} now.`;
     else if (!said && reply && reply.fallback) said = reply.fallback.reason;
     else if (!said && reply && !reply.years.length) said = 'No photos from past years to show.';
     byId('today-said').textContent = said;
@@ -182,12 +215,18 @@ function drawToday() {
     drawMenu();
 }
 
+/** How a chip names a cloud item: a person their name, a keyword its leaf. */
+const namedOf = (item) => (item.kind === 'person' ? item.name : leafOf(item.tag));
+
+/** The cloud as the state holds it, the item Today is narrowed to pressed, and "Only X · Show all" over the tiles. */
 function drawCloud() {
-    const { cloud } = state.today;
+    const { cloud, among } = state.today;
     const items = cloud ? cloud.items : [];
+    byId('today-all').classList.toggle('hidden', !among);
+    byId('today-all').textContent = among ? `Only ${among.named} · Show all` : '';
     replaceContent(byId('today-cloud'), ...items.map((item, at) => buildElement('button', {
         className: `today-chip today-chip-${at < 3 ? 'big' : at < 8 ? 'mid' : 'small'}`,
-        text: item.kind === 'person' ? item.name : leafOf(item.tag), attrs: { type: 'button' }, data: { at },
+        text: namedOf(item), attrs: { type: 'button', 'aria-pressed': String(narrowedTo(item.source)) }, data: { at },
     })));
     byId('today-cloud-said').textContent = cloud && cloud.failed ? 'The people and keywords of these photos could not be read.' : '';
 }
@@ -401,16 +440,16 @@ export function wireToday() {
     byId('today-retry').addEventListener('click', askToday);
     byId('today-cloud').addEventListener('click', (event) => {
         const chip = chosen(event, '.today-chip');
-        const reply = state.today.reply;
         const item = chip && state.today.cloud && state.today.cloud.items[Number(chip.dataset.at)];
-        if (item && reply) openScreen('grid', viewOf({ kind: 'search', value: searchValue({ all_of: [reply.window, item.source] }) }));
+        if (item) narrowToday({ source: item.source, named: namedOf(item) });
     });
+    byId('today-all').addEventListener('click', () => narrowToday(null));
     for (const button of document.querySelectorAll('.today-menu-open')) button.addEventListener('click', () => openSheetStep());
     byId('today-scrim').addEventListener('click', closeSheetStep);
     byId('today-date').addEventListener('change', (event) => {
         if (!event.target.value) return;
         state.today.date = event.target.value;
-        askToday();
+        askAnother();
     });
     byId('today-sheet').addEventListener('click', (event) => {
         const scope = chosen(event, '[data-scope]');
@@ -418,7 +457,7 @@ export function wireToday() {
         const shows = chosen(event, '[data-unhide]');
         if (scope && scope.dataset.scope !== state.today.scope) {
             state.today.scope = scope.dataset.scope;
-            askToday();
+            askAnother();
         } else if (chosen(event, '#today-share')) {
             const card = cards()[storyAt()];
             openExport({
@@ -428,7 +467,7 @@ export function wireToday() {
             });
         } else if (chosen(event, '#today-now')) {
             state.today.date = deviceDate();
-            askToday();
+            askAnother();
         } else if (hides) {
             hide(JSON.parse(hides.dataset.hide), hides.dataset.said);
             closeSheetStep();

@@ -1568,6 +1568,17 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     color: var(--text-secondary);
 }
 
+/* The item Today is narrowed to, and "Only X · Show all" over the tiles. */
+.today-chip[aria-pressed="true"] {
+    color: var(--on-accent);
+    background-color: var(--accent-hover);
+}
+
+.today-all {
+    min-height: 2.25rem;
+    margin-top: 0.75rem;
+}
+
 /* The story: over the bar and the tabs, the whole screen. */
 .today-story {
     position: fixed;
