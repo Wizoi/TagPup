@@ -253,11 +253,10 @@ export function closeToday() {
     clearTimeout(state.today.midnight);
     byId('today-page').hidden = true;
     document.body.classList.remove('today-open');
-    if (window.location.hash === TODAY_HASH) {
-        // Closed in its place (Browse, a grid already open under it): the place no longer shows Today to come back to.
-        if (state.entries.today === state.entries.at) state.entries.today = null;
-        showHash('');
-    }
+    // Closed in its place (Browse, Recent, a grid already open under it): the place no longer shows Today to come back to.
+    // Left for a new place (pushEntry), the place it was shown over is behind and keeps it.
+    if (state.entries.today === state.entries.at) state.entries.today = null;
+    if (window.location.hash === TODAY_HASH) showHash('');
     showCrumb();
 }
 

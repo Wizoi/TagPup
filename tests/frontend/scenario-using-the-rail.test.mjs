@@ -28,10 +28,10 @@ const LIBRARY = "birch-lane";
 /** Two folders, the one of the photos taken last first, as /api/library/recent-folders answers. */
 const RECENT = {
   folders: [
-    { path: "D:/Pictures/2026-12-09 - Lantern walk", name: "2026-12-09 - Lantern walk", count: 14,
+    { path: "D:\\Pictures\\2026-12-09 - Lantern walk", name: "2026-12-09 - Lantern walk", count: 14,
       newest: "2026:12:09 20:27:46", oldest: "2026:12:09 18:02:10",
       photos: [{ id: 41, thumb: "/api/photo-thumb?id=41&v=1" }, { id: 40, thumb: "/api/photo-thumb?id=40&v=1" }] },
-    { path: "D:/Pictures/Autumn regatta", name: "Autumn regatta", count: 93,
+    { path: "D:\\Pictures\\Autumn regatta", name: "Autumn regatta", count: 93,
       newest: "2026:12:02 11:00:00", oldest: "2026:09:12 09:00:00",
       photos: [{ id: 7, thumb: "/api/photo-thumb?id=7&v=1" }] },
   ],
@@ -305,11 +305,68 @@ describe("Recent on TagPup's page", () => {
     await flush(ctx.window, 8);
     assert.equal(page.hidden, true, "the grid opened under Recent");
     assert.equal(ctx.window.location.hash, "");
-    assert.ok(ctx.server.urls().some((u) => u.includes("/api/library/ids") && u.includes("Autumn")), "the folder's photos were not asked");
+    const asked = ctx.server.urls().filter((u) => u.includes("/api/library/ids")).map((u) => new URL(u, "http://localhost").searchParams);
+    assert.deepEqual(asked.map((q) => [q.get("kind"), q.get("folder") || q.get("value"), q.get("recursive")]),
+      [["folder", "D:\\Pictures\\Autumn regatta", "0"]], "the folder's own photos were not asked by its path");
     ctx.window.history.back();
     await flush(ctx.window, 8);
     assert.equal(ctx.window.location.hash, "#recent");
     assert.equal(page.hidden, false, "Back did not come back to Recent");
+  });
+
+  test("a card of the folder already open under Recent shows it again", async (t) => {
+    const ctx = await open("tagpup", t, { url: `${PAGE_URL.tagpup}#recent` });
+    ctx.server.on("/api/library/ids", { ids: [7], total: 1 });
+    ctx.server.on("/api/library/cards", { cards: [] });
+    await flush(ctx.window, 4);
+    const page = ctx.document.getElementById("recent-page");
+    page.querySelectorAll(".recent-card")[1].click();
+    await flush(ctx.window, 8);
+    await ctx.press("recent");
+    await flush(ctx.window, 4);
+    assert.equal(page.hidden, false);
+    page.querySelectorAll(".recent-card")[1].click();
+    await flush(ctx.window, 8);
+    assert.equal(page.hidden, true, "the card did nothing: its folder was open under Recent");
+    assert.equal(ctx.window.location.hash, "");
+  });
+
+  test("a grid opened from Recent offers no way back to On This Day", async (t) => {
+    const ctx = await open("tagpup", t);
+    ctx.server.on("/api/library/ids", { ids: [7], total: 1 });
+    ctx.server.on("/api/library/cards", { cards: [] });
+    await ctx.press("home");
+    const { leaveTodayFor } = pageExports(ctx.window, "web/tagpup/today-page.js");
+    leaveTodayFor({ kind: "year", value: 2024, recursive: false });
+    await flush(ctx.window, 8);
+    ctx.window.history.back();
+    await flush(ctx.window, 8);
+    assert.equal(ctx.window.location.hash, "#today", "Back did not come back to On This Day");
+    await ctx.press("recent");
+    await flush(ctx.window, 4);
+    ctx.document.getElementById("recent-page").querySelectorAll(".recent-card")[1].click();
+    await flush(ctx.window, 8);
+    const crumbs = [...ctx.document.querySelectorAll(".back-to-today")];
+    assert.ok(crumbs.length && crumbs.every((crumb) => crumb.hidden), "Back to On This Day offered on a grid opened from Recent");
+  });
+
+  test("only the last ask's reply is drawn: a slow first read answered after a second is not", async (t) => {
+    const ctx = await open("tagpup", t);
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    let asks = 0;
+    ctx.server.first("/api/library/recent-folders", () => {
+      asks += 1;
+      return asks === 1 ? slow.then(() => ({ folders: [RECENT.folders[1]] })) : { folders: [RECENT.folders[0]] };
+    });
+    await ctx.press("recent");
+    await ctx.press("home");
+    await ctx.press("recent");
+    await flush(ctx.window, 4);
+    release();
+    await flush(ctx.window, 8);
+    const names = [...ctx.document.querySelectorAll("#recent-list .recent-name")].map((name) => name.textContent);
+    assert.deepEqual(names, ["2026-12-09 - Lantern walk"], "the first, slower reply was drawn over the last");
   });
 
   test("a read that fails says so", async (t) => {

@@ -14,7 +14,7 @@ import { api, libraryIn } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { showHash } from './common/rail.js';
 import { state } from './state.js';
-import { openLibraryView } from './library-view.js';
+import { isOpen, openLibraryView } from './library-view.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -23,9 +23,9 @@ export const RECENT_HASH = '#recent';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** A Date Taken as stored ("2026:12:09 20:27:46", or with dashes) as its day: "Dec 9, 2026"; '' for none. */
+/** A Date Taken as stored ("2026:12:09 20:27:46", a zone after it in a few) as its day: "Dec 9, 2026"; '' for none. */
 export function daySaid(taken) {
-    const match = /^(\d{4})[:-](\d{2})[:-](\d{2})/.exec(String(taken || ''));
+    const match = /^(\d{4}):(\d{2}):(\d{2})/.exec(String(taken || ''));
     if (!match) return '';
     const [, year, month, day] = match;
     return `${MONTHS[Number(month) - 1]} ${Number(day)}, ${year}`;
@@ -45,6 +45,12 @@ function countSaid(count) {
     return count === 1 ? '1 photo' : `${count.toLocaleString()} photos`;
 }
 
+/** Leave Recent for the grid of `spec`: its new place closes Recent (pushEntry); the grid already open under it is shown. */
+function leaveRecentFor(spec) {
+    if (isOpen(spec)) return closeRecent();
+    return openLibraryView(spec);
+}
+
 /** A folder's card: its newest photos, its name, its dates and its count; a click opens its photos in the grid. */
 function folderCard(folder) {
     const thumbs = buildElement('div', { className: 'recent-thumbs' }, folder.photos.map(photo =>
@@ -54,7 +60,7 @@ function folderCard(folder) {
         buildElement('span', { className: 'recent-name', text: folder.name }),
         buildElement('span', { className: 'recent-when', text: `${spanSaid(folder.newest, folder.oldest)} · ${countSaid(folder.count)}` }),
     ]);
-    card.addEventListener('click', () => openLibraryView({ kind: 'folder', value: folder.path, recursive: false }));
+    card.addEventListener('click', () => leaveRecentFor({ kind: 'folder', value: folder.path, recursive: false }));
     return card;
 }
 
