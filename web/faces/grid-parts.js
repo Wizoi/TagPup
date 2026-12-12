@@ -174,8 +174,8 @@ export function notAClusterNote() {
     note.className = 'not-a-cluster-note';
     note.textContent = 'these are unrelated — handle them one at a time';
     note.title = 'Face grouping puts together the faces that resemble '
-        + 'each other. These resembled nothing, so they are listed '
-        + 'together only because they have nowhere else to go. Select '
+        + 'each other. These formed no group with the others, so they are '
+        + 'listed together only because they have nowhere else to go. Select '
         + 'the ones you recognise and use Assign Selected, or Exclude.';
     return note;
 }

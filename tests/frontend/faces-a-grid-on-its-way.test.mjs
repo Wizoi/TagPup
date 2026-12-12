@@ -80,6 +80,8 @@ describe("the task and its tabs say what they hold", () => {
     const heading = document.querySelector(".matching-group-title").textContent;
     assert.match(heading, /^On their own — 2 faces in no group with the others/);
     assert.doesNotMatch(heading, /resembled nothing else/);
+    assert.doesNotMatch(document.querySelector(".not-a-cluster-note").title, /resembled nothing/,
+      "the note beside the heading still says they resembled nothing");
   });
 });
 
