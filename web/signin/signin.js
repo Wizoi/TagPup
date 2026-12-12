@@ -27,8 +27,14 @@ export function nextAddress(search, origin = location.origin) {
 export async function send(route, body, said) {
     said.textContent = '';
     // The form's button holds still while the server answers, so a second press sends nothing twice.
-    const button = said.closest('form') && said.closest('form').querySelector('button[type="submit"]');
+    const form = said.closest('form');
+    const button = form && form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
+    // A password shown with Show is hidden again as it is sent: a refusal leaves it unreadable on the screen, and a
+    // password manager offers to save a new one only from a password field.
+    if (form) for (const reveal of form.querySelectorAll('[data-reveal]')) {
+        showPassword(reveal, form.ownerDocument.getElementById(reveal.dataset.reveal), false);
+    }
     let reply;
     try {
         reply = await api.site.json(route, {
@@ -54,13 +60,16 @@ export function wireReveal(root) {
     for (const button of root.querySelectorAll('[data-reveal]')) {
         const field = root.getElementById(button.dataset.reveal);
         button.addEventListener('click', () => {
-            const shown = field.type === 'password';
-            field.type = shown ? 'text' : 'password';
-            button.textContent = shown ? 'Hide' : 'Show';
-            button.setAttribute('aria-pressed', String(shown));
+            showPassword(button, field, field.type === 'password');
             field.focus();
         });
     }
+}
+
+function showPassword(button, field, shown) {
+    field.type = shown ? 'text' : 'password';
+    button.textContent = shown ? 'Hide' : 'Show';
+    button.setAttribute('aria-pressed', String(shown));
 }
 
 const form = typeof document !== 'undefined' ? document.getElementById('signin-form') : null;

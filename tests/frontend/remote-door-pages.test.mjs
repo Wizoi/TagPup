@@ -32,12 +32,28 @@ test('a person checks the password they typed with Show, then hides it again', (
 test('a second press of Sign in while the server answers sends nothing twice', async () => {
     status = 200;
     const button = { disabled: false };
-    const form = { querySelector: () => button };
+    const form = { querySelector: () => button, querySelectorAll: () => [] };
     const said = { textContent: '', closest: () => form };
     const asking = send('/api/signin', { login: 'wren', password: 'x' }, said);
     assert.equal(button.disabled, true, 'the button could be pressed again while signing in');
     assert.equal(await asking, true);
     assert.equal(button.disabled, false);
+});
+
+test('a password shown with Show is hidden again when it is sent, so a refusal leaves it unreadable', async () => {
+    status = 200;
+    const field = { type: 'text', focus() {} };
+    const reveal = {
+        dataset: { reveal: 'signin-password' }, textContent: 'Hide', attrs: {},
+        setAttribute(name, value) { this.attrs[name] = value; },
+    };
+    const form = {
+        querySelector: () => null,
+        querySelectorAll: () => [reveal],
+        ownerDocument: { getElementById: id => (id === 'signin-password' ? field : null) },
+    };
+    await send('/api/signin', { login: 'wren', password: 'x' }, { textContent: '', closest: () => form });
+    assert.deepEqual([field.type, reveal.textContent, reveal.attrs['aria-pressed']], ['password', 'Show', 'false']);
 });
 
 test('a write carries X-TagPup beside its own headers, a read does not', async () => {
