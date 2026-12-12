@@ -20,7 +20,7 @@ import logging
 import threading
 import time
 
-from tagpup.core import vocabulary
+from tagpup.core import paths, vocabulary
 from tagpup.core.per_library import PerLibrary
 from tagpup.services import identify
 
@@ -486,19 +486,25 @@ def release_caches():
 
 
 class BuildAhead:
-    """The Unknown Faces grid of each library built on a thread of its own, one library at a time, after the server
-    starts (every library of the home) and after each index run of a library ends (Runtime's index queues): a background
-    task (tagpup.runtime.BACKGROUND). Asked again while it builds, a library is built once more after; asked twice while
-    it waits, once. Never busy: what it builds is a cache, and an update need not wait for it; its stop gives the build
+    """The Unknown Faces grid of each library built on a thread of its own, one library at a time: a background task
+    (tagpup.runtime.BACKGROUND). Asked (`ask`) after the server starts (every library of the home), when a library's index
+    queue has nothing left waiting (IndexQueue's on_idle: once for a batch of folders), when its migration at start ends,
+    and after the server's own face writes (tagpup.web.face_routes, the History's undo, Name faces from tags). Asked again
+    while it builds, a library is built once more after; asked twice while it waits, once: repeated writes coalesce. A
+    library whose index queue is busy, or which is being migrated, is passed over: its queue's end, or its migration's,
+    asks it again. A library whose root this machine does not place is one line in the log. Never busy: what it builds is a cache, and an update need not wait for it; its stop gives the build
     up at its next step (BuildStopped), so an install's hand-over is not held by it. A library that cannot be read is
     logged and passed over: its click builds it, and says why if it fails."""
 
-    def __init__(self, libraries, caches, progress):
+    def __init__(self, libraries, caches, progress, indexing, updating):
         """`libraries()` the home's, asked as it starts; `caches` and `progress` each library's GridCache and
-        BuildProgress (PerLibrary), which the routes read: handed in by the Runtime that holds the task."""
+        BuildProgress (PerLibrary), which the routes read; `indexing(library)` whether its index queue is busy,
+        `updating(library)` whether it is being migrated: handed in by the Runtime that holds the task."""
         self._libraries = libraries
         self._caches = caches
         self._progress = progress
+        self._indexing = indexing
+        self._updating = updating
         self._lock = threading.Lock()
         self._wanted = []
         self._wake = threading.Event()
@@ -553,12 +559,20 @@ class BuildAhead:
                     self._wake.clear()
             if library is None or stop.is_set():
                 continue
+            if self._updating(library):
+                logger.info("The Unknown Faces grid of %s waits for the library's migration to end.", library.name)
+                continue
+            if self._indexing(library):
+                continue        # its index queue asks again when nothing is left waiting
             started = time.monotonic()
             try:
                 value = build_ahead(library, self._caches.of(library), self._progress.of(library), stop=stop.is_set)
             except BuildStopped:
                 logger.info("The Unknown Faces grid of %s was not built ahead: the server is ending.", library.name)
                 return
+            except paths.UnmappedRoot as why:
+                logger.warning("The Unknown Faces grid of %s was not built ahead: %s", library.name, why)
+                continue
             except Exception:
                 logger.exception("The Unknown Faces grid of %s could not be built ahead", library.name)
                 continue

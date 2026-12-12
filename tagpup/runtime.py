@@ -284,7 +284,8 @@ def _folder_watcher_task(runtime):
 @background_task(GRIDS_AHEAD)
 def _grids_ahead_task(runtime):
     """Each library's Unknown Faces grid built before the Faces page asks for it (Runtime.grids_ahead): every library of
-    the home as the server starts, and a library again as each of its index runs ends. Where the recurring jobs run
+    the home as the server starts, and a library again when its index queue has nothing left waiting, its migration ends
+    or the server writes its faces. Where the recurring jobs run
     (runs_recurring_jobs): never in a process a test started unless it asks, nor in a sandbox with NO_JOBS."""
     if runtime is None or not runs_recurring_jobs():
         return None
@@ -651,10 +652,15 @@ class Runtime:
         #: Each library's index queue (tagpup.jobs.indexing.IndexQueue), one per library file (its key), made at its
         #: first ask and kept as long as this runtime: what the routes, the syncs, the watcher, Suggest's wait for an
         #: index and the drain (tagpup.web.lifecycle.under_way) reach. A test's runtime keeps its own.
-        self.index_queues = PerLibrary(lambda library: indexing_jobs.IndexQueue(library.name, library))
-        #: Each library's Unknown Faces grid built before anyone asks (tagpup.jobs.identify.BuildAhead): asked by each
-        #: index run's end (_indexing), running only as the background task GRIDS_AHEAD, which the web server starts.
-        self.grids_ahead = identify_jobs.BuildAhead(home_libraries, identify_jobs.grid_caches, identify_jobs.build_progress)
+        self.index_queues = PerLibrary(lambda library: indexing_jobs.IndexQueue(
+            library.name, library, on_idle=lambda: self.grids_ahead.ask(library)))
+        #: Each library's Unknown Faces grid built before anyone asks (tagpup.jobs.identify.BuildAhead): asked when its
+        #: index queue has nothing left waiting (on_idle above), running only as the background task GRIDS_AHEAD, which
+        #: the web server starts; never while the library is indexed or migrated.
+        self.grids_ahead = identify_jobs.BuildAhead(
+            home_libraries, identify_jobs.grid_caches, identify_jobs.build_progress,
+            indexing=lambda library: self.index_queues.of(library).busy(),
+            updating=lambda library: library_actions.updating(library.path))
 
     # ---- A library's settings --------------------------------------------------------
 
@@ -701,7 +707,7 @@ class Runtime:
             # folders to review, or ignored.
             # One job, one run of the indexer, for every folder of new files.
             def queue(folders, new=False):
-                return self.index_queues.of(library).start(folders, self._indexing(library, subfolders=False),
+                return self.index_queues.of(library).start(folders, index_folder(library, subfolders=False),
                                                            together=True, new=new)
         with fields(library) as opened:
             return sync_service.sync(library, folder, apply, opened, queue, roots=settings.roots, ignored=settings.ignored)
@@ -712,7 +718,7 @@ class Runtime:
         new by definition, so its job waits ahead of any that only re-checks (IndexQueue.start's `new`;
         docs/plans/new-work-first.md)."""
         def queue(queued):
-            return self.index_queues.of(library).start(queued, self._indexing(library), new=True)
+            return self.index_queues.of(library).start(queued, index_folder(library), new=True)
         return library_actions.add(library, folders, queue)
 
     def include(self, library, folder):
@@ -722,21 +728,8 @@ class Runtime:
         settings = library_settings(library)
 
         def queue(folders):
-            return self.index_queues.of(library).start(folders, self._indexing(library), new=True)
+            return self.index_queues.of(library).start(folders, index_folder(library), new=True)
         return sync_service.include(library, folder, settings.roots, queue, settings.ignored)
-
-    def _indexing(self, library, subfolders=True):
-        """index_folder for this runtime's index queue: as each run ends, however it ended (a run stopped part-way
-        may have stored faces), the library's Unknown Faces grid is asked to be built ahead (grids_ahead), which finds
-        it in step and does nothing when the run changed no face."""
-        index = index_folder(library, subfolders=subfolders)
-
-        def run(folder, report):
-            try:
-                return index(folder, report)
-            finally:
-                self.grids_ahead.ask(library)
-        return run
 
     def settings_changed(self, library):
         """The library's settings have changed (tagpup.web.settings_routes, after a save):

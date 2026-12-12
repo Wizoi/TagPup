@@ -277,7 +277,8 @@ def main(argv=None):
                                       public=True) for port in public_ports})
     # Each library's migrations now, beside the serving, not in the first request (#661); a drain
     # waits for them (Lifecycle.long_work, #664).
-    library_actions.bring_up_to_date_in_background(served_libraries(startup))
+    # A library passed over by the Unknown Faces build ahead while it was migrated is asked when its migration ends.
+    library_actions.bring_up_to_date_in_background(served_libraries(startup), then=runtime.grids_ahead.ask)
     if args.warm_up and not os.environ.get("TAGPUP_WEB_NO_WARMUP"):
         runtime.warm_up_in_background(served_libraries(startup))
     background.start()

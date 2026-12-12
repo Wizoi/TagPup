@@ -38,7 +38,7 @@ from flask import Blueprint, jsonify, request
 from tagpup.core import paths
 from tagpup.services import journal as journal_service
 from tagpup.web import lifecycle as lifecycles
-from tagpup.web import auth, responses, roots_gate, roots_ingress, state
+from tagpup.web import auth, face_routes, responses, roots_gate, roots_ingress, state
 
 logger = logging.getLogger(__name__)
 routes = Blueprint("history", __name__)
@@ -159,5 +159,8 @@ def undo_change(change_id):
     if result.details.get("roots_changed"):
         roots_gate.forget(library)
         roots_ingress.forget(library)
+    if apply and not result.refused:
+        # An undo of a naming puts faces back nameless: the Unknown Faces grid is built ahead again (face_routes.built_again).
+        face_routes.built_again(library)
     # Refused, nothing was written: 400, as every route answers a refusal.
     return jsonify(_answer(result, change_id)), (400 if result.refused else 200)

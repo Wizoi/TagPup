@@ -105,9 +105,13 @@ def name_faces_start():
     body = body if isinstance(body, dict) else {}
     folder = body.get("folder") if isinstance(body.get("folder"), str) and body.get("folder") else None
 
+    runtime = state.runtime()
+
     def start():
+        # Its names written (on the job's own thread), the Unknown Faces grid is built ahead again (face_routes.built_again).
         job = naming_faces.start(library, folder, busy=lambda: _busy(library),
-                                 only_folder=body.get("only_folder") is True)
+                                 only_folder=body.get("only_folder") is True,
+                                 written=lambda: runtime.grids_ahead.ask(library))
         return jsonify({"success": True, "status": job.status()})
     return _reply(start)
 

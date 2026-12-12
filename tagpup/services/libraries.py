@@ -77,7 +77,7 @@ def bringing_up_to_date():
         return _bringing
 
 
-def bring_up_to_date_in_background(libraries_served):
+def bring_up_to_date_in_background(libraries_served, then=None):
     """Bring each library the server serves to the current schema on a thread of its own, started as the
     server starts (docs/findings.md, #661): a migration -- 21 takes 17.5 s on photo_index cold -- runs
     then, not in the first request that names the library. The server answers meanwhile: /api/server,
@@ -88,7 +88,9 @@ def bring_up_to_date_in_background(libraries_served):
     program past the busy timeout -- is logged and left for its first request. A library whose file is
     not there is left alone: bringing it up to date would make it, and the picker offers the default
     library in an empty data folder (#100). Each library brought up to date then has the runs a process that has ended left
-`running` marked abandoned (job_runs.sweep_abandoned); a failure of that is logged, and the start goes on. Returns the
+`running` marked abandoned (job_runs.sweep_abandoned); a failure of that is logged, and the start goes on. `then(library)`
+is called for each library brought up to date, once it no longer reads as `updating`: the server's ask for its Unknown
+Faces grid built ahead (tagpup.jobs.identify.BuildAhead), which passed it over while it was migrated. Returns the
 thread."""
     global _bringing
     there = [library for library in libraries_served if os.path.exists(library.path)]
@@ -101,8 +103,10 @@ thread."""
         global _bringing
         for library in there:
             started = time.time()
+            brought = False
             try:
                 applied = bring_up_to_date(library.path)
+                brought = True
                 if applied:
                     logger.info("Brought %s up to date at start (%s) in %.1fs", library.path, ", ".join(applied),
                                 time.time() - started)
@@ -121,6 +125,8 @@ thread."""
                 with _bringing_guard:
                     _bringing -= 1
                     _waiting[db.key(library.path)] -= 1
+            if brought and then is not None:
+                then(library)
 
     thread = threading.Thread(target=run, name="BringUpToDateThread", daemon=True)
     thread.start()

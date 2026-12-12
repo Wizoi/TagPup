@@ -114,9 +114,11 @@ def _plural(count, one, many=None):
 class Job:
     """One run of the button: what it is for, where it has got to, what it counted."""
 
-    def __init__(self, library, run, folder, only_folder=False):
+    def __init__(self, library, run, folder, only_folder=False, written=None):
         #: Its handle is the id of the run of its plan; `run`, the run of the phase under way (job_runs.Recorded).
         self.library, self.handle, self.run = library, run.run_id, run
+        #: Called with nothing once the apply has written names (start's `written`).
+        self.written = written
         self.folder = folder
         #: The plan and the apply are limited to `folder` and its subfolders (see the module's docstring).
         self.only_folder = bool(only_folder and folder is not None)
@@ -299,6 +301,8 @@ class Job:
                     with self.lock:
                         self.applied = {"changed": written, "change": result.details.get("change")}
                     self._record(what)
+                    if written and self.written is not None:
+                        self.written()
                 self._after(what)
             except BaseException as problem:
                 logger.exception("Name faces from tags in %s failed", self.library.name)
@@ -383,12 +387,13 @@ def _same_scope(job, folder, only_folder):
     return not only_folder or paths.same(job.folder, folder)
 
 
-def start(library, folder=None, busy=None, only_folder=False):
+def start(library, folder=None, busy=None, only_folder=False, written=None):
     """Begin the plan, on a thread of its own, and return the Job (its status is the page's). `folder`: the folder the page
     has open, whose faces are counted before and after. `only_folder`: and the plan and the apply are limited to it and its
     subfolders (#994; Refused when no folder is given or the library holds no photo under it, nothing begun). `busy`: a
     function giving the sentences for what runs in the library that this module cannot see (indexing, Suggest, a sync, a
-    Verify).
+    Verify). `written()` is called, on the job's thread, once its apply has written names: the server's ask for the
+    library's Unknown Faces grid built ahead again (tagpup.jobs.identify.BuildAhead).
 
     A job already waiting for its answer in the library is returned as it is (the click came again, or from another page);
     Conflict, nothing begun, when one is planning or writing, or when the library is busy (here or in another
@@ -414,7 +419,7 @@ def start(library, folder=None, busy=None, only_folder=False):
             if waiting is not None:
                 run.give_back()
                 return _the_waiting_one(waiting, folder, only_folder)
-            job = Job(library, run, folder, only_folder)
+            job = Job(library, run, folder, only_folder, written)
             _register(library, job)
         job._record("name faces from tags: plan")
         job.thread = threading.Thread(target=job.run_plan, name="NameFaces", daemon=True)
