@@ -601,7 +601,7 @@ _FILES = {
         "unit": (
             "details-panel folder-view-clips grid-keys grid-window library-header-strip-toolbar library-moves library-photo-back organize-step-keeps-clear-of-header "
             "library-selection library-selection-jumps library-tally library-view looking-suggestions navigator "
-            "navigator-multi photo-camera photo-details-layout photo-position photo-suggestions-panel search-page selection "
+            "navigator-multi photo-camera photo-details-layout photo-last-changed photo-position photo-suggestions-panel search-page selection "
             "selection-follows-the-photo selection-panel selection-suggestions stale-cards suggest-cancel suggest-stale-press suggestions-follow-a-saved-photo "
             "today-look-is-the-same-each-time "
             "tagging-by-keyboard tagging-flow carry-tags-forward-clips faces-from-the-keyboard "
