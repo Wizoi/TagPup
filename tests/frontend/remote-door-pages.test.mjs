@@ -23,11 +23,14 @@ test('a write carries X-TagPup beside its own headers, a read does not', async (
     assert.equal(sent.at(-1)[1], undefined);
 });
 
-test('a 401, signed out in another tab, goes to sign in with the address, once', async () => {
+test('a 401, signed out in another tab, goes to sign in with the address, once, and no caller is answered a failure to paint', async () => {
     status = 401;
-    await api.fetch('/api/tags');
-    await api.fetch('/api/people');
+    const settled = [];
+    const asked = [api.fetch('/api/tags'), api.json('/api/people'), api.fetch('/api/library/ids', { method: 'POST', body: '{}' })];
+    asked.forEach((made, at) => made.then(() => settled.push(at), () => settled.push(at)));
+    for (let tick = 0; tick < 10; tick++) await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(moved, ['/signin?next=' + encodeURIComponent('/library/mobile.html?tab=today#7')]);
+    assert.deepEqual(settled, [],'a request answered 401 was settled while the page goes to sign in');
 });
 
 test('signed in, the page goes back to an address of this site only', () => {

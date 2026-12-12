@@ -586,6 +586,27 @@ class WhateverTheRole(RemoteDoor):
                 self.assertEqual(403, reply.status_code)
                 self.assertEqual(security.this_pc_only(path.replace("/library", "", 1)), reply.get_json()["error"])
 
+    def test_no_role_makes_a_library_and_each_is_offered_only_the_libraries_it_holds(self):
+        """Making a library is this PC's alone (its root is this machine's): refused at the remote door to the admin too, and
+        the picker offers a person their grants only, the admin every library."""
+        self.person("tern", {"library.db": accounts.CONTRIBUTOR, "meadow.db": accounts.VIEWER})
+        offered = {"wren": ["library"], "tern": ["library", "meadow"], "warden": ["library", "meadow"]}
+        for login, libraries in offered.items():
+            client, _ = self.signed_in(login)
+            with self.subTest(login=login):
+                self.assertEqual(libraries, self.get(client, "/api/databases").get_json()["databases"])
+                made = client.post("/api/databases/create", base_url=REMOTE, headers=SIGNED, json={"name": "harbour"})
+                self.assertEqual((403, security.this_pc_only("/api/databases/create")),
+                                 (made.status_code, made.get_json()["error"]))
+                self.assertFalse(os.path.exists(self.home.library("harbour.db")))
+
+    def test_today_of_a_library_with_no_photo_of_the_day_is_its_empty_state_not_a_failure(self):
+        """The page draws the reply's fallback ("No photo in this library has a date."): a JSON 200 at the remote door."""
+        client, _ = self.signed_in("wren")
+        reply = client.get("/library/api/today", base_url=REMOTE, headers=SIGNED,
+                           query_string={"md": "12-11", "year": "2026", "scope": "day"})
+        self.assertEqual((200, "none"), (reply.status_code, reply.get_json()["fallback"]["shown"]))
+
     def test_every_route_is_classified_for_roles(self):
         """A route added to the app is in auth.NEEDS or refused by door whoever asks; else it fails here."""
         unclassified = sorted(

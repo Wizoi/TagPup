@@ -6,7 +6,8 @@
  * goes nowhere; asked while the server is updating it waits through api.js and then shows; two choices before the page
  * leaves make one navigation, to the last; a page with no library opens the list asking, and a remembered library no
  * longer listed is forgotten (#100). New library... with a folder open asks the folder's question before its dialog
- * opens: No makes nothing (#3948). Status is every library's: its header has no pill, and it stays in sight as the page
+ * opens: No makes nothing (#3948). New library... is this PC's: a person signed in at the remote door, whatever their role,
+ * is not offered it, at a library's address or at none (the server refuses it there: tests/test_the_remote_door.py). Status is every library's: its header has no pill, and it stays in sight as the page
  * scrolls (#3947). Fictional library names only.
  */
 import { test, describe, afterEach } from "node:test";
@@ -18,8 +19,10 @@ afterEach(() => closeAllApps());
 
 const NAMES = ["alder-park", "birch-lane", "cedar-yard", "dune-field"];
 
-function server(databases = () => ({ databases: NAMES })) {
-  return new FakeServer()
+function server(databases = () => ({ databases: NAMES }), me = null) {
+  const made = new FakeServer();
+  if (me) made.on("/api/me", me);
+  return made
     .on("/api/databases", databases)
     .on("/api/tags", [])
     .on("/api/people", [])
@@ -28,8 +31,8 @@ function server(databases = () => ({ databases: NAMES })) {
 
 const navigations = (ctx) => ctx.consoleErrors.filter((e) => /navigation/i.test(e && e.message ? e.message : String(e))).length;
 
-async function open(app, t, { url = "http://localhost:8090/birch-lane/", databases } = {}) {
-  const ctx = await loadApp(app, { t, url, server: server(databases) });
+async function open(app, t, { url = "http://localhost:8090/birch-lane/", databases, me } = {}) {
+  const ctx = await loadApp(app, { t, url, server: server(databases, me) });
   const { document } = ctx;
   ctx.button = document.querySelector("#chrome .chrome-pill-button");
   ctx.list = document.getElementById("chrome-libraries");
@@ -45,6 +48,21 @@ async function open(app, t, { url = "http://localhost:8090/birch-lane/", databas
 
 for (const app of ["tagpup", "faces"]) {
   describe(`${app}: the library pill`, () => {
+    for (const [where, url] of [["a library's address", "http://localhost:8090/birch-lane/"], ["no library's", "http://localhost:8090/"]]) {
+      test(`at the remote door New library is not offered, at ${where}, the admin's role too`, async (t) => {
+        const me = { success: true, this_pc: false, display_name: "Wren Holloway", role: "admin", can: ["view", "contribute", "admin"] };
+        const ctx = await open(app, t, { url, me });
+        if (!ctx.shown()) click(ctx.window, ctx.button);
+        await flush(ctx.window, 4);
+        assert.deepEqual(ctx.rows(), NAMES);
+        for (const key of ["End", "ArrowDown", "Enter"]) ctx.key(key);
+        await flush(ctx.window, 4);
+        assert.equal(ctx.server.urls().filter((u) => u.includes("/api/databases/create")).length, 0);
+        assert.equal(ctx.document.getElementById("new-library-modal")?.classList.contains("hidden") ?? true, true,
+          "the New library dialog opened at the remote door");
+      });
+    }
+
     test("names the library from the address; rapid clicks open one list and read it once", async (t) => {
       const ctx = await open(app, t);
       assert.equal(ctx.button.textContent.includes("birch-lane"), true);

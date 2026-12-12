@@ -46,6 +46,7 @@ import { backToView, notePhoto, rememberView } from './view-left.js';
 import { showSmartRenameParts } from './rename-one.js';
 import { showPhotoPath } from './photo-path.js';
 import { showCaption } from './caption-box.js';
+import { showDetailsAsText } from './details-as-text.js';
 import { bulkBusy, busySentence, lockBulkControls } from './bulk-run.js';
 
 // ---- Detected faces ----------------------------------------------------
@@ -451,6 +452,7 @@ export function showPhoto(path) {
     if (!dating) inputDateTaken.value = takenAsTyped(photo.taken);
     state.dateShown = { path, taken: photo.taken || '' };
     showCaption(photo, path);
+    showDetailsAsText(photo);
     showSmartRenameParts(path);
     updateSaveButton();
 

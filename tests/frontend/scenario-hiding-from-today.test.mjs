@@ -106,7 +106,7 @@ describe("hiding from Today, and its cloud", () => {
     const rows = [...document.querySelectorAll("#today-hidden-body .today-hidden-row")];
     assert.deepEqual(rows.map((row) => [row.dataset.kind, row.querySelector("span").textContent]),
       [["photo", "A photo"], ["person", "Wren Halloway"], ["day", "June 14"]]);
-    assert.equal(rows[0].querySelector("img").getAttribute("src"), "/photo_index/api/photo-thumb?id=1&v=0.0");
+    assert.equal(rows[0].querySelector("img").getAttribute("src"), "/photo_index/api/photo-thumb?id=1&v=0.0&m=2");
     click(window, rows[1].querySelector("button"));
     await flush(window);
     assert.deepEqual(ctx.out.unhide.map((each) => each.body), [{ person: 7 }]);

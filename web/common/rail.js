@@ -31,7 +31,7 @@ import { libraryOfThePage, rememberedLibrary } from './library.js';
  * The rail's entries, in its order, one a line (the guard reads them): a page of this library (`page`, PAGE_PATHS,
  * with `hash` the view of it), or an address of the site's (`path`); `foot` at the rail's foot; `needs` what the person must be able to do
  * to be shown it (web/common/me.js: History a contributor's, the workbench's other views the admin's, the Status
- * page this PC's). A view of the workbench is shown by its page only to whom its entry is (web/workbench/views.js).
+ * page this PC's, Faces a contributor's at either door). A view of the workbench is shown by its page only to whom its entry is (web/workbench/views.js).
  */
 export const RAIL_ENTRIES = Object.freeze([
     { id: 'home', page: 'tagpup', hash: '#today', label: 'Home', title: 'Home: this date in every past year' },

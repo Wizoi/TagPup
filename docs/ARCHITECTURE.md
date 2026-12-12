@@ -472,7 +472,8 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   used to a symbol). A shared file in a folder of `web/common/` (the fonts, the icons) is served by the one table
   `tagpup.web.libraries.COMMON_FILES` (folder, suffix, type), never cached, by each page's server.
 - The phone's page is `web/tagpup/mobile.html` beside TagPup's `index.html`, at `/<library>/mobile.html`
-  (docs/plans/phone-viewer.md): `mobile.js` only wires it, `mobile-state.js` holds its state, `mobile-screens.js` makes
+  (docs/plans/phone-viewer.md); a phone opening the desktop page is sent there by `web/common/phone-early.js`,
+  a classic script after the theme's in `index.html`'s head, unless this browser chose Desktop view (its cookie): `mobile.js` only wires it, `mobile-state.js` holds its state, `mobile-screens.js` makes
   each screen a history step (Back goes up a screen), `mobile-library.js` is its library pill (the top bar's title, naming the library; a tap opens the list as a screen)
   and its list of libraries (`listLibraries` of `library.js`, as the desktop's pill; no New library on the phone); it imports
   `api.js`, `library.js` and `roots-banner.js` as they are, so another library is another page and an update shows

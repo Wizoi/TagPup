@@ -28,10 +28,11 @@ import { isOpen, openLibraryView } from './library-view.js';
 import { drawStage, stopStage } from './today-stage.js';
 import { drawWall } from './today-wall.js';
 import { askCloud, cloudGrid, drawCloud, sameItem, wireCloud } from './today-cloud.js';
-import { closeLightbox, wireLightbox } from './today-lightbox.js';
+import { closeLightbox, openLightbox, wireLightbox } from './today-lightbox.js';
 import { dropToast, hideFromToday } from './today-hiding.js';
 import { askHidden, closeHidden, wireHidden } from './today-hidden.js';
 import { showHash } from './common/rail.js';
+import { showCrumb } from './today-crumb.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -70,13 +71,57 @@ function shareToday(focus) {
 /** The address's hash while Today is open (the rail's On This Day, web/common/rail.js RAIL_ENTRIES). */
 const TODAY_HASH = '#today';
 
+/** The widths a place may name. */
+const SCOPES = ['day', 'week', 'month'];
+
 /**
- * Leave Today for the Library grid of `spec` (a card's window, a cloud item's search): its new place closes Today
- * (pushEntry), once any question about the photo open under it is answered; the grid already open under it is shown.
+ * Today as it is left for a new place, kept in the place it was shown over (owner 2026-12-11): its date, its width, the
+ * item it is narrowed to, the cloud's sort, where it was scrolled to and the print shown large (`pick`, an id, or null).
+ * Back, Forward or the crumb onto that place shows it so again (`cameBack`), after a reload of the place left to as well.
  */
-export function leaveTodayFor(spec) {
-    if (isOpen(spec)) closeToday();
-    else openLibraryView(spec);
+function keepAsLeft(pick) {
+    const { date, scope, among, raw } = state.today;
+    const scrollTop = Math.round(byId('today-page').scrollTop);
+    try {
+        window.history.replaceState({ ...(window.history.state || {}), todayLeft: { date, scope, among, raw, scrollTop, pick } }, '');
+    } catch (err) {
+        console.error('Could not remember how On This Day was left:', err);
+    }
+}
+
+/**
+ * Leave Today for the Library grid of `spec` (a card's window, a cloud item's search, a print's folder with `pick` the id
+ * of the print shown large): its new place closes Today (pushEntry), once any question about the photo open under it is
+ * answered, and keeps Today as it was left for Back; the grid already open under it is shown.
+ */
+export function leaveTodayFor(spec, { pick = null } = {}) {
+    if (isOpen(spec)) return closeToday();
+    if (state.today.open) keepAsLeft(pick);
+    return openLibraryView(spec);
+}
+
+/**
+ * Today shown again on a place it was left from (`left`, the place's `todayLeft`, or nothing): the date, width, narrowing
+ * and sort it had, and its scroll and print shown large put back once its reply is drawn (`putBack`). A place that names
+ * none (Home opened on it, or another load's) keeps what the page holds.
+ */
+function cameBack(left) {
+    state.today.restore = null;
+    if (!left || typeof left !== 'object') return;
+    if (typeof left.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(left.date)) state.today.date = left.date;
+    if (SCOPES.includes(left.scope)) state.today.scope = left.scope;
+    state.today.among = left.among && left.among.source ? left.among : null;
+    state.today.raw = left.raw === true;
+    state.today.restore = { scrollTop: Number(left.scrollTop) || 0, pick: Number.isInteger(left.pick) ? left.pick : null };
+}
+
+/** The first reply drawn after a return: Today scrolled to where it was left, its print shown large again. */
+function putBack() {
+    const { restore } = state.today;
+    state.today.restore = null;
+    if (!restore) return;
+    byId('today-page').scrollTop = restore.scrollTop;
+    if (restore.pick !== null) openLightbox(restore.pick);
 }
 
 /** The line under the stage: the failure, else the fallback's reason (with the Library offered when nothing is dated). */
@@ -119,6 +164,7 @@ export function todayChanged() {
  */
 export function narrowToday(item) {
     state.today.among = item && !sameItem(state.today.among, item.source) ? item : null;
+    state.today.restore = null;
     drawCloud();   // pressed at once, while the photos are asked
     return askToday();
 }
@@ -126,6 +172,7 @@ export function narrowToday(item) {
 /** A new date or width: every photo of it, whatever the last one was narrowed to (its cloud is another). */
 function askAnother() {
     state.today.among = null;
+    state.today.restore = null;
     return askToday();
 }
 
@@ -135,6 +182,14 @@ export function askToday() {
     const library = libraryIn(window.location.pathname);
     state.today.library = library;
     showControls();
+    if (!library) {
+        // No library known yet (the remote door's root while the pill goes to one, or asks): a quiet wait, no sentence.
+        state.today.reply = null;
+        state.today.failed = '';
+        drawToday();
+        byId('today-page').setAttribute('aria-busy', 'true');
+        return Promise.resolve();
+    }
     byId('today-page').setAttribute('aria-busy', 'true');
     const [year, month, day] = state.today.date.split('-');
     const { among } = state.today;
@@ -146,9 +201,11 @@ export function askToday() {
             state.today.reply = reply;
             state.today.failed = '';
             drawToday();
+            putBack();
         }, err => {
             if (!current(asked, library)) return;
             state.today.reply = null;
+            state.today.restore = null;
             state.today.failed = err && err.said ? err.message : 'Today could not be read: the server did not answer.';
             drawToday();
         });
@@ -176,8 +233,11 @@ export function openToday() {
     state.today.open = true;
     if (!state.today.date) state.today.date = deviceDate();
     page.hidden = false;
+    // The cards drawn when it was left are still there until the reply: shown where they were (a hidden page forgets it).
+    if (state.today.restore) page.scrollTop = state.today.restore.scrollTop;
     document.body.classList.add('today-open');
     showHash(TODAY_HASH);
+    showCrumb();
     offerTodayAtMidnight();
     return askToday();
 }
@@ -193,7 +253,12 @@ export function closeToday() {
     clearTimeout(state.today.midnight);
     byId('today-page').hidden = true;
     document.body.classList.remove('today-open');
-    if (window.location.hash === TODAY_HASH) showHash('');
+    if (window.location.hash === TODAY_HASH) {
+        // Closed in its place (Browse, a grid already open under it): the place no longer shows Today to come back to.
+        if (state.entries.today === state.entries.at) state.entries.today = null;
+        showHash('');
+    }
+    showCrumb();
 }
 
 /**
@@ -263,7 +328,10 @@ export function wireToday() {
     // main.js wires it). An address naming nothing else is Home: the page opens on it.
     const followAddress = () => {
         const asked = window.location.hash === TODAY_HASH;
-        if (asked && !state.today.open) openToday();
+        if (asked && !state.today.open) {
+            cameBack(window.history.state && window.history.state.todayLeft);
+            openToday();
+        }
         else if (!asked && state.today.open) closeToday();
     };
     window.addEventListener('hashchange', followAddress);

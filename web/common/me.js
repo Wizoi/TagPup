@@ -5,8 +5,10 @@
  * (docs/plans/logins-roles-and-public-access.md, "The pages").
  *
  *     <button data-needs="admin">Delete</button>                   hidden unless the role is admin
- *     <input data-needs-to-change="contribute">                     shown, read only unless the role contributes
  *     if (can('contribute')) ...                                    a feature asking before it acts
+ *
+ * A field shown read only was a box with a placeholder to a viewer: what may not be changed is shown as words by its
+ * page instead (web/tagpup/details-as-text.js).
  *
  * Asked once per page (a library chosen is another page). Until it answers, and when it cannot be read (the network,
  * a 503), the person may do nothing: nothing editable is shown rather than everything. One that could not be read is
@@ -42,7 +44,6 @@ export function can(capability) {
 
 function paint(doc) {
     doc.documentElement.dataset.may = known.can.join(' ');
-    for (const field of doc.querySelectorAll('[data-needs-to-change]')) field.readOnly = !can(field.dataset.needsToChange);
     doc.dispatchEvent(new CustomEvent('tagpup:me', { detail: { can: [...known.can], who: known.who } }));
 }
 

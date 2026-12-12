@@ -901,6 +901,21 @@ button.detail-value.clickable {
     z-index: 5;
 }
 
+/* "Back to On This Day" on what was opened from it (today-crumb.js): over the grid, a line of its own above the view's
+   name; beside "Back to the view" on the photo open over it. */
+.folder-view-top .back-to-today {
+    align-self: flex-start;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+.folder-view-top .back-to-today:hover { text-decoration: underline; }
+.back-to-today[hidden] { display: none; }
+
 .folder-view-top.in-library-view {
     display: flex;
     flex-direction: column;
@@ -3255,4 +3270,20 @@ button.detail-value.clickable {
     display: flex;
     gap: 6px;
     margin-top: 8px;
+}
+
+/* A phone that chose this page (web/common/phone-early.js): the way back to the phone's page, small, at the foot. */
+.phone-view-link {
+    position: fixed;
+    bottom: 0.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4100;
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--radius-pill);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+    text-decoration: none;
 }

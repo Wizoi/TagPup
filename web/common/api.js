@@ -101,10 +101,10 @@ function apiUrl(path) {
 
 /**
  * What a page with no library may ask: which libraries there are, and to make one --
- * and what a new one may be called (/api/rules).
+ * and what a new one may be called (/api/rules), and what the person may do (/api/me: New library is this PC's).
  */
 function askableWithoutALibrary(route) {
-    return /^\/api\/(?:databases|rules|server)(?:\/|\?|$)/.test(route);
+    return /^\/api\/(?:databases|rules|server|me)(?:\/|\?|$)/.test(route);
 }
 
 /** Was `res` a refusal because the server is moving onto a new version? */
@@ -202,12 +202,24 @@ function fetchThroughAnUpdate(url, options, started = Date.now(), updating = fal
 const SIGN_IN_PAGES = ['/signin', '/welcome'];
 let signInAsked = false;
 
-/** A 401 from the remote door: the page goes to sign in, keeping its address to come back to. */
+/**
+ * A 401 from the remote door: the page goes to sign in, keeping its address to come back to, once however many arrive.
+ * True while it is going: the request's caller is then answered nothing at all (`leaving`), so no failure is painted on
+ * a page about to be replaced (Today said "the server did not answer" for a moment before the sign-in page).
+ */
 function signInOn401(res) {
-    if (signInAsked || !res || res.status !== 401 || typeof location === 'undefined') return;
-    if (SIGN_IN_PAGES.includes(location.pathname)) return;
-    signInAsked = true;
-    location.assign('/signin?next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+    if (!res || res.status !== 401 || typeof location === 'undefined') return false;
+    if (SIGN_IN_PAGES.includes(location.pathname)) return false;
+    if (!signInAsked) {
+        signInAsked = true;
+        location.assign('/signin?next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+    }
+    return true;
+}
+
+/** What a request answered 401 gives its caller while the page goes to sign in: a promise that never settles. */
+function leaving() {
+    return new Promise(() => {});
 }
 
 /** `options` with X-TagPup: 1 among its headers, a plain object's or a Headers'. */
@@ -224,15 +236,22 @@ function fromThePage(options) {
 let writesOut = 0;
 
 function sendTracked(url, options) {
-    if (onlyReads(options)) return fetchThroughAnUpdate(url, options).then(res => (signInOn401(res), res));
+    if (onlyReads(options)) return fetchThroughAnUpdate(url, options).then(res => (signInOn401(res) ? leaving() : res));
     options = fromThePage(options);
     const count = (by) => {
         writesOut += by;
         if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('tagpup:writes', { detail: { writes: writesOut } }));
     };
     count(1);
-    return fetchThroughAnUpdate(url, options).then(res => (signInOn401(res), res)).finally(() => count(-1));
+    return fetchThroughAnUpdate(url, options).finally(() => count(-1)).then(res => (signInOn401(res) ? leaving() : res));
 }
+
+/**
+ * What a request of a library's route is answered with on a page naming none: a sentence the page shows as it is
+ * (`said`), for it says what to do. The remote door's root names none until the person chooses one in the pill, and
+ * Today asked there said "the server did not answer".
+ */
+export const NO_LIBRARY_OPEN = 'No library is open: choose one from the list at the top.';
 
 /**
  * The server's Response to `path` under the page's library. With no library in the
@@ -242,7 +261,9 @@ function sendTracked(url, options) {
 function apiFetch(path, options) {
     const url = apiUrl(path);
     if (!pageLibrary() && url.startsWith('/api/') && !askableWithoutALibrary(url)) {
-        return Promise.reject(new Error('No library is open'));
+        const none = new Error(NO_LIBRARY_OPEN);
+        none.said = true;
+        return Promise.reject(none);
     }
     return sendTracked(url, options).then(res => (announceRefused(res, url), res));
 }

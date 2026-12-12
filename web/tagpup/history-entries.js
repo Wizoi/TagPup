@@ -3,6 +3,9 @@
 // Each place the page makes (a view opened, a photo opened over it) is tagged with this load's id and its position, and
 // `state.entries.at` is the position of the place the page shows. Positions are consecutive, since a new place drops the places
 // after the one it is made from; a Back or Forward cancelled for unsaved edits goes back to `at` (library-view.js stayAfterMove).
+// `state.entries.today` is the position of the place On This Day was left from for a new place (the place it was shown over,
+// its address `#today`), while that place is still in the history: what the crumb "Back to On This Day" goes back to
+// (today-crumb.js); null when there is none, or its position is not known.
 // A place another load made, or one a folder's address replaced, has no position (null).
 import { state } from './state.js';
 
@@ -17,6 +20,9 @@ export function pushEntry(entry, url) {
     const over = window.location.hash;
     const place = new URL(url, window.location.href);
     place.hash = '';
+    // Left from Today: its place is the one to come back to. A new place made at or before it drops it from the history.
+    if (over === '#today') state.entries.today = at;
+    else if (state.entries.today !== null && (pos === null || pos <= state.entries.today)) state.entries.today = null;
     window.history.pushState(pos === null ? entry : { ...entry, entryLoad: state.entries.load, entryPos: pos }, '', place);
     state.entries.at = pos;
     if (over) window.dispatchEvent(new HashChangeEvent('hashchange'));

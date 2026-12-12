@@ -398,6 +398,17 @@ button:disabled {
     margin-top: 1.25rem;
 }
 
+/* The desktop page, for a phone that wants it (web/common/phone-early.js): small, under the sections. */
+.desktop-view {
+    display: block;
+    width: fit-content;
+    margin: 2rem auto 0;
+    padding: 0.75rem 1rem;
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+    text-decoration: none;
+}
+
 .browse-section {
     display: flex;
     flex-direction: column;

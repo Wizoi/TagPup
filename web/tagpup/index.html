@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <script src="common/theme-early.js"></script>
+    <script src="common/phone-early.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TagPup GUI - Folder Tagging & Metadata Editor</title>
     <link rel="icon" href="common/icons/tagpup.ico">
@@ -117,6 +118,8 @@
                         <div class="card-header">
                             <!-- In a library view only: back to the grid as it was left (web/tagpup/view-left.js, #780). Escape and the browser's Back do the same. -->
                             <button type="button" id="btn-photo-back" class="btn btn-secondary btn-sm" title="Back to the view as you left it (Escape)">&larr; Back to the view</button>
+                            <!-- Opened from On This Day: back to it as it was left (web/tagpup/today-crumb.js). -->
+                            <button type="button" class="btn btn-secondary btn-sm back-to-today" title="Back to On This Day as you left it" hidden>&larr; Back to On This Day</button>
                             <h3>Original Image <span id="photo-position" class="photo-position hidden" title="Where this photo is in the list"></span></h3>
                             <!-- data-writes names the field of a record's `writes` a control changes (web/tagpup/stale.js); the delete is
                                  no write of a field: a photo's and a clip's alike, inert only for a missing file (data-deletes). -->
@@ -173,9 +176,11 @@
                                      as the library last read it (what Sort by's File size orders by), a photo's and a clip's alike, and the
                                      camera and lens, read only, hidden when the file names neither. -->
                                 <div class="detail-item">
-                                    <div class="detail-fact">
+                                    <div class="detail-fact" id="detail-taken-fact">
                                         <label class="detail-fact-label" for="input-date-taken">Date taken:</label>
-                                        <input type="datetime-local" id="input-date-taken" data-writes="date" data-needs-to-change="contribute" step="1" title="When it was taken: change it, then Save (Enter in the field, or Ctrl+S)">
+                                        <input type="datetime-local" id="input-date-taken" data-writes="date" data-needs="contribute" step="1" title="When it was taken: change it, then Save (Enter in the field, or Ctrl+S)">
+                                        <!-- The same as words, for whom may not change it (details-as-text.js). -->
+                                        <span class="detail-value hidden" id="detail-taken-text"></span>
                                     </div>
                                     <div class="detail-fact">
                                         <span class="detail-fact-label">Size:</span>
@@ -186,20 +191,23 @@
                                         <span class="detail-value one-line" id="detail-camera"></span>
                                     </div>
                                 </div>
-                                <div class="detail-item full-width">
+                                <div class="detail-item full-width" id="detail-words">
                                     <!-- The title, and under the pencil the caption, the longer text (caption-box.js): closed until the pencil
                                          opens it or the photo holds one; a clip's is not edited (its `writes` leave the caption out: stale.js). -->
                                     <div class="detail-label-row">
                                         <span class="detail-label">Title / Caption</span>
                                         <button type="button" id="btn-edit-caption" data-writes="caption" data-needs="contribute" class="btn btn-secondary btn-sm edit-toggle" aria-expanded="false" aria-controls="caption-edit-group" title="Write a caption"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#edit"/></svg></button>
                                     </div>
-                                    <div class="title-edit-container" data-writes="title">
-                                        <input type="text" id="input-photo-title" data-needs-to-change="contribute" placeholder="Set photo title..." aria-label="Title">
+                                    <!-- Both as words, for whom may not change them (details-as-text.js); the fields are theirs who may. -->
+                                    <div class="detail-value hidden" id="detail-title-text"></div>
+                                    <div class="detail-value hidden" id="detail-caption-text"></div>
+                                    <div class="title-edit-container" data-writes="title" data-needs="contribute">
+                                        <input type="text" id="input-photo-title" placeholder="Set photo title..." aria-label="Title">
                                         <button id="btn-save-title" data-needs="contribute" class="btn btn-secondary btn-sm">Save</button>
                                         <button id="btn-suggest-title-wand" data-needs="contribute" class="btn btn-secondary btn-sm wand-btn" title="No AI title suggested" disabled><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#suggest"/></svg></button>
                                     </div>
-                                    <div class="caption-edit-group hidden" id="caption-edit-group" data-writes="caption">
-                                        <textarea id="input-photo-caption" data-needs-to-change="contribute" rows="3" placeholder="Caption..." aria-label="Caption"></textarea>
+                                    <div class="caption-edit-group hidden" id="caption-edit-group" data-writes="caption" data-needs="contribute">
+                                        <textarea id="input-photo-caption" rows="3" placeholder="Caption..." aria-label="Caption"></textarea>
                                         <div class="caption-edit-row">
                                             <span class="caption-note hidden" id="caption-note" role="status"></span>
                                             <button type="button" id="btn-save-caption" data-needs="contribute" class="btn btn-secondary btn-sm">Save</button>
@@ -290,6 +298,8 @@
                              opens in the same header (library-view.js folderChanged; docs/plans/workbench-cut-1-tree-lists-the-disk.md,
                              cut 1-4). -->
                         <div id="folder-view-top" class="folder-view-top">
+                            <!-- Opened from On This Day: back to it as it was left, however many places on (web/tagpup/today-crumb.js). -->
+                            <button type="button" class="back-to-today" title="Back to On This Day as you left it" hidden>&larr; Back to On This Day</button>
                             <!-- Row one: which view (a folder by its last name, the whole path its tooltip), its count and where
                                  it stands, muted on the same line; Add to the library at its end when it is offered. -->
                             <div id="library-strip" class="library-strip hidden">
