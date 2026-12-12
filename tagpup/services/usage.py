@@ -198,9 +198,13 @@ class _Writer:
             self._queued += report.size
             self._theirs[report.who] = self._theirs.get(report.who, 0) + report.size
             if self._thread is None:
-                self._thread = threading.Thread(target=self._run, name=THREAD, daemon=True)
-                self._thread.start()
+                self._thread = self._start()
         return report.size
+
+    def _start(self):
+        thread = threading.Thread(target=self._run, name=THREAD, daemon=True)
+        thread.start()
+        return thread
 
     def _run(self):
         while True:

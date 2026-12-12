@@ -335,7 +335,6 @@ function showLibraryRecord(lib, record) {
     lib.activeId = record.id;
     lib.previous = null;
     showPhoto(record.path);
-    usage.opened(record.id);
     notePhoto(record.id);
     readPreviousOf(lib, record.id);
 }
@@ -414,6 +413,7 @@ export function showPhoto(path) {
         inputAddPerson.value = '';
     }
     state.activePhotoPath = path;
+    usage.opened((state.folderPhotos.find(p => p.path === path) || {}).id);   // every open passes here; one with an id counts
 
     // Highlight sidebar element: it takes the list's Tab
     markOpenRow(photoList.querySelector(`li[data-path="${CSS.escape(path)}"]`));

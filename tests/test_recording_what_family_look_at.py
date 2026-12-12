@@ -34,6 +34,10 @@ class Recording(RemoteDoor):
         self.now = DAY
         self.clock.start()
         self.addCleanup(self.clock.stop)
+        # The writer thread is not started: each test flushes on its own thread, with nothing racing it.
+        no_thread = mock.patch.object(usage._Writer, "_start", return_value="not started")
+        no_thread.start()
+        self.addCleanup(no_thread.stop)
 
     def add_photo(self, name, subjects=()):
         path = os.path.join(self.home.root, name)
@@ -113,6 +117,16 @@ class TwoPeopleBrowsingAtOnce(Recording):
         usage.flush(self.place)
         self.assertEqual([("library.db", self.photo_id, "wren", "2026-03-02", 0, 1, usage.MOST_VIEW_MS)],
                          self.rows("seen_days"))
+
+
+class AnUpdateWhileFamilyBrowse(Recording):
+    def test_a_stop_during_a_flush_waits_its_bound_and_loses_nothing_it_did_not_have_to(self):
+        wren, _ = self.signed_in("wren")
+        self.assertEqual(204, self.send(wren, {"seen": [self.photo_id]}).status_code)
+        writer = usage._writers[self.place]
+        with writer._flushing:                 # the writer thread mid-write as the hand-over stops the process
+            self.assertIsNone(usage.flush(self.place, wait=0.01), "a stop waited past its bound")
+        self.assertEqual(1, usage.flush(self.place)["seen"], "the report was lost though nothing failed")
 
 
 class AViewerIsNotCountedOnAHiddenPhoto(Recording):

@@ -28,6 +28,7 @@ export function makeUsage(env) {
     const out = { seen: [], opened: [] };
     let observer = null;
     let view = null;                 // { id, ms, since }: the photo shown large, `since` null while hidden
+    let resume = null;               // the photo shown large when the tab was hidden: opened again when it is shown
 
     const size = () => out.seen.length + out.opened.length;
 
@@ -37,12 +38,17 @@ export function makeUsage(env) {
         observer = env.Observer ? new env.Observer(noticed, { threshold: 0.5 }) : false;
         env.every(send, SEND_EVERY_MS);
         env.win.addEventListener('pagehide', going);
+        // Hidden, the view open is closed into the batch and sent: a phone may end a hidden tab with no pagehide. Shown
+        // again, it is opened again.
         env.doc.addEventListener('visibilitychange', () => {
-            if (view) {
-                if (env.doc.hidden && view.since !== null) { view.ms += env.now() - view.since; view.since = null; }
-                else if (!env.doc.hidden && view.since === null) view.since = env.now();
+            if (env.doc.hidden) {
+                if (view) { resume = view.id; closed(); }
+                send();
+            } else if (resume !== null) {
+                const id = resume;
+                resume = null;
+                if (!view) opened(id);
             }
-            if (env.doc.hidden) send();
         });
     }
 
@@ -87,6 +93,7 @@ export function makeUsage(env) {
         if (!Number.isInteger(photoId) || (view && view.id === photoId)) return;
         closed();
         start();
+        resume = null;
         view = { id: photoId, ms: 0, since: env.doc.hidden ? null : env.now() };
     }
 
