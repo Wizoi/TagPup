@@ -308,13 +308,12 @@ describe("Re-examine this folder", () => {
 
     const byPath = Object.fromEntries([...ctx.document.querySelectorAll(".folder-photo-item")]
       .map((li) => [li.photo.path, li]));
-    assert.equal(byPath["D:\\Meet\\120.jpg"].photo.badgeEl.textContent, "1 unmatched");
-    assert.equal(byPath["D:\\Meet\\120.jpg"].photo.badgeMatchedEl.textContent, "1 matched");
+    assert.equal(byPath["D:\\Meet\\120.jpg"].photo.figureEl.textContent, "1 / 2");
     assert.equal(byPath["D:\\Meet\\121.jpg"].style.display, "none", "a finished photo leaves the list");
     // The folder under it is a group of its own, under another year: it follows too.
     assert.equal(byPath["D:\\Meet\\Finish\\7.jpg"].style.display, "none");
-    assert.equal(buttonOf(ctx.document, MEET).header.querySelector(".folder-count").textContent, " (1)");
-    assert.equal(buttonOf(ctx.document, FINISH).header.querySelector(".folder-count").textContent, " (0)");
+    assert.equal(buttonOf(ctx.document, MEET).header.querySelector(".folder-count").textContent, "1 / 3");
+    assert.equal(buttonOf(ctx.document, FINISH).header.querySelector(".folder-count").textContent, "0 / 1");
     assert.equal(button.disabled, false);
     assert.match(button.textContent, /Re-examine/);
   });
@@ -337,11 +336,10 @@ describe("Re-examine this folder", () => {
     const li = [...ctx.document.querySelectorAll(".folder-photo-item")].find((x) => x.photo.path === "D:\\Meet\\120.jpg");
     li.click();
     await flush(ctx.window, 6);
-    assert.equal(li.photo.badgeEl.textContent, "2 unmatched", "the excluded face was counted as unmatched");
+    assert.equal(li.photo.figureEl.textContent, "2 / 2", "the excluded face was counted");
     buttonOf(ctx.document, MEET).button.click();
     await flush(ctx.window, 8);
-    assert.equal(li.photo.badgeEl.textContent, "1 unmatched");
-    assert.equal(li.photo.badgeMatchedEl.textContent, "1 matched", "the excluded face was counted as matched");
+    assert.equal(li.photo.figureEl.textContent, "1 / 2", "the excluded face was counted as matched");
   });
 
   test("answering no names nobody", async (t) => {
@@ -350,7 +348,7 @@ describe("Re-examine this folder", () => {
     buttonOf(ctx.document, MEET).button.click();
     await flush(ctx.window, 6);
     assert.equal(posts(ctx.server).length, 1, "only the dry run was sent");
-    assert.equal(ctx.document.querySelector(".folder-photo-item").photo.badgeEl.textContent, "2 unmatched");
+    assert.equal(ctx.document.querySelector(".folder-photo-item").photo.figureEl.textContent, "2 / 2");
   });
 
   test("with nothing to name it says so and asks nothing", async (t) => {

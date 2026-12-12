@@ -11,6 +11,7 @@ import { upper } from './hooks.js';
 import { state } from './state.js';
 import { modeSelect, showMatchedToggle } from './elements.js';
 import { selectPhoto } from './faces-strip.js';
+import { paintFolderCount, paintPhotoCount } from './shared.js';
 
 //: How many people the question names before it says "and N more".
 const PEOPLE_SHOWN = 8;
@@ -67,8 +68,7 @@ function showWhatChanged(done) {
         const left = remaining[p.path] || 0;
         p.matched_count = (p.matched_count || 0) + (p.unmatched_count - left);
         p.unmatched_count = left;
-        if (p.badgeEl) p.badgeEl.textContent = `${p.unmatched_count} unmatched`;
-        if (p.badgeMatchedEl) p.badgeMatchedEl.textContent = `${p.matched_count} matched`;
+        paintPhotoCount(p);
         if (p.unmatched_count === 0 && p.liEl) {
             // Show matched keeps a finished photo in the list, marked done.
             if (modeSelect.value === 'folder-match' && !showMatched) {
@@ -81,7 +81,7 @@ function showWhatChanged(done) {
     });
     groups.forEach(group => {
         const left = group.photos.reduce((sum, p) => sum + p.unmatched_count, 0);
-        if (group.countEl) group.countEl.textContent = ` (${left})`;
+        paintFolderCount(group);
         if (left === 0 && group.btnEl && !showMatched) group.btnEl.style.display = 'none';
     });
     if (state.activePhotoPath && named.has(state.activePhotoPath)) {

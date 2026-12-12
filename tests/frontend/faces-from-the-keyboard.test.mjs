@@ -110,7 +110,14 @@ const folderHeader = (document, folder) => [...document.querySelectorAll("#photo
   .find((h) => h.querySelector(".folder-title").title === folder);
 
 /** The stops a browser tabs onto unseen, but the tag editor's: its closed look is web/common/tag-editor.css's, the shared closed-dialog CSS (cut 3a). */
-const unseen = (document) => invisibleStops(document).map(nameOf);
+const unseen = (document) => invisibleStops(document).filter((el) => {
+  // A stop shown only while its row holds the focus (a folder's Re-examine) is seen whenever the Tab lands on it.
+  const before = document.activeElement;
+  el.focus();
+  const still = invisibleStops(document).includes(el);
+  if (before && before.focus) before.focus(); else el.blur();
+  return still;
+}).map(nameOf);
 
 /**
  * What a click acts on that Tab does not reach, each for a reason: a container whose click reaches the same thing as a

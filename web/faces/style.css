@@ -177,15 +177,30 @@ body {
     text-transform: uppercase;
 }
 
-.photo-badge.unmatched {
-    color: var(--warn);
-    border: 1px solid currentColor;
+/* A photo of Folder Matches: one line, its name and its faces left to name over its faces (web/faces/sidebar.js). */
+.folder-photo-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+    padding-bottom: 4px;
 }
 
-.photo-badge.matched {
-    color: var(--ok);
-    border: 1px solid currentColor;
+.folder-photo-item .photo-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
 }
+
+.photo-figure {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--warn);
+}
+
+.photo-item.all-matched .photo-figure { color: var(--ok); }
 
 /* The people list: a name and its count on one line... */
 .person-row {
@@ -818,7 +833,8 @@ body {
 }
 
 .folder-header {
-    padding: 10px 16px 6px 14px;
+    position: relative;
+    padding: 6px 12px 6px 14px;
     font-size: 12px;
     font-weight: 700;
     color: var(--text-secondary);
@@ -846,10 +862,16 @@ body {
     text-overflow: ellipsis;
 }
 
+/* A folder's faces left to name over its faces, as a pill. */
 .folder-count {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
     font-size: 10px;
-    color: var(--text-secondary);
     font-weight: normal;
+    color: var(--text-secondary);
+    padding: 1px 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
 }
 
 /* A face of the open photo: its header is the keyboard's stop (web/faces/faces-strip.js). */
@@ -1280,22 +1302,38 @@ body {
     gap: 16px;
 }
 
-/* Folder automatch button in sidebar */
+/* Re-examine (a write): over the row's right end, shown only while the row is hovered or holds the focus -- the Tab from
+   the folder's toggle lands on it shown -- so it neither cuts the folder's name short nor sits one stray click away. */
 .btn-folder-automatch {
-    background: transparent;
-    border: none;
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
     cursor: pointer;
-    font-size: 13px;
-    padding: 2px 6px;
-    margin-left: auto;
+    font-size: 12px;
+    padding: 2px 8px;
     border-radius: var(--radius);
-    transition: all 0.2s ease;
-    opacity: 0.5;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+}
+
+.folder-header:hover .btn-folder-automatch,
+.folder-header:focus-within .btn-folder-automatch {
+    opacity: 1;
+    pointer-events: auto;
 }
 
 .btn-folder-automatch:hover {
-    opacity: 1;
     background-color: var(--surface-3);
+}
+
+.btn-folder-automatch:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
 }
 
 /* Modal Popup Dialog */
@@ -1993,4 +2031,3 @@ body {
 
 /* Show matched: a photo whose faces are all named stays listed, quieter. */
 .photo-item.all-matched { opacity: 0.6; }
-.photo-item.all-matched .photo-badge.unmatched { display: none; }

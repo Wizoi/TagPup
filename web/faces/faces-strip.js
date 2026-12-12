@@ -12,7 +12,9 @@ import { state } from './state.js';
 import { emptyState, panelContent, photoList } from './elements.js';
 import { UNKNOWN_YEAR } from './rules.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
-import { NAMING_WRITES_THE_FILE, personGone, resolveTyped, showGroup, updateURLParams } from './shared.js';
+import {
+    NAMING_WRITES_THE_FILE, paintFolderCount, paintPhotoCount, personGone, resolveTyped, showGroup, updateURLParams,
+} from './shared.js';
 import { openNewPersonModal } from './new-person.js';
 
 const mainImage = document.getElementById('main-image');
@@ -91,12 +93,9 @@ function renderPhotoDetails(details) {
         const matchedCount = (details.faces || []).filter(f => f.name).length;
         activeEl.photo.unmatched_count = unmatchedCount;
         activeEl.photo.matched_count = matchedCount;
-        if (activeEl.photo.badgeEl) {
-            activeEl.photo.badgeEl.textContent = `${unmatchedCount} unmatched`;
-        }
-        if (activeEl.photo.badgeMatchedEl) {
-            activeEl.photo.badgeMatchedEl.textContent = `${matchedCount} matched`;
-        }
+        // The photo's figure, and its folder's, which sums it.
+        paintPhotoCount(activeEl.photo);
+        paintFolderCount(activeEl.photo.folderGroup);
     }
 
     // Switch views

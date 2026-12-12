@@ -15,6 +15,27 @@ export const NAMING_WRITES_THE_FILE = "Naming a face writes the person's tag int
     + 'taking the name off (Unmatch, Exclude, or naming someone else) removes it, '
     + 'unless another face in the photo is that person. Undo in History.';
 
+/** "left / total" with its sentence, the faces still to name over the faces named or not (an excluded face is neither). */
+function figure(el, left, total) {
+    el.textContent = `${left} / ${total}`;
+    el.title = `${left} of ${total} face${total === 1 ? '' : 's'} left to name`;
+}
+
+/**
+ * Folder Matches' figures, one painter for each: a photo's (`photo.figureEl`) and its folder's (`group.countEl`), from the
+ * counts the list was sent and each write since keeps (the list itself, a face named in the strip, Re-examine).
+ */
+export function paintPhotoCount(photo) {
+    if (photo.figureEl) figure(photo.figureEl, photo.unmatched_count, photo.unmatched_count + (photo.matched_count || 0));
+}
+
+export function paintFolderCount(group) {
+    if (!group || !group.countEl) return;
+    const left = group.photos.reduce((sum, p) => sum + p.unmatched_count, 0);
+    const total = group.photos.reduce((sum, p) => sum + p.unmatched_count + (p.matched_count || 0), 0);
+    figure(group.countEl, left, total);
+}
+
 // ------------------------------------------------------------------ paths --
 // Every photo and folder path the server sends is already in one spelling -- the
 // native absolute path, exactly as the database holds it -- so server paths can
