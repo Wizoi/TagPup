@@ -27,12 +27,13 @@ import { wireReview } from './review.js';
 import { reexamineFromAddress } from './reexamine.js';
 import { followChangesElsewhere } from './follow.js';
 import { wireZoom } from './zoom.js';
+import { facesBack, wireDecisions } from './decide.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     // What may be set, as the server says (web/common/validate.js): once.
     loadRules();
     // What the features call above themselves (hooks.js).
-    Object.assign(upper, { selectPhoto, fetchPeopleWithCounts, selectPerson, refreshSidebarQuietly });
+    Object.assign(upper, { selectPhoto, fetchPeopleWithCounts, selectPerson, refreshSidebarQuietly, facesBack });
 
     // The header and its library pill (web/common/chrome.js): another library is another page.
     wireChrome({ page: 'faces' });
@@ -73,6 +74,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireSelection();
     wireZoom();
     wireGrid();
+    wireDecisions();
     wirePeople();
     // A tag edited on the Tags page, an undo made on the History page: read again when the page is looked at (follow.js).
     followChangesElsewhere();

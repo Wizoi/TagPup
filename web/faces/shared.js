@@ -141,6 +141,14 @@ export function personGone(status) {
     if (upper.fetchPeopleWithCounts) upper.fetchPeopleWithCounts(true, true);
 }
 
+/**
+ * What identifies a person in the list: the id of their node (two people called alike are two rows), else the name of a bucket
+ * such as Unknown Faces. Never the label, which is only what is shown.
+ */
+export function personKeyOf(name, personId) {
+    return personId !== null && personId !== undefined ? `id:${personId}` : String(name);
+}
+
 /** The name of the person a list row names (its nested `person`, else the id looked up, else the name). */
 export function labelOfPerson(name, personId = null, person = null) {
     const found = person || (personId !== null && personId !== undefined ? state.people.ofId(personId) : null);

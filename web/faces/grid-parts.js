@@ -209,9 +209,13 @@ export function removeFacesFromGrid(faceIds) {
     leaving.forEach(id => {
         const card = matchingFacesGrid.querySelector(`[data-face-id="${id}"]`);
         if (!card) {
-            // Not drawn yet (a screenful at a time, grid.js): out of the grid's cards, so it is never drawn. No Undo
-            // reaches it: the Undo bar is offered by a cluster's own buttons, which act on cards drawn.
-            if (inGrid.has(id)) removed += 1;
+            // Not drawn yet (a screenful at a time, grid.js; the grid behind a decision, decide.js): out of the grid's
+            // cards, so it is never drawn; its record kept, so an Undo puts it back among them.
+            if (inGrid.has(id)) {
+                removed += 1;
+                state.removedFromGrid.set(id, { card: null, face: state.renderedFacesById.get(id),
+                    suggestion: state.suggestionByFaceId.get(id) });
+            }
             return;
         }
         const section = card.closest('.matching-group-section');
@@ -298,15 +302,18 @@ export function putFacesBack(faceIds) {
         if (!saved) return;
         state.removedFromGrid.delete(id);
         const { card, grid, next, section, sectionParent, sectionNext, face, suggestion } = saved;
-        if (section && !section.isConnected && sectionParent && sectionParent.isConnected) {
-            sectionParent.insertBefore(section,
-                sectionNext && sectionNext.parentElement === sectionParent ? sectionNext : null);
+        // A card taken out is put back where it sat; one never drawn is the grid's again, drawn with its group.
+        if (card) {
+            if (section && !section.isConnected && sectionParent && sectionParent.isConnected) {
+                sectionParent.insertBefore(section,
+                    sectionNext && sectionNext.parentElement === sectionParent ? sectionNext : null);
+            }
+            if (!grid || !grid.isConnected) return;
+            grid.insertBefore(card, next && next.parentElement === grid ? next : null);
+            card.classList.remove('selected');
+            if (section) touched.add(section);
         }
-        if (!grid || !grid.isConnected) return;
-        grid.insertBefore(card, next && next.parentElement === grid ? next : null);
         windowTotalMoves(1);
-        card.classList.remove('selected');
-        if (section) touched.add(section);
         if (face && !state.activePersonFaces.some(f => f.id === id)) state.activePersonFaces.push(face);
         if (face) state.renderedFacesById.set(id, face);
         if (!state.renderedFaceOrder.includes(id)) state.renderedFaceOrder.push(id);

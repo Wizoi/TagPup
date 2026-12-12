@@ -5,7 +5,19 @@ import { PeopleDirectory } from './common/vocabulary.js';
 export const state = {
     // A write of the selection's faces on its way: its button stays held until it ends, so a face selected meanwhile
     // cannot send the faces in flight again (assign.js sets each, selection.js reads them).
-    writing: { exclude: false, restore: false, unmatch: false },
+    // The decision view's (decide.js) is the kind of the decision on its way ('yes', 'someone', 'not'), else false.
+    writing: { exclude: false, restore: false, unmatch: false, decision: false },
+    //: Suggestions one decision at a time (decide.js): the person whose decisions show (`person` their key, people.js
+    //: personKeyOf, with `name`, `id`, `label`; `isPerson` false for a bucket), whether their grid has answered (`loaded`,
+    //: `failed`); the faces skipped, by person key ({key: Set of face ids}); the faces an Undo put back, shown first; the
+    //: error of the decision that failed ({ids, text}); `finished` while the person has nothing left; the people finished
+    //: on this visit (`done`, keys); the decision on screen (`shown`), the next one's crops asked for (`ahead`); and whether
+    //: the people's faces were asked for (`referencesRead`, into personFaces).
+    deciding: {
+        person: null, name: null, id: null, label: '', isPerson: false, loaded: false, failed: false,
+        skipped: new Map(), front: new Set(), error: null, finished: false, done: new Set(), shown: null, ahead: [],
+        referencesRead: false,
+    },
     //: The view: 'folder-match', 'unmatched-faces' or 'face-matching', as the address names it (`?mode=`); tabs.js says
     //: which of the four tabs it and the person chosen are, sidebar.js changes it.
     mode: 'folder-match',
@@ -28,8 +40,8 @@ export const state = {
     shownPeople: [],
     // "name" or "face": how the people list is drawn (people.js remembers it per browser).
     peopleView: 'name',
-    // {name: face id}: the face most like each person, as /api/people-faces answers; only
-    // read while the list is shown by face.
+    // {`id:<id>`: face id}: the face most like each person, as /api/people-faces answers; read while the list is shown
+    // by face, and for the face beside a decision (decide.js).
     personFaces: {},
     activePersonName: null,
     //: The id of the person chosen, when the list gave one: two people called alike are two (identity by id). Null for a

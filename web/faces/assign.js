@@ -389,6 +389,7 @@ function undoAssignment(faceIds, change, kind, plain = []) {
             const apart = new Set(plain);
             putFacesBack(faceIds.filter(id => !apart.has(id)));
         }
+        upper.facesBack(faceIds);
         clearFaceDetails();
         upper.fetchPeopleWithCounts(true, true);
         updateMatchingSelectionUI();
@@ -422,6 +423,13 @@ export function offerAssignUndo(faceIds, name, kind) {
     }, 20000);
 }
 
+/** Z on a decision (decide.js): the Undo bar's undo, when it offers one now. False when it offers none. */
+export function undoTheLastChange() {
+    if (!assignUndoBar || assignUndoBar.classList.contains('hidden') || btnAssignUndo.disabled) return false;
+    btnAssignUndo.click();
+    return true;
+}
+
 function hideAssignUndo() {
     if (state.assignUndoTimer) {
         clearTimeout(state.assignUndoTimer);
@@ -431,8 +439,9 @@ function hideAssignUndo() {
 }
 
 // `who` is a person ({id, name, ...}: named by the id of their node, the only way to name one of two people called alike) or a
-// name no tag has (a new person).
-export function postMatchBulk(faceIds, who) {
+// name no tag has (a new person). `stay`: the person is kept chosen when their last face is named (a decision, decide.js,
+// offers the next person itself), else the one beside them is opened.
+export function postMatchBulk(faceIds, who, { stay = false } = {}) {
     const problem = nameProblem(typeof who === 'string' ? who : who.name);
     if (problem) {
         tellOwner(problem);
@@ -506,7 +515,7 @@ export function postMatchBulk(faceIds, who) {
 
             // Check if the person is going to be removed after matching
             const willBeRemoved = (state.activePersonFaces.length === 0);
-            if (willBeRemoved) {
+            if (willBeRemoved && !stay) {
                 const prior = besidePerson(state.activePersonName, state.activePersonId);
 
                 if (prior) {

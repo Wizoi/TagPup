@@ -8,4 +8,6 @@ export const upper = {
     fetchPeopleWithCounts: null,
     selectPerson: null,
     refreshSidebarQuietly: null,
+    // Faces an Undo put back (assign.js): the decision view shows them first (decide.js).
+    facesBack: null,
 };
