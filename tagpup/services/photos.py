@@ -6,7 +6,7 @@ import os
 import re
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
-from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
+from tagpup.core.result import SHARE_AWAY, Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, video_frames
 from tagpup.services import batches, file_changes, file_only, libraries, rotation, thumbnails
 from tagpup.services import roots as roots_service
@@ -346,6 +346,29 @@ Video = collections.namedtuple("Video", "path size mtime content_type")
 BEING_DELETED = "This video is being deleted."
 #: Why a path that names no clip by its name (images.is_clip) is not served as one: a 400, and its file is not looked at.
 NOT_A_CLIP = "This file is not a video."
+
+
+#: What a public link answers for a photo whose picture cannot be given: never its path.
+NO_PUBLIC_PICTURE = "This picture cannot be shown"
+PUBLIC_PICTURE_AWAY = "This picture cannot be reached just now. Try again in a moment."
+
+
+def public_copy(photo_path):
+    """The JPEG a public link gives of the photo at `photo_path` (images.public_copy), never the file itself: NotFound
+    for a file that is not there, not a photo or does not decode; Unavailable when its network share does not answer
+    (shares.file_refusal). No sentence names the path."""
+    if not images.is_photo(photo_path):
+        raise NotFound(NO_PUBLIC_PICTURE)
+    refusal = shares.file_refusal(photo_path)
+    if refusal is not None:
+        if refusal.refused_kind == SHARE_AWAY:
+            raise Unavailable(PUBLIC_PICTURE_AWAY)
+        raise NotFound(NO_PUBLIC_PICTURE)
+    try:
+        return images.public_copy(photo_path)
+    except OSError as e:
+        logger.warning("A public link's picture could not be made: %s", type(e).__name__)
+        raise NotFound(NO_PUBLIC_PICTURE) from None
 
 
 def photo_path(library, photo_id, withheld=None):

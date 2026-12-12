@@ -157,12 +157,20 @@ def _summary(conn, items):
     return count, first[0] if first else None
 
 
-def _holding(conn, items, selected):
-    """How many of `selected` -- {photo id: (path, taken)} -- a collection holds: as a photo item, or under a folder
+def _kept(conn, items, selected):
+    """The ids of `selected` -- {photo id: (path, taken)} -- a collection holds: as a photo item, or under a folder
     item's path. Nothing counted, no cover read."""
     kept = {photo_id for kind, photo_id, _folder in items if kind == store.PHOTO}
     within = _within([native for _item, native in _folder_items(conn, items) if native])
-    return sum(1 for photo_id, (path, _taken) in selected.items() if photo_id in kept or within(path))
+    return {photo_id for photo_id, (path, _taken) in selected.items() if photo_id in kept or within(path)}
+
+
+def _selected(conn, photo_ids):
+    """{photo id: (path, taken)} of `photo_ids` the library has, less what the connection withholds."""
+    selected = view_store.held_rows(conn, photo_ids)
+    for photo_id in view_store.withheld_among(conn, selected):
+        del selected[photo_id]
+    return selected
 
 
 def _reading(library, withheld, work):
@@ -178,6 +186,20 @@ def _reading(library, withheld, work):
 def photo_ids(library, owner, collection_id, withheld=None):
     """The photos of the collection, in the views' order by Date Taken, each once: the ONE resolver (module doc)."""
     return opened(library, owner, collection_id, withheld)["ids"]
+
+
+def holding(library, owner, collection_id, photo_ids, withheld=None):
+    """The ids of `photo_ids` the owner's collection holds now -- photos the library still has and the asker may see, as
+    photo items or under a folder item -- as the panel's light read asks it (_kept), without resolving the collection:
+    what a public link asks of each picture it answers (tagpup.services.share_links). None of them for a collection
+    that is not the owner's in this library, or not there."""
+    owner, key = _owner(owner), library.file_key
+    items = store.read(file_of(library), lambda cursor: (
+        store.items(cursor, [collection_id])[collection_id]
+        if _an_id(collection_id) and store.one(cursor, owner, key, collection_id) is not None else None), nothing=None)
+    if not items:
+        return set()
+    return _reading(library, withheld, lambda conn: _kept(conn, items, _selected(conn, photo_ids)))
 
 
 def opened(library, owner, collection_id, withheld=None):
@@ -213,10 +235,8 @@ def listed(library, owner, holding=None, withheld=None):
 
     if holding is not None:
         def held(conn):
-            selected = view_store.held_rows(conn, holding)
-            for photo_id in view_store.withheld_among(conn, selected):
-                del selected[photo_id]
-            return {collection_id: _holding(conn, items[collection_id], selected) for collection_id, _name in rows}
+            selected = _selected(conn, holding)
+            return {collection_id: len(_kept(conn, items[collection_id], selected)) for collection_id, _name in rows}
         each = _reading(library, withheld, held) if holding else {}
         return {"collections": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0)}
                                 for collection_id, name in rows]}
@@ -260,7 +280,7 @@ def delete(library, owner, collection_id):
 
     def deleted(conn):
         _held(conn, owner, key, collection_id)
-        return store.delete(conn, collection_id)
+        return store.delete(conn, collection_id, _now())
     return {"changed": store.write(file_of(library), deleted)}
 
 

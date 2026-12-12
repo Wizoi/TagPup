@@ -167,6 +167,28 @@ def remove(root, photo_id):
     return count, size
 
 
+def remove_all(root):
+    """Delete the folder `root` and every entry in it (a public link's pictures, tagpup.services.share_links). One held
+    open now is left, for the next removal."""
+    try:
+        listing = os.listdir(root)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    for name in listing:
+        path = os.path.join(root, name)
+        if os.path.isdir(path):
+            remove_all(path)
+            continue
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    try:
+        os.rmdir(root)
+    except OSError:
+        pass
+
+
 def entries(root):
     """(photo id, path hash, mtime ms, size, path, bytes) of every entry, shard by shard."""
     try:

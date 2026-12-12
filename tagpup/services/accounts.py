@@ -770,17 +770,18 @@ def sign_out(path, token):
 
 # --- the sign-in limits ---
 
-class _Limit(NamedTuple):
+class Limit(NamedTuple):
+    """So many failures inside `window` seconds lock their key for `lock` seconds."""
     failures: int
     window: float
     lock: float
 
 
-ACCOUNT_LIMIT = _Limit(5, 15 * 60.0, 15 * 60.0)
-ADDRESS_LIMIT = _Limit(20, 15 * 60.0, 60 * 60.0)
+ACCOUNT_LIMIT = Limit(5, 15 * 60.0, 15 * 60.0)
+ADDRESS_LIMIT = Limit(20, 15 * 60.0, 60 * 60.0)
 #: The passkey ceremonies one address may begin before it signs in (a sign-in's or an invite's), in its window; each is
 #: a row of the file. No lock: the window's oldest leaving lets the next one in.
-BEGUN_LIMIT = _Limit(30, 15 * 60.0, 0.0)
+BEGUN_LIMIT = Limit(30, 15 * 60.0, 0.0)
 #: The most ceremonies pending at once (unexpired, unused), from every address: past it none is begun.
 PENDING_CEREMONIES = 200
 #: How often a person may be told an email is someone else's: as often as a password may be guessed, so EMAIL_TAKEN is
@@ -849,12 +850,33 @@ def _settle(keys, failed):
                 if key[0] == "login":
                     _failures.pop(key, None)
                 continue
-            _failures.setdefault(key, deque()).append(now)
-            if len(_failures[key]) >= limit.failures:
-                _locked_until[key] = now + limit.lock
-                _failures[key].clear()
+            if _counted(key, limit, now):
                 locked.append(key[0])
     return locked
+
+
+def _counted(key, limit, now):
+    """One failure of `key` kept, under the guard; True when it locked the key."""
+    _failures.setdefault(key, deque()).append(now)
+    if len(_failures[key]) >= limit.failures:
+        _locked_until[key] = now + limit.lock
+        _failures[key].clear()
+        return True
+    return False
+
+
+def locked(key):
+    """Is the counter `key` locked now? The sign-in limits' code, asked by another door's own limit (a public link's
+    unknown tokens, tagpup.services.share_links): a key of its own kind, counted by `failed`."""
+    return _locked([(key, None)])
+
+
+def failed(key, limit):
+    """One failure counted against `key` under `limit` (pruned to its window first); True when it locked the key."""
+    now = _tick()
+    with _limits_guard:
+        _pruned(key, limit, now)
+        return _counted(key, limit, now)
 
 
 def _may_begin(path, address):
