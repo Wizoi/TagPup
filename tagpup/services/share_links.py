@@ -60,7 +60,7 @@ from typing import NamedTuple
 from tagpup.core import paths
 from tagpup.core import library as core_library
 from tagpup.core.library import Library
-from tagpup.core.result import NotFound, Refused
+from tagpup.core.result import Conflict, NotFound, Refused
 from tagpup.files import thumbs
 from tagpup.services import accounts, collections, photos
 from tagpup.services import settings as library_settings
@@ -89,6 +89,7 @@ NOTHING_TO_SHARE = "This collection holds no photo to share"
 HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
+ONE_LIVE = "This collection has a live link already: update it, or revoke it and make a new one"
 NO_ADDRESS = "This link's address cannot be made again here: revoke it and make a new link"
 #: A passcode's length, as the Share sheet takes one.
 PASSCODE_LENGTH = (6, 64)
@@ -174,7 +175,8 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
     to its viewers only when `show_name` is True (written into the row, whatever the table's default). The token is in
-    this answer and `address`'s alone. Two at once on one collection are two links."""
+    this answer and `address`'s alone. Conflict(ONE_LIVE) for a collection with a live link, asked in the write
+    itself, so two at once on one collection make one link."""
     if days not in EXPIRY_DAYS:
         raise Refused(HOW_LONG)
     title = title.strip() if isinstance(title, str) else ""
@@ -193,6 +195,8 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     def made(conn):
         if collections_store.one(conn, owner, library.file_key, collection_id) is None:
             raise NotFound(collections.NO_SUCH)   # deleted since it was read
+        if store.live_of(conn, owner, library.file_key, collection_id, _text(now)) is not None:
+            raise Conflict(ONE_LIVE)
         secret = store.secret_in(place, make=True)
         share_id = store.add(conn, lambda made_id: _hash(_token_of(secret, made_id, _text(now))), collection_id, owner,
                              _text(now), expires_at, title, frozen, passcode_hash, show_name is True)
@@ -207,18 +211,18 @@ def _an_id(share_id):
     return isinstance(share_id, int) and not isinstance(share_id, bool) and 0 < share_id < 2 ** 63
 
 
-def update(library, share_id):
-    """{added, removed, count}: the live link `share_id`, of a collection in `library`, frozen again from the photos the
+def update(library, share_id, asker):
+    """{added, removed, count}: the live link `share_id` that `asker` made, of a collection in `library`, frozen again from the photos the
     collection holds now that the hidden tag does not withhold (as `make` freezes them), under its same token and id:
     how many photos it holds that it did not, how many it no longer holds, and how many it holds. The kept pictures of
-    each item whose photo changed are dropped. NotFound for a link of another library or none; Refused(ENDED) for one
+    each item whose photo changed are dropped. NotFound for a link of another library, another's, or none; Refused(ENDED) for one
     that ended (its collection deleted among them), before or while the photos were read; Refused(NOTHING_TO_SHARE),
     the link left as it was, for a
     collection that holds no photo to share now. Two at once are one after the other: the second changes nothing."""
     if not _an_id(share_id):
         raise NotFound(NO_SUCH)
     row = collections_store.read(collections.file_of(library), lambda cursor: store.by_id(cursor, share_id))
-    if row is None or row[6] not in (library.file_key, None):
+    if row is None or row[6] not in (library.file_key, None) or row[8] != asker:
         raise NotFound(NO_SUCH)
     if _ended(row, _now()):
         raise Refused(ENDED)

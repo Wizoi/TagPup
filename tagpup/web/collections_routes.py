@@ -6,7 +6,8 @@ to keep them for (this PC with no admin account) a route refuses with a sentence
 GET /api/collections (each counted, with its cover; `photos=1,2,3`, or `photos=` for none: the panel's light read,
 names and how many of those each keeps, nothing counted), GET /api/collections/photos?id= (a collection open:
 its ids, as the grid pages them through /api/library/cards, and `link`, its live public link's options and how many
-photos Update link would add, share_links.of_collection, or null); POST create {name}, rename {id, name}, delete {id}, add and
+photos Update link would add, share_links.of_collection, or null: null too for anyone but this PC and an admin signed
+in who is not capped at the public door, auth.shares_publicly); POST create {name}, rename {id, name}, delete {id}, add and
 remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
 path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
 keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
@@ -16,7 +17,7 @@ from flask import Blueprint, jsonify, request
 from tagpup.core import actor
 from tagpup.core.result import Refused
 from tagpup.services import collections, library_view, share_links
-from tagpup.web import responses, state
+from tagpup.web import auth, responses, state
 
 routes = Blueprint("collections", __name__)
 
@@ -57,7 +58,8 @@ def collection_photos():
     def opened():
         library, owner = state.require(), actor.login()
         reply = collections.opened(library, owner, _id(request.args.get("id")), withheld=state.withheld())
-        return dict(reply, link=share_links.of_collection(library, owner, reply["id"], reply["ids"]))
+        link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if auth.shares_publicly() else None
+        return dict(reply, link=link)
     return _answered(opened)
 
 

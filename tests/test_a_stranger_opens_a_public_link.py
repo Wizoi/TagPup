@@ -27,7 +27,7 @@ from tagpup.files import shares  # noqa: E402
 from tagpup.logs import REQUESTS  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
-from tagpup.services import share_links  # noqa: E402
+from tagpup.services import photos, share_links  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -113,7 +113,7 @@ class PublicLinks(Collections):
 class AStrangerOpensAPublicLink(PublicLinks):
     def test_a_stranger_at_the_public_door_sees_the_frozen_pictures_and_the_private_address_serves_none(self):
         self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
-        self.assertEqual(2, self.make()[1]["count"], "the hidden tag's photo is never frozen into a link")
+        self.assertEqual(2, self.make(collection=self.another_beach())[1]["count"], "the hidden tag's photo is never frozen into a link")
         self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Lantern"}).refused)
         token, made = self.link(title="Beach days")
         self.assertEqual(3, made["count"])
@@ -326,10 +326,23 @@ class AfterSharing(PublicLinks):
             self.assertEqual(200, self.open("/s/%s/i/1" % token).status_code, "the picture asked before the revoke")
         self.assertEqual((0, 410), (self.copies(made["id"]), self.open("/s/%s/i/1" % token).status_code))
 
-    def test_two_makes_at_once_are_two_links(self):
-        first, second = self.link(), self.link()
-        self.assertNotEqual(first[0], second[0])
-        self.assertEqual((200, 200), (self.open(first[1]["path"]).status_code, self.open(second[1]["path"]).status_code))
+    def test_make_link_in_two_tabs_at_once_makes_one_link_and_the_second_is_told(self):
+        real, answers = photos.shared_photos, []
+
+        def while_the_first_reads(library, photo_ids):
+            found = real(library, photo_ids)
+            if not answers:
+                answers.append(None)
+                answers[0] = self.make()   # the second tab's press, answered first
+            return found
+        with mock.patch.object(photos, "shared_photos", while_the_first_reads):
+            status, said = self.make()
+        self.assertEqual(200, answers[0][0], answers[0])
+        self.assertEqual((409, share_links.ONE_LIVE), (status, said["error"]), "the first to write made it")
+        self.assertEqual(1, len(self.local.get("/api/shares", base_url=LOCAL).get_json()["shares"]))
+        self.assertEqual(409, self.make()[0], "a press later is told too")
+        self.local.post("/api/shares/revoke", base_url=LOCAL, headers=SIGNED, json={"id": answers[0][1]["id"]})
+        self.assertEqual(200, self.make()[0], "revoked: a new link")
 
     def test_a_second_view_reads_no_photo_file(self):
         token, _made = self.link()

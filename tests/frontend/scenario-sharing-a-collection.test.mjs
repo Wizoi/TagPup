@@ -77,6 +77,18 @@ describe("Share publicly, a collection's sheet", () => {
     assert.match(ctx.sheet().textContent, /cannot be made again here/);
   });
 
+  test("Make link on a collection another tab shared meanwhile: told, and the sheet shows the link there is", async (t) => {
+    const ctx = await collectionsPage(t);
+    let reads = 0;
+    ctx.server.first("/api/collections/photos", () => opened(reads++ === 0 ? null : LINK));
+    ctx.server.first("/api/shares/make", answer(409, { success: false, error: "This collection has a live link already" }));
+    await ctx.press(ctx.share());
+    await ctx.press(ctx.inSheet("Make link"));
+    assert.match(ctx.sheet().querySelector(".share-said").textContent, /has a live link already/);
+    assert.equal(ctx.sheet().querySelector(".share-address").value, "https://photos.example.org/s/t");
+    assert.ok(ctx.inSheet("Update link") && ctx.inSheet("Revoke") && !ctx.inSheet("Make link"));
+  });
+
   test("Never asks once more, and a short passcode is refused before anything is sent", async (t) => {
     const ctx = await collectionsPage(t);
     await ctx.press(ctx.share());

@@ -36,6 +36,12 @@ class TheAdminSharesACollection(PublicLinks):
                                             json={"id": share_id})
         return reply.status_code, reply.get_json()
 
+    def second_admin(self):
+        """A second admin of the home, signed in at the private door."""
+        other = accounts.add_person(self.accounts, "osprey", "Osprey Lindqvist", is_admin=True).details["person_id"]
+        accounts.accept_invite(self.accounts, accounts.invite(self.accounts, other).details["token"], PASSWORD, "test")
+        return self.signed_in("osprey")[0]
+
     def address(self, share_id, client=None, base_url=LOCAL):
         reply = (client or self.local).get("/library/api/shares/address", base_url=base_url, query_string={"id": share_id})
         return reply.status_code, reply.get_json()
@@ -87,11 +93,7 @@ class TheAdminSharesACollection(PublicLinks):
         self.assertEqual(200, self.address(made["id"], client=self.warden, base_url=REMOTE)[0], "the admin signed in")
         for client in (self.wren, self.tern, self.signed_in("warden", app=self.app(public=True))[0]):
             self.assertEqual(403, self.address(made["id"], client=client, base_url=REMOTE)[0])
-        other = accounts.add_person(self.accounts, "osprey", "Osprey Lindqvist", is_admin=True).details["person_id"]
-        token_of_invite = accounts.invite(self.accounts, other).details["token"]
-        accounts.accept_invite(self.accounts, token_of_invite, PASSWORD, "test")
-        osprey, _ = self.signed_in("osprey")
-        self.assertEqual(404, self.address(made["id"], client=osprey, base_url=REMOTE)[0], "another admin's link")
+        self.assertEqual(404, self.address(made["id"], client=self.second_admin(), base_url=REMOTE)[0], "another admin's link")
         self.assertEqual(404, self.address("x")[0])
         key = os.path.join(self.home.data, "collections", "share-links.key")
         with open(key, "rb") as handle:
@@ -157,10 +159,10 @@ class TheAdminSharesACollection(PublicLinks):
             found = real(library, photo_ids)
             if not answers:
                 answers.append(None)
-                answers.append(share_links.update(self.library, made["id"]))   # the second press, answered first
+                answers.append(share_links.update(self.library, made["id"], "warden"))   # the second press, answered first
             return found
         with mock.patch.object(photos, "shared_photos", while_the_first_reads):
-            first = share_links.update(self.library, made["id"])
+            first = share_links.update(self.library, made["id"], "warden")
         self.assertEqual({"added": 1, "removed": 0, "count": 5}, answers[1])
         self.assertEqual({"added": 0, "removed": 0, "count": 5}, first, "the second write changed nothing")
 
@@ -190,8 +192,17 @@ class TheAdminSharesACollection(PublicLinks):
         for client in (self.wren, self.tern, self.signed_in("warden", app=self.app(public=True))[0]):
             self.assertEqual(403, self.update(made["id"], client=client, base_url=REMOTE)[0])
         self.assertEqual(200, self.update(made["id"], client=self.warden, base_url=REMOTE)[0], "the admin signed in")
+        status, said = self.update(made["id"], client=self.second_admin(), base_url=REMOTE)
+        self.assertEqual((404, share_links.NO_SUCH), (status, said["error"]), "another admin's link is not theirs to update")
         self.assertEqual(404, self.update(made["id"] + 100)[0])
         self.assertEqual(404, self.update("1")[0])
+
+    def test_a_collection_opened_tells_of_its_link_only_to_this_pc_and_an_admin_not_capped(self):
+        _token, made = self.link()
+        self.assertEqual(made["id"], self.opened(self.warden, self.beach)["link"]["id"], "the admin signed in")
+        public_admin = self.signed_in("warden", app=self.app(public=True))[0]
+        status, opened = self.get(public_admin, "/photos", base_url=REMOTE, id=str(self.beach))
+        self.assertEqual((200, None), (status, opened["link"]), "the admin capped at the public door is told nothing of it")
 
 
 if __name__ == "__main__":

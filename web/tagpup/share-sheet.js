@@ -155,8 +155,9 @@ function makeFromSheet(kept, { title, lasts, showName, passcode, make }) {
             if (!yes) { make.disabled = false; return null; }
             const body = { collection: kept.id, title: title.value, days: never ? null : Number(lasts.value), show_name: showName.checked,
                 passcode: typed || null };
+            // Refused (a live link made in another tab meanwhile, the collection deleted): the sheet shows what is there now.
             return sendShares('make', body).then(made => redraw(kept, '', made),
-                err => { make.disabled = false; tell(failureSaid(err, 'The link could not be made.')); });
+                err => redraw(kept, failureSaid(err, 'The link could not be made.')));
         });
     });
 }

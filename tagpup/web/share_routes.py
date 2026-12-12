@@ -40,8 +40,8 @@ public = Blueprint("share_links", __name__)
 robots = Blueprint("robots", __name__)
 admin = Blueprint("share_admin", __name__)
 
-#: The path every public link is under.
-PREFIX = "/s/"
+#: The path every public link is under (the private door's Door answers it 404 by the same).
+PREFIX = auth.SHARED
 #: Every /s/ answer: kept out of search engines and image search, and no address sent on from it.
 SHARE_HEADERS = (("X-Robots-Tag", "noindex, nofollow, noimageindex"), ("Referrer-Policy", "no-referrer"))
 #: How long a browser may keep a link's picture: only the browser (responses.KEPT_BY_THE_BROWSER).
@@ -262,7 +262,7 @@ def share_address():
 def share_update():
     def updated():
         body = _body()
-        return share_links.update(state.require(), body.get("id"))
+        return share_links.update(state.require(), body.get("id"), actor.login())
     return _answered(updated)
 
 

@@ -48,7 +48,7 @@ from tagpup import launcher
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
-from tagpup.services import passkeys
+from tagpup.services import passkeys, share_links
 from tagpup.web import responses, roots_ingress, security
 from tagpup.web.identity import oidc
 
@@ -222,6 +222,10 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 
+#: The path every public link is under (tagpup.web.share_routes.PREFIX).
+SHARED = "/s/"
+
+
 def need_of(rule, method):
     """What `rule` asked by `method` needs at the remote door, or None: not offered there. HEAD is GET's."""
     return NEEDS.get((rule, "GET" if method == "HEAD" else method))
@@ -248,6 +252,15 @@ def acting():
     if ACTING not in request.environ:
         request.environ[ACTING] = accounts.this_pcs_owner(accounts_file())
     return request.environ[ACTING]
+
+
+def shares_publicly():
+    """May the asker make public links and be told of them (a collection's `link`): this PC at the local door, or an
+    admin signed in at the remote door -- never one capped at the public door (Door)."""
+    if security.door() == security.LOCAL_DOOR:
+        return security.from_this_pc(request.remote_addr)
+    who = person()
+    return who is not None and who.is_admin
 
 
 def accounts_file():
@@ -357,6 +370,10 @@ class Door:
         path = environ.get("PATH_INFO") or "/"
         named = self.inner.named_in(path)
         rule = self._rule(named[1] if named else path, method)
+        if rule is None and ((named[1] if named else path) + "/").startswith(SHARED):
+            # A public link's path at a door that serves none (the private one): the plain 404 an unknown link has,
+            # never the sign-in page, whose `next=` would carry the token.
+            return _answer(start_response, "404 NOT FOUND", share_links.NO_SUCH, "text/plain; charset=utf-8")
         need = need_of(rule, method) if rule else None
         token = parse_cookie(environ).get(COOKIE)
         place = accounts_file()
