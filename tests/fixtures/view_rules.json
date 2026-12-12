@@ -41,7 +41,7 @@
   "size",
   "size-desc"
  ],
- "default_order": "taken",
+ "default_order": "taken-desc",
  "search_parts": [
   "all_of",
   "any_of",

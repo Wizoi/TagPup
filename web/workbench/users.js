@@ -3,25 +3,29 @@
  * 4): who may sign in at the remote door and their role in each library, over /api/accounts/* (tagpup/web/
  * accounts_routes.py), the admin's there and this PC's at the local door.
  *
- * With nobody yet, on this PC, it offers only "Make the admin account". Then: the people, each with a role per library
- * the picker lists (none, viewer, contributor; the admin is admin everywhere), a grant naming a library the picker
- * lists no more shown as such with Remove; New invite, Sign out everywhere and Disable, the last two asked first. Add
- * a person makes them and their invite; the one-time link is shown once, in a box with Copy, valid 7 days. Then the
- * newest events.
+ * With nobody yet, on this PC, it offers only "Make the admin account". Then three sections, in order:
  *
- * People asking to join (their own Continue with Google, docs/plans/ask-to-join-with-google.md) are listed first, each
- * headed by their email (the name Google gives beneath it: a name can imitate a relative), when they asked, a role per
- * library (none chosen: Let in is refused until one is) and Let in (POST /api/accounts/let-in, one write), Turn away
- * (Disable, asked first) or Remove (POST /api/accounts/remove-request, asked first). Those turned away are listed next,
- * with Let in (it undoes the turn away) and Remove. The table below holds everyone else.
+ * Asking to join, only while someone asks or was turned away (their own Continue with Google,
+ * docs/plans/ask-to-join-with-google.md): each headed by their email (the name Google gives beneath it: a name can
+ * imitate a relative), when they asked, a role per library (none chosen) and Let in (POST /api/accounts/let-in), Turn
+ * away (Disable, asked first) or Remove (POST /api/accounts/remove-request, asked first). Those turned away are listed
+ * next, with Let in (it undoes the turn away) and Remove.
  *
- * On this PC, "Google sign-in": the Google client's id and secret (the secret write-only: the server says only whether
- * one is set), Save and Remove, with the addresses to give the client as its redirect addresses. Each person's Email,
- * the one their Google account is matched by, is set with Email.
+ * People: one line each, their name, a short summary of their libraries and role, how they sign in (password, passkey,
+ * Google) and a chip for turned off, locked or invite pending. Pressing a line opens their details: a role per
+ * library the picker lists (a grant naming a library listed no more shown as such, with Remove), their email (the one
+ * Google matches) with Email and Clear email, "Can share publicly" (only when the reply carries may_share; never for
+ * an admin), New invite (its link shown there, once, with Copy), Sign out everywhere, Turn off, and their recent
+ * events. Add someone, above the list, is a short step flow: their name, how they sign in (their Google address, an
+ * invite link, or both), which libraries and role (none chosen), then done: the link ready to copy, or that they can
+ * Continue with Google. It is one POST /api/accounts/add (the person, their email and their invite in one reply).
+ *
+ * Sign-in settings, at the bottom and collapsed, on this PC: the Google client's id and secret (the secret write-only:
+ * the server says only whether one is set), Save and Remove, with the redirect addresses; and every recent event.
  *
  * One write at a time: a press while one is sent is told to wait, so rapid clicks post once. Each write's answer is
  * said, and the list read again, so what is shown is what the file holds; a reply to a read asked before the last is
- * dropped. A refusal is the server's sentence (a login someone has, the last admin, the file unreadable).
+ * dropped. The open person, the add flow and the open sections survive the read. A refusal is the server's sentence.
  */
 import { api } from './common/api.js';
 import { askName, askYes } from './common/dialog.js';
@@ -29,10 +33,15 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { state } from './state.js';
 
 const ROLES = [['', 'No access'], ['viewer', 'Viewer'], ['contributor', 'Contributor']];
+const RECENT_EVENTS = 8;
 
 function say(text) {
     const parts = state.users.parts;
     if (parts) parts.status.textContent = text || '';
+}
+
+function utc(at) {
+    return at.replace('T', ' ').replace('Z', ' UTC');
 }
 
 /** A request's JSON, or a rejection whose message is the server's sentence. */
@@ -42,17 +51,18 @@ function ask(path, body) {
     return api.fetch(path, options).then(res => api.answered(res, 'The server did not answer.'));
 }
 
-/** `work()` alone: refused while another write is being sent; the list read again after, whatever it answered. */
-function oneWrite(work) {
+/** `work()` alone: refused while another write is being sent; the list read again after, whatever it answered. A
+ * refusal, or the wait, is told by `tell` (the status line unless given). */
+function oneWrite(work, tell = say) {
     const u = state.users;
     if (u.busy) {
-        say('Wait for the last change to be answered.');
+        tell('Wait for the last change to be answered.');
         return Promise.resolve(null);
     }
     u.busy = true;
     return work()
         .catch(err => {
-            say(err.message || 'The server did not answer.');
+            tell(err.message || 'The server did not answer.');
             return null;
         })
         .finally(() => {
@@ -66,32 +76,39 @@ function field(label, name, type = 'text') {
     return { input, row: buildElement('label', { className: 'users-field' }, [buildElement('span', { text: label }), input]) };
 }
 
+function checkbox(label, checked, name) {
+    const input = buildElement('input', { attrs: { type: 'checkbox', name, checked } });
+    return { input, row: buildElement('label', { className: 'users-check' }, [input, buildElement('span', { text: label })]) };
+}
+
 function button(text, title, onClick, kind = 'btn-secondary') {
     const made = buildElement('button', { className: `btn ${kind}`, text, title, attrs: { type: 'button' } });
     made.addEventListener('click', onClick);
     return made;
 }
 
-/** The one-time link, shown once with Copy: what the person opens to choose their password. */
-function showLink(answer, who) {
-    const box = state.users.parts.link;
-    const input = buildElement('input', { className: 'users-link-text', attrs: { type: 'text', readonly: true, value: answer.link } });
-    const copy = button('Copy', 'Copy the link', () => {
+/** The one-time link, with Copy: what the person opens to choose their password or passkey. */
+function linkBox(answer, who) {
+    const input = buildElement('input', { className: 'users-link-text',
+        attrs: { type: 'text', readonly: true, value: answer.link, 'aria-label': `The invite link for ${who}` } });
+    const copy = button('Copy link', 'Copy the link', () => {
         input.select();
         const copied = navigator.clipboard && navigator.clipboard.writeText
             ? navigator.clipboard.writeText(answer.link) : Promise.reject(new Error('no clipboard'));
-        copied.then(() => say('The link is copied.'), () => say('Press Ctrl+C to copy the selected link.'));
-    });
-    replaceContent(box,
-        buildElement('p', { text: `The link for ${who}: it works once, and is valid 7 days. It is shown only now.` }),
+        copied.then(() => {
+            copy.textContent = 'Copied';
+            say('The link is copied.');
+        }, () => say('Press Ctrl+C to copy the selected link.'));
+    }, 'btn-primary');
+    return buildElement('div', { className: 'users-link' }, [
+        buildElement('p', { text: `The invite link for ${who}: send it to them. It works once, is valid 7 days, and is shown only now.` }),
         buildElement('div', { className: 'users-link-row' }, [input, copy]),
-        answer.note ? buildElement('p', { className: 'users-note', text: answer.note }) : null);
-    box.classList.remove('hidden');
+        answer.note ? buildElement('p', { className: 'users-note', text: answer.note }) : null]);
 }
 
 function invite(person) {
     return oneWrite(() => ask('/api/accounts/invite', { person_id: person.id }).then(answer => {
-        showLink(answer, person.display_name);
+        state.users.link = { person: person.id, answer };
         say(`A new invite for ${person.display_name}: their old link, password and sessions no longer work.`);
     }));
 }
@@ -104,12 +121,12 @@ function signOutEverywhere(person) {
     });
 }
 
-function disable(person) {
-    return askYes(`Disable ${person.display_name}? They can no longer sign in, and are signed out everywhere.`,
-        { yes: 'Disable' }).then(yes => {
+function turnOff(person) {
+    return askYes(`Turn ${person.display_name} off? They can no longer sign in, and are signed out everywhere.`,
+        { yes: 'Turn off' }).then(yes => {
         if (!yes) return null;
         return oneWrite(() => ask('/api/accounts/disable', { person_id: person.id })
-            .then(() => say(`${person.display_name} is disabled.`)));
+            .then(() => say(`${person.display_name} is turned off.`)));
     });
 }
 
@@ -126,14 +143,16 @@ function roleSelect(role, onChange) {
     return select;
 }
 
+function grantRow(name, select) {
+    return buildElement('label', { className: 'users-grant' }, [buildElement('span', { text: name }), select]);
+}
+
 function rolesOf(person, libraries) {
-    if (person.admin) return [buildElement('span', { text: 'Admin, every library' })];
+    if (person.admin) return [buildElement('p', { text: 'Admin, every library' })];
     const held = new Map(person.grants.filter(grant => grant.name !== null).map(grant => [grant.name, grant]));
     const rows = libraries.map(library => {
         const grant = held.get(library.name);
-        const role = grant ? grant.role : '';
-        return buildElement('label', { className: 'users-grant' }, [buildElement('span', { text: library.name }),
-            roleSelect(role, value => setRole(person, library.file, value))]);
+        return grantRow(library.name, roleSelect(grant ? grant.role : '', value => setRole(person, library.file, value)));
     });
     for (const grant of person.grants.filter(g => g.name === null)) {
         rows.push(buildElement('div', { className: 'users-grant users-gone' }, [
@@ -143,15 +162,29 @@ function rolesOf(person, libraries) {
     return rows;
 }
 
-function stateOf(person) {
-    if (person.disabled) return `Disabled ${person.disabled.slice(0, 10)}`;
-    const words = [];
-    if (person.locked) words.push('Locked for a while after failed sign-ins');
-    // A person who accepted their invite with a passkey has no password: invited and waiting only with neither.
-    if (!person.has_password && !person.passkeys) words.push('Invited, no password yet');
-    if (person.passkeys) words.push(person.passkeys === 1 ? '1 passkey' : `${person.passkeys} passkeys`);
-    words.push(person.last_seen ? `Last seen ${person.last_seen.replace('T', ' ').replace('Z', ' UTC')}` : 'Never signed in');
-    return words.join('. ');
+function librariesSummary(person) {
+    if (person.admin) return 'Admin, every library';
+    const listed = person.grants.filter(g => g.name !== null).map(g => `${g.name} (${g.role})`);
+    const gone = person.grants.length - listed.length;
+    if (gone) listed.push(gone === 1 ? '1 library not listed' : `${gone} libraries not listed`);
+    return listed.join(', ') || 'No library yet';
+}
+
+function waysIn(person) {
+    const ways = [];
+    if (person.has_password) ways.push('password');
+    if (person.passkeys) ways.push(person.passkeys === 1 ? '1 passkey' : `${person.passkeys} passkeys`);
+    if (person.email) ways.push('Google');
+    return ways.length ? `Signs in with ${ways.join(', ')}` : 'No way in yet';
+}
+
+/** [words, class] of the chip a person's line carries, or null. Invited and waiting only with no password, no passkey
+ * (one who accepted with a passkey has no password) and never signed in (Google needs neither). */
+function chipOf(person) {
+    if (person.disabled) return [`Turned off ${person.disabled.slice(0, 10)}`, 'users-chip-off'];
+    if (person.locked) return ['Locked for a while', 'users-chip-warn'];
+    if (!person.has_password && !person.passkeys && !person.last_seen) return ['Invite pending', 'users-chip-wait'];
+    return null;
 }
 
 function setEmail(person) {
@@ -171,6 +204,25 @@ function clearEmail(person) {
         return oneWrite(() => ask('/api/accounts/email', { person_id: person.id, email: '' })
             .then(answer => say(answer.changed ? `${person.display_name}'s email is cleared.` : 'Nothing to change.')));
     });
+}
+
+/** "Can share publicly": shown only when the reply carries may_share (a server without the route sends none), never
+ * for an admin; a refusal is said and the switch put back. */
+function shareSwitch(person) {
+    if (person.admin || typeof person.may_share !== 'boolean') return null;
+    const box = checkbox('Can share publicly', person.may_share, 'may_share');
+    box.input.addEventListener('change', () => {
+        const wanted = box.input.checked;
+        oneWrite(() => ask('/api/accounts/may-share', { id: person.id, may_share: wanted }).then(answer => say(
+            !answer.changed ? 'Nothing to change.'
+                : wanted ? `${person.display_name} can share publicly.` : `${person.display_name} can no longer share publicly.`)),
+        message => {
+            box.input.checked = !wanted;
+            say(message);
+        });
+    });
+    return buildElement('div', { className: 'person-share-slot' }, [box.row,
+        buildElement('p', { className: 'users-muted', text: 'They may make public links to photos they can see.' })]);
 }
 
 function turnAway(person) {
@@ -201,20 +253,19 @@ function asker(person, libraries) {
         oneWrite(() => ask('/api/accounts/let-in', { person_id: person.id, grants })
             .then(answer => say(answer.changed ? `${person.email} is let in.` : 'Nothing to change.')));
     }, 'btn-primary');
-    const when = person.asked.replace('T', ' ').replace('Z', ' UTC');
+    const when = utc(person.asked);
     return buildElement('div', { className: 'users-asker', data: { person: person.id } }, [
         buildElement('p', {}, [buildElement('strong', { text: person.email || person.login }), buildElement('br'),
             buildElement('span', { className: 'users-muted', text: `Google's name for them: ${person.display_name}; `
                 + (person.disabled ? `turned away, asked ${when}` : `asked ${when}`) })]),
-        ...roles.map(({ library, select }) => buildElement('label', { className: 'users-grant' },
-            [buildElement('span', { text: library.name }), select])),
+        ...roles.map(({ library, select }) => grantRow(library.name, select)),
         buildElement('div', { className: 'users-actions' }, [letIn,
             ...(person.disabled ? [] : [button('Turn away', "They are told the admin hasn't let them in", () => turnAway(person))]),
             button('Remove', 'Delete their request: their name and email are kept no longer', () => removeRequest(person))]),
     ]);
 }
 
-/** The people who asked to join, first: those asking, then those turned away. */
+/** The people who asked to join, first: those asking, then those turned away; nothing while there are none. */
 function askingList(asked, libraries) {
     const asking = asked.filter(person => !person.disabled);
     const away = asked.filter(person => person.disabled);
@@ -227,59 +278,213 @@ function askingList(asked, libraries) {
     ]);
 }
 
-function personRow(person, data) {
-    const you = person.id === data.you ? ' (you)' : '';
+function eventLine(event, names) {
+    return buildElement('li', {}, [
+        buildElement('span', { className: 'users-muted', text: event.at.replace('T', ' ').replace('Z', '') }),
+        names ? ` ${names.get(event.person_id) || 'someone unknown'}: ${event.kind}` : ` ${event.kind}`,
+        event.detail ? ` (${event.detail})` : '', event.address ? `, from ${event.address}` : '']);
+}
+
+/** A person's details: libraries and roles, email, the share switch, the invite and its link, their recent events. */
+function details(person, all) {
+    const u = state.users;
+    const link = u.link && u.link.person === person.id ? linkBox(u.link.answer, person.display_name) : null;
     const actions = person.disabled ? [] : [
-        button('Email', 'The email their Google account is matched by', () => setEmail(person)),
-        ...(person.email ? [button('Clear email', 'Continue with Google no longer signs them in', () => clearEmail(person))] : []),
         button('New invite', 'A new one-time link: their password, passkeys and sessions end; Continue with Google by '
             + 'their email still works until the email is cleared', () => invite(person)),
         button('Sign out everywhere', 'End every session of theirs', () => signOutEverywhere(person)),
-        button('Disable', 'They can no longer sign in', () => disable(person)),
+        button('Turn off', 'They can no longer sign in', () => turnOff(person)),
     ];
-    return buildElement('tr', { data: { person: person.id } }, [
-        buildElement('td', {}, [buildElement('strong', { text: person.display_name + you }), buildElement('br'),
-            buildElement('span', { className: 'users-muted', text: person.login })]),
-        buildElement('td', { text: person.email || '' }),
-        buildElement('td', {}, rolesOf(person, data.libraries)),
-        buildElement('td', { text: stateOf(person) }),
-        buildElement('td', {}, [buildElement('div', { className: 'users-actions' }, actions)]),
+    const emailActions = person.disabled ? [] : [
+        button(person.email ? 'Change email' : 'Email', 'The email their Google account is matched by', () => setEmail(person)),
+        ...(person.email ? [button('Clear email', 'Continue with Google no longer signs them in', () => clearEmail(person))] : []),
+    ];
+    const theirs = all.events.filter(event => event.person_id === person.id).slice(0, RECENT_EVENTS);
+    return buildElement('div', { className: 'users-details' }, [
+        buildElement('h4', { text: 'Libraries and roles' }), ...rolesOf(person, all.data.libraries),
+        buildElement('h4', { text: 'Email, for Continue with Google' }),
+        buildElement('div', { className: 'users-actions' }, [
+            buildElement('span', { className: 'users-email', text: person.email || 'None: Google does not sign them in.' }),
+            ...emailActions]),
+        shareSwitch(person),
+        buildElement('h4', { text: 'Signing in' }),
+        buildElement('p', { className: 'users-muted', text: `${person.login}. `
+            + (person.last_seen ? `Last seen ${utc(person.last_seen)}` : 'Never signed in') }),
+        actions.length ? buildElement('div', { className: 'users-actions' }, actions) : null,
+        link,
+        buildElement('h4', { text: 'Recent' }),
+        theirs.length ? buildElement('ul', { className: 'users-events users-person-events' }, theirs.map(e => eventLine(e, null)))
+            : buildElement('p', { className: 'users-muted', text: 'Nothing yet.' }),
     ]);
 }
 
-function peopleTable(data) {
-    return buildElement('table', { className: 'users-table' }, [
-        buildElement('thead', {}, [buildElement('tr', {},
-            ['Name', 'Email', 'Role per library', 'State', ''].map(text => buildElement('th', { text })))]),
-        buildElement('tbody', {}, data.people.filter(person => !person.asked)
-            .map(person => personRow(person, data))),
+function personItem(person, all) {
+    const u = state.users;
+    const open = u.selected === person.id;
+    const chip = chipOf(person);
+    const you = person.id === all.data.you ? ' (you)' : '';
+    const head = buildElement('button', { className: 'users-person-head', attrs: { type: 'button', 'aria-expanded': String(open) } }, [
+        buildElement('span', { className: 'users-person-name' }, [buildElement('strong', { text: person.display_name + you }),
+            chip ? buildElement('span', { className: `users-chip ${chip[1]}`, text: chip[0] }) : null]),
+        buildElement('span', { className: 'users-muted', text: librariesSummary(person) }),
+        buildElement('span', { className: 'users-muted', text: waysIn(person) }),
     ]);
+    head.addEventListener('click', () => {
+        u.selected = u.selected === person.id ? null : person.id;
+        render();
+    });
+    return buildElement('li', { className: open ? 'users-person open' : 'users-person', data: { person: person.id } },
+        [head, open ? details(person, all) : null]);
 }
 
-/** Add a person: login, name, email, a role per library; their link shown once. */
-function addForm(libraries) {
-    const login = field('Login', 'login');
-    const name = field('Display name', 'display_name');
-    const email = field('Email (optional)', 'email', 'email');
-    const roles = libraries.map(library => ({ library, select: roleSelect('', null) }));
-    const add = button('Add and invite', 'Add the person and make their one-time link', () => {
-        const grants = {};
-        for (const { library, select } of roles) if (select.value) grants[library.file] = select.value;
-        const who = name.input.value.trim();
-        oneWrite(() => ask('/api/accounts/add', { login: login.input.value, display_name: who, email: email.input.value, grants })
-            .then(answer => {
-                showLink(answer, who);
-                say(`${who} is added.`);
-                for (const input of [login.input, name.input, email.input]) input.value = '';
-            }));
-    }, 'btn-primary');
-    return buildElement('section', { className: 'users-add' }, [
-        buildElement('h3', { text: 'Add a person' }), login.row, name.row, email.row,
-        ...roles.map(({ library, select }) => buildElement('label', { className: 'users-grant' },
-            [buildElement('span', { text: library.name }), select])),
-        add,
-    ]);
+// --- Add someone: name, ways in, libraries, done ---
+
+/** A login made of their name, one no one listed has. */
+function loginFor(name) {
+    const stem = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+        .replace(/[^\p{L}\p{N}._-]+/gu, '.').replace(/^\.+|\.+$/g, '').slice(0, 60) || 'guest';
+    const taken = new Set(state.users.all.data.people.map(person => person.login.toLowerCase()));
+    let login = stem;
+    for (let n = 2; taken.has(login); n += 1) login = `${stem}${n}`;
+    return login;
 }
+
+function startAdding() {
+    state.users.flow = { step: 1, name: '', login: '', loginEdited: false, google: false, email: '', invite: false,
+        grants: {}, sending: false, problem: '', result: null };
+    render();
+    renderFlow();
+}
+
+function closeFlow() {
+    state.users.flow = null;
+    renderFlow();
+    render();
+}
+
+/** Back and Next of a step; each acts only for the step it was made for, so a rapid second press does nothing. */
+function stepButtons(f, collect, onNext, nextText = 'Next') {
+    const step = f.step;
+    const guard = act => () => {
+        if (state.users.flow !== f || f.step !== step || f.sending) return;
+        collect();
+        f.problem = '';
+        act();
+    };
+    return buildElement('div', { className: 'users-actions' }, [
+        button(step === 1 ? 'Cancel' : 'Back', '', guard(() => {
+            if (step === 1) closeFlow();
+            else {
+                f.step -= 1;
+                renderFlow();
+            }
+        })),
+        button(nextText, '', guard(onNext), 'btn-primary')]);
+}
+
+function refuse(f, problem) {
+    f.problem = problem;
+    renderFlow();
+}
+
+function nameStep(f) {
+    const name = field('Their name, as the family knows them', 'display_name');
+    const login = field('Their login, for a password (made from the name)', 'login');
+    name.input.value = f.name;
+    login.input.value = f.login;
+    name.input.addEventListener('input', () => {
+        if (!f.loginEdited) login.input.value = loginFor(name.input.value);
+    });
+    login.input.addEventListener('input', () => { f.loginEdited = true; });
+    const collect = () => {
+        f.name = name.input.value.trim();
+        f.login = f.loginEdited ? login.input.value.trim() : loginFor(f.name);
+    };
+    return [name.row, login.row, stepButtons(f, collect, () => {
+        if (!f.name) return refuse(f, 'Their name, please.');
+        f.step = 2;
+        return renderFlow();
+    })];
+}
+
+function waysStep(f) {
+    const google = checkbox('With Google: they press Continue with Google', f.google, 'google');
+    const email = field('Their Google address', 'email', 'email');
+    email.input.value = f.email;
+    const link = checkbox('With an invite link you send them: they choose a password or a passkey', f.invite, 'invite');
+    const collect = () => {
+        f.google = google.input.checked;
+        f.email = email.input.value.trim();
+        f.invite = link.input.checked;
+    };
+    return [buildElement('p', { text: `How will ${f.name} sign in? Either, or both.` }), google.row, email.row, link.row,
+        stepButtons(f, collect, () => {
+            if (!f.google && !f.invite) return refuse(f, 'Choose Google, an invite link, or both.');
+            if (f.google && !f.email) return refuse(f, 'Their Google address, please.');
+            f.step = 3;
+            return renderFlow();
+        })];
+}
+
+function librariesStep(f) {
+    const roles = state.users.all.data.libraries.map(library => ({ library, select: roleSelect(f.grants[library.file] || '', null) }));
+    const collect = () => {
+        f.grants = {};
+        for (const { library, select } of roles) if (select.value) f.grants[library.file] = select.value;
+    };
+    return [buildElement('p', { text: `Which libraries may ${f.name} see, and may they change them?` }),
+        ...roles.map(({ library, select }) => grantRow(library.name, select)),
+        stepButtons(f, collect, () => send(f), f.sending ? 'Adding...' : `Add ${f.name}`)];
+}
+
+/** The one write: the person, their email and their invite. A refusal stays on this step with the server's sentence;
+ * the list is read again whatever happened, so anything done is listed. */
+function send(f) {
+    f.sending = true;
+    renderFlow();
+    const body = { login: f.login, display_name: f.name, email: f.google ? f.email : '', grants: { ...f.grants } };
+    return oneWrite(() => ask('/api/accounts/add', body).then(answer => {
+        f.result = answer;
+        f.step = 4;
+        say(`${f.name} is added.`);
+    }), message => { f.problem = `${message} Anything already done is listed under People.`; })
+        .then(() => {
+            f.sending = false;
+            renderFlow();
+        });
+}
+
+function doneStep(f) {
+    const google = state.users.all.providers && state.users.all.providers.providers;
+    return [
+        f.invite ? linkBox(f.result, f.name) : null,
+        f.google ? buildElement('p', { className: 'users-done-google', text: `${f.name} can now Continue with Google at ${f.email}.` }) : null,
+        f.google && google && !google.google
+            ? buildElement('p', { className: 'users-note', text: 'Google sign-in is not set up yet: see Sign-in settings below.' }) : null,
+        buildElement('div', { className: 'users-actions' }, [button('Done', '', closeFlow, 'btn-primary'),
+            button('Add another', '', startAdding)]),
+    ];
+}
+
+function renderFlow() {
+    const u = state.users;
+    const box = u.parts && u.parts.flow;
+    if (!box) return;
+    const f = u.flow;
+    if (!f) {
+        replaceContent(box);
+        box.classList.add('hidden');
+        return;
+    }
+    box.classList.remove('hidden');
+    const steps = [null, nameStep, waysStep, librariesStep, doneStep];
+    replaceContent(box,
+        buildElement('h3', { text: f.step < 4 ? `Add someone: step ${f.step} of 3` : `${f.name} is added` }),
+        ...steps[f.step](f),
+        f.problem ? buildElement('p', { className: 'users-problem', attrs: { role: 'alert' }, text: f.problem }) : null);
+}
+
+// --- Sign-in settings ---
 
 /** "Google sign-in", on this PC: the client's id and secret saved (the secret never shown back), or removed. */
 function googleForm(answer) {
@@ -300,12 +505,21 @@ function googleForm(answer) {
             return oneWrite(() => ask('/api/accounts/sign-in-providers/remove', { provider: 'google' })
                 .then(() => say('Google sign-in is removed.')));
         }));
-    return buildElement('section', { className: 'users-add users-google' }, [
-        buildElement('h3', { text: 'Google sign-in' }),
+    return buildElement('div', { className: 'users-form users-google' }, [
+        buildElement('h4', { text: 'Google sign-in' }),
         buildElement('p', { text: set ? 'Family whose email is set can Continue with Google.'
             : 'Not set: the sign-in page offers passwords and passkeys only.' }),
         buildElement('p', { className: 'users-muted', text: `Redirect addresses for the Google client: ${answer.redirect_uris.join(', ') || 'none (no remote name is set)'}` }),
         clientId.row, secret.row, buildElement('div', { className: 'users-actions' }, set ? [save, remove] : [save])]);
+}
+
+/** A collapsed section, kept open or shut across the reads by `key` in state.users.open. */
+function folded(key, className, summary, children) {
+    const open = state.users.open;
+    const box = buildElement('details', { className, attrs: { open: Boolean(open[key]) } },
+        [buildElement('summary', { text: summary }), ...children]);
+    box.addEventListener('toggle', () => { open[key] = box.open; });
+    return box;
 }
 
 /** The first account, an admin, on this PC: offered only while nobody has one. */
@@ -316,19 +530,36 @@ function firstAdminForm() {
     const make = button('Make the admin account', 'The first account, an admin of every library', () =>
         oneWrite(() => ask('/api/accounts/first-admin', { login: login.input.value, display_name: name.input.value,
             password: password.input.value }).then(() => say('The admin account is made.'))), 'btn-primary');
-    return buildElement('section', { className: 'users-add' }, [
+    return buildElement('section', { className: 'users-form' }, [
         buildElement('h3', { text: 'Make the admin account' }),
         buildElement('p', { text: 'Nobody can sign in from away from this PC yet. The first account is its admin.' }),
         login.row, name.row, password.row, make]);
 }
 
-function eventList(events, people) {
-    const names = new Map(people.map(person => [person.id, person.login]));
-    if (!events.length) return buildElement('p', { className: 'users-muted', text: 'Nothing has happened yet.' });
-    return buildElement('ul', { className: 'users-events' }, events.map(event => buildElement('li', {}, [
-        buildElement('span', { className: 'users-muted', text: event.at.replace('T', ' ').replace('Z', '') }),
-        ` ${names.get(event.person_id) || 'someone unknown'}: ${event.kind}`,
-        event.detail ? ` (${event.detail})` : '', event.address ? `, from ${event.address}` : ''])));
+/** The sections from the last read; the add flow's box is moved in, not made again. */
+function render() {
+    const u = state.users;
+    if (!u.parts || !u.all) return;
+    const { data, events, providers } = u.all;
+    if (data.first_admin) {
+        replaceContent(u.parts.body, firstAdminForm());
+        return;
+    }
+    const people = data.people.filter(person => !person.asked);
+    if (u.selected !== null && !people.some(person => person.id === u.selected)) u.selected = null;
+    const names = new Map(data.people.map(person => [person.id, person.login]));
+    replaceContent(u.parts.body,
+        askingList(data.people.filter(person => person.asked), data.libraries),
+        buildElement('section', { className: 'users-people-section' }, [
+            buildElement('div', { className: 'users-section-head' }, [buildElement('h3', { text: `People (${people.length})` }),
+                u.flow ? null : button('Add someone', 'Add a person, step by step', startAdding, 'btn-primary')]),
+            u.parts.flow,
+            buildElement('ul', { className: 'users-people' }, people.map(person => personItem(person, u.all)))]),
+        folded('settings', 'users-settings', 'Sign-in settings', [
+            providers ? googleForm(providers) : null,
+            buildElement('h4', { text: 'Everything that happened lately' }),
+            events.length ? buildElement('ul', { className: 'users-events' }, events.map(event => eventLine(event, names)))
+                : buildElement('p', { className: 'users-muted', text: 'Nothing has happened yet.' })]));
 }
 
 /** The people and the events read again; a reply to a read asked before the last is dropped. */
@@ -340,11 +571,8 @@ export function readUsers() {
         (data.this_pc && !data.first_admin ? ask('/api/accounts/sign-in-providers') : Promise.resolve(null))
             .then(providers => [data, answer, providers])).then(([data, answer, providers]) => {
         if (read !== u.reads || !u.parts) return;
-        const body = data.first_admin ? [firstAdminForm()]
-            : [askingList(data.people.filter(person => person.asked), data.libraries),
-                peopleTable(data), addForm(data.libraries), providers ? googleForm(providers) : null,
-                buildElement('h3', { text: 'What happened' }), eventList(answer.events, data.people)];
-        replaceContent(u.parts.body, ...body);
+        u.all = { data, events: answer.events, providers };
+        render();
     }).catch(err => {
         if (read !== u.reads || !u.parts) return;
         replaceContent(u.parts.body, buildElement('p', { className: 'users-problem', text: err.message || 'Could not read the accounts.' }));
@@ -353,16 +581,17 @@ export function readUsers() {
 
 function showUsers(main) {
     const status = buildElement('p', { className: 'users-status', attrs: { role: 'status' } });
-    const link = buildElement('div', { className: 'users-link hidden' });
+    const flow = buildElement('div', { className: 'users-flow hidden' });
     const body = buildElement('div', { className: 'users-body' }, [buildElement('p', { text: 'Reading the accounts...' })]);
-    Object.assign(state.users, { parts: { status, link, body }, busy: false });
-    main.append(buildElement('div', { className: 'users-page' }, [buildElement('h2', { text: 'Users' }), status, link, body]));
+    Object.assign(state.users, { parts: { status, flow, body }, busy: false, all: null, selected: null, link: null,
+        flow: null, open: {} });
+    main.append(buildElement('div', { className: 'users-page' }, [buildElement('h2', { text: 'Users' }), status, body]));
     readUsers();
 }
 
-/** Leaving forgets the link box: it is shown once. */
+/** Leaving forgets the links and the flow: a link is shown once. */
 function usersLeaving(go) {
-    state.users.parts = null;
+    Object.assign(state.users, { parts: null, link: null, flow: null, all: null });
     go();
 }
 

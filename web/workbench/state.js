@@ -65,8 +65,18 @@ export const state = {
         reads: 0,
         /** A write being sent: one at a time. */
         busy: false,
-        /** The view's parts: { status, link, body }. */
+        /** The view's parts: { status, flow, body }. */
         parts: null,
+        /** The last read: { data, events, providers }; the sections are drawn from it. */
+        all: null,
+        /** The person whose details are open, by id, or null. */
+        selected: null,
+        /** The last invite's link, { person, answer }: shown in their details until the view is left. */
+        link: null,
+        /** Add someone, while it is open: { step, name, login, google, email, invite, grants, sending, problem }. */
+        flow: null,
+        /** The collapsed sections opened, by key. */
+        open: {},
     },
     /** Public links (links.js), while its view is shown. */
     links: {

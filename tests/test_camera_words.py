@@ -51,7 +51,8 @@ class Cameras(unittest.TestCase):
         self.xmp_only = vl.photo("Trip", "e.jpg", fields={"XMP:Make": "Lanternfly", "XMP:Model": "Kite 2"})
 
     def found(self, text, **parts):
-        return library_view.ids(self.vl.library, "search", words(text, **parts))["ids"]
+        """The photos the words find, oldest first."""
+        return library_view.ids(self.vl.library, "search", words(text, **parts), order="taken")["ids"]
 
 
 class WhatTheWordsFind(Cameras):

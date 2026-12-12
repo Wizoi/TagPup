@@ -37,7 +37,7 @@ class AWindowAcrossTheYears(unittest.TestCase):
     def grid(self, window, kind="day"):
         """The window's ids as the grid gets them, in its order, after checking the total it is told is the list and the
         store's count (what a count beside it says)."""
-        found = library_view.ids(self.vl.library, kind, window)
+        found = library_view.ids(self.vl.library, kind, window, order="taken")
         self.assertEqual(found["total"], len(found["ids"]), "the total the page is told is the list it gets")
         conn = db.connect(db.readonly_uri(self.vl.path), uri=True)
         try:

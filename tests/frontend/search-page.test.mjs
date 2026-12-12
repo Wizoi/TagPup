@@ -270,7 +270,7 @@ describe("words, Enter, and the address", () => {
     ctx.document.getElementById("btn-sort-by").click();
     ctx.document.querySelector('#sort-menu [data-field="name"]').click();
     await ctx.settle();
-    assert.equal(ctx.state.library.order, "name");
+    assert.equal(ctx.state.library.order, "name", "the field chosen, A to Z");
     assert.equal(ctx.window.history.state.searchBack, 2);
     const went = [];
     ctx.window.history.go = (delta) => went.push(delta);
