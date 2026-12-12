@@ -4,7 +4,7 @@ import { compareTagNames, personLabelOf, personTitleOf } from './common/vocabula
 import { state } from './state.js';
 import {
     btnRenamePerson, emptyState, faceMatchingContent, inputReassignName, listStats,
-    matchingFacesGrid, matchingPersonCount, modeSelect, panelContent, photoList,
+    matchingFacesGrid, matchingPersonCount, panelContent, photoList,
     photoSearch, tabLowConf, tabMatches, tabOutliers,
 } from './elements.js';
 import { BUCKET, isBucket } from './rules.js';
@@ -12,6 +12,7 @@ import { updateURLParams } from './shared.js';
 import { clearFaceDetails, updateMatchingSelectionUI } from './selection.js';
 import { clearGridPlaceholders, showGridPlaceholders, tabNames, updateTabLabels } from './grid-parts.js';
 import { renderPersonFaces } from './grid.js';
+import { PEOPLE_LISTS, peopleIn, readPeopleList, readTabCounts } from './tabs.js';
 
 const matchingPersonName = document.getElementById('matching-person-name');
 const peopleView = document.getElementById('people-view');
@@ -51,11 +52,9 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
         photoList.innerHTML = '';
     }
     
-    const mode = modeSelect.value;
-    const apiPath = (mode === 'unmatched-faces')
-        ? '/api/unmatched-faces/people'
-        : '/api/people-with-counts';
+    const mode = state.mode;
 
+    showPeopleSort();
     const signal = state.sidebarAbortController.signal;
     // The faces are asked for only when the list is drawn by them, and a failed ask draws
     // placeholders: the names and counts are what the list is for.
@@ -66,38 +65,41 @@ export function fetchPeopleWithCounts(isSilent = false, keepTab = false) {
             .catch(() => ({}))
         : Promise.resolve(null);
 
-    api.fetch(apiPath, { signal })
-        .then(res => {
-            if (!res.ok) throw new Error('Network response was not ok');
-            return res.json();
-        })
+    // The list read by tabs.js, which counts its tab from it: one already on its way for the counts is taken, unless this
+    // is a read after a write (silent). A list asked for since -- another mode, the list again -- is the one drawn.
+    readPeopleList(mode, { fresh: isSilent })
         .then(data => faces.then(personFaces => {
+            if (signal.aborted) return;
             state.allPeopleWithCounts = data;
             if (personFaces) state.personFaces = personFaces;
             renderPeopleList(keepTab);
+            // The other tabs' counts, once the list asked for first has answered.
+            readTabCounts();
         }))
         .catch(err => {
-            if (err.name === 'AbortError') return;
+            if (signal.aborted || err.name === 'AbortError') return;
             console.error('Error fetching people with counts:', err);
             listStats.textContent = 'Error loading people';
         });
 }
 
-//: Remembered, because it is a standing preference about how you read the list
+//: Remembered for each list, because it is a standing preference about how you read it
 //: rather than a per-visit decision.
-const PEOPLE_SORT_KEY = 'tagtuner.peopleSort';
+//: {mode: 'count' | 'name'}, as JSON: one key, so storage keys stay constants (a-written-photos-copies-have-one-writer).
+const PEOPLE_SORTS_KEY = 'tagtuner.peopleSorts';
 const peopleSort = document.getElementById('people-sort');
+const PEOPLE_SORTS = ['count', 'name'];
 const PEOPLE_VIEW_KEY = 'tagtuner.peopleView';
 
 // By face is Review People's: Identify Faces' names are candidates, and its buckets have no face.
 function showingFaces() {
-    return state.peopleView === 'face' && modeSelect.value === 'face-matching';
+    return state.peopleView === 'face' && state.mode === 'face-matching';
 }
 
 // The By name / By face choice is offered in Review People alone.
 export function showPeopleViewChoice() {
     if (!peopleView) return;
-    peopleView.classList.toggle('hidden', modeSelect.value !== 'face-matching');
+    peopleView.classList.toggle('hidden', state.mode !== 'face-matching');
     const byFace = state.peopleView === 'face';
     peopleViewName.classList.toggle('active', !byFace);
     peopleViewFace.classList.toggle('active', byFace);
@@ -140,13 +142,24 @@ function personFaceCard(person, li) {
     return crop;
 }
 
-function currentPeopleSort() {
-    if (peopleSort && peopleSort.value) return peopleSort.value;
+/** The order of the mode's list: the one last chosen for it, else the list's first (tabs.js PEOPLE_LISTS). */
+function currentPeopleSort(mode = state.mode) {
     try {
-        return localStorage.getItem(PEOPLE_SORT_KEY) || 'count';
-    } catch (e) {
-        return 'count';
-    }
+        const saved = (JSON.parse(localStorage.getItem(PEOPLE_SORTS_KEY)) || {})[mode];
+        if (PEOPLE_SORTS.includes(saved)) return saved;
+    } catch (e) { /* not remembered, then */ }
+    return PEOPLE_LISTS[mode].firstOrder;
+}
+
+/** The order select set for the mode's list -- its order, and its count order's words -- and hidden where photos are listed. */
+export function showPeopleSort() {
+    if (!peopleSort) return;
+    const list = PEOPLE_LISTS[state.mode];
+    peopleSort.classList.toggle('hidden', !list);
+    if (!list) return;
+    const byCount = peopleSort.querySelector('option[value="count"]');
+    [byCount.textContent, byCount.title] = list.countOrder;
+    peopleSort.value = currentPeopleSort();
 }
 
 /**
@@ -187,7 +200,8 @@ function renderPeopleList(keepTab = false) {
         return;
     }
 
-    listStats.textContent = `Found ${state.allPeopleWithCounts.length} person(s)`;
+    // The people, less the buckets: the number the list's tab says (tabs.js peopleIn).
+    listStats.textContent = `Found ${peopleIn(state.allPeopleWithCounts)} person(s)`;
 
     // Apply filter directly in case search has value
     const query = photoSearch.value.toLowerCase();
@@ -222,7 +236,7 @@ function renderPeopleList(keepTab = false) {
         badge.style.color = 'var(--text-secondary)';
         badge.style.backgroundColor = 'var(--bg-tertiary)';
         badge.style.border = '1px solid var(--border-color)';
-        if (modeSelect.value === 'unmatched-faces') {
+        if (state.mode === 'unmatched-faces') {
             // The catch-all buckets count faces, because a face is the unit of
             // work in them -- one photo of a start line holds thirty. Saying
             // "photos" there put a number in the sidebar that read as a
@@ -269,8 +283,19 @@ function renderPeopleList(keepTab = false) {
             state.activePersonName = null;
             state.activePersonId = null;
             updateURLParams();
+            // Nobody this list holds is chosen: no grid of theirs stays on screen, nor one on its way to it.
+            if (state.detailsAbortController) state.detailsAbortController.abort();
+            state.loadingPersonName = null;
+            showNoPerson();
         }
     }
+}
+
+/** The panel with nobody chosen: no grid, and the sentence saying to choose someone. */
+export function showNoPerson() {
+    faceMatchingContent.classList.add('hidden');
+    panelContent.classList.add('hidden');
+    emptyState.classList.remove('hidden');
 }
 
 // Select a person to display their face matches. `personId` is the id of their node when the list gave one; without it a name
@@ -299,7 +324,7 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
     state.selectedFaceIds = [];
     state.activePersonFaces = [];
     
-    const mode = modeSelect.value;
+    const mode = state.mode;
     const tabMatches = document.getElementById('tab-matches');
     const tabOutliers = document.getElementById('tab-outliers');
     const tabLowConf = document.getElementById('tab-low-conf');
@@ -455,7 +480,8 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
             renderPersonFaces(state.activePersonFaces);
         })
         .catch(err => {
-            stopGridBuildProgress();
+            // The progress of the load still current: a load replaced by the next one's leaves that one's poll running.
+            if (state.detailsAbortController === load) stopGridBuildProgress();
             // Only if it is still this load: an aborted one was replaced by the next.
             if (state.loadingPersonName === key && err.name !== 'AbortError') state.loadingPersonName = null;
             // Given up with nothing in its place (the list read again), or failed: no placeholders left standing. A load
@@ -531,16 +557,12 @@ export function wirePeople() {
         showPeopleViewChoice();
     }
     if (peopleSort) {
-        try {
-            const saved = localStorage.getItem(PEOPLE_SORT_KEY);
-            // Only a choice the list offers; the first visit has none and starts on Name (A-Z) (#793).
-            if (saved && [...peopleSort.options].some(o => o.value === saved)) peopleSort.value = saved;
-        } catch (e) { /* the preference just will not stick */ }
-
+        showPeopleSort();
         peopleSort.addEventListener('change', () => {
             try {
-                localStorage.setItem(PEOPLE_SORT_KEY, peopleSort.value);
-            } catch (e) { /* as above */ }
+                const sorts = JSON.parse(localStorage.getItem(PEOPLE_SORTS_KEY)) || {};
+                localStorage.setItem(PEOPLE_SORTS_KEY, JSON.stringify({ ...sorts, [state.mode]: peopleSort.value }));
+            } catch (e) { /* the preference just will not stick */ }
             // Keep the tab, so re-ordering the list does not throw away the view.
             renderPeopleList(true);
         });

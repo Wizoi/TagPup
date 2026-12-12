@@ -368,7 +368,7 @@ function tunerServer() {
       faces: [{ id: 41, box: [10, 10, 40, 40], name: null, excluded: false, max_similarity: 0 }],
     }))
     .on("/api/face-matches", { matches: [] })
-    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 3, unit: "face" },
+    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 3, unit: "face", photos: 3 },
                                         { name: "Ungrouped", count: 2, unit: "face" }])
     .on("/api/unmatched-faces/person-matches", {
       faces: [1, 2, 3].map((id) => ({

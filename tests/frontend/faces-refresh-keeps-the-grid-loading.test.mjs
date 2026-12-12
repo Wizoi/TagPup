@@ -40,7 +40,7 @@ describe("a refresh does not cancel the grid being loaded", () => {
     const kiraGate = gate();
     const server = new FakeServer()
       .on("/api/unmatched-faces/people", [
-        { name: "Unknown Faces", count: 2, unit: "face" },
+        { name: "Unknown Faces", count: 2, unit: "face", photos: 2 },
         { name: "Kira Bao", count: 1, unit: "face" },
       ])
       .on("/api/unmatched-faces/person-matches", (url) =>

@@ -1,6 +1,5 @@
 // The page's elements that more than one feature reaches.
 // DOM Elements
-export const modeSelect = document.getElementById('tuner-mode');
 export const photoSearch = document.getElementById('photo-search');
 export const photoList = document.getElementById('photo-list');
 export const listStats = document.getElementById('list-stats');

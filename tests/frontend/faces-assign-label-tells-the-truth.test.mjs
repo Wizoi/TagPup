@@ -35,7 +35,7 @@ function face(id, suggestion, clusterId = -1) {
 
 async function open(t, faces) {
   const server = new FakeServer()
-    .on("/api/unmatched-faces/people", [{ name: NAME, count: faces.length, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: NAME, count: faces.length, unit: "face", photos: faces.length }])
     .on("/api/unmatched-faces/person-matches", {
       faces, total_count: faces.length, unclustered_total: faces.length,
       unclustered_shown: faces.length, has_more: false, page: 1, limit: -1,

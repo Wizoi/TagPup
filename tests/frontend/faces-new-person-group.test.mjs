@@ -31,7 +31,7 @@ function face(id) {
 
 async function open(t, { create = { success: true, id: 90, tag: "Pets/Sam" }, extra = null } = {}) {
   const server = new FakeServer()
-    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 2, unit: "face" }])
+    .on("/api/unmatched-faces/people", [{ name: "Unknown Faces", count: 2, unit: "face", photos: 2 }])
     .on("/api/unmatched-faces/person-matches", { faces: [face(1), face(2)], total_count: 2, unclustered_total: 2,
       unclustered_shown: 2, has_more: false, page: 1, limit: -1 })
     .on("/api/people-with-counts", [])

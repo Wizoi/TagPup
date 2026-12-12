@@ -9,7 +9,8 @@ import { onJobsHeard } from './common/job-line.js';
 import { wireDialogKeys } from './common/dialog.js';
 import { loadRules } from './common/validate.js';
 import { state } from './state.js';
-import { modeSelect, showMatchedToggle } from './elements.js';
+import { showMatchedToggle } from './elements.js';
+import { MODES } from './tabs.js';
 import { upper } from './hooks.js';
 import { fetchKnownPeople } from './shared.js';
 import { wireSelection } from './selection.js';
@@ -41,9 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Load initial data
     const urlParams = new URLSearchParams(window.location.search);
     const urlMode = urlParams.get('mode');
-    if (urlMode && (urlMode === 'folder-match' || urlMode === 'face-matching' || urlMode === 'unmatched-faces')) {
-        modeSelect.value = urlMode;
-    }
+    if (MODES.includes(urlMode)) state.mode = urlMode;
 
     const urlPhoto = urlParams.get('photo');
     if (urlPhoto) {

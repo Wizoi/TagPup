@@ -34,7 +34,7 @@ describe("suggestions belong to the grid they were drawn with", () => {
   test("a badge from the last grid does not fill the name box in this one", async (t) => {
     const server = new FakeServer()
       .on("/api/unmatched-faces/people", [
-        { name: "Unknown Faces", count: 1, unit: "face" },
+        { name: "Unknown Faces", count: 1, unit: "face", photos: 1 },
         { name: "Kira Bao", count: 1, unit: "face" },
       ])
       .on("/api/unmatched-faces/person-matches", (url) =>

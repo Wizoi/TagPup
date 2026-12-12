@@ -5,7 +5,7 @@ import { attachPersonFaces } from './common/person-faces.js';
 import { compareTagNames } from './common/vocabulary.js';
 import { state } from './state.js';
 import {
-    inputReassignName, matchingFacesGrid, matchingPersonCount, modeSelect, tabLowConf,
+    inputReassignName, matchingFacesGrid, matchingPersonCount, tabLowConf,
     tabMatches, tabOutliers,
 } from './elements.js';
 import { BAND_OF, BUCKET, isBucket, UNKNOWN_YEAR } from './rules.js';
@@ -49,7 +49,7 @@ export function renderPersonFaces(faces) {
     const outliers = [];
 
     renderedFaces.forEach(face => {
-        if (modeSelect.value === 'unmatched-faces') {
+        if (state.mode === 'unmatched-faces') {
             // When the person being sought has faces already named, the useful
             // number is how much a candidate resembles THEM. Without that, all
             // there is is a candidate's similarity to its own cluster -- a number
@@ -75,7 +75,7 @@ export function renderPersonFaces(faces) {
     let displayedCount = 0;
     let unmatchedText = '';
     
-    if (modeSelect.value === 'unmatched-faces') {
+    if (state.mode === 'unmatched-faces') {
         // Land on a tab that has faces in it. The default is the most confident
         // one, but when nothing clustered -- which is the common case for a face
         // seen once or twice -- every candidate is ungrouped, and opening on an
@@ -129,7 +129,7 @@ export function renderPersonFaces(faces) {
         emptyGrid.style.textAlign = 'center';
         emptyGrid.style.padding = '40px';
         emptyGrid.style.color = 'var(--text-secondary)';
-        if (modeSelect.value === 'unmatched-faces') {
+        if (state.mode === 'unmatched-faces') {
             emptyGrid.textContent = {
                 high: 'No likely matches for this name.',
                 lower: 'No possible matches for this name.',
@@ -168,7 +168,7 @@ export function renderPersonFaces(faces) {
         const isUnclustered = title === 'Unclustered'
             || groupFaces.every(f => f.cluster_id === -1);
 
-        if (modeSelect.value === 'unmatched-faces') {
+        if (state.mode === 'unmatched-faces') {
             const numFaces = groupFaces.length;
             const numPhotos = new Set(groupFaces.map(f => f.photo_path)).size;
             // Recorded so the heading can be rewritten when faces leave the group,
@@ -298,7 +298,7 @@ export function renderPersonFaces(faces) {
         // "assign all of these to one person" and "ignore all of these" are both
         // wrong by construction -- and one of them would have excluded up to 500
         // faces without asking, once the confirmation was turned off.
-        if (modeSelect.value === 'unmatched-faces' && !isUnclustered) {
+        if (state.mode === 'unmatched-faces' && !isUnclustered) {
             const assignBtn = document.createElement('button');
             assignBtn.className = 'btn btn-primary btn-sm cluster-action';
             assignBtn.style.padding = '2px 8px';
@@ -474,7 +474,7 @@ This photo also names ${face.other_names.join(', ')}. `
         }
     }
 
-    if (modeSelect.value === 'unmatched-faces') {
+    if (state.mode === 'unmatched-faces') {
         // 1. Group target faces by cluster name
         const clusterMap = {};
         targetFaces.forEach(face => {
@@ -614,7 +614,7 @@ This photo also names ${face.other_names.join(', ')}. `
 export function wireGrid() {
     if (tabMatches && tabOutliers && tabLowConf) {
         tabMatches.addEventListener('click', () => {
-            const targetMode = modeSelect.value === 'unmatched-faces' ? 'high' : 'matches';
+            const targetMode = state.mode === 'unmatched-faces' ? 'high' : 'matches';
             if (state.activeTab === targetMode) return;
             state.activeTab = targetMode;
             tabMatches.classList.add('active');
@@ -626,7 +626,7 @@ export function wireGrid() {
             clearFaceDetails();
         });
         tabOutliers.addEventListener('click', () => {
-            const targetMode = modeSelect.value === 'unmatched-faces' ? 'lower' : 'outliers';
+            const targetMode = state.mode === 'unmatched-faces' ? 'lower' : 'outliers';
             if (state.activeTab === targetMode) return;
             state.activeTab = targetMode;
             tabOutliers.classList.add('active');
@@ -638,7 +638,7 @@ export function wireGrid() {
             clearFaceDetails();
         });
         tabLowConf.addEventListener('click', () => {
-            if (modeSelect.value !== 'unmatched-faces') return;
+            if (state.mode !== 'unmatched-faces') return;
             if (state.activeTab === 'low') return;
             state.activeTab = 'low';
             tabLowConf.classList.add('active');

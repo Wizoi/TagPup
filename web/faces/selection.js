@@ -10,7 +10,7 @@ import { dialogOpen } from './common/dialog.js';
 import { state } from './state.js';
 import {
     btnExcludeSelected, btnNewPerson, btnReassignSelected, btnRestoreSelected,
-    btnUnmatchSelected, inputReassignName, matchingFacesGrid, modeSelect,
+    btnUnmatchSelected, inputReassignName, matchingFacesGrid,
 } from './elements.js';
 import { BUCKET } from './rules.js';
 import { NAMING_WRITES_THE_FILE } from './shared.js';
@@ -384,7 +384,7 @@ export function updateMatchingSelectionUI() {
     // buttons swap rather than sitting side by side offering a contradiction.
     const viewingExcluded = state.activePersonName === BUCKET.EXCLUDED;
     // Identify Faces' faces carry no name, so there is none to take off.
-    const nameless = modeSelect.value === 'unmatched-faces';
+    const nameless = state.mode === 'unmatched-faces';
     if (btnExcludeSelected) {
         btnExcludeSelected.classList.toggle('hidden', viewingExcluded);
         withIcon(btnExcludeSelected, 'exclude', `Exclude (${count})`);

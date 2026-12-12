@@ -6,12 +6,15 @@ import { followChangedElsewhere } from './common/changed-elsewhere.js';
 import { baseName, samePath } from './common/paths.js';
 import { state } from './state.js';
 import {
-    emptyState, faceMatchingContent, listStats, modeSelect, panelContent, photoList,
+    emptyState, faceMatchingContent, listStats, panelContent, photoList,
     photoSearch, showMatchedToggle,
 } from './elements.js';
-import { UNKNOWN_YEAR } from './rules.js';
+import { BUCKET, UNKNOWN_YEAR } from './rules.js';
 import { fetchKnownPeople, paintFolderCount, paintPhotoCount, showGroup, updateURLParams } from './shared.js';
-import { fetchPeopleWithCounts, selectPerson, showPeopleViewChoice } from './people.js';
+import {
+    fetchPeopleWithCounts, selectPerson, showNoPerson, showPeopleSort, showPeopleViewChoice,
+} from './people.js';
+import { countPhotos, listsPeople, readTabCounts, tabOf, wireTabs } from './tabs.js';
 import { selectPhoto } from './faces-strip.js';
 import { REEXAMINE_TITLE, reexamineFolder } from './reexamine.js';
 
@@ -37,7 +40,7 @@ function groupHeader(className, parts) {
 }
 
 export function updateMatchedToggleVisibility() {
-    const mode = modeSelect.value;
+    const mode = state.mode;
     if (mode === 'folder-match') {
         if (showMatchedContainer) showMatchedContainer.classList.remove('hidden');
     } else {
@@ -69,12 +72,6 @@ export function followTagEdits() {
     });
 }
 
-/** Whether the mode's list is of people (Face Matching, Unmatched Faces), not of photos. */
-function listsPeople() {
-    const mode = modeSelect.value;
-    return mode === 'face-matching' || mode === 'unmatched-faces';
-}
-
 export function refreshSidebarQuietly() {
     if (listsPeople()) {
         fetchPeopleWithCounts(true, true);
@@ -84,9 +81,10 @@ export function refreshSidebarQuietly() {
 }
 
 export function fetchPhotos() {
-    const mode = modeSelect.value;
+    const mode = state.mode;
     updateEmptyState();
     showPeopleViewChoice();
+    showPeopleSort();
 
     // Abort any ongoing sidebar fetches
     if (state.sidebarAbortController) {
@@ -102,7 +100,7 @@ export function fetchPhotos() {
         state.loadingPersonName = null;
     }
 
-    if (mode === 'face-matching' || mode === 'unmatched-faces') {
+    if (listsPeople(mode)) {
         fetchPeopleWithCounts();
         return;
     }
@@ -128,7 +126,10 @@ export function fetchPhotos() {
         })
         .then(data => {
             state.allPhotos = data;
+            countPhotos(data);
             renderPhotoList();
+            // The people lists' counts, once the photos asked for first have answered (tabs.js).
+            readTabCounts();
         })
         .catch(err => {
             if (err.name === 'AbortError') return;
@@ -324,9 +325,9 @@ function renderPhotoList() {
 // Filter photo list based on search bar input
 function filterPhotos() {
     const query = photoSearch.value.toLowerCase();
-    const mode = modeSelect.value;
+    const mode = state.mode;
 
-    if (mode === 'face-matching' || mode === 'unmatched-faces') {
+    if (listsPeople(mode)) {
         const items = Array.from(photoList.children);
         items.forEach(item => {
             if (item.personName) {
@@ -390,7 +391,7 @@ function updateEmptyState() {
     const picture = emptyState.querySelector('.empty-state-icon');
     const title = emptyState.querySelector('h2');
     const text = emptyState.querySelector('p');
-    if (modeSelect.value === 'face-matching' || modeSelect.value === 'unmatched-faces') {
+    if (listsPeople()) {
         if (picture) picture.replaceChildren(icon('person'));
         if (title) title.textContent = 'No Person Selected';
         if (text) text.textContent = 'Select a person from the left sidebar to view and manage potential unmatched face matches.';
@@ -401,14 +402,37 @@ function updateEmptyState() {
     }
 }
 
+/**
+ * A tab chosen (tabs.js): its mode, and its person -- the Unknown Faces bucket for Unknown faces. Leaving that bucket leaves
+ * nobody chosen; a person chosen elsewhere is kept, as the mode's list finds them or lets them go. The last view's grid is
+ * taken down at once and every request of it cancelled (fetchPhotos), so tabs clicked in a row show the last one's.
+ */
+function openTab(tab) {
+    if (tabOf(state.mode, state.activePersonName) === tab.key) return;
+    if (state.mode !== tab.mode) {
+        // A grid loaded in the other mode is not this one's, though it is the same person's.
+        state.lastLoadedPersonName = null;
+    }
+    state.mode = tab.mode;
+    if (tab.person) {
+        state.activePersonName = tab.person;
+        state.activePersonId = null;
+    } else if (state.activePersonName === BUCKET.UNKNOWN) {
+        state.activePersonName = null;
+        state.activePersonId = null;
+    }
+    updateMatchedToggleVisibility();
+    updateURLParams();
+    if (listsPeople()) showNoPerson();
+    fetchPhotos();
+    // Its grid asked for beside the list, not after it: the list finds it on its way (people.js).
+    if (tab.person) selectPerson(tab.person, null, false, false, null);
+}
+
 // Its listeners, which main.js adds once the page has loaded.
 export function wireSidebar() {
-    // Event Listeners
-    modeSelect.addEventListener('change', () => {
-        updateMatchedToggleVisibility();
-        updateURLParams();
-        fetchPhotos();
-    });
+    // The tabs in the header choose the view.
+    wireTabs(openTab);
 
     if (showMatchedToggle) {
         showMatchedToggle.addEventListener('change', () => {
@@ -466,7 +490,7 @@ export function wireSidebar() {
         }
 
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            const mode = modeSelect.value;
+            const mode = state.mode;
             // Find all photo/person items in the sidebar
             const items = Array.from(photoList.getElementsByClassName('photo-item'));
             // Filter to only those that are currently visible
@@ -511,7 +535,7 @@ export function wireSidebar() {
                 if (nextItem) {
                     if (mode === 'folder-match' && nextItem.photo) {
                         selectPhoto(nextItem.photo.path, nextItem);
-                    } else if ((mode === 'face-matching' || mode === 'unmatched-faces') && nextItem.personName) {
+                    } else if (listsPeople(mode) && nextItem.personName) {
                         selectPerson(nextItem.personName, nextItem);
                     }
                     nextItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });

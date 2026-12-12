@@ -46,10 +46,8 @@ function reviewPeople(faces = [face(1), face(2)]) {
 
 async function openReviewPeople(t, server = reviewPeople()) {
   const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server,
-    before: (window) => window.localStorage.setItem("tagtuner.peopleSort", "name") });
-  const select = ctx.document.getElementById("tuner-mode");
-  select.value = "face-matching";
-  select.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+    before: (window) => window.localStorage.setItem("tagtuner.peopleSorts", JSON.stringify({ "face-matching": "name" })) });
+  ctx.document.getElementById("task-people").click();
   await flush(ctx.window, 8);
   ctx.server = server;
   ctx.rows = () => [...ctx.document.querySelectorAll("#photo-list .photo-item")];
@@ -348,7 +346,7 @@ describe("Identify Faces with the two Sams", () => {
   const QUEUE = [
     { name: "Sam", count: 2, person_id: 40, person: SAM_FRIEND },
     { name: "Sam", count: 1, person_id: 41, person: SAM_PET },
-    { name: "Unknown Faces", count: 1, unit: "face", person_id: null, person: null },
+    { name: "Unknown Faces", count: 1, unit: "face", photos: 1, person_id: null, person: null },
   ];
 
   function identify(faces) {

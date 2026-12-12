@@ -31,15 +31,9 @@
         <header id="chrome" class="chrome">
             <div class="chrome-page">
             <div class="controls-container">
-                <div class="control-group">
-                    <!-- The values are what the address, the code and saved links read; the words are the task. -->
-                    <label for="tuner-mode">Task:</label>
-                    <select id="tuner-mode" class="mode-select">
-                        <option value="folder-match">Folders: who is in each photo</option>
-                        <option value="unmatched-faces">Name faces</option>
-                        <option value="face-matching">Check people</option>
-                    </select>
-                </div>
+                <!-- The page's four jobs, drawn by tabs.js from its TABS: each a link to its view as the address names it
+                     (`?mode=`), with its count. -->
+                <div class="task-tabs" id="task-tabs" role="tablist" aria-label="What to work on"></div>
                 <div class="control-group" id="show-matched-container">
                     <label class="switch-container">
                         <input type="checkbox" id="show-matched-toggle" class="switch-input">
@@ -73,9 +67,10 @@
                 </div>
                 <div class="sidebar-header-row">
                     <div class="list-stats" id="list-stats">Loading...</div>
+                    <!-- How the people list is ordered (people.js showPeopleSort): the count order's words are the list's. -->
                     <select id="people-sort" class="people-sort" title="How to order the list">
-                        <option value="name" selected>Name (A-Z)</option>
-                        <option value="count">Most photos first</option>
+                        <option value="count"><!-- the list's words: tabs.js PEOPLE_LISTS --></option>
+                        <option value="name">Name (A-Z)</option>
                     </select>
                     <button id="btn-refresh-list" class="btn btn-secondary btn-sm" title="Refresh photo list"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#refresh"/></svg> Refresh List</button>
                 </div>

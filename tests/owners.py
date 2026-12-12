@@ -71,6 +71,9 @@ SCENARIOS = {
     "P14": ("people", "Editing the tags on their page (the workbench's #tags): reached by the rail on either app's port, Name "
             "faces from tags pressed twice starts one job, an edit under way goes on while another view is shown and leaving "
             "asks, and TagPup and TagTuner read their tag lists again when looked at again (a tab shown, a window beside it focused), never with no edit made, nor in a browser keeping no cookies."),
+    "P15": ("people", "The Faces page in four tabs (Suggestions, Unknown faces, People, Folders): each opened from a fresh load, a saved "
+            "?mode= link or the keyboard, clicked in a row while grids load (the last tab's grid alone is drawn, none stays under "
+            "another tab), and Unknown faces opened while its grid is still being built."),
     "P13": ("people", "A clip's people are the people its frames show: seen in one frame or four, offered once by the one matrix, Apply All writes the tag and the clip's photo_people row follows, nothing of a face is stored, frames unreadable is tags only, a cancel keeps nothing."),
     "V19": ("people", "Somebody tags the open photo while its faces are shown: the strip keeps its cards, never 'Loading', until the new answer replaces them in one step, and is read again only when the save's reply lists a face of it (named by the one-face rule, unnamed by a person taken off, named again), never for a reply that lists none; a face named by its card, its person then taken off by the pill; two quick saves, another photo chosen meanwhile, back to the grid and the same photo again, an undo of the open photo, a failed read, the focus on a card, a save during a naming or during the first read."),
     "F1": ("files", "A photo write is journaled, one at a time, read back; a click three times writes once."),
@@ -511,6 +514,7 @@ _SCENARIO_FILES = {
     "P13": "test_a_clips_people_are_the_people_its_frames_show",
     "P14": "scenario-editing-the-tags-on-their-page",
     "V19": "scenario-tagging-keeps-the-faces-in-place",
+    "P15": "scenario-the-faces-page-in-four-tabs",
     "V1": "test_library_views_scenarios test_a_view_of_photos_or_videos_alone scenario-a-view-of-photos-or-videos-alone "
           "test_photos_with_no_tag",
     "V2": "test_library_search",

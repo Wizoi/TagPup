@@ -8,7 +8,7 @@ import { nameProblem, personFields } from './common/vocabulary.js';
 import { state } from './state.js';
 import {
     btnExcludeSelected, btnReassignSelected, btnRenamePerson, btnRestoreSelected,
-    btnUnmatchSelected, emptyState, faceMatchingContent, inputReassignName, modeSelect,
+    btnUnmatchSelected, emptyState, faceMatchingContent, inputReassignName,
     panelContent,
 } from './elements.js';
 import { upper } from './hooks.js';
@@ -495,7 +495,7 @@ export function postMatchBulk(faceIds, who) {
 
             // Clear the reassign name field
             if (inputReassignName) {
-                if (modeSelect.value !== 'unmatched-faces') {
+                if (state.mode !== 'unmatched-faces') {
                     inputReassignName.value = '';
                 }
             }
