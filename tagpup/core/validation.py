@@ -47,6 +47,11 @@ def _char(code):
 CONTROL = "[%s-%s%s-%s%s%s%s]" % (_char(0x00), _char(0x1f), _char(0x7f), _char(0x9f),
                                   _char(0x2028), _char(0x2029), _char(0xfeff))
 
+#: The characters that show nothing but change what is shown -- zero-width spaces and joiners, direction marks,
+#: embeddings and isolates: two names that differ only by them look alike, and a direction mark reorders what follows.
+INVISIBLE = "[%s-%s%s-%s%s-%s%s-%s]" % (_char(0x200b), _char(0x200f), _char(0x202a), _char(0x202e),
+                                        _char(0x2060), _char(0x2064), _char(0x2066), _char(0x2069))
+
 #: What XML cannot hold, and so neither can the XMP a caption is written to: a control
 #: character other than a tab or a line break. Captions written by other programs hold
 #: tabs and line breaks, and keep them.
@@ -195,6 +200,14 @@ KINDS = {
     ]},
     # A photo's title (fields.title_fields): written to XMP and IPTC, which cuts it at 64 bytes (fields.as_written).
     "title": {"rules": [_in_xml("A title")]},
+    # A collection's name (tagpup.services.collections), trimmed: text to show, at most 80 characters.
+    "collection name": {"rules": [
+        _required("A collection's name"),
+        _no_controls("A collection's name"),
+        {"rule": "forbid_pattern", "pattern": INVISIBLE,
+         "message": "A collection's name cannot contain an invisible character, such as a zero-width space or a direction mark."},
+        {"rule": "pattern", "pattern": "[%ss%sS]{1,80}" % (BS, BS), "message": "A collection's name is at most 80 characters."},
+    ]},
     # A new library's name, without ".db": its file name and its URL's first part.
     "library name": {"rules": [
         {"rule": "required", "message": "A library needs a name."},

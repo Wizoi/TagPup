@@ -34,10 +34,8 @@ def _body():
 
 
 def _id(value):
-    """A collection id as asked: a whole number, else none (NotFound, as any id not the asker's)."""
-    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 19:
-        return int(value)
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
+    """A collection id as asked: digits read as a number (the service bounds it), anything else as given."""
+    return int(value) if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 30 else value
 
 
 @routes.get("/api/collections")

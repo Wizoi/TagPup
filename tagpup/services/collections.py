@@ -19,7 +19,7 @@ library no longer has -- is shown missing, with Remove (`opened`'s `missing`).
 """
 import datetime
 
-from tagpup.core import paths
+from tagpup.core import paths, validation
 from tagpup.core.result import NotFound, Refused
 from tagpup.services import library_view
 from tagpup.store import collections as store
@@ -27,8 +27,6 @@ from tagpup.store import db
 from tagpup.store import library_view as view_store
 from tagpup.store import roots as store_roots
 
-#: The longest name a collection may have.
-LONGEST_NAME = 80
 #: The most photos one add or remove may name (as a bulk edit: tagpup.services.batches.MAX_BATCH).
 MOST_AT_ONCE = 5000
 #: The most collections a person keeps in one library, and the most items one collection holds: each asked inside the
@@ -38,7 +36,6 @@ MOST_ITEMS = 20_000
 
 NO_ONE = "Collections are kept for a person: make the admin account (Users) and this PC keeps them as the admin's"
 NO_SUCH = "There is no such collection"
-NAME_IT = "Name the collection: up to %d characters" % LONGEST_NAME
 TAKEN = "You have a collection named %s already"
 ONE_THING = "Add photos by id or one folder; remove photos by id or one folder item"
 NOTHING_THERE = "This library holds no photo in that folder"
@@ -62,22 +59,28 @@ def _owner(owner):
 
 
 def _name(name):
-    name = name.strip() if isinstance(name, str) else ""
-    if not name or len(name) > LONGEST_NAME or any(ord(ch) < 32 for ch in name):
-        raise Refused(NAME_IT)
+    """The name trimmed, or Refused with the rule it breaks (tagpup.core.validation's "collection name")."""
+    name = validation.trim(name) if isinstance(name, str) else ""
+    problem = validation.problem("collection name", name)
+    if problem:
+        raise Refused(problem)
     return name
 
 
+def _an_id(value):
+    """Is `value` an id SQLite can hold: a whole number from 1 to 2**63 - 1 (a bool is not one)?"""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value < 2 ** 63
+
+
 def _ids(photo_ids):
-    if (not isinstance(photo_ids, list) or len(photo_ids) > MOST_AT_ONCE
-            or not all(isinstance(each, int) and not isinstance(each, bool) and each > 0 for each in photo_ids)):
+    if not isinstance(photo_ids, list) or len(photo_ids) > MOST_AT_ONCE or not all(map(_an_id, photo_ids)):
         raise Refused(ONE_THING)
     return list(dict.fromkeys(photo_ids))
 
 
 def _held(cursor, owner, library, collection_id):
     """The collection's name, or NotFound: another person's, another library's and none are alike."""
-    name = store.one(cursor, owner, library, collection_id) if isinstance(collection_id, int) else None
+    name = store.one(cursor, owner, library, collection_id) if _an_id(collection_id) else None
     if name is None:
         raise NotFound(NO_SUCH)
     return name

@@ -20,6 +20,7 @@ from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL, ThisPCActsAsItsOwner  # noqa: E402
 
 from tagpup import config  # noqa: E402
+from tagpup.core import validation  # noqa: E402
 from tagpup.services import accounts, collections  # noqa: E402
 from tagpup.services import faces as faces_service  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
@@ -217,6 +218,26 @@ class APersonKeepsCollections(Collections):
             return store_collections.add_photos(conn, beach, kept, "2026-12-12T10:00:00+00:00")
         self.assertEqual(len(kept), store_collections.write(collections.file_of(self.library), seeded))
         self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["ids"])
+
+    def test_a_name_or_an_id_out_of_bounds_is_refused_with_a_sentence(self):
+        beach = self.made(self.wren, "Beach")
+        for name in ("Dune" + chr(0x200b), "Dune" + chr(0x7f), chr(0x202e) + "enuD", "x" * 81):
+            status, body = self.post(self.wren, "/create", {"name": name})
+            self.assertEqual((400, validation.problem("collection name", name)), (status, body["error"]), repr(name))
+        self.assertEqual(404, self.post(self.wren, "/add", {"id": 2 ** 63, "photos": [self.photo_id]})[0])
+        self.assertEqual(404, self.get(self.wren, "/photos", id=str(2 ** 64))[0])
+        self.assertEqual(400, self.post(self.wren, "/add", {"id": beach, "photos": [2 ** 63]})[0])
+        self.assertEqual(400, self.post(self.wren, "/remove", {"id": beach, "photos": [-1]})[0])
+
+    def test_a_viewer_adding_a_folder_of_hidden_photos_alone_is_told_what_an_empty_folder_is(self):
+        self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        self.add_photo("Vault/locket.jpg", {"XMP:Subject": ["Private"]})
+        beach = self.made(self.wren, "Beach")
+        empty = {"success": False, "error": collections.NOTHING_THERE}
+        self.assertEqual((400, empty), self.post(self.wren, "/add", {"id": beach, "folder": os.path.join(self.home.root, "Vault")}))
+        mine = self.made(self.tern, "Tern's")
+        self.assertEqual(1, self.post(self.tern, "/add", {"id": mine, "folder": os.path.join(self.home.root, "Vault")})[1]["added"],
+                         "a contributor sees it")
 
     def test_the_caps_refuse_with_a_sentence_and_write_nothing(self):
         with mock.patch.object(collections, "MOST_COLLECTIONS", 1), mock.patch.object(collections, "MOST_ITEMS", 2):
