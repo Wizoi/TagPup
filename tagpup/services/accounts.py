@@ -923,6 +923,22 @@ def admitted(key, limit):
         return True
 
 
+def checked_under(keys, secret, stored):
+    """Is `secret` the one `stored` hashes (hash_password's), asked under the limits `keys`, [(key, Limit)], as a
+    password is: None while a key is locked (or the checks in flight would lock it), else True or False, a False
+    counted against every key and True forgetting nothing. Another door's secret: a public link's passcode
+    (tagpup.services.share_links)."""
+    if not _admit(keys):
+        return None
+    try:
+        right = _verifies(secret, stored)
+    except BaseException:
+        _settle(keys, failed=True)
+        raise
+    _settle(keys, failed=not right)
+    return right
+
+
 def _may_begin(path, address):
     """May the address begin one more ceremony before signing in (BEGUN_LIMIT)? Counted when it may."""
     return admitted(("begun", paths.key(path), address_key(address)), BEGUN_LIMIT)

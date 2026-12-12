@@ -2,23 +2,27 @@
 admin makes a link at this PC and a stranger on a phone opens its page at the public door: the band, the title, who
 shared it when the link says so, the count and the grid; the page's data holds no key the link's options did not allow;
 its Open Graph card is the pup, never a photo or the title; it loads nothing outside /s/ and the door's /common/ theme;
-an ended link's page says it ended. Each in a home of its own through Flask's test client; fictional names only.
+an ended link's page says it ended. A passcode link's data and pictures answer 401 until its passcode is given: a
+relative typing it wrong five times locks it for everyone, the sixth refused even when right; twenty wrong from one
+address refuse that address; the pass is a cookie good for its own link, two links held in one browser. Each in a home of its own through Flask's test client; fictional names only.
 """
 import io
 import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_a_stranger_opens_a_public_link import PublicLinks  # noqa: E402
+from test_a_stranger_opens_a_public_link import ANOTHER, PublicLinks  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.files import images  # noqa: E402
-from tagpup.services import share_links  # noqa: E402
+from tagpup.services import accounts, share_links  # noqa: E402
+from tagpup.web import share_routes  # noqa: E402
 
 PHONE = {"X-Forwarded-For": "203.0.113.40",
          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"}
@@ -105,6 +109,74 @@ class AStrangerViewsASharedCollection(PublicLinks):
         self.assertNotEqual(200, reply.status_code, "the private address has no /s/")
         self.assertNotIn(b"share-grid", reply.data)
         self.assertEqual(200, self.local.get(made["path"], base_url=LOCAL).status_code, "this PC previews it")
+
+
+class APasscodeLink(PublicLinks):
+    def unlock(self, path, passcode, headers=PHONE, client=None):
+        return (client or self.public).post(path + "/passcode", base_url=REMOTE, headers=dict(headers, **SIGNED),
+                                            json={"passcode": passcode})
+
+    def test_its_data_and_pictures_answer_401_until_its_passcode_and_the_pass_is_a_days_cookie(self):
+        token, made = self.link(passcode="gull point")
+        self.assertTrue(made["passcode"])
+        with open(share_links.collections_store.file_in(self.home.data), "rb") as handle:
+            self.assertNotIn(b"gull point", handle.read(), "the file holds its scrypt alone")
+        self.assertEqual(200, self.open(made["path"]).status_code, "the page itself asks the passcode")
+        for path in (made["path"] + "/data", "/s/%s/t/1" % token, "/s/%s/i/1" % token):
+            reply = self.open(path)
+            self.assertEqual((401, share_links.NEEDS_PASSCODE), (reply.status_code, reply.get_data(as_text=True)))
+        wrong = self.unlock(made["path"], "gull pond")
+        self.assertEqual((401, share_links.WRONG_PASSCODE), (wrong.status_code, wrong.get_data(as_text=True)))
+        right = self.unlock(made["path"], "gull point")
+        self.assertEqual(200, right.status_code)
+        cookie = right.headers["Set-Cookie"]
+        self.assertTrue(cookie.startswith(share_routes.PASS_COOKIE + "="))
+        for flag in ("HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=86400"):
+            self.assertIn(flag, cookie)
+        self.assertNotIn(token, cookie, "the pass is not the link's token")
+        self.assertEqual((200, 200, 200), tuple(self.open(path).status_code for path in (
+            made["path"] + "/data", "/s/%s/t/1" % token, "/s/%s/i/1" % token)))
+        later = share_links._tick() + share_links.PASS_SECONDS + 1
+        with mock.patch.object(share_links, "_tick", return_value=later):
+            self.assertEqual(401, self.open(made["path"] + "/data").status_code, "a day later it asks again")
+        self.assertEqual(400, self.make(passcode="gul")[0], "a passcode of 3 characters is refused")
+        self.assertFalse(self.link(passcode="")[1]["passcode"], "an empty passcode is none")
+
+    def test_a_relative_typing_it_wrong_five_times_locks_it_and_the_sixth_is_refused_even_when_right(self):
+        _token, made = self.link(passcode="gull point")
+        tick = [7000.0]
+        with mock.patch.object(accounts, "_tick", lambda: tick[0]):
+            self.assertEqual([401] * 5, [self.unlock(made["path"], "gull pond").status_code for _ in range(5)])
+            self.assertEqual(429, self.unlock(made["path"], "gull point").status_code, "the sixth, right, refused")
+            self.assertEqual(429, self.unlock(made["path"], "gull point", headers=ANOTHER).status_code,
+                             "locked for everyone")
+            self.assertEqual(401, self.open(made["path"] + "/data").status_code)
+            tick[0] += share_links.PASSCODE_LIMIT.lock + 1
+            self.assertEqual(200, self.unlock(made["path"], "gull point").status_code, "fifteen minutes later")
+
+    def test_twenty_wrong_from_one_address_refuse_that_address(self):
+        links = [self.link(passcode="gull point %d" % n)[1]["path"] for n in range(6)]
+        for path in links[:5]:
+            self.assertEqual([401] * 4, [self.unlock(path, "gull pond").status_code for _ in range(4)])
+        self.assertEqual(429, self.unlock(links[5], "gull point 5").status_code, "the address is refused")
+        self.assertEqual(200, self.unlock(links[5], "gull point 5", headers=ANOTHER).status_code)
+
+    def test_the_pass_opens_its_own_link_alone_and_two_links_live_in_one_browser(self):
+        first_token, first = self.link(passcode="gull point")
+        _second_token, second = self.link(passcode="heron cove")
+        _open_token, plain = self.link()
+        self.assertEqual(200, self.unlock(first["path"], "gull point").status_code)
+        self.assertEqual((200, 401), (self.open(first["path"] + "/data").status_code,
+                                      self.open(second["path"] + "/data").status_code), "the pass is for its link")
+        self.assertEqual(401, self.unlock(second["path"], "gull point").status_code, "nor its passcode another's")
+        self.assertEqual(200, self.unlock(second["path"], "heron cove").status_code)
+        self.assertEqual((200, 200, 200), tuple(self.open(link["path"] + "/data").status_code
+                                                for link in (first, second, plain)), "both held in one browser")
+        stranger = self.app(public=True).test_client()
+        self.assertEqual(401, self.open("/s/%s/i/1" % first_token, client=stranger).status_code)
+        reply = self.local.post("/api/shares/revoke", base_url=LOCAL, headers=SIGNED, json={"id": first["id"]})
+        self.assertEqual(1, reply.get_json()["changed"])
+        self.assertEqual(410, self.open("/s/%s/i/1" % first_token).status_code, "revoked while open: the next ends it")
 
 
 if __name__ == "__main__":

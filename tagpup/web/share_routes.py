@@ -4,7 +4,10 @@
 theme), which reads GET /s/<token>/data (what the link lets the page show: share_links.about) and the pictures, GET
 /s/<token>/t/<n> (item n's, for the grid) and GET /s/<token>/i/<n> (item n's, for the viewer); registered only at the
 public door and at this PC's own door (tagpup.web.app), `public` in auth.NEEDS. No route here names a library or takes a
-photo id: the token names the link, the link its collection, `n` its frozen item. The page is the same for every link
+photo id: the token names the link, the link its collection, `n` its frozen item. A passcode link's data and pictures
+answer 401 until POST /s/<token>/passcode {passcode} is answered with its pass, kept in PASS_COOKIE (HttpOnly, Secure,
+SameSite=Lax, Path=/ as `__Host-` asks, a day) beside the passes to other links the browser holds (MOST_HELD), each
+good for its own link alone. The page is the same for every link
 (its Open Graph card the pup and "Photos shared with you", never a photo or a title); an ended link's is answered 410,
 and shows it ended.
 Each refusal is plain text, its status's one sentence (SAID), never the service's: a token no link has is 404, one that
@@ -15,7 +18,7 @@ private, no-store`, but a picture `private, max-age=3600`, so no cache between k
 
 `robots`: /robots.txt at the public door, keeping search engines off /s/.
 
-`admin`: the admin's JSON: POST /api/shares/make {collection, title, days} in the library the URL names (the token in
+`admin`: the admin's JSON: POST /api/shares/make {collection, title, days, passcode} in the library the URL names (the token in
 this answer alone), GET /api/shares (every link of the home), POST /api/shares/revoke {id}. ADMIN at the remote door, the
 capped admin of the public door refused; this PC's own at the local door (security.THIS_PC_ONLY).
 """
@@ -47,10 +50,14 @@ PAGE = "share"
 PAGE_FILES = {"share.js": libraries.SCRIPT_TYPE, "share.css": libraries.STYLE_TYPE}
 #: What the page holds where this site's address goes: an Open Graph image is an absolute address.
 ORIGIN = "{{origin}}"
+#: The cookie holding the passes this browser was given, the newest first, joined by ".", and how many it keeps.
+PASS_COOKIE = "__Host-tagpup-s"
+MOST_HELD = 8
 #: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library.
-SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 429: share_links.TOO_MANY, 503: photos.PUBLIC_PICTURE_AWAY}
+SAID = {401: share_links.NEEDS_PASSCODE, 404: share_links.NO_SUCH, 410: share_links.ENDED, 429: share_links.TOO_MANY,
+        503: photos.PUBLIC_PICTURE_AWAY}
 #: What a link's request may raise: answered by _refusal.
-_REFUSED = (share_links.TooMany, share_links.Ended) + responses.ANSWERED
+_REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 
 _TOKEN_IN_PATH = re.compile(r"^(/s/)[^/?]*")
 
@@ -73,6 +80,8 @@ def _plain(status, sentence):
 
 def _refusal(why):
     """The plain answer to what a link's request raised: its status's sentence (SAID); a 503 asked again in a moment."""
+    if isinstance(why, share_links.Closed):
+        return _plain(401, str(why))
     status = 429 if isinstance(why, share_links.TooMany) else 410 if isinstance(why, share_links.Ended) else \
         responses.status_of(why)
     reply = _plain(status, SAID[status])
@@ -81,10 +90,19 @@ def _refusal(why):
     return reply
 
 
-def _link(token):
-    """(the live Link, None) or (None, the answer refusing it)."""
+def _held():
+    """The passes this browser holds, newest first."""
+    return [held for held in request.cookies.get(PASS_COOKIE, "").split(".") if held][:MOST_HELD]
+
+
+def _link(token, unlocked=True):
+    """(the live Link, None) or (None, the answer refusing it): with `unlocked`, a passcode link only to a browser
+    holding its pass."""
     try:
-        return share_links.lookup(tagpup_config.data_dir(), token, _address()), None
+        link = share_links.lookup(tagpup_config.data_dir(), token, _address())
+        if unlocked:
+            share_links.let_in(tagpup_config.data_dir(), link, _held())
+        return link, None
     except _REFUSED as why:
         return None, _refusal(why)
 
@@ -109,7 +127,7 @@ def _page_file(name):
 def shared(token):
     """The viewer page, the same for every link: 200 for a live one, 410 for one that ended (the page says so); a token
     no link has is the plain 404."""
-    _found, refusal = _link(token)
+    _found, refusal = _link(token, unlocked=False)
     if refusal is not None and refusal.status_code != 410:
         return refusal
     page = _page_file("index.html").decode("utf-8").replace(ORIGIN, str(escape(request.host_url.rstrip("/"))))
@@ -136,6 +154,25 @@ def shared_data(token):
     except _REFUSED as why:
         return _refusal(why)
     return jsonify(dict(told, success=True))
+
+
+@public.post("/s/<token>/passcode")
+def shared_passcode(token):
+    """The link's passcode: right, its pass is added to the browser's (PASS_COOKIE); wrong 401, locked 429."""
+    link, refusal = _link(token, unlocked=False)
+    if refusal is not None:
+        return refusal
+    body = request.get_json(silent=True)
+    try:
+        given = share_links.unlock(tagpup_config.data_dir(), link, body.get("passcode") if isinstance(body, dict) else None,
+                                   _address())
+    except _REFUSED as why:
+        return _refusal(why)
+    reply = jsonify({"success": True})
+    if given is not None:
+        reply.set_cookie(PASS_COOKIE, ".".join(([given] + _held())[:MOST_HELD]), max_age=share_links.PASS_SECONDS,
+                         path="/", secure=True, httponly=True, samesite="Lax")
+    return reply
 
 
 def _picture(token, n, small):
@@ -192,7 +229,7 @@ def share_make():
     def made():
         body = _body()
         return share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
-                                body.get("days", share_links.DEFAULT_DAYS))
+                                body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"))
     return _answered(made)
 
 

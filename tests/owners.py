@@ -348,7 +348,9 @@ SCENARIOS = {
     "I35": ("apps", "A stranger on a phone opens a public link's page at the public door: the band, the title, who "
             "shared it when the link says so, the count and the grid, its pictures asked under the address's limit and "
             "asked again when refused; the page's data holds no key the options did not allow; its preview card is the "
-            "pup; it loads nothing outside /s/ and the common theme; an ended link's page says it ended."),
+            "pup; it loads nothing outside /s/ and the common theme; an ended link's page says it ended; a passcode "
+            "link's data and pictures 401 until its passcode, five wrong locking it for everyone (the sixth refused "
+            "even when right), twenty from one address refusing it, the pass good for its own link, two in one browser."),
     "I32": ("apps", "The owner changes a photo at this PC, which acts as the home's admin: History and the photo's "
             "last change name the admin, and so does recording turned off there, while /api/me still says this PC "
             "and what this PC looks at is never recorded; the family at the remote door and a stranger there or at "

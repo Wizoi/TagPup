@@ -6,25 +6,25 @@ stored as its SHA-256 alone. Its items are frozen when it is made: item `n` (fro
 """
 
 #: The columns of a link a lookup reads, the collection's owner and library with them (None for a collection deleted),
-#: then who made it and whether the page names them.
+#: then who made it, whether the page names them, and its passcode's hash (None: no passcode).
 _LINK = ("s.id, s.collection_id, s.expires_at, s.revoked_at, s.title, c.owner, c.library, "
-         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.made_by, s.show_name")
+         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.made_by, s.show_name, s.passcode_hash")
 
 
-def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos):
+def add(conn, token_hash, collection_id, made_by, now, expires_at, title, photos, passcode_hash=None):
     """A new link of the collection holding `photos`, [(photo id, document id)], as items 1, 2, ...; its
     id."""
-    share_id = conn.execute("INSERT INTO shares (token_hash, collection_id, made_by, made_at, expires_at, title) "
-                            "VALUES (?, ?, ?, ?, ?, ?)",
-                            (token_hash, collection_id, made_by, now, expires_at, title)).lastrowid
+    share_id = conn.execute("INSERT INTO shares (token_hash, collection_id, made_by, made_at, expires_at, title, "
+                            "passcode_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (token_hash, collection_id, made_by, now, expires_at, title, passcode_hash)).lastrowid
     conn.executemany("INSERT INTO share_items (share_id, n, photo_id, document_id) VALUES (?, ?, ?, ?)",
                      ((share_id, n, photo_id, document_id) for n, (photo_id, document_id) in enumerate(photos, 1)))
     return share_id
 
 
 def by_hash(conn, token_hash):
-    """(id, collection id, expires_at, revoked_at, title, owner, library, count, made_by, show_name) of the link whose
-    token hashes to `token_hash`, or None."""
+    """(id, collection id, expires_at, revoked_at, title, owner, library, count, made_by, show_name, passcode_hash) of
+    the link whose token hashes to `token_hash`, or None."""
     return conn.execute("SELECT %s FROM shares s LEFT JOIN collections c ON c.id = s.collection_id "
                         "WHERE s.token_hash = ?" % _LINK, (token_hash,)).fetchone()
 
