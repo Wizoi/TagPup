@@ -6,7 +6,7 @@
 // One write at a time: the decision is held while its write is on its way (state.writing.decision), and the next is
 // drawn when it ends, its crops asked for ahead so it shows at once.
 import { api } from './common/api.js';
-import { askName, askYes, dialogOpen } from './common/dialog.js';
+import { askName, askYes, somethingOver } from './common/dialog.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { faceMatchingContent } from './elements.js';
@@ -430,9 +430,10 @@ function decide(kind) {
     }
 }
 
-/** The keys of a decision: Y, S, N, Space or Right for Skip, Z for Undo. Not while a dialog or a field has them. */
+/** The keys of a decision: Y, S, N, Space or Right for Skip, Z for Undo. Not while a field has them, nor while a dialog, the
+ * enlarged photo or a menu is over the decision (dialog.js somethingOver). */
 function decisionKey(e) {
-    if (!decisionsShown() || faceMatchingContent.classList.contains('hidden') || dialogOpen()) return;
+    if (!decisionsShown() || faceMatchingContent.classList.contains('hidden') || somethingOver()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const focused = document.activeElement;
     if (focused && (['INPUT', 'TEXTAREA', 'SELECT'].includes(focused.tagName) || focused.isContentEditable)) return;

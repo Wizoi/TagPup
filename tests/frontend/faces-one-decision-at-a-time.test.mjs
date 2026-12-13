@@ -56,7 +56,9 @@ function server({ rowan = [face(1, { cluster: 0, likeness: 0.9 }), face(2, { clu
     // Undo bar restores them by /api/faces/restore.
     .on("/api/faces/exclude", (url, body) => ({ success: true, excluded: body.face_ids.length, tags_removed: 0, change: null, left: [], plain: body.face_ids }))
     .on("/api/faces/restore", (url, body) => ({ success: true, restored: body.face_ids.length }))
-    .on("/api/history/40/undo", { success: true, errors: [], faces_left: 0 });
+    .on("/api/history/40/undo", { success: true, errors: [], faces_left: 0 })
+    .on("/api/photo-details", { tags: [], people: [] })
+    .on("/api/face-matches", []);
 }
 
 async function open(t, fake = server(), person = ROWAN) {
@@ -207,6 +209,30 @@ describe("one decision at a time", () => {
     await settle(ctx);
     assert.deepEqual(shownIds(ctx.document), [3]);
     assert.equal(posted(ctx, "/api/faces/match-bulk").length, 1, "a held key wrote the next decision too");
+  });
+
+  test("Y, S, N and Z wait while the enlarged photo or the library menu is over the decision", async (t) => {
+    const ctx = await open(t);
+    const asked = answerDialogs(ctx, () => true);
+    // A crop clicked shows its face's photo in the details pane; the pane's photo clicked is the enlarged photo.
+    click(ctx.window, card(ctx.document).querySelector(".decision-crop"));
+    await settle(ctx);
+    click(ctx.window, ctx.document.getElementById("matching-detail-img"));
+    await settle(ctx);
+    assert.ok(!ctx.document.getElementById("image-zoom").classList.contains("hidden"), "fixture: the photo is not enlarged");
+    for (const name of ["y", "s", "n", "z"]) key(ctx, name);
+    await settle(ctx);
+    assert.equal(ctx.server.calls.filter((c) => c.method === "POST").length, 0, "a key under the enlarged photo wrote");
+    assert.deepEqual(asked.asked, [], "a key under the enlarged photo asked a question");
+    ctx.document.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await settle(ctx);
+    click(ctx.window, ctx.document.querySelector(".chrome-pill-button"));
+    await settle(ctx);
+    assert.equal(ctx.document.querySelector(".chrome-pill-button").getAttribute("aria-expanded"), "true", "fixture: the menu is not open");
+    for (const name of ["y", "n"]) key(ctx, name);
+    await settle(ctx);
+    assert.equal(ctx.server.calls.filter((c) => c.method === "POST").length, 0, "a key under the library menu wrote");
+    assert.deepEqual(shownIds(ctx.document), [1, 2]);
   });
 
   test("a write that fails puts the decision back with what failed", async (t) => {

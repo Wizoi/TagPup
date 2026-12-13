@@ -26,6 +26,7 @@
  * tests/frontend/no-native-dialogs.test.mjs counts the native calls left in web/, a count that only goes down.
  */
 import { buildElement } from './dom.js';
+import { imageZoomOpen } from './image-zoom.js';
 
 /** What an open dialog matches. */
 export const OPEN_DIALOG = '.modal-overlay.active, .tag-editor.active, .modal:not(.hidden)';
@@ -33,6 +34,17 @@ export const OPEN_DIALOG = '.modal-overlay.active, .tag-editor.active, .modal:no
 /** Is a dialog open over the page? */
 export function dialogOpen() {
     return document.querySelector(OPEN_DIALOG) !== null;
+}
+
+/** What a menu or popover open over the page matches: the control that opened it says so (the library pill, a More menu). */
+const OPEN_POPUP = '[aria-haspopup][aria-expanded="true"]';
+
+/**
+ * Is anything over the page: a dialog, the enlarged photo (web/common/image-zoom.js), or a menu or popover open? A key of the
+ * page behind (a decision's Y, S, N, Z) waits while one is: it would act on what the owner is not looking at.
+ */
+export function somethingOver() {
+    return dialogOpen() || imageZoomOpen() || document.querySelector(OPEN_POPUP) !== null;
 }
 
 // The dialogs holding the keyboard, the top one last: { dialog, cancel, opener }.
