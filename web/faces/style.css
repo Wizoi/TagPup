@@ -2128,7 +2128,6 @@ body {
     cursor: pointer;
 }
 .decision-crop img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.decision-more { font-size: var(--text-small); color: var(--text-secondary); }
 .decision-about,
 .decision-other,
 .decision-writes,

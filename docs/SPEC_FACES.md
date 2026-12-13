@@ -203,9 +203,11 @@ The three targets are deliberately disjoint; this document calls them by their o
 | **Review People** ("People") | Named people, by face count | **Named** / **May not be them** | *Are this person's faces correct?* |
 
 **Suggestions, one decision at a time** (`web/faces/decide.js`; docs/plans/faces-four-tabs.md, cut 3). A person chosen in
-Suggestions opens on one decision in place of the grid: a group of their grid (faces alike each other), or a face in no group,
-the most like the person first (the mean of the faces' likeness to them), with the person's face most like them beside it
-(`/api/people-faces`) and the likeness as a percentage: "Is this Rowan Thackeray? 90%". Its buttons are **Yes** (Y: the faces
+Suggestions opens on one decision in place of the grid. A decision is the faces its card shows and no other: a group of their
+grid within one of its band tabs, as the grid groups them (faces alike each other), at most 12 faces, the most alike first, no
+two of one photo (the server names no two faces of a photo one person), the rest of the group the next decisions; or a face in
+no group. The most like the person comes first (by its most alike face), with the person's face most like them beside it
+(`/api/people-faces`) and the likeness of its least alike face, or the range: "Is this Rowan Thackeray? 84-95%". Its buttons are **Yes** (Y: the faces
 named the person, `/api/faces/match-bulk` by their id), **Someone else** (S: the assign picker Assign Cluster asks with, filled
 with whom the named faces say it is when that is somebody else; a name no tag has is asked about first), **Not a person** (N:
 excluded with no reason given, which the server records as its default, `not a person`; no question) and **Skip** (Space or

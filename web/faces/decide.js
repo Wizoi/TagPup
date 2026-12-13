@@ -1,6 +1,7 @@
-// Suggestions one decision at a time ("Is this Rowan? 94%": Yes, Someone else, Not a person, Skip), in place of the grid
-// (docs/plans/faces-four-tabs.md, cut 3). A decision is a group of the person's grid (its faces alike each other) or a face
-// in no group, from the grid the server sent (state.activePersonFaces); each is written by the grid's own writes
+// Suggestions one decision at a time ("Is this Rowan? 88-94%": Yes, Someone else, Not a person, Skip), in place of the grid
+// (docs/plans/faces-four-tabs.md, cut 3). A decision is the faces its card shows and nothing else: up to DECISION_CROPS of a
+// group of the person's grid within one of its band tabs (faces alike each other), or a face in no group, from the grid the
+// server sent (state.activePersonFaces); each is written by the grid's own writes
 // (assign.js: /api/faces/match-bulk, /api/faces/exclude), and Z is the Undo bar's undo, History's undo of the change.
 // One write at a time: the decision is held while its write is on its way (state.writing.decision), and the next is
 // drawn when it ends, its crops asked for ahead so it shows at once.
@@ -10,7 +11,7 @@ import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { faceMatchingContent } from './elements.js';
 import { upper } from './hooks.js';
-import { isBucket } from './rules.js';
+import { BAND_OF, isBucket } from './rules.js';
 import { personKeyOf, resolveTyped, suggestedLabel } from './shared.js';
 import { showFaceDetails } from './selection.js';
 import { mostWaitingFirst } from './tabs.js';
@@ -25,7 +26,7 @@ const decisionGridCard = document.getElementById('matching-grid-card');
 //: The view each mode was last left in, {mode: 'one' | 'all'}, as JSON: one key, so storage keys stay constants.
 const DECISION_VIEWS_KEY = 'tagtuner.faceViews';
 
-/** How many of a decision's crops its card shows; the rest are counted. */
+/** The most faces a decision holds: all of them shown on its card, so an answer acts on no face the owner did not see. */
 const DECISION_CROPS = 12;
 
 /** What a decision's write resolves to when its question was declined: nothing written, nothing to say. */
@@ -101,30 +102,56 @@ export function facesBack(ids) {
     paintDecisions();
 }
 
-/** The mean likeness to the person of the faces that have one, else null (nothing of theirs to compare with). */
+/** The likeness to the person of the faces that have one, {low, high}, else null (nothing of theirs to compare with). */
 function likenessOf(faces) {
     const known = faces.map(face => face.person_similarity).filter(Boolean);
-    return known.length ? known.reduce((sum, each) => sum + each, 0) / known.length : null;
+    return known.length ? { low: Math.min(...known), high: Math.max(...known) } : null;
 }
 
 /**
- * The person's decisions left, first first: each group of their grid one decision, each face in no group one; the faces an
- * Undo put back first, then the most like the person, then the larger. A decision whose faces were all skipped is left out.
+ * A group's faces as decisions, the most like the person first: up to DECISION_CROPS each, and no two faces of one photo in
+ * one (the server names no two faces of a photo one person, tagpup.services.faces.nameable), so each can be answered Yes.
+ */
+function decisionsOfGroup(faces) {
+    let rest = faces.slice().sort((a, b) => ((b.person_similarity || 0) - (a.person_similarity || 0)) || (a.id - b.id));
+    const decisions = [];
+    while (rest.length) {
+        const photos = new Set();
+        const taken = [];
+        const after = [];
+        rest.forEach(face => {
+            if (taken.length < DECISION_CROPS && !photos.has(face.photo_id)) {
+                photos.add(face.photo_id);
+                taken.push(face);
+            } else {
+                after.push(face);
+            }
+        });
+        decisions.push(taken);
+        rest = after;
+    }
+    return decisions;
+}
+
+/**
+ * The person's decisions left, first first: each group of their grid within a band tab (as the grid groups them) cut into
+ * decisions of the faces shown, each face in no group one; the faces an Undo put back first, then the most like the person
+ * (by the most alike face of each, so a group's cardfuls keep their order), then the larger. A face skipped is left out until the skipped are gone through again.
  */
 function decisionsLeft() {
     const skipped = state.deciding.skipped.get(state.deciding.person) || new Set();
     const groups = new Map();
     state.activePersonFaces.forEach(face => {
-        const key = face.cluster_id === -1 ? `face:${face.id}` : `group:${face.cluster_id}`;
+        if (skipped.has(face.id)) return;
+        const key = face.cluster_id === -1 ? `face:${face.id}` : `${BAND_OF[face.band] || 'rest'}:${face.cluster_id}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(face);
     });
     const front = state.deciding.front;
-    return [...groups.values()]
-        .filter(faces => !faces.every(face => skipped.has(face.id)))
+    return [...groups.values()].flatMap(decisionsOfGroup)
         .map(faces => ({ faces, ids: faces.map(face => face.id), likeness: likenessOf(faces),
             first: faces.some(face => front.has(face.id)) ? 1 : 0 }))
-        .sort((a, b) => (b.first - a.first) || ((b.likeness ?? -1) - (a.likeness ?? -1))
+        .sort((a, b) => (b.first - a.first) || ((b.likeness?.high ?? -1) - (a.likeness?.high ?? -1))
             || (b.faces.length - a.faces.length) || (a.ids[0] - b.ids[0]));
 }
 
@@ -166,9 +193,12 @@ function decisionCard(decision, left) {
 
     const question = buildElement('h3', { className: 'decision-question' }, [`Is this ${d.label}?`]);
     if (decision.likeness !== null) {
+        // The least alike face's likeness, and the range when they differ: never a mean that hides the least alike.
+        const [low, high] = [decision.likeness.low, decision.likeness.high].map(value => Math.round(value * 100));
         question.append(' ', buildElement('span', {
-            className: 'decision-likeness', text: `${Math.round(decision.likeness * 100)}%`,
-            title: `How much ${these} resemble the faces already named ${d.label}`,
+            className: 'decision-likeness', text: low === high ? `${low}%` : `${low}\u2013${high}%`,
+            title: low === high ? `How much ${these} resemble the faces already named ${d.label}`
+                : `How much these faces resemble the faces already named ${d.label}: the least alike ${low}%, the most ${high}%`,
         }));
     }
 
@@ -181,7 +211,7 @@ function decisionCard(decision, left) {
     ]);
 
     const crops = buildElement('div', { className: 'decision-crops' });
-    faces.slice(0, DECISION_CROPS).forEach(face => {
+    faces.forEach(face => {
         const crop = buildElement('button', {
             className: 'decision-crop', title: `${face.photo_path}\nClick to see the photo`,
             attrs: { type: 'button' }, data: { faceId: String(face.id) },
@@ -192,9 +222,6 @@ function decisionCard(decision, left) {
         crop.addEventListener('click', () => showFaceDetails(face.id));
         crops.append(crop);
     });
-    if (faces.length > DECISION_CROPS) {
-        crops.append(buildElement('span', { className: 'decision-more', text: `+${(faces.length - DECISION_CROPS).toLocaleString()} more` }));
-    }
 
     const years = [...new Set(faces.map(face => face.year).filter(Boolean))].sort();
     const about = buildElement('p', { className: 'decision-about',
@@ -313,7 +340,7 @@ export function paintDecisions() {
     d.shown = left[0];
     decisionView.replaceChildren(decisionCard(left[0], left.length));
     // The next decision's crops asked for now, so it shows at once when this one is decided.
-    d.ahead = left.length > 1 ? left[1].ids.slice(0, DECISION_CROPS).map(id => {
+    d.ahead = left.length > 1 ? left[1].ids.map(id => {
         const img = new Image();
         img.src = cropUrl(id);
         return img;

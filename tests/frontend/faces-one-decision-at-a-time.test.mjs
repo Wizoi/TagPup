@@ -19,9 +19,9 @@ afterEach(() => closeAllApps());
 const ROWAN = { id: 21, name: "Rowan Thackeray", tag: "People/Rowan Thackeray" };
 const WREN = { id: 22, name: "Wren Halloway", tag: "People/Wren Halloway" };
 
-function face(id, { cluster = -1, likeness = 0.5, suggested = null } = {}) {
+function face(id, { cluster = -1, likeness = 0.5, suggested = null, photo = id } = {}) {
   return {
-    id, photo_id: id, photo_path: `D:\\Meet\\m${id}.jpg`, filename: `m${id}.jpg`, box: [10, 10, 40, 40], prob: 0.99, mtime: 0,
+    id, photo_id: photo, photo_path: `D:\\Meet\\m${photo}.jpg`, filename: `m${photo}.jpg`, box: [10, 10, 40, 40], prob: 0.99, mtime: 0,
     year: 2026, similarity: cluster === -1 ? 0 : 0.9, cluster_id: cluster, cluster_name: cluster === -1 ? "Unclustered" : `Cluster ${cluster + 1}`,
     other_names: [], suggested_name: suggested ? suggested.name : null, suggested_person_id: suggested ? suggested.id : null,
     suggested_similarity: suggested ? 0.88 : 0.2, suggestion_strength: suggested ? "likely" : null, person_similarity: likeness,
@@ -90,6 +90,37 @@ describe("one decision at a time", () => {
     assert.match(writes, /Someone else writes that person's keyword into the photos; Not a person changes no file/);
     assert.doesNotMatch(writes, /Yes writes/, "the card says Yes writes a keyword the photos already carry");
     assert.match(card(document).querySelector(".decision-left").textContent, /3 left for Rowan Thackeray/);
+  });
+
+  test("a decision is only the faces it shows: a group cut at a cardful, the most alike first, its band tabs apart", async (t) => {
+    // Her group of sixteen: fourteen on the grid's Likely tab (0.95 down to 0.82), two on its Maybe tab (0.6).
+    const likely = Array.from({ length: 14 }, (_, i) => face(100 + i, { cluster: 0, likeness: 0.95 - i * 0.01 }));
+    const maybe = [face(200, { cluster: 0, likeness: 0.6 }), face(201, { cluster: 0, likeness: 0.6 })];
+    const ctx = await open(t, server({ rowan: [...maybe, ...likely] }));
+    assert.deepEqual(shownIds(ctx.document), likely.slice(0, 12).map((f) => f.id), "the decision is not the twelve most alike");
+    assert.equal(card(ctx.document).querySelectorAll(".decision-crop").length, 12, "a face of the decision is not shown");
+    assert.match(card(ctx.document).querySelector(".decision-likeness").textContent, /^84\u201395%$/, "the least alike face's likeness is hidden");
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk").map((b) => b.face_ids), [likely.slice(0, 12).map((f) => f.id)],
+      "Yes named faces the card did not show");
+    assert.deepEqual(shownIds(ctx.document), [112, 113], "the rest of the Likely tab's group is not the next decision");
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [200, 201], "the group's Maybe faces were joined to its Likely ones");
+    assert.match(card(ctx.document).querySelector(".decision-likeness").textContent, /^60%$/);
+  });
+
+  test("two faces of one photo in her group are two decisions, so Yes can name each", async (t) => {
+    const ctx = await open(t, server({ rowan: [face(1, { cluster: 0, likeness: 0.9 }), face(2, { cluster: 0, likeness: 0.88, photo: 1 }),
+      face(3, { cluster: 0, likeness: 0.86 })] }));
+    assert.deepEqual(shownIds(ctx.document), [1, 3], "two faces of one photo were put in one decision");
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [2]);
+    key(ctx, "y");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk").map((b) => b.face_ids), [[1, 3], [2]]);
   });
 
   test("Yes, by click and by key: the faces named her, one write each, the next decision drawn", async (t) => {
