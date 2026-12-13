@@ -76,7 +76,8 @@ describe("Today on the phone", () => {
 
     await reply(ctx, 0, "day");
     assert.deepEqual(tiles(ctx), ["7 years ago2019 · Pier"]);
-    assert.equal(el(ctx, "today-heading").textContent, "June 14, 2019 to 2025");
+    assert.equal(el(ctx, "today-heading").textContent, "June 14, 2019",
+      "the years of the photos shown, not the years searched (2019 to 2025): one photo dated 1970 once made it 1970 to 2025");
     assert.match(asked(ctx, "/api/today/cloud")[0].url, /window=06-14\.\.06-14%2C2019\.\.2025&limit=15$/);
     const chips = [...el(ctx, "today-cloud").querySelectorAll(".today-chip")];
     assert.deepEqual(chips.map((chip) => chip.textContent), ["Coast", "Wren Halloway"], "a keyword its leaf, a person their name");

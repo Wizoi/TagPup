@@ -209,9 +209,19 @@ function drawSaid() {
     byId('today-retry').classList.toggle('hidden', !failed);
 }
 
+/**
+ * The heading's window: the day or days asked, over the years of the photos shown. The reply's window spans the years the
+ * server searched, from the library's first, so one photo dated 1970 made every heading "December 13, 1970 to 2025".
+ */
+function headingWindow(reply) {
+    const years = reply.years.map(card => card.year).filter(Number.isInteger);
+    if (reply.window.kind !== 'day' || !years.length) return reply.window;
+    return { ...reply.window, value: String(reply.window.value).replace(/,\d+\.\.\d+$/, `,${Math.min(...years)}..${Math.max(...years)}`) };
+}
+
 function drawToday() {
     const { reply } = state.today;
-    byId('today-heading').textContent = reply && reply.window ? memberLabel(reply.window) : '';
+    byId('today-heading').textContent = reply && reply.window ? memberLabel(headingWindow(reply)) : '';
     byId('today-screen').setAttribute('aria-busy', String(state.today.busy));
     drawSaid();
     replaceContent(byId('today-years'), ...cards().map(tileOf));
