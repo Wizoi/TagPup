@@ -237,11 +237,11 @@ def listed(library, owner, holding=None, withheld=None):
 
     def read(cursor):
         rows = store.owned(cursor, owner, key)
-        return rows, store.items(cursor, [collection_id for collection_id, _name in rows])
-    rows, items = store.read(file_of(library), read, nothing=([], {}))
+        return rows, store.items(cursor, [collection_id for collection_id, _name in rows]), store.named(cursor, owner, key, FAVORITES)
+    rows, items, favorites = store.read(file_of(library), read, nothing=([], {}, None))
     if not rows:
         return {"collections": []}
-    rows.sort(key=lambda row: not _is_favorites(row[1]))   # Favorites first, the rest by name as read
+    rows.sort(key=lambda row: row[0] != favorites)   # Favorites first, the rest by name as read
 
     if holding is not None:
         def held(conn):
@@ -249,36 +249,21 @@ def listed(library, owner, holding=None, withheld=None):
             return {collection_id: len(_kept(conn, items[collection_id], selected)) for collection_id, _name in rows}
         each = _reading(library, withheld, held) if holding else {}
         return {"collections": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0),
-                                 "favorites": _is_favorites(name)} for collection_id, name in rows]}
+                                 "favorites": collection_id == favorites} for collection_id, name in rows]}
     each = _reading(library, withheld, lambda conn: {
         collection_id: _summary(conn, items[collection_id]) for collection_id, _name in rows})
     covers = {card["id"]: card for card in library_view.cards(
         library, [first for _count, first in each.values() if first is not None], withheld=withheld)}
     return {"collections": [{"id": collection_id, "name": name, "count": each[collection_id][0],
-                             "cover": covers.get(each[collection_id][1]), "favorites": _is_favorites(name)}
+                             "cover": covers.get(each[collection_id][1]), "favorites": collection_id == favorites}
                             for collection_id, name in rows]}
 
 
-def _is_favorites(name):
-    """Is a collection by this name its owner's Favorites (as the unique index compares names: without case)?"""
-    return name.casefold() == FAVORITES.casefold()
-
-
-def favorites_id(library, owner, make=False):
-    """The id of the owner's Favorites in this library, or None for none; made, empty, when `make` and there is none
-    (asked inside the write, so two hearts at once make one)."""
+def favorites_id(library, owner):
+    """The id of the owner's Favorites in this library, or None for none: the one rule of which collection it is (the
+    store's lookup by name, as the unique index compares names)."""
     owner, key = _owner(owner), library.file_key
-    if not make:
-        return store.read(file_of(library), lambda cursor: store.named(cursor, owner, key, FAVORITES), nothing=None)
-
-    def found(conn):
-        kept = store.named(conn, owner, key, FAVORITES)
-        if kept is not None:
-            return kept
-        if store.how_many(conn, owner, key) >= MOST_COLLECTIONS:
-            raise Refused(TOO_MANY % MOST_COLLECTIONS)
-        return store.create(conn, owner, key, FAVORITES, _now())
-    return store.write(file_of(library), found)
+    return store.read(file_of(library), lambda cursor: store.named(cursor, owner, key, FAVORITES), nothing=None)
 
 
 def hearted(library, owner, photo_ids, withheld=None):
@@ -287,19 +272,37 @@ def hearted(library, owner, photo_ids, withheld=None):
 
 
 def favorite(library, owner, photo_ids, on, withheld=None):
-    """{changed, hearted}: `photo_ids` put in the owner's Favorites (`on`, made when there is none) or taken out, through
-    `add` and `remove`; `changed` is the server's count, `hearted` which of them it holds after the write (a photo there
-    through a folder item stays hearted when taken out as a photo)."""
+    """{changed, hearted}: `photo_ids` put in the owner's Favorites (`on`: those the library has and the asker may see;
+    Favorites made when there is none and one is added) or taken out, in ONE write that finds Favorites and changes it,
+    so a rename or a delete in another tab is never written into, and two hearts at once make one Favorites. `changed` is
+    the server's count, `hearted` which of them it holds after the write (a photo there through a folder item stays
+    hearted when taken out as a photo)."""
     if not isinstance(on, bool):
         raise Refused(ONE_THING)
-    wanted = _ids(photo_ids)
-    kept = favorites_id(library, owner, make=on)
-    if kept is None:
-        return {"changed": 0, "hearted": []}
-    changed = add(library, owner, kept, wanted, withheld=withheld)["added"] if on else \
-        remove(library, owner, kept, wanted)["removed"]
-    now = holding(library, owner, kept, wanted, withheld)
-    return {"changed": changed, "hearted": [photo_id for photo_id in wanted if photo_id in now]}
+    owner, key, wanted = _owner(owner), library.file_key, _ids(photo_ids)
+    seen = _seen(library, wanted, withheld) if on else wanted
+
+    def changed(conn):
+        kept = store.named(conn, owner, key, FAVORITES)
+        if not seen:
+            return kept, 0
+        now = _now()
+        if not on:
+            count = store.remove_photos(conn, kept, seen) if kept is not None else 0
+        else:
+            if kept is None:
+                if store.how_many(conn, owner, key) >= MOST_COLLECTIONS:
+                    raise Refused(TOO_MANY % MOST_COLLECTIONS)
+                kept = store.create(conn, owner, key, FAVORITES, now)
+            count = store.add_photos(conn, kept, seen, now)
+            if count and store.item_count(conn, kept) > MOST_ITEMS:
+                raise Refused(FULL % MOST_ITEMS)   # the transaction rolled back: nothing added, nothing made
+        if count:
+            store.touch(conn, kept, now)
+        return kept, count
+    kept, count = store.write(file_of(library), changed)
+    now = holding(library, owner, kept, wanted, withheld) if kept is not None else set()
+    return {"changed": count, "hearted": [photo_id for photo_id in wanted if photo_id in now]}
 
 
 def create(library, owner, name):
@@ -338,6 +341,14 @@ def delete(library, owner, collection_id):
     return {"changed": store.write(file_of(library), deleted)}
 
 
+def _seen(library, wanted, withheld):
+    """The ids of `wanted` the library has and the asker may see, in the order asked."""
+    def seen(conn):
+        there = view_store.existing_ids(conn, wanted) - view_store.withheld_among(conn, wanted)
+        return [photo_id for photo_id in wanted if photo_id in there]
+    return _reading(library, withheld, seen)
+
+
 def _folder(folder):
     if not isinstance(folder, str) or not folder.strip():
         raise Refused(ONE_THING)
@@ -361,12 +372,7 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
         if folder is None:
             raise Refused(NOTHING_THERE)
     else:
-        wanted = _ids(photo_ids)
-
-        def seen(conn):
-            there = view_store.existing_ids(conn, wanted) - view_store.withheld_among(conn, wanted)
-            return [photo_id for photo_id in wanted if photo_id in there]
-        wanted = _reading(library, withheld, seen)
+        wanted = _seen(library, _ids(photo_ids), withheld)
 
     def added(conn):
         _held(conn, owner, key, collection_id)

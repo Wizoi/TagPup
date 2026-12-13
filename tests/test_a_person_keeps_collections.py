@@ -320,6 +320,25 @@ class APersonHeartsFavorites(Collections):
         self.assertEqual((0, []), self.heart(self.wren, [pier], on=False), "no Favorites: nothing made to take from")
         self.assertEqual(["Best of June"], [c["name"] for c in self.get(self.wren)[1]["collections"]])
 
+    def test_a_photo_there_through_a_folder_stays_hearted_and_a_heart_adding_nothing_makes_nothing(self):
+        dune, gull = self.ids["Shore/dune.jpg"], self.ids["Shore/Rocks/gull.jpg"]
+        self.assertEqual((0, []), self.heart(self.wren, [10_000_000]), "a photo the library lacks")
+        self.assertEqual([], self.get(self.wren)[1]["collections"], "no empty Favorites left behind")
+        self.heart(self.wren, [dune])
+        favorites = self.get(self.wren)[1]["collections"][0]["id"]
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": favorites, "folder": self.shore})[1]["added"])
+        self.assertEqual([dune, gull], self.hearted(self.wren, [dune, gull]), "Add this folder to Favorites hearts its photos")
+        self.assertEqual((1, [dune]), self.heart(self.wren, [dune], on=False),
+                         "taken out as a photo, still there through the folder: the reply says so")
+        self.assertEqual((0, [gull]), self.heart(self.wren, [gull], on=False))
+
+    def test_a_name_that_folds_to_favorites_only_outside_ascii_is_not_favorites(self):
+        lookalike = "Favorite" + chr(0x17f)   # a long s: Python's casefold makes it "favorites", SQLite's NOCASE does not
+        self.made(self.wren, lookalike)
+        self.heart(self.wren, [self.ids["Shore/dune.jpg"]])
+        listed = self.get(self.wren)[1]["collections"]
+        self.assertEqual([(collections.FAVORITES, True), (lookalike, False)], [(c["name"], c["favorites"]) for c in listed])
+
     def test_a_viewer_does_not_heart_a_hidden_photo_and_a_bad_ask_is_refused(self):
         vault, dune = self.ids["Shore/vault.jpg"], self.ids["Shore/dune.jpg"]
         self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
