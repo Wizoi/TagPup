@@ -1,6 +1,7 @@
 # Favorites: a person hearts a photo with one tap, and finds their favorites as a collection of their own
 
-Status: planned 2026-12-13 (owner: "Sounds good, use US language for favorites"; from the UX review, #4626-#4636's report).
+Status: cuts 1-3 built 2026-12-13 (owner: "Sounds good, use US language for favorites"; from the UX review, #4626-#4636's report).
+Cut 4 waits to be asked.
 Live count: 1 collection in the home's collections file, none named Favorites (2026-12-13). A new feature over
 existing data: nothing to backfill.
 Domains: Views (the pages' heart, the Collections page), Data (the collections file, as stored); integration reviews
@@ -37,3 +38,11 @@ Cuts:
 2. Desktop heart (Views): viewer, details panel, tile on hover, F, selection bar; Undo offered in the strip's sentence.
 3. Phone heart (Views): the photo screen's heart and Library's Favorites tile opening the collection.
 4. Later, asked separately: "Favorites only" on Home, slideshows and search.
+
+**As built (2026-12-13).** As planned, with these differences. A heart finds Favorites and changes it in one write (made only when a photo is added), and the list's mark is the store's lookup by name, never a second comparison. The heart's write replies `{changed, hearted}`, `hearted`
+read after the write, so a page draws the server's state, never the click's guess (a photo there through a folder item
+stays hearted when taken out as a photo). Both list replies, the light read too, mark the Favorites collection
+(`favorites`), so the phone's Library tile finds it by the server's rule, not by its name. The desktop's Undo is the
+heart pressed again, or the panel's Unfavorite: a heart is not a journaled change, so Ctrl+Z (the journal's undo) does
+not take it; the phone's toast has Undo. The zoom moved out of photo.js (photo-zoom.js) to keep it under the page
+modules' thousand lines.
