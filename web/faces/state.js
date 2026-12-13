@@ -20,9 +20,11 @@ export const state = {
         written: new Map(),
         referencesRead: false,
     },
-    //: The view: 'folder-match', 'unmatched-faces' or 'face-matching', as the address names it (`?mode=`); tabs.js says
-    //: which of the four tabs it and the person chosen are, sidebar.js changes it.
-    mode: 'folder-match',
+    //: The view: 'unmatched-faces', 'face-matching' or 'folder-match', as the address names it (`?mode=`), Suggestions when
+    //: it names none (tabs.js MODES); tabs.js says which of the four tabs it and the person chosen are, sidebar.js changes it.
+    mode: 'unmatched-faces',
+    //: Whether Suggestions has chosen its first person for someone who chose nobody: once a page (people.js).
+    firstPersonOffered: false,
     //: Each tab's count as the list it opens last said ({count, says}), null until one is read (tabs.js).
     tabCounts: { suggestions: null, unknown: null, people: null, folders: null },
     //: Whether the other tabs' counts have been asked for (once, after the first list answered), and each people list's read

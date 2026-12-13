@@ -393,12 +393,12 @@ function updateEmptyState() {
     const text = emptyState.querySelector('p');
     if (listsPeople()) {
         if (picture) picture.replaceChildren(icon('person'));
-        if (title) title.textContent = 'No Person Selected';
-        if (text) text.textContent = 'Select a person from the left sidebar to view and manage potential unmatched face matches.';
+        if (title) title.textContent = 'Choose a person';
+        if (text) text.textContent = 'Pick someone on the left to see the faces that may be them.';
     } else {
         if (picture) picture.replaceChildren(icon('photo'));
-        if (title) title.textContent = 'No Photo Selected';
-        if (text) text.textContent = 'Select a photo from the left sidebar to view details and begin tuning face tags.';
+        if (title) title.textContent = 'Choose a photo';
+        if (text) text.textContent = 'Pick a photo on the left to name the faces in it.';
     }
 }
 

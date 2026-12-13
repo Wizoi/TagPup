@@ -288,7 +288,7 @@ describe("one question at a time, about the people it was asked about", () => {
       }))
       .on("/api/face-matches", [])
       .on("/api/face/match", () => new Promise((resolve) => { answer = resolve; }));
-    const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server });
+    const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/?mode=folder-match", server });
     await flush(ctx.window, 8);
     click(ctx.window, ctx.document.querySelector("#photo-list .folder-header"));
     click(ctx.window, ctx.document.querySelector("#photo-list .photo-item"));
@@ -324,7 +324,7 @@ describe("a suggestion pill under a face", () => {
       }))
       .on("/api/face-matches", [{ name: "Wren", person: WREN }])
       .on("/api/face/match", () => new Promise((resolve) => { answer = resolve; }));
-    const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/", server });
+    const ctx = await loadApp("faces", { t, url: "http://localhost:8090/ridge-track/faces/?mode=folder-match", server });
     await flush(ctx.window, 8);
     click(ctx.window, ctx.document.querySelector("#photo-list .folder-header"));
     click(ctx.window, ctx.document.querySelector("#photo-list .photo-item"));

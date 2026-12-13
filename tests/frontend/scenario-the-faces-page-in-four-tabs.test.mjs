@@ -96,17 +96,23 @@ const address = (window) => Object.fromEntries(new URLSearchParams(window.locati
 const unknownAsked = (fake) => fake.urls().filter((u) => u.includes("person-matches") && u.includes("Unknown")).length;
 
 describe("the four tabs, opened", () => {
-  test("a fresh load is on Folders, as the page was; every tab is a link to its view and carries its count", async (t) => {
-    const { document } = await open(t);
+  test("a fresh load is on Suggestions, with the person who needs attention most chosen; every tab is a link to its view and carries its count", async (t) => {
+    const { window, document, server: fake } = await open(t);
     const tabs = [...document.querySelectorAll("#task-tabs [role='tab']")];
     assert.equal(document.getElementById("task-tabs").getAttribute("role"), "tablist");
     assert.deepEqual(tabs.map((el) => el.firstChild.textContent.trim()), ["Suggestions", "Unknown faces", "People", "Folders"]);
     assert.deepEqual(tabs.map((el) => el.getAttribute("href")), ["?mode=unmatched-faces",
       "?mode=unmatched-faces&person=Unknown+Faces", "?mode=face-matching", "?mode=folder-match"]);
-    assert.deepEqual(chosen(document), ["folders"]);
+    assert.deepEqual(chosen(document), ["suggestions"], "the page opened on Folders, its fourth tab, with nothing chosen");
+    assert.equal(document.querySelector("#photo-list .photo-item.active").personName, "Rowan Thackeray",
+      "nobody chosen: the top of the list, past the Unknown Faces bucket, is who needs attention most");
+    assert.deepEqual(address(window), { mode: "unmatched-faces", person: "Rowan Thackeray", person_id: "21" });
+    fake.release("21");
+    await flush(window, 6);
+    assert.deepEqual(cardIds(document), [210], "the person's faces drawn");
     assert.equal(document.getElementById("tuner-mode"), null, "the Task select is gone");
-    // Folders' count from the list it shows; the people lists read once for the others.
-    assert.equal(countOf(document, "folders"), "3");
+    // Suggestions' count from the list it shows; the other lists read once for the others.
+    assert.equal(countOf(document, "folders"), "", "Folders' list, of every photo with a face to name, is read when it is opened");
     assert.equal(countOf(document, "suggestions"), "2");
     assert.equal(countOf(document, "unknown"), (6805).toLocaleString());
     assert.equal(countOf(document, "people"), "2");
@@ -168,7 +174,7 @@ describe("the four tabs, opened", () => {
   });
 
   test("a click with Ctrl is the link's: the page stays where it is; a plain click opens the view in place", async (t) => {
-    const { window, document } = await open(t);
+    const { window, document } = await open(t, "mode=folder-match");
     const event = click(window, tab(document, "people"), { ctrlKey: true });
     await flush(window, 4);
     assert.equal(event.defaultPrevented, false, "the browser's new tab was taken from it");
@@ -189,7 +195,7 @@ describe("the four tabs, opened", () => {
   });
 
   test("from the keyboard: the arrows step the tabs, Enter opens the one with the focus", async (t) => {
-    const { window, document } = await open(t);
+    const { window, document } = await open(t, "mode=folder-match");
     tab(document, "folders").focus();
     const key = (k) => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true }));
     key("ArrowRight");
@@ -214,7 +220,7 @@ describe("the counts, read without a second build of the queue", () => {
     const fake = server();
     let photos;
     fake.first("/api/photos", () => new Promise((resolve) => { photos = () => resolve(PHOTOS); }));
-    const { window } = await open(t, "", fake);
+    const { window } = await open(t, "mode=folder-match", fake);
     assert.equal(queueAsked(fake), 0, "the queue was built before the list asked for first answered");
     photos();
     await flush(window, 6);
@@ -225,7 +231,7 @@ describe("the counts, read without a second build of the queue", () => {
     const fake = server();
     let queue;
     fake.first("/api/unmatched-faces/people", () => new Promise((resolve) => { queue = () => resolve(QUEUE); }));
-    const { window, document } = await open(t, "", fake);
+    const { window, document } = await open(t, "mode=folder-match", fake);
     click(window, tab(document, "suggestions"));
     await flush(window, 4);
     assert.equal(queueAsked(fake), 1, "the queue was asked for twice");

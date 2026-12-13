@@ -11,8 +11,8 @@ import { BUCKET, isBucket } from './rules.js';
 
 const tabList = document.getElementById('task-tabs');
 
-/** The modes the address may name (`?mode=`); the first is the page's when it names none. */
-export const MODES = Object.freeze(['folder-match', 'unmatched-faces', 'face-matching']);
+/** The modes the address may name (`?mode=`); the first, Suggestions', is the page's when it names none (state.js). */
+export const MODES = Object.freeze(['unmatched-faces', 'face-matching', 'folder-match']);
 
 /**
  * The modes whose list is of people, each with its list's route, the order it starts on before one is chosen, and the
