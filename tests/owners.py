@@ -349,7 +349,9 @@ SCENARIOS = {
             "shows missing with Remove; another library holds its own; another person's id is 404 as none; a "
             "viewer makes one and is not shown a hidden-tag photo in it; this PC keeps them as the admin's; each "
             "person hearts photos into their own Favorites, listed first, made by the first heart and again after a "
-            "rename."),
+            "rename; the owner shares one with family, Can view or Can add: a member adds and takes out only what "
+            "they added, the owner alone renames, deletes and picks members, a viewer member never sees a hidden-tag "
+            "photo or folder a contributor added."),
     "I34": ("apps", "The admin makes a public link of a collection at this PC and a stranger opens it at the public door "
             "on a phone: the pictures frozen when it was made, at most 2,048 px and nothing of their files; a guessed "
             "token 404 and thirty refuse the address; no other photo, item or link reached; a photo hidden, deleted or "

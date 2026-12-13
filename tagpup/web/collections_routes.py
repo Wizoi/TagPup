@@ -12,6 +12,12 @@ remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder ite
 path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
 keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
 
+Shared collections (docs/plans/shared-collections.md): GET /api/collections/members?id= (who the asker's own collection
+is shared with, and the family accounts it may be shared with) and POST /api/collections/members {id, login, role:
+"view" | "add" | null} (null takes them off), the owner's alone; who may do what with a collection is the service's
+one check (collections._may), so every route above answers a member as their role allows. A member's opened reply has
+no `link`: public links are the owner's.
+
 A person's Favorites (docs/plans/favorites.md): GET /api/collections/favorites?ids= (which of those photos are hearted,
 up to /api/library/cards' cap) and POST /api/collections/favorite {ids, on} (hearted or not, their Favorites made by the
 first heart), each the asker's own as every collection is.
@@ -82,6 +88,19 @@ def collection_favorite():
     """`ids` hearted (`on` true) or not: the server's count and which of them are hearted now."""
     return _answered(lambda: collections.favorite(state.require(), actor.login(), _body().get("ids"), _body().get("on"),
                                                   withheld=state.withheld()))
+
+
+@routes.get("/api/collections/members")
+def collection_members():
+    """Who the asker's own collection is shared with, and who it may be shared with."""
+    return _answered(lambda: collections.members(state.require(), actor.login(), _id(request.args.get("id"))))
+
+
+@routes.post("/api/collections/members")
+def collection_member():
+    """An account made a member of the asker's own collection, with a role, or taken off (role null)."""
+    return _answered(lambda: collections.set_member(state.require(), actor.login(), _id(_body().get("id")),
+                                                    _body().get("login"), _body().get("role")))
 
 
 @routes.post("/api/collections/create")

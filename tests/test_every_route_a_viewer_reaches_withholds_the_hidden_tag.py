@@ -54,6 +54,8 @@ CARRIES_NOTHING = {
     ("/api/collections/delete", "POST"): "a collection of the person's own deleted; its reply is a status (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
     ("/api/collections/add", "POST"): "a collection of the person's own added to; its reply is a count (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
     ("/api/collections/remove", "POST"): "a collection of the person's own taken from; its reply is a count (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
+    ("/api/collections/members", "GET"): "who the person's own collection is shared with, and the family accounts it may be: names and logins, nothing of a photo",
+    ("/api/collections/members", "POST"): "a member of the person's own collection set or taken off; its reply is a count",
     ("/api/collections/favorite", "POST"): "the person's own Favorites hearted or not; its reply is a count and which of the asked ids are hearted (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
 }
 
@@ -191,7 +193,8 @@ class EveryRouteAViewerReaches(RemoteDoor):
         if getattr(self, "_kept", None):
             return self._kept
         """A collection of the viewer's and one of the contributor's, each holding every photo by id and the hidden folder,
-        written by the service as it writes one kept before the tag hid them: their ids."""
+        written by the service as it writes one kept before the tag hid them, the contributor's shared with the viewer
+        (Can add: docs/plans/shared-collections.md): their ids."""
         from tagpup.services import collections
         made = []
         for login in ("wren", "tern"):
@@ -200,6 +203,7 @@ class EveryRouteAViewerReaches(RemoteDoor):
             collections.add(self.library, login, collection_id, folder=self.folder)
             collections.favorite(self.library, login, sorted(self.every_id), True)
             made.append(collection_id)
+        collections.set_member(self.library, "tern", made[1], "wren", collections.ADD)
         self._kept = made
         return made
 

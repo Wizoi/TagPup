@@ -1,8 +1,12 @@
 """A person's collections: photos and folders they keep together, by name, in one library (docs/plans/collections.md).
 
 Every read and write of a collection is here; the file is tagpup.store.collections, the home's, never a library's. Each
-call names its owner, a login (tagpup.core.actor.login, the routes'), and the library: a collection of another person,
-of another library or not there is NotFound alike, so an id in a URL tells nothing of someone else's.
+call names its asker, a login (tagpup.core.actor.login, the routes'), and the library. **Who may do what** is asked in
+ONE place, `_may` (docs/plans/shared-collections.md): the owner may do everything; a member the owner picked looks at it
+('view') or adds to it too ('add'), and takes out only what they added; a collection of anyone else, of another library or
+not there is NotFound alike, so an id in a URL tells nothing of someone else's. Renaming, deleting, picking members and
+public links are the owner's alone. Each member sees what their own role lets them see (`withheld`, the asker's), and a
+folder item that holds nothing they may see is not shown to anyone but its owner.
 
 `photo_ids` is the ONE place a collection becomes photos: the photo items the library still has, and each folder item's
 photos now with its subfolders (the views' folder source, tagpup.services.library_view.source_of), each once, in the views'
@@ -27,7 +31,7 @@ import datetime
 
 from tagpup.core import paths, validation
 from tagpup.core.result import NotFound, Refused
-from tagpup.services import library_view
+from tagpup.services import accounts, library_view
 from tagpup.store import collections as store
 from tagpup.store import db
 from tagpup.store import library_view as view_store
@@ -47,6 +51,14 @@ ONE_THING = "Add photos by id or one folder; remove photos by id or one folder i
 NOTHING_THERE = "This library holds no photo in that folder"
 TOO_MANY = "You keep %d collections in this library, the most there may be: delete one first"
 FULL = "A collection holds at most %d photos and folders: this would make it more"
+ONLY_LOOK = "You may look at this collection; its owner may let you add to it"
+OWNERS_ALONE = "Only the collection's owner may do that"
+NOT_FAMILY = "Share with an account that has this library"
+A_ROLE = "A member can view or can add"
+#: What a person may do with a collection, each reaching the ones before it: look, add (and take out what they added),
+#: and everything (rename, delete, members, public links): the owner's.
+VIEW, ADD, OWN = store.VIEW, store.ADD, "owner"
+_REACH = {VIEW: 1, ADD: 2, OWN: 3}
 #: The name of a person's Favorites collection, the heart's (US spelling: owner, 2026-12-13).
 FAVORITES = "Favorites"
 
@@ -86,12 +98,16 @@ def _ids(photo_ids):
     return list(dict.fromkeys(photo_ids))
 
 
-def _held(cursor, owner, library, collection_id):
-    """The collection's name, or NotFound: another person's, another library's and none are alike."""
-    name = store.one(cursor, owner, library, collection_id) if _an_id(collection_id) else None
-    if name is None:
+def _may(cursor, asker, library, collection_id, need):
+    """(name, owner, role) of the collection, when `asker` may do what `need` asks (VIEW, ADD or OWN): the ONE
+    permission check (module doc). NotFound for anyone not its owner or a member (another library's and none alike);
+    Refused, with a sentence, for a member asking more than their role."""
+    found = store.access(cursor, asker, library, collection_id) if _an_id(collection_id) else None
+    if found is None or found[2] is None:
         raise NotFound(NO_SUCH)
-    return name
+    if _REACH[found[2]] < _REACH[need]:
+        raise Refused(OWNERS_ALONE if need == OWN else ONLY_LOOK)
+    return found
 
 
 def _photo_items(conn, items):
@@ -200,11 +216,16 @@ def holding(library, owner, collection_id, photo_ids, withheld=None):
     """The ids of `photo_ids` the owner's collection holds now -- photos the library still has and the asker may see, as
     photo items or under a folder item -- as the panel's light read asks it (_kept), without resolving the collection:
     what a public link asks of each picture it answers (tagpup.services.share_links). None of them for a collection
-    that is not the owner's in this library, or not there."""
+    the asker may not look at in this library, or not there."""
     owner, key = _owner(owner), library.file_key
-    items = store.read(file_of(library), lambda cursor: (
-        store.items(cursor, [collection_id])[collection_id]
-        if _an_id(collection_id) and store.one(cursor, owner, key, collection_id) is not None else None), nothing=None)
+
+    def read(cursor):
+        try:
+            _may(cursor, owner, key, collection_id, VIEW)
+        except NotFound:
+            return None
+        return store.items(cursor, [collection_id])[collection_id]
+    items = store.read(file_of(library), read, nothing=None)
     if not items:
         return set()
     return _reading(library, withheld, lambda conn: _kept(conn, items, _selected(conn, photo_ids)))
@@ -213,50 +234,143 @@ def holding(library, owner, collection_id, photo_ids, withheld=None):
 def opened(library, owner, collection_id, withheld=None):
     """{id, name, ids, total, held: the photo items among `ids` that no folder item holds (Remove is theirs; one a folder
     item holds too is there through the folder), folders: [{item: as held, what remove names, folder:
-    native (as held when its root is gone), name, count, missing}] in the order added}: a collection open. NotFound for one
-    that is not the owner's in this library."""
+    native (as held when its root is gone), name, count, missing, added_by, removable}] in the order added, role: the
+    asker's ('owner', 'add' or 'view'), owner: the owner's name, removable: the ids of `held` the asker may take out,
+    added_by: {photo id of `held`: the name of who added it} for those someone other than the owner added, members: how
+    many (the owner's alone; 0 for a member)}: a collection open. NotFound for one the asker may not look at. A member is
+    not shown a folder item holding nothing they may see (missing to them, or all withheld)."""
     owner, key = _owner(owner), library.file_key
-    name, items = store.read(file_of(library), lambda cursor: (
-        _held(cursor, owner, key, collection_id), store.items(cursor, [collection_id])[collection_id]),
-        nothing=(None, None))
-    if name is None:
+
+    def read(cursor):
+        name, keeper, role = _may(cursor, owner, key, collection_id, VIEW)
+        return (name, keeper, role, store.items(cursor, [collection_id])[collection_id], store.adders(cursor, collection_id),
+                len(store.members(cursor, collection_id)) if role == OWN else 0)
+    found = store.read(file_of(library), read, nothing=None)
+    if found is None:
         raise NotFound(NO_SUCH)
+    name, keeper, role, items, adders, members = found
     ids, folders, held = _reading(library, withheld, lambda conn: _resolved(conn, items))
-    return {"id": collection_id, "name": name, "ids": ids, "total": len(ids), "held": held,
+    names = _names(library)
+
+    def by(kind, photo_id, folder):
+        """The name of who added the item, or None when its owner did."""
+        login = adders.get((kind, photo_id, folder)) or keeper
+        return names.get(login, login) if login != keeper else None
+
+    def may_remove(kind, photo_id, folder):
+        return role == OWN or (role == ADD and adders.get((kind, photo_id, folder)) == owner)
+    added_by = {photo_id: by(store.PHOTO, photo_id, "") for photo_id in held}
+    return {"id": collection_id, "name": name, "ids": ids, "total": len(ids), "held": held, "role": role,
+            "owner": names.get(keeper, keeper), "members": members,
+            "removable": [photo_id for photo_id in held if may_remove(store.PHOTO, photo_id, "")],
+            "added_by": {photo_id: name for photo_id, name in added_by.items() if name},
             "folders": [{"item": item, "folder": native or item, "name": paths.row_name(item), "count": count,
-                         "missing": not count} for item, (native, count) in folders.items()]}
+                         "missing": not count, "added_by": by(store.FOLDER_ITEM, 0, item),
+                         "removable": may_remove(store.FOLDER_ITEM, 0, item)}
+                        for item, (native, count) in folders.items() if count or role == OWN]}
+
+
+def _people(library):
+    """The home's accounts (accounts.people): none when there is no accounts file yet."""
+    return accounts.people(accounts.file_in(library.folder))
+
+
+def _names(library):
+    """{login: display name} of the home's accounts."""
+    return {person["login"]: person["display_name"] or person["login"] for person in _people(library)}
+
+
+def _family(library, owner):
+    """{login: display name} of the accounts a collection of `owner`'s in `library` may be shared with: not disabled,
+    holding a role in the library (an admin holds every one), not the owner."""
+    key = library.file_key
+    return {person["login"]: person["display_name"] or person["login"] for person in _people(library)
+            if not person["disabled"] and person["login"] != owner and (person["admin"] or key in person["grants"])}
 
 
 def listed(library, owner, holding=None, withheld=None):
-    """{collections: [{id, name, count, cover: card of its first photo or null}]}: the owner's collections in this
-    library, by name, each counted without reading every photo of its folders (_summary). Given `holding`, photo ids (the
-    panel's selection, none for none), the light read instead: [{id, name, holding: how many of them it keeps, as photo
-    items or under a folder item, favorites}], nothing counted and no cover read. Nothing kept is none. Each says whether
-    it is the owner's Favorites (`favorites`), listed first."""
+    """{collections: [{id, name, count, cover: card of its first photo or null, favorites, members: how many}], shared:
+    [{id, name, count, cover, owner: its owner's name, role: 'view' or 'add'}]}: the asker's own collections in this
+    library, by name, and those others share with them ("Shared with me"), by name, each counted without reading every
+    photo of its folders (_summary). Given `holding`, photo ids (the panel's selection, none for none), the light read
+    instead: [{id, name, holding: how many of them it keeps, as photo items or under a folder item, favorites}], nothing
+    counted and no cover read, and `shared` only those they may add to, each with `owner` and `holding`. Nothing kept is
+    none. Each own one says whether it is the asker's Favorites (`favorites`), listed first."""
     owner, key = _owner(owner), library.file_key
 
     def read(cursor):
         rows = store.owned(cursor, owner, key)
-        return rows, store.items(cursor, [collection_id for collection_id, _name in rows]), store.named(cursor, owner, key, FAVORITES)
-    rows, items, favorites = store.read(file_of(library), read, nothing=([], {}, None))
-    if not rows:
-        return {"collections": []}
+        shared = store.shared_with(cursor, owner, key)
+        if holding is not None:
+            shared = [row for row in shared if row[3] == ADD]
+        every = [row[0] for row in rows] + [row[0] for row in shared]
+        return (rows, shared, store.items(cursor, every), store.named(cursor, owner, key, FAVORITES),
+                store.member_counts(cursor, [row[0] for row in rows]))
+    rows, shared, items, favorites, members = store.read(file_of(library), read, nothing=([], [], {}, None, {}))
+    if not rows and not shared:
+        return {"collections": [], "shared": []}
     rows.sort(key=lambda row: row[0] != favorites)   # Favorites first, the rest by name as read
+    names = _names(library) if shared else {}
+    every = [row[0] for row in rows] + [row[0] for row in shared]
 
     if holding is not None:
         def held(conn):
             selected = _selected(conn, holding)
-            return {collection_id: len(_kept(conn, items[collection_id], selected)) for collection_id, _name in rows}
+            return {collection_id: len(_kept(conn, items[collection_id], selected)) for collection_id in every}
         each = _reading(library, withheld, held) if holding else {}
         return {"collections": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0),
-                                 "favorites": collection_id == favorites} for collection_id, name in rows]}
+                                 "favorites": collection_id == favorites} for collection_id, name in rows],
+                "shared": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0),
+                            "owner": names.get(keeper, keeper)} for collection_id, name, keeper, _role in shared]}
     each = _reading(library, withheld, lambda conn: {
-        collection_id: _summary(conn, items[collection_id]) for collection_id, _name in rows})
+        collection_id: _summary(conn, items[collection_id]) for collection_id in every})
     covers = {card["id"]: card for card in library_view.cards(
         library, [first for _count, first in each.values() if first is not None], withheld=withheld)}
     return {"collections": [{"id": collection_id, "name": name, "count": each[collection_id][0],
-                             "cover": covers.get(each[collection_id][1]), "favorites": collection_id == favorites}
-                            for collection_id, name in rows]}
+                             "cover": covers.get(each[collection_id][1]), "favorites": collection_id == favorites,
+                             "members": members.get(collection_id, 0)}
+                            for collection_id, name in rows],
+            "shared": [{"id": collection_id, "name": name, "count": each[collection_id][0],
+                        "cover": covers.get(each[collection_id][1]), "owner": names.get(keeper, keeper), "role": role}
+                       for collection_id, name, keeper, role in shared]}
+
+
+def members(library, owner, collection_id):
+    """{members: [{login, name, role}], family: [{login, name}] the accounts it may be shared with, by name}: who the
+    owner's collection is shared with, for its Share list. The owner's alone (`_may` OWN)."""
+    owner, key = _owner(owner), library.file_key
+
+    def read(cursor):
+        _may(cursor, owner, key, collection_id, OWN)
+        return store.members(cursor, collection_id)
+    rows = store.read(file_of(library), read, nothing=None)
+    if rows is None:
+        raise NotFound(NO_SUCH)
+    family, names = _family(library, owner), _names(library)
+    return {"members": [{"login": login, "name": names.get(login, login), "role": role} for login, role in rows],
+            "family": sorted(({"login": login, "name": name} for login, name in family.items()),
+                             key=lambda person: (person["name"].casefold(), person["login"]))}
+
+
+def set_member(library, owner, collection_id, login, role):
+    """{changed}: `login` made a member of the owner's collection with `role` ('view' or 'add'), or no longer one
+    (None). The owner's alone; refused for an account that does not have this library (or is disabled, or the owner)
+    unless it is taken off."""
+    owner, key = _owner(owner), library.file_key
+    if role not in (VIEW, ADD, None) or not isinstance(login, str) or not login:
+        raise Refused(A_ROLE)
+    family = _family(library, owner) if role is not None else {}
+
+    def changed(conn):
+        _may(conn, owner, key, collection_id, OWN)   # first: anyone else's id is NotFound, whoever they name
+        if role is not None and login not in family:
+            raise Refused(NOT_FAMILY)
+        now = _now()
+        count = store.set_member(conn, collection_id, login, role, now)
+        if count:
+            store.touch(conn, collection_id, now)
+        return count
+    return {"changed": store.write(file_of(library), changed)}
 
 
 def favorites_id(library, owner):
@@ -294,7 +408,7 @@ def favorite(library, owner, photo_ids, on, withheld=None):
                 if store.how_many(conn, owner, key) >= MOST_COLLECTIONS:
                     raise Refused(TOO_MANY % MOST_COLLECTIONS)
                 kept = store.create(conn, owner, key, FAVORITES, now)
-            count = store.add_photos(conn, kept, seen, now)
+            count = store.add_photos(conn, kept, seen, now, owner)
             if count and store.item_count(conn, kept) > MOST_ITEMS:
                 raise Refused(FULL % MOST_ITEMS)   # the transaction rolled back: nothing added, nothing made
         if count:
@@ -323,7 +437,7 @@ def rename(library, owner, collection_id, name):
     owner, name, key = _owner(owner), _name(name), library.file_key
 
     def renamed(conn):
-        _held(conn, owner, key, collection_id)
+        _may(conn, owner, key, collection_id, OWN)
         other = store.named(conn, owner, key, name)
         if other is not None and other != collection_id:
             raise Refused(TAKEN % name)
@@ -336,7 +450,7 @@ def delete(library, owner, collection_id):
     owner, key = _owner(owner), library.file_key
 
     def deleted(conn):
-        _held(conn, owner, key, collection_id)
+        _may(conn, owner, key, collection_id, OWN)
         return store.delete(conn, collection_id, _now())
     return {"changed": store.write(file_of(library), deleted)}
 
@@ -358,7 +472,7 @@ def _folder(folder):
 def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=None):
     """{added}: photos by id (those the library has and the asker may see; another is as one the library lacks), or
     one folder the library holds a photo the asker may see in, kept as the library holds a row; an item already kept is not
-    added again."""
+    added again. Each item records who added it. The owner's, or a member's who may add."""
     owner, key = _owner(owner), library.file_key
     if (photo_ids is None) == (folder is None):
         raise Refused(ONE_THING)
@@ -375,10 +489,10 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
         wanted = _seen(library, _ids(photo_ids), withheld)
 
     def added(conn):
-        _held(conn, owner, key, collection_id)
+        _may(conn, owner, key, collection_id, ADD)
         now = _now()
-        count = store.add_folder(conn, collection_id, folder, now) if folder is not None else \
-            store.add_photos(conn, collection_id, wanted, now)
+        count = store.add_folder(conn, collection_id, folder, now, owner) if folder is not None else \
+            store.add_photos(conn, collection_id, wanted, now, owner)
         if count:
             if store.item_count(conn, collection_id) > MOST_ITEMS:
                 raise Refused(FULL % MOST_ITEMS)   # the transaction rolled back: nothing added
@@ -389,16 +503,18 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
 
 def remove(library, owner, collection_id, photo_ids=None, item=None):
     """{removed}: photo items by id, or one folder item by its `item` (as `opened` says it), out of the collection; the
-    photos themselves are not touched, and no disk or library is read."""
+    photos themselves are not touched, and no disk or library is read. The owner takes out any item; a member who may add,
+    only those they added (another is left, and not counted)."""
     owner, key = _owner(owner), library.file_key
     if (photo_ids is None) == (item is None) or (item is not None and not isinstance(item, str)):
         raise Refused(ONE_THING)
     wanted = _ids(photo_ids) if item is None else None
 
     def removed(conn):
-        _held(conn, owner, key, collection_id)
-        count = store.remove_folder(conn, collection_id, item) if item is not None else \
-            store.remove_photos(conn, collection_id, wanted)
+        role = _may(conn, owner, key, collection_id, ADD)[2]
+        by = None if role == OWN else owner
+        count = store.remove_folder(conn, collection_id, item, by) if item is not None else \
+            store.remove_photos(conn, collection_id, wanted, by)
         if count:
             store.touch(conn, collection_id, _now())
         return count
