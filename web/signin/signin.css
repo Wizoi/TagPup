@@ -334,22 +334,34 @@
     }
 }
 
-/* The reading pages (Privacy, Terms): a plain column under the brand. */
-.signin {
-    max-width: 22rem;
-    margin: 4rem auto;
-    padding: 0 1rem;
-}
-
+/* The reading pages (Help, Privacy, Terms): My account's band and back link over a column of text in the door's type
+   (body.account-page), and the door's footer under it, so a page read before signing in looks like the door it came from. */
 .signin-page {
-    max-width: 38rem;
-    line-height: 1.5;
+    max-width: 40rem;
+    line-height: 1.6;
 }
 
-.signin-footer {
-    text-align: center;
-    margin: 2rem 0;
-    font-size: 0.875rem;
+.signin-page h1 {
+    margin-bottom: 1rem;
+}
+
+.signin-page h2 {
+    margin: 2rem 0 0.5rem;
+    font-size: 1.2rem;
+    font-weight: var(--weight-strong);
+}
+
+.signin-page p,
+.signin-page li {
+    color: var(--text-secondary);
+}
+
+.signin-page a {
+    color: var(--accent);
+}
+
+.reading-footer {
+    padding-bottom: calc(2rem + env(safe-area-inset-bottom));
 }
 
 .signin-choice {
