@@ -8,24 +8,17 @@ import {
     photoSearch, tabLowConf, tabMatches, tabOutliers,
 } from './elements.js';
 import { BUCKET, isBucket } from './rules.js';
-import { updateURLParams } from './shared.js';
+import { personKeyOf, updateURLParams } from './shared.js';
 import { clearFaceDetails, updateMatchingSelectionUI } from './selection.js';
 import { clearGridPlaceholders, showGridPlaceholders, tabNames, updateTabLabels } from './grid-parts.js';
 import { renderPersonFaces, stopDrawingGrid } from './grid.js';
-import { PEOPLE_LISTS, peopleIn, readPeopleList, readTabCounts } from './tabs.js';
+import { mostWaitingFirst, PEOPLE_LISTS, peopleIn, readPeopleList, readTabCounts } from './tabs.js';
+import { decisionsLoaded, finishedOn, waitForDecisions } from './decide.js';
 
 const matchingPersonName = document.getElementById('matching-person-name');
 const peopleView = document.getElementById('people-view');
 const peopleViewName = document.getElementById('people-view-name');
 const peopleViewFace = document.getElementById('people-view-face');
-
-/**
- * What identifies a person in the list: the id of their node (two people called alike are two rows), else the name of a bucket
- * such as Unknown Faces. Never the label, which is only what is shown.
- */
-export function personKeyOf(name, personId) {
-    return personId !== null && personId !== undefined ? `id:${personId}` : String(name);
-}
 
 /** The key of the person chosen now. */
 function activeKey() {
@@ -180,9 +173,7 @@ function sortedPeople() {
     people.sort((a, b) => {
         const pinned = rank(a) - rank(b);
         if (pinned !== 0) return pinned;
-        if (byName) return compareTagNames(a.name, b.name);
-        // Most first; the alphabet breaks a tie, so the order is not the server's.
-        return ((b.count || 0) - (a.count || 0)) || compareTagNames(a.name, b.name);
+        return byName ? compareTagNames(a.name, b.name) : mostWaitingFirst(a, b);
     });
     return people;
 }
@@ -280,13 +271,15 @@ function renderPeopleList(keepTab = false) {
                 selectPerson(state.activePersonName, null, false, keepTab, state.activePersonId);
             }
         } else {
+            // A person finished one decision at a time leaves the list: the card offering the next stays (decide.js).
+            const finished = finishedOn(activeKey());
             state.activePersonName = null;
             state.activePersonId = null;
             updateURLParams();
             // Nobody this list holds is chosen: no grid of theirs stays on screen, nor one on its way to it.
             if (state.detailsAbortController) state.detailsAbortController.abort();
             state.loadingPersonName = null;
-            showNoPerson();
+            if (!finished) showNoPerson();
         }
     }
 }
@@ -407,8 +400,11 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
     faceMatchingContent.classList.remove('hidden');
 
     const row = (state.allPeopleWithCounts || []).find(each => isActivePerson(each));
-    matchingPersonName.textContent = row ? personLabelOf(row) : name;
+    const label = row ? personLabelOf(row) : name;
+    matchingPersonName.textContent = label;
     matchingPersonName.title = row ? personTitleOf(row) : name;
+    // Suggestions' decisions wait for this grid (decide.js), shown in its place.
+    waitForDecisions(key, name, state.activePersonId, label);
     matchingPersonCount.textContent = 'Loading faces...';
     
     // Cancel any pending face-crop image requests in the grid
@@ -479,6 +475,7 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
             updateTabLabels();
             
             renderPersonFaces(state.activePersonFaces);
+            decisionsLoaded(key);
         })
         .catch(err => {
             // The progress of the load still current: a load replaced by the next one's leaves that one's poll running.
@@ -489,6 +486,7 @@ export function selectPerson(name, element, skipFetch = false, keepTab = false, 
             // replaced by the next person's leaves theirs.
             if (state.detailsAbortController === load) clearGridPlaceholders();
             if (err.name === 'AbortError') return;
+            if (state.detailsAbortController === load) decisionsLoaded(key, true);
             console.error('Error loading person faces:', err);
             matchingPersonCount.textContent = 'Error loading faces';
         });

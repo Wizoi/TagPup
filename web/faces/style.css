@@ -2071,3 +2071,75 @@ body {
 
 /* Show matched: a photo whose faces are all named stays listed, quieter. */
 .photo-item.all-matched { opacity: 0.6; }
+
+/* Suggestions one decision at a time (decide.js): the switch in the grid card's header, and the card in place of the grid. */
+.decision-switch.hidden { display: none; }
+.decision-switch { display: flex; gap: 4px; }
+.decision-switch button {
+    padding: 3px 8px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+.decision-switch button.active {
+    color: var(--text-primary);
+    border-color: var(--accent);
+}
+.matching-grid-card.deciding .matching-tabs,
+.matching-grid-card.deciding .grid-select-hint,
+.matching-grid-card.deciding .matching-faces-grid { display: none; }
+.decision-view.hidden { display: none; }
+.decision-view { padding: 20px; }
+.decision-card { display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+.decision-question { margin: 0; font-size: var(--text-title); color: var(--text-primary); }
+.decision-likeness { color: var(--accent-text); }
+.decision-faces { display: flex; gap: 16px; align-items: flex-start; }
+.decision-reference { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; }
+.decision-reference img,
+.decision-reference-blank {
+    width: 112px;
+    height: 112px;
+    object-fit: cover;
+    border: 2px solid var(--accent);
+    border-radius: var(--radius);
+}
+.decision-reference-blank {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    color: var(--text-secondary);
+    background: var(--bg-tertiary);
+}
+.decision-reference figcaption { font-size: var(--text-caption); color: var(--text-secondary); max-width: 112px; text-align: center; }
+.decision-crops { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.decision-crop {
+    position: relative;
+    padding: 0;
+    width: 112px;
+    height: 112px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: pointer;
+}
+.decision-crop img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.decision-about,
+.decision-other,
+.decision-writes,
+.decision-left,
+.decision-waiting { margin: 0; font-size: var(--text-small); color: var(--text-secondary); }
+.decision-error { margin: 0; font-size: var(--text-small); color: var(--danger); }
+.decision-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.decision-buttons kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 0 4px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+.decision-left { font-weight: var(--weight-strong); color: var(--text-primary); }

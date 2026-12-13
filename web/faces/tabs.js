@@ -5,6 +5,7 @@
 // is chosen follows the state -- the mode and the person chosen in it -- and is painted wherever the address is written
 // (shared.js updateURLParams); a click asks sidebar.js, which owns the mode, to open the tab's view.
 import { api } from './common/api.js';
+import { compareTagNames } from './common/vocabulary.js';
 import { state } from './state.js';
 import { BUCKET, isBucket } from './rules.js';
 
@@ -32,6 +33,9 @@ export const PEOPLE_LISTS = Object.freeze({
 
 /** Whether the mode's list is of people (Name faces, Check people), not of photos (Folders). */
 export const listsPeople = (mode = state.mode) => Object.hasOwn(PEOPLE_LISTS, mode);
+
+/** Who needs attention first: the most faces waiting (a list row's count), the alphabet breaking a tie, so the order is not the server's. */
+export const mostWaitingFirst = (a, b) => ((b.count || 0) - (a.count || 0)) || compareTagNames(a.name, b.name);
 
 /** The tabs, in their order: each one's words, its mode, and the person it opens (Unknown faces' bucket), else null. */
 export const TABS = Object.freeze([

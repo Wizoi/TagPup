@@ -382,13 +382,13 @@ function undoAssignment(faceIds, change, kind, plain = []) {
             // The faces that carried no name had no photo to write: the faces' own call restores them (and puts them back in the grid).
             postRestoreBulk(plain, { undo: true });
         }
-        if (refused || facesLeft) {
-            // Which cards are back is the server's to say: the person is read again.
-            if (state.activePersonName) upper.selectPerson(state.activePersonName, null, false, false, state.activePersonId);
-        } else {
-            const apart = new Set(plain);
-            putFacesBack(faceIds.filter(id => !apart.has(id)));
+        // Which cards are back, after a refusal, is the server's to say: the person is read again, which redraws what
+        // putFacesBack puts back (and tells the decision view, which shows them first).
+        if ((refused || facesLeft) && state.activePersonName) {
+            upper.selectPerson(state.activePersonName, null, false, false, state.activePersonId);
         }
+        const apart = new Set(plain);
+        putFacesBack(faceIds.filter(id => !apart.has(id)));
         clearFaceDetails();
         upper.fetchPeopleWithCounts(true, true);
         updateMatchingSelectionUI();
@@ -422,6 +422,13 @@ export function offerAssignUndo(faceIds, name, kind) {
     }, 20000);
 }
 
+/** Z on a decision (decide.js): the Undo bar's undo, when it offers one now. False when it offers none. */
+export function undoTheLastChange() {
+    if (!assignUndoBar || assignUndoBar.classList.contains('hidden') || btnAssignUndo.disabled) return false;
+    btnAssignUndo.click();
+    return true;
+}
+
 function hideAssignUndo() {
     if (state.assignUndoTimer) {
         clearTimeout(state.assignUndoTimer);
@@ -430,9 +437,34 @@ function hideAssignUndo() {
     if (assignUndoBar) assignUndoBar.classList.add('hidden');
 }
 
+/**
+ * Faces named as a name typed: who it is (resolveTyped asks which of two people called alike), then the question for a person
+ * (`sure(name)`; none without `sure`) or, for a name no tag has, the new-person question (`create(name)`), then postMatchBulk;
+ * `undo` offers the Undo bar for the faces named. `faceIds` may be a function, read once the questions are answered (faces may
+ * have left meanwhile). Resolves to the ids named, null when nothing was written, `declined` when a question was declined. The
+ * one way the selection bar, Assign Cluster and a decision's Someone else (decide.js) name faces as a name typed.
+ */
+export function nameAsTyped(typed, faceIds, { sure = null, create, yes = 'Assign', stay = false, undo = false, declined = null }) {
+    return resolveTyped(typed).then(found => {
+        if (!found) return declined;
+        const name = found.person ? found.person.name : found.name;
+        const question = found.person ? (sure ? sure(name) : null) : create(name);
+        return (question ? askYes(question, { yes }) : Promise.resolve(true)).then(agreed => {
+            if (!agreed) return declined;
+            const ids = typeof faceIds === 'function' ? faceIds() : faceIds;
+            if (!ids.length) return declined;
+            return postMatchBulk(ids, found.person || found.name, { stay }).then(named => {
+                if (undo && named && named.length) offerAssignUndo(named, name, 'assign');
+                return named;
+            });
+        });
+    });
+}
+
 // `who` is a person ({id, name, ...}: named by the id of their node, the only way to name one of two people called alike) or a
-// name no tag has (a new person).
-export function postMatchBulk(faceIds, who) {
+// name no tag has (a new person). `stay`: the person is kept chosen when their last face is named (a decision, decide.js,
+// offers the next person itself), else the one beside them is opened.
+export function postMatchBulk(faceIds, who, { stay = false } = {}) {
     const problem = nameProblem(typeof who === 'string' ? who : who.name);
     if (problem) {
         tellOwner(problem);
@@ -506,7 +538,7 @@ export function postMatchBulk(faceIds, who) {
 
             // Check if the person is going to be removed after matching
             const willBeRemoved = (state.activePersonFaces.length === 0);
-            if (willBeRemoved) {
+            if (willBeRemoved && !stay) {
                 const prior = besidePerson(state.activePersonName, state.activePersonId);
 
                 if (prior) {
@@ -663,12 +695,9 @@ ${unmatched} selected face(s) resemble nobody yet and are left alone.`
             if (!name) return;
             // Who the text is: a person (the id travels), after asking which when two have the name; or a new one.
             const ids = state.selectedFaceIds.slice();
-            holdWhileAsked(btnReassignSelected, () => resolveTyped(name).then(found => {
-                if (!found) return null;
-                const question = found.person
-                    ? `Are you sure you want to assign the ${ids.length} selected face(s) to "${found.person.name}"?`
-                    : `"${found.name}" is not currently in the database. Do you want to create a new person tag and assign it to the selected face(s)?`;
-                return askYes(question, { yes: 'Assign' }).then((yes) => (yes ? postMatchBulk(ids, found.person || found.name) : null));
+            holdWhileAsked(btnReassignSelected, () => nameAsTyped(name, ids, {
+                sure: who => `Are you sure you want to assign the ${ids.length} selected face(s) to "${who}"?`,
+                create: who => `"${who}" is not currently in the database. Do you want to create a new person tag and assign it to the selected face(s)?`,
             }));
         });
     }

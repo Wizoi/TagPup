@@ -202,6 +202,27 @@ The three targets are deliberately disjoint; this document calls them by their o
 | **Identify Faces** ("Suggestions", and its bucket "Unknown faces") | Names with unmatched candidates, plus `Unknown Faces` and `Ungrouped` | **Likely them** / **Maybe them** / **Unlikely** against a person with named faces; **Close groups** / **Loose groups** / **Unclustered** with nobody to rank against | *Who are these nameless faces?* |
 | **Review People** ("People") | Named people, by face count | **Named** / **May not be them** | *Are this person's faces correct?* |
 
+**Suggestions, one decision at a time** (`web/faces/decide.js`; docs/plans/faces-four-tabs.md, cut 3). A person chosen in
+Suggestions opens on one decision in place of the grid. A decision is the faces its card shows and no other: a group of their
+grid within one of its band tabs, as the grid groups them (faces alike each other), at most 12 faces, the most alike first, no
+two of one photo (the server names no two faces of a photo one person), the rest of the group the next decisions; or a face in
+no group. The most like the person comes first (by its most alike face), with the person's face most like them beside it
+(`/api/people-faces`) and the likeness of its least alike face, or the range: "Is this Rowan Thackeray? 84-95%". Its buttons are **Yes** (Y: the faces
+named the person, `/api/faces/match-bulk` by their id), **Someone else** (S: the assign picker Assign Cluster asks with, filled
+with whom the named faces say it is when that is somebody else; a name no tag has is asked about first), **Not a person** (N:
+excluded with no reason given, which the server records as its default, `not a person`; no question) and **Skip** (Space or
+Right: nothing written, offered again when the person is finished). The card says what each answer writes: a person's
+Suggestions are unnamed faces on photos already tagged with them (the queue is keyword-driven), so Yes names the faces and
+writes no file ("their photos already carry <person>'s tag"); Someone else writes that person's keyword into the photos; Not a
+person changes no file. It counts down "N left for <person>". One write at a time: the decision's buttons and keys are held while its
+write is on its way (a key held down is one decision), and the next is drawn when it ends, its crops asked for ahead; a write
+that fails shows the decision again with what failed; another person chosen meanwhile gets their own decisions. **Z** is the
+Undo bar's undo (History's undo of the change), and the faces it puts back are the next decision; with nothing offered it says
+so. A person finished keeps the card even when the list lets them go: their skipped faces to go through again, more of
+theirs when the grid held only its first 500 ungrouped, and **Next**, the person not finished on this visit with the most
+waiting. **One at a time** / **Show all** in the grid card's header switch to the grid and back, remembered per browser for
+the mode (`tagtuner.faceViews`); they are offered only in Suggestions with a person chosen, not for a bucket or in People.
+
 The tab names are spelled once (`web/faces/grid-parts.js` `tabNames`). In a grid ranked against the person, a face that
 formed no group is banded by how like the person it is, so a Likely tab can hold some: their section is headed "On their own --
 N faces in no group with the others", never "resembled nothing else", which is said only where nobody is ranked against. While
@@ -222,8 +243,10 @@ carry no name); Restore in place of Exclude in the Excluded bucket. Unmatch and 
 buttons never stand together; it closes on a press elsewhere, on Escape, and when the selection is cleared, and stays open
 while the question one of its items asked is answered. A standing line under the bar, and under a face card's Match in Folder
 Matches, says that naming writes the person's tag into the photo file and that taking the name off removes it unless another
-face of the photo is that person, undone from History (`shared.js` `NAMING_WRITES_THE_FILE`); the Exclude question says the
-same of a named face. A face card keeps its id and box behind a closed **details**.
+face of the photo is that person, undone from History (`shared.js` `NAMING_WRITES_THE_FILE`); in a person's Suggestions grid,
+whose faces are on photos already tagged with them, it says instead that their photos already carry the person's tag, so naming
+a face as them writes nothing and naming someone else writes that person's tag (`NAMING_IN_THEIR_PHOTOS`, `namingNote`). The
+Exclude question says the same of a named face. A face card keeps its id and box behind a closed **details**.
 
 **Two people called alike (identity by id).** A person is the whole tag path, held as the id of their node; the name is its leaf, shown and never the identity (owner, 2026-10-10: two people called alike are two people with two ids, and the doctor does not flag it; 2026-10-11). Every list, chip and question shows the name, with the full tag as the hover. Review People and Identify Faces list the two as two rows, open each one's faces by `person_id`, and keep the address's `person_id` so a reload is the same person. Every request that names a person sends their `person_id` (`web/common/vocabulary.js` `personFields`); a name goes only for a person no tag has. A name TYPED where two people have it (the Assign box, the Assign Cluster popup, a face card's Match box) asks WHICH, offering both with their paths (`web/common/person-choice.js`), and never takes the first; a tag path typed (the picker's list offers each person's tag) asks nothing.
 

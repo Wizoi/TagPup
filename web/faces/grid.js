@@ -9,8 +9,8 @@ import {
     tabMatches, tabOutliers,
 } from './elements.js';
 import { BAND_OF, BUCKET, isBucket, UNKNOWN_YEAR } from './rules.js';
-import { askName, askYes, holdWhileAsked } from './common/dialog.js';
-import { resolveTyped, suggestedLabel, suggestedWho } from './shared.js';
+import { askName, holdWhileAsked } from './common/dialog.js';
+import { suggestedLabel, suggestedWho } from './shared.js';
 import {
     clearFaceDetails, selectFace, showFaceDetails, updateMatchingSelectionUI,
 } from './selection.js';
@@ -19,7 +19,7 @@ import {
     syncIdentifyTabHighlight,
 } from './grid-parts.js';
 import {
-    askBeforeIgnoring, EXCLUDE_IGNORED_CLUSTER, offerAssignUndo, postExcludeBulk, postMatchBulk,
+    askBeforeIgnoring, EXCLUDE_IGNORED_CLUSTER, nameAsTyped, offerAssignUndo, postExcludeBulk, postMatchBulk,
 } from './assign.js';
 
 /**
@@ -54,6 +54,7 @@ export function renderPersonFaces(faces) {
     state.suggestionByFaceId = new Map();
     state.renderedFacesById = new Map();
     state.removedFromGrid = new Map();
+    state.undrawnFaceIds = new Set();
     state.nameFilledForFaceIds = null;
     state.selectedFaceIds = [];
     updateMatchingSelectionUI();
@@ -325,23 +326,11 @@ export function renderPersonFaces(faces) {
             withIcon(assignBtn, 'person', 'Assign Cluster');
             assignBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const executeAssignment = (typed) => resolveTyped(typed).then(found => {
-                    // A name two people have is asked about, never guessed; declined, nothing is done.
-                    if (!found) return null;
-                    const who = found.person || found.name;
-                    const name = found.person ? found.person.name : found.name;
-                    const question = found.person
-                        ? `Are you sure you want to assign all ${sectionFaceIds(section).length} faces in this cluster to "${name}"?`
-                        : `"${name}" is not currently in the database. Do you want to create a new person tag and assign this cluster to it?`;
-                    return askYes(question, { yes: 'Assign' }).then((yes) => {
-                        if (!yes) return;
-                        // Read when the question is answered, not when the button was drawn:
-                        // faces may have left the group since, or while the questions
-                        // were open (the page's own run on, where the browser's held it).
-                        const faceIds = sectionFaceIds(section);
-                        if (!faceIds.length) return;
-                        return postMatchBulk(faceIds, who);
-                    });
+                // The group's faces read when the question is answered, not when the button was drawn: faces may have left
+                // the group since, or while the questions were open (assign.js nameAsTyped).
+                const executeAssignment = (typed) => nameAsTyped(typed, () => sectionFaceIds(section), {
+                    sure: who => `Are you sure you want to assign all ${sectionFaceIds(section).length} faces in this cluster to "${who}"?`,
+                    create: who => `"${who}" is not currently in the database. Do you want to create a new person tag and assign this cluster to it?`,
                 });
 
                 // The name the owner can see: the selection bar's field while it shows (a face is selected), else the
@@ -606,6 +595,7 @@ This photo also names ${face.other_names.join(', ')}. `
     pieces.forEach(piece => piece.faces.forEach(face => {
         state.renderedFacesById.set(face.id, face);
         state.renderedFaceOrder.push(face.id);
+        state.undrawnFaceIds.add(face.id);
         // Held as the label shown: two people called alike are two badges, and typed text finds each again.
         if (face.suggested_name) state.suggestionByFaceId.set(face.id, suggestedLabel(face));
     }));
@@ -643,6 +633,7 @@ This photo also names ${face.other_names.join(', ')}. `
         let drawn = 0;
         while (pieces.length && drawn < SCREENFUL) {
             const piece = pieces.shift();
+            piece.faces.forEach(face => state.undrawnFaceIds.delete(face.id));
             const shown = piece.faces.filter(face => live.has(face.id));
             if (!shown.length) continue;
             const section = renderGroupSection(piece.title, shown, true);

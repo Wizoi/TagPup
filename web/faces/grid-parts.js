@@ -6,6 +6,7 @@ import {
 } from './elements.js';
 import { BAND_OF } from './rules.js';
 import { updateMatchingSelectionUI } from './selection.js';
+import { upper } from './hooks.js';
 
 /**
  * Whether a grid's candidates were ranked against the person sought (the server sends `person_similarity` when the person has
@@ -209,9 +210,13 @@ export function removeFacesFromGrid(faceIds) {
     leaving.forEach(id => {
         const card = matchingFacesGrid.querySelector(`[data-face-id="${id}"]`);
         if (!card) {
-            // Not drawn yet (a screenful at a time, grid.js): out of the grid's cards, so it is never drawn. No Undo
-            // reaches it: the Undo bar is offered by a cluster's own buttons, which act on cards drawn.
-            if (inGrid.has(id)) removed += 1;
+            // Not drawn yet (a screenful at a time, grid.js; the grid behind a decision, decide.js): out of the grid's
+            // cards, so it is never drawn; its record kept, so an Undo puts it back among them.
+            if (inGrid.has(id)) {
+                removed += 1;
+                state.removedFromGrid.set(id, { card: null, face: state.renderedFacesById.get(id),
+                    suggestion: state.suggestionByFaceId.get(id) });
+            }
             return;
         }
         const section = card.closest('.matching-group-section');
@@ -287,7 +292,9 @@ function refreshSectionHeading(section) {
  *
  * Only cards this grid took out: if the grid has been rebuilt since -- another
  * person chosen, another tab -- they are not on screen to put back, and the
- * restored faces show the next time that grid is loaded.
+ * restored faces show the next time that grid is loaded. Where every Undo ends (the
+ * journal's undo, and the restore of faces that carried no name): the decision view is
+ * told here, once, whichever way they came back (decide.js facesBack, through upper).
  */
 export function putFacesBack(faceIds) {
     const touched = new Set();
@@ -298,22 +305,29 @@ export function putFacesBack(faceIds) {
         if (!saved) return;
         state.removedFromGrid.delete(id);
         const { card, grid, next, section, sectionParent, sectionNext, face, suggestion } = saved;
-        if (section && !section.isConnected && sectionParent && sectionParent.isConnected) {
-            sectionParent.insertBefore(section,
-                sectionNext && sectionNext.parentElement === sectionParent ? sectionNext : null);
+        // A card taken out is put back where it sat; one never drawn is the grid's again while its group is still to be
+        // drawn, and drawn with it. One whose group was drawn without it is not selectable unseen: it waits for the grid's
+        // next drawing (another tab, the person read again), and the decision view has it now (activePersonFaces).
+        const drawnLater = !card && state.undrawnFaceIds.has(id);
+        if (card) {
+            if (section && !section.isConnected && sectionParent && sectionParent.isConnected) {
+                sectionParent.insertBefore(section,
+                    sectionNext && sectionNext.parentElement === sectionParent ? sectionNext : null);
+            }
+            if (!grid || !grid.isConnected) return;
+            grid.insertBefore(card, next && next.parentElement === grid ? next : null);
+            card.classList.remove('selected');
+            if (section) touched.add(section);
         }
-        if (!grid || !grid.isConnected) return;
-        grid.insertBefore(card, next && next.parentElement === grid ? next : null);
         windowTotalMoves(1);
-        card.classList.remove('selected');
-        if (section) touched.add(section);
         if (face && !state.activePersonFaces.some(f => f.id === id)) state.activePersonFaces.push(face);
         if (face) state.renderedFacesById.set(id, face);
-        if (!state.renderedFaceOrder.includes(id)) state.renderedFaceOrder.push(id);
-        if (suggestion) state.suggestionByFaceId.set(id, suggestion);
+        if ((card || drawnLater) && !state.renderedFaceOrder.includes(id)) state.renderedFaceOrder.push(id);
+        if ((card || drawnLater) && suggestion) state.suggestionByFaceId.set(id, suggestion);
     });
     touched.forEach(refreshSectionHeading);
     updateTabLabels();
     updateMatchingSelectionUI();
     updateFacesHeadingCount();
+    if (upper.facesBack) upper.facesBack(faceIds);
 }

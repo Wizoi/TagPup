@@ -188,8 +188,13 @@
                             </div>
                         </div>
                         
-                        <div class="matching-grid-card">
+                        <div class="matching-grid-card" id="matching-grid-card">
                             <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 20px;">
+                                <!-- Suggestions with a person chosen: one decision at a time, or the grid (decide.js), per mode. -->
+                                <div class="decision-switch hidden" id="decision-switch" role="group" aria-label="How the faces are shown">
+                                    <button id="decision-view-one" type="button" aria-pressed="false">One at a time</button>
+                                    <button id="decision-view-all" type="button" aria-pressed="false">Show all</button>
+                                </div>
                                 <div class="matching-tabs" id="matching-tabs">
                                     <button id="tab-matches" class="tab-btn active">Named</button>
                                     <button id="tab-outliers" class="tab-btn">May not be them</button>
@@ -211,6 +216,8 @@
                                 </div>
                                 <span id="grid-build-text" class="grid-build-text"></span>
                             </div>
+                            <!-- One decision at a time (decide.js), in place of the grid. -->
+                            <div class="decision-view hidden" id="decision-view"></div>
                             <div class="matching-faces-grid" id="matching-faces-grid">
                                 <!-- Face crops will be rendered here dynamically -->
                             </div>
