@@ -269,6 +269,17 @@ function namesAPlace() {
         || Boolean(new URLSearchParams(window.location.search).get('path'));
 }
 
+/**
+ * Browse from a Home with nothing under it -- the page opened on Home, no folder or view in its address -- opens the whole
+ * library, newest first, in Home's place (the address becomes `?view=all`, no step of history), as the phone's All photos
+ * does; a folder or view under Home is what Browse goes back to. It once showed "No Folder Open", and a person had to
+ * find All photos in the Folders tree.
+ */
+function browseFromNothing() {
+    if (window.location.hash || namesAPlace() || state.library || state.scannedFolder) return;
+    openLibraryView({ kind: 'all', value: null, recursive: false }, { history: 'replace' });
+}
+
 /** The bar's "...": its menu open or shut (`open`); shut by a choice in it, a click elsewhere, or Escape. */
 function showMore(open) {
     byId('today-more-menu').hidden = !open;
@@ -331,7 +342,10 @@ export function wireToday() {
             cameBack(window.history.state && window.history.state.todayLeft);
             openToday();
         }
-        else if (!asked && state.today.open) closeToday();
+        else if (!asked && state.today.open) {
+            closeToday();
+            browseFromNothing();
+        }
     };
     window.addEventListener('hashchange', followAddress);
     // Back or Forward between a grid's place and Home's: their addresses differ in more than the hash, and a browser
