@@ -24,10 +24,10 @@ const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
 
 /** POST `body` to /api/collections/<verb> (collections-calls.js): the panel's list, and which photos are hearted
- * (favorite.js: a rename or a delete of Favorites, a photo taken out), are read again after. */
+ * (favorite.js: an add into Favorites, a rename or a delete of it, a photo taken out), are read again after. */
 export function changeCollections(verb, body) {
     state.collections.listedIn = null;
-    return sendCollections(verb, body).finally(() => { if (verb !== 'add' && verb !== 'create') forgetHearts(); });
+    return sendCollections(verb, body).finally(forgetHearts);
 }
 
 function say(text, problem = false) {

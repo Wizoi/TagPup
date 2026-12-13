@@ -1624,7 +1624,7 @@ button.detail-value.clickable {
     height: 28px;
     padding: 0;
     border: 1px solid var(--border-color);
-    border-radius: 50%;
+    border-radius: var(--radius-pill);
     background: var(--scrim);
     color: var(--on-scrim);
     cursor: pointer;

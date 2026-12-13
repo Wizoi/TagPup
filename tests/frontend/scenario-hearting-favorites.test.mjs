@@ -19,13 +19,13 @@ const FAVORITES = /\/api\/collections\/favorites\?/;
 describe("Favorites, the desktop's heart", () => {
   afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
 
-  async function view(t, { hearted = [13], hold = false } = {}) {
+  async function view(t, { hearted = [13], hold = false, throughFolder = [] } = {}) {
     const ctx = await loadViewPage(t, { search: "?view=all" });
     const kept = new Set(hearted);
     ctx.releases = [];
     ctx.server.first("/api/collections/favorite", (url, body) => {
       const before = body.ids.filter((id) => kept.has(id) !== body.on).length;
-      body.ids.forEach((id) => (body.on ? kept.add(id) : kept.delete(id)));
+      body.ids.forEach((id) => (body.on ? kept.add(id) : !throughFolder.includes(id) && kept.delete(id)));
       const reply = { changed: before, hearted: body.ids.filter((id) => kept.has(id)) };
       return hold ? new Promise((resolve) => ctx.releases.push(() => resolve(reply))) : reply;
     });
@@ -67,6 +67,36 @@ describe("Favorites, the desktop's heart", () => {
     assert.deepEqual(ctx.writes().at(-1), { ids: [13], on: false });
     assert.ok(!ctx.heartOf(13).classList.contains("hearted"));
     assert.equal(ctx.status(), "Removed from Favorites.");
+  });
+
+  test("a photo Favorites holds through a folder stays hearted when unhearted, and says why", async (t) => {
+    const ctx = await view(t, { throughFolder: [13] });
+    click(ctx.window, ctx.heartOf(13));
+    await ctx.settle(60);
+    assert.deepEqual(ctx.writes(), [{ ids: [13], on: false }]);
+    assert.ok(ctx.heartOf(13).classList.contains("hearted"), "the server's answer drawn, not the click's guess");
+    assert.equal(ctx.status(), "Still in Favorites: a folder in Favorites holds it.", "it said 'Not in Favorites.' beside a filled heart");
+  });
+
+  test("an Add to... reads the hearts again; Favorite for a selection with a heart's write out says so", async (t) => {
+    const ctx = await view(t, { hold: true });
+    ctx.server.first("/api/collections/add", { added: 2 });
+    const reads = () => ctx.server.urls().filter((u) => FAVORITES.test(u)).length;
+    const before = reads();
+    ctx.dialogs.answer = (question) => (question.title === "Add to a collection" ? "1" : true);
+    ctx.server.first(/\/api\/collections(\?|$)/, { collections: [{ id: 1, name: "Favorites", holding: 0, favorites: true }] });
+    for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
+    await ctx.settle(400);
+    ctx.document.getElementById("btn-collections-add").click();
+    await ctx.settle(400);
+    assert.ok(reads() > before, "photos added to Favorites through Add to... kept empty hearts until a reload");
+    click(ctx.window, ctx.heartOf(12));
+    await ctx.settle(60);
+    ctx.document.getElementById("btn-favorite-selection").click();
+    await ctx.settle(400);
+    assert.equal(ctx.writes().length, 1, "the card's heart alone");
+    assert.equal(ctx.document.getElementById("selection-collections-said").textContent,
+      "A heart of one of these is still being saved: try again in a moment.", "it did nothing and said nothing");
   });
 
   test("rapid clicks on one heart send one write", async (t) => {

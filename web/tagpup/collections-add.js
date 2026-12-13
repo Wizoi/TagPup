@@ -20,7 +20,7 @@ import { btnCollectFolder } from './elements.js';
 import { workFolder } from './looking.js';
 import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
-import { heart } from './favorite.js';
+import { BUSY, heart } from './favorite.js';
 import { ASKABLE, addAsked, addedSaid, chooseCollection, favoriteSaid, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
@@ -94,7 +94,9 @@ function addSelection(choose) {
 function favoriteSelection(on) {
     const { ids, sentence } = selectedIds();
     if (!ids || !ids.length) return say(sentence || 'Nothing is selected.', true);
-    return heart(ids, on, { quiet: true }).then(reply => reply && ask().then(() => say(favoriteSaid(reply.changed, on, ids.length))));
+    return heart(ids, on, { quiet: true }).then(reply => (reply === BUSY
+        ? say('A heart of one of these is still being saved: try again in a moment.', true)
+        : reply && ask().then(() => say(favoriteSaid(reply, on, ids.length)))));
 }
 
 const madeHere = () => newCollection(changeCollections)

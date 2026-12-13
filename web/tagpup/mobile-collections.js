@@ -224,12 +224,13 @@ export function showHeart() {
 }
 
 /** `id` hearted (`on`) or not: the server's `hearted` drawn while it is still shown, and said, with Undo when it changed
- * something (`undoable`). */
+ * what the heart shows (`undoable`). */
 function heartPhoto(id, on, undoable = true) {
-    const asked = ++state.heart.asked;
     return sendCollections('favorite', { ids: [id], on }).then((reply) => {
-        if (asked === state.heart.asked && photoShown() === id) drawHeart(reply.hearted.includes(id));
-        toast(favoriteSaid(reply.changed, on), undoable && reply.changed ? () => heartPhoto(id, !on, false) : null);
+        state.heart.asked += 1;   // a read sent before this answer, even one sent while it was out, is not drawn over it
+        const now = reply.hearted.includes(id);
+        if (photoShown() === id) drawHeart(now);
+        toast(favoriteSaid(reply, on), undoable && reply.changed && now === on ? () => heartPhoto(id, !on, false) : null);
     }, err => toast(failureSaid(err, on ? 'Not added to Favorites: the server did not answer.'
         : 'Not removed from Favorites: the server did not answer.')));
 }
