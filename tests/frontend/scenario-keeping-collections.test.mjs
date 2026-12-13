@@ -58,7 +58,9 @@ describe("Collections, the page", () => {
   test("lists the person's own, opens one to its folders and photos, and shows it as a slideshow", async (t) => {
     const ctx = await open(t);
     assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"]);
-    assert.equal(ctx.document.getElementById("collections-meta").textContent, "2 collections");
+    assert.equal(ctx.document.getElementById("collections-meta").textContent,
+      "2 collections · to add photos or a folder, select them in Browse", "with one made, the page said nothing of adding more");
+    assert.equal(ctx.document.title, "TagPup - Collections", "every tab of the page read 'TagPup GUI - Folder Tagging & Metadata Editor'");
     assert.ok(!ctx.button("Kite days", "Share").disabled, "Share opens the sheet (scenario-sharing-a-collection)");
     await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
     assert.equal(ctx.title(), "Harbour summer");

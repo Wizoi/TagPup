@@ -5,6 +5,8 @@
 import { PeopleDirectory } from './common/vocabulary.js';
 
 export const state = {
+    //: The tab's title of the grid under Home, Recent or Collections while one is shown, put back when it closes (page-title.js).
+    titleUnder: null,
     // App State
     scannedFolder: '',
     folderPhotos: [],

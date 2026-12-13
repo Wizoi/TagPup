@@ -23,6 +23,7 @@ import { cssOf, treatmentFor } from './common/today-treatment.js';
 import { closeExport, openExport, windowWords } from './common/today-export.js';
 import { agoSaid, deviceDate, monthDaySaid, monthSaid, whenSaid } from './format.js';
 import { state } from './state.js';
+import { titleBack, titleOver } from './page-title.js';
 import { memberLabel, viewSpecFromSearch } from './library-source.js';
 import { isOpen, openLibraryView } from './library-view.js';
 import { drawStage, stopStage } from './today-stage.js';
@@ -237,6 +238,7 @@ export function openToday() {
     if (state.today.restore) page.scrollTop = state.today.restore.scrollTop;
     document.body.classList.add('today-open');
     showHash(TODAY_HASH);
+    titleOver('Home');
     showCrumb();
     offerTodayAtMidnight();
     return askToday();
@@ -253,6 +255,7 @@ export function closeToday() {
     clearTimeout(state.today.midnight);
     byId('today-page').hidden = true;
     document.body.classList.remove('today-open');
+    titleBack();
     // Closed in its place (Browse, Recent, a grid already open under it): the place no longer shows Today to come back to.
     // Left for a new place (pushEntry), the place it was shown over is behind and keeps it.
     if (state.entries.today === state.entries.at) state.entries.today = null;

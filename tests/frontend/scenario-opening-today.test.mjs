@@ -101,11 +101,13 @@ describe("Home, the page TagPup opens on", () => {
   test("Browse from a Home with nothing under it opens every photo, newest first, in Home's place", async (t) => {
     const ctx = await openPage(t);
     await reply(ctx, 0, "day");
+    assert.equal(ctx.document.title, "TagPup - Home", "the tab named the page by its old tagline");
     const steps = ctx.window.history.length;
     await pressRail(ctx, "browse");
     await flush(ctx.window, 6);
     assert.equal(onHome(ctx), false);
     assert.match(ctx.window.location.search, /^\?view=all\b/, "Browse showed No Folder Open, an empty pane");
+    assert.notEqual(ctx.document.title, "TagPup - Home", "Home's title stayed on the grid's tab");
     assert.equal(ctx.window.history.length, steps, "the whole library took Home's place, not a step of its own");
     assert.deepEqual(railCurrent(ctx), ["browse"]);
     assert.equal(ctx.document.getElementById("nav-all-photos").getAttribute("aria-current"), "true", "All photos lit");
