@@ -1,6 +1,6 @@
 # Faces in four tabs: the owner names faces from one place per job, with the next decision in front of them
 
-Status: planned 2026-12-12 (owner's go-ahead through the project thread; designer review and mockups in the artifact
+Status: built 2026-12-12 (cuts 1-3 merged, 8fbf2e28); planned 2026-12-12 (owner's go-ahead through the project thread; designer review and mockups in the artifact
 "Faces page redesign"). Nothing built yet.
 
 Live count (photo_index, counted 2026-12-12 through the running server): 319 people in the people list, 69,563 faces in
