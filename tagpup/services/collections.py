@@ -231,7 +231,8 @@ def listed(library, owner, holding=None, withheld=None):
     """{collections: [{id, name, count, cover: card of its first photo or null}]}: the owner's collections in this
     library, by name, each counted without reading every photo of its folders (_summary). Given `holding`, photo ids (the
     panel's selection, none for none), the light read instead: [{id, name, holding: how many of them it keeps, as photo
-    items or under a folder item}], nothing counted and no cover read. Nothing kept is none."""
+    items or under a folder item, favorites}], nothing counted and no cover read. Nothing kept is none. Each says whether
+    it is the owner's Favorites (`favorites`), listed first."""
     owner, key = _owner(owner), library.file_key
 
     def read(cursor):
@@ -247,8 +248,8 @@ def listed(library, owner, holding=None, withheld=None):
             selected = _selected(conn, holding)
             return {collection_id: len(_kept(conn, items[collection_id], selected)) for collection_id, _name in rows}
         each = _reading(library, withheld, held) if holding else {}
-        return {"collections": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0)}
-                                for collection_id, name in rows]}
+        return {"collections": [{"id": collection_id, "name": name, "holding": each.get(collection_id, 0),
+                                 "favorites": _is_favorites(name)} for collection_id, name in rows]}
     each = _reading(library, withheld, lambda conn: {
         collection_id: _summary(conn, items[collection_id]) for collection_id, _name in rows})
     covers = {card["id"]: card for card in library_view.cards(

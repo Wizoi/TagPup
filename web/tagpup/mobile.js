@@ -19,7 +19,7 @@ import { leavePhoto, showPhoto, wirePhoto } from './mobile-photo.js';
 import { leaveEdit, wireEdit } from './mobile-edit.js';
 import { leaveToday, showToday, wireToday } from './mobile-today.js';
 import { wireAccountButton } from './mobile-account.js';
-import { leaveCollections, showCollections, wireCollections } from './mobile-collections.js';
+import { leaveCollections, showCollections, showHeart, wireCollections } from './mobile-collections.js';
 import { leaveRecent, showRecent, wireRecent } from './mobile-recent.js';
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -49,6 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireEdit();
     wireCollections();
     whenShown('collections', showCollections);
+    whenShown('photo', showHeart);
     for (const name of ['today', 'recent', 'library', 'browse', 'grid', 'photo']) whenShown(name, leaveCollections);
     wireRecent();
     whenShown('recent', showRecent);

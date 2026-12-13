@@ -108,6 +108,8 @@
                 <p id="browse-link-problem" class="problem hidden" role="alert"></p>
                 <div class="browse-sections">
                     <button type="button" id="browse-all" class="browse-section browse-all">All photos</button>
+                    <!-- The person's own Favorites, on the Collections tab (mobile-collections.js). -->
+                    <button type="button" id="browse-favorites" class="browse-section">Favorites</button>
                     <button type="button" class="browse-section" data-section="folders">Folders</button>
                     <button type="button" class="browse-section" data-section="keywords">Keywords</button>
                     <button type="button" class="browse-section" data-section="people">People</button>
@@ -187,6 +189,8 @@
                 <!-- Edit on the date's line: in reach with the sheet down, however many chips the sheet cuts off. -->
                 <div class="photo-head">
                     <p id="photo-when" class="photo-when"></p>
+                    <!-- The heart (mobile-collections.js): this photo in the person's own Favorites, or not. -->
+                    <button type="button" id="photo-heart" class="photo-edit photo-heart" aria-pressed="false" aria-label="Favorite"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#heart"/></svg></button>
                     <!-- The add sheet (mobile-collections.js): this photo to a collection picked or made. -->
                     <button type="button" id="photo-collect" class="photo-edit" aria-label="Add this photo to a collection">Add to...</button>
                     <button type="button" id="photo-edit" class="photo-edit" data-needs="contribute">Edit</button>

@@ -242,7 +242,7 @@ SCENARIOS = {
             "collection left is not drawn; this PC with no admin says the server's sentence; another library's page asks "
             "its own; the panel says which hold the selection, adds it at once to one or a new one, rapid clicks one write; "
             "a folder's Actions menu adds the folder to one picked or made, the server's count said, rapid clicks one write."),
-    "V46": ("views", "A person keeps collections on the phone: the Collections tab lists their own, a tile opens one to its "
+    "V46": ("views", "A person hearts a photo into their Favorites on the phone, with Undo, and opens Favorites from Library; a person keeps collections on the phone: the Collections tab lists their own, a tile opens one to its "
             "folders (one gone marked) and photos with Slideshow, Back returns, a folder opens live in the Grid; a reply "
             "landing after another tab or Back is not drawn; a photo's Add to... adds it once however fast the taps, to "
             "one picked or a new one, the server's count said."),

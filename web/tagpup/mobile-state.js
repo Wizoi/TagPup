@@ -86,6 +86,8 @@ export const state = {
     // place changed, is dropped), the collection open as its reply holds it (null on the list), and how many of its
     // photos' cards were drawn, and whether Edit is on (a Remove on each item the person put there).
     collections: { asked: 0, reply: null, shown: 0, editing: false },
+    // The Photo screen's heart (mobile-collections.js): the number of the last read or press, a reply to an older one dropped.
+    heart: { asked: 0 },
     // Recent (mobile-recent.js): the asks numbered (a reply to an older one is dropped), the reply drawn (Show more's pages
     // joined to it), whether one is out, the failure's sentence and whether it was Show more's; the cloud of the first page
     // unnarrowed and the item the folders are narrowed to ({source, named}, or null); the device's day the chips are said

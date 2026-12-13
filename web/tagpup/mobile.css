@@ -787,6 +787,15 @@ body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
     margin-left: auto;
 }
 
+/* The heart (mobile-collections.js): filled in the theme's danger red when the photo is a favorite. */
+.photo-heart.hearted {
+    color: var(--danger);
+}
+
+.photo-heart.hearted .icon {
+    fill: currentColor;
+}
+
 .photo-when {
     min-width: 0;
     font-size: var(--text-title);

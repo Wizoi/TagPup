@@ -133,7 +133,8 @@ class APersonKeepsCollections(Collections):
         self.assertEqual([(3, 2, self.ids["Shore/pier.jpg"])],
                          [(c["count"], h["holding"], c["cover"]["id"]) for c, h in zip(listed, held)],
                          "a photo item under the folder counted once; a selected photo held through the folder")
-        self.assertEqual([{"id", "name", "holding"}], [set(h) for h in held], "the panel's light read: nothing counted, no cover")
+        self.assertEqual([{"id", "name", "holding", "favorites"}], [set(h) for h in held],
+                         "the panel's light read: nothing counted, no cover")
         self.assertEqual([(shore, 0)], [(h["id"], h["holding"]) for h in self.get(self.wren, photos="")[1]["collections"]],
                          "the panel with nothing selected: the names alone")
         later = self.add_photo("Shore/kite.jpg", {})
@@ -299,8 +300,9 @@ class APersonHeartsFavorites(Collections):
         self.assertEqual((1, [dune]), self.heart(self.wren, [dune]))
         listed = self.get(self.wren)[1]["collections"]
         self.assertEqual([collections.FAVORITES, "Apples"], [c["name"] for c in listed], "Favorites first")
-        self.assertEqual([collections.FAVORITES, "Apples"],
-                         [c["name"] for c in self.get(self.wren, photos=str(dune))[1]["collections"]], "the panel's too")
+        self.assertEqual([(collections.FAVORITES, True), ("Apples", False)],
+                         [(c["name"], c["favorites"]) for c in self.get(self.wren, photos="")[1]["collections"]],
+                         "the light read's too, as the phone's Favorites tile finds it")
         self.assertEqual([dune], self.opened(self.wren, listed[0]["id"])["ids"], "a collection like any other")
 
     def test_renamed_the_next_heart_makes_a_new_favorites_and_deleted_nothing_is_hearted(self):
