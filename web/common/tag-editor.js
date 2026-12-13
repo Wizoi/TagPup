@@ -116,8 +116,8 @@ function buildTagEditor() {
     const search = editorElement('input', 'taxonomy-search-input');
     search.id = 'taxonomy-search-input';
     search.type = 'text';
-    search.placeholder = 'Search taxonomy tags...';
-    const btnAddRoot = editorElement('button', 'btn btn-primary', 'Add Root Category');
+    search.placeholder = 'Search tags...';
+    const btnAddRoot = editorElement('button', 'btn btn-primary', 'Add top-level tag');
     btnAddRoot.prepend(icon('plus'), ' ');
     btnAddRoot.id = 'btn-taxonomy-add-root';
     controls.append(search, btnAddRoot);

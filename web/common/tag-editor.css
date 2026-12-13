@@ -194,6 +194,20 @@
     gap: 8px;
 }
 
+/* A row's Add, Rename and Delete show on the row under the pointer or holding the focus, where a mouse can hover: a list
+   of every tag was a wall of buttons and red bins. The Faces switch and Hide are a tag's state, so they stay. */
+@media (hover: hover) {
+    .tag-editor .taxonomy-node-actions > .btn {
+        opacity: 0;
+        transition: opacity 0.12s;
+    }
+
+    .tag-editor .taxonomy-node-content:hover .taxonomy-node-actions > .btn,
+    .tag-editor .taxonomy-node-content:focus-within .taxonomy-node-actions > .btn {
+        opacity: 1;
+    }
+}
+
 .tag-editor .taxonomy-node-badge {
     font-size: 11px;
     padding: 2px 6px;

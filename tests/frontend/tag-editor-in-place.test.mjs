@@ -142,6 +142,20 @@ function gated(server, route, body, mutate = () => {}) {
   return gate;
 }
 
+describe("a row read at a glance", () => {
+  test("a tag's count is in photos, the search and the top-level button in plain words", async (t) => {
+    const tree = BASE();
+    tree[0].usage_count = 34852;
+    const { document } = await openEditor(t, { tree });
+    const meta = (id) => rowOf(document, id).firstElementChild.querySelector(".taxonomy-node-meta").textContent;
+    assert.equal(meta(1), `${(34852).toLocaleString()} photos`, "a count read '34852 imgs'");
+    assert.equal(meta(2), "1 photo");
+    assert.equal(document.querySelector("#tag-editor input").placeholder, "Search tags...");
+    assert.ok([...document.querySelectorAll("#tag-editor button")].some((b) => b.textContent.includes("Add top-level tag")),
+      "the button read 'Add Root Category'");
+  });
+});
+
 describe("the order the tags are shown in", () => {
   test("every level is alphabetical, not the order the tags were made", async (t) => {
     const { document } = await openEditor(t);
