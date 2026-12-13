@@ -85,7 +85,7 @@ export function finishedOn(key) {
 }
 
 /**
- * Faces an Undo put back (assign.js undoAssignment, through upper): shown first. The grid behind holds only its open tab's
+ * Faces an Undo put back (grid-parts.js putFacesBack, where both of its ways end, through upper): shown first. The grid behind holds only its open tab's
  * faces, so a decided face of another tab is put back from what was decided. A person the list let go is opened again.
  */
 export function facesBack(ids) {

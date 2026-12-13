@@ -52,7 +52,10 @@ function server({ rowan = [face(1, { cluster: 0, likeness: 0.9 }), face(2, { clu
     .on("/api/unmatched-faces/person-matches", (url) => (url.includes("person_id=22") ? grid([face(11, { likeness: 0.8 })]) : grid(rowan)))
     .on("/api/faces/match-bulk", (url, body) => ({ success: true, person: ROWAN, matched: body.face_ids.length, matched_ids: body.face_ids,
       skipped_excluded: [], tags_written: body.face_ids.length, not_named: [], change: 40 }))
-    .on("/api/faces/exclude", (url, body) => ({ success: true, excluded: body.face_ids.length, tags_removed: 0, change: 41, left: [], plain: [] }))
+    // Unnamed faces excluded write no photo: no change of the journal, every face plain (tagpup/web/face_routes.py), and the
+    // Undo bar restores them by /api/faces/restore.
+    .on("/api/faces/exclude", (url, body) => ({ success: true, excluded: body.face_ids.length, tags_removed: 0, change: null, left: [], plain: body.face_ids }))
+    .on("/api/faces/restore", (url, body) => ({ success: true, restored: body.face_ids.length }))
     .on("/api/history/40/undo", { success: true, errors: [], faces_left: 0 });
 }
 
@@ -287,6 +290,57 @@ describe("one decision at a time", () => {
     assert.ok(!document.getElementById("face-matching-content").classList.contains("hidden"), "fixture: her named faces are shown");
     assert.ok(document.getElementById("decision-switch").classList.contains("hidden"), "People offers one decision at a time");
     assert.ok(document.getElementById("decision-view").classList.contains("hidden"));
+  });
+
+  test("N then Z: unnamed faces on the grid's open tab are restored and their decision shown again first", async (t) => {
+    const ctx = await open(t);
+    key(ctx, "n");
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [3]);
+    key(ctx, "z");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/restore").map((b) => b.face_ids), [[1, 2]], "Z did not restore the faces");
+    assert.deepEqual(shownIds(ctx.document), [1, 2], "the decision undone did not come back");
+  });
+
+  test("N then Z: a face on another band tab, never drawn behind the decisions, comes back as the next decision", async (t) => {
+    const ctx = await open(t);
+    key(ctx, " ");
+    await settle(ctx);
+    assert.equal(ctx.document.querySelector('#matching-faces-grid [data-face-id="3"]'), null, "fixture: face 3 was drawn");
+    key(ctx, "n");
+    await settle(ctx);
+    assert.deepEqual(shownIds(ctx.document), [4]);
+    key(ctx, "z");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/restore").map((b) => b.face_ids), [[3]]);
+    assert.deepEqual(shownIds(ctx.document), [3], "the face of the other tab did not come back");
+  });
+
+  test("N on her last decision, then Z: the list lets her go and takes her back, and the decision is shown again", async (t) => {
+    let excluded = false;
+    const queue = () => [
+      ...(excluded ? [] : [{ name: "Rowan Thackeray", count: 1, unit: "photo", person_id: 21, person: ROWAN }]),
+      { name: "Wren Halloway", count: 1, unit: "photo", person_id: 22, person: WREN },
+    ];
+    const fake = server({ rowan: [face(1, { likeness: 0.9 })], queue })
+      .on("/api/faces/exclude", (url, body) => {
+        excluded = true;
+        return { success: true, excluded: 1, tags_removed: 0, change: null, left: [], plain: body.face_ids };
+      })
+      .on("/api/faces/restore", (url, body) => {
+        excluded = false;
+        return { success: true, restored: body.face_ids.length };
+      });
+    const ctx = await open(t, fake);
+    key(ctx, "n");
+    await settle(ctx);
+    assert.ok(ctx.document.querySelector("#decision-view .decision-finished"), "fixture: she is not finished");
+    key(ctx, "z");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/restore").map((b) => b.face_ids), [[1]]);
+    assert.deepEqual(shownIds(ctx.document), [1], "her last decision did not come back");
+    assert.match(card(ctx.document).querySelector(".decision-question").textContent, /Is this Rowan Thackeray\?/);
   });
 
   test("Z undoes the last decision through History's undo, and shows it again first, a face the grid behind never drew too", async (t) => {

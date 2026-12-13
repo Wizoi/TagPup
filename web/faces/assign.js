@@ -382,14 +382,13 @@ function undoAssignment(faceIds, change, kind, plain = []) {
             // The faces that carried no name had no photo to write: the faces' own call restores them (and puts them back in the grid).
             postRestoreBulk(plain, { undo: true });
         }
-        if (refused || facesLeft) {
-            // Which cards are back is the server's to say: the person is read again.
-            if (state.activePersonName) upper.selectPerson(state.activePersonName, null, false, false, state.activePersonId);
-        } else {
-            const apart = new Set(plain);
-            putFacesBack(faceIds.filter(id => !apart.has(id)));
+        // Which cards are back, after a refusal, is the server's to say: the person is read again, which redraws what
+        // putFacesBack puts back (and tells the decision view, which shows them first).
+        if ((refused || facesLeft) && state.activePersonName) {
+            upper.selectPerson(state.activePersonName, null, false, false, state.activePersonId);
         }
-        upper.facesBack(faceIds);
+        const apart = new Set(plain);
+        putFacesBack(faceIds.filter(id => !apart.has(id)));
         clearFaceDetails();
         upper.fetchPeopleWithCounts(true, true);
         updateMatchingSelectionUI();

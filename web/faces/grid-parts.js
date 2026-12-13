@@ -6,6 +6,7 @@ import {
 } from './elements.js';
 import { BAND_OF } from './rules.js';
 import { updateMatchingSelectionUI } from './selection.js';
+import { upper } from './hooks.js';
 
 /**
  * Whether a grid's candidates were ranked against the person sought (the server sends `person_similarity` when the person has
@@ -291,7 +292,9 @@ function refreshSectionHeading(section) {
  *
  * Only cards this grid took out: if the grid has been rebuilt since -- another
  * person chosen, another tab -- they are not on screen to put back, and the
- * restored faces show the next time that grid is loaded.
+ * restored faces show the next time that grid is loaded. Where every Undo ends (the
+ * journal's undo, and the restore of faces that carried no name): the decision view is
+ * told here, once, whichever way they came back (decide.js facesBack, through upper).
  */
 export function putFacesBack(faceIds) {
     const touched = new Set();
@@ -323,4 +326,5 @@ export function putFacesBack(faceIds) {
     updateTabLabels();
     updateMatchingSelectionUI();
     updateFacesHeadingCount();
+    if (upper.facesBack) upper.facesBack(faceIds);
 }
