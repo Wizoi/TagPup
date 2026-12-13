@@ -387,7 +387,7 @@ function tunerServer() {
 /** The folder view, its first photo shown (the sidebar's first item active). */
 async function folderView(t) {
   const server = tunerServer();
-  const ctx = await loadApp("faces", { t, server });
+  const ctx = await loadApp("faces", { t, server, url: "http://localhost:8090/photo_index/faces/?mode=folder-match" });
   ctx.server = server;
   await flush(ctx.window, 6);
   click(ctx.window, ctx.document.querySelector("#photo-list .folder-header"));
