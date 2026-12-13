@@ -33,6 +33,16 @@ export const openedPath = (id) => `/api/collections/photos?id=${encodeURICompone
 export const readCards = (ids) => api.fetch(`/api/library/cards?ids=${ids.join(',')}`)
     .then(res => api.answered(res, 'The photos could not be read.'));
 
+/** Which of these photos the person's Favorites holds (docs/plans/favorites.md): `{hearted}`, at most ASKABLE asked. */
+export const heartedPath = (ids) => `/api/collections/favorites?ids=${ids.join(',')}`;
+
+/** What a heart says: the server's count, of `asked` photos hearted (`on`) or not. */
+export function favoriteSaid(changed, on, asked = 1) {
+    if (asked === 1) return on ? (changed ? 'Added to Favorites.' : 'Already in Favorites.')
+        : (changed ? 'Removed from Favorites.' : 'Not in Favorites.');
+    return on ? `Added ${changed.toLocaleString()} to Favorites.` : `Removed ${changed.toLocaleString()} from Favorites.`;
+}
+
 /** What an add says: the server's count. */
 export const addedSaid = (added, name) => `Added ${added.toLocaleString()} to ${name}.`;
 

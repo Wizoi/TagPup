@@ -23,6 +23,7 @@
 <symbol id="rotate" viewBox="0 0 24 24"><path d="M5 12a7 7 0 107-7H8M10 2L7 5l3 3"/></symbol>
 <symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
 <symbol id="folder" viewBox="0 0 24 24"><path d="M3 5h6l2 2h10v12H3z"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 20.5s-8-4.9-8-11A4.5 4.5 0 0112 6.6a4.5 4.5 0 018 2.9c0 6.1-8 11-8 11z"/></symbol>
 <symbol id="more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
 <!-- What the pages' emoji and inline drawings were. -->
 <symbol id="rotate-right" viewBox="0 0 24 24"><path d="M19 12a7 7 0 11-7-7h4M14 2l3 3-3 3"/></symbol>

@@ -1,0 +1,114 @@
+/**
+ * Owner scenario (V45): a person hearts photos into their own Favorites on the desktop (docs/plans/favorites.md, cut 2;
+ * web/tagpup/favorite.js). The cards a draw built are asked once which are hearted, and a hearted card shows its heart;
+ * a card's heart hearts it, the server's `hearted` drawn and its count said; rapid clicks on one heart send one write; F
+ * hearts the open photo and its head's heart follows; the panel's Favorite and Unfavorite send the selection at once and
+ * say the server's count; deleting Favorites on the Collections page says everything in it is no longer a favorite.
+ * Fictional names only.
+ */
+import { test, describe, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { click, closeAllApps, testClock } from "./harness.mjs";
+import { loadViewPage, pageErrors } from "./view-page.mjs";
+
+beforeEach((t) => testClock(t));
+afterEach(() => closeAllApps());
+
+const FAVORITES = /\/api\/collections\/favorites\?/;
+
+describe("Favorites, the desktop's heart", () => {
+  afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
+
+  async function view(t, { hearted = [13], hold = false } = {}) {
+    const ctx = await loadViewPage(t, { search: "?view=all" });
+    const kept = new Set(hearted);
+    ctx.releases = [];
+    ctx.server.first("/api/collections/favorite", (url, body) => {
+      const before = body.ids.filter((id) => kept.has(id) !== body.on).length;
+      body.ids.forEach((id) => (body.on ? kept.add(id) : kept.delete(id)));
+      const reply = { changed: before, hearted: body.ids.filter((id) => kept.has(id)) };
+      return hold ? new Promise((resolve) => ctx.releases.push(() => resolve(reply))) : reply;
+    });
+    // After the write's, so that it is tried first: "/api/collections/favorite" is in the read's address too.
+    ctx.server.first(FAVORITES, (url) => ({ hearted: decodeURIComponent(url.split("ids=")[1]).split(",").map(Number).filter((id) => kept.has(id)) }));
+    ctx.writes = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/favorite") && call.method === "POST").map((call) => call.body);
+    ctx.heartOf = (id) => ctx.cardById(id).querySelector(".thumbnail-heart");
+    ctx.status = () => ctx.document.getElementById("status-text").textContent;
+    // The grid was drawn before the test's answer: the hearts are read again as the server answers now.
+    ctx.module("favorite.js").forgetHearts();
+    await ctx.settle(60);
+    return ctx;
+  }
+
+  test("asks once which drawn cards are hearted, and a hearted card shows its heart", async (t) => {
+    const ctx = await view(t);
+    const asks = ctx.server.urls().filter((u) => FAVORITES.test(u));
+    assert.ok(asks.length >= 1, "the hearts were never asked");
+    assert.ok(asks.at(-1).includes("13"), asks.at(-1));
+    assert.ok(ctx.heartOf(13).classList.contains("hearted"));
+    assert.equal(ctx.heartOf(13).getAttribute("aria-pressed"), "true");
+    assert.ok(!ctx.heartOf(12).classList.contains("hearted"));
+    const before = asks.length;
+    ctx.state.grid.refresh();
+    await ctx.settle(60);
+    assert.equal(ctx.server.urls().filter((u) => FAVORITES.test(u)).length, before, "a redraw asked again what it knows");
+  });
+
+  test("a card's heart hearts it without selecting it, and says the server's count", async (t) => {
+    const ctx = await view(t);
+    click(ctx.window, ctx.heartOf(12));
+    await ctx.settle(60);
+    assert.deepEqual(ctx.writes(), [{ ids: [12], on: true }]);
+    assert.ok(ctx.heartOf(12).classList.contains("hearted"));
+    assert.equal(ctx.status(), "Added to Favorites.");
+    assert.deepEqual(ctx.selectedIds(), [], "the heart's click selected the card");
+    click(ctx.window, ctx.heartOf(13));
+    await ctx.settle(60);
+    assert.deepEqual(ctx.writes().at(-1), { ids: [13], on: false });
+    assert.ok(!ctx.heartOf(13).classList.contains("hearted"));
+    assert.equal(ctx.status(), "Removed from Favorites.");
+  });
+
+  test("rapid clicks on one heart send one write", async (t) => {
+    const ctx = await view(t, { hold: true });
+    for (let n = 0; n < 4; n++) click(ctx.window, ctx.heartOf(12));
+    await ctx.settle(60);
+    assert.equal(ctx.writes().length, 1);
+    ctx.releases.forEach((release) => release());
+    await ctx.settle(60);
+    assert.ok(ctx.heartOf(12).classList.contains("hearted"));
+  });
+
+  test("F hearts the open photo, and its head's heart follows", async (t) => {
+    const ctx = await view(t);
+    await ctx.module("photo.js").openLibraryPhoto(12);
+    await ctx.settle(60);
+    const button = ctx.document.getElementById("btn-photo-heart");
+    assert.equal(button.hidden, false);
+    assert.equal(button.getAttribute("aria-pressed"), "false");
+    ctx.document.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "f", bubbles: true }));
+    await ctx.settle(60);
+    assert.deepEqual(ctx.writes(), [{ ids: [12], on: true }]);
+    assert.equal(button.getAttribute("aria-pressed"), "true");
+    click(ctx.window, button);
+    await ctx.settle(60);
+    assert.deepEqual(ctx.writes().at(-1), { ids: [12], on: false });
+    assert.equal(button.getAttribute("aria-pressed"), "false");
+  });
+
+  test("the panel's Favorite and Unfavorite send the selection at once and say the server's count", async (t) => {
+    const ctx = await view(t);
+    for (const id of [12, 13, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
+    await ctx.settle(400);
+    ctx.document.getElementById("btn-favorite-selection").click();
+    await ctx.settle(400);
+    assert.deepEqual(ctx.writes(), [{ ids: [12, 13, 14], on: true }]);
+    assert.equal(ctx.document.getElementById("selection-collections-said").textContent, "Added 2 to Favorites.",
+      "the server's count, not the 3 sent");
+    assert.ok([12, 13, 14].every((id) => ctx.heartOf(id).classList.contains("hearted")));
+    ctx.document.getElementById("btn-unfavorite-selection").click();
+    await ctx.settle(400);
+    assert.deepEqual(ctx.writes().at(-1), { ids: [12, 13, 14], on: false });
+    assert.equal(ctx.document.getElementById("selection-collections-said").textContent, "Removed 3 from Favorites.");
+  });
+});

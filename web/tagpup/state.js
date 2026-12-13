@@ -244,6 +244,11 @@ export const state = {
     // `listedIn` the library they are of (null once a collection changes: read again).
     collections: { open: false, asked: 0, reply: null, shown: 0, panelAsked: 0, panelTimer: null, listed: [], listedIn: null },
 
+    // Favorites (favorite.js): the photo ids `known` in `library` and those of them `hearted`, the ids asked about
+    // (`pending`) and those with a write out (`writing`), `asked` the number of the reading whose replies count, and
+    // `photoId` the open photo's id (null: none, or one with no id).
+    favorites: { library: null, hearted: new Set(), known: new Set(), pending: new Set(), writing: new Set(), asked: 0, photoId: null },
+
     // Abort controller for scan fetches
     scanAbortController: null,
     // The scan out now (folder.js scanFolder), {path, stale}, else null: an index holding its photos that ends meanwhile marks

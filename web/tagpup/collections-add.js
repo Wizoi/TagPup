@@ -8,6 +8,9 @@
  * And a folder's Actions menu's Add this folder to a collection (docs/plans/collections.md, cut 3; offered by verbs.js's
  * table on a folder the library holds): `{folder}` sent to the one picked or a new one, the server's count said on the
  * status line.
+ *
+ * And the selection's Favorite and Unfavorite (docs/plans/favorites.md, cut 2): the ids at once through favorite.js, the
+ * server's count said on the panel's line.
  */
 import { failureSaid, libraryIn } from './common/api.js';
 import { holdWhileAsked } from './common/dialog.js';
@@ -17,7 +20,8 @@ import { btnCollectFolder } from './elements.js';
 import { workFolder } from './looking.js';
 import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
-import { ASKABLE, addAsked, addedSaid, chooseCollection, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
+import { heart } from './favorite.js';
+import { ASKABLE, addAsked, addedSaid, chooseCollection, favoriteSaid, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 const SETTLE_MS = 250;
@@ -86,6 +90,13 @@ function addSelection(choose) {
     return choose(ids.length).then(kept => addTo(kept, { photos: ids }));
 }
 
+/** The selection hearted (`on`) or not, at once, and the panel's line read again: the server's count. */
+function favoriteSelection(on) {
+    const { ids, sentence } = selectedIds();
+    if (!ids || !ids.length) return say(sentence || 'Nothing is selected.', true);
+    return heart(ids, on, { quiet: true }).then(reply => reply && ask().then(() => say(favoriteSaid(reply.changed, on, ids.length))));
+}
+
 const madeHere = () => newCollection(changeCollections)
     .catch(err => { say(failureSaid(err, 'The collection could not be made.'), true); return null; });
 
@@ -102,5 +113,7 @@ export function wireCollectionsPanel() {
     const held = (id, work) => byId(id).addEventListener('click', (event) => holdWhileAsked(event.currentTarget, work));
     held('btn-collections-add', () => addSelection((asked) => chooseCollection(state.collections.listed, 'Add to a collection', { asked })));
     held('btn-collections-new', () => addSelection(madeHere));
+    held('btn-favorite-selection', () => favoriteSelection(true));
+    held('btn-unfavorite-selection', () => favoriteSelection(false));
     btnCollectFolder.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, addFolder));
 }

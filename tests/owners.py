@@ -561,7 +561,7 @@ _SCENARIO_FILES = {
     "V42": "scenario-sharing-a-day",
     "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
     "V44": "scenario-recent",
-    "V45": "scenario-keeping-collections",
+    "V45": "scenario-keeping-collections scenario-hearting-favorites",
     "V46": "scenario-keeping-collections-on-the-phone",
     "V47": "scenario-recent-on-the-phone",
 }
