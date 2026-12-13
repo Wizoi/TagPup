@@ -50,7 +50,7 @@ class TestServerStartup(unittest.TestCase):
                     return False
             wait_until(answers, 60, 0.1, "the server to come up")
 
-            for path, title in (("/", "<title>TagPup GUI"), ("/harbour/faces/", "<title>TagPup - Faces</title>")):
+            for path, title in (("/", "<title>TagPup</title>"), ("/harbour/faces/", "<title>TagPup - Faces</title>")):
                 with urllib.request.urlopen("http://127.0.0.1:%d%s" % (port, path), timeout=5.0) as response:
                     self.assertEqual(200, response.status)
                     self.assertEqual("http://127.0.0.1:%d%s" % (port, path), response.geturl(), "it was sent elsewhere")

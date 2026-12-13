@@ -357,7 +357,7 @@
 }
 
 .signin-page a {
-    color: var(--accent);
+    color: var(--accent-text);
 }
 
 .reading-footer {
