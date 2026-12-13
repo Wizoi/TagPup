@@ -63,6 +63,12 @@
     gap: 4px;
 }
 
+/* A checkbox keeps its own size at the row's start: the column stretched it to the card's middle. */
+.settings-row > input[type="checkbox"] {
+    align-self: flex-start;
+    margin: 4px 0;
+}
+
 .settings-row label {
     font-size: 13px;
     color: var(--text-secondary);

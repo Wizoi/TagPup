@@ -85,5 +85,18 @@
 }
 
 /* The filter bar (history.js drawFilters): who, what, when, a folder, on one wrapping row. */
+/* History's and Usage's filters in the theme's colours, as Settings' fields: the browser's own were white. */
+.history-filters select,
+.history-filters input,
+.usage-select {
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 5px 8px;
+    font: inherit;
+    font-size: 13px;
+}
+
 .history-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
 .history-filter-folder { min-width: 16em; flex: 1 1 16em; }
