@@ -118,6 +118,8 @@ describe("Now: a card a library, its runs as a tree, in the server's words", () 
     assert.match(beneath[0].textContent, /running 4 min, last progress 3 s ago/);
     // The library with nothing running says so, and what finished in it last.
     assert.match(card(document, "lighthouse").textContent, /^lighthouseNothing is running\. The last, .+, finished .+ ago\.$/);
+    assert.ok(card(document, "lighthouse").closest(".now-idle-list"), "an idle library is a line in one card, not a card of its own");
+    assert.equal(harbour.closest(".now-idle-list"), null, "a library with a run keeps its own card");
     assert.equal(document.getElementById("updated").textContent, "Updated 15:27:20");
   });
 

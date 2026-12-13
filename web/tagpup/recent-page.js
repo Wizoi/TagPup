@@ -23,6 +23,7 @@ import { cssOf, treatmentFor } from './common/today-treatment.js';
 import { closeExport } from './common/today-export.js';
 import { deviceDate } from './format.js';
 import { state } from './state.js';
+import { titleBack, titleOver } from './page-title.js';
 import { isOpen, openLibraryView } from './library-view.js';
 import { drawStage, stopStage } from './recent-stage.js';
 import { drawWall } from './recent-wall.js';
@@ -176,6 +177,7 @@ export function openRecent() {
     page.hidden = false;
     document.body.classList.add('recent-open');
     showHash(RECENT_HASH);
+    titleOver('Recent');
     drawControls();
     return askRecent();
 }
@@ -189,6 +191,7 @@ export function closeRecent() {
     byId('recent-page').hidden = true;
     document.body.classList.remove('recent-open');
     if (window.location.hash === RECENT_HASH) showHash('');
+    titleBack();
 }
 
 /** The address opens and closes it: the rail's entries here (showHash), a new place (pushEntry), Back and Forward. */

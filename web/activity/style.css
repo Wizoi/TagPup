@@ -182,3 +182,15 @@ a.btn[aria-disabled="true"] { color: var(--text-secondary); cursor: default; }
     .log-table tr.record td { display: inline; border: none; padding: 0 6px 0 0; }
     .log-table tr.record td.message { display: block; padding: 2px 0 0; }
 }
+
+/* The libraries where nothing runs: a line each in one card (now.js idleLine). */
+.now-idle-list .now-idle {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin: 0.35rem 0;
+}
+
+.now-idle-list .now-idle .detail {
+    color: var(--text-secondary);
+}

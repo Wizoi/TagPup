@@ -23,6 +23,7 @@ import { cssOf, treatmentFor } from './common/today-treatment.js';
 import { closeExport, openExport, windowWords } from './common/today-export.js';
 import { agoSaid, deviceDate, monthDaySaid, monthSaid, whenSaid } from './format.js';
 import { state } from './state.js';
+import { titleBack, titleOver } from './page-title.js';
 import { memberLabel, viewSpecFromSearch } from './library-source.js';
 import { isOpen, openLibraryView } from './library-view.js';
 import { drawStage, stopStage } from './today-stage.js';
@@ -237,6 +238,7 @@ export function openToday() {
     if (state.today.restore) page.scrollTop = state.today.restore.scrollTop;
     document.body.classList.add('today-open');
     showHash(TODAY_HASH);
+    titleOver('Home');
     showCrumb();
     offerTodayAtMidnight();
     return askToday();
@@ -253,6 +255,7 @@ export function closeToday() {
     clearTimeout(state.today.midnight);
     byId('today-page').hidden = true;
     document.body.classList.remove('today-open');
+    titleBack();
     // Closed in its place (Browse, Recent, a grid already open under it): the place no longer shows Today to come back to.
     // Left for a new place (pushEntry), the place it was shown over is behind and keeps it.
     if (state.entries.today === state.entries.at) state.entries.today = null;
@@ -267,6 +270,17 @@ export function closeToday() {
 function namesAPlace() {
     return Boolean(window.location.hash) || viewSpecFromSearch(window.location.search) !== null
         || Boolean(new URLSearchParams(window.location.search).get('path'));
+}
+
+/**
+ * Browse from a Home with nothing under it -- the page opened on Home, no folder or view in its address -- opens the whole
+ * library, newest first, in Home's place (the address becomes `?view=all`, no step of history), as the phone's All photos
+ * does; a folder or view under Home is what Browse goes back to. It once showed "No Folder Open", and a person had to
+ * find All photos in the Folders tree.
+ */
+function browseFromNothing() {
+    if (window.location.hash || namesAPlace() || state.library || state.scannedFolder) return;
+    openLibraryView({ kind: 'all', value: null, recursive: false }, { history: 'replace' });
 }
 
 /** The bar's "...": its menu open or shut (`open`); shut by a choice in it, a click elsewhere, or Escape. */
@@ -331,7 +345,10 @@ export function wireToday() {
             cameBack(window.history.state && window.history.state.todayLeft);
             openToday();
         }
-        else if (!asked && state.today.open) closeToday();
+        else if (!asked && state.today.open) {
+            closeToday();
+            browseFromNothing();
+        }
     };
     window.addEventListener('hashchange', followAddress);
     // Back or Forward between a grid's place and Home's: their addresses differ in more than the hash, and a browser

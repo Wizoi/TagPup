@@ -12,6 +12,7 @@ import { icon } from './common/icons.js';
 import { showHash } from './common/rail.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { state } from './state.js';
+import { titleBack, titleOver } from './page-title.js';
 import { isOpen, openLibraryView } from './library-view.js';
 import { watched } from './recent-wall.js';
 import { countSaid } from './format.js';
@@ -99,7 +100,8 @@ function updateOpen() {
 }
 
 function drawList(reply) {
-    heading('Collections', null, reply.collections.length ? several(reply.collections.length, 'collection') : '');
+    heading('Collections', null, reply.collections.length
+        ? `${several(reply.collections.length, 'collection')} · to add photos or a folder, select them in Browse` : '');
     if (!reply.collections.length) say("No collection yet: select photos in Browse and add them from the panel's Collections.");
     replaceContent(byId('collections-list'), ...reply.collections.map(kept => tile({
         name: kept.name, count: countSaid(kept.count), cover: kept.cover ? watched(kept.cover, 4 / 3) : icon('photo'),
@@ -198,6 +200,7 @@ export function openCollections() {
     byId('collections-page').hidden = false;
     document.body.classList.add('collections-open');
     showHash(COLLECTIONS_HASH);
+    titleOver('Collections');
     return askList();
 }
 
@@ -208,6 +211,7 @@ export function closeCollections() {
     byId('collections-page').hidden = true;
     document.body.classList.remove('collections-open');
     if (window.location.hash === COLLECTIONS_HASH) showHash('');
+    titleBack();
 }
 
 /** The address opens and closes it (the rail's entry, a new place, Back and Forward), as Recent's does. */

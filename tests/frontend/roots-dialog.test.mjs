@@ -555,7 +555,7 @@ describe("a page holding an old place's paths (#492)", () => {
     const server = new FakeServer()
       .on("/api/databases", { databases: [LIBRARY] })
       .on(app === "tagpup" ? "/api/taxonomy/tree" : "/api/photos", [], { headers: { "X-TagPup-Roots-Moved": "pictures" } });
-    const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/" : ""}`, server,
+    const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/?mode=folder-match" : ""}`, server,
       before: (window) => { if (recent) window.sessionStorage.setItem("tagpup-roots-reload", String(Date.now())); } });
     await flush(ctx.window, 8);
     return ctx;
@@ -591,7 +591,7 @@ describe("a library whose root this computer does not place", () => {
           { status: 409, headers: { "X-TagPup-Roots-Problem": "1" } })
         .on("/api/databases", { databases: [LIBRARY] })
         .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" });
-      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/" : ""}`, server });
+      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/?mode=folder-match" : ""}`, server });
       await flush(ctx.window, 8);
       const banner = ctx.document.getElementById("roots-banner");
       assert.ok(banner, "the page has a banner");
@@ -602,7 +602,7 @@ describe("a library whose root this computer does not place", () => {
     test(`${app}'s banner stays hidden while the server answers`, async (t) => {
       const server = new FakeServer()
         .on("/api/databases", { databases: [LIBRARY] });
-      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/" : ""}`, server });
+      const ctx = await loadApp(app, { t, url: `http://localhost:8090/${LIBRARY}/${app === "faces" ? "faces/?mode=folder-match" : ""}`, server });
       await flush(ctx.window, 8);
       assert.ok(ctx.document.getElementById("roots-banner").classList.contains("hidden"));
     });

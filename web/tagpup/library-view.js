@@ -116,7 +116,7 @@ function folderChanged() {
     const folder = reading || state.scannedFolder || (refused ? refused.path : '');   // the one being read, not the one still open
     headShown(Boolean(folder));
     folderStrip.classList.toggle('hidden', !folder);
-    document.title = folder ? `${baseName(folder) || folder} — TagPup` : 'TagPup GUI';
+    document.title = folder ? `${baseName(folder) || folder} — TagPup` : 'TagPup - Browse';
     if (!folder) return;
     libraryStripSource.textContent = baseName(folder) || folder;
     libraryStripSource.title = folder;

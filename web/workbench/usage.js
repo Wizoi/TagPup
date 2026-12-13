@@ -141,7 +141,9 @@ function popularTab() {
                 buildElement('p', { className: 'usage-totals',
                     text: `${t.seen} photos seen, ${t.opened} opened, in ${t.folders} folders, by ${t.people} ${t.people === 1 ? 'person' : 'people'}.` }),
                 buildElement('p', { className: 'usage-muted', text: COUNTED }),
-                buildElement('h3', { text: 'Popular photos' }), grid, more,
+                buildElement('h3', { text: 'Popular photos' }),
+                popular.photos.length ? grid : buildElement('p', { className: 'usage-muted', text: 'Nothing opened in this period.' }),
+                more,
                 buildElement('h3', { text: 'Areas of interest' }),
                 summary.areas.length ? folderRows(summary.areas, f => `${f.opened} opened, ${f.seen} seen, ${lasted(f.ms)}`)
                     : buildElement('p', { className: 'usage-muted', text: 'Nothing ranked in this period.' }),

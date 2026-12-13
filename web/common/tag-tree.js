@@ -219,7 +219,7 @@ export function createTagTree(container, handlers) {
         face.dataset.control = 'face';
         face.onchange = (e) => handlers.flag(li.tagId, { has_face: e.target.checked ? 1 : 0 });
         faceSwitch.append(face, element('span', 'slider'));
-        faceLabel.append(element('span', null, 'Face Matching:'), faceSwitch);
+        faceLabel.append(element('span', null, 'Faces'), faceSwitch);
 
         const badge = element('span', 'taxonomy-node-badge badge-people', 'Face Match');
 
@@ -274,7 +274,7 @@ export function createTagTree(container, handlers) {
         const p = li.parts;
         const root = node.parent_id === null;
         setText(p.name, node.name);
-        setText(p.meta, `${node.usage_count} ${node.usage_count === 1 ? 'img' : 'imgs'}`);
+        setText(p.meta, `${Number(node.usage_count).toLocaleString()} ${node.usage_count === 1 ? 'photo' : 'photos'}`);
         p.faceLabel.hidden = !root;
         p.badge.hidden = root || node.has_face !== 1;
         p.face.checked = node.has_face === 1;

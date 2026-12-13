@@ -221,6 +221,22 @@ function unreadable(name) {
     return (listed(name) || {}).error || '';
 }
 
+/**
+ * A library with nothing running, waiting or unreadable: one line, its name and what finished last, in one card with
+ * the others alike. Six idle libraries were six cards each saying "Nothing is running", and pushed Needs you off the screen.
+ */
+function idleLine(library) {
+    return buildElement('p', { className: 'now-library now-idle', data: { library: library.name } }, [
+        buildElement('strong', { text: library.name }),
+        buildElement('span', { className: 'detail', text: nothingRunning(library.name) }),
+    ]);
+}
+
+/** Whether the library's card would say only that nothing runs. */
+function idle(library, roots) {
+    return !roots.length && !unreadable(library.name) && !waitingLines(library).length && !batchLines(library).length;
+}
+
 function libraryCard(library, roots, at) {
     const error = unreadable(library.name);
     const others = [...waitingLines(library), ...batchLines(library)];
@@ -275,7 +291,13 @@ export function renderNow() {
     if (!data) return;
     const general = serverLines(data);
     const blocks = general.length ? [buildElement('div', { className: 'card' }, general)] : [];
-    for (const library of data.libraries || []) blocks.push(libraryCard(library, treeOf(library, data), data.at));
+    const idleOnes = [];
+    for (const library of data.libraries || []) {
+        const roots = treeOf(library, data);
+        if (idle(library, roots)) idleOnes.push(idleLine(library));
+        else blocks.push(libraryCard(library, roots, data.at));
+    }
+    if (idleOnes.length) blocks.push(buildElement('div', { className: 'card now-idle-list' }, idleOnes));
     fill(document.getElementById('now-body'), ...blocks);
     say(data);
 }

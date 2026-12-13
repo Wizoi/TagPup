@@ -281,6 +281,12 @@ function renderPeopleList(keepTab = false) {
             state.loadingPersonName = null;
             if (!finished) showNoPerson();
         }
+    } else if (state.mode === 'unmatched-faces' && !state.firstPersonOffered) {
+        // Suggestions opened with nobody chosen starts on the person at the top of its list, who needs attention most (once
+        // a page: someone who leaves a person chose nobody). It opened on "No Person Selected".
+        state.firstPersonOffered = true;
+        const first = state.shownPeople.find(person => !isBucket(person.name));
+        if (first) selectPerson(first.name, null, false, keepTab, first.person_id !== undefined ? first.person_id : null);
     }
 }
 
