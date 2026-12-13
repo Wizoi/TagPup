@@ -75,7 +75,8 @@ named in the plan's own status line. This table is the one place to read what is
 | [suggest-for-clips.md](suggest-for-clips.md) | built | nothing |
 | [usage-statistics-and-edit-audit.md](usage-statistics-and-edit-audit.md) | done 2026-12-12 (7ab75544) | cuts 1-3 |
 | [collections.md](collections.md) | done 2026-12-12 (cut 3 on claude/project-thread-c1klec) | cuts 1-3 |
-| [favorites.md](favorites.md) | planned 2026-12-13 | cuts 1-4 |
+| [favorites.md](favorites.md) | cuts 1-3 built 2026-12-13 | cut 4 when asked |
+| [shared-collections.md](shared-collections.md) | planned 2026-12-13 | cuts 1-2 |
 | [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
 | [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
 | [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |
