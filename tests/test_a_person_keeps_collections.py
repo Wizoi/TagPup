@@ -5,6 +5,10 @@ renamed outside the app shows missing, with Remove; another library holds its ow
 body of one that is not there; a viewer makes one; a photo under the hidden tag is withheld from a viewer inside their
 collection, held or through a folder; this PC keeps them as the admin's, and refuses with a sentence when there is no
 admin. Rows are seeded as the indexer stores them (tests/photo_rows.py); fictional names only.
+
+A person hearts photos into their own Favorites (docs/plans/favorites.md): two people hearting one photo each see their
+own; heart, unheart and heart again, rapid hearts one item; Favorites listed first; renamed, the next heart makes a new
+one; deleted, nothing is hearted; a hidden-tag photo is not hearted by a viewer.
 """
 import os
 import shutil
@@ -129,7 +133,8 @@ class APersonKeepsCollections(Collections):
         self.assertEqual([(3, 2, self.ids["Shore/pier.jpg"])],
                          [(c["count"], h["holding"], c["cover"]["id"]) for c, h in zip(listed, held)],
                          "a photo item under the folder counted once; a selected photo held through the folder")
-        self.assertEqual([{"id", "name", "holding"}], [set(h) for h in held], "the panel's light read: nothing counted, no cover")
+        self.assertEqual([{"id", "name", "holding", "favorites"}], [set(h) for h in held],
+                         "the panel's light read: nothing counted, no cover")
         self.assertEqual([(shore, 0)], [(h["id"], h["holding"]) for h in self.get(self.wren, photos="")[1]["collections"]],
                          "the panel with nothing selected: the names alone")
         later = self.add_photo("Shore/kite.jpg", {})
@@ -257,6 +262,91 @@ class APersonKeepsCollections(Collections):
             self.assertEqual((400, collections.FULL % 2), (status, body["error"]))
             self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.wren, beach)["held"], "nothing of the refused add")
             self.made(self.tern, "Tern's")   # another person's count is their own
+
+
+class APersonHeartsFavorites(Collections):
+    def heart(self, client, ids, on=True):
+        status, body = self.post(client, "/favorite", {"ids": ids, "on": on})
+        self.assertEqual(200, status, body)
+        return body["changed"], body["hearted"]
+
+    def hearted(self, client, ids):
+        status, body = self.get(client, "/favorites", ids=",".join(map(str, ids)))
+        self.assertEqual(200, status, body)
+        return body["hearted"]
+
+    def test_two_people_heart_the_same_photo_and_each_sees_only_their_own(self):
+        dune, pier = self.ids["Shore/dune.jpg"], self.ids["Shore/pier.jpg"]
+        self.assertEqual([], self.hearted(self.wren, [dune, pier]), "no Favorites yet: none hearted, nothing made")
+        self.assertEqual([], self.get(self.wren)[1]["collections"])
+        self.assertEqual((1, [dune]), self.heart(self.wren, [dune]))
+        self.assertEqual((2, [dune, pier]), self.heart(self.warden, [dune, pier]))
+        self.assertEqual([dune], self.hearted(self.wren, [pier, dune]))
+        self.assertEqual([pier, dune], self.hearted(self.warden, [pier, dune]), "in the order asked")
+        mine, theirs = self.get(self.wren)[1]["collections"], self.get(self.warden)[1]["collections"]
+        self.assertEqual([(collections.FAVORITES, 1, True)], [(c["name"], c["count"], c["favorites"]) for c in mine])
+        self.assertEqual([2], [c["count"] for c in theirs])
+        self.assertNotEqual(mine[0]["id"], theirs[0]["id"], "a Favorites each")
+        self.assertEqual((1, []), self.heart(self.wren, [dune], on=False))
+        self.assertEqual([pier, dune], self.hearted(self.warden, [pier, dune]), "theirs untouched")
+
+    def test_heart_unheart_and_heart_again_and_rapid_hearts_keep_one_item(self):
+        dune = self.ids["Shore/dune.jpg"]
+        self.made(self.wren, "Apples")
+        replies = [self.heart(self.wren, [dune]) for _ in range(4)]
+        self.assertEqual([(1, [dune])] + [(0, [dune])] * 3, replies, "one item, the rest already hearted")
+        self.assertEqual((1, []), self.heart(self.wren, [dune], on=False))
+        self.assertEqual((0, []), self.heart(self.wren, [dune], on=False), "unhearted already")
+        self.assertEqual((1, [dune]), self.heart(self.wren, [dune]))
+        listed = self.get(self.wren)[1]["collections"]
+        self.assertEqual([collections.FAVORITES, "Apples"], [c["name"] for c in listed], "Favorites first")
+        self.assertEqual([(collections.FAVORITES, True), ("Apples", False)],
+                         [(c["name"], c["favorites"]) for c in self.get(self.wren, photos="")[1]["collections"]],
+                         "the light read's too, as the phone's Favorites tile finds it")
+        self.assertEqual([dune], self.opened(self.wren, listed[0]["id"])["ids"], "a collection like any other")
+
+    def test_renamed_the_next_heart_makes_a_new_favorites_and_deleted_nothing_is_hearted(self):
+        dune, pier = self.ids["Shore/dune.jpg"], self.ids["Shore/pier.jpg"]
+        self.heart(self.wren, [dune])
+        first = self.get(self.wren)[1]["collections"][0]["id"]
+        self.assertEqual(1, self.post(self.wren, "/rename", {"id": first, "name": "Best of June"})[1]["changed"])
+        self.assertEqual([], self.hearted(self.wren, [dune]), "a plain collection now")
+        self.assertEqual((1, [pier]), self.heart(self.wren, [pier]))
+        listed = {c["name"]: c for c in self.get(self.wren)[1]["collections"]}
+        self.assertEqual({"Best of June": (1, False), collections.FAVORITES: (1, True)},
+                         {name: (c["count"], c["favorites"]) for name, c in listed.items()})
+        self.assertEqual(1, self.post(self.wren, "/delete", {"id": listed[collections.FAVORITES]["id"]})[1]["changed"])
+        self.assertEqual([], self.hearted(self.wren, [dune, pier]))
+        self.assertEqual((0, []), self.heart(self.wren, [pier], on=False), "no Favorites: nothing made to take from")
+        self.assertEqual(["Best of June"], [c["name"] for c in self.get(self.wren)[1]["collections"]])
+
+    def test_a_photo_there_through_a_folder_stays_hearted_and_a_heart_adding_nothing_makes_nothing(self):
+        dune, gull = self.ids["Shore/dune.jpg"], self.ids["Shore/Rocks/gull.jpg"]
+        self.assertEqual((0, []), self.heart(self.wren, [10_000_000]), "a photo the library lacks")
+        self.assertEqual([], self.get(self.wren)[1]["collections"], "no empty Favorites left behind")
+        self.heart(self.wren, [dune])
+        favorites = self.get(self.wren)[1]["collections"][0]["id"]
+        self.assertEqual(1, self.post(self.wren, "/add", {"id": favorites, "folder": self.shore})[1]["added"])
+        self.assertEqual([dune, gull], self.hearted(self.wren, [dune, gull]), "Add this folder to Favorites hearts its photos")
+        self.assertEqual((1, [dune]), self.heart(self.wren, [dune], on=False),
+                         "taken out as a photo, still there through the folder: the reply says so")
+        self.assertEqual((0, [gull]), self.heart(self.wren, [gull], on=False))
+
+    def test_a_name_that_folds_to_favorites_only_outside_ascii_is_not_favorites(self):
+        lookalike = "Favorite" + chr(0x17f)   # a long s: Python's casefold makes it "favorites", SQLite's NOCASE does not
+        self.made(self.wren, lookalike)
+        self.heart(self.wren, [self.ids["Shore/dune.jpg"]])
+        listed = self.get(self.wren)[1]["collections"]
+        self.assertEqual([(collections.FAVORITES, True), (lookalike, False)], [(c["name"], c["favorites"]) for c in listed])
+
+    def test_a_viewer_does_not_heart_a_hidden_photo_and_a_bad_ask_is_refused(self):
+        vault, dune = self.ids["Shore/vault.jpg"], self.ids["Shore/dune.jpg"]
+        self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        self.assertEqual((1, [dune]), self.heart(self.wren, [vault, dune]), "as a photo the library lacks")
+        self.assertEqual((1, [vault]), self.heart(self.tern, [vault]), "a contributor sees it")
+        for body in ({"ids": [dune], "on": "yes"}, {"ids": [-1], "on": True}, {"ids": dune, "on": True}, {"on": True}):
+            self.assertEqual(400, self.post(self.wren, "/favorite", body)[0], body)
+        self.assertEqual(400, self.get(self.wren, "/favorites", ids="dune")[0])
 
     def test_a_collection_of_many_photos_and_folders_is_listed_making_each_paths_key_once(self):
         """Listing asks of each photo item whether a folder item holds it: each folder's key made once, each photo's

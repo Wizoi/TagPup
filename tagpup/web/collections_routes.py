@@ -11,6 +11,10 @@ in who is not capped at the public door, auth.shares_publicly); POST create {nam
 remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
 path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
 keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
+
+A person's Favorites (docs/plans/favorites.md): GET /api/collections/favorites?ids= (which of those photos are hearted,
+up to /api/library/cards' cap) and POST /api/collections/favorite {ids, on} (hearted or not, their Favorites made by the
+first heart), each the asker's own as every collection is.
 """
 from flask import Blueprint, jsonify, request
 
@@ -61,6 +65,23 @@ def collection_photos():
         link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if auth.shares_publicly() else None
         return dict(reply, link=link)
     return _answered(opened)
+
+
+@routes.get("/api/collections/favorites")
+def collection_favorites():
+    """Which of `ids` the asker's Favorites holds."""
+    def hearted():
+        library, asked = state.require(), library_view.read_ids(request.args.get("ids"))
+        found = collections.hearted(library, actor.login(), asked, withheld=state.withheld())
+        return {"hearted": [photo_id for photo_id in asked if photo_id in found]}
+    return _answered(hearted)
+
+
+@routes.post("/api/collections/favorite")
+def collection_favorite():
+    """`ids` hearted (`on` true) or not: the server's count and which of them are hearted now."""
+    return _answered(lambda: collections.favorite(state.require(), actor.login(), _body().get("ids"), _body().get("on"),
+                                                  withheld=state.withheld()))
 
 
 @routes.post("/api/collections/create")

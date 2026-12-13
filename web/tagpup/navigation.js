@@ -10,6 +10,7 @@ import { carryTagsForward, openLibraryPhoto, selectPhoto } from './photo.js';
 import { libraryStepTarget } from './library-source.js';
 import { undoLastOperation } from './undo.js';
 import { backToView } from './view-left.js';
+import { heartByKey } from './favorite.js';
 
 /**
  * Move the selection through the list by a number of steps.
@@ -151,6 +152,12 @@ export function wireKeyboard() {
                 e.preventDefault();
                 backToView();
             }
+            return;
+        }
+
+        // F hearts the open photo, else the grid's card the keys are on (favorite.js).
+        if ((e.key === 'f' || e.key === 'F') && !e.shiftKey) {
+            if (heartByKey()) e.preventDefault();
             return;
         }
 

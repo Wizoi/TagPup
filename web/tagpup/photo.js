@@ -2,12 +2,12 @@
 // forward, opening, rotating and deleting it.
 import { api } from './common/api.js';
 import { usage } from './common/usage.js';
+import { paintPhotoHeart } from './favorite.js';
 import { showLastChange } from './last-change.js';
 import { can } from './common/me.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
-import { openImageZoom, wireImageZoom } from './common/image-zoom.js';
 import { attachPersonFaces } from './common/person-faces.js';
 import { pressable } from './common/press.js';
 import { baseName, isUnc, samePath } from './common/paths.js';
@@ -414,7 +414,9 @@ export function showPhoto(path) {
         inputAddPerson.value = '';
     }
     state.activePhotoPath = path;
-    usage.opened((state.folderPhotos.find(p => p.path === path) || {}).id);   // every open passes here; one with an id counts
+    const openId = (state.folderPhotos.find(p => p.path === path) || {}).id;
+    usage.opened(openId);   // every open passes here; one with an id counts
+    paintPhotoHeart(openId);   // and its heart, for one with an id (favorite.js)
 
     // Highlight sidebar element: it takes the list's Tab
     markOpenRow(photoList.querySelector(`li[data-path="${CSS.escape(path)}"]`));
@@ -585,37 +587,6 @@ export function updateCarryForwardState() {
         : missing.length
             ? `Copy ${missing.length} tag(s) from ${from}  (Ctrl+D)`
             : `${from} has no tags this photo is missing`;
-}
-
-// ---- Zoom ---------------------------------------------------------------
-//
-// Click the photo to see it as large as the window allows -- for reading the
-// writing on a sign or a name tag -- and click again, or Escape, to put it back.
-// The zoom is web/common/image-zoom.js, the one both pages use; what is TagPup's is
-// which file it shows: the 800px preview the panel holds is the zoom's first frame,
-// and the original (no size: the file as it is on disk) paints over it.
-//
-// Opening it is not leaving the photo: nothing in the panel changes, so it neither
-// asks about unsaved edits nor makes any. While it is open the arrow keys do
-// nothing, rather than change the photo underneath it.
-export function openZoom() {
-    if (!state.activePhotoPath || !mainImage.getAttribute('src')) return;
-    const preview = mainImage.src;               // absolute, database prefix included
-    const original = new URL(preview, window.location.href);
-    original.searchParams.delete('size');      // no size: the file as it is on disk
-    openImageZoom(original.href, { preview, opener: mainImage });
-}
-
-export function wireZoom() {
-    wireImageZoom();
-    mainImage.addEventListener('click', () => {
-        if (mainImage.dataset.dragged === 'true') {
-            delete mainImage.dataset.dragged;  // that was a swipe
-            return;
-        }
-        openZoom();
-    });
-    pressable(mainImage);                      // Enter or Space on the focused picture opens it too
 }
 
 /**

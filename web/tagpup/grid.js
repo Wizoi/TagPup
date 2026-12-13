@@ -26,6 +26,7 @@ import { openLibraryPhoto, selectPhoto } from './photo.js';
 import { isVideo } from './media.js';
 import { createVGrid } from './vgrid.js';
 import { cardLabel, settleRoving, wireGridKeys } from './grid-keys.js';
+import { askHearts, cardHeart } from './favorite.js';
 import { markStale } from './stale.js';
 import { captionWithoutTitle } from './common/photo-write.js';
 import {
@@ -239,7 +240,7 @@ export function wireThumbnailGrid() {
         buildCard: buildThumbnailCard,
         cardKey: (photo) => state.library ? libraryCardKey(photo) : pathKey(photo.path),
         isBusy: cardIsBeingEdited,
-        afterBuild: () => upper.updateCameraHighlights(),
+        afterBuild: () => { upper.updateCameraHighlights(); askHearts(); },
         afterDraw: settleRoving,
         // The header floats over the grid in a library view (#713) and in Organize: a card scrolled to is put below it and the gutter under it.
         topInset: () => folderViewTop.offsetHeight + HEADER_GUTTER,
@@ -454,6 +455,8 @@ function buildThumbnailCard(photo) {
     // A picture that cannot be had (the file is gone, the share is away) is a grey card, not a broken-image icon.
     img.addEventListener('error', () => img.classList.add('failed'));
     imgWrapper.appendChild(img);
+    // A library card's heart (favorite.js): shown when hearted, else on hover.
+    if (inLibrary) imgWrapper.appendChild(cardHeart(photo.id));
     card.appendChild(imgWrapper);
     if (photo.stale) {
         markStale(card, photo);

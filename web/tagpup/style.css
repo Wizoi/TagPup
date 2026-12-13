@@ -1611,6 +1611,44 @@ button.detail-value.clickable {
     pointer-events: none;
 }
 
+/* A library card's heart (favorite.js): at the picture's lower right, shown when hearted and on hover or focus when not. */
+.thumbnail-heart {
+    position: absolute;
+    bottom: 6px;
+    right: 6px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill);
+    background: var(--scrim);
+    color: var(--on-scrim);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+
+.thumbnail-card:hover .thumbnail-heart,
+.thumbnail-card:focus-within .thumbnail-heart,
+.thumbnail-heart.hearted {
+    opacity: 1;
+}
+
+/* Hearted, here and on the open photo's heart: filled in the theme's danger red, which reads as a heart's. */
+.thumbnail-heart.hearted,
+.heart-button.hearted {
+    color: var(--danger);
+}
+
+.thumbnail-heart.hearted .icon,
+.heart-button.hearted .icon {
+    fill: currentColor;
+}
+
 .thumbnail-has-sugg {
     position: absolute;
     top: 8px;

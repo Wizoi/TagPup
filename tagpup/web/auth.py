@@ -142,9 +142,9 @@ NEEDS = {
     **_each(ADMIN, "/api/usage/summary /api/usage/popular /api/usage/people /api/usage/person /api/usage/recording"),
     **_each(ADMIN, "/api/usage/recording /api/usage/clear", "POST"),
     # A person's own collections (tagpup.web.collections_routes): a viewer keeps them too, never another's.
-    **_each(VIEW, "/api/collections /api/collections/photos"),
+    **_each(VIEW, "/api/collections /api/collections/photos /api/collections/favorites"),
     **_each(VIEW, "/api/collections/create /api/collections/rename /api/collections/delete /api/collections/add "
-                  "/api/collections/remove", "POST"),
+                  "/api/collections/remove /api/collections/favorite", "POST"),
     # The person's own account (tagpup/web/account_routes.py): the My account page, their name, email and password,
     # and their other devices signed out; always the session's own, never a person the body names.
     **_each(VIEW, "/account /api/account"),

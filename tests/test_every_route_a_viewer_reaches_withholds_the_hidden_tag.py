@@ -54,6 +54,7 @@ CARRIES_NOTHING = {
     ("/api/collections/delete", "POST"): "a collection of the person's own deleted; its reply is a status (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
     ("/api/collections/add", "POST"): "a collection of the person's own added to; its reply is a count (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
     ("/api/collections/remove", "POST"): "a collection of the person's own taken from; its reply is a count (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
+    ("/api/collections/favorite", "POST"): "the person's own Favorites hearted or not; its reply is a count and which of the asked ids are hearted (a hidden photo is one the library lacks: test_a_person_keeps_collections)",
 }
 
 #: The rules asked whose reply tells nobody, a contributor either, anything of the hidden photos, each with why: every other
@@ -123,6 +124,8 @@ ASKS = {
     ("/api/collections", "GET"): lambda t: t.kept() and [({}, ()), ({"photos": ",".join(str(i) for i in sorted(t.every_id))}, ())],
     # The folder is named to the viewer whose own item it is, missing: they added it while they could see it.
     ("/api/collections/photos", "GET"): lambda t: [({"id": str(each)}, ("Hollowmere",)) for each in t.kept()],
+    # Each person's own Favorites holds every photo, hearted before the tag hid them: asked by every id.
+    ("/api/collections/favorites", "GET"): lambda t: t.kept() and [({"ids": ",".join(str(i) for i in sorted(t.every_id))}, ())],
 }
 
 
@@ -195,6 +198,7 @@ class EveryRouteAViewerReaches(RemoteDoor):
             collection_id = collections.create(self.library, login, "Kept")["id"]
             collections.add(self.library, login, collection_id, sorted(self.every_id))
             collections.add(self.library, login, collection_id, folder=self.folder)
+            collections.favorite(self.library, login, sorted(self.every_id), True)
             made.append(collection_id)
         self._kept = made
         return made

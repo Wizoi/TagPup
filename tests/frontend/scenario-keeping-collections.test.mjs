@@ -11,7 +11,7 @@
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, openFolder } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, openFolder, answerDialogs } from "./harness.mjs";
 import { loadViewPage, pageErrors } from "./view-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -81,6 +81,18 @@ describe("Collections, the page", () => {
     const box = ctx.document.querySelector(".slideshow");
     assert.ok(box && box.classList.contains("active"), "Slideshow did not open");
     assert.match(box.querySelector(".slideshow-said").textContent, /Harbour summer/);
+  });
+
+  test("deleting Favorites says every photo in it is no longer a favorite, and the hearts are read again", async (t) => {
+    const favorites = { id: 4, name: "Favorites", count: 3, cover: null, favorites: true };
+    const ctx = await open(t, { listed: { collections: [favorites, ...KEPT] } });
+    ctx.server.first("/api/collections/delete", { changed: 1 });
+    const dialogs = answerDialogs(ctx, () => true);
+    await ctx.press(ctx.button("Favorites", "Delete"));
+    assert.match(dialogs.asked[0].text, /Every photo in it is no longer a favorite\./);
+    assert.deepEqual(ctx.server.lastBody("/api/collections/delete"), { id: 4 });
+    await ctx.press(ctx.button("Kite days", "Delete"));
+    assert.doesNotMatch(dialogs.asked[1].text, /favorite/, "another collection's question");
   });
 
   test("Remove after Show more keeps as many photos shown", async (t) => {

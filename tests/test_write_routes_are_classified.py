@@ -52,6 +52,7 @@ ALLOWED = {
     "/api/collections/delete": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/add": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/remove": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
+    "/api/collections/favorite": "a person's Favorites collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/shares/make": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",
     "/api/shares/update": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",
     "/api/shares/revoke": "a public link in the home's collections file (tagpup.services.share_links), never the library: no face, tag or photo",

@@ -14,6 +14,10 @@
  *
  * The add sheet: the Photo screen's Add to... (collections-calls.js addAsked) lists the person's collections, those
  * holding the photo marked, with New collection; the photo is added to the one picked, and the server's count is said.
+ *
+ * Favorites (docs/plans/favorites.md, cut 3): the Photo screen's heart puts the photo shown in the person's own Favorites
+ * or takes it out (the server's `hearted` drawn, a toast with Undo), read for each photo shown; Library's Favorites opens
+ * that collection here, found by the light read's `favorites`.
  * Held while its question or write is out (holdWhileAsked), so rapid taps add once. The phone has no selection: one photo.
  */
 import { api, failureSaid } from './common/api.js';
@@ -28,7 +32,7 @@ import { openScreen, samePlace } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
 import { photoShown } from './mobile-photo.js';
 import { toast } from './mobile-edit.js';
-import { PAGE, addAsked, addedSaid, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
+import { PAGE, addAsked, addedSaid, favoriteSaid, heartedPath, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
 import { shareCollection } from './common/share-sheet.js';
 
 const byId = (id) => document.getElementById(id);
@@ -200,6 +204,47 @@ function addPhoto() {
             err => toast(failureSaid(err, 'Nothing was added: the server did not answer.')));
 }
 
+function drawHeart(on) {
+    const button = byId('photo-heart');
+    button.classList.toggle('hearted', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.setAttribute('aria-label', on ? 'Unfavorite' : 'Favorite');
+}
+
+/** The Photo screen shown (a swipe shows it anew): its heart read for the photo, drawn while it is still shown and no
+ * heart was pressed since. */
+export function showHeart() {
+    const id = photoShown();
+    const asked = ++state.heart.asked;
+    drawHeart(false);
+    if (id === null) return null;
+    return readCollections(heartedPath([id])).then(({ hearted }) => {
+        if (asked === state.heart.asked && photoShown() === id) drawHeart(hearted.includes(id));
+    }, () => { /* drawn empty: a press still says what the server did */ });
+}
+
+/** `id` hearted (`on`) or not: the server's `hearted` drawn while it is still shown, and said, with Undo when it changed
+ * what the heart shows (`undoable`). */
+function heartPhoto(id, on, undoable = true) {
+    return sendCollections('favorite', { ids: [id], on }).then((reply) => {
+        state.heart.asked += 1;   // a read sent before this answer, even one sent while it was out, is not drawn over it
+        const now = reply.hearted.includes(id);
+        if (photoShown() === id) drawHeart(now);
+        toast(favoriteSaid(reply, on), undoable && reply.changed && now === on ? () => heartPhoto(id, !on, false) : null);
+    }, err => toast(failureSaid(err, on ? 'Not added to Favorites: the server did not answer.'
+        : 'Not removed from Favorites: the server did not answer.')));
+}
+
+/** Library's Favorites: the person's own on this tab, or a toast saying how to make it. */
+function openFavorites() {
+    if (state.screen !== 'browse' || state.place !== null) return null;
+    return readCollections(listPath([])).then(({ collections }) => {
+        const kept = collections.find(each => each.favorites);
+        if (!kept) toast('No favorites yet: tap the heart on a photo to add it.');
+        else if (state.screen === 'browse' && state.place === null) openScreen('collections', { id: kept.id });
+    }, err => toast(failureSaid(err, 'The collections could not be read: the server did not answer.')));
+}
+
 export function wireCollections() {
     byId('collections-more').addEventListener('click', showMore);
     byId('collections-retry').addEventListener('click', showCollections);
@@ -216,4 +261,9 @@ export function wireCollections() {
         editingShown();
     });
     byId('photo-collect').addEventListener('click', (event) => holdWhileAsked(event.currentTarget, addPhoto));
+    byId('photo-heart').addEventListener('click', (event) => holdWhileAsked(event.currentTarget, () => {
+        const id = photoShown();
+        return id === null ? null : heartPhoto(id, event.currentTarget.getAttribute('aria-pressed') !== 'true');
+    }));
+    byId('browse-favorites').addEventListener('click', (event) => holdWhileAsked(event.currentTarget, openFavorites));
 }

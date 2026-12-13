@@ -18,15 +18,16 @@ import { watched } from './recent-wall.js';
 import { countSaid } from './format.js';
 import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
 import { maySharePublicly, shareCollection, updateLink } from './common/share-sheet.js';
+import { forgetHearts } from './favorite.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
 
-/** POST `body` to /api/collections/<verb> (collections-calls.js): the panel's list is read again after
- * (state.collections.listedIn). */
+/** POST `body` to /api/collections/<verb> (collections-calls.js): the panel's list, and which photos are hearted
+ * (favorite.js: an add into Favorites, a rename or a delete of it, a photo taken out), are read again after. */
 export function changeCollections(verb, body) {
     state.collections.listedIn = null;
-    return sendCollections(verb, body);
+    return sendCollections(verb, body).finally(forgetHearts);
 }
 
 function say(text, problem = false) {
@@ -121,7 +122,8 @@ function rename(kept) {
 }
 
 function forget(kept) {
-    return askYes(`Delete ${kept.name}? The photos in it stay where they are.`, { title: 'Delete collection', yes: 'Delete' })
+    const unhearted = kept.favorites ? ' Every photo in it is no longer a favorite.' : '';
+    return askYes(`Delete ${kept.name}? The photos in it stay where they are.${unhearted}`, { title: 'Delete collection', yes: 'Delete' })
         .then(yes => yes && changeCollections('delete', { id: kept.id })
             .then(askList, err => say(failureSaid(err, 'The collection could not be deleted.'), true)));
 }

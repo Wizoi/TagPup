@@ -4,7 +4,9 @@
  * as the Grid's are; a tile opens the collection, a step of history: its folders (one gone marked, not opened) and its
  * photos, with Slideshow; Back returns to the list; a folder opens live in the Grid. A reply that lands after another tab,
  * or after Back, is not drawn. On a photo, Add to... lists the collections with New collection and adds the photo once
- * however fast the taps, saying the server's count.
+ * however fast the taps, saying the server's count. The photo's heart (docs/plans/favorites.md, cut 3) is read for each
+ * photo shown, hearts it once however fast the taps, draws the server's `hearted` and says it with Undo; Library's
+ * Favorites opens the person's Favorites, or says how to make it.
  *
  * Every name is made up; the real library is photographs of real people, many of them minors.
  */
@@ -218,5 +220,68 @@ describe("The phone's add sheet", () => {
     assert.deepEqual(ctx.adds(), []);
     await ctx.press(el(ctx, "bar-back"));
     assert.deepEqual(shown(ctx), ["grid"], "the next Back leaves the photo");
+  });
+});
+
+describe("The phone's heart", () => {
+  /** The photo 2 opened from Library's All photos, with Favorites holding `hearted`; a write held when `hold`. */
+  async function hearting(t, { hearted = [], hold = false } = {}) {
+    const ctx = await phone(t);
+    const kept = new Set(hearted);
+    ctx.releases = [];
+    ctx.server.first("/api/collections/favorite", (url, body) => {
+      const changed = body.ids.filter((id) => kept.has(id) !== body.on).length;
+      body.ids.forEach((id) => (body.on ? kept.add(id) : kept.delete(id)));
+      const reply = { changed, hearted: body.ids.filter((id) => kept.has(id)) };
+      return hold ? new Promise((resolve) => ctx.releases.push(() => resolve(reply))) : reply;
+    });
+    ctx.server.first(/\/api\/collections\/favorites\?/, (url) => ({ hearted: param(url, "ids").split(",").map(Number).filter((id) => kept.has(id)) }));
+    phoneLayout(ctx);
+    await ctx.press(tab(ctx, "browse"));
+    await ctx.press(el(ctx, "browse-all"));
+    await settle(ctx, 100);
+    await ctx.press([...el(ctx, "grid-cards").querySelectorAll(".phone-card[data-id]")].find((c) => c.dataset.id === "2"));
+    assert.deepEqual(shown(ctx), ["photo"]);
+    ctx.writes = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/favorite") && call.method === "POST").map((call) => call.body);
+    ctx.toasts = () => [...el(ctx, "edit-toasts").children].map((toast) => toast.querySelector("span").textContent);
+    ctx.pressed = () => el(ctx, "photo-heart").getAttribute("aria-pressed");
+    return ctx;
+  }
+
+  test("a hearted photo shows its heart; a tap takes it out, says so, and Undo puts it back", async (t) => {
+    const ctx = await hearting(t, { hearted: [2] });
+    assert.equal(ctx.pressed(), "true");
+    await ctx.press(el(ctx, "photo-heart"));
+    assert.deepEqual(ctx.writes(), [{ ids: [2], on: false }]);
+    assert.equal(ctx.pressed(), "false");
+    assert.deepEqual(ctx.toasts(), ["Removed from Favorites."]);
+    await ctx.press(el(ctx, "edit-toasts").querySelector(".edit-undo"));
+    assert.deepEqual(ctx.writes().at(-1), { ids: [2], on: true });
+    assert.equal(ctx.pressed(), "true");
+    assert.equal(el(ctx, "edit-toasts").lastChild.querySelector(".edit-undo"), null, "an Undo of the Undo");
+  });
+
+  test("rapid taps on the heart send one write, the server's answer drawn", async (t) => {
+    const ctx = await hearting(t, { hold: true });
+    assert.equal(ctx.pressed(), "false");
+    for (let n = 0; n < 4; n++) click(ctx.window, el(ctx, "photo-heart"));
+    await settle(ctx);
+    assert.equal(ctx.writes().length, 1);
+    ctx.releases.forEach((release) => release());
+    await settle(ctx);
+    assert.equal(ctx.pressed(), "true");
+    assert.deepEqual(ctx.toasts(), ["Added to Favorites."]);
+  });
+
+  test("Library's Favorites opens the person's Favorites, or says how to make one", async (t) => {
+    const ctx = await hearting(t);
+    await ctx.press(el(ctx, "bar-back"));
+    await ctx.press(tab(ctx, "browse"));
+    await ctx.press(el(ctx, "browse-favorites"));
+    assert.deepEqual(ctx.toasts(), ["No favorites yet: tap the heart on a photo to add it."]);
+    ctx.server.first(LIST, () => ({ collections: [{ id: 2, name: "Favorites", holding: 0, favorites: true }] }));
+    await ctx.press(el(ctx, "browse-favorites"));
+    assert.deepEqual(shown(ctx), ["collections"]);
+    assert.equal(el(ctx, "collections-heading").textContent, "Kite days", "the collection the light read marked");
   });
 });

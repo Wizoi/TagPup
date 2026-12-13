@@ -120,6 +120,8 @@
                             <button type="button" id="btn-photo-back" class="btn btn-secondary btn-sm" title="Back to the view as you left it (Escape)">&larr; Back to the view</button>
                             <!-- Opened from On This Day: back to it as it was left (web/tagpup/today-crumb.js). -->
                             <button type="button" class="btn btn-secondary btn-sm back-to-today" title="Back to On This Day as you left it" hidden>&larr; Back to On This Day</button>
+                            <!-- A photo of the library: hearted into the person's own Favorites, or not (web/tagpup/favorite.js). F does the same. -->
+                            <button type="button" id="btn-photo-heart" class="btn btn-secondary btn-sm heart-button" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#heart"/></svg></button>
                             <h3>Original Image <span id="photo-position" class="photo-position hidden" title="Where this photo is in the list"></span></h3>
                             <!-- data-writes names the field of a record's `writes` a control changes (web/tagpup/stale.js); the delete is
                                  no write of a field: a photo's and a clip's alike, inert only for a missing file (data-deletes). -->
@@ -494,6 +496,8 @@
                                 <div class="selection-collections-actions">
                                     <button type="button" class="btn btn-secondary btn-sm" id="btn-collections-add" hidden>Add to...</button>
                                     <button type="button" class="btn btn-secondary btn-sm" id="btn-collections-new">New collection</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btn-favorite-selection" title="Add the selection to your Favorites"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#heart"/></svg> Favorite</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btn-unfavorite-selection" title="Take the selection out of your Favorites">Unfavorite</button>
                                 </div>
                             </div>
 
