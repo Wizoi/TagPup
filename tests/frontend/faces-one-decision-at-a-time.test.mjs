@@ -12,7 +12,7 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, answerDialogs, answer, intersect } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, answerDialogs, answer, intersect, LEAVE_OPEN } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -295,6 +295,31 @@ describe("one decision at a time", () => {
     assert.match(note, /naming someone else writes that person's tag into the photo file/);
   });
 
+  test("her last decision written with a warning: the list lets her go while it waits for OK, and the finished card stays", async (t) => {
+    let excluded = false;
+    const queue = () => [
+      ...(excluded ? [] : [{ name: "Rowan Thackeray", count: 1, unit: "photo", person_id: 21, person: ROWAN }]),
+      { name: "Wren Halloway", count: 1, unit: "photo", person_id: 22, person: WREN },
+    ];
+    const fake = server({ rowan: [face(1, { likeness: 0.9 })], queue })
+      .first("/api/faces/exclude", (url, body) => {
+        excluded = true;
+        return { success: true, excluded: 1, tags_removed: 0, change: null, left: [], plain: body.face_ids,
+          warning: "A photo's sidecar could not be read." };
+      });
+    const ctx = await open(t, fake);
+    const asked = answerDialogs(ctx, () => LEAVE_OPEN);
+    key(ctx, "n");
+    await settle(ctx);
+    assert.equal(asked.asked.length, 1, "fixture: the warning was not said");
+    assert.ok(!ctx.document.getElementById("face-matching-content").classList.contains("hidden"),
+      "the list read again while the warning waited hid her card");
+    click(ctx.window, ctx.document.querySelector(".page-question .btn-primary"));
+    await settle(ctx);
+    assert.ok(!ctx.document.getElementById("face-matching-content").classList.contains("hidden"), "her card was hidden");
+    assert.match(ctx.document.querySelector("#decision-view .decision-finished").textContent, /Done with Rowan Thackeray/);
+  });
+
   test("Show all is the grid, remembered for the mode; One at a time comes back; People offers neither", async (t) => {
     const ctx = await open(t);
     const { document, window } = ctx;
@@ -350,11 +375,11 @@ describe("one decision at a time", () => {
       { name: "Wren Halloway", count: 1, unit: "photo", person_id: 22, person: WREN },
     ];
     const fake = server({ rowan: [face(1, { likeness: 0.9 })], queue })
-      .on("/api/faces/exclude", (url, body) => {
+      .first("/api/faces/exclude", (url, body) => {
         excluded = true;
         return { success: true, excluded: 1, tags_removed: 0, change: null, left: [], plain: body.face_ids };
       })
-      .on("/api/faces/restore", (url, body) => {
+      .first("/api/faces/restore", (url, body) => {
         excluded = false;
         return { success: true, restored: body.face_ids.length };
       });

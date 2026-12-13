@@ -79,9 +79,14 @@ export function decisionsLoaded(key, failed = false) {
     paintDecisions();
 }
 
-/** Whether the person `key` is finished on screen, so the list dropping them keeps the card offering the next (people.js). */
+/**
+ * Whether the person `key` is finished on screen, so the list dropping them keeps the card offering the next (people.js).
+ * Finished as soon as the last decision's faces leave the grid's list, not when its card is drawn: the list is read again
+ * while a write's warning waits for its OK, before the write ends.
+ */
 export function finishedOn(key) {
-    return decisionsShown() && state.deciding.finished && state.deciding.person === key;
+    const d = state.deciding;
+    return decisionsShown() && d.person === key && (d.finished || (d.loaded && !decisionsLeft().length));
 }
 
 /**
