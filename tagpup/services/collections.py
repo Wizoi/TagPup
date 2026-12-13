@@ -16,6 +16,12 @@ the door does not vet it as a folder the library offers. A folder renamed or mov
 nothing else that names a folder of the library by its path follows one either (its folders are derived from its photos'
 paths; added_folders keeps its path), so an item whose folder holds no photo the asker can see -- or whose root the
 library no longer has -- is shown missing, with Remove (`opened`'s `missing`).
+
+A person's **Favorites** (docs/plans/favorites.md) is their collection named FAVORITES, matched as every name is (without
+case), made the first time they heart a photo (`favorite`), a collection like any other in every other way: listed
+first, opened, shown, shared. Renamed, it is a plain collection by its new name and the next heart makes a new Favorites;
+deleted, everything is un-hearted. Which photos are hearted is `holding` on it, so a photo there through a folder item is
+hearted too.
 """
 import datetime
 
@@ -41,6 +47,8 @@ ONE_THING = "Add photos by id or one folder; remove photos by id or one folder i
 NOTHING_THERE = "This library holds no photo in that folder"
 TOO_MANY = "You keep %d collections in this library, the most there may be: delete one first"
 FULL = "A collection holds at most %d photos and folders: this would make it more"
+#: The name of a person's Favorites collection, the heart's (US spelling: owner, 2026-12-13).
+FAVORITES = "Favorites"
 
 
 def file_of(library):
@@ -232,6 +240,7 @@ def listed(library, owner, holding=None, withheld=None):
     rows, items = store.read(file_of(library), read, nothing=([], {}))
     if not rows:
         return {"collections": []}
+    rows.sort(key=lambda row: not _is_favorites(row[1]))   # Favorites first, the rest by name as read
 
     if holding is not None:
         def held(conn):
@@ -245,7 +254,51 @@ def listed(library, owner, holding=None, withheld=None):
     covers = {card["id"]: card for card in library_view.cards(
         library, [first for _count, first in each.values() if first is not None], withheld=withheld)}
     return {"collections": [{"id": collection_id, "name": name, "count": each[collection_id][0],
-                             "cover": covers.get(each[collection_id][1])} for collection_id, name in rows]}
+                             "cover": covers.get(each[collection_id][1]), "favorites": _is_favorites(name)}
+                            for collection_id, name in rows]}
+
+
+def _is_favorites(name):
+    """Is a collection by this name its owner's Favorites (as the unique index compares names: without case)?"""
+    return name.casefold() == FAVORITES.casefold()
+
+
+def favorites_id(library, owner, make=False):
+    """The id of the owner's Favorites in this library, or None for none; made, empty, when `make` and there is none
+    (asked inside the write, so two hearts at once make one)."""
+    owner, key = _owner(owner), library.file_key
+    if not make:
+        return store.read(file_of(library), lambda cursor: store.named(cursor, owner, key, FAVORITES), nothing=None)
+
+    def found(conn):
+        kept = store.named(conn, owner, key, FAVORITES)
+        if kept is not None:
+            return kept
+        if store.how_many(conn, owner, key) >= MOST_COLLECTIONS:
+            raise Refused(TOO_MANY % MOST_COLLECTIONS)
+        return store.create(conn, owner, key, FAVORITES, _now())
+    return store.write(file_of(library), found)
+
+
+def hearted(library, owner, photo_ids, withheld=None):
+    """The ids of `photo_ids` the owner's Favorites holds (`holding`): none when they have no Favorites here."""
+    return holding(library, owner, favorites_id(library, owner), photo_ids, withheld)
+
+
+def favorite(library, owner, photo_ids, on, withheld=None):
+    """{changed, hearted}: `photo_ids` put in the owner's Favorites (`on`, made when there is none) or taken out, through
+    `add` and `remove`; `changed` is the server's count, `hearted` which of them it holds after the write (a photo there
+    through a folder item stays hearted when taken out as a photo)."""
+    if not isinstance(on, bool):
+        raise Refused(ONE_THING)
+    wanted = _ids(photo_ids)
+    kept = favorites_id(library, owner, make=on)
+    if kept is None:
+        return {"changed": 0, "hearted": []}
+    changed = add(library, owner, kept, wanted, withheld=withheld)["added"] if on else \
+        remove(library, owner, kept, wanted)["removed"]
+    now = holding(library, owner, kept, wanted, withheld)
+    return {"changed": changed, "hearted": [photo_id for photo_id in wanted if photo_id in now]}
 
 
 def create(library, owner, name):
