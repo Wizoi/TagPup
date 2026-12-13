@@ -54,6 +54,7 @@ export function renderPersonFaces(faces) {
     state.suggestionByFaceId = new Map();
     state.renderedFacesById = new Map();
     state.removedFromGrid = new Map();
+    state.undrawnFaceIds = new Set();
     state.nameFilledForFaceIds = null;
     state.selectedFaceIds = [];
     updateMatchingSelectionUI();
@@ -606,6 +607,7 @@ This photo also names ${face.other_names.join(', ')}. `
     pieces.forEach(piece => piece.faces.forEach(face => {
         state.renderedFacesById.set(face.id, face);
         state.renderedFaceOrder.push(face.id);
+        state.undrawnFaceIds.add(face.id);
         // Held as the label shown: two people called alike are two badges, and typed text finds each again.
         if (face.suggested_name) state.suggestionByFaceId.set(face.id, suggestedLabel(face));
     }));
@@ -643,6 +645,7 @@ This photo also names ${face.other_names.join(', ')}. `
         let drawn = 0;
         while (pieces.length && drawn < SCREENFUL) {
             const piece = pieces.shift();
+            piece.faces.forEach(face => state.undrawnFaceIds.delete(face.id));
             const shown = piece.faces.filter(face => live.has(face.id));
             if (!shown.length) continue;
             const section = renderGroupSection(piece.title, shown, true);

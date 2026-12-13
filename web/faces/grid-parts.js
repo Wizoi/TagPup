@@ -305,7 +305,10 @@ export function putFacesBack(faceIds) {
         if (!saved) return;
         state.removedFromGrid.delete(id);
         const { card, grid, next, section, sectionParent, sectionNext, face, suggestion } = saved;
-        // A card taken out is put back where it sat; one never drawn is the grid's again, drawn with its group.
+        // A card taken out is put back where it sat; one never drawn is the grid's again while its group is still to be
+        // drawn, and drawn with it. One whose group was drawn without it is not selectable unseen: it waits for the grid's
+        // next drawing (another tab, the person read again), and the decision view has it now (activePersonFaces).
+        const drawnLater = !card && state.undrawnFaceIds.has(id);
         if (card) {
             if (section && !section.isConnected && sectionParent && sectionParent.isConnected) {
                 sectionParent.insertBefore(section,
@@ -319,8 +322,8 @@ export function putFacesBack(faceIds) {
         windowTotalMoves(1);
         if (face && !state.activePersonFaces.some(f => f.id === id)) state.activePersonFaces.push(face);
         if (face) state.renderedFacesById.set(id, face);
-        if (!state.renderedFaceOrder.includes(id)) state.renderedFaceOrder.push(id);
-        if (suggestion) state.suggestionByFaceId.set(id, suggestion);
+        if ((card || drawnLater) && !state.renderedFaceOrder.includes(id)) state.renderedFaceOrder.push(id);
+        if ((card || drawnLater) && suggestion) state.suggestionByFaceId.set(id, suggestion);
     });
     touched.forEach(refreshSectionHeading);
     updateTabLabels();

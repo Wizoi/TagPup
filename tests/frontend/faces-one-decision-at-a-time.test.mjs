@@ -12,17 +12,17 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, answerDialogs, answer } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, PEOPLE_ROUTE, answerDialogs, answer, intersect } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
 const ROWAN = { id: 21, name: "Rowan Thackeray", tag: "People/Rowan Thackeray" };
 const WREN = { id: 22, name: "Wren Halloway", tag: "People/Wren Halloway" };
 
-function face(id, { cluster = -1, likeness = 0.5, suggested = null, photo = id } = {}) {
+function face(id, { cluster = -1, likeness = 0.5, suggested = null, photo = id, year = 2026 } = {}) {
   return {
     id, photo_id: photo, photo_path: `D:\\Meet\\m${photo}.jpg`, filename: `m${photo}.jpg`, box: [10, 10, 40, 40], prob: 0.99, mtime: 0,
-    year: 2026, similarity: cluster === -1 ? 0 : 0.9, cluster_id: cluster, cluster_name: cluster === -1 ? "Unclustered" : `Cluster ${cluster + 1}`,
+    year, similarity: cluster === -1 ? 0 : 0.9, cluster_id: cluster, cluster_name: cluster === -1 ? "Unclustered" : `Cluster ${cluster + 1}`,
     other_names: [], suggested_name: suggested ? suggested.name : null, suggested_person_id: suggested ? suggested.id : null,
     suggested_similarity: suggested ? 0.88 : 0.2, suggestion_strength: suggested ? "likely" : null, person_similarity: likeness,
     band: likeness >= 0.8 ? "likely" : "possible",
@@ -367,6 +367,35 @@ describe("one decision at a time", () => {
     assert.deepEqual(posted(ctx, "/api/faces/restore").map((b) => b.face_ids), [[1]]);
     assert.deepEqual(shownIds(ctx.document), [1], "her last decision did not come back");
     assert.match(card(ctx.document).querySelector(".decision-question").textContent, /Is this Rowan Thackeray\?/);
+  });
+
+  test("N on faces the grid behind had not drawn, the grid scrolled past them, then Z: Select All takes only the cards on screen", async (t) => {
+    // Her Likely tab: a group of 201 from 2026, a screenful, and a group of two from 2025 still to draw when N is pressed.
+    const big = Array.from({ length: 201 }, (_, i) => face(1000 + i, { cluster: 0, likeness: 0.9 }));
+    const small = [face(300, { cluster: 1, likeness: 0.95, year: 2025 }), face(301, { cluster: 1, likeness: 0.95, year: 2025 })];
+    const ctx = await open(t, server({ rowan: [...big, ...small] }));
+    assert.deepEqual(shownIds(ctx.document), [300, 301], "fixture: the group of two is not the first decision");
+    key(ctx, "n");
+    await settle(ctx);
+    click(ctx.window, ctx.document.getElementById("decision-view-all"));
+    await settle(ctx);
+    // The owner scrolls to the end of the grid: the 2025 group is passed, with nothing of it left to draw.
+    await intersect(ctx.window, [...ctx.document.querySelectorAll("#matching-faces-grid .grid-more")]);
+    await settle(ctx);
+    click(ctx.window, ctx.document.getElementById("decision-view-one"));
+    await settle(ctx);
+    key(ctx, "z");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/restore").map((b) => b.face_ids), [[300, 301]]);
+    assert.deepEqual(shownIds(ctx.document), [300, 301], "the faces undone are not the next decision");
+    click(ctx.window, ctx.document.getElementById("decision-view-all"));
+    await settle(ctx);
+    click(ctx.window, ctx.document.getElementById("btn-matching-select-all"));
+    await settle(ctx);
+    const drawn = ctx.document.querySelectorAll("#matching-faces-grid .face-match-item").length;
+    assert.equal(drawn, 201, "fixture: the grid drew other cards");
+    assert.match(ctx.document.getElementById("btn-exclude-selected").textContent, /Exclude \(201\)/,
+      "Select All took faces the grid never drew");
   });
 
   test("Z undoes the last decision through History's undo, and shows it again first, a face the grid behind never drew too", async (t) => {

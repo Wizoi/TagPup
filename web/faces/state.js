@@ -83,6 +83,10 @@ export const state = {
     //: The grid drawn a screenful at a time (grid.js): what draws its next screenful, and what watches for the
     //: owner scrolling near its end. A grid drawn since replaces both.
     gridDrawing: null,
+    //: The faces of the grid whose group is still to be drawn (grid.js): a face an Undo puts back is the grid's again
+    //: (renderedFaceOrder, selectable) only while its group is to come, so it is drawn with it; one whose group was drawn
+    //: without it waits for the grid's next drawing, never selectable unseen (grid-parts.js putFacesBack).
+    undrawnFaceIds: new Set(),
     gridObserver: null,
     //: Where a Shift range measures from: the last face clicked on its own.
     selectionAnchorId: null,
