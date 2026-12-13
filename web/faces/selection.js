@@ -13,7 +13,7 @@ import {
     btnUnmatchSelected, inputReassignName, matchingFacesGrid,
 } from './elements.js';
 import { BUCKET } from './rules.js';
-import { NAMING_WRITES_THE_FILE } from './shared.js';
+import { namingNote } from './shared.js';
 
 const selectionBar = document.getElementById('selection-bar');
 const moreActionsWrap = document.getElementById('more-actions-wrap');
@@ -319,6 +319,9 @@ export function updateMatchingSelectionUI() {
     // Shown only while something is selected: no dimmed "Assign 0 to ...", no "(0)". A selection cleared with the More
     // menu open closes it, so the next selection opens on the bar alone.
     if (selectionBar) selectionBar.classList.toggle('hidden', count === 0);
+    // What a name writes, said for the grid the selection is in (shared.js namingNote).
+    const writesNote = document.getElementById('writes-note');
+    if (writesNote && count) writesNote.textContent = namingNote();
     if (count === 0) showMoreActions(false);
     withIcon(btnUnmatchSelected, 'person-remove', `Unmatch (${count})`);
     // Each write holds its button while it runs (assign.js) and calls this when it ends: here they are freed again.
@@ -416,8 +419,6 @@ export function updateMatchingSelectionUI() {
 
 // Its listeners, which main.js adds once the page has loaded.
 export function wireSelection() {
-    const note = document.getElementById('writes-note');
-    if (note) note.textContent = NAMING_WRITES_THE_FILE;
     if (btnMoreActions && moreActions) {
         btnMoreActions.addEventListener('click', () => showMoreActions(moreActions.classList.contains('hidden')));
         // A press anywhere else closes it -- but not one in a dialog its item opened: Cancel gives the focus back to the item.

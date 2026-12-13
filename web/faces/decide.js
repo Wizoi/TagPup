@@ -221,8 +221,12 @@ function decisionCard(decision, left) {
         decisionButton('not', 'Not a person', 'N', `Keep ${these} out of matching (the Excluded bucket; they can be put back)`),
         decisionButton('skip', 'Skip', 'Space', 'Leave these for now'),
     ]));
+    // What each answer writes. A person's Suggestions are unnamed faces on photos already tagged with them (the queue is
+    // keyword-driven, tagpup.services.identify): Yes names the faces and writes no file.
+    const theirPhotos = photos === 1 ? 'its photo already carries' : 'their photos already carry';
     card.append(buildElement('p', { className: 'decision-writes',
-        text: `Yes writes ${d.label}'s keyword into ${photos === 1 ? 'the photo' : `these ${photos} photos`}. `
+        text: `Yes names ${these} ${d.label} (${theirPhotos} ${d.label}'s tag); Someone else writes that person's keyword `
+            + `into ${photos === 1 ? 'the photo' : 'the photos'}; Not a person changes no file. `
             + 'Z undoes the last decision; History keeps every one.' }));
     card.append(buildElement('p', { className: 'decision-left', attrs: { 'aria-live': 'polite' },
         text: `${left.toLocaleString()} left for ${d.label}` + (state.activeFacesTotal ? ', more after these' : '') }));

@@ -77,14 +77,18 @@ function held() {
 }
 
 describe("one decision at a time", () => {
-  test("a person in Suggestions opens on their first decision: the question, the likeness, their face, what Yes writes", async (t) => {
+  test("a person in Suggestions opens on their first decision: the question, the likeness, their face, what each answer writes", async (t) => {
     const { document } = await open(t);
     assert.ok(!document.getElementById("decision-view").classList.contains("hidden"), "the decision view is not shown");
     assert.ok(document.getElementById("matching-grid-card").classList.contains("deciding"), "the grid is shown beside it");
     assert.deepEqual(shownIds(document), [1, 2], "the group most like her is not first");
     assert.match(card(document).querySelector(".decision-question").textContent, /Is this Rowan Thackeray\? 90%/);
     assert.match(card(document).querySelector(".decision-reference img").getAttribute("src"), /face-crop\?id=900/, "her own face is not beside it");
-    assert.match(card(document).querySelector(".decision-writes").textContent, /Yes writes Rowan Thackeray's keyword into these 2 photos/);
+    // Her Suggestions are unnamed faces on photos already tagged with her: Yes names them and writes no file.
+    const writes = card(document).querySelector(".decision-writes").textContent;
+    assert.match(writes, /Yes names these 2 faces Rowan Thackeray \(their photos already carry Rowan Thackeray's tag\)/);
+    assert.match(writes, /Someone else writes that person's keyword into the photos; Not a person changes no file/);
+    assert.doesNotMatch(writes, /Yes writes/, "the card says Yes writes a keyword the photos already carry");
     assert.match(card(document).querySelector(".decision-left").textContent, /3 left for Rowan Thackeray/);
   });
 
@@ -218,6 +222,17 @@ describe("one decision at a time", () => {
     click(ctx.window, next);
     await settle(ctx);
     assert.deepEqual(shownIds(ctx.document), [11]);
+  });
+
+  test("Show all: a face selected in her grid is said to be on photos already tagged with her, not a keyword written", async (t) => {
+    const ctx = await open(t);
+    click(ctx.window, ctx.document.getElementById("decision-view-all"));
+    await settle(ctx);
+    click(ctx.window, ctx.document.querySelector("#matching-faces-grid .face-match-item"));
+    await settle(ctx);
+    const note = ctx.document.getElementById("writes-note").textContent;
+    assert.match(note, /already carry this person's tag: naming a face as them writes nothing into the file/);
+    assert.match(note, /naming someone else writes that person's tag into the photo file/);
   });
 
   test("Show all is the grid, remembered for the mode; One at a time comes back; People offers neither", async (t) => {

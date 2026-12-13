@@ -6,6 +6,7 @@ import { state } from './state.js';
 import { upper } from './hooks.js';
 import { showMatchedToggle } from './elements.js';
 import { listsPeople, paintTabs } from './tabs.js';
+import { isBucket } from './rules.js';
 
 /**
  * What naming a face does to its photo, said where a name is given (the selection bar, a face's Match): the person's tag is
@@ -15,6 +16,19 @@ import { listsPeople, paintTabs } from './tabs.js';
 export const NAMING_WRITES_THE_FILE = "Naming a face writes the person's tag into the photo file; "
     + 'taking the name off (Unmatch, Exclude, or naming someone else) removes it, '
     + 'unless another face in the photo is that person. Undo in History.';
+
+/**
+ * What naming does in a person's Suggestions grid: its faces are unnamed faces on photos already tagged with the person (the
+ * queue is keyword-driven, tagpup.services.identify), so naming one as them writes no file; naming someone else writes theirs.
+ */
+export const NAMING_IN_THEIR_PHOTOS = "These faces' photos already carry this person's tag: naming a face as them writes "
+    + "nothing into the file; naming someone else writes that person's tag into the photo file. Undo in History.";
+
+/** The selection bar's note on what a name writes: NAMING_IN_THEIR_PHOTOS in a person's Suggestions grid, else NAMING_WRITES_THE_FILE. */
+export function namingNote() {
+    return state.mode === 'unmatched-faces' && state.activePersonName && !isBucket(state.activePersonName)
+        ? NAMING_IN_THEIR_PHOTOS : NAMING_WRITES_THE_FILE;
+}
 
 /** "left / total" with its sentence, the faces still to name over the faces named or not (an excluded face is neither). */
 function figure(el, left, total) {
