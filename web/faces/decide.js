@@ -6,7 +6,7 @@
 // One write at a time: the decision is held while its write is on its way (state.writing.decision), and the next is
 // drawn when it ends, its crops asked for ahead so it shows at once.
 import { api } from './common/api.js';
-import { askName, askYes, somethingOver } from './common/dialog.js';
+import { askName, somethingOver } from './common/dialog.js';
 import { buildElement } from './common/dom.js';
 import { state } from './state.js';
 import { faceMatchingContent } from './elements.js';
@@ -15,7 +15,7 @@ import { BAND_OF, isBucket } from './rules.js';
 import { personKeyOf, resolveTyped, suggestedLabel } from './shared.js';
 import { showFaceDetails } from './selection.js';
 import { mostWaitingFirst } from './tabs.js';
-import { offerAssignUndo, postExcludeBulk, postMatchBulk, undoTheLastChange } from './assign.js';
+import { nameAsTyped, offerAssignUndo, postExcludeBulk, postMatchBulk, undoTheLastChange } from './assign.js';
 
 const decisionView = document.getElementById('decision-view');
 const decisionSwitch = document.getElementById('decision-switch');
@@ -408,24 +408,23 @@ function decide(kind) {
         paintDecisions();
         return;
     }
-    const name = (who, label) => postMatchBulk(ids, who, { stay: true }).then(named => {
-        if (named && named.length) offerAssignUndo(named, label, 'assign');
-        return named;
-    });
     if (kind === 'yes') {
-        writeDecision(kind, decision, () => decidedPerson().then(who => (who ? name(who, d.label) : DECLINED)));
+        writeDecision(kind, decision, () => decidedPerson().then(who => (who
+            ? postMatchBulk(ids, who, { stay: true }).then(named => {
+                if (named && named.length) offerAssignUndo(named, d.label, 'assign');
+                return named;
+            })
+            : DECLINED)));
     } else if (kind === 'someone') {
-        // The assign picker the grid's Assign Cluster asks with; a name no tag has is asked about first.
+        // The assign picker the grid's Assign Cluster asks with, and the naming every typed name takes (assign.js
+        // nameAsTyped): no "Are you sure" for one key, but a name no tag has is asked about before a tag is made.
         const other = decision.faces.find(face => face.suggested_name && face.suggested_person_id !== d.id);
         const these = ids.length === 1 ? 'this face' : `these ${ids.length} faces`;
         writeDecision(kind, decision, () => askName(`Who is ${these}?`, other ? suggestedLabel(other) : '', { list: 'people-datalist' })
-            .then(typed => (typed ? resolveTyped(typed) : null))
-            .then(found => {
-                if (!found) return DECLINED;
-                if (found.person) return name(found.person, found.person.name);
-                return askYes(`"${found.name}" is not currently in the database. Do you want to create a new person tag and name ${these} as them?`,
-                    { yes: 'Create' }).then(yes => (yes ? name(found.name, found.name) : DECLINED));
-            }));
+            .then(typed => (typed ? nameAsTyped(typed, ids, {
+                create: who => `"${who}" is not currently in the database. Do you want to create a new person tag and name ${these} as them?`,
+                yes: 'Create', stay: true, undo: true, declined: DECLINED,
+            }) : DECLINED)));
     } else if (kind === 'not') {
         // No reason asked: the server gives an exclusion with none its default, not a person (tagpup.services.faces.exclude).
         writeDecision(kind, decision, () => postExcludeBulk(ids, '').then(done => {

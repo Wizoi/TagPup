@@ -184,6 +184,25 @@ describe("one decision at a time", () => {
     assert.match(card(ctx.document).querySelector(".decision-other").textContent, /it looks like Wren Halloway \(88%\)/);
   });
 
+  test("Someone else as a name no tag has: asked before a tag is made, named and offered back; declined, nothing written", async (t) => {
+    const ctx = await open(t);
+    let create = false;
+    const asked = answerDialogs(ctx, (q) => (q.kind === "name" ? "Juniper Ashdown" : create));
+    key(ctx, "s");
+    await settle(ctx);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk"), [], "a person tag was made though the question was declined");
+    assert.deepEqual(shownIds(ctx.document), [1, 2]);
+    create = true;
+    key(ctx, "s");
+    await settle(ctx);
+    const questions = asked.asked.filter((q) => q.kind !== "name");
+    assert.equal(questions.length, 2);
+    assert.match(questions[1].message, /"Juniper Ashdown" is not currently in the database\. Do you want to create a new person tag and name these 2 faces as them\?/);
+    assert.deepEqual(posted(ctx, "/api/faces/match-bulk").map((b) => b.face_ids), [[1, 2]]);
+    assert.match(ctx.document.getElementById("assign-undo-text").textContent, /Assigned 2 faces to Juniper Ashdown/);
+    assert.deepEqual(shownIds(ctx.document), [3]);
+  });
+
   test("Someone else declined: nothing written, the same decision", async (t) => {
     const ctx = await open(t);
     answerDialogs(ctx, () => null);
