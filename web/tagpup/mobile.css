@@ -2229,7 +2229,7 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     color: var(--text-primary);
     font-weight: var(--weight-strong);
     text-decoration: none;
-    box-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+    border: 1px solid var(--border-color);
 }
 
 .albums-account.hidden,
@@ -2319,7 +2319,7 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     inset: auto 0 0;
     padding: 2.5rem 1rem 0.8rem;
     color: var(--on-scrim);
-    background: linear-gradient(to top, rgb(0 0 0 / 0.75), transparent);
+    background: var(--scrim);
     border-radius: 0 0 var(--radius) var(--radius);
 }
 
