@@ -36,6 +36,8 @@ NOT_A_PATH = frozenset({
     "keep", "login", "password", "token", "next", "said", "by",
     # an invite's token handed to Continue with Google from its welcome page
     "invite",
+    # Picked for you (tagpup.web.album_routes, /api/albums/suggest): what the photo is for, cover or header
+    "for",
     # the admin's Usage view (tagpup.web.usage_routes): a period, what to rank by, a person's login, and recording on or
     # off and whose viewing to clear (a page's offset is below)
     "period", "rank", "on", "who", "everyone",
