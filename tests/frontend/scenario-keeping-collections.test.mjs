@@ -1,7 +1,8 @@
 /**
  * Owner scenario (V45): a person keeps collections (docs/plans/collections.md, cut 2; web/tagpup/collections-page.js,
  * collections-add.js). The rail's Collections lists their own in this library; one opened shows its folders (one gone
- * marked, with Remove) and its photos, with Slideshow and Remove (Remove after Show more keeps as many shown). A slow reply for a collection left is not drawn; this PC
+ * marked, with Remove; a folder's photos are its one live entry, never listed again) and the photos added on their own,
+ * with Slideshow (all of it, folders' photos too) and Remove (Remove after Show more keeps as many shown). A slow reply for a collection left is not drawn; this PC
  * with no admin account shows the server's sentence; another library's page asks its own. In Browse, the panel says which
  * hold the selection and adds it at once to one or to a new one; rapid clicks on Add send one write; a selection it does
  * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
@@ -27,7 +28,7 @@ const OPENED = {
     { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false, removable: true, added_by: null },
     { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true, removable: true, added_by: null }] },
   2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], removable: [9], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
-  3: { id: 3, name: "Lantern walk", ids: Array.from({ length: 130 }, (_, i) => 1000 + i), total: 130, held: [1000], removable: [1000], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
+  3: { id: 3, name: "Lantern walk", ids: Array.from({ length: 130 }, (_, i) => 1000 + i), total: 130, held: Array.from({ length: 130 }, (_, i) => 1000 + i), removable: [1000], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
@@ -67,11 +68,10 @@ describe("Collections, the page", () => {
     assert.equal(ctx.document.getElementById("collections-meta").textContent, "2 photos · 2 folders",
       "the head says what the collection holds, under its name");
     assert.equal(ctx.document.getElementById("collections-share").hidden, false, "Share sits in the head beside Slideshow");
-    assert.deepEqual(ctx.names(), ["Regatta", "Old pier", "Photo 7", "Photo 8"]);
-    assert.equal(ctx.card("Photo 8").querySelector(".recent-actions"), null, "a card with nothing to do keeps no empty row");
+    assert.deepEqual(ctx.names(), ["Regatta", "Old pier", "Photo 7"],
+      "Photo 8, there through the folder Regatta, was listed flat beside the folder");
     assert.match(ctx.card("Old pier").textContent, /Missing/);
     assert.ok(ctx.card("Old pier").querySelector(".recent-cover").disabled, "a folder gone opens");
-    assert.equal(ctx.button("Photo 8", "Remove"), undefined, "a photo there through a folder offered Remove");
     await ctx.press(ctx.button("Photo 7", "Remove"));
     assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 1, photos: [7] });
     await ctx.press(ctx.button("Old pier", "Remove"));
@@ -80,7 +80,8 @@ describe("Collections, the page", () => {
     await ctx.press(ctx.document.getElementById("collections-slideshow"));
     const box = ctx.document.querySelector(".slideshow");
     assert.ok(box && box.classList.contains("active"), "Slideshow did not open");
-    assert.match(box.querySelector(".slideshow-said").textContent, /Harbour summer/);
+    assert.match(box.querySelector(".slideshow-said").textContent, /Harbour summer · 1 of 2/,
+      "the slideshow shows all of it, the folder's photo too");
   });
 
   test("deleting Favorites says every photo in it is no longer a favorite, and the hearts are read again", async (t) => {

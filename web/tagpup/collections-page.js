@@ -4,7 +4,8 @@
  * share-sheet.js; Favorites' Share is the public link alone), then Shared with me (docs/plans/shared-collections.md):
  * those others share with them, with the owner's name. One opened by a member offers Remove only on what they added,
  * and says whose it is and what they may do; anything someone other than the owner added says "Added by". One opened
- * shows its folders (live; one gone marked, with Remove) and its photos PAGE at a time, with Slideshow and Remove, and,
+ * shows its folders (live, one entry each: its photos are not listed again; one gone marked, with Remove) and the photos
+ * added on their own (`held`) PAGE at a time, with Remove; Slideshow shows all of it, folders' photos too, and,
  * to the admin of a collection shared publicly that now holds photos its link does not, how many with Update link. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
  */
@@ -188,12 +189,12 @@ function photoTile(card) {
     });
 }
 
-/** The next PAGE photos of the collection open, appended: true when they were; a failure says so and offers Show more
- * again. */
+/** The next PAGE photos added on their own (`held`) of the collection open, appended: true when they were; a failure says
+ * so and offers Show more again. A folder's photos are its tile's, not listed here. */
 function showMore() {
     const { reply, shown } = state.collections;
     const wanted = stillNewest(state.collections);
-    const ids = reply.ids.slice(shown, shown + PAGE);
+    const ids = reply.held.slice(shown, shown + PAGE);
     const more = byId('collections-more');
     more.hidden = true;
     if (!ids.length) return Promise.resolve(false);
@@ -201,7 +202,7 @@ function showMore() {
             if (!wanted()) return false;
             state.collections.shown = shown + ids.length;
             byId('collections-list').append(...cards.map(photoTile));
-            more.hidden = state.collections.shown >= reply.ids.length;
+            more.hidden = state.collections.shown >= reply.held.length;
             return true;
         }, err => {
             if (!wanted()) return false;
@@ -214,7 +215,7 @@ function showMore() {
 /** Pages of photos until `wanted` are shown, or all, or a read fails or is overtaken. */
 const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collections.shown < wanted ? showUpTo(wanted) : null));
 
-/** One collection open: its folders, then its photos a page at a time, `keep` of them at first (a page, or as many as were
+/** One collection open: its folders, then the photos added on their own a page at a time, `keep` of them at first (a page, or as many as were
  * shown before a Remove). */
 export function openCollection(id, keep = PAGE) {
     return ask(openedPath(id), reply => {
