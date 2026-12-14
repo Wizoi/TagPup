@@ -125,6 +125,8 @@ KEEP = object()
 PASSCODE_NEEDED = "Type a passcode for the album's link"
 #: A passcode door's cover: so few pixels on its longer side that nothing in it can be recognised.
 DOOR_SIDE = 16
+#: How many link downloads the home sends at once, whatever their addresses: each makes its pictures from the photos.
+LINK_DOWNLOADS = 3
 
 
 class Ended(Exception):
@@ -584,7 +586,7 @@ def download(data_folder, link, address):
     asked again just before it is made (`_still_given`): one the link no longer gives -- ended, its photo hidden or taken
     out since the ZIP began -- is named in its note (photos.NOT_INCLUDED), never sent.
     NotFound for a link that is not an album's or whose album's Download is off; TooMany while another download from
-    this address is being sent (photos.download: one at a time)."""
+    this address is being sent (photos.download: one at a time), or LINK_DOWNLOADS of the home's links are."""
     if not link.live:
         raise NotFound(NO_PICTURE)
     library, album, held = _album(data_folder, link)
@@ -600,7 +602,7 @@ def download(data_folder, link, address):
                 for n, (photo_id, document) in enumerate(held, 1)]
     try:
         return photos.download(album["title"], photos.pictures_zip(pictures),
-                               ("link", paths.key(data_folder), accounts.address_key(address)))
+                               ("link", paths.key(data_folder), accounts.address_key(address)), LINK_DOWNLOADS)
     except Refused as why:
         raise TooMany(str(why)) from None
 

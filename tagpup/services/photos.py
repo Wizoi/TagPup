@@ -503,6 +503,7 @@ NOT_MADE = "not there now"
 #: A picture's time in a ZIP of public pictures: the format's first instant, so it carries none of the photo's.
 NO_TIME = (1980, 1, 1, 0, 0, 0)
 ONE_DOWNLOAD = "A download of yours is under way: when it has finished, ask again."
+MANY_DOWNLOADS = "Many downloads are under way just now. Try again in a few minutes."
 #: What a ZIP's name may not hold on Windows, where it is saved.
 _NOT_IN_A_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 #: Whose ZIP is being sent (one at a time each, docs/plans/albums.md A-3): a person's login, a link visitor's address;
@@ -530,14 +531,17 @@ class Download:
             _sending.discard(self._key)
 
 
-def download(title, chunks, key):
+def download(title, chunks, key, most=None):
     """A Download of the ZIP `chunks` (originals_zip's or pictures_zip's, not begun), named for `title`, the turn of
     `key` (who asks: one ZIP at a time each, both senders) taken here; Refused(ONE_DOWNLOAD) while another of theirs is
-    being sent."""
+    being sent. With `most`, at most so many at once of every key alike but for its last part (a home's link visitors,
+    whatever their addresses): Refused(MANY_DOWNLOADS) past it."""
     with _sending_lock:
-        if key in _sending:
+        refused = ONE_DOWNLOAD if key in _sending else MANY_DOWNLOADS if most is not None and sum(
+            1 for each in _sending if each[:-1] == key[:-1]) >= most else None
+        if refused is not None:
             chunks.close()
-            raise Refused(ONE_DOWNLOAD)
+            raise Refused(refused)
         _sending.add(key)
     return Download((_NOT_IN_A_NAME.sub("", title).strip(" .") or "Album") + ".zip", chunks, key)
 
