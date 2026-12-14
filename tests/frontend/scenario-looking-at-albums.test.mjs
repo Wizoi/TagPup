@@ -7,7 +7,7 @@
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, testClock, advance } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock } from "./harness.mjs";
 
 beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
@@ -125,16 +125,17 @@ describe("An album, open", () => {
     assert.ok(ctx.document.querySelector(".slideshow.active"), "Slideshow did not open");
   });
 
-  test("Download sends each photo's original, one at a time", async (t) => {
+  test("Download asks the album's ZIP of this library once, wears the download arrow, and claims no count", async (t) => {
     const ctx = await open(t, { hash: "#album=1" });
     const clicked = [];
-    ctx.window.HTMLAnchorElement.prototype.click = function () { clicked.push(this.getAttribute("download")); };
+    ctx.window.HTMLAnchorElement.prototype.click = function () { clicked.push(this.getAttribute("href")); };
     const download = [...ctx.page.querySelectorAll(".album-features button")].find((b) => /Download/.test(b.textContent));
+    assert.match(download.querySelector("use").getAttribute("href"), /#download$/);
     await ctx.press(download);
-    await ctx.press(download);
-    assert.deepEqual(clicked, ["IMG_10.jpg"], "a second press started a second run");
-    await advance(ctx.window, 1500);
-    assert.deepEqual(clicked, ["IMG_10.jpg", "IMG_11.jpg", "IMG_12.jpg"]);
-    assert.match(ctx.document.getElementById("albums-said").textContent, /Sent 3 photos/);
+    assert.deepEqual(clicked, ["/birch-lane/api/albums/download?id=1"], "one ZIP, made by the server, of this library");
+    assert.equal(ctx.server.urls().filter((u) => /\/api\/(video-file|photo-file)/.test(u)).length, 0, "no file asked one by one");
+    const said = ctx.document.getElementById("albums-said").textContent;
+    assert.match(said, /Download started/);
+    assert.doesNotMatch(said, /\d/, "the page cannot know how many arrive");
   });
 });

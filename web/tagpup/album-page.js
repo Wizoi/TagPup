@@ -12,7 +12,7 @@ import { holdWhileAsked } from './common/dialog.js';
 import { icon } from './common/icons.js';
 import { showHash } from './common/rail.js';
 import { openSlideshow } from './common/slideshow.js';
-import { photoFileUrl, videoRoute } from './common/file-addresses.js';
+import { photoFileUrl } from './common/file-addresses.js';
 import { PAGE, readCards } from './common/collections-calls.js';
 import { state } from './state.js';
 import { countSaid } from './format.js';
@@ -21,8 +21,6 @@ export const ALBUMS_HASH = '#albums';
 /** The address of album `id`, or of its editor. */
 export const albumHash = (id, edit = false) => `#album=${id}${edit ? '&edit' : ''}`;
 export const albumPath = (id) => `/api/albums/one?id=${encodeURIComponent(id)}`;
-/** The wait between two downloads of Download: a browser takes one file at a time. */
-const DOWNLOAD_GAP_MS = 400;
 const SEEN_BY = Object.freeze({ family: 'Family', unlisted: 'Anyone with the link', passcode: 'Passcode' });
 /** Who sees an album of the person's own: its visibility in words, or that it is a draft. */
 export const seenSaid = (album) => (album.published ? SEEN_BY[album.visibility] || album.visibility : 'Draft: only you see it');
@@ -100,26 +98,17 @@ function ownerStrip(album) {
     ]);
 }
 
-/** Each photo's original, one download at a time, until done or the album is left (another run, `state.albums.downloads`). */
-function downloadAll(album) {
-    const ids = albumIds(album);
-    const run = ++state.albums.downloads;
-    const wait = () => new Promise(resolve => setTimeout(resolve, DOWNLOAD_GAP_MS));
-    const one = (card, at) => {
-        if (run !== state.albums.downloads) return Promise.resolve();
-        sayAlbums(`Downloading ${(at + 1).toLocaleString()} of ${ids.length.toLocaleString()}...`);
-        const href = card.media === 'video' ? api.url(videoRoute(card)) : photoFileUrl(card);
-        const link = buildElement('a', { attrs: { href, download: card.name } });
-        document.body.append(link);
-        link.click();
-        link.remove();
-        return wait();
-    };
-    const from = (at) => (at >= ids.length || run !== state.albums.downloads ? Promise.resolve()
-        : readCards(ids.slice(at, at + PAGE)).then(({ cards }) => cards.reduce((done, card, k) => done.then(() => one(card, at + k)), Promise.resolve()))
-            .then(() => from(at + PAGE)));
-    return from(0).then(() => run === state.albums.downloads && sayAlbums(`Sent ${countSaid(ids.length)} to your downloads.`),
-        err => sayAlbums(failureSaid(err, 'The photos could not be read: the server did not answer.'), true));
+/**
+ * Download: the album's ZIP of its originals, which the server makes as it sends it, one at a time a person (GET
+ * /api/albums/download); the browser saves it, and the page stays. What reaches the person is the browser's to say:
+ * the page says only that it started.
+ */
+function startDownload(album) {
+    const link = buildElement('a', { attrs: { href: api.url(`/api/albums/download?id=${encodeURIComponent(album.id)}`), download: '' } });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    sayAlbums('Download started: your browser saves the album as a ZIP.');
 }
 
 function features(album, ids) {
@@ -132,7 +121,7 @@ function features(album, ids) {
     return [
         album.slideshow && ids.length ? button('Slideshow', icon('play'), () => openSlideshow(ids, 0, { label: album.title }), true) : null,
         people ? button('People', icon('people'), () => albumsById('album-people').scrollIntoView({ behavior: 'smooth' })) : null,
-        album.download && ids.length ? button('Download', icon('down'), () => downloadAll(album)) : null,
+        album.download && ids.length ? button('Download', icon('download'), () => startDownload(album)) : null,
     ].filter(Boolean);
 }
 
@@ -207,7 +196,6 @@ const drawOpen = () => drawAlbum(albumsById('album-view'), state.albums.album, s
 
 /** Album `id` open: read, then drawn a page of photos at a time (Show more). */
 export function openAlbum(id) {
-    state.albums.downloads += 1;
     return askAlbums(albumPath(id), (album, asked) => {
         Object.assign(state.albums, { album, shown: 0, cards: new Map() });
         sayAlbums('');

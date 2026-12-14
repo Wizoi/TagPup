@@ -155,9 +155,9 @@ function openAlbums() {
     titleOver('Albums');
 }
 
-/** Back to what was open under Albums; nothing it asked is drawn after this, and a Download going stops. */
+/** Back to what was open under Albums; nothing it asked is drawn after this. */
 function closeAlbums() {
-    Object.assign(state.albums, { open: false, at: '', downloads: state.albums.downloads + 1 });
+    Object.assign(state.albums, { open: false, at: '' });
     closeSlideshow();
     albumsById('albums-page').hidden = true;
     document.body.classList.remove('albums-open');
@@ -175,7 +175,6 @@ function followAddress() {
     if (state.albums.open && state.albums.at === hash) return;
     openAlbums();
     state.albums.at = hash;
-    state.albums.downloads += 1;
     showAlbumsView(opened ? (opened[2] ? 'editor' : 'album') : 'home');
     if (opened && opened[2]) return openEditor(Number(opened[1]));
     return opened ? openAlbum(Number(opened[1])) : askHome();
