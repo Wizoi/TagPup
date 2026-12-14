@@ -38,3 +38,11 @@ Cuts:
 2. Pages (Views): the Share list (desktop + phone), Shared with me, Added by, Remove only where allowed.
 
 Later, maybe: a new-photo badge on a shared collection; Leave for a member.
+
+**As built (2026-12-13).** As planned, with these from the review: a person is named to the pages by account id and
+display name, never a login; a folder item holding nothing the asker may see is shown only to who added it (the owner
+too); a remove leaves a photo the asker may not see; Favorites has no members, asked by `_favorites_alone` in both writes
+that could break it (a member added, a rename); a public link asks `collections.must_own` before anything is read. By
+design: a membership stays when the admin takes a grant away (the door refuses meanwhile, the owner still sees and can
+take them off) and comes back with the grant; a disabled owner's collection stays with its members; sharing needs no
+acceptance inside the family (Leave is the later answer).

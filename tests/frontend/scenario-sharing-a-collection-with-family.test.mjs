@@ -20,7 +20,7 @@ const LISTED = {
   collections: [{ id: 1, name: "Harbour summer", count: 2, cover: null, favorites: false, members: 1 }],
   shared: [{ id: 5, name: "Lake trip", count: 2, cover: null, owner: "Tern Holloway", role: "add" }],
 };
-const FAMILY = [{ login: "tern", name: "Tern Holloway" }, { login: "wren", name: "Wren Holloway" }];
+const FAMILY = [{ person: 3, name: "Tern Holloway" }, { person: 2, name: "Wren Holloway" }];
 const LAKE = { id: 5, name: "Lake trip", ids: [7, 8], total: 2, held: [7, 8], removable: [8], role: "add", owner: "Tern Holloway",
   members: 0, favorites: false, added_by: { 8: "Wren Holloway" }, folders: [], link: null };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
@@ -28,7 +28,7 @@ const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
   .map((id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}` })) });
 
 async function desktop(t) {
-  let members = [{ login: "tern", name: "Tern Holloway", role: "view" }];
+  let members = [{ person: 3, name: "Tern Holloway", role: "view" }];
   let release = null;
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane"] })
@@ -38,7 +38,7 @@ async function desktop(t) {
       if (!body) return { members, family: FAMILY };
       return new Promise((resolve) => {
         release = () => {
-          members = [...members.filter((m) => m.login !== body.login), ...(body.role ? [{ login: body.login, name: "Wren Holloway", role: body.role }] : [])];
+          members = [...members.filter((m) => m.person !== body.person), ...(body.role ? [{ person: body.person, name: "Wren Holloway", role: body.role }] : [])];
           resolve({ changed: 1 });
         };
       });
@@ -79,7 +79,7 @@ describe("Share with family", () => {
     choose(ctx, ctx.choice("Tern Holloway"), "");
     await flush(ctx.window, 4);
     assert.equal(ctx.posted().length, 1, "a change while one is sent sent another");
-    assert.deepEqual(ctx.server.lastBody("/api/collections/members"), { id: 1, login: "wren", role: "add" });
+    assert.deepEqual(ctx.server.lastBody("/api/collections/members"), { id: 1, person: 2, role: "add" });
     ctx.release();
     await flush(ctx.window, 8);
     assert.equal(ctx.choice("Wren Holloway").value, "add", "the server's list drawn");

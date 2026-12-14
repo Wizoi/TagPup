@@ -269,8 +269,12 @@ class FamilyShareACollection(Collections):
     finds it under Shared with me, adds if they may and takes out only what they added; the owner alone renames,
     deletes and picks members; each member sees what their own role lets them see."""
 
+    def account(self, login):
+        return next((p["id"] for p in accounts.people(self.accounts) if p["login"] == login), 999_999)
+
     def share(self, client, collection_id, login, role):
-        return self.post(client, "/members", {"id": collection_id, "login": login, "role": role})
+        """The owner's Share list sets `login`'s account (by its id, as the page names it) a member, or not."""
+        return self.post(client, "/members", {"id": collection_id, "person": self.account(login), "role": role})
 
     def shared(self, client, **query):
         status, body = self.get(client, **query)
@@ -318,14 +322,28 @@ class FamilyShareACollection(Collections):
         trip = self.made(self.tern, "Lake trip")
         self.share(self.tern, trip, "wren", "add")
         for rule, body in (("/rename", {"id": trip, "name": "Mine now"}), ("/delete", {"id": trip}),
-                           ("/members", {"id": trip, "login": "warden", "role": "view"})):
+                           ("/members", {"id": trip, "person": self.admin, "role": "view"})):
             status, said = self.post(self.wren, rule, body)
             self.assertEqual((400, collections.OWNERS_ALONE), (status, said["error"]), rule)
         self.assertEqual((400, collections.OWNERS_ALONE), (lambda s, b: (s, b["error"]))(*self.get(self.wren, "/members", id=str(trip))))
-        self.assertEqual(404, self.post(self.warden, "/members", {"id": trip, "login": "warden", "role": "view"})[0],
+        self.assertEqual(404, self.post(self.warden, "/members", {"id": trip, "person": self.admin, "role": "view"})[0],
                          "not a member: as none, even the admin")
-        for login, role in (("tern", "view"), ("nobody", "view"), ("wren", "edit"), ("", None)):
+        for login, role in (("tern", "view"), ("nobody", "view"), ("wren", "edit")):
             self.assertEqual(400, self.share(self.tern, trip, login, role)[0], (login, role))
+        self.assertEqual(400, self.post(self.tern, "/members", {"id": trip, "person": "wren", "role": "view"})[0],
+                         "a login is not how a person is named")
+        family = self.get(self.tern, "/members", id=str(trip))[1]
+        self.assertNotIn("wren", str(family), "no login in the Share list")
+        self.assertNotIn("warden", str(family))
+        self.assertEqual(1, self.share(self.tern, trip, "wren", "view")[1]["changed"], "demoted to Can view")
+        status, said = self.post(self.wren, "/remove", {"id": trip, "photos": [self.ids["Shore/dune.jpg"]]})
+        self.assertEqual((400, collections.ONLY_LOOK), (status, said["error"]), "a viewer member takes nothing out")
+        robin = self.person("robin", {"library.db": accounts.VIEWER})
+        self.assertTrue(accounts.disable(self.accounts, robin).ok)
+        self.assertEqual((400, collections.NOT_FAMILY), (lambda s, b: (s, b["error"]))(*self.share(self.tern, trip, "robin", "view")),
+                         "a disabled account is not offered")
+        self.person("finch", {"meadow.db": accounts.VIEWER})
+        self.assertEqual(400, self.share(self.tern, trip, "finch", "view")[0], "an account without this library")
         self.assertEqual(1, self.share(self.tern, trip, "wren", None)[1]["changed"])
         self.assertEqual([], self.shared(self.wren))
         self.post(self.tern, "/favorite", {"ids": [self.ids["Shore/dune.jpg"]], "on": True})
@@ -333,6 +351,11 @@ class FamilyShareACollection(Collections):
         self.assertTrue(favorites["favorites"])
         status, said = self.share(self.tern, favorites["id"], "wren", "view")
         self.assertEqual((400, collections.FAVORITES_OWN), (status, said["error"]), "Favorites is each person's own")
+        self.share(self.tern, trip, "wren", "view")
+        self.assertEqual(1, self.post(self.tern, "/delete", {"id": favorites["id"]})[1]["changed"])
+        status, said = self.post(self.tern, "/rename", {"id": trip, "name": "FAVORITES"})
+        self.assertEqual((400, collections.FAVORITES_OWN), (status, said["error"]), "a shared one is not renamed Favorites")
+        self.share(self.tern, trip, "wren", None)
         self.assertEqual(404, self.get(self.wren, "/photos", id=str(trip))[0], "taken off: as none")
         self.share(self.tern, trip, "wren", "view")
         self.assertEqual(1, self.post(self.tern, "/delete", {"id": trip})[1]["changed"])
@@ -353,6 +376,36 @@ class FamilyShareACollection(Collections):
         self.assertEqual([1], [c["count"] for c in self.shared(self.wren)])
         self.assertEqual(0, self.post(self.wren, "/remove", {"id": trip, "photos": [vault]})[1]["removed"])
         self.assertEqual(3, self.opened(self.tern, trip)["total"], "a contributor, the owner sees all three")
+
+    def test_a_viewer_who_owns_one_is_not_shown_what_a_contributor_member_added_under_the_hidden_tag(self):
+        vault = self.ids["Shore/vault.jpg"]
+        self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        self.add_photo("Vault/locket.jpg", {"XMP:Subject": ["Private"]})
+        mine = self.made(self.wren, "Wren's")
+        self.share(self.wren, mine, "tern", "add")
+        self.assertEqual(1, self.post(self.tern, "/add", {"id": mine, "photos": [vault]})[1]["added"])
+        self.assertEqual(1, self.post(self.tern, "/add", {"id": mine, "folder": os.path.join(self.home.root, "Vault")})[1]["added"])
+        found = self.opened(self.wren, mine)
+        self.assertEqual(([], [], []), (found["ids"], found["folders"], found["held"]))
+        self.assertNotIn("Vault", str(found))
+        self.assertEqual(0, self.post(self.wren, "/remove", {"id": mine, "photos": [vault]})[1]["removed"],
+                         "the count tells nothing of a hidden photo there")
+        self.assertEqual(2, self.opened(self.tern, mine)["total"], "the contributor still sees what they added")
+        self.assertEqual([("Vault", True)], [(f["name"], f["removable"]) for f in self.opened(self.tern, mine)["folders"]])
+        self.assertEqual(1, self.post(self.tern, "/remove", {"id": mine, "item": os.path.join(self.home.root, "Vault")})[1]["removed"],
+                         "a member takes out their own folder")
+
+    def test_a_member_never_makes_or_sees_the_owners_public_link(self):
+        from tagpup.services import share_links
+        trip = self.made(self.tern, "Lake trip")
+        kite = self.add_photo("Shore/kite.jpg", {"XMP-xmpMM:DocumentID": "xmp.did:kite"})   # a link keeps its DocumentID
+        self.post(self.tern, "/add", {"id": trip, "photos": [kite]})
+        self.share(self.tern, trip, "warden", "add")   # the admin, who may make public links
+        reply = self.warden.post("/library/api/shares/make", base_url=REMOTE, headers=SIGNED, json={"collection": trip})
+        self.assertEqual(404, reply.status_code, reply.get_data(as_text=True))
+        share_links.make(self.library, "tern", trip)
+        self.assertIsNone(self.opened(self.warden, trip)["link"], "the owner's live link is not told to a member")
+        self.assertIsNotNone(share_links.of_collection(self.library, "tern", trip, self.opened(self.tern, trip)["ids"]))
 
     def test_a_file_of_version_2_is_upgraded_with_each_item_the_owners(self):
         path = collections.file_of(self.library)

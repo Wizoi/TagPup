@@ -18,6 +18,7 @@ import face_rows  # noqa: E402
 import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, RemoteDoor  # noqa: E402
 
+from tagpup.services import accounts  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import tags as tag_actions  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -203,7 +204,8 @@ class EveryRouteAViewerReaches(RemoteDoor):
             collections.add(self.library, login, collection_id, folder=self.folder)
             collections.favorite(self.library, login, sorted(self.every_id), True)
             made.append(collection_id)
-        collections.set_member(self.library, "tern", made[1], "wren", collections.ADD)
+        wren = next(p["id"] for p in accounts.people(self.accounts) if p["login"] == "wren")
+        collections.set_member(self.library, "tern", made[1], wren, collections.ADD)
         self._kept = made
         return made
 

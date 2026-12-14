@@ -131,6 +131,11 @@ def access(conn, asker, library, collection_id):
     return row[0], row[1], "owner" if row[1] == asker else row[2]
 
 
+def same_name(conn, name, other):
+    """Are two names one, as the collections' unique index compares them (NOCASE)?"""
+    return bool(conn.execute("SELECT ? = ? COLLATE NOCASE", (name, other)).fetchone()[0])
+
+
 def shared_with(conn, login, library):
     """[(id, name, owner, role)] of the collections in `library` that `login` is a member of, by name without case."""
     return conn.execute("SELECT c.id, c.name, c.owner, m.role FROM collection_members m JOIN collections c "

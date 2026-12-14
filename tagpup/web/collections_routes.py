@@ -13,8 +13,8 @@ path the door vets (taking one's own item out reads no disk). VIEW at the remote
 keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
 
 Shared collections (docs/plans/shared-collections.md): GET /api/collections/members?id= (who the asker's own collection
-is shared with, and the family accounts it may be shared with) and POST /api/collections/members {id, login, role:
-"view" | "add" | null} (null takes them off), the owner's alone; who may do what with a collection is the service's
+is shared with, and the family accounts it may be shared with, each by account id and name, never a login) and POST
+/api/collections/members {id, person: an account id, role: "view" | "add" | null} (null takes them off), the owner's alone; who may do what with a collection is the service's
 one check (collections._may), so every route above answers a member as their role allows. A member's opened reply has
 no `link`: public links are the owner's.
 
@@ -100,7 +100,7 @@ def collection_members():
 def collection_member():
     """An account made a member of the asker's own collection, with a role, or taken off (role null)."""
     return _answered(lambda: collections.set_member(state.require(), actor.login(), _id(_body().get("id")),
-                                                    _body().get("login"), _body().get("role")))
+                                                    _body().get("person"), _body().get("role")))
 
 
 @routes.post("/api/collections/create")
@@ -127,4 +127,4 @@ def collection_add():
 @routes.post("/api/collections/remove")
 def collection_remove():
     return _answered(lambda: collections.remove(state.require(), actor.login(), _id(_body().get("id")),
-                                                _body().get("photos"), _body().get("item")))
+                                                _body().get("photos"), _body().get("item"), withheld=state.withheld()))

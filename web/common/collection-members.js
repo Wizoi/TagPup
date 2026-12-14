@@ -14,8 +14,9 @@ import { buildElement, replaceContent } from './dom.js';
 import { readCollections, sendCollections } from './collections-calls.js';
 import { ASK_THE_ADMIN, maySharePublicly, shareCollection } from './share-sheet.js';
 
-/** The sheet's own state (this module alone writes it): `busy` while a change is sent, `sheet` the one open or null. */
-const membering = { busy: false, sheet: null };
+/** The sheet's own state (this module alone writes it): `sheet` the one open, or null; its `busy` while a change of it
+ * is sent, so a sheet opened meanwhile is not held by another's write. */
+const membering = { sheet: null };
 /** A member's choices, as the server takes them ('' takes them off). */
 const MEMBER_ROLES = [['', 'Not shared'], ['view', 'Can view'], ['add', 'Can add']];
 const membersPath = (id) => `/api/collections/members?id=${encodeURIComponent(id)}`;
@@ -52,11 +53,13 @@ function memberRow(kept, person, role) {
 function drawMembers(kept, reply) {
     const sheet = membering.sheet;
     if (!sheet || sheet.kept.id !== kept.id) return;
-    const roles = new Map(reply.members.map(member => [member.login, member.role]));
-    const people = [...reply.family, ...reply.members.filter(member => !reply.family.some(person => person.login === member.login))];
+    const roles = new Map(reply.members.map(member => [member.person, member.role]));
+    // A member whose account is gone (person null) cannot be named to the server: not listed.
+    const people = [...reply.family, ...reply.members.filter(member => member.person !== null
+        && !reply.family.some(person => person.person === member.person))];
     replaceContent(sheet.body, ...(people.length ? [
         buildElement('p', { text: 'Who may look at this collection, and who may add to it. Each sees only the photos they may see.' }),
-        ...people.map(person => memberRow(kept, person, roles.get(person.login)))]
+        ...people.map(person => memberRow(kept, person, roles.get(person.person)))]
         : [buildElement('p', { text: 'No one else has this library yet. The admin adds family on the Users page.' })]));
 }
 
@@ -71,14 +74,14 @@ function readMembers(kept, said) {
 
 /** One change, one write: the choices held while it is sent, the list read again after, the page told. */
 function changeMember(kept, person, role) {
-    if (membering.busy || !membering.sheet) return Promise.resolve(null);
-    membering.busy = true;
-    const { body, changed } = membering.sheet;
-    body.querySelectorAll('select').forEach(choice => { choice.disabled = true; });
-    return sendCollections('members', { id: kept.id, login: person.login, role })
-        .then(reply => { changed(); return readMembers(kept, memberSaid(person, role, reply.changed)); },
+    const sheet = membering.sheet;
+    if (!sheet || sheet.busy) return Promise.resolve(null);
+    sheet.busy = true;
+    sheet.body.querySelectorAll('select').forEach(choice => { choice.disabled = true; });
+    return sendCollections('members', { id: kept.id, person: person.person, role })
+        .then(reply => { sheet.changed(); return readMembers(kept, memberSaid(person, role, reply.changed)); },
             err => readMembers(kept, failureSaid(err, 'It could not be changed.')))
-        .finally(() => { membering.busy = false; });
+        .finally(() => { sheet.busy = false; });
 }
 
 /** Share the owner's collection `kept` ({id, name}) with family: the sheet. `changed()` after each change. */
@@ -99,7 +102,7 @@ export function shareWithFamily(kept, { changed = () => {} } = {}) {
             buildElement('div', { className: 'modal-header' }, [buildElement('h2', { text: `Share: ${kept.name}` })]),
             buildElement('div', { className: 'modal-body' }, [body, said]),
             buildElement('div', { className: 'modal-footer' }, [publicly, close])])]);
-    membering.sheet = { kept, overlay, body, said, changed };
+    membering.sheet = { kept, overlay, body, said, changed, busy: false };
     document.body.append(overlay);
     holdFocus(overlay, { cancel: closeMembers, focus: close });
     return readMembers(kept, '');
