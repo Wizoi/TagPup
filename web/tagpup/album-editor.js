@@ -15,7 +15,9 @@
  * leave the editor as it was, saying nothing. Who can see it: Unlisted link or Passcode gives a published album one live
  * link (the server's, made by the save); Passcode shows a passcode field (6 to 64 characters, checked as typed; left
  * empty, the link's own is kept), and once published the link's address with Copy, as the collection Share sheet's.
- * A save that changes who can see it opens the editor again, so the address shown is the server's.
+ * A save that changes who can see it opens the editor again, so the address shown is the server's, keeping what was
+ * typed while it was asked (typedMeanwhile); Publish of an Unlisted or Passcode album stays in the editor so, showing
+ * the new link.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -220,6 +222,13 @@ function cropBox(card, preview) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** What was changed while `sent` was asked -- a name not sent, or sent and changed again since -- and the problems said
+ *  meanwhile (none were when it was sent): what openEditor keeps over the album it reads again. */
+function typedMeanwhile(edit, sent) {
+    const names = [...edit.changed].filter(name => !(name in sent) || !same(edit.draft[name], sent[name]));
+    return { draft: Object.fromEntries(names.map(name => [name, edit.draft[name]])), problems: { ...edit.problems } };
+}
+
 /**
  * Send `verb` (edit, publish, unpublish) with what was changed (Unpublish sends none, and keeps them to send): one at a
  * time; Publish opens the album published. The reply settles only the names it sent whose values are still as sent, and
@@ -235,12 +244,16 @@ function save(verb) {
         if (verb !== 'unpublish') edit.changed.forEach(name => { sent[name] = edit.draft[name]; });
         return sendAlbums(verb, { id: edit.id, ...sent }).then(reply => {
             if (state.albums.edit !== edit) return;
-            if (verb === 'publish') return showHash(albumHash(edit.id));
+            const linked = (sent.visibility ?? edit.album.visibility) !== 'family';
+            if (verb === 'publish' && !linked) return showHash(albumHash(edit.id));
+            if (verb === 'publish') {
+                return openEditor(edit.id, typedMeanwhile(edit, sent)).then(() => sayAlbums('Published. Copy its link to share it.'));
+            }
             if (verb === 'unpublish') {
                 edit.album.link = null;
                 albumsById('album-editor').querySelectorAll('.album-link').forEach(row => row.remove());
             } else if ('visibility' in sent || 'passcode' in sent) {
-                return openEditor(edit.id).then(() => sayAlbums('Saved.'));
+                return openEditor(edit.id, typedMeanwhile(edit, sent)).then(() => sayAlbums('Saved.'));
             }
             Object.entries(sent).forEach(([name, value]) => { if (same(edit.draft[name], value)) edit.changed.delete(name); });
             ['cover', 'header'].filter(which => which in sent).forEach(which => {
@@ -413,13 +426,14 @@ function redrawKeepingTyping() {
 }
 
 /** The editor of album `id` (the person's own; another's opens as family see it): it, a page of its photos and the shelves read. */
-export function openEditor(id) {
+export function openEditor(id, kept = { draft: {}, problems: {} }) {
     return askAlbums(albumPath(id), (album, asked) => {
         if (!album.mine) return showHash(albumHash(id));
         const draft = { title: album.title, description: album.description, cover: album.cover, header: album.header, header_y: album.header_y,
             header_style: album.header_style, visibility: album.visibility, slideshow: album.slideshow, people: album.people_shown,
-            download: album.download, shelves: album.shelves || [] };
-        const edit = { id, album, draft, changed: new Set(), problems: {}, shelves: [], picks: { cover: [], header: [] }, pickedFor: {} };
+            download: album.download, shelves: album.shelves || [], ...kept.draft };
+        const edit = { id, album, draft, changed: new Set(Object.keys(kept.draft)), problems: { ...kept.problems }, shelves: [],
+            picks: { cover: [], header: [] }, pickedFor: {} };
         Object.assign(state.albums, { album, shown: 0, cards: new Map(), edit });
         sayAlbums('');
         // The picks are asked beside the rest but never waited on: the editor is drawn first, and filled when they arrive.

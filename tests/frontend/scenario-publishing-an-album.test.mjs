@@ -126,6 +126,31 @@ describe("Publishing an album", () => {
     assert.equal(ctx.editor.querySelector(".share-address"), null, "the server's answer read again: no link");
   });
 
+  test("Publish as Unlisted stays in the editor showing the new link, keeping a title typed while it was sent", async (t) => {
+    const link = { id: 9, path: "/s/QQQ", address: "https://pup.example.net/s/QQQ", note: null };
+    let opened = DRAFT;
+    const ctx = await open(t, { hash: "#albums?album=1&edit", opened: () => opened });
+    const unlisted = ctx.editor.querySelector('.album-seen input[value="unlisted"]');
+    unlisted.checked = true;
+    unlisted.dispatchEvent(new ctx.window.Event("change"));
+    await flush(ctx.window, 5);
+    let release;
+    ctx.server.on("/api/albums/publish", () => new Promise((resolve) => { release = resolve; }));
+    await ctx.press(ctx.button("Publish"));
+    const title = ctx.editor.querySelector("input.album-field");
+    title.value = "Pier days";
+    title.dispatchEvent(new ctx.window.Event("input"));
+    opened = { ...DRAFT, published: true, saved: true, visibility: "unlisted", link };
+    release({ id: 1, changed: 2, published: true });
+    await flush(ctx.window, 20);
+    assert.equal(ctx.window.location.hash, "#albums?album=1&edit", "still in the editor");
+    assert.equal(ctx.editor.querySelector(".share-address").value, "https://pup.example.net/s/QQQ", "the new link shown");
+    assert.equal(ctx.editor.querySelector("input.album-field").value, "Pier days", "what was typed meanwhile kept");
+    ctx.server.on("/api/albums/edit", { id: 1, changed: 1, published: true });
+    await ctx.press(ctx.button("Save changes"));
+    assert.equal(ctx.server.lastBody("/api/albums/edit").title, "Pier days", "and still to send");
+  });
+
   test("rapid clicks on Publish make one request at a time", async (t) => {
     const ctx = await open(t, { hash: "#albums?album=1&edit" });
     let release;
