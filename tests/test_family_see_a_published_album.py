@@ -4,7 +4,10 @@ family holding a role in the library see it, a viewer without what the hidden ta
 and 404 to family; another library's or another person's album id is 404 as none; two publishes of one collection make
 one album; deleting the collection takes the album and its shelf rows, also while its page is open; a folder item stays
 live; a cover photo deleted falls back to the first; a role taken away refuses at the next request; shelves keep their
-order and an album on none is under More albums. Rows are seeded as the indexer stores them; fictional names only.
+order and an album on none is under More albums; an album of hidden photos alone and its shelf are nothing to a viewer;
+another library's shelf is nothing through this library's URL; a capped admin and a contributor change no album, and any
+admin takes an album back to a draft; Favorites is never an album. Rows are seeded as the indexer stores them; fictional
+names only.
 """
 import os
 import sys
@@ -195,6 +198,52 @@ class FamilySeeAPublishedAlbum(Collections):
             self.assertEqual([3], [a["count"] for a in self.album_get(self.wren)[1]["more"]])
         with mock.patch.object(view_store, "dates_and_cameras", side_effect=refused):
             self.assertEqual(200, self.album_get(self.wren, "/one", id=str(shore))[0])
+
+    def test_an_album_of_hidden_photos_alone_and_its_shelf_are_nothing_to_a_viewer(self):
+        """A published album holding only Private photos, alone on its shelf: a viewer's list holds neither its title nor
+        its shelf's name and its id is 404; a contributor sees both."""
+        vault = self.made(self.warden, "Vault days")
+        self.post(self.warden, "/add", {"id": vault, "photos": [self.ids["Shore/vault.jpg"]]})
+        shelf = self.album_post(self.warden, "/shelves", {"op": "create", "name": "Locked shelf"})[1]["id"]
+        self.assertEqual(200, self.album_post(self.warden, "/publish", {"id": vault, "shelves": [shelf]})[0])
+        status, listed = self.album_get(self.wren)
+        self.assertEqual(200, status)
+        self.assertNotIn("Vault days", str(listed))
+        self.assertNotIn("Locked shelf", str(listed))
+        self.assertEqual((404, albums.NO_SUCH), (lambda s, b: (s, b["error"]))(*self.album_get(self.wren, "/one", id=str(vault))))
+        theirs = self.album_get(self.tern)[1]
+        self.assertEqual([("Locked shelf", ["Vault days"])],
+                         [(s["name"], [a["title"] for a in s["albums"]]) for s in theirs["shelves"]])
+
+    def test_another_librarys_shelf_is_nothing_through_this_librarys_url(self):
+        shore = self.published_shore()
+        reply = self.warden.post("/meadow/api/albums/shelves", base_url=REMOTE, headers=SIGNED,
+                                 json={"op": "create", "name": "Meadow walks"})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        theirs = reply.get_json()["id"]
+        status, body = self.album_post(self.warden, "/edit", {"id": shore, "shelves": [theirs]})
+        self.assertEqual((400, albums.NO_SHELF), (status, body["error"]), "an album sits on its own library's shelves")
+        for op in ({"op": "rename", "shelf": theirs, "name": "Mine"}, {"op": "delete", "shelf": theirs}):
+            self.assertEqual((404, albums.NO_SHELF), (lambda s, b: (s, b["error"]))(
+                *self.album_post(self.warden, "/shelves", op)), op["op"])
+        self.assertEqual([], self.album_get(self.warden)[1]["shelves"])
+        self.assertEqual(["Meadow walks"], [s["name"] for s in self.album_get(self.warden, library="meadow")[1]["shelves"]])
+
+    def test_a_capped_admin_and_a_contributor_change_no_album(self):
+        """The admin signed in at the public door is a contributor there: they, and a contributor, are refused every
+        album write at the door, and nothing changes."""
+        shore = self.published_shore()
+        shelf = self.album_post(self.warden, "/shelves", {"op": "create", "name": "Trips"})[1]["id"]
+        capped, _ = self.signed_in("warden", app=self.app(public=True))
+        writes = (("/publish", {"id": shore, "title": "Theirs"}), ("/edit", {"id": shore, "title": "Theirs"}),
+                  ("/unpublish", {"id": shore}), ("/shelves", {"op": "rename", "shelf": shelf, "name": "Theirs"}))
+        for who, client in (("capped admin", capped), ("contributor", self.tern)):
+            for rule, body in writes:
+                self.assertEqual(403, self.album_post(client, rule, body)[0], (who, rule))
+        listed = self.album_get(self.wren)[1]
+        self.assertEqual((["Shore days"], ["Trips"]),
+                         ([a["title"] for s in listed["shelves"] for a in s["albums"]] + [a["title"] for a in listed["more"]],
+                          [s["name"] for s in self.album_get(self.warden)[1]["shelves"]]))
 
     def _service_says_none(self, shore):
         try:
