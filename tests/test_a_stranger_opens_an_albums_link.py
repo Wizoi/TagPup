@@ -4,14 +4,18 @@ stranger at the public door sees the album as it is now, never as it was: a phot
 a photo dropped into its folder appears, an item past the end is 404. Its page is told the album's own words and item
 numbers, never a person, a name, a path, a file name or an id. Unpublished or back to family it answers 410; a passcode
 album asks one (its door's cover a few pixels), a new passcode keeps the address. Download is one ZIP of stripped
-pictures named by number, one at a time from one address, 404 when the album's Download is off. Each in a home of its
-own through Flask's test client; fictional names only.
+pictures named by number, one at a time from one address and a few at once for the home, 404 when the album's Download
+is off; each picture asked again before it is put in, what is skipped named in the ZIP's note. A link shows only what
+the album's owner added, never a member's addition. Revoked from Public links, the album is family's again. A request
+in flight when the album goes back to family answers ended; a picture asked with the page's old version answers 409.
+Each in a home of its own through Flask's test client; fictional names only.
 """
 import io
 import os
 import sys
 import unittest
 import zipfile
+from unittest import mock
 
 from PIL import Image
 
@@ -21,12 +25,13 @@ from test_a_person_keeps_collections import Collections  # noqa: E402
 from test_a_stranger_opens_a_public_link import STRANGER, jpeg_full_of_metadata, markers  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 
+from tagpup.services import accounts, albums, photos, share_links  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
-from tagpup.services import share_links  # noqa: E402
 from tagpup.config import data_dir  # noqa: E402
 from tagpup.core.result import NotFound  # noqa: E402
 
 PASSCODE = "harbor-lights"
+ADDRESS = "203.0.113.7"
 
 
 class AStrangerOpensAnAlbumsLink(Collections):
@@ -58,6 +63,19 @@ class AStrangerOpensAnAlbumsLink(Collections):
 
     def open(self, path):
         return self.public.get(path, base_url=REMOTE, headers=STRANGER)
+
+    def looked_up(self, path):
+        return share_links.lookup(data_dir(), path[3:], ADDRESS)
+
+    def hide(self, *names):
+        for name in names:
+            photo_rows.tag(self.library.path, os.path.join(self.shore, name), ["Private"])
+
+    def zipped(self, data):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+            said = archive.read(photos.NOT_INCLUDED).decode("utf-8") if photos.NOT_INCLUDED in names else ""
+        return names, said
 
     def test_an_unlisted_albums_page_is_its_own_words_and_numbers_never_a_person_or_a_name(self):
         self.assertEqual(200, self.album("publish")[0])
@@ -136,6 +154,130 @@ class AStrangerOpensAnAlbumsLink(Collections):
         first.close()
         self.album("edit", download=False)
         self.assertEqual(404, self.open(path + "/download").status_code, "Download off")
+
+    def test_a_link_shows_only_what_the_albums_owner_added_never_a_members_addition(self):
+        tern = next(person["id"] for person in accounts.people(self.accounts) if person["login"] == "tern")
+        self.assertEqual(200, self.post(self.warden, "/members", {"id": self.shore_days, "person": tern, "role": "add"})[0])
+        garden = os.path.join(self.home.root, "Garden")
+        self.assertEqual(1, self.post(self.tern, "/add", {"id": self.shore_days, "folder": garden})[1]["added"])
+        path = self.published(visibility="unlisted")
+        self.assertEqual(3, self.open(path + "/data").get_json()["count"], "the member's folder is not made public")
+        self.assertEqual(404, self.open(path + "/i/4").status_code)
+        family = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(self.shore_days)})
+        self.assertGreater(family.get_json()["count"], 3, "family see the member's addition")
+
+    def test_a_request_in_flight_when_the_album_goes_back_to_family_answers_ended(self):
+        path = self.published(visibility="unlisted")
+        link = self.looked_up(path)
+        self.album("edit", visibility="family")
+        for asked in (lambda: share_links.about(data_dir(), link), lambda: share_links.picture(data_dir(), link, 1, ADDRESS),
+                      lambda: share_links.download(data_dir(), link, ADDRESS)):
+            with self.assertRaises(share_links.Ended):
+                asked()
+
+    def test_a_download_asks_again_before_each_picture_and_names_what_it_skips(self):
+        path = self.published(visibility="unlisted")
+        made = share_links.download(data_dir(), self.looked_up(path), ADDRESS)
+        try:
+            first = next(made)   # the first picture made and begun
+            self.hide("dune.jpg", "pier.jpg", os.path.join("Rocks", "gull.jpg"))
+            names, said = self.zipped(first + b"".join(made))
+        finally:
+            made.close()
+        self.assertEqual(["0001.jpg", photos.NOT_INCLUDED], names)
+        self.assertIn("0002.jpg", said)
+        self.assertIn("0003.jpg", said)
+
+    def test_a_download_whose_link_is_revoked_part_way_names_the_rest(self):
+        path = self.published(visibility="unlisted")
+        made = share_links.download(data_dir(), self.looked_up(path), ADDRESS)
+        try:
+            first = next(made)
+            self.album("edit", visibility="family")
+            names, said = self.zipped(first + b"".join(made))
+        finally:
+            made.close()
+        self.assertEqual(["0001.jpg", photos.NOT_INCLUDED], names)
+        self.assertIn("0003.jpg", said)
+
+    def test_a_picture_that_fails_unexpectedly_is_named_in_the_note_not_the_stream_cut(self):
+        path = self.published(visibility="unlisted")
+        real, asked = photos.public_copy, []
+
+        def failing(*args, **kwargs):
+            asked.append(args)
+            if len(asked) == 2:
+                raise ValueError("a decoder's own surprise")
+            return real(*args, **kwargs)
+        with mock.patch.object(photos, "public_copy", failing):
+            reply = self.public.get(path + "/download", base_url=REMOTE, headers=STRANGER, buffered=True)
+        names, said = self.zipped(reply.get_data())
+        self.assertEqual(["0001.jpg", "0003.jpg", photos.NOT_INCLUDED], names)
+        self.assertIn("0002.jpg", said)
+
+    def test_link_downloads_at_once_are_a_few_for_the_home(self):
+        path = self.published(visibility="unlisted")
+        link, made = self.looked_up(path), []
+        try:
+            for n in range(share_links.LINK_DOWNLOADS):
+                made.append(share_links.download(data_dir(), link, "198.51.100.%d" % n))
+            with self.assertRaises(share_links.TooMany):
+                share_links.download(data_dir(), link, "198.51.100.99")
+            made.pop().close()
+            made.append(share_links.download(data_dir(), link, "198.51.100.99"))
+        finally:
+            for each in made:
+                each.close()
+
+    def test_a_picture_asked_with_the_pages_old_version_answers_409_so_the_page_reads_again(self):
+        path = self.published(visibility="unlisted")
+        old = self.open(path + "/data").get_json()["version"]
+        self.add_photo("Shore/lantern.jpg", {})
+        new = self.open(path + "/data").get_json()["version"]
+        self.assertEqual(409, self.open("%s/t/1?v=%s" % (path, old)).status_code, "item 1 may be another photo now")
+        self.assertEqual(409, self.open("%s/i/1?v=%s" % (path, old)).status_code)
+        self.assertEqual(200, self.open("%s/t/1?v=%s" % (path, new)).status_code)
+
+    def test_revoking_an_albums_link_from_public_links_sets_the_album_back_to_family(self):
+        path = self.published(visibility="unlisted")
+        reply = self.warden.post("/library/api/shares/revoke", base_url=REMOTE, headers=SIGNED, json={"id": self.link()["id"]})
+        self.assertEqual((200, 1), (reply.status_code, reply.get_json()["changed"]), reply.get_data(as_text=True))
+        album = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(self.shore_days)}).get_json()
+        self.assertEqual((True, "family", None), (album["published"], album["visibility"], album["link"]))
+        self.assertEqual(410, self.open(path + "/data").status_code)
+        self.assertEqual(200, self.album("edit", title="Shore days again")[0])
+        self.assertIsNone(self.link(), "no new link the owner did not ask for")
+
+    def test_a_passcode_typed_where_it_cannot_be_kept_is_refused_never_dropped(self):
+        status, body = self.album("edit", visibility="passcode", passcode=PASSCODE)
+        self.assertEqual((400, albums.PASSCODE_AT_PUBLISH), (status, body["error"]), "a draft keeps no passcode")
+        status, body = self.album("publish", visibility="family", passcode=PASSCODE)
+        self.assertEqual((400, albums.PASSCODE_AT_PUBLISH), (status, body["error"]), "family's album has no link")
+        self.assertIsNone(self.link())
+        path = self.published(visibility="passcode", passcode=PASSCODE)
+        self.assertEqual(401, self.open(path + "/data").status_code)
+
+    def test_a_passcode_albums_pictures_and_download_ask_the_pass_and_its_lock_holds(self):
+        path = self.published(visibility="passcode", passcode=PASSCODE)
+        for rest in ("/data", "/i/1", "/t/1", "/download"):
+            self.assertEqual(401, self.open(path + rest).status_code, rest)
+        for _ in range(share_links.PASSCODE_LIMIT.failures):
+            wrong = self.public.post(path + "/passcode", base_url=REMOTE, headers=dict(STRANGER, **SIGNED),
+                                     json={"passcode": "not-the-one"})
+            self.assertEqual(401, wrong.status_code)
+        right = self.public.post(path + "/passcode", base_url=REMOTE, headers=dict(STRANGER, **SIGNED),
+                                 json={"passcode": PASSCODE})
+        self.assertEqual(429, right.status_code, "locked: the right passcode too")
+
+    def test_a_frozen_links_door_is_404_and_a_passcode_albums_door_is_kept(self):
+        made = share_links.make(self.library, "warden", self.shore_days, passcode=PASSCODE)
+        self.assertEqual(404, self.open(made["path"] + "/door").status_code, "a collection's link has no door")
+        path = self.published(visibility="passcode", passcode=PASSCODE)
+        with mock.patch.object(photos, "public_copy", wraps=photos.public_copy) as copied:
+            doors = [self.open(path + "/door") for _ in range(2)]
+        self.assertEqual([200, 200], [door.status_code for door in doors])
+        self.assertEqual(doors[0].data, doors[1].data)
+        self.assertEqual(1, copied.call_count, "the door's picture is kept, as the grid's are")
 
 
 if __name__ == "__main__":
