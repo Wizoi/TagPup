@@ -5,7 +5,8 @@
  * tests/test_every_rail_destination_is_served.py, which reads RAIL_ENTRIES below): Home (TagPup's page with `#today`,
  * On This Day, the page TagPup opens on: DECISIONS 2026-12-08, THE DESKTOP OPENS ON HOME), Recent (TagPup's page with
  * `#recent`, the folders of the photos taken last: docs/plans/recent-folders.md), Browse (TagPup's page of
- * this library), Collections (TagPup's page with `#collections`, the person's own: docs/plans/collections.md), Faces (the Faces page, /<library>/faces/: naming and matching faces; the people of
+ * this library), Collections (TagPup's page with `#collections`, the person's own: docs/plans/collections.md), Albums (TagPup's page
+ * with `#albums`, the published albums: docs/plans/albums.md), Faces (the Faces page, /<library>/faces/: naming and matching faces; the people of
  * the library are browsed in Browse's navigator: DECISIONS 2026-12-11, THE FACE PAGE IS FACES), Tags (the workbench page's `#tags`, web/workbench/tags.js) and, at its foot,
  * Status (every library's, `/activity/`), Usage (the workbench page's `#usage`, the admin's: web/workbench/usage.js), History (the workbench page's `#history`, web/workbench/history.js) and
  * Settings (its `#settings`). The phone's page builds no header, so it has no rail.
@@ -40,6 +41,7 @@ export const RAIL_ENTRIES = Object.freeze([
     { id: 'recent', page: 'tagpup', hash: '#recent', label: 'Recent', title: 'Recent: the folders of the photos taken last' },
     { id: 'browse', page: 'tagpup', hash: '', label: 'Browse', title: 'Browse: folders, keywords, people, dates' },
     { id: 'collections', page: 'tagpup', hash: '#collections', label: 'Collections', title: 'Collections: your own sets of photos and folders' },
+    { id: 'albums', page: 'tagpup', hash: '#albums', label: 'Albums', title: "Albums: the family's published albums, on their shelves" },
     { id: 'faces', page: 'faces', hash: '', needs: 'contribute', label: 'Faces', title: 'Faces: identify faces and match them to people' },
     { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
     { id: 'status', path: '/activity/', foot: true, needs: 'this-pc', label: 'Status', title: 'Status: what runs and what ran, in every library' },
@@ -52,7 +54,7 @@ export const RAIL_ENTRIES = Object.freeze([
 
 /** Each entry's icon, by a name written out (tests/frontend/icons.test.mjs reads it). */
 const ICONS = Object.freeze({
-    home: () => icon('home'), recent: () => icon('folder'), browse: () => icon('browse'), collections: () => icon('photo'), faces: () => icon('people'), tags: () => icon('tag'),
+    home: () => icon('home'), recent: () => icon('folder'), browse: () => icon('browse'), collections: () => icon('photo'), albums: () => icon('album'), faces: () => icon('people'), tags: () => icon('tag'),
     status: () => icon('status'), usage: () => icon('chart'), history: () => icon('clock'), users: () => icon('person'),
     links: () => icon('link'), settings: () => icon('settings'),
 });

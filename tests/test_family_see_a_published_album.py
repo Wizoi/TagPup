@@ -6,11 +6,15 @@ one album; deleting the collection takes the album and its shelf rows, also whil
 live; a cover photo deleted falls back to the first; a role taken away refuses at the next request; shelves keep their
 order and an album on none is under More albums; an album of hidden photos alone and its shelf are nothing to a viewer;
 another library's shelf is nothing through this library's URL; a capped admin and a contributor change no album, and any
-admin takes an album back to a draft; Favorites is never an album. Rows are seeded as the indexer stores them; fictional
+admin takes an album back to a draft; Favorites is never an album. Download sends a ZIP of the originals the asker may
+see, whole and named apart, a clip larger than one answer of /api/video-file in one piece, one at a time a person, a
+file gone named in the ZIP's note. Rows are seeded as the indexer stores them; fictional
 names only.
 """
+import io
 import os
 import sys
+import zipfile
 import unittest
 from unittest import mock
 
@@ -19,8 +23,13 @@ from test_a_person_keeps_collections import Collections  # noqa: E402
 from test_the_remote_door import PASSWORD, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
+import photo_rows  # noqa: E402
+
 from tagpup.core import validation  # noqa: E402
+from tagpup.files import shares  # noqa: E402
 from tagpup.services import accounts, albums, collections  # noqa: E402
+from tagpup.services import photos as photos_service  # noqa: E402
+from tagpup.store import db  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import collections as store_collections  # noqa: E402
 from tagpup.store import library_view as view_store  # noqa: E402
@@ -251,6 +260,114 @@ class FamilySeeAPublishedAlbum(Collections):
         except albums.NotFound as why:
             return str(why)
         return None
+
+    def zipped(self, client, album, base_url=REMOTE):
+        # Buffered: the answer is closed, as the server closes it, which ends the asker's turn.
+        reply = client.get("/library/api/albums/download", base_url=base_url, query_string={"id": str(album)}, buffered=True)
+        if reply.mimetype != "application/zip":
+            return reply.status_code, reply.get_json()
+        with zipfile.ZipFile(io.BytesIO(reply.get_data())) as archive:
+            return reply.status_code, {name: archive.read(name) for name in archive.namelist()}
+
+    def test_download_sends_the_originals_the_asker_may_see_whole_and_named_apart(self):
+        """A viewer's ZIP holds the album's files byte for byte, the Private one left out; two files of one name are named
+        apart; a clip larger than one answer of /api/video-file (photos.VIDEO_SPAN) comes whole; a file gone is named in
+        the ZIP's note, never a file cut short."""
+        twin = os.path.join(self.home.root, "Garden", "dune.jpg")
+        with open(twin, "wb") as made:
+            made.write(b"\xff\xd8 another dune")
+        self.ids["Garden/dune.jpg"] = self.add_photo_row(twin)
+        clip = os.path.join(self.shore, "waves.mp4")
+        with open(clip, "wb") as made:
+            made.write(os.urandom(photos_service.VIDEO_SPAN + 12345))
+        self.ids["Shore/waves.mp4"] = self.add_photo_row(clip)
+        shore = self.published_shore()
+        self.assertEqual(1, self.post(self.warden, "/add", {"id": shore, "photos": [self.ids["Garden/dune.jpg"]]})[1]["added"])
+        status, files = self.zipped(self.wren, shore)
+        self.assertEqual(200, status, files)
+        self.assertEqual({"dune.jpg", "dune (2).jpg", "pier.jpg", "gull.jpg", "waves.mp4"}, set(files),
+                         "the Private photo is the viewer's to miss; two of one name named apart")
+        with open(clip, "rb") as held:
+            self.assertEqual(held.read(), files["waves.mp4"], "a clip over one answer's span comes whole")
+        with open(os.path.join(self.shore, "dune.jpg"), "rb") as held:
+            self.assertEqual(held.read(), files["dune.jpg"])
+        self.assertIn("vault.jpg", self.zipped(self.tern, shore)[1], "a contributor's ZIP holds it")
+        os.remove(os.path.join(self.shore, "Rocks", "gull.jpg"))
+        files = self.zipped(self.wren, shore)[1]
+        self.assertNotIn("gull.jpg", files)
+        self.assertIn(b"gull.jpg: gone", files[photos_service.NOT_INCLUDED], "what was not sent is said")
+
+    def test_a_file_another_program_holds_is_named_unreadable_in_the_zip_note_and_read_whole_says_the_same(self):
+        """A file that is there but cannot be read (locked, no permission) is listed in the ZIP's note as unreadable, not
+        as unanswered; a file that ends before its stamped size is `changed while read` to read_whole and cut short in the
+        ZIP: one loop of the pieces (shares.file_pieces), one triage."""
+        path = os.path.join(self.home.root, "Garden", "locked.jpg")
+        with open(path, "wb") as made:
+            made.write(b"\xff\xd8 held")
+        with mock.patch.object(shares, "stamp_of", return_value=shares.CANNOT_READ):
+            sent = b"".join(photos_service.originals_zip([path]))
+            self.assertEqual((shares.UNREADABLE, None), shares.read_whole(path))
+        with zipfile.ZipFile(io.BytesIO(sent)) as archive:
+            self.assertEqual(["locked.jpg: unreadable"], [
+                line for line in archive.read(photos_service.NOT_INCLUDED).decode().splitlines() if "locked" in line])
+        found = os.stat(path)
+        longer = (found.st_mtime, found.st_size + 10)
+        with mock.patch.object(shares, "stamp_of", return_value=longer), \
+                mock.patch.object(shares, "read_span", side_effect=[b"", b""]):
+            self.assertEqual((shares.CHANGED, None), shares.read_whole(path))
+            sent = b"".join(photos_service.originals_zip([path]))
+        with zipfile.ZipFile(io.BytesIO(sent)) as archive:
+            self.assertIn(shares.CHANGED, archive.read(photos_service.NOT_INCLUDED).decode())
+
+    def test_download_is_one_at_a_time_a_person_and_ends_its_turn_when_cut(self):
+        """A second Download of one person's while the first is being sent is refused with a sentence; another person's
+        goes; the first cut short (the tab closed) ends the turn, and the next goes."""
+        shore = self.published_shore()
+        first = albums.download(self.library, "wren", shore)
+        next(iter(first))
+        status, body = self.zipped(self.wren, shore)
+        self.assertEqual((400, albums.ONE_DOWNLOAD), (status, body["error"]))
+        self.assertEqual(200, self.zipped(self.tern, shore)[0], "another person's goes")
+        first.close()
+        self.assertEqual(200, self.zipped(self.wren, shore)[0], "the turn ended with the answer cut")
+
+    def test_download_off_is_refused_to_family_and_a_draft_is_404(self):
+        shore = self.published_shore(download=False)
+        self.assertEqual((400, albums.NO_DOWNLOAD), (lambda s, b: (s, b["error"]))(*self.zipped(self.wren, shore)))
+        self.assertEqual(200, self.zipped(self.warden, shore)[0], "its owner still may")
+        self.album_post(self.warden, "/unpublish", {"id": shore})
+        self.assertEqual(404, self.zipped(self.wren, shore)[0])
+
+    def add_photo_row(self, path):
+        conn = db.connect(self.library.path)
+        try:
+            photo_id = photo_rows.add_read(conn, path, {})
+            conn.commit()
+        finally:
+            conn.close()
+        return photo_id
+
+    def test_publish_as_album_left_without_saving_leaves_no_album(self):
+        """The editor opens on a collection not yet an album: its owner, the admin, reads its defaults and photos, saved
+        false; nothing is written, so leaving leaves no draft; family and a contributor are told none; Save draft makes it."""
+        shore = self.made(self.warden, "Shore days")
+        self.post(self.warden, "/add", {"id": shore, "folder": self.shore})
+        status, opened = self.album_get(self.warden, "/one", id=str(shore))
+        self.assertEqual((200, False, "Shore days", "Shore days", "full", 50, True), (status, opened["saved"], opened["title"],
+                         opened["collection"], opened["header_style"], opened["header_y"], opened["download"]), opened)
+        self.assertEqual(4, opened["count"], "the collection's photos, to pick a cover from")
+        self.assertEqual({"shelves": [], "more": [], "drafts": []}, {k: v for k, v in self.album_get(self.warden)[1].items()
+                                                                     if k in ("shelves", "more", "drafts")}, "nothing written")
+        self.assertEqual(404, self.album_get(self.wren, "/one", id=str(shore))[0])
+        self.assertEqual(404, self.album_get(self.tern, "/one", id=str(shore))[0], "a contributor is not the admin")
+        self.album_post(self.warden, "/edit", {"id": shore})
+        self.assertTrue(self.album_get(self.warden, "/one", id=str(shore))[1]["saved"])
+
+    def test_the_list_gives_each_published_albums_date(self):
+        shore = self.published_shore()
+        listed = self.album_get(self.wren)[1]["more"][0]
+        self.assertEqual(shore, listed["id"])
+        self.assertRegex(listed["published_at"], r"^\d{4}-\d{2}-\d{2}T")
 
     def test_shelves_keep_their_order_and_an_album_sits_on_several_or_under_more_albums(self):
         shore, garden = self.published_shore(), self.made(self.warden, "Garden")

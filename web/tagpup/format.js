@@ -9,6 +9,9 @@ export function takenOf(photo) {
     return (photo && photo.taken) || null;
 }
 
+/** "1 album", "3 shelves" (`many` when it is not `one` and an s): a count with its noun. */
+export const several = (count, one, many = `${one}s`) => (count === 1 ? `1 ${one}` : `${count.toLocaleString()} ${many}`);
+
 /** "1 photo", "93 photos": a folder's or a collection's count (Recent, Collections, the phone's Collections). */
 export function countSaid(count) {
     return count === 1 ? '1 photo' : `${count.toLocaleString()} photos`;

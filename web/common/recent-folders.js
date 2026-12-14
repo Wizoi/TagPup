@@ -45,9 +45,9 @@ export function folderIds(folder) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** A Date Taken as stored ("2026:12:09 20:27:46", a zone after it in a few) as its day: "Dec 9, 2026"; '' for none. */
+/** A Date Taken as stored ("2026:12:09 20:27:46", a zone after it in a few), or a day ("2026-12-09"), as its day: "Dec 9, 2026"; '' for none. */
 export function daySaid(taken) {
-    const match = /^(\d{4}):(\d{2}):(\d{2})/.exec(String(taken || ''));
+    const match = /^(\d{4})[:-](\d{2})[:-](\d{2})/.exec(String(taken || ''));
     if (!match) return '';
     const [, year, month, day] = match;
     return `${MONTHS[Number(month) - 1]} ${Number(day)}, ${year}`;

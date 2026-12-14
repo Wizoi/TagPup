@@ -78,6 +78,7 @@ import { leaveTodayFor, narrowToday, todayChanged, wireToday } from './today-pag
 import { wireCrumb } from './today-crumb.js';
 import { wireRecent } from './recent-page.js';
 import { wireCollections } from './collections-page.js';
+import { wireAlbums } from './albums-page.js';
 import { wireFavorites } from './favorite.js';
 import { wireZoom } from './photo-zoom.js';
 import { wireCollectionsPanel } from './collections-add.js';
@@ -206,6 +207,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Collections, the person's own (collections-page.js, `#collections`), and adding to them from the panel (collections-add.js).
     wireCollections();
     wireCollectionsPanel();
+    // Albums, the published ones and one open (albums-page.js, `#albums`, `#album=<id>`).
+    wireAlbums();
     wireFavorites();
     // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
     wireCrumb();

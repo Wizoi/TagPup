@@ -7,7 +7,9 @@ must tell a contributor something hidden, or its rule is named in TELLS_NOBODY w
 photos proves nothing of what the rule withholds from a viewer.
 """
 import os
+import io
 import re
+import zipfile
 import sys
 import unittest
 
@@ -132,6 +134,8 @@ ASKS = {
     # The admin's album of a collection holding every photo by id and the hidden folder, published to family.
     ("/api/albums", "GET"): lambda t: t.album() and [({}, ())],
     ("/api/albums/one", "GET"): lambda t: [({"id": str(t.album())}, ())],
+    # Its ZIP: the names of the files in it are what it tells (`named` reads them).
+    ("/api/albums/download", "GET"): lambda t: [({"id": str(t.album())}, ())],
 }
 
 
@@ -235,6 +239,15 @@ class EveryRouteAViewerReaches(RemoteDoor):
         return [({"id": photo_id}, (str(photo_id),)) for photo_id in sorted(self.hidden)]
 
     @staticmethod
+    def said(reply):
+        """A reply's words: a ZIP's the names of the files it holds and its note's text, any other reply's its body."""
+        if reply.mimetype != "application/zip":
+            return reply.get_data(as_text=True)
+        with zipfile.ZipFile(io.BytesIO(reply.get_data())) as archive:
+            return "\n".join(archive.namelist() + [archive.read(name).decode("utf-8", "replace")
+                                                     for name in archive.namelist() if name.endswith(".txt")])
+
+    @staticmethod
     def picture(reply):
         return bool(reply.mimetype) and reply.mimetype.startswith(("image/", "video/"))
 
@@ -274,17 +287,18 @@ class EveryRouteAViewerReaches(RemoteDoor):
                             replies[who] = client.post("/library" + rule, base_url=REMOTE, json=ask,
                                                        headers={"X-TagPup": "1"})
                         else:
-                            replies[who] = client.get("/library" + rule, base_url=REMOTE, query_string=ask)
+                            # Buffered: a streamed answer is closed, as the server closes it (a Download's turn ends).
+                            replies[who] = client.get("/library" + rule, base_url=REMOTE, query_string=ask, buffered=True)
                     reply = replies["viewer"]
-                    self.assertLess(reply.status_code, 500, reply.get_data(as_text=True)[:300])
+                    self.assertLess(reply.status_code, 500, self.said(reply)[:300])
                     self.assertNotEqual(403, reply.status_code, "a viewer's route refused a viewer")
                     if self.picture(reply):
                         self.assertFalse(echoed, "a hidden photo's picture was served to a viewer")
                     else:
-                        body = reply.get_data(as_text=True)
+                        body = self.said(reply)
                         self.assertEqual([], self.named(body, echoed), body[:400])
                     theirs = replies["contributor"]
-                    if self.picture(theirs) or self.named(theirs.get_data(as_text=True), echoed):
+                    if self.picture(theirs) or self.named(self.said(theirs), echoed):
                         told_a_contributor.add((rule, method))
         self.assertTrue(asked, "no route asked")
         self.assertEqual(set(), set(ASKS) - asked, "an ask of a rule no app holds, or no longer a viewer's")

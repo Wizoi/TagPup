@@ -244,6 +244,14 @@ export const state = {
     // `listedIn` the library they are of (null once a collection changes: read again).
     collections: { open: false, asked: 0, reply: null, shown: 0, panelAsked: 0, panelTimer: null, listed: [], listedIn: null },
 
+    // Albums (albums-page.js, album-page.js): whether it is open, `at` the address it shows, `view` which of its views
+    // ('home', 'album', 'editor'), `asked` the number of the ask whose reply counts, `list` the Albums page's reply and
+    // `shelving` its Shelves panel open; `album` the album open, `cards` its photos' cards read (by id) and `shown` how many
+    // of its photos are.
+    // The editor's (album-editor.js) `edit`: {id, album, draft (the settings as edited), changed (their names), problems
+    // (by validation kind), shelves (the library's)}, else null.
+    albums: { open: false, at: '', view: 'home', asked: 0, list: null, shelving: false, album: null, cards: new Map(), shown: 0, edit: null },
+
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and
     // `lastWrite` the number of each photo's last, and `photoId` the open photo's id (null: none, or one with no id).

@@ -102,7 +102,8 @@ SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-f
 #: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
 #: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724); a
 #: thumbnail, a clip or a face's crop as much as the file, since its load or error says what the library holds (#4295).
-FILE_READS = ("/api/photo-file", "/api/video-file", "/api/photo-thumb", "/api/clip", "/api/face-crop")
+FILE_READS = ("/api/photo-file", "/api/video-file", "/api/photo-thumb", "/api/clip", "/api/face-crop",
+              "/api/albums/download")
 
 
 def from_this_pc(remote):

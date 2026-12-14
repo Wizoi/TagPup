@@ -23,10 +23,12 @@ listed under "More albums". Drafts are their owner's alone. Visibility is `famil
 (docs/plans/albums.md, cut 4): `unlisted` and `passcode` are refused until then.
 """
 import datetime
+import re
+import threading
 
 from tagpup.core import validation
 from tagpup.core.result import NotFound, Refused
-from tagpup.services import accounts, collections, library_view, selection
+from tagpup.services import accounts, collections, library_view, photos, selection
 from tagpup.store import collections as store
 
 NO_SUCH = "There is no such album"
@@ -38,6 +40,8 @@ TOO_MANY_SHELVES = "A library has at most %d shelves: delete one first"
 SHELVES_CHANGED = "The shelves changed in another window: read them again"
 NOT_IN_ALBUM = "Choose a photo of the album"
 NOT_YET = "An album is seen by family only, for now: links come later"
+ONE_DOWNLOAD = "A download of yours is under way: when it has finished, ask again."
+NO_DOWNLOAD = "This album is not offered for download"
 
 #: The header's styles (full: the default, owner 2026-12-14), the visibilities taken now (cut 4 adds the link's two),
 #: and the page's switches, each on by default.
@@ -47,6 +51,12 @@ SWITCHES = ("slideshow", "people", "download")
 MOST_SHELVES = 100
 #: What an asker needs: to look at an album, or to take it back to a draft (its owner's, or any admin's).
 VIEW, UNPUBLISH = "view", "unpublish"
+#: The people whose Download is being sent (one at a time each, decision A-3), by login; held in this process alone, so
+#: a restart frees it with the download it cut.
+_downloading = set()
+_downloading_lock = threading.Lock()
+#: What a ZIP's name may not hold on Windows, where it is saved.
+_NOT_IN_A_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
 def _now():
@@ -275,7 +285,8 @@ def listed(library, asker, withheld=None, admin=False):
     see, published, on each shelf in order and the rest under "More albums" (newest published first), and the asker's
     own drafts (newest changed first); a shelf holding none they may see is left out but for the admin (`admin`, the
     session's), who keeps the shelves. Whether the asker may publish is /api/me's `can`, not told here. An album: {id,
-    title, count, first, last (days taken), cover: its card or null, live: does its collection hold a folder, mine; to
+    title, count, first, last (days taken), published_at (null for a draft), cover: its card or null, live: does its
+    collection hold a folder, mine; to
     its owner also visibility and published}, each from its collection's summary (collections.summaries: no folder's
     every photo read). One of someone else's holding nothing the asker may see is not listed."""
     asker, key = collections.owner_of(asker), library.file_key
@@ -301,7 +312,7 @@ def listed(library, asker, withheld=None, admin=False):
         found = {"id": collection_id, "title": album["title"], "count": count, "first": _day(low),
                  "last": _day(high), "cover": cards.get(cover),
                  "live": any(kind == store.FOLDER_ITEM for kind, _photo, _folder in items[collection_id]),
-                 "mine": album["owner"] == asker}
+                 "mine": album["owner"] == asker, "published_at": album["published_at"]}
         if found["mine"]:
             found.update(visibility=album["visibility"], published=album["published_at"] is not None)
         return found
@@ -320,17 +331,35 @@ def listed(library, asker, withheld=None, admin=False):
             "drafts": [card(album) for album in drafts]}
 
 
-def opened(library, asker, collection_id, withheld=None):
+def _unsaved(cursor, asker, key, collection_id):
+    """The album the asker's own collection would be made as, not yet saved (store.album_defaults, titled as the
+    collection): what Publish as album opens the editor on, writing nothing until Save draft or Publish. NotFound, the
+    body of an album not there, for anything else (another's collection, their Favorites, none)."""
+    try:
+        name = _owned(cursor, asker, key, collection_id)
+    except (NotFound, Refused):
+        raise NotFound(NO_SUCH) from None
+    return dict(store.album_defaults(cursor), collection_id=collection_id, owner=asker, name=name, title=name,
+                cover_id=None, header_id=None, published_at=None, changed=None)
+
+
+def opened(library, asker, collection_id, withheld=None, admin=False):
     """{id, title, description, header_style, header_y, slideshow, people_shown (the People switch), download, cover,
     header (the chosen photo, or the first when the album no longer holds it for this asker), count, days: [{day: YYYY-MM-DD or null (undated, last), ids}] by Date Taken, oldest first, people: [{name, count,
     person, person_id}] and more_people (the views' names, selection.people's; given when the People switch is on, and to
     the owner), live, mine; to its owner also visibility, published, shelves: [shelf ids], and cover_moved and
-    header_moved (the editor's "Picked again": a chosen photo the album no longer holds)}: one album open. NotFound
-    for an album the asker may not see, or one of someone else's holding nothing they may see."""
+    header_moved (the editor's "Picked again": a chosen photo the album no longer holds), collection (its name), saved
+    (false: not yet an album, its defaults shown, to the admin -- `admin`, the session's -- of their own collection)}:
+    one album open. NotFound for an album the asker may not see, or one of someone else's holding nothing they may see."""
     asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
 
     def read(cursor):
-        album = _may(cursor, asker, key, collection_id, VIEW, people)
+        try:
+            album = _may(cursor, asker, key, collection_id, VIEW, people)
+        except NotFound:
+            if not admin or store.album(cursor, key, collection_id) is not None:
+                raise
+            album = _unsaved(cursor, asker, key, collection_id)
         return (album, store.items(cursor, [collection_id])[collection_id],
                 [shelf for shelf, each in store.placed(cursor, key) if each == collection_id])
     found = store.read(collections.file_of(library), read, nothing=None)
@@ -362,6 +391,52 @@ def opened(library, asker, collection_id, withheld=None):
              "mine": mine, **named}
     if mine:
         reply.update(visibility=album["visibility"], published=album["published_at"] is not None, shelves=on,
+                     collection=album["name"], saved=album["changed"] is not None,
                      cover_moved=album["cover_id"] is not None and album["cover_id"] not in there,
                      header_moved=album["header_id"] is not None and album["header_id"] not in there)
     return reply
+
+
+class Download:
+    """An album's ZIP as it is sent (`name`, the file's; iterate it for the bytes): close() -- the server's, when the
+    answer ended, was cut or never began -- ends the asker's turn."""
+
+    def __init__(self, name, chunks, login):
+        self.name, self._chunks, self._login = name, chunks, login
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._chunks)
+
+    def close(self):
+        self._chunks.close()
+        with _downloading_lock:
+            _downloading.discard(self._login)
+
+
+def download(library, asker, collection_id, withheld=None):
+    """Download: a Download of the ZIP of the original files of the photos and clips of album `collection_id` the asker
+    may see, as `opened` shows them (the same check and the same withholding). NotFound as `opened`; Refused when the
+    album's Download switch is off for someone not its owner, and while another download of the asker's is being sent
+    (ONE_DOWNLOAD: one at a time a person). Its turn is taken here and ended by the Download's close()."""
+    asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
+
+    def read(cursor):
+        return _may(cursor, asker, key, collection_id, VIEW, people), store.items(cursor, [collection_id])[collection_id]
+    found = store.read(collections.file_of(library), read, nothing=None)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    album, items = found
+    if not album["download"] and album["owner"] != asker:
+        raise Refused(NO_DOWNLOAD)
+    files = collections.files_of(library, items, withheld)
+    if not files and album["owner"] != asker:
+        raise NotFound(NO_SUCH)
+    with _downloading_lock:
+        if asker in _downloading:
+            raise Refused(ONE_DOWNLOAD)
+        _downloading.add(asker)
+    name = (_NOT_IN_A_NAME.sub("", album["title"]).strip(" .") or "Album") + ".zip"
+    return Download(name, photos.originals_zip(files), asker)

@@ -13,7 +13,7 @@ import { state } from './state.js';
 import { isJustLooking, libraryName, suggestOnlyLooks, workFolder } from './looking.js';
 import { selectionCount } from './selected.js';
 import {
-    btnAddOpenFolder, btnCollectFolder, btnMovesDismiss, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
+    btnAddOpenFolder, btnCollectFolder, btnMovesDismiss, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
     renamePanel, selectionDateGroup, timeshiftPanel
 } from './elements.js';
 
@@ -101,6 +101,11 @@ const ROWS = {
     // A folder kept in a collection (collections-add.js): one the library holds a row of, as the server keeps it.
     collectFolder: {
         control: btnCollectFolder, kind: 'button',
+        view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
+    },
+    // A folder published as an album (collections-add.js): a collection of it first, so where a collection may be had.
+    publishFolder: {
+        control: btnPublishFolder, kind: 'button',
         view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
     },
     showInLibrary: {
