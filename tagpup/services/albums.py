@@ -23,7 +23,6 @@ listed under "More albums". Drafts are their owner's alone. Visibility is `famil
 (docs/plans/albums.md, cut 4): `unlisted` and `passcode` are refused until then.
 """
 import datetime
-import re
 
 from tagpup.core import validation
 from tagpup.core.result import NotFound, Refused
@@ -33,9 +32,6 @@ from tagpup.store import collections as store
 NO_SUCH = "There is no such album"
 ASK_THE_ADMIN = "Ask the admin to publish this. Only the admin publishes albums."
 ONE_THING = "Name an album by its collection's id, and what to change"
-TITLE = "An album's title is 1 to %d characters, with no line break or control character"
-DESCRIPTION = "An album's description is at most %d characters"
-SHELF_NAME = "A shelf's name is 1 to %d characters, with no line break or control character"
 NO_SHELF = "There is no such shelf"
 SHELF_TAKEN = "There is a shelf named %s already"
 TOO_MANY_SHELVES = "A library has at most %d shelves: delete one first"
@@ -48,7 +44,7 @@ NOT_YET = "An album is seen by family only, for now: links come later"
 STYLES = ("full", "fade", "color")
 VISIBILITIES = ("family",)
 SWITCHES = ("slideshow", "people", "download")
-MOST_TITLE, MOST_DESCRIPTION, MOST_SHELF_NAME, MOST_SHELVES = 120, 2000, 60, 100
+MOST_SHELVES = 100
 #: What an asker needs: to look at an album, or to take it back to a draft (its owner's, or any admin's).
 VIEW, UNPUBLISH = "view", "unpublish"
 
@@ -105,15 +101,15 @@ def _owned(cursor, asker, key, collection_id):
     return found[0]
 
 
-def _text(value, most, sentence, lines=False):
-    """`value` trimmed, or Refused with `sentence`: a string of 1 to `most` characters (0 to `most` with `lines`, where a
-    line break is allowed), no control character, nothing invisible."""
+def _text(value, kind):
+    """`value` trimmed, or Refused with the rule of core.validation's `kind` it breaks (the editor checks the same as it
+    is typed)."""
     if not isinstance(value, str):
-        raise Refused(sentence % most)
+        raise Refused(ONE_THING)
     value = validation.trim(value)
-    bad = validation.NOT_IN_XML if lines else validation.CONTROL
-    if len(value) > most or (not lines and not value) or re.search(bad, value) or re.search(validation.INVISIBLE, value):
-        raise Refused(sentence % most)
+    problem = validation.problem(kind, value)
+    if problem:
+        raise Refused(problem)
     return value
 
 
@@ -130,9 +126,9 @@ def _settings(changes):
         raise Refused(ONE_THING)
     found = {}
     if "title" in changes:
-        found["title"] = _text(changes["title"], MOST_TITLE, TITLE)
+        found["title"] = _text(changes["title"], "album title")
     if "description" in changes:
-        found["description"] = _text(changes["description"], MOST_DESCRIPTION, DESCRIPTION, lines=True)
+        found["description"] = _text(changes["description"], "album description")
     for name, column in (("cover", "cover_id"), ("header", "header_id")):
         if name in changes:
             found[column] = _photo(changes[name])
@@ -228,7 +224,7 @@ def shelves(library, asker, op, shelf=None, name=None, order=None, admin=False):
     asker, key = collections.owner_of(asker), library.file_key
     _may_publish(admin)
     if op in ("create", "rename"):
-        name = _text(name, MOST_SHELF_NAME, SHELF_NAME)
+        name = _text(name, "shelf name")
     if op in ("rename", "delete") and not collections.an_id(shelf):
         raise Refused(NO_SHELF)
     if op == "order":

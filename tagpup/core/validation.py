@@ -176,6 +176,17 @@ def _in_xml(what):
             "message": "%s cannot contain a control character other than a tab or a line break." % what}
 
 
+def _no_invisible(what):
+    return {"rule": "forbid_pattern", "pattern": INVISIBLE,
+            "message": "%s cannot contain an invisible character, such as a zero-width space or a direction mark." % what}
+
+
+def _at_most(what, low, high):
+    """At most `high` characters (and at least `low`), as the text a page shows."""
+    return {"rule": "pattern", "pattern": "[%ss%sS]{%d,%d}" % (BS, BS, low, high),
+            "message": "%s is at most {:,} characters.".format(high) % what}
+
+
 def _between(what, low, high):
     return {"rule": "range", "min": low, "max": high,
             "message": "%s must be between %s and %s." % (what, low, high)}
@@ -202,11 +213,22 @@ KINDS = {
     "title": {"rules": [_in_xml("A title")]},
     # A collection's name (tagpup.services.collections), trimmed: text to show, at most 80 characters.
     "collection name": {"rules": [
-        _required("A collection's name"),
-        _no_controls("A collection's name"),
-        {"rule": "forbid_pattern", "pattern": INVISIBLE,
-         "message": "A collection's name cannot contain an invisible character, such as a zero-width space or a direction mark."},
-        {"rule": "pattern", "pattern": "[%ss%sS]{1,80}" % (BS, BS), "message": "A collection's name is at most 80 characters."},
+        _required("A collection's name"), _no_controls("A collection's name"), _no_invisible("A collection's name"),
+        _at_most("A collection's name", 1, 80),
+    ]},
+    # An album's title, its description (line breaks kept) and a shelf's name (tagpup.services.albums), trimmed: text
+    # family are shown on the Albums page, checked as the editor types (docs/plans/albums.md).
+    "album title": {"rules": [
+        _required("An album's title"), _no_controls("An album's title"), _no_invisible("An album's title"),
+        _at_most("An album's title", 1, 120),
+    ]},
+    "album description": {"rules": [
+        _in_xml("An album's description"), _no_invisible("An album's description"),
+        _at_most("An album's description", 0, 2000),
+    ]},
+    "shelf name": {"rules": [
+        _required("A shelf's name"), _no_controls("A shelf's name"), _no_invisible("A shelf's name"),
+        _at_most("A shelf's name", 1, 60),
     ]},
     # A new library's name, without ".db": its file name and its URL's first part.
     "library name": {"rules": [

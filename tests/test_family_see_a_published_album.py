@@ -16,6 +16,7 @@ from test_a_person_keeps_collections import Collections  # noqa: E402
 from test_the_remote_door import PASSWORD, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
+from tagpup.core import validation  # noqa: E402
 from tagpup.services import accounts, albums, collections  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import collections as store_collections  # noqa: E402
@@ -119,6 +120,11 @@ class FamilySeeAPublishedAlbum(Collections):
         local = self.local.post("/library/api/albums/publish", base_url=LOCAL, headers=SIGNED, json={"id": shore})
         self.assertEqual((200, 0), (local.status_code, local.get_json()["changed"]), "this PC is the admin")
         self.assertEqual(["Dunes and piers"], [a["title"] for a in self.album_get(self.wren)[1]["more"]])
+        status, body = self.album_post(self.warden, "/edit", {"id": shore, "title": "x" * 121})
+        self.assertEqual((400, validation.problem("album title", "x" * 121)), (status, body["error"]),
+                         "the editor's rule as typed, the server's as saved: one rule")
+        status, body = self.album_post(self.warden, "/shelves", {"op": "create", "name": "Trips" + chr(0x200b)})
+        self.assertEqual((400, validation.problem("shelf name", "Trips" + chr(0x200b))), (status, body["error"]))
         for bad in ({"header_style": "neon"}, {"header_y": 101}, {"title": " "}, {"slideshow": "yes"},
                     {"visibility": "unlisted"}, {"cover": self.ids["Garden/rose.jpg"]}, {"shelves": [7]}):
             self.assertEqual(400, self.album_post(self.warden, "/edit", dict(bad, id=shore))[0], bad)

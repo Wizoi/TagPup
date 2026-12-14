@@ -1,5 +1,5 @@
 {
- "version": "47ff1942c5fb",
+ "version": "ac597dc4739c",
  "blank": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
  "kinds": {
   "tag": {
@@ -111,6 +111,71 @@
      "rule": "pattern",
      "pattern": "[\\s\\S]{1,80}",
      "message": "A collection's name is at most 80 characters."
+    }
+   ]
+  },
+  "album title": {
+   "rules": [
+    {
+     "rule": "required",
+     "message": "An album's title cannot be empty."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "An album's title cannot contain a tab, a line break or another control character."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069]",
+     "message": "An album's title cannot contain an invisible character, such as a zero-width space or a direction mark."
+    },
+    {
+     "rule": "pattern",
+     "pattern": "[\\s\\S]{1,120}",
+     "message": "An album's title is at most 120 characters."
+    }
+   ]
+  },
+  "album description": {
+   "rules": [
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ufffe\\uffff]",
+     "message": "An album's description cannot contain a control character other than a tab or a line break."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069]",
+     "message": "An album's description cannot contain an invisible character, such as a zero-width space or a direction mark."
+    },
+    {
+     "rule": "pattern",
+     "pattern": "[\\s\\S]{0,2000}",
+     "message": "An album's description is at most 2,000 characters."
+    }
+   ]
+  },
+  "shelf name": {
+   "rules": [
+    {
+     "rule": "required",
+     "message": "A shelf's name cannot be empty."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufeff]",
+     "message": "A shelf's name cannot contain a tab, a line break or another control character."
+    },
+    {
+     "rule": "forbid_pattern",
+     "pattern": "[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069]",
+     "message": "A shelf's name cannot contain an invisible character, such as a zero-width space or a direction mark."
+    },
+    {
+     "rule": "pattern",
+     "pattern": "[\\s\\S]{1,60}",
+     "message": "A shelf's name is at most 60 characters."
     }
    ]
   },
