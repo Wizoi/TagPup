@@ -290,6 +290,8 @@ button:disabled {
     }
 }
 
+/* Landscape: each tab's icon beside its label, the icon's pill narrow, so five tabs at 568 px (a 320 px phone turned)
+   keep "Collections" whole. */
 @media (orientation: landscape) and (max-height: 500px) {
     .tabs {
         min-height: calc(3rem + env(safe-area-inset-bottom));
@@ -297,12 +299,13 @@ button:disabled {
 
     .tab {
         flex-direction: row;
-        gap: 0.5rem;
-        padding: 0.25rem;
+        gap: 0.25rem;
+        padding: 0.25rem 0.125rem;
     }
 
     .tab-icon {
-        width: 3rem;
+        flex: none;
+        width: 2.25rem;
     }
 
     .tab-label {
