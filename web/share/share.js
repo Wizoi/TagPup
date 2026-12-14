@@ -10,7 +10,7 @@
  * An album's link (docs/plans/albums.md, cut 4; its /data's `album`): its header photo above the title, cropped at the
  * album's height in its style, its description under it, Slideshow and Download (one ZIP of its pictures) when the album
  * offers them, and no "Shared by": an album's link names nobody. A passcode album's card shows its cover behind the
- * pup, a few pixels the server made (/door), blurred: nothing in it is recognisable before the passcode.
+ * pup, a few pixels the server made (/door), stretched: nothing in it is recognisable before the passcode.
  *
  * A photo's shape is its grid picture's, learnt as the picture arrives (the library's stored size is the file's pixels
  * before its Orientation turns them, wrong for a photo taken on its side). Rows are laid from the top only as far as
