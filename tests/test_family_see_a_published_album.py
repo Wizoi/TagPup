@@ -12,7 +12,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_person_keeps_collections import Collections  # noqa: E402
-from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
+from test_the_remote_door import PASSWORD, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.services import accounts, albums, collections  # noqa: E402
@@ -50,7 +50,8 @@ class FamilySeeAPublishedAlbum(Collections):
                          [(a["title"], a["count"], a["live"], a["mine"]) for a in listed["more"]],
                          "titled as the collection, on no shelf; the Private photo not counted for a viewer")
         self.assertNotIn("visibility", listed["more"][0], "the owner's alone")
-        self.assertEqual(([], False), (listed["drafts"], listed["may_publish"]))
+        self.assertEqual([], listed["drafts"])
+        self.assertNotIn("may_publish", listed, "who may publish is /api/me's can, the session's: one source")
         opened = self.album_get(self.wren, "/one", id=str(shore))[1]
         self.assertEqual([("2020-05-01", [self.ids["Shore/pier.jpg"]]), ("2020-06-14", [self.ids["Shore/dune.jpg"]]),
                           (None, [self.ids["Shore/Rocks/gull.jpg"]])], [(d["day"], d["ids"]) for d in opened["days"]],
@@ -150,6 +151,28 @@ class FamilySeeAPublishedAlbum(Collections):
         self.assertIn(status, (403, 404))
         self.assertNotIn("Shore days", str(body))
         self.assertEqual(albums.NO_SUCH, self._service_says_none(shore), "the service refuses on its own too")
+
+    def test_any_admin_takes_an_album_back_to_a_draft_whoever_published_it(self):
+        """The admin who published stops being one (or is away): another admin of the home unpublishes it, and only
+        that; a contributor's own id of it is still nothing they may change."""
+        shore = self.published_shore()
+        made = accounts.add_person(self.accounts, "heron", "Heron Ashby", is_admin=True)
+        token = accounts.invite(self.accounts, made.details["person_id"]).details["token"]
+        accounts.accept_invite(self.accounts, token, PASSWORD, "test")
+        heron, _ = self.signed_in("heron")
+        self.assertEqual(404, self.album_post(heron, "/edit", {"id": shore, "title": "Theirs"})[0], "an edit stays the owner's")
+        self.assertEqual((200, 1), (lambda s, b: (s, b["changed"]))(*self.album_post(heron, "/unpublish", {"id": shore})))
+        self.assertEqual(404, self.album_get(self.wren, "/one", id=str(shore))[0], "a draft again, the owner's")
+        self.assertEqual([shore], [a["id"] for a in self.album_get(self.warden)[1]["drafts"]])
+
+    def test_family_see_a_published_album_whatever_its_visibility(self):
+        """An unlisted or passcode album only adds a link (cut 4): family still find it on the Albums page."""
+        shore = self.published_shore()
+        for visibility in ("unlisted", "passcode"):
+            store_collections.write(collections.file_of(self.library), lambda conn: store_collections.save_album(
+                conn, shore, {"visibility": visibility}, "2026-12-13T10:00:00+00:00"))
+            self.assertEqual([shore], [a["id"] for a in self.album_get(self.wren)[1]["more"]], visibility)
+            self.assertEqual(200, self.album_get(self.wren, "/one", id=str(shore))[0], visibility)
 
     def _service_says_none(self, shore):
         try:

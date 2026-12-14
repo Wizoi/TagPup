@@ -220,7 +220,7 @@ class EveryRouteAViewerReaches(RemoteDoor):
         made = collections.create(self.library, "warden", "Kept")["id"]
         collections.add(self.library, "warden", made, sorted(self.every_id))
         collections.add(self.library, "warden", made, folder=self.folder)
-        albums.publish(self.library, "warden", made, {"cover": max(self.hidden), "people": True})
+        albums.publish(self.library, "warden", made, {"cover": max(self.hidden), "people": True}, admin=True)
         self._album = made
         return made
 

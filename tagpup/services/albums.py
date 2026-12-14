@@ -7,9 +7,12 @@ who may see them. Publishing copies, moves and writes no photo. Every read and w
 file is the home's collections file (tagpup.store.collections, version 4).
 
 **Who may do what** is asked in ONE place, `_may`: the album's owner -- its collection's -- for every change, when they are
-the admin (`_may_publish`, decision A-1); to look at, also anyone holding a role in the library (collections.in_library)
-when the album is published and its visibility is `family`. Anyone else, another library's album and none at all are
-NotFound alike, so an id tells nothing of another's draft. A family member sees the album, never the collection (A-5).
+the admin (`_may_publish`, decision A-1); to take it back to a draft, any admin of the library (its owner may have stopped
+being one); to look at, also anyone holding a role in the library (collections.in_library) once it is published,
+whatever its visibility (an unlisted or passcode album only adds a link, cut 4). Whether the asker is the admin is the
+session's, handed in by the route as `admin` (what the door's ADMIN row asks, so an admin capped at the public door is
+not one here either); never read again from the accounts file. Anyone else, another library's album and none at all
+are NotFound alike, so an id tells nothing of another's draft. A family member sees the album, never the collection (A-5).
 Each asker is shown only what their own role lets them see (`withheld`, the views' rule, as collections.photo_ids does
 it), and an album holding nothing they may see is not shown to them at all.
 
@@ -46,8 +49,8 @@ STYLES = ("full", "fade", "color")
 VISIBILITIES = ("family",)
 SWITCHES = ("slideshow", "people", "download")
 MOST_TITLE, MOST_DESCRIPTION, MOST_SHELF_NAME, MOST_SHELVES = 120, 2000, 60, 100
-#: What an asker needs: to look at an album, or to change it (its owner's).
-VIEW, OWN = "view", "owner"
+#: What an asker needs: to look at an album, or to take it back to a draft (its owner's, or any admin's).
+VIEW, UNPUBLISH = "view", "unpublish"
 
 
 def _now():
@@ -63,25 +66,21 @@ def _person(people, login):
     return next((person for person in people if person["login"] == login), None)
 
 
-def _admin(people, login):
-    person = _person(people, login)
-    return person is not None and not person["disabled"] and person["admin"]
-
-
-def _may_publish(people, asker):
-    """Refused unless the asker is the admin (decision A-1: the admin publishes; a contributor or viewer is told to ask).
-    The one check to change to let others publish."""
-    if not _admin(people, asker):
+def _may_publish(admin):
+    """Refused unless the asker's session may act as the admin (`admin`, the route's; decision A-1: the admin publishes;
+    a contributor or viewer is told to ask). The one check to change to let others publish."""
+    if not admin:
         raise Refused(ASK_THE_ADMIN)
 
 
-def _may(cursor, asker, key, collection_id, need, people):
+def _may(cursor, asker, key, collection_id, need, people=(), admin=False):
     """The album ({column: value}, store.ALBUM_COLUMNS) of collection `collection_id` in the library keyed `key`, when
     `asker` may do what `need` asks: the ONE check (module doc). NotFound otherwise, with the body of an album not there."""
     found = store.album(cursor, key, collection_id) if collections.an_id(collection_id) else None
-    if found is not None and found["owner"] == asker:
-        if need == OWN:
-            _may_publish(people, asker)
+    if found is not None and need == UNPUBLISH and (admin or found["owner"] == asker):
+        _may_publish(admin)
+        return found
+    if found is not None and need == VIEW and found["owner"] == asker:
         return found
     if found is not None and need == VIEW and _seen_by_family(found):
         person = _person(people, asker)
@@ -91,7 +90,8 @@ def _may(cursor, asker, key, collection_id, need, people):
 
 
 def _seen_by_family(album):
-    return album["published_at"] is not None and album["visibility"] == "family"
+    """Family see every published album, whatever its visibility: unlisted and passcode only add a link (cut 4)."""
+    return album["published_at"] is not None
 
 
 def _owned(cursor, asker, key, collection_id):
@@ -163,12 +163,12 @@ def _shelf_ids(value):
     return list(dict.fromkeys(value))
 
 
-def _save(library, asker, collection_id, changes, publish, withheld):
+def _save(library, asker, collection_id, changes, publish, withheld, admin):
     """{id, changed, published}: the asker's album of their collection made (a draft, titled as the collection, the
     defaults on) or changed, and published when `publish` (kept as published when it is already): one write, so two
     tabs publishing one collection at once make one album, the second an edit (A-4)."""
     asker, key = collections.owner_of(asker), library.file_key
-    _may_publish(_people(library), asker)
+    _may_publish(admin)
     settings = _settings(changes)
     shelves = _shelf_ids(changes["shelves"]) if "shelves" in changes else None
     chosen = {settings[column] for column in ("cover_id", "header_id") if settings.get(column) is not None}
@@ -197,34 +197,36 @@ def _save(library, asker, collection_id, changes, publish, withheld):
     return {"id": collection_id, "changed": changed, "published": published}
 
 
-def publish(library, asker, collection_id, changes=None, withheld=None):
-    """The asker's album of their collection published, made first when there is none, with `changes` (as `edit`)."""
-    return _save(library, asker, collection_id, changes or {}, True, withheld)
+def publish(library, asker, collection_id, changes=None, withheld=None, admin=False):
+    """The asker's album of their collection published, made first when there is none, with `changes` (as `edit`).
+    `admin`: may the asker's session act as the admin (module doc)."""
+    return _save(library, asker, collection_id, changes or {}, True, withheld, admin)
 
 
-def edit(library, asker, collection_id, changes, withheld=None):
+def edit(library, asker, collection_id, changes, withheld=None, admin=False):
     """The asker's album of their collection changed, or made as a draft (Save draft): `changes` {title, description,
     cover, header (photo ids of the album, or null: its first photo), header_y (0-100), header_style, visibility,
     slideshow, people, download (true or false), shelves: [shelf ids] (exactly those it sits on)}, each optional."""
-    return _save(library, asker, collection_id, changes, False, withheld)
+    return _save(library, asker, collection_id, changes, False, withheld, admin)
 
 
-def unpublish(library, asker, collection_id):
-    """{id, changed, published: false}: the album back to a draft, its owner's alone again."""
-    asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
+def unpublish(library, asker, collection_id, admin=False):
+    """{id, changed, published: false}: the album back to a draft, its owner's alone again; any admin's to do, also
+    to an album of someone who is the admin no longer."""
+    asker, key = collections.owner_of(asker), library.file_key
 
     def drafted(conn):
-        _may(conn, asker, key, collection_id, OWN, people)
+        _may(conn, asker, key, collection_id, UNPUBLISH, admin=admin)
         return store.set_published(conn, collection_id, None, _now())
     return {"id": collection_id, "changed": store.write(collections.file_of(library), drafted), "published": False}
 
 
-def shelves(library, asker, op, shelf=None, name=None, order=None):
+def shelves(library, asker, op, shelf=None, name=None, order=None, admin=False):
     """{changed, id, shelves: [{id, name}] in order}: the library's shelves changed, the admin's: `op` "create" (`name`;
     `id` the new shelf's), "rename" (`shelf`, `name`), "order" (`order`: every shelf's id, in the order wanted) or
     "delete" (`shelf`: its albums stay, on their other shelves or under More albums)."""
     asker, key = collections.owner_of(asker), library.file_key
-    _may_publish(_people(library), asker)
+    _may_publish(admin)
     if op in ("create", "rename"):
         name = _text(name, MOST_SHELF_NAME, SHELF_NAME)
     if op in ("rename", "delete") and not collections.an_id(shelf):
@@ -272,16 +274,15 @@ def _first(chosen, ids, there):
     return chosen if chosen in there else (ids[0] if ids else None)
 
 
-def listed(library, asker, withheld=None):
-    """{shelves: [{id, name, albums}], more: [album], drafts: [album], may_publish}: the library's albums the asker may
+def listed(library, asker, withheld=None, admin=False):
+    """{shelves: [{id, name, albums}], more: [album], drafts: [album]}: the library's albums the asker may
     see, published, on each shelf in order and the rest under "More albums" (newest published first), and the asker's
-    own drafts (newest changed first); a shelf holding none they may see is left out but for the admin, who keeps the
-    shelves. An album: {id, title, count, first, last (days taken), cover: its card or null, live: does its collection
+    own drafts (newest changed first); a shelf holding none they may see is left out but for the admin (`admin`, the
+    session's), who keeps the shelves. Whether the asker may publish is /api/me's `can`, not told here. An album: {id, title, count, first, last (days taken), cover: its card or null, live: does its collection
     hold a folder, mine; to its owner also visibility and published}. One of someone else's holding nothing the asker
     may see is not listed."""
     asker, key = collections.owner_of(asker), library.file_key
-    people = _people(library)
-    person, admin = _person(people, asker), _admin(people, asker)
+    person = _person(_people(library), asker)
     family = person is not None and collections.in_library(person, key)
 
     def read(cursor):
@@ -322,7 +323,7 @@ def listed(library, asker, withheld=None):
     return {"shelves": [{"id": shelf, "name": name, "albums": [card(published[each]) for each in shelved.get(shelf, [])]}
                         for shelf, name in rows if admin or shelved.get(shelf)],
             "more": [card(album) for album in newest if album["collection_id"] not in on_a_shelf],
-            "drafts": [card(album) for album in drafts], "may_publish": admin}
+            "drafts": [card(album) for album in drafts]}
 
 
 def opened(library, asker, collection_id, withheld=None):
