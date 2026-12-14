@@ -150,6 +150,8 @@ NEEDS = {
     # withhold; publishing, editing and shelves are the admin's (decision A-1), the album's owner's in the service.
     **_each(VIEW, "/api/albums /api/albums/one /api/albums/download"),
     **_each(ADMIN, "/api/albums/publish /api/albums/edit /api/albums/unpublish /api/albums/shelves", "POST"),
+    # Picked for you (the editor's Change and Pick again): the album's photos best first, the admin's as every change.
+    **_each(ADMIN, "/api/albums/suggest"),
     # The person's own account (tagpup/web/account_routes.py): the My account page, their name, email and password,
     # and their other devices signed out; always the session's own, never a person the body names.
     **_each(VIEW, "/account /api/account"),

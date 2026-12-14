@@ -11,7 +11,7 @@ import math
 import os
 import stat
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageStat
 
 from tagpup.core import orientation, paths
 from tagpup.files import shares
@@ -514,6 +514,30 @@ def from_jpeg(data):
         if not _decoder_failed(error):
             raise
         raise damage(data, error) from error
+
+
+#: The longer side a picture is measured at by `looks`, so thumbnails of any size are measured alike.
+LOOKS_SIDE = 256
+#: The Laplacian's kernel: a picture's edges, whose spread is how sharp it is.
+_EDGES = ImageFilter.Kernel((3, 3), (0, 1, 0, 1, -4, 1, 0, 1, 0), scale=1, offset=128)
+
+
+def looks(data):
+    """(sharpness, brightness, contrast, (width, height)) of JPEG bytes -- a photo's thumbnail, a clip's poster -- its
+    grey picture at most LOOKS_SIDE on a side: sharpness the variance of its Laplacian (a blurred picture has weak
+    edges), brightness its mean (0-255), contrast the spread of that, and its size before it was made smaller. What
+    Picked for you reads of a photo's look (tagpup.services.albums). Raises Unreadable when the bytes do not decode."""
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            size = img.size
+            grey = img.convert("L")
+            grey.thumbnail((LOOKS_SIDE, LOOKS_SIDE))
+    except Exception as error:
+        if not _decoder_failed(error):
+            raise
+        raise damage(data, error) from error
+    tone = ImageStat.Stat(grey)
+    return ImageStat.Stat(grey.filter(_EDGES)).var[0], tone.mean[0], tone.stddev[0], size
 
 
 #: What a fingerprint is a hash of, as a bake and a library's fingerprint row name it (docs/PHASE6_DESIGN.md, section 7):

@@ -902,6 +902,22 @@ def card_rows(conn, photo_ids):
     return found
 
 
+def pick_rows(conn, photo_ids):
+    """{photo id: (path as the row holds it, kind, width, height)} of those of `photo_ids` that have a row: what Picked
+    for you reads of a photo besides its faces and vector (tagpup.services.albums.suggest), a chunk of CHUNK at a time
+    by the primary key, never a BLOB. The path is the row's own spelling, which a kept thumbnail is found by
+    (tagpup.services.thumbnails.kept), never looked at."""
+    found = {}
+    ids = list(photo_ids)
+    for start in range(0, len(ids), CHUNK):
+        chunk = ids[start:start + CHUNK]
+        for photo_id, path, kind, width, height in conn.execute(
+                "SELECT id, path, kind, width, height FROM photos WHERE id IN (%s)" % ",".join("?" * len(chunk)),
+                chunk):
+            found[photo_id] = (path, kind, width, height)
+    return found
+
+
 def photo_id_of(conn, photo_path):
     """The id of the photo whose row is at `photo_path` (any spelling the filesystem treats as one: paths.sql_equals), or
     None: one seek of the path index. None too for a photo a viewer's connection withholds."""
