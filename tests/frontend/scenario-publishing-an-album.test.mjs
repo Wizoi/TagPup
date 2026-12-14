@@ -3,7 +3,9 @@
  * web/tagpup/album-editor.js). Publish as album on a collection's tile opens the editor writing nothing, its fields in
  * the mockup's order, the preview showing People: the title is checked as it is typed, a cover is changed from the album's photos, the header style switched,
  * the preview follows; rapid clicks on Publish make one request at a time, and Publish sends only what was changed, then
- * opens the album. A viewer opening an editor's address sees the album as family do. Fictional names only.
+ * opens the album. A viewer opening an editor's address sees the album as family do. Who can see it: Passcode shows a
+ * passcode field checked as typed and sends it with Publish; a published Unlisted album shows its link with Copy, and
+ * back to Family it is gone after the save. Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -52,7 +54,7 @@ describe("Publishing an album", () => {
     assert.deepEqual([...ctx.editor.querySelectorAll(".album-form-part > h2")].map((h) => h.firstChild.textContent),
       ["From", "Title", "Cover", "Header", "Header style", "Description", "Shelves", "Who can see it", "Show on the album"], "the mockup's order");
     assert.deepEqual([...ctx.editor.querySelectorAll(".album-seen input")].map((r) => [r.value, r.checked, r.disabled]),
-      [["family", true, false], ["unlisted", false, true], ["passcode", false, true]]);
+      [["family", true, false], ["unlisted", false, false], ["passcode", false, false]]);
     assert.equal(ctx.editor.querySelector(".album-preview .album-person-name").textContent, "Tern Holloway", "the preview shows People");
     const header = ctx.editor.querySelector(".album-preview .album-header");
     assert.equal(ctx.editor.hidden, false);
@@ -83,6 +85,45 @@ describe("Publishing an album", () => {
     assert.equal(sent.header_style, "fade");
     assert.ok(!("download" in sent), "only what was changed is sent");
     assert.equal(ctx.window.location.hash, "#albums?album=1", "Publish opens the album");
+  });
+
+  test("Passcode asks a passcode checked as typed and sends it with Publish", async (t) => {
+    const ctx = await open(t, { hash: "#albums?album=1&edit" });
+    assert.equal(ctx.editor.querySelector(".album-passcode"), null, "no field for a family album");
+    const passcode = ctx.editor.querySelector('.album-seen input[value="passcode"]');
+    passcode.checked = true;
+    passcode.dispatchEvent(new ctx.window.Event("change"));
+    await flush(ctx.window, 5);
+    const field = ctx.editor.querySelector(".album-passcode");
+    assert.ok(field, "Passcode shows its field");
+    field.value = "tide";
+    field.dispatchEvent(new ctx.window.Event("input"));
+    assert.match(ctx.editor.querySelector(".album-passcode + .album-problem").textContent, /6 to 64/);
+    assert.ok(ctx.button("Publish").disabled, "a short passcode holds Publish");
+    field.value = "harbor-lights";
+    field.dispatchEvent(new ctx.window.Event("input"));
+    assert.equal(ctx.button("Publish").disabled, false);
+    ctx.server.on("/api/albums/publish", { id: 1, changed: 2, published: true });
+    await ctx.press(ctx.button("Publish"));
+    const sent = ctx.server.lastBody("/api/albums/publish");
+    assert.deepEqual([sent.visibility, sent.passcode], ["passcode", "harbor-lights"]);
+  });
+
+  test("a published Unlisted album shows its link with Copy, gone once saved back to Family", async (t) => {
+    const link = { id: 9, path: "/s/QQQ", address: "https://pup.example.net/s/QQQ", note: null };
+    let opened = { ...DRAFT, published: true, saved: true, visibility: "unlisted", link };
+    const ctx = await open(t, { hash: "#albums?album=1&edit", opened: () => opened });
+    assert.equal(ctx.editor.querySelector(".share-address").value, "https://pup.example.net/s/QQQ");
+    assert.ok(ctx.button("Copy"), "Copy beside it");
+    const family = ctx.editor.querySelector('.album-seen input[value="family"]');
+    family.checked = true;
+    family.dispatchEvent(new ctx.window.Event("change"));
+    await flush(ctx.window, 5);
+    assert.equal(ctx.editor.querySelector(".share-address"), null, "Family: no link shown");
+    opened = { ...opened, visibility: "family", link: null };
+    await ctx.press(ctx.button("Save changes"));
+    assert.equal(ctx.server.lastBody("/api/albums/edit").visibility, "family");
+    assert.equal(ctx.editor.querySelector(".share-address"), null, "the server's answer read again: no link");
   });
 
   test("rapid clicks on Publish make one request at a time", async (t) => {
