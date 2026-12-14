@@ -1,7 +1,7 @@
 /**
  * The phone's way to the person's own account (web/signin/account.html, where Sign out is too): their picture, the
  * initial of their name in a circle, at the top right of the Albums screen (docs/plans/albums.md: the owner moved it off
- * the bar of tabs, 2026-12-14). Shown at the remote door only, once /api/me has said who is signed in (web/common/me.js,
+ * the bar of tabs, 2026-12-13). Shown at the remote door only, once /api/me has said who is signed in (web/common/me.js,
  * `tagpup:me`); this PC's own door has no account. It is a link to a page of its own, never a screen; on an album open
  * it is not shown (mobile.css), the album's header having the top.
  */

@@ -65,7 +65,7 @@ NOT_YET = "An album is seen by family only, for now: links come later"
 ONE_DOWNLOAD = "A download of yours is under way: when it has finished, ask again."
 NO_DOWNLOAD = "This album is not offered for download"
 
-#: The header's styles (full: the default, owner 2026-12-14), the visibilities taken now (cut 4 adds the link's two),
+#: The header's styles (full: the default, owner 2026-12-13), the visibilities taken now (cut 4 adds the link's two),
 #: and the page's switches, each on by default.
 STYLES = ("full", "fade", "color")
 VISIBILITIES = ("family",)

@@ -1,6 +1,6 @@
 /**
  * The phone page's bar of tabs (docs/plans/phone-redesign.md, "The three screens"): Albums first (mobile-albums.js,
- * docs/plans/albums.md cut 4, the owner 2026-12-14; the person's account is its picture at the top of Albums), Today
+ * docs/plans/albums.md cut 4, the owner 2026-12-13; the person's account is its picture at the top of Albums), Today
  * (mobile-today.js, docs/plans/on-this-day.md cut 6; the page still opens on it), Recent (mobile-recent.js, docs/plans/recent-redesign.md cut B; beside Today, the owner
  * 2026-12-12, so new photos are a tap away), Library (Browse) and Collections (mobile-collections.js, docs/plans/collections.md
  * cut 3), at the bottom where a thumb reaches them. The Grid has no tab of its own (the owner, 2026-12-12: Photos was the

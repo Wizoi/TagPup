@@ -1,7 +1,7 @@
 /**
  * Owner scenario: on the phone page (web/tagpup/mobile.html, docs/plans/phone-redesign.md cut 1) the owner moves
  * between its screens by the bar of tabs at the foot of the screen (web/tagpup/mobile-tabs.js): Albums first
- * (mobile-albums.js, docs/plans/albums.md cut 4, the owner 2026-12-14; what it shows is scenario-looking-at-albums-on-the-phone's), Today (mobile-today.js,
+ * (mobile-albums.js, docs/plans/albums.md cut 4, the owner 2026-12-13; what it shows is scenario-looking-at-albums-on-the-phone's), Today (mobile-today.js,
  * docs/plans/on-this-day.md cut 6), Recent beside it (mobile-recent.js, docs/plans/recent-redesign.md cut B; what it shows is
  * scenario-recent-on-the-phone's), Library (Browse) and Collections. The Grid has no tab of its own (the owner, 2026-12-12):
  * Library's All photos opens it on the whole library, newest first, and Library is lit over it; its Filter is the chip

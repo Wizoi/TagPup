@@ -33,7 +33,7 @@ named in the plan's own status line. This table is the one place to read what is
 
 | Plan | Status | What remains |
 |---|---|---|
-| [albums.md](albums.md) | approved 2026-12-14, building | cuts 1-4 |
+| [albums.md](albums.md) | approved 2026-12-13, building | cuts 1-4 |
 | [advanced-filtering.md](advanced-filtering.md) | shelved after cut 1 (owner, 2026-12-09) | nothing, unless the owner asks again |
 | [bulk-write-connections.md](bulk-write-connections.md) | built | nothing |
 | [camera-column.md](camera-column.md) | built | nothing |
