@@ -627,12 +627,15 @@ def originals_zip(files):
 def pictures_zip(pictures):
     """The bytes of a ZIP of public pictures, made as it is sent (_sent_zip), one at a time: `pictures` [(name, make)],
     make() the picture's bytes (a public link's, stripped: never a file of the library), or NotFound or Unavailable for
-    one not there now, named in NOT_INCLUDED. Each entry carries its name and NO_TIME alone."""
+    one not there now, named in NOT_INCLUDED; any other error of make() is named there too (and logged by its kind),
+    never the ZIP cut short. Each entry carries its name and NO_TIME alone."""
     def entries():
         for name, make in pictures:
             try:
                 data = make()
-            except (NotFound, Unavailable):
+            except Exception as error:   # a stream begun is never broken: what it could not make, its note names
+                if not isinstance(error, (NotFound, Unavailable)):
+                    logger.warning("A picture of a ZIP could not be made: %s", type(error).__name__)
                 yield name, None, NOT_MADE
                 continue
             info = zipfile.ZipInfo(name, NO_TIME)
