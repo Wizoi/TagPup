@@ -1,17 +1,20 @@
 """Picked for you (Views, V50; docs/plans/albums.md, cut 3): the admin's album's photos best first for its cover and its
-header, through GET /api/albums/suggest and Publish at the remote door, each test in a home of its own through Flask's
-test client. The photo with three faces the detector is sure of, sharp and bright, comes first with its reason; a
-header's wide photo first; the prompt's vector made once by the Suggest model through the runtime and kept beside the
-collections file, never again; the album's photos on a share that is away (no thumbnail kept) and a library with no
-photo vectors still answer, and ask no model; the graphics card held by an index cuts the wait short and the scores go
-without the prompt; a photo with the hidden tag is never suggested; Publish writes the top suggestion as the album's
-choice, once, and keeps what the owner chose; two tabs asking Pick again get one answer and one prompt made; an album
-of thousands scores at most 200, spread over its days. Rows are seeded as the indexer stores them; the model is a
+header, both in one answer of GET /api/albums/suggest, and Publish at the remote door, each test in a home of its own
+through Flask's test client. The photo with three faces the detector is sure of, sharp and bright, comes first with its
+reason; a header's wide photo first; the sample scored once and the thumbnail cache's shard listed once for both; the
+prompt's vector made once, after the answer, by the Suggest model through the runtime and kept beside the collections
+file, never again; the answer never waits for the model to load; the album's photos on a share that is away (no
+thumbnail kept) and a library with no photo vectors still answer, and ask no model; the graphics card held by an index
+cuts the making short and nothing is kept; a prompt file left half written is none kept and made again; a photo with
+the hidden tag is never suggested; Publish writes the top suggestion as the album's choice, once, keeps what the owner
+chose, and picks for a cover sent as null; two tabs asking Pick again get one answer and one prompt made; an album of
+thousands scores at most 200, spread over its days. Rows are seeded as the indexer stores them; the model is a
 stand-in; fictional names only.
 """
 import os
 import random
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -27,6 +30,7 @@ import face_rows  # noqa: E402
 import photo_rows  # noqa: E402
 
 from tagpup import config  # noqa: E402
+from tagpup.files import images, thumbs  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import albums, collections, thumbnails  # noqa: E402
@@ -51,8 +55,11 @@ class Clip:
     def __init__(self, device=None):
         self.device = device
         self.prompts = []
+        self.loading = None   # an Event the model's load waits on, when a test holds it
 
     def embed_text(self, text):
+        if self.loading is not None:
+            assert self.loading.wait(10), "the test never let the model load"
         self.prompts.append(text)
         return axis(0).tolist()
 
@@ -92,6 +99,14 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         self.assertEqual(1, self.post(self.warden, "/add", {"id": self.album,
                                                              "photos": [self.ids["Shore/vault.jpg"]]})[1]["added"])
         self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        self.addCleanup(self.prompt_settled)
+
+    def prompt_settled(self):
+        """The prompt's vector made, or given up, by the thread an ask started (albums._make_prompt_later)."""
+        maker = albums._prompt_maker
+        if maker is not None:
+            maker.join(10)
+            self.assertFalse(maker.is_alive(), "the prompt's thread ended")
 
     def app(self, *args, **kwargs):
         # The process's models as the runtime builds them, CLIP stood in for: no test loads a model.
@@ -128,15 +143,15 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         for photo_id in self.party_ids.values():
             thumbnails.serve(self.library, photo_id, config.locate_ffmpeg)
 
-    def suggested(self, which, client=None, base_url=REMOTE):
+    def suggested(self, client=None, base_url=REMOTE):
         reply = (client or self.warden).get("/library/api/albums/suggest", base_url=base_url,
-                                            query_string={"id": str(self.album), "for": which})
+                                            query_string={"id": str(self.album)})
         return reply.status_code, reply.get_json()
 
     def picks(self, which, **kwargs):
-        status, body = self.suggested(which, **kwargs)
+        status, body = self.suggested(**kwargs)
         self.assertEqual(200, status, body)
-        return [(pick["id"], pick["reason"]) for pick in body["picks"]]
+        return [(pick["id"], pick["reason"]) for pick in body[which]]
 
     def prompt_file(self):
         return os.path.join(os.path.dirname(collections.file_of(self.library)), "album-prompt.json")
@@ -150,10 +165,53 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         self.assertNotIn("face", reasons[self.party_ids["candles"]],
                          "a face the detector is unsure of and an excluded face count for nothing")
         self.assertIn("dark", reasons[self.party_ids["candles"]])
+        self.prompt_settled()
         self.assertEqual([albums.PROMPT], self.clip.prompts, "the prompt's vector made by the Suggest model")
         self.assertTrue(os.path.exists(self.prompt_file()), "and kept beside the collections file")
-        self.assertEqual(picks, self.picks("cover"))
+        again = self.picks("cover")
+        self.assertEqual((picks[0], dict(picks)), (again[0], dict(again)))
+        self.prompt_settled()
         self.assertEqual([albums.PROMPT], self.clip.prompts, "never made again: the kept one is read")
+
+    def test_the_answer_never_waits_for_the_model_to_load_and_a_later_ask_has_the_prompt(self):
+        self.thumbs_kept()
+        self.clip.loading = threading.Event()
+        try:
+            started = time.monotonic()
+            status, body = self.suggested()
+            self.assertEqual(200, status, body)
+            self.assertLess(time.monotonic() - started, 5, "answered while the model was still loading")
+            self.assertEqual(self.party_ids["cake"], body["cover"][0]["id"], "the faces and the picture still pick")
+            self.assertFalse(os.path.exists(self.prompt_file()), "the prompt is not made yet")
+        finally:
+            self.clip.loading.set()
+        self.prompt_settled()
+        self.assertEqual([albums.PROMPT], self.clip.prompts, "made after the answer")
+        self.assertTrue(os.path.exists(self.prompt_file()), "and kept for a later ask")
+
+    def test_one_answer_scores_the_sample_once_for_both_and_lists_each_shard_once(self):
+        self.thumbs_kept()
+        looked, listed = [], []
+        looks, listdir = images.looks, os.listdir
+
+        def counted_looks(picture):
+            looked.append(1)
+            return looks(picture)
+
+        def counted_listdir(folder):
+            listed.append(folder)
+            return listdir(folder)
+        with mock.patch.object(images, "looks", counted_looks), mock.patch.object(thumbs.os, "listdir", counted_listdir):
+            status, body = self.suggested()
+        self.assertEqual(200, status, body)
+        self.assertEqual(self.party_ids["cake"], body["cover"][0]["id"])
+        self.assertEqual(self.party_ids["lawn"], body["header"][0]["id"])
+        self.assertEqual(3, len(looked), "each of the three photos family see looked at once, for cover and header")
+        self.assertEqual(len(listed), len(set(listed)), "each shard listed once")
+        looked.clear()
+        with mock.patch.object(images, "looks", counted_looks):
+            self.assertEqual(200, self.album_post("/publish", {"id": self.album})[0])
+        self.assertEqual(3, len(looked), "Publish scores once for both too")
 
     def test_the_header_puts_the_wide_photo_first(self):
         self.thumbs_kept()
@@ -178,25 +236,25 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
             conn.close()
         self.thumbs_kept()
         self.assertEqual(self.party_ids["cake"], self.picks("cover")[0][0])
+        self.prompt_settled()
         self.assertEqual([], self.clip.prompts, "nothing to hold against the prompt: no model asked")
 
-    def test_the_card_held_by_an_index_cuts_the_wait_short_and_scores_without_the_prompt(self):
+    def test_the_card_held_by_an_index_cuts_the_making_short_and_the_next_ask_makes_it(self):
         self.clip.device = "cuda"
         index_card = gpu.Card(self.card_folder, poll=0.02)
         self.addCleanup(index_card.close)
         index = index_card.hold("indexing Regatta (harbour)")
         try:
             with mock.patch.object(albums, "PROMPT_WAIT", 0.2):
-                started = time.monotonic()
                 picks = self.picks("cover")
-                waited = time.monotonic() - started
+                self.prompt_settled()
         finally:
             index.release()
-        self.assertLess(waited, 5, "the wait for the card is cut at PROMPT_WAIT")
         self.assertEqual(self.party_ids["cake"], picks[0][0], "the faces still pick")
-        self.assertEqual([], self.clip.prompts, "the model never ran")
+        self.assertEqual([], self.clip.prompts, "the model never ran: the wait for the card cut at PROMPT_WAIT")
         self.assertFalse(os.path.exists(self.prompt_file()), "nothing kept")
         self.picks("cover")
+        self.prompt_settled()
         self.assertEqual([albums.PROMPT], self.clip.prompts, "the index ended: the next ask makes it")
 
     def test_a_photo_with_the_hidden_tag_is_never_suggested_and_a_viewer_may_not_ask(self):
@@ -204,11 +262,9 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         for which in (albums.COVER, albums.HEADER):
             self.assertNotIn(self.ids["Shore/vault.jpg"], [photo_id for photo_id, _reason in self.picks(which)],
                              "not even to the admin, who sees it: a pick is shown to family")
-        self.assertEqual(403, self.suggested("cover", client=self.wren)[0], "the admin's, as every album change")
-        none = self.warden.get("/library/api/albums/suggest", base_url=REMOTE,
-                               query_string={"id": "999999", "for": "cover"})
+        self.assertEqual(403, self.suggested(client=self.wren)[0], "the admin's, as every album change")
+        none = self.warden.get("/library/api/albums/suggest", base_url=REMOTE, query_string={"id": "999999"})
         self.assertEqual(404, none.status_code, "no such collection of theirs")
-        self.assertEqual(400, self.suggested("poster")[0])
 
     def test_publish_writes_the_top_suggestion_once_and_keeps_what_the_owner_chose(self):
         self.thumbs_kept()
@@ -238,16 +294,23 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         self.assertEqual(self.party_ids["cake"], self.picks("cover")[0][0], "Picked for you still answers")
         status, body = self.album_post("/publish", {"id": self.album})
         self.assertEqual((200, True), (status, body.get("published")), body)
+        self.prompt_settled()
         self.assertEqual([albums.PROMPT], self.clip.prompts, "the vector made again")
         self.picks("cover")
+        self.prompt_settled()
         self.assertEqual([albums.PROMPT], self.clip.prompts, "and kept whole this time")
 
     def test_two_tabs_asking_pick_again_get_one_answer_and_one_prompt_made(self):
         self.thumbs_kept()
         other_tab, _ = self.signed_in("warden")
-        first, second = self.picks("cover"), self.picks("cover", client=other_tab)
+        self.clip.loading = threading.Event()
+        try:
+            first, second = self.picks("cover"), self.picks("cover", client=other_tab)
+        finally:
+            self.clip.loading.set()
         self.assertEqual(first, second)
-        self.assertEqual([albums.PROMPT], self.clip.prompts)
+        self.prompt_settled()
+        self.assertEqual([albums.PROMPT], self.clip.prompts, "one prompt made, the second tab's ask starting none")
 
     def test_an_album_of_thousands_scores_at_most_200_spread_over_its_days(self):
         ids = list(range(1, 3001))

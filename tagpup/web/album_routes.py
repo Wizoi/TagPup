@@ -8,8 +8,9 @@ publish {id, ...changes}, edit {id, ...changes} (Save draft), unpublish {id}, sh
 admin's (decision A-1), the album's owner's in the service. Whether the asker is the admin is the session's (`_admin`),
 handed to the service: the door and the service ask one thing. GET /api/albums/download?id= (Download): a ZIP of the
 originals the asker may see, streamed as it is made, one at a time a person (albums.download). GET
-/api/albums/suggest?id=&for=cover|header (Picked for you, the editor's Change and Pick again): the admin's, the album's
-photos best first (albums.suggested), the prompt's vector made, the first time, by the process's runtime.
+/api/albums/suggest?id= (Picked for you, the editor's Change and Pick again): the admin's, the album's photos best first
+for its cover and for its header in one answer (albums.suggested), the prompt's vector made after the first answer, on a
+thread of its own, by the process's runtime.
 """
 import os
 import time
@@ -98,8 +99,9 @@ def album_shelves():
 
 
 def _prompt(library):
-    """What makes Picked for you's prompt vector (albums.suggest): Suggest's model through the process's runtime
-    (tagpup.runtime.Runtime.text_vector), its wait for the graphics card cut at albums.PROMPT_WAIT."""
+    """What makes Picked for you's prompt vector (albums.suggest, on its own thread after the answer): Suggest's model
+    through the process's runtime (tagpup.runtime.Runtime.text_vector), its wait for the graphics card cut at
+    albums.PROMPT_WAIT."""
     runtime = state.runtime()
 
     def made(text):
@@ -112,8 +114,8 @@ def _prompt(library):
 @routes.get("/api/albums/suggest")
 def album_suggest():
     library = state.require()
-    return _answered(lambda: albums.suggested(library, actor.login(), _id(request.args.get("id")),
-                                              request.args.get("for"), admin=_admin(), prompt=_prompt(library)))
+    return _answered(lambda: albums.suggested(library, actor.login(), _id(request.args.get("id")), admin=_admin(),
+                                              prompt=_prompt(library)))
 
 
 @routes.get("/api/albums/download")

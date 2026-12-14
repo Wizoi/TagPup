@@ -1,6 +1,7 @@
 /**
  * Owner scenario (V50): Picked for you in the album editor (docs/plans/albums.md, cut 3; web/tagpup/album-editor.js).
- * A cover and header not chosen are filled with the server's top suggestion, said under each with its reason, and sent
+ * The editor is drawn before the suggestions arrive (one ask answers both), a title typed meanwhile keeping its place;
+ * a cover and header not chosen are filled with the server's top suggestion, said under each with its reason, and sent
  * with Publish; Change lists the album's photos best first, the top three marked Suggested with why, and By date in the
  * album's order; Pick again pressed fast is one ask at a time and fills both; a chosen cover is kept; suggestions that
  * cannot be read leave the editor as it was. Fictional names only.
@@ -25,7 +26,7 @@ const PICKS = {
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 
-async function open(t, { opened = DRAFT, suggest = (url) => ({ for: asked(url, "for"), picks: PICKS[asked(url, "for")] }), status = 200 } = {}) {
+async function open(t, { opened = DRAFT, suggest = () => ({ ...PICKS, scored: 4, count: 4 }), status = 200 } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
@@ -81,8 +82,28 @@ describe("Picking an album's cover", () => {
     click(ctx.window, again);
     click(ctx.window, again);
     await flush(ctx.window, 10);
-    assert.equal(ctx.server.urls().filter((u) => /\/api\/albums\/suggest/.test(u)).length - before, 2, "one ask of each, however fast");
+    assert.equal(ctx.server.urls().filter((u) => /\/api\/albums\/suggest/.test(u)).length - before, 1, "one ask for both, however fast");
     assert.deepEqual(pickedLines(ctx.editor).map(([which]) => which), ["cover", "header"]);
+  });
+
+  test("the editor is drawn before the suggestions arrive, and a title typed meanwhile keeps its place", async (t) => {
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    const ctx = await open(t, { suggest: () => held });
+    assert.ok(ctx.button("Publish"), "drawn while the suggestions are still asked");
+    assert.deepEqual(pickedLines(ctx.editor), []);
+    assert.equal(ctx.server.urls().filter((u) => /\/api\/albums\/suggest/.test(u)).length, 1, "one ask for cover and header");
+    const title = ctx.editor.querySelector("input.album-field");
+    title.focus();
+    title.value = "Harbor summer days";
+    title.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+    title.setSelectionRange(6, 6);
+    answer({ ...PICKS, scored: 4, count: 4 });
+    await flush(ctx.window, 10);
+    assert.deepEqual(pickedLines(ctx.editor).map(([which]) => which), ["cover", "header"], "filled when they arrive");
+    const typing = ctx.document.activeElement;
+    assert.equal(typing, ctx.editor.querySelector("input.album-field"), "the title still being typed in");
+    assert.deepEqual([typing.value, typing.selectionStart], ["Harbor summer days", 6]);
   });
 
   test("suggestions that cannot be read leave the editor as it was", async (t) => {

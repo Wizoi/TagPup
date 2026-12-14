@@ -8,8 +8,9 @@
  * sending what was changed; a reply settles only what it sent, so an edit typed meanwhile stays to send. Publish as
  * album (a collection's, a folder's: collections-page.js, collections-add.js) and New album open this editor on the
  * collection: the server answers a collection not yet an album with its defaults (`saved: false`), and nothing is
- * written until Save draft or Publish. Picked for you (cut 3): a cover or header not chosen is filled with the server's
- * top suggestion (/api/albums/suggest), said under it with its reason; Pick again asks again and fills both; Change
+ * written until Save draft or Publish. Picked for you (cut 3): the editor is drawn first, then a cover or header not
+ * chosen (and not changed meanwhile) is filled with the server's top suggestion when it arrives (/api/albums/suggest,
+ * both in one answer), said under it with its reason; Pick again asks again and fills both; Change
  * lists the album's photos best first, the top SUGGESTED marked with why, or By date. Suggestions that cannot be read
  * leave the editor as it was, saying nothing.
  */
@@ -41,7 +42,7 @@ const PICKING = Object.freeze({ name: 'album pick again' });
 /** How many of the best first are marked Suggested in Change. */
 const SUGGESTED = 3;
 const WHICH = Object.freeze(['cover', 'header']);
-const suggestPath = (id, which) => `/api/albums/suggest?id=${encodeURIComponent(id)}&for=${which}`;
+const suggestPath = (id) => `/api/albums/suggest?id=${encodeURIComponent(id)}`;
 
 /** Collection `id`'s album editor, on its album or, for a collection not yet one, its defaults: nothing written. */
 export const publishAsAlbum = (id) => Promise.resolve(showHash(albumHash(id, true)));
@@ -97,12 +98,12 @@ function paintSaves() {
  * `edit.picks` {cover, header} each [{id, reason}] best first. Resolves false, keeping what was, when they cannot be read.
  */
 function readPicks(edit) {
-    return Promise.all(WHICH.map(which => readAlbums(suggestPath(edit.id, which)))).then(replies => {
-        const wanted = [...new Set(replies.flatMap(reply => reply.picks.map(pick => pick.id)))].filter(id => !state.albums.cards.has(id));
+    return readAlbums(suggestPath(edit.id)).then(reply => {
+        const wanted = [...new Set(WHICH.flatMap(which => reply[which].map(pick => pick.id)))].filter(id => !state.albums.cards.has(id));
         return (wanted.length ? readCards(wanted) : Promise.resolve({ cards: [] })).then(read => {
             if (state.albums.edit !== edit) return false;
             read.cards.forEach(card => state.albums.cards.set(card.id, card));
-            WHICH.forEach((which, n) => { edit.picks[which] = replies[n].picks; });
+            WHICH.forEach(which => { edit.picks[which] = reply[which]; });
             return true;
         });
     }).catch(() => false);
@@ -340,6 +341,18 @@ function drawEditor() {
     paintFoot();
 }
 
+/** The editor drawn again, a title or description being typed keeping its place (the picks arriving mid-word). */
+function redrawKeepingTyping() {
+    const fields = () => [...albumsById('album-editor').querySelectorAll('.album-field')];
+    const typing = fields().indexOf(document.activeElement);
+    const at = typing >= 0 ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    drawEditor();
+    if (typing < 0) return;
+    const field = fields()[typing];
+    field.focus();
+    field.setSelectionRange(...at);
+}
+
 /** The editor of album `id` (the person's own; another's opens as family see it): it, a page of its photos and the shelves read. */
 export function openEditor(id) {
     return askAlbums(albumPath(id), (album, asked) => {
@@ -350,11 +363,19 @@ export function openEditor(id) {
         const edit = { id, album, draft, changed: new Set(), problems: {}, shelves: [], picks: { cover: [], header: [] }, pickedFor: {} };
         Object.assign(state.albums, { album, shown: 0, cards: new Map(), edit });
         sayAlbums('');
-        return Promise.all([readMore(asked), readAlbums('/api/albums').catch(() => ({ shelves: [] })), readPicks(edit)]).then(([read, list, picked]) => {
+        // The picks are asked beside the rest but never waited on: the editor is drawn first, and filled when they arrive.
+        const picks = readPicks(edit);
+        return Promise.all([readMore(asked), readAlbums('/api/albums').catch(() => ({ shelves: [] }))]).then(([read, list]) => {
             if (!read || asked !== state.albums.asked) return;
             edit.shelves = list.shelves;
-            if (picked) fillPicks(edit, WHICH.filter(which => !album[`${which}_chosen`] || album[`${which}_moved`]));
             drawEditor();
+            picks.then(picked => {
+                if (!picked || state.albums.edit !== edit) return;
+                const unchosen = WHICH.filter(which => (!album[`${which}_chosen`] || album[`${which}_moved`]) && !edit.changed.has(which));
+                if (!unchosen.length) return;
+                fillPicks(edit, unchosen);
+                redrawKeepingTyping();
+            });
         });
     });
 }

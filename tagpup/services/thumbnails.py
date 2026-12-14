@@ -257,13 +257,8 @@ def kept(library, rows):
     """{photo id: thumbnail bytes} of the photos `rows` names ({photo id: the path its row holds}) whose thumbnail the
     cache keeps: the newest entry of each, whatever its file's stamp now (thumbs.newest), so no file is looked at -- a
     photo on a share that is away is answered from the cache as when it was there. One with none kept is left out;
-    nothing is made (Picked for you, tagpup.services.albums.suggest, scores it without)."""
-    found = {}
-    for photo_id, row_path in rows.items():
-        data = thumbs.newest(library.thumbs, photo_id, _hash_of(row_path))
-        if data is not None:
-            found[photo_id] = data
-    return found
+    nothing is made (Picked for you, tagpup.services.albums.suggest, scores it without). Each shard listed once a call."""
+    return thumbs.newest_each(library.thumbs, {photo_id: _hash_of(row_path) for photo_id, row_path in rows.items()})
 
 
 def ids_of(library, folder):

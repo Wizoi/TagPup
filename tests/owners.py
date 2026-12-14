@@ -265,10 +265,11 @@ SCENARIOS = {
             "editor, the title checked as typed, a cover changed from the album's photos, the style switched and the "
             "preview following; rapid clicks on Publish are one request at a time, only what changed is sent, and the "
             "album opens; a viewer at an editor's address sees the album as family do."),
-    "V50": ("views", "Picked for you: the album's photos best first for its cover and header (faces the detector is sure "
-            "of, sharp, bright, near the prompt; a header wide), with a reason; on a share that is away, in a library "
-            "with no vectors and with the card held by an index it still answers, waiting no longer than PROMPT_WAIT; "
-            "a hidden photo never suggested; Publish writes the top pick once; Pick again from two tabs is one answer."),
+    "V50": ("views", "Picked for you: the album's photos best first for its cover and header in one answer (faces the "
+            "detector is sure of, sharp, bright, near the prompt; a header wide), with a reason, the editor drawn first; "
+            "on a share that is away, in a library with no vectors, with the model still loading or the card held by an "
+            "index it still answers at once, the prompt made afterwards; a hidden photo never suggested; Publish writes "
+            "the top pick once, null meaning pick for me; Pick again from two tabs is one answer."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),

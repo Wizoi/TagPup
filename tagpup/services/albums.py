@@ -22,17 +22,18 @@ at read time, never written. Shelves are a library's, in an order; an album sits
 listed under "More albums". Drafts are their owner's alone. Visibility is `family` only until the album's link is built
 (docs/plans/albums.md, cut 4): `unlisted` and `passcode` are refused until then.
 
-**Picked for you** (`suggest`, cut 3): the album's photos best first for its cover or its header, from what the library
-already holds -- the faces the detector is sure of, how sharp and bright the photo's kept grid thumbnail is (a clip's
+**Picked for you** (`suggest`, cut 3): the album's photos best first for its cover and for its header (one scoring, ranked
+twice), from what the library already holds -- the faces the detector is sure of, how sharp and bright the photo's kept grid thumbnail is (a clip's
 poster; never a file of a share), and how near its photo vector is to a fixed prompt, whose vector the Suggest model
-makes once a model and the home keeps beside the collections file (tagpup.store.prompt_vectors). Each part missing -- no thumbnail kept,
-no vector, the model busy or absent -- is scored without, silently. Suggestions are made from the photos family see (the
+makes once a model and the home keeps beside the collections file (tagpup.store.prompt_vectors). An ask never waits for it:
+none kept, the ask scores without it and the vector is made on a thread of its own afterwards (`_make_prompt_later`), so a
+later ask has it. Each part missing -- no thumbnail kept, no vector, the model busy or absent -- is scored without,
+silently. Suggestions are made from the photos family see (the
 library's hidden tag withheld, whoever asks), so a pick written at Publish is one every family member is shown.
 """
 import datetime
 import logging
 import math
-import os
 import re
 import threading
 
@@ -91,11 +92,12 @@ SURE = 0.7
 BIG_FACE = 0.3
 MOST_FACES = 4
 #: The prompt a photo's vector is held against (its vector kept by tagpup.store.prompt_vectors, one a model key), and how
-#: long an ask waits for the graphics card before it scores without it.
+#: long the thread making it waits for the graphics card before it gives up (the next ask tries again).
 PROMPT = "a sharp, bright photo of smiling people"
 PROMPT_WAIT = 2.0
-#: One prompt made at a time in this process: a second ask meanwhile waits PROMPT_WAIT at most, then reads the file.
-_prompt_making = threading.Lock()
+#: The thread making the prompt's vector, or None: one at a time in this process; an ask meanwhile starts no other.
+_prompt_maker = None
+_prompt_maker_lock = threading.Lock()
 
 
 def _now():
@@ -271,12 +273,8 @@ def _picks_at_publish(library, asker, key, collection_id, settings):
     if not wanted:
         return {}
     ids, taken = _family_sees(library, items).get(collection_id, ([], {}))
-    picks = {}
-    for which, column in wanted:
-        best = suggest(library, ids, which, taken)
-        if best:
-            picks[column] = best[0]["id"]
-    return picks
+    ranked = suggest(library, ids, taken)
+    return {column: ranked[which][0]["id"] for which, column in wanted if ranked[which]}
 
 
 def _family_sees(library, items):
@@ -363,12 +361,10 @@ def _first(chosen, ids, there):
 
 # ---- Picked for you ------------------------------------------------------------------
 
-def suggested(library, asker, collection_id, for_, admin=False, prompt=None):
-    """{for, picks: [{id, score, reason}] best first, scored, count}: the asker's own album's photos (or a collection's
-    not yet one) suggested for its cover or header (`for_`, COVER or HEADER), `suggest`'s; the admin's (A-1), as every
-    change of an album. `prompt`, the route's: makes the prompt's vector when the home keeps none (`suggest`)."""
-    if for_ not in (COVER, HEADER):
-        raise Refused(ONE_THING)
+def suggested(library, asker, collection_id, admin=False, prompt=None):
+    """{cover, header: [{id, score, reason}] best first, scored, count}: the asker's own album's photos (or a
+    collection's not yet one) suggested for its cover and its header, `suggest`'s; the admin's (A-1), as every change of
+    an album. `prompt`, the route's: makes the prompt's vector afterwards when the home keeps none (`suggest`)."""
     asker, key = collections.owner_of(asker), library.file_key
     _may_publish(admin)
 
@@ -380,22 +376,23 @@ def suggested(library, asker, collection_id, for_, admin=False, prompt=None):
         return store.items(cursor, [collection_id])
     ids, taken = _family_sees(library, store.read(collections.file_of(library), items, nothing={})).get(
         collection_id, ([], {}))
-    picks = suggest(library, ids, for_, taken, prompt)
-    return {"for": for_, "picks": picks, "scored": len(picks), "count": len(ids)}
+    ranked = suggest(library, ids, taken, prompt)
+    return dict(ranked, scored=len(ranked[COVER]), count=len(ids))
 
 
-def suggest(library, photo_ids, for_=COVER, taken=None, prompt=None):
-    """[{id, score, reason}]: at most MOST_SCORED of `photo_ids` (a sample spread over their days, `taken` {photo id:
-    photos.taken}), best first for an album's cover or header (`for_`), the photos' own order between equal scores. A
-    score is of the faces the detector is sure of (SURE, not excluded, not in the background) by count and size, how
-    sharp and bright the photo's kept thumbnail is (a clip's poster: thumbnails.kept, never a file), and how near its
-    vector is to PROMPT among those scored; a header weighs WIDE photos first. `reason` says what stands out ("sharp ·
-    bright · 3 faces"). Each part a photo lacks scores nothing, silently. `prompt(text)` -> (model key, vector), the
-    route's (tagpup.runtime.Runtime.text_vector, bounded by PROMPT_WAIT), makes the prompt's vector when the home keeps
-    none for the library's model; without it, or when it fails, the kept one or none."""
+def suggest(library, photo_ids, taken=None, prompt=None):
+    """{COVER: [{id, score, reason}], HEADER: [...]}: at most MOST_SCORED of `photo_ids` (a sample spread over their days,
+    `taken` {photo id: photos.taken}) scored once and ranked best first for an album's cover and for its header, the
+    photos' own order between equal scores. A score is of the faces the detector is sure of (SURE, not excluded, not in
+    the background) by count and size, how sharp and bright the photo's kept thumbnail is (a clip's poster:
+    thumbnails.kept, never a file), and how near its vector is to PROMPT among those scored; the header's ranking weighs
+    WIDE photos first. `reason` says what stands out ("sharp · bright · 3 faces"). Each part a photo lacks scores
+    nothing, silently. The prompt's vector is the home's kept one; none kept, `prompt(text)` -> (model key, vector), the
+    route's (tagpup.runtime.Runtime.text_vector), makes it afterwards on a thread of its own (`_make_prompt_later`)
+    and this ask goes without it: an ask never waits for a model to load."""
     sample = _sample(list(photo_ids), taken or {})
     if not sample:
-        return []
+        return {COVER: [], HEADER: []}
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         rows = store_view.pick_rows(conn, sample)
@@ -406,13 +403,17 @@ def suggest(library, photo_ids, for_=COVER, taken=None, prompt=None):
         conn.close()
     pictures = thumbnails.kept(library, {photo_id: row[0] for photo_id, row in rows.items()})
     near = _nearness(vectors, _prompt_vector(library, model, prompt) if vectors else None)
-    scored = []
-    for n, photo_id in enumerate(sample):
-        if photo_id in rows:
-            score, reason = _score(rows[photo_id], faces.get(photo_id, ()), pictures.get(photo_id), near.get(photo_id),
-                                   for_)
-            scored.append((-score, n, {"id": photo_id, "score": round(score, 3), "reason": reason}))
-    return [each for _score_, _n, each in sorted(scored, key=lambda each: each[:2])]
+    scored = [(n, photo_id) + _score(rows[photo_id], faces.get(photo_id, ()), pictures.get(photo_id), near.get(photo_id))
+              for n, photo_id in enumerate(sample) if photo_id in rows]
+
+    def ranked(header):
+        each = []
+        for n, photo_id, score, said, wide in scored:
+            if header and wide:
+                score, said = score + 1.1, said + ["wide"]   # above every other part together: wide photos first
+            each.append((-score, n, {"id": photo_id, "score": round(score, 3), "reason": " \u00b7 ".join(said)}))
+        return [one for _score_, _n, one in sorted(each, key=lambda one: one[:2])]
+    return {COVER: ranked(False), HEADER: ranked(True)}
 
 
 def _sample(ids, taken, most=MOST_SCORED):
@@ -456,9 +457,9 @@ def _within(value):
     return min(1.0, max(0.0, value))
 
 
-def _score(row, faces, picture, near, for_):
-    """(score, reason) of one photo: its row (path, kind, width, height), its faces [(box, prob)], its kept thumbnail's
-    bytes or None, its nearness to the prompt or None."""
+def _score(row, faces, picture, near):
+    """(score, [what stands out], wide) of one photo: its row (path, kind, width, height), its faces [(box, prob)], its
+    kept thumbnail's bytes or None, its nearness to the prompt or None; `wide` when its picture is WIDE (a header's)."""
     _path, _kind, width, height = row
     size = (width, height) if width and height else None
     sure = [box for box in (images.parse_box(held) for held, prob in faces if prob is None or prob >= SURE)
@@ -479,10 +480,7 @@ def _score(row, faces, picture, near, for_):
         score += 0.15 * near
     if sure:
         said.append("%d face%s" % (len(sure), "" if len(sure) == 1 else "s"))
-    if for_ == HEADER and shape and shape[0] >= WIDE * shape[1]:
-        score += 1.1   # above every other part together: a header lists the wide photos first, as the mockup's
-        said.append("wide")
-    return score, " \u00b7 ".join(said)
+    return score, said, bool(shape and shape[0] >= WIDE * shape[1])
 
 
 def _prompt_file(library):
@@ -497,29 +495,36 @@ def _kept_prompt(library, model):
 
 
 def _prompt_vector(library, model, prompt):
-    """PROMPT's vector under photo model `model`: the home's kept one, else made by `prompt` (one at a time in this
-    process, a wait of PROMPT_WAIT at most) and kept; None when there is none to be had now -- the model busy, absent,
-    on another key, or no `prompt` -- said in the log only: Picked for you goes on without it."""
+    """PROMPT's vector under photo model `model` as the home keeps it, or None; none kept and a `prompt` to make it,
+    made afterwards (`_make_prompt_later`): this ask goes on without it."""
     vector = _kept_prompt(library, model)
-    if vector is not None or prompt is None:
-        return vector
-    if not _prompt_making.acquire(timeout=PROMPT_WAIT):
-        return _kept_prompt(library, model)
-    try:
-        vector = _kept_prompt(library, model)
-        if vector is None:
+    if vector is None and prompt is not None:
+        _make_prompt_later(library, model, prompt)
+    return vector
+
+
+def _make_prompt_later(library, model, prompt):
+    """PROMPT's vector made by `prompt` on a thread of its own and kept, unless one is being made already in this process.
+    Interrupted (the process ends) it keeps nothing, and the next ask starts it again; the model busy (the card's wait
+    cut at PROMPT_WAIT, another set held), absent, on another key or failing keeps nothing either, said in the log."""
+    global _prompt_maker
+
+    def make():
+        try:
+            if _kept_prompt(library, model) is not None:   # another process kept it meanwhile
+                return
             made_for, made = prompt(PROMPT)
             if made_for != model:
-                return None
-            vector = np.asarray(made, dtype=np.float32)
-            if not prompt_vectors.keep(_prompt_file(library), model, PROMPT, vector.tobytes()):
+                return
+            if not prompt_vectors.keep(_prompt_file(library), model, PROMPT, np.asarray(made, dtype=np.float32).tobytes()):
                 logger.info("Picked for you could not keep the prompt's vector: it is made again next time")
-        return vector
-    except Exception as why:   # the model busy (the card's wait cut short, another set held), absent, or failing
-        logger.info("Picked for you goes on without the prompt's vector: %s", why)
-        return None
-    finally:
-        _prompt_making.release()
+        except Exception as why:   # the model busy, absent or failing: the next ask tries again
+            logger.info("Picked for you goes on without the prompt's vector: %s", why)
+    with _prompt_maker_lock:
+        if _prompt_maker is not None and _prompt_maker.is_alive():
+            return
+        _prompt_maker = threading.Thread(target=make, name="album prompt", daemon=True)
+        _prompt_maker.start()
 
 
 def listed(library, asker, withheld=None, admin=False):
