@@ -2,7 +2,9 @@
  * Public links, a view of the workbench page (/<library>/workbench/#links; docs/plans/public-share-links.md, cut 2b):
  * every public link of the home, over GET /api/shares (tagpup/web/share_routes.py), the admin's there and this PC's at
  * the local door. Each live link: its collection, who made it, how many photos, when it was made and when it ends,
- * whether it has a passcode, and Revoke (asked first). Ended links (expired, revoked, their collection deleted) below,
+ * whether it has a passcode, and Revoke (asked first). An album's link is marked Album: it never expires (it lasts until
+ * the album goes back to Family or to a draft), so its age is shown ("made 3 weeks ago"), and its photos are what it
+ * shows now, not a count frozen when it was made. Ended links (expired, revoked, their collection deleted) below,
  * greyed. A link's address is not here: it was shown once, when it was made (its token is kept only as a hash). Views
  * and last opened are not counted by the server, so not shown.
  *
@@ -32,6 +34,20 @@ function request(path, body) {
 /** A day as the list shows it: `2026-12-12`, or the words for none. */
 const day = (instant, none) => (instant ? instant.slice(0, 10) : none);
 
+/** How long ago a link was made, at `now` (ms): "made today", "made 3 days ago", "made 3 weeks ago", "made 2 months ago". */
+function madeAgo(instant, now = Date.now()) {
+    const made = Date.parse(instant);
+    if (Number.isNaN(made)) return '';
+    const days = Math.max(0, Math.floor((now - made) / 86400000));
+    const said = (n, unit) => `made ${n} ${unit}${n === 1 ? '' : 's'} ago`;
+    if (days === 0) return 'made today';
+    if (days === 1) return 'made yesterday';
+    if (days < 14) return said(days, 'day');
+    if (days < 61) return said(Math.floor(days / 7), 'week');
+    if (days < 730) return said(Math.floor(days / 30), 'month');
+    return said(Math.floor(days / 365), 'year');
+}
+
 function revoke(link) {
     const named = link.collection || 'a deleted collection';
     return askYes(`Revoke the public link to ${named}? Anyone holding it sees "This link has ended" from now on.`,
@@ -58,11 +74,12 @@ function linkRow(link) {
     revokeButton.addEventListener('click', () => revoke(link));
     return buildElement('tr', { className: link.live ? '' : 'links-ended', data: { link: link.id } }, [
         buildElement('td', {}, [buildElement('strong', { text: link.collection || 'A deleted collection' }),
+            link.album ? buildElement('span', { className: 'links-muted links-album', text: ' Album' }) : null,
             link.title ? buildElement('span', { className: 'links-muted', text: ` "${link.title}"` }) : null,
             link.library ? buildElement('span', { className: 'links-muted', text: ` in ${link.library.replace(/\.db$/i, '')}` }) : null]),
         buildElement('td', { text: link.made_by }),
         buildElement('td', { text: link.count.toLocaleString() }),
-        buildElement('td', { text: day(link.made_at, '') }),
+        buildElement('td', { text: link.album && link.live ? `${day(link.made_at, '')}, ${madeAgo(link.made_at)}` : day(link.made_at, '') }),
         buildElement('td', { text: link.live ? day(link.expires_at, 'Never')
             : link.paused ? 'Paused: its maker may not share now' : (link.revoked_at ? `Revoked ${day(link.revoked_at)}` : 'Ended') }),
         buildElement('td', { text: link.passcode ? 'Yes' : 'No' }),

@@ -277,7 +277,7 @@ def listed(data_folder):
     live, paused, album}]}:
     every link of the home, newest first (the admin's view). A deleted collection's name and library are null. `paused`:
     not ended, but its maker may no longer share it (link_tokens.maker_away), so it answers 410 until they may again; not `live`.
-    `album`: an album's live link, whose count is its album's at each answer (0 here: it freezes none)."""
+    `album`: an album's live link: it freezes none, so its count is what it shows now (albums.linked), 0 once ended."""
     now = _now()
     rows = collections_store.read(_file(data_folder), store.every, nothing=[])
     _sweep(data_folder, now, rows)
@@ -291,11 +291,22 @@ def listed(data_folder):
     for row in rows:
         open_ = row[7] is None and (row[6] is None or row[6] > link_tokens.text(now)) and row[2] is not None
         held = open_ and paused(row[4], row[3])
+        count = row[9] if not row[11] else _album_count(data_folder, row) if open_ and not held else 0
         shares.append({"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
                        "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
-                       "title": row[8], "count": row[9], "passcode": bool(row[10]), "live": open_ and not held,
+                       "title": row[8], "count": count, "passcode": bool(row[10]), "live": open_ and not held,
                        "paused": held, "album": bool(row[11])})
     return {"shares": shares}
+
+
+def _album_count(data_folder, row):
+    """How many photos the album's live link of `row` (store.every's) shows now: albums.linked's, as the link's page is
+    told; 0 when its library is gone or the album no longer gives this link."""
+    try:
+        found = albums.linked(library_of(data_folder, row[3]), row[1], row[0])
+    except NotFound:
+        return 0
+    return len(found[1]) if found is not None else 0
 
 
 def _sweep(data_folder, now, rows=None):
@@ -402,10 +413,11 @@ def about(data_folder, link):
     return told
 
 
-def library_of(data_folder, link):
-    """The Library a link's collection is in: the data folder's file of its name. NotFound when it is gone."""
+def library_of(data_folder, key):
+    """The Library a link's collection is in, by its file key (Link.library): the data folder's file of that name.
+    NotFound when it is gone."""
     for name in os.listdir(data_folder):   # unbounded: the home's own folder, not a photo
-        if core_library.file_key(name) == link.library:
+        if core_library.file_key(name) == key:
             return Library(os.path.join(data_folder, name))
     raise NotFound(NO_PICTURE)
 
@@ -414,7 +426,7 @@ def _album(data_folder, link):
     """(the Library, the album {column: value, cover, header}, [(photo id, document id)] numbered from 1) of the live
     `link`, as albums.linked gives them; Ended for an album that no longer gives this link (taken back to a draft or to
     family, deleted, or another link made since: its write revoked this one, and the next lookup says so)."""
-    library = library_of(data_folder, link)
+    library = library_of(data_folder, link.library)
     found = albums.linked(library, link.collection_id, link.id)
     if found is None:
         raise Ended(link_tokens.ENDED)
@@ -451,7 +463,7 @@ def _made(data_folder, link, n, photo_id, document, small, door=False):
     whole = link_tokens.pictures_of(data_folder, link.id)
     folder = os.path.join(whole, DOOR) if door else os.path.join(whole, GRID) if small else whole
     try:
-        row = photos.shared_row(library_of(data_folder, link), photo_id)
+        row = photos.shared_row(library_of(data_folder, link.library), photo_id)
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
         row = None
     if row is None or row[0] != document:
@@ -548,7 +560,7 @@ def picture(data_folder, link, n, address, small=False, version=None):
     if item is None:
         raise NotFound(NO_PICTURE)
     photo_id, document = item
-    library = library_of(data_folder, link)
+    library = library_of(data_folder, link.library)
     try:
         held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], library_settings.family_withheld(library))
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots

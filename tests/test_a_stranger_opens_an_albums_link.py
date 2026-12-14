@@ -262,6 +262,13 @@ class AStrangerOpensAnAlbumsLink(Collections):
 
     def test_revoking_an_albums_link_from_public_links_sets_the_album_back_to_family(self):
         path = self.published(visibility="unlisted")
+        listed = {s["id"]: s for s in self.warden.get("/library/api/shares", base_url=REMOTE).get_json()["shares"]}
+        self.assertEqual((True, 3, None), (listed[self.link()["id"]]["album"], listed[self.link()["id"]]["count"],
+                                           listed[self.link()["id"]]["expires_at"]),
+                         "Public links marks it, counts what it shows now, and it never expires")
+        self.hide("dune.jpg")
+        listed = {s["id"]: s for s in self.warden.get("/library/api/shares", base_url=REMOTE).get_json()["shares"]}
+        self.assertEqual(2, listed[self.link()["id"]]["count"], "a photo hidden since: the count is the link's now")
         reply = self.warden.post("/library/api/shares/revoke", base_url=REMOTE, headers=SIGNED, json={"id": self.link()["id"]})
         self.assertEqual((200, 1), (reply.status_code, reply.get_json()["changed"]), reply.get_data(as_text=True))
         album = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(self.shore_days)}).get_json()

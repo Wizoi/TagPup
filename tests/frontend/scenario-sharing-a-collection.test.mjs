@@ -200,4 +200,21 @@ describe("Public links, the workbench's list", () => {
     assert.deepEqual(server.lastBody("/api/shares/revoke"), { id: 9 });
     assert.match(ctx.document.querySelector(".links-status").textContent, /is revoked/);
   });
+
+  test("an album's link is marked Album, never expires, and shows its age and the photos it shows now", async (t) => {
+    const made = new Date(Date.now() - 22 * 86400000).toISOString();
+    const album = { id: 11, collection_id: 2, collection: "Pier days", library: "birch-lane.db", made_by: "warden", made_at: made,
+      expires_at: null, revoked_at: null, title: "", count: 37, passcode: false, live: true, album: true };
+    const server = new FakeServer()
+      .on("/api/databases", { databases: ["birch-lane"] })
+      .on("/api/server", { version: "20261212-101500-abc1234" })
+      .on("/api/shares", { shares: [album, ...SHARES] });
+    const ctx = await loadApp("workbench", { t, url: "http://localhost:8090/birch-lane/workbench/#links", server });
+    await flush(ctx.window, 8);
+    const row = ctx.document.querySelector('tr[data-link="11"]');
+    assert.equal(row.querySelector(".links-album").textContent.trim(), "Album");
+    assert.match(row.textContent, /Pier days.*37.*made 3 weeks ago.*Never/);
+    assert.equal(ctx.document.querySelector('tr[data-link="9"] .links-album'), null, "a collection's link is not marked");
+    assert.doesNotMatch(ctx.document.querySelector('tr[data-link="9"]').textContent, /ago/);
+  });
 });
