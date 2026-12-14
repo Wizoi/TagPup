@@ -25,6 +25,7 @@
  * Held while its question or write is out (holdWhileAsked), so rapid taps add once. The phone has no selection: one photo.
  */
 import { api, failureSaid } from './common/api.js';
+import { askNewest, stillNewest } from './common/newest-ask.js';
 import { holdWhileAsked } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { icon } from './common/icons.js';
@@ -32,7 +33,7 @@ import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { usage } from './common/usage.js';
 import { countSaid } from './format.js';
 import { state } from './mobile-state.js';
-import { openScreen, samePlace } from './mobile-screens.js';
+import { openScreen, stillShown } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
 import { photoShown } from './mobile-photo.js';
 import { toast } from './mobile-edit.js';
@@ -48,19 +49,9 @@ function say(text, problem = false) {
     byId('collections-retry').classList.toggle('hidden', !problem);
 }
 
-/** Is the ask numbered `asked`, made at `place`, still the one to draw: the last, the screen and its place unchanged? */
-const current = (asked, place) => asked === state.collections.asked && state.screen === 'collections' && samePlace(state.place, place);
-
-/** Ask `path` as the newest ask: `draw(reply)` only while it is current. */
-function ask(path, draw) {
-    const asked = ++state.collections.asked;
-    const place = state.place;
-    return readCollections(path).then(reply => {
-        if (current(asked, place)) { say(''); draw(reply); }
-    }, err => {
-        if (current(asked, place)) say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true);
-    });
-}
+/** Ask `path` as the newest ask: `draw(reply)` only while it is the last, Collections still shown at the place it was asked. */
+const ask = (path, draw) => askNewest(state.collections, readCollections(path), reply => { say(''); draw(reply); },
+    err => say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true), stillShown());
 
 /** A picture of `card` for a tile, counted seen as the Grid's are. */
 function pictureOf(card, tile) {
@@ -116,7 +107,7 @@ function removable(made, body, name) {
 }
 
 /** Take `body` (`{photos: [id]}`, or a folder's `{item}`) out of the collection open, then read it again, as many photos
- * shown as were; a reply landing after another collection or screen was opened is not drawn (ask's current()). */
+ * shown as were; a reply landing after another collection or screen was opened is not drawn (stillShown). */
 function removeItem(body) {
     const { reply, shown } = state.collections;
     if (!reply) return null;
@@ -163,20 +154,20 @@ function photoTile(card) {
 
 /** The next PAGE photos of the collection open, appended while its ask is still current: true when they were. */
 function showMore() {
-    const { reply, asked, shown } = state.collections;
-    const place = state.place;
+    const { reply, shown } = state.collections;
+    const wanted = stillNewest(state.collections, stillShown());
     const ids = reply ? reply.ids.slice(shown, shown + PAGE) : [];
     const more = byId('collections-more');
     more.classList.add('hidden');
     if (!ids.length) return Promise.resolve(false);
     return readCards(ids).then(({ cards }) => {
-        if (!current(asked, place)) return false;
+        if (!wanted()) return false;
         state.collections.shown = shown + ids.length;
         byId('collections-photos').append(...cards.map(photoTile));
         more.classList.toggle('hidden', state.collections.shown >= reply.ids.length);
         return true;
     }, err => {
-        if (!current(asked, place)) return false;
+        if (!wanted()) return false;
         more.classList.remove('hidden');
         say(failureSaid(err, 'The photos could not be read: the server did not answer.'), true);
         return false;
@@ -208,7 +199,7 @@ export function showCollections() {
     return place ? ask(openedPath(place.id), (reply) => drawOpened(reply)) : ask(listPath(), drawList);
 }
 
-/** Another screen shown: nothing asked here is drawn after it (current()), and the slideshow is put away. */
+/** Another screen shown: nothing asked here is drawn after it (stillShown), and the slideshow is put away. */
 export function leaveCollections() {
     closeSlideshow();
 }

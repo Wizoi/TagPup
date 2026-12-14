@@ -2465,7 +2465,7 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     flex: none;
 }
 
-.phone-album-day h3 {
+.phone-album-day h2 {
     margin: 1.4rem 0 0.5rem;
     font-size: var(--text-small);
 }

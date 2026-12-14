@@ -99,7 +99,7 @@ describe("Albums on the phone", () => {
     assert.equal(view.querySelector(".album-header-img").style.objectPosition, "50% 30%", "cropped at its height");
     assert.deepEqual([...view.querySelectorAll(".phone-album-action")].map((b) => b.textContent), ["Slideshow", "People", "Download"]);
     assert.match(view.querySelector("#album-people").textContent, /Tern Holloway/);
-    assert.deepEqual([...view.querySelectorAll(".phone-album-day h3")].map((h) => h.textContent.includes("2025")), [true, true]);
+    assert.deepEqual([...view.querySelectorAll(".phone-album-day h2")].map((h) => h.textContent.includes("2025")), [true, true]);
     assert.deepEqual([...view.querySelectorAll(".phone-album-photo")].map((b) => b.getAttribute("aria-label")), ["Photo 10", "Photo 11", "Photo 12"]);
     assert.ok(el(ctx, "albums-account").closest(".album-open"), "the picture gives the header the top");
 

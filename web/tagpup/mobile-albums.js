@@ -16,19 +16,19 @@
  * Another library is another page (goToLibrary), so nothing of one library is drawn on another's.
  */
 import { api, failureSaid } from './common/api.js';
+import { askNewest, stillNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { holdWhileAsked } from './common/dialog.js';
 import { icon } from './common/icons.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { usage } from './common/usage.js';
 import { folderPicture } from './common/recent-folders.js';
-import { PAGE, readCards } from './common/collections-calls.js';
 import { state } from './mobile-state.js';
-import { openScreen, samePlace } from './mobile-screens.js';
+import { openScreen, stillShown } from './mobile-screens.js';
 import { toast } from './mobile-edit.js';
 import {
-    NO_ALBUM_SAID, albumHeader, albumIds, albumMarks, albumPath, cardsWanted, dayHeading, downloadAlbum, listedOf, listedSaid,
-    peopleStrip, readAlbums
+    NO_ALBUM_SAID, albumFeatures, albumHeader, albumIds, albumMarks, albumPath, daysOf, listedOf, listedSaid, peopleStrip, readAlbums,
+    readPage
 } from './album-page.js';
 
 const byId = (id) => document.getElementById(id);
@@ -39,17 +39,9 @@ function sayAlbum(text, problem = false) {
     byId('albums-retry').classList.toggle('hidden', !problem);
 }
 
-/** Is the ask numbered `asked`, made at `place`, still the one to draw: the last, the screen and its place unchanged? */
-const stillAsked = (asked, place) => asked === state.albums.asked && state.screen === 'albums' && samePlace(state.place, place);
-
-/** Ask `path` as the newest ask: `draw(reply, asked)` only while it is still the one to draw. */
-function askAlbum(path, draw) {
-    const asked = ++state.albums.asked;
-    const place = state.place;
-    return readAlbums(path).then(reply => (stillAsked(asked, place) ? draw(reply, asked) : null), err => {
-        if (stillAsked(asked, place)) sayAlbum(failureSaid(err, 'The albums could not be read: the server did not answer.'), true);
-    });
-}
+/** Ask `path` as the newest ask: `draw(reply)` only while it is the last, Albums still shown at the place it was asked. */
+const askAlbum = (path, draw) => askNewest(state.albums, readAlbums(path), draw,
+    err => sayAlbum(failureSaid(err, 'The albums could not be read: the server did not answer.'), true), stillShown());
 
 /** A listed album's tile: its cover (counted seen as the Grid's are), its title, its line, and to its owner its marks. */
 function albumTile(album, feature = false) {
@@ -94,19 +86,14 @@ function drawShelves(reply) {
         reply.more.length ? albumShelf(reply.shelves.length ? 'More albums' : 'Albums', reply.more) : null);
 }
 
-/** The album's feature buttons it turned on, each a column of a row of four (Stories joins them when it is built). */
+/** The album's feature buttons (album-page.js albumFeatures), each a column of a row of four, held while what it does is out. */
 function featureButtons(album, ids) {
-    const button = (words, picture, act, primary = false) => {
+    return buildElement('div', { className: 'phone-album-actions' }, albumFeatures(album, ids, toast).map(({ words, icon: picture, act, primary }) => {
         const made = buildElement('button', { className: primary ? 'phone-album-action primary' : 'phone-album-action', attrs: { type: 'button' } },
             [picture, buildElement('span', { text: words })]);
         made.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, act));
         return made;
-    };
-    return buildElement('div', { className: 'phone-album-actions' }, [
-        album.slideshow && ids.length ? button('Slideshow', icon('play'), () => openSlideshow(ids, 0, { label: album.title }), true) : null,
-        album.people_shown && album.people.length ? button('People', icon('people'), () => byId('album-people').scrollIntoView({ behavior: 'smooth' })) : null,
-        album.download && ids.length ? button('Download', icon('download'), () => toast(downloadAlbum(album))) : null,
-    ].filter(Boolean));
+    }));
 }
 
 /** A photo of the album: the slideshow from it. */
@@ -122,13 +109,7 @@ function albumPhoto(card, ids, label) {
 function drawAlbumOpen() {
     const { album, cards } = state.albums;
     const ids = albumIds(album);
-    const days = album.days.map(day => {
-        const shown = day.ids.filter(id => cards.has(id));
-        return shown.length ? buildElement('section', { className: 'phone-album-day' }, [
-            buildElement('h3', { text: dayHeading(day.day) }),
-            buildElement('div', { className: 'phone-album-photos' }, shown.map(id => albumPhoto(cards.get(id), ids, album.title))),
-        ]) : null;
-    });
+    const days = daysOf(album, cards, card => albumPhoto(card, ids, album.title), { day: 'phone-album-day', photos: 'phone-album-photos' });
     const marks = album.mine ? albumMarks(album) : [];
     replaceContent(byId('albums-album'), albumHeader(album, cards, 1024),
         marks.length ? buildElement('p', { className: 'phone-album-marks phone-album-owner', text: marks.join(' · ') }) : null,
@@ -143,25 +124,18 @@ function drawAlbumOpen() {
 
 /** The next PAGE photos' cards of the album open read and drawn while its ask is still the one to draw. */
 function showMoreAlbum() {
-    const { album, asked, shown, cards } = state.albums;
-    const place = state.place;
+    const slot = state.albums;
     const more = byId('albums-more');
     more.classList.add('hidden');
-    if (!album) return Promise.resolve(false);
-    const ids = albumIds(album);
-    const wanted = cardsWanted(album, shown, cards);
-    return (wanted.length ? readCards(wanted) : Promise.resolve({ cards: [] })).then(reply => {
-        if (!stillAsked(asked, place)) return false;
-        reply.cards.forEach(card => cards.set(card.id, card));
-        state.albums.shown = Math.min(ids.length, shown + PAGE);
-        drawAlbumOpen();
-        more.classList.toggle('hidden', state.albums.shown >= ids.length);
-        return true;
-    }, err => {
-        if (!stillAsked(asked, place)) return false;
+    if (!slot.album) return Promise.resolve(false);
+    return readPage(slot, stillNewest(slot, stillShown()), err => {
         more.classList.remove('hidden');
         sayAlbum(failureSaid(err, 'The photos could not be read: the server did not answer.'), true);
-        return false;
+    }).then(read => {
+        if (!read) return false;
+        drawAlbumOpen();
+        more.classList.toggle('hidden', slot.shown >= albumIds(slot.album).length);
+        return true;
     });
 }
 
@@ -182,7 +156,7 @@ export function showAlbums() {
     });
 }
 
-/** Another screen shown: nothing asked here is drawn after it (stillAsked), and the slideshow is put away. */
+/** Another screen shown: nothing asked here is drawn after it (stillShown), and the slideshow is put away. */
 export function leaveAlbums() {
     closeSlideshow();
 }

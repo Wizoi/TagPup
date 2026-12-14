@@ -82,6 +82,16 @@ export function samePlace(a, b) {
     return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
+/**
+ * A reply asked now, on the screen shown, is still wanted later while that screen is shown at the same place: the `still` a
+ * phone screen gives web/common/newest-ask.js (askNewest, stillNewest), the one place that rule is written for the phone.
+ */
+export function stillShown() {
+    const screen = state.screen;
+    const place = state.place;
+    return () => state.screen === screen && samePlace(state.place, place);
+}
+
 /** Is this history entry the page's first step: no Back above it. */
 function isFirst() {
     return Boolean(window.history.state && window.history.state.first);
