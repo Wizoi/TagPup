@@ -339,7 +339,8 @@ def forget_pictures(data_folder, share_id):
 
 
 def revoke(data_folder, share_id, asker=None):
-    """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing. With `asker` (a
+    """{changed}: the link revoked, and its pictures dropped; an album's live link, its album set back to family in the
+    same write (store.link_revoked). A link revoked already changes nothing. With `asker` (a
     sharer who is not the admin) only a link that login made: another's is NotFound, as none is."""
     if not _an_id(share_id):
         raise NotFound(NO_SUCH)
@@ -349,7 +350,10 @@ def revoke(data_folder, share_id, asker=None):
         row = store.by_id(conn, share_id)
         if row is None or (asker is not None and row[8] != asker):
             raise NotFound(NO_SUCH)
-        return store.revoke(conn, share_id, now)
+        changed = store.revoke(conn, share_id, now)
+        if changed and row[12]:
+            collections_store.link_revoked(conn, share_id, now)
+        return changed
     changed = collections_store.write(_file(data_folder), revoked)
     thumbs.remove_all(_pictures(data_folder, share_id))
     return {"changed": changed}

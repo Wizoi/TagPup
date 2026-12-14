@@ -24,7 +24,8 @@ owner's). Who may do what is asked in one place, services.collections._may, from
 Version 4 (docs/plans/albums.md): an album, a published layer over one collection (`albums`, keyed by its collection's
 id: one album a collection, so two publishes at once make one), a library's shelves (`shelves`, named once each without
 case, in an order) and which shelves each album sits on (`album_shelves`). An album holds no photo: its collection does
-(services.collections.resolved). Written only by tagpup.services.albums. Deleting a collection deletes its album and
+(services.collections.resolved). Written only by tagpup.services.albums, but for an album's live link revoked from
+Public links, which sets that album back to family in the revoke's own write (`link_revoked`, tagpup.services.share_links.revoke). Deleting a collection deletes its album and
 its shelf rows in the same transaction (`delete`).
 
 Version 5 (docs/plans/albums.md, cut 4): a link may be `live` (`shares.live`), an album's: it holds no items, and its
@@ -374,6 +375,13 @@ def album_link(conn, collection_id):
 
 def set_album_link(conn, collection_id, share_id):
     conn.execute("UPDATE albums SET link_share_id = ? WHERE collection_id = ?", (share_id, collection_id))
+
+
+def link_revoked(conn, share_id, now):
+    """The album whose live link is `share_id` back to family, the link forgotten: that link revoked from Public links,
+    in the revoke's write (main session, 2026-12-14), so the album never makes a new link its owner did not ask for."""
+    conn.execute("UPDATE albums SET visibility = 'family', link_share_id = NULL, changed = ? WHERE link_share_id = ?",
+                 (now, share_id))
 
 
 def shelves(conn, library):
