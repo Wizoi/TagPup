@@ -1,6 +1,6 @@
 /* Albums (web/tagpup/albums-page.js, album-page.js, album-editor.js; docs/plans/albums.md, cut 2): the Albums page on
    door.css's warm band, an album's page in its three header styles, and the editor. Colours and corners are the theme's
-   (theme.css). */
+   (theme.css). Kept in common/ as today.css is: a page's own folder serves style.css alone (tagpup.web.libraries). */
 
 body.albums-open .app-content { display: none; }
 .albums-page { padding-bottom: 32px; }
