@@ -58,6 +58,10 @@ SCENARIOS = {
     "D12": ("data", "Undoing a change on the library's History page: twenty lines at a time and Show more on a long journal, rehearsed then confirmed, two presses ask one undo, a group's writes newest first, stopped part-way it says what the server put back and the list shows what is left; leaving drops a rehearsal and waits for an undo being made; the page left (TagPup, TagTuner, either port) reads again on return (a tab, Back from the browser's cache) only after an undo of its library that changed something, and once beside a tag edit made since; on TagPup, Ctrl+Z and the header's Undo take back the last Ctrl+D copy or Apply All (each attempt of a Retry, newest first) by the same route, one ask to apply each that the server rehearses, a refusal or the server's error said with nothing written and Undo offered again, stopped at an earlier attempt saying what it put back, two presses one undo, Ctrl+Z while the copy's write is out waiting for it, an answer that never came said and the folder read again, another folder opened between still the same change, and a write to files only offering no Undo, saying why."),
     "D13": ("data", "Signing in: any case of the login, one sentence and one hash for every failure, five guesses a login and twenty an address before a lock, two at once one guess; a session as long as the role allows, sliding, seen at most once a minute, never stretched by a clock gone back; a grant taken away gone at the next look; an older hash rehashed; an accounts file away or unreadable never open."),
     "D14": ("data", "Inviting a person: the first admin made once; a family member added, invited, signs in on their phone and is disabled, gone at the next look; an invite works once, for seven days, only the newest, two presses one password; an identity add-on finds only an account the admin made."),
+    "D15": ("data", "The admin publishes a collection as an album and family see it on shelves, by day: a viewer without "
+            "the hidden tag; a draft the owner's alone and 404 to family; another library's or person's album 404 as "
+            "none; two publishes one album; the collection deleted takes the album while its page is open; a folder "
+            "item live; a cover deleted falls back to the first; a role taken away refuses at the next request."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -404,6 +408,7 @@ _SCENARIO_FILES = {
     "D11": "test_a_write_audit_kept_and_read_back",
     "D13": "test_signing_in",
     "D14": "test_inviting_a_person",
+    "D15": "test_family_see_a_published_album",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -806,7 +811,8 @@ _SIZES = {
     "subprocess": (
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
-        "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_a_stranger_opens_a_public_link "
+        "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
+        "test_a_stranger_opens_a_public_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "

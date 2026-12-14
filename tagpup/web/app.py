@@ -34,7 +34,7 @@ from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, 
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
                         roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
                         taxonomy_routes, usage_routes, workbench_routes,
-                        collections_routes, share_routes)
+                        album_routes, collections_routes, share_routes)
 
 logger = logging.getLogger(__name__)
 requests_log = logging.getLogger(REQUESTS)
@@ -169,6 +169,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(photo_face_routes.routes)
     app.register_blueprint(usage_routes.routes)
     app.register_blueprint(collections_routes.routes)
+    app.register_blueprint(album_routes.routes)
     app.register_blueprint(share_routes.admin)
     if door == security.LOCAL_DOOR or public:
         # A public link's page and pictures: at the public door, and at this PC to preview; never the private address.

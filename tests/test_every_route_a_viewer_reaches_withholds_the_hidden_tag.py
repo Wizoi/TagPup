@@ -129,6 +129,9 @@ ASKS = {
     ("/api/collections/photos", "GET"): lambda t: [({"id": str(each)}, ("Hollowmere",)) for each in t.kept()],
     # Each person's own Favorites holds every photo, hearted before the tag hid them: asked by every id.
     ("/api/collections/favorites", "GET"): lambda t: t.kept() and [({"ids": ",".join(str(i) for i in sorted(t.every_id))}, ())],
+    # The admin's album of a collection holding every photo by id and the hidden folder, published to family.
+    ("/api/albums", "GET"): lambda t: t.album() and [({}, ())],
+    ("/api/albums/one", "GET"): lambda t: [({"id": str(t.album())}, ())],
 }
 
 
@@ -207,6 +210,18 @@ class EveryRouteAViewerReaches(RemoteDoor):
         wren = next(p["id"] for p in accounts.people(self.accounts) if p["login"] == "wren")
         collections.set_member(self.library, "tern", made[1], wren, collections.ADD)
         self._kept = made
+        return made
+
+    def album(self):
+        """The admin's collection of every photo by id and the hidden folder, published as an album: its id."""
+        if getattr(self, "_album", None):
+            return self._album
+        from tagpup.services import albums, collections
+        made = collections.create(self.library, "warden", "Kept")["id"]
+        collections.add(self.library, "warden", made, sorted(self.every_id))
+        collections.add(self.library, "warden", made, folder=self.folder)
+        albums.publish(self.library, "warden", made, {"cover": max(self.hidden), "people": True})
+        self._album = made
         return made
 
     def node(self, tag):

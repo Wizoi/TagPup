@@ -42,6 +42,9 @@ NOT_A_PATH = frozenset({
     # a person's collections (tagpup.web.collections_routes): photo ids to add, remove or count (a folder to add is
     # `folder`); a folder item to remove, as the collection holds it, read from no disk
     "photos", "item",
+    # an album (tagpup.web.album_routes): its text, photo ids, a crop position, a style, switches and shelf ids
+    "description", "cover", "header", "header_y", "header_style", "visibility", "slideshow", "download", "shelves",
+    "shelf",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
