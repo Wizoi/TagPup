@@ -18,17 +18,16 @@ import { ruleProblem } from './common/validate.js';
 import { state } from './state.js';
 import { titleBack, titleOver } from './page-title.js';
 import { watched } from './recent-wall.js';
-import { countSaid } from './format.js';
+import { countSaid, several } from './format.js';
+import { spanSaid } from './common/recent-folders.js';
 import {
-    ALBUMS_HASH, albumHash, albumsById, askAlbums, openAlbum, sayAlbums, seenSaid, sendAlbums, showMoreOfAlbum, spanSaid
+    ALBUMS_HASH, albumHash, albumsById, askAlbums, openAlbum, sayAlbums, seenSaid, sendAlbums, showMoreOfAlbum
 } from './album-page.js';
 import { newAlbum, openEditor, wireAlbumEditor } from './album-editor.js';
 
 const ALBUM_ADDRESS = /^#albums\?album=(\d+)(&edit)?$/;
 /** What a shelf change holds while it is sent: one at a time, whichever of the panel's buttons asked it. */
 const SHELVES_HELD = Object.freeze({ name: 'shelves' });
-
-const several = (count, one, many = `${one}s`) => (count === 1 ? `1 ${one}` : `${count.toLocaleString()} ${many}`);
 
 function albumTile(album, feature = false) {
     const open = buildElement('button', { className: 'album-cover', attrs: { type: 'button', 'aria-label': `Open ${album.title}` } },
@@ -40,7 +39,7 @@ function albumTile(album, feature = false) {
         buildElement('div', { className: 'album-card-words' }, [
             feature ? buildElement('span', { className: 'album-kicker', text: 'Newest album' }) : null,
             buildElement('span', { className: 'album-card-title', text: album.title }),
-            buildElement('span', { className: 'album-card-meta', text: [spanSaid(album.first, album.last), countSaid(album.count)].filter(Boolean).join(' · ') }),
+            buildElement('span', { className: 'album-card-meta', text: [spanSaid(album.last, album.first), countSaid(album.count)].filter(Boolean).join(' · ') }),
             marks.length ? buildElement('span', { className: 'album-card-marks' }, marks.map(text => buildElement('span', { className: 'album-mark', text }))) : null,
         ])]);
 }

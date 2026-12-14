@@ -8,7 +8,7 @@
  * to the admin of a collection shared publicly that now holds photos its link does not, how many with Update link. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
  */
-import { failureSaid, libraryIn } from './common/api.js';
+import { failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { askName, askYes } from './common/dialog.js';
 import { icon } from './common/icons.js';
@@ -18,7 +18,8 @@ import { state } from './state.js';
 import { titleBack, titleOver } from './page-title.js';
 import { isOpen, openLibraryView } from './library-view.js';
 import { watched } from './recent-wall.js';
-import { countSaid } from './format.js';
+import { countSaid, several } from './format.js';
+import { askNewest } from './common/newest-ask.js';
 import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
 import { maySharePublicly, shareCollection, updateLink } from './common/share-sheet.js';
 import { shareWithFamily } from './common/collection-members.js';
@@ -42,18 +43,10 @@ function say(text, problem = false) {
 }
 
 /** Ask `path` as the newest ask: `draw(reply)` only while it still is, for the library still open. */
-function ask(path, draw) {
-    const asked = ++state.collections.asked;
-    const library = libraryIn(window.location.pathname);
-    const current = () => state.collections.open && asked === state.collections.asked && library === libraryIn(window.location.pathname);
-    return readCollections(path).then(reply => {
-        if (current()) { say(''); draw(reply); }
-    }, err => {
-        if (!current()) return;
-        replaceContent(byId('collections-list'));
-        say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true);
-    });
-}
+const ask = (path, draw) => askNewest(state.collections, readCollections(path), reply => { say(''); draw(reply); }, err => {
+    replaceContent(byId('collections-list'));
+    say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true);
+});
 
 /** A button of a tile; none to do (`act` null) is shown held. */
 function chip(text, title, act) {
@@ -74,8 +67,6 @@ function tile({ name, count, cover, title = name, open, actions }) {
         ...(about.length ? [buildElement('div', { className: 'recent-about' }, about)] : []),
         ...(actions.length ? [buildElement('div', { className: 'recent-actions' }, actions)] : [])]);
 }
-
-const several = (count, one) => (count === 1 ? `1 ${one}` : `${count.toLocaleString()} ${one}s`);
 
 /** What a collection holds, under its name: "24 photos · 2 folders". */
 function heldSaid(reply) {

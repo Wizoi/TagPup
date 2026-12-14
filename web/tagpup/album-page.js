@@ -6,7 +6,7 @@
  * server's (GET /api/albums/one); the editor's preview draws the same (album-editor.js, `drawAlbum`). Titles,
  * descriptions and names reach the page only as text (dom.js).
  */
-import { api, failureSaid, libraryIn } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { holdWhileAsked } from './common/dialog.js';
 import { icon } from './common/icons.js';
@@ -16,6 +16,8 @@ import { photoFileUrl } from './common/file-addresses.js';
 import { PAGE, readCards } from './common/collections-calls.js';
 import { state } from './state.js';
 import { countSaid } from './format.js';
+import { askNewest } from './common/newest-ask.js';
+import { spanSaid } from './common/recent-folders.js';
 
 export const ALBUMS_HASH = '#albums';
 /** The address of album `id`, or of its editor. */
@@ -44,26 +46,11 @@ export function sendAlbums(verb, body) {
 }
 
 /** Ask `path` as the newest ask: `draw(reply)` only while it still is, the page open, for the library still open. */
-export function askAlbums(path, draw) {
-    const asked = ++state.albums.asked;
-    const library = libraryIn(window.location.pathname);
-    const current = () => state.albums.open && asked === state.albums.asked && library === libraryIn(window.location.pathname);
-    return readAlbums(path).then(reply => (current() ? draw(reply, asked) : null), err => {
-        if (current()) sayAlbums(failureSaid(err, 'The albums could not be read: the server did not answer.'), true);
-    });
-}
+export const askAlbums = (path, draw) => askNewest(state.albums, readAlbums(path), draw,
+    err => sayAlbums(failureSaid(err, 'The albums could not be read: the server did not answer.'), true));
 
 const dayDate = (day) => new Date(`${day}T12:00:00`);
 const dateSaid = (day, options) => dayDate(day).toLocaleDateString(undefined, options);
-
-/** "June 12 – July 20, 2025", "Dec 30, 2024 – Jan 2, 2025", "June 12, 2025": an album's days, '' for none dated. */
-export function spanSaid(first, last) {
-    if (!first) return '';
-    const full = { month: 'long', day: 'numeric', year: 'numeric' };
-    if (!last || last === first) return dateSaid(first, full);
-    const sameYear = first.slice(0, 4) === last.slice(0, 4);
-    return `${dateSaid(first, sameYear ? { month: 'long', day: 'numeric' } : full)} – ${dateSaid(last, full)}`;
-}
 
 const albumIds = (album) => album.days.flatMap(day => day.ids);
 const dated = (album) => album.days.filter(day => day.day).map(day => day.day);
@@ -76,7 +63,7 @@ function header(album, cards) {
     const picture = card ? buildElement('img', { className: 'album-header-img', attrs: { alt: '', src: pictureOf(card, 2048) } }) : null;
     if (picture) picture.style.objectPosition = `50% ${album.header_y}%`;
     const days = dated(album);
-    const meta = [spanSaid(days[0], days[days.length - 1]), countSaid(album.count)].filter(Boolean).join(' · ');
+    const meta = [spanSaid(days[days.length - 1], days[0]), countSaid(album.count)].filter(Boolean).join(' · ');
     return buildElement('header', { className: `album-header album-${album.header_style}` }, [
         buildElement('div', { className: 'album-header-photo' }, [picture]),
         buildElement('div', { className: 'album-header-words' }, [
