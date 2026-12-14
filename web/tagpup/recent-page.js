@@ -15,6 +15,7 @@
  * the last, for the library still open, is drawn. A read that fails says so in a sentence.
  */
 import { api, failureSaid, libraryIn } from './common/api.js';
+import { stillNewest } from './common/newest-ask.js';
 import { RECENT_LIMITS, heldReply, joinedReply, recentPath } from './common/recent-folders.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { leafOf } from './common/vocabulary.js';
@@ -48,11 +49,6 @@ function openFolder(folder) {
     const spec = { kind: 'folder', value: folder.path, recursive: false };
     if (isOpen(spec)) return closeRecent();
     return openLibraryView(spec);
-}
-
-/** Is a reply to request `asked`, sent from `library`, still the one to draw? */
-function current(asked, library) {
-    return state.recent.open && asked === state.recent.asked && library === libraryIn(window.location.pathname);
 }
 
 /** Does `among` (Recent narrowed to, or null) name `source`? */
@@ -112,7 +108,8 @@ function drawRecent(added = null) {
 
 /** Ask the folders of the library open; `more`: the next page after those drawn, appended. */
 export function askRecent({ more = false } = {}) {
-    const asked = ++state.recent.asked;
+    ++state.recent.asked;
+    const wanted = stillNewest(state.recent);
     const library = libraryIn(window.location.pathname);
     if (!library) {
         // No library known yet (the remote door's root while the pill goes to one): a quiet wait, no sentence.
@@ -129,7 +126,7 @@ export function askRecent({ more = false } = {}) {
     return api.fetch(recentPath(limit, offset, among))
         .then(res => api.answered(res, 'The recent folders could not be read.'))
         .then(answer => {
-            if (!current(asked, library)) return;
+            if (!wanted()) return;
             state.recent.failed = '';
             state.recent.reading = false;
             if (offset) {
@@ -142,7 +139,7 @@ export function askRecent({ more = false } = {}) {
             state.recent.people = answer.people;
             return drawRecent();
         }, err => {
-            if (!current(asked, library)) return;
+            if (!wanted()) return;
             const said = failureSaid(err, 'The recent folders could not be read: the server did not answer.');
             state.recent.reading = false;
             if (offset) {

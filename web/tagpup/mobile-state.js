@@ -99,5 +99,5 @@ export const state = {
     // shelf's sideways scroll by its key, put back when the shelves are shown again.
     albums: { asked: 0, album: null, cards: new Map(), shown: 0, listed: '', scrolled: new Map() },
     // How many times the library list was asked for: a reply to an older ask is dropped.
-    librariesAsked: 0,
+    libraries: { asked: 0 },
 };

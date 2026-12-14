@@ -214,7 +214,7 @@ export const state = {
     // `reply` the one drawn, `failed` the sentence of a read that failed; the treatment of this device (`calm` under
     // reduced motion), the stage's years (`slides`), the one shown (`at`) and the timer to the next, and the timer that
     // offers "Today" at midnight. Its cloud (today-cloud.js): the reply drawn (`cloud`) or the sentence of a read that
-    // failed (`cloudFailed`), `cloudAsked` the number of its last ask, `raw` whether "Counts" is pressed, `among` the item
+    // failed (`cloudFailed`), `cloudRead.asked` the number of its last ask, `raw` whether "Counts" is pressed, `among` the item
     // Today is narrowed to ({source, named}: a tag alone or a person, as the cloud gives it) or null. The print shown
     // large (today-lightbox.js): {list: [{pick, card}], at}, else null. The Hidden sheet (today-hidden.js): whether it is
     // open, its reply or the sentence of its failure, and its last ask's number. The toast's timer (today-hiding.js).
@@ -223,18 +223,18 @@ export const state = {
     today: {
         open: false, date: '', scope: 'day', asked: 0, library: '', reply: null, failed: '',
         treatment: null, calm: false, slides: [], at: 0, timer: null, midnight: null,
-        cloud: null, cloudFailed: '', cloudAsked: 0, raw: false, among: null, lightbox: null,
-        hiddenOpen: false, hidden: null, hiddenFailed: '', hiddenAsked: 0, toastTimer: null, restore: null,
+        cloud: null, cloudFailed: '', cloudRead: { asked: 0 }, raw: false, among: null, lightbox: null,
+        hiddenOpen: false, hidden: null, hiddenFailed: '', hiddenRead: { asked: 0 }, toastTimer: null, restore: null,
     },
 
     // Recent (recent-page.js): whether it is open, `asked` the number of the request whose reply counts (a reply to an
-    // older one, or for a library left since, is dropped), `shown` the same for a folder's Slideshow ids (recent-wall.js), `reply` the one drawn (Show more's folders added to it; its `among` what it was asked for), `reading` a read from the top is out (Show more not offered), `failed`
+    // older one, or for a library left since, is dropped), `slideshow.asked` the same for a folder's Slideshow ids (recent-wall.js), `reply` the one drawn (Show more's folders added to it; its `among` what it was asked for), `reading` a read from the top is out (Show more not offered), `failed`
     // the sentence of a read that failed; `limit` how many a page asks, `among` the cloud item it is narrowed to
     // ({source, named}) and `cloud` the first page's, kept while narrowed; `people` everyone on the picks drawn (the
     // export's names); `today` the device's day the chips were said against; the treatment and `calm`; the stage's
     // `slides` (folders), `at` and `timer`, and `opener` what opens a folder in Browse (recent-stage.js).
     recent: {
-        open: false, asked: 0, shown: 0, reply: null, reading: false, failed: '', limit: 24, among: null, cloud: null, people: [], today: '',
+        open: false, asked: 0, slideshow: { asked: 0 }, reply: null, reading: false, failed: '', limit: 24, among: null, cloud: null, people: [], today: '',
         treatment: null, calm: false, slides: [], at: 0, timer: null, opener: null,
     },
 

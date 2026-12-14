@@ -9,9 +9,10 @@
  * (today-hiding.js). Numbered as Today's own reads are: only the reply to the last ask, for the library still open, is
  * drawn.
  */
-import { api, failureSaid, libraryIn } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { icon } from './common/icons.js';
+import { stillNewest } from './common/newest-ask.js';
 import { leafOf } from './common/vocabulary.js';
 import { searchValue } from './library-source.js';
 import { state } from './state.js';
@@ -22,10 +23,6 @@ import { hideFromToday } from './today-hiding.js';
 export const CLOUD_MAX = 30;
 
 const byId = (id) => document.getElementById(id);
-
-function current(asked, library) {
-    return state.today.open && asked === state.today.cloudAsked && library === libraryIn(window.location.pathname);
-}
 
 /** The grid of a window narrowed to `item` ({source}): the window and the item, a search of both. */
 export function cloudGrid(window, item) {
@@ -74,8 +71,8 @@ export function drawCloud() {
 
 /** Ask the cloud of the window Today drew (none: no cloud); drawn only if it is still the last asked, of this library. */
 export function askCloud() {
-    const asked = ++state.today.cloudAsked;
-    const library = libraryIn(window.location.pathname);
+    ++state.today.cloudRead.asked;
+    const wanted = stillNewest(state.today.cloudRead, () => state.today.open);
     const window_ = state.today.reply && state.today.reply.window;
     if (!window_) {
         state.today.cloud = null;
@@ -86,12 +83,12 @@ export function askCloud() {
     return api.fetch(`/api/today/cloud?window=${encodeURIComponent(window_.value)}&raw=${state.today.raw ? 1 : 0}&limit=${CLOUD_MAX}`)
         .then(res => api.answered(res, 'The cloud could not be read.'))
         .then(cloud => {
-            if (!current(asked, library)) return;
+            if (!wanted()) return;
             state.today.cloud = cloud;
             state.today.cloudFailed = '';
             drawCloud();
         }, err => {
-            if (!current(asked, library)) return;
+            if (!wanted()) return;
             state.today.cloud = null;
             state.today.cloudFailed = failureSaid(err, 'The cloud could not be read: the server did not answer.');
             drawCloud();

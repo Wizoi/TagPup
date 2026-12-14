@@ -232,11 +232,12 @@ function drawHeart(on) {
  * heart was pressed since. */
 export function showHeart() {
     const id = photoShown();
-    const asked = ++state.heart.asked;
+    ++state.heart.asked;
     drawHeart(false);
     if (id === null) return null;
+    const wanted = stillNewest(state.heart, () => photoShown() === id);
     return readCollections(heartedPath([id])).then(({ hearted }) => {
-        if (asked === state.heart.asked && photoShown() === id) drawHeart(hearted.includes(id));
+        if (wanted()) drawHeart(hearted.includes(id));
     }, () => { /* drawn empty: a press still says what the server did */ });
 }
 

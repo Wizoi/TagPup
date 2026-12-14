@@ -305,6 +305,20 @@ describe("The phone's heart", () => {
     assert.deepEqual(ctx.toasts(), ["Added to Favorites."]);
   });
 
+  test("a heart's read answered after the heart was pressed draws nothing over the press", async (t) => {
+    const ctx = await hearting(t);
+    await ctx.press(el(ctx, "bar-back"));
+    let release = null;
+    ctx.server.first(/\/api\/collections\/favorites\?/, () => new Promise((resolve) => { release = () => resolve({ hearted: [] }); }));
+    await ctx.press([...el(ctx, "grid-cards").querySelectorAll(".phone-card[data-id]")].find((c) => c.dataset.id === "2"));
+    assert.ok(release, "the photo's heart is being read");
+    await ctx.press(el(ctx, "photo-heart"));
+    assert.equal(ctx.pressed(), "true");
+    release();
+    await settle(ctx);
+    assert.equal(ctx.pressed(), "true", "the older read drew over the press");
+  });
+
   test("Library's Favorites opens the person's Favorites, or says how to make one", async (t) => {
     const ctx = await hearting(t);
     await ctx.press(el(ctx, "bar-back"));
