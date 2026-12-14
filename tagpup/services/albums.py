@@ -21,15 +21,37 @@ with no command run; a cover or header photo no longer in the album (as the aske
 at read time, never written. Shelves are a library's, in an order; an album sits on any number, and one on none is
 listed under "More albums". Drafts are their owner's alone. Visibility is `family` only until the album's link is built
 (docs/plans/albums.md, cut 4): `unlisted` and `passcode` are refused until then.
+
+**Picked for you** (`suggest`, cut 3): the album's photos best first for its cover and for its header (one scoring, ranked
+twice), from what the library already holds -- the faces the detector is sure of, how sharp and bright the photo's kept grid thumbnail is (a clip's
+poster; never a file of a share), and how near its photo vector is to a fixed prompt, whose vector the Suggest model
+makes once a model and the home keeps beside the collections file (tagpup.store.prompt_vectors). An ask never waits for it:
+none kept, the ask scores without it and the vector is made on a thread of its own afterwards (`_make_prompt_later`), so a
+later ask has it. Each part missing -- no thumbnail kept, no vector, the model busy or absent -- is scored without,
+silently. Suggestions are made from the photos family see (the
+library's hidden tag withheld, whoever asks), so a pick written at Publish is one every family member is shown.
 """
 import datetime
+import logging
+import math
 import re
 import threading
 
-from tagpup.core import validation
+import numpy as np
+
+from tagpup.core import clustering, validation
 from tagpup.core.result import NotFound, Refused
-from tagpup.services import accounts, collections, library_view, photos, selection
+from tagpup.files import images
+from tagpup.services import accounts, collections, library_view, photos, selection, thumbnails
+from tagpup.services import settings as library_settings
 from tagpup.store import collections as store
+from tagpup.store import db
+from tagpup.store import embeddings as store_embeddings
+from tagpup.store import faces as store_faces
+from tagpup.store import library_view as store_view
+from tagpup.store import prompt_vectors
+
+logger = logging.getLogger(__name__)
 
 NO_SUCH = "There is no such album"
 ASK_THE_ADMIN = "Ask the admin to publish this. Only the admin publishes albums."
@@ -57,6 +79,25 @@ _downloading = set()
 _downloading_lock = threading.Lock()
 #: What a ZIP's name may not hold on Windows, where it is saved.
 _NOT_IN_A_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+#: Picked for you (`suggest`): for what, and the album's column each fills.
+COVER, HEADER = "cover", "header"
+PICKED = ((COVER, "cover_id"), (HEADER, "header_id"))
+#: The most photos scored for one ask, a sample spread over the album's days; a header is wide at this width / height.
+MOST_SCORED = 200
+WIDE = 1.4
+#: A face the detector is this sure of, or one it recorded no certainty for (80,056 of photo_index's 176,119, counted
+#: 2026-12-13), counts; its size counts up to this share of the picture's shorter side; faces count up to this many.
+SURE = 0.7
+BIG_FACE = 0.3
+MOST_FACES = 4
+#: The prompt a photo's vector is held against (its vector kept by tagpup.store.prompt_vectors, one a model key), and how
+#: long the thread making it waits for the graphics card before it gives up (the next ask tries again).
+PROMPT = "a sharp, bright photo of smiling people"
+PROMPT_WAIT = 2.0
+#: The thread making the prompt's vector, or None: one at a time in this process; an ask meanwhile starts no other.
+_prompt_maker = None
+_prompt_maker_lock = threading.Lock()
 
 
 def _now():
@@ -186,12 +227,20 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
                                            withheld).get(collection_id, ([], {}))
         if chosen - set(ids):
             raise Refused(NOT_IN_ALBUM)
+    picks = _picks_at_publish(library, asker, key, collection_id, settings) if publish else {}
 
     def saved(conn):
         name = _owned(conn, asker, key, collection_id)
         now = _now()
-        made = store.album(conn, key, collection_id) is None
-        count = store.save_album(conn, collection_id, dict({"title": name} if made else {}, **settings), now)
+        found = store.album(conn, key, collection_id)
+        made = found is None
+        values = dict({"title": name} if made else {}, **settings)
+        # Picked for you, written as the album's choice at Publish where the value is none still -- the body's null, or
+        # none chosen before (two tabs: the first's pick is the second's choice): one rule, `_wanted`.
+        for column, photo in picks.items():
+            if _wanted(column, settings, found):
+                values[column] = photo
+        count = store.save_album(conn, collection_id, values, now)
         if shelves is not None:
             if set(shelves) - {shelf for shelf, _name in store.shelves(conn, key)}:
                 raise Refused(NO_SHELF)
@@ -201,6 +250,36 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
         return count, store.album(conn, key, collection_id)["published_at"] is not None
     changed, published = store.write(collections.file_of(library), saved)
     return {"id": collection_id, "changed": changed, "published": published}
+
+
+def _wanted(column, settings, found):
+    """Is the album's `column` (cover_id, header_id) Picked for you at Publish: its value none -- null in `settings`, or
+    not named there and none chosen in `found` (the album's row, None before it is made)? Null at Publish means "pick
+    for me"."""
+    if column in settings:
+        return settings[column] is None
+    return found is None or found[column] is None
+
+
+def _picks_at_publish(library, asker, key, collection_id, settings):
+    """{column: photo id}: the top suggestion (`suggest`) for each of the album's cover and header `_wanted`, with the
+    prompt's vector only as the home keeps it (Publish never waits for the graphics card)."""
+    def unchosen(cursor):
+        _owned(cursor, asker, key, collection_id)
+        found = store.album(cursor, key, collection_id)
+        return ([(which, column) for which, column in PICKED if _wanted(column, settings, found)],
+                store.items(cursor, [collection_id]))
+    wanted, items = store.read(collections.file_of(library), unchosen, nothing=([], {}))
+    if not wanted:
+        return {}
+    ids, taken = _family_sees(library, items).get(collection_id, ([], {}))
+    ranked = suggest(library, ids, taken)
+    return {column: ranked[which][0]["id"] for which, column in wanted if ranked[which]}
+
+
+def _family_sees(library, items):
+    """collections.resolved of `items` as family see them: the library's hidden tag withheld, whoever asks."""
+    return collections.resolved(library, items, library_settings.family_withheld(library))
 
 
 def publish(library, asker, collection_id, changes=None, withheld=None, admin=False):
@@ -278,6 +357,174 @@ def _day(taken):
 def _first(chosen, ids, there):
     """The chosen photo when the album holds it for this asker, else its first photo (None for none)."""
     return chosen if chosen in there else (ids[0] if ids else None)
+
+
+# ---- Picked for you ------------------------------------------------------------------
+
+def suggested(library, asker, collection_id, admin=False, prompt=None):
+    """{cover, header: [{id, score, reason}] best first, scored, count}: the asker's own album's photos (or a
+    collection's not yet one) suggested for its cover and its header, `suggest`'s; the admin's (A-1), as every change of
+    an album. `prompt`, the route's: makes the prompt's vector afterwards when the home keeps none (`suggest`)."""
+    asker, key = collections.owner_of(asker), library.file_key
+    _may_publish(admin)
+
+    def items(cursor):
+        try:
+            _owned(cursor, asker, key, collection_id)
+        except Refused:
+            raise NotFound(NO_SUCH) from None
+        return store.items(cursor, [collection_id])
+    ids, taken = _family_sees(library, store.read(collections.file_of(library), items, nothing={})).get(
+        collection_id, ([], {}))
+    ranked = suggest(library, ids, taken, prompt)
+    return dict(ranked, scored=len(ranked[COVER]), count=len(ids))
+
+
+def suggest(library, photo_ids, taken=None, prompt=None):
+    """{COVER: [{id, score, reason}], HEADER: [...]}: at most MOST_SCORED of `photo_ids` (a sample spread over their days,
+    `taken` {photo id: photos.taken}) scored once and ranked best first for an album's cover and for its header, the
+    photos' own order between equal scores. A score is of the faces the detector is sure of (SURE, not excluded, not in
+    the background) by count and size, how sharp and bright the photo's kept thumbnail is (a clip's poster:
+    thumbnails.kept, never a file), and how near its vector is to PROMPT among those scored; the header's ranking weighs
+    WIDE photos first. `reason` says what stands out ("sharp · bright · 3 faces"). Each part a photo lacks scores
+    nothing, silently. The prompt's vector is the home's kept one; none kept, `prompt(text)` -> (model key, vector), the
+    route's (tagpup.runtime.Runtime.text_vector), makes it afterwards on a thread of its own (`_make_prompt_later`)
+    and this ask goes without it: an ask never waits for a model to load."""
+    sample = _sample(list(photo_ids), taken or {})
+    if not sample:
+        return {COVER: [], HEADER: []}
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        rows = store_view.pick_rows(conn, sample)
+        faces = store_faces.boxes_by_photo(conn, sample)
+        model = library_settings.photo_key_on(conn)
+        vectors = store_embeddings.vectors_of(conn, sample, model)
+    finally:
+        conn.close()
+    pictures = thumbnails.kept(library, {photo_id: row[0] for photo_id, row in rows.items()})
+    near = _nearness(vectors, _prompt_vector(library, model, prompt) if vectors else None)
+    scored = [(n, photo_id) + _score(rows[photo_id], faces.get(photo_id, ()), pictures.get(photo_id), near.get(photo_id))
+              for n, photo_id in enumerate(sample) if photo_id in rows]
+
+    def ranked(header):
+        each = []
+        for n, photo_id, score, said, wide in scored:
+            if header and wide:
+                score, said = score + 1.1, said + ["wide"]   # above every other part together: wide photos first
+            each.append((-score, n, {"id": photo_id, "score": round(score, 3), "reason": " \u00b7 ".join(said)}))
+        return [one for _score_, _n, one in sorted(each, key=lambda one: one[:2])]
+    return {COVER: ranked(False), HEADER: ranked(True)}
+
+
+def _sample(ids, taken, most=MOST_SCORED):
+    """At most `most` of `ids`, spread over the days they were taken (`taken`): each day as many as the others, as far as
+    it holds them, evenly through it; more days than `most`, one from each of `most` days evenly through them."""
+    if len(ids) <= most:
+        return ids
+    days = {}
+    for photo_id in ids:
+        days.setdefault(_day(taken.get(photo_id)), []).append(photo_id)
+    groups = list(days.values())
+    if len(groups) >= most:
+        return [group[len(group) // 2] for group in (groups[int(i * len(groups) / most)] for i in range(most))]
+    quota, left = [0] * len(groups), most
+    while left:
+        for i, group in enumerate(groups):
+            if left and quota[i] < len(group):
+                quota[i] += 1
+                left -= 1
+    return [group[int((k + 0.5) * len(group) / q)] for group, q in zip(groups, quota) for k in range(q)]
+
+
+def _nearness(vectors, target):
+    """{photo id: 0-1}: how near each vector is to the prompt's, the nearest of them 1 and the farthest 0 (a model's
+    likeness is read against the others', never as a number of its own); none without a prompt or two to compare."""
+    if target is None:
+        return {}
+    target = target / (np.linalg.norm(target) or 1.0)
+    likeness = {}
+    for photo_id, held in vectors.items():
+        vector = np.frombuffer(held, dtype=np.float32)
+        if vector.shape == target.shape:
+            likeness[photo_id] = float(np.dot(vector, target) / (np.linalg.norm(vector) or 1.0))
+    if len(likeness) < 2:
+        return {}
+    low, high = min(likeness.values()), max(likeness.values())
+    return {photo_id: (value - low) / (high - low) if high > low else 0.0 for photo_id, value in likeness.items()}
+
+
+def _within(value):
+    return min(1.0, max(0.0, value))
+
+
+def _score(row, faces, picture, near):
+    """(score, [what stands out], wide) of one photo: its row (path, kind, width, height), its faces [(box, prob)], its
+    kept thumbnail's bytes or None, its nearness to the prompt or None; `wide` when its picture is WIDE (a header's)."""
+    _path, _kind, width, height = row
+    size = (width, height) if width and height else None
+    sure = [box for box in (images.parse_box(held) for held, prob in faces if prob is None or prob >= SURE)
+            if not clustering.is_background(box, size)]
+    said = []
+    score = 0.35 * min(len(sure), MOST_FACES) / MOST_FACES
+    if sure and size:
+        score += 0.15 * _within(max(min(b[2] - b[0], b[3] - b[1]) for b in sure) / min(size) / BIG_FACE)
+    shape = size
+    if picture is not None:
+        edges, brightness, contrast, shape = images.looks(picture)
+        sharp = _within((math.log10(max(edges, 1.0)) - 1.5) / 1.5)
+        light = 0.7 * _within(1 - abs(brightness - 130) / 130) + 0.3 * _within(contrast / 55)
+        score += 0.25 * sharp + 0.15 * light
+        said += ["sharp"] if sharp >= 0.7 else ["blurry"] if sharp <= 0.2 else []
+        said += ["bright"] if light >= 0.7 and brightness >= 110 else ["dark"] if brightness < 60 else []
+    if near is not None:
+        score += 0.15 * near
+    if sure:
+        said.append("%d face%s" % (len(sure), "" if len(sure) == 1 else "s"))
+    return score, said, bool(shape and shape[0] >= WIDE * shape[1])
+
+
+def _prompt_file(library):
+    return prompt_vectors.file_beside(collections.file_of(library))
+
+
+def _kept_prompt(library, model):
+    """The prompt's vector the home keeps for photo model `model`, or None: none kept, kept for other words, or a file
+    that cannot be read (tagpup.store.prompt_vectors: made again)."""
+    held = prompt_vectors.kept(_prompt_file(library), model, PROMPT)
+    return None if held is None else np.frombuffer(held, dtype=np.float32)
+
+
+def _prompt_vector(library, model, prompt):
+    """PROMPT's vector under photo model `model` as the home keeps it, or None; none kept and a `prompt` to make it,
+    made afterwards (`_make_prompt_later`): this ask goes on without it."""
+    vector = _kept_prompt(library, model)
+    if vector is None and prompt is not None:
+        _make_prompt_later(library, model, prompt)
+    return vector
+
+
+def _make_prompt_later(library, model, prompt):
+    """PROMPT's vector made by `prompt` on a thread of its own and kept, unless one is being made already in this process.
+    Interrupted (the process ends) it keeps nothing, and the next ask starts it again; the model busy (the card's wait
+    cut at PROMPT_WAIT, another set held), absent, on another key or failing keeps nothing either, said in the log."""
+    global _prompt_maker
+
+    def make():
+        try:
+            if _kept_prompt(library, model) is not None:   # another process kept it meanwhile
+                return
+            made_for, made = prompt(PROMPT)
+            if made_for != model:
+                return
+            if not prompt_vectors.keep(_prompt_file(library), model, PROMPT, np.asarray(made, dtype=np.float32).tobytes()):
+                logger.info("Picked for you could not keep the prompt's vector: it is made again next time")
+        except Exception as why:   # the model busy, absent or failing: the next ask tries again
+            logger.info("Picked for you goes on without the prompt's vector: %s", why)
+    with _prompt_maker_lock:
+        if _prompt_maker is not None and _prompt_maker.is_alive():
+            return
+        _prompt_maker = threading.Thread(target=make, name="album prompt", daemon=True)
+        _prompt_maker.start()
 
 
 def listed(library, asker, withheld=None, admin=False):
@@ -392,6 +639,7 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
     if mine:
         reply.update(visibility=album["visibility"], published=album["published_at"] is not None, shelves=on,
                      collection=album["name"], saved=album["changed"] is not None,
+                     cover_chosen=album["cover_id"] is not None, header_chosen=album["header_id"] is not None,
                      cover_moved=album["cover_id"] is not None and album["cover_id"] not in there,
                      header_moved=album["header_id"] is not None and album["header_id"] not in there)
     return reply

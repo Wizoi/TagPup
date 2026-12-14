@@ -8,7 +8,11 @@
  * sending what was changed; a reply settles only what it sent, so an edit typed meanwhile stays to send. Publish as
  * album (a collection's, a folder's: collections-page.js, collections-add.js) and New album open this editor on the
  * collection: the server answers a collection not yet an album with its defaults (`saved: false`), and nothing is
- * written until Save draft or Publish.
+ * written until Save draft or Publish. Picked for you (cut 3): the editor is drawn first, then a cover or header not
+ * chosen (and not changed meanwhile) is filled with the server's top suggestion when it arrives (/api/albums/suggest,
+ * both in one answer), said under it with its reason; Pick again asks again and fills both; Change
+ * lists the album's photos best first, the top SUGGESTED marked with why, or By date. Suggestions that cannot be read
+ * leave the editor as it was, saying nothing.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -16,7 +20,7 @@ import { askOwner, holdWhileAsked } from './common/dialog.js';
 import { icon } from './common/icons.js';
 import { showHash } from './common/rail.js';
 import { ruleProblem } from './common/validate.js';
-import { chooseCollection, listPath, readCollections } from './common/collections-calls.js';
+import { chooseCollection, listPath, readCards, readCollections } from './common/collections-calls.js';
 import { state } from './state.js';
 import { countSaid } from './format.js';
 import { albumHash, albumPath, albumsById, askAlbums, drawAlbum, readAlbums, readMore, sayAlbums, sendAlbums } from './album-page.js';
@@ -33,6 +37,12 @@ const SEEN_BY = Object.freeze([
 const PREVIEW_WIDTH = 1140;
 /** What a save holds while it is sent: one at a time, whichever of the editor's buttons asked it. */
 const SAVING = Object.freeze({ name: 'album save' });
+/** What Pick again holds while it asks: one at a time however fast it is pressed. */
+const PICKING = Object.freeze({ name: 'album pick again' });
+/** How many of the best first are marked Suggested in Change. */
+const SUGGESTED = 3;
+const WHICH = Object.freeze(['cover', 'header']);
+const suggestPath = (id) => `/api/albums/suggest?id=${encodeURIComponent(id)}`;
 
 /** Collection `id`'s album editor, on its album or, for a collection not yet one, its defaults: nothing written. */
 export const publishAsAlbum = (id) => Promise.resolve(showHash(albumHash(id, true)));
@@ -83,26 +93,76 @@ function paintSaves() {
     albumsById('album-editor').querySelectorAll('[data-save]').forEach(button => { button.disabled = held; });
 }
 
-/** Which photo of the album for `which` ('cover' or 'header'): its id, or null for Cancel. A page of them at a time. */
+/**
+ * Ask the server's suggestions for the cover and the header (Picked for you), and read the cards of those not read yet:
+ * `edit.picks` {cover, header} each [{id, reason}] best first. Resolves false, keeping what was, when they cannot be read.
+ */
+function readPicks(edit) {
+    return readAlbums(suggestPath(edit.id)).then(reply => {
+        const wanted = [...new Set(WHICH.flatMap(which => reply[which].map(pick => pick.id)))].filter(id => !state.albums.cards.has(id));
+        return (wanted.length ? readCards(wanted) : Promise.resolve({ cards: [] })).then(read => {
+            if (state.albums.edit !== edit) return false;
+            read.cards.forEach(card => state.albums.cards.set(card.id, card));
+            WHICH.forEach(which => { edit.picks[which] = reply[which]; });
+            return true;
+        });
+    }).catch(() => false);
+}
+
+/** Fill `whiches` with their top suggestion, to be saved as chosen, and say so under each ("Picked for you"). */
+function fillPicks(edit, whiches) {
+    whiches.forEach(which => {
+        const best = edit.picks[which][0];
+        if (!best) return;
+        edit.draft[which] = best.id;
+        edit.changed.add(which);
+        edit.pickedFor[which] = best;
+    });
+}
+
+/** Pick again: both asked again and filled, one ask at a time. */
+const pickAgain = () => holdWhileAsked(PICKING, () => {
+    const edit = state.albums.edit;
+    return readPicks(edit).then(read => {
+        if (!read || state.albums.edit !== edit) return;
+        fillPicks(edit, WHICH);
+        drawEditor();
+    });
+});
+
+/** Which photo of the album for `which` ('cover' or 'header'): its id, or null for Cancel. Best first (the top SUGGESTED
+ * marked with why) or By date, a page of them at a time. */
 function choosePhoto(which) {
-    const ids = state.albums.album.days.flatMap(day => day.ids);
-    const pick = { id: state.albums.edit.draft[which] };
+    const byDate = state.albums.album.days.flatMap(day => day.ids);
+    const picks = state.albums.edit.picks[which];
+    const reasons = new Map(picks.map((each, n) => [each.id, n < SUGGESTED ? each.reason : null]));
+    const best = [...new Set([...picks.map(each => each.id), ...byDate])];
+    const pick = { id: state.albums.edit.draft[which], dated: !picks.length };
     const grid = buildElement('div', { className: 'album-choices', attrs: { role: 'listbox', 'aria-label': "The album's photos" } });
     const more = chip('Show more', () => readMore(state.albums.asked).then(draw));
+    const order = buildElement('div', { className: 'album-chips' }, [['Best first', false], ['By date', true]].map(([words, dated]) =>
+        chip(words, picks.length ? (event) => {
+            pick.dated = dated;
+            order.querySelectorAll('button').forEach(each => pressed(each, each === event.currentTarget));
+            draw();
+        } : null, { on: pick.dated === dated })));
     function draw() {
+        const ids = pick.dated ? byDate : best;
         replaceContent(grid, ...ids.filter(id => state.albums.cards.has(id)).map(id => {
+            const why = pick.dated ? undefined : reasons.get(id);
             const choice = buildElement('button', { className: 'album-choice', attrs: { type: 'button', role: 'option', 'aria-selected': String(id === pick.id) } },
-                [thumbOf(state.albums.cards.get(id))]);
+                [thumbOf(state.albums.cards.get(id)), why !== undefined && why !== null ? buildElement('span', { className: 'album-suggested', text: 'Suggested' }) : null,
+                    why ? buildElement('small', { className: 'album-why', text: why }) : null]);
             choice.addEventListener('click', () => {
                 pick.id = id;
                 grid.querySelectorAll('.album-choice').forEach(each => each.setAttribute('aria-selected', String(each === choice)));
             });
             return choice;
         }));
-        more.hidden = state.albums.shown >= ids.length;
+        more.hidden = state.albums.shown >= byDate.length;
     }
     draw();
-    return askOwner({ title: `Change ${which}`, field: buildElement('div', {}, [grid, more]), key: `album-${which}`, className: 'album-change',
+    return askOwner({ title: `Change ${which}`, field: buildElement('div', {}, [order, grid, more]), key: `album-${which}`, className: 'album-change',
         choices: [['cancel', 'Cancel'], ['use', `Use this ${which}`]], primary: 'use', cancel: 'cancel' })
         .then(choice => (choice === 'use' ? pick.id : null));
 }
@@ -224,8 +284,12 @@ function drawEditor() {
     const photo = (which) => {
         const card = state.albums.cards.get(draft[which]);
         const moved = album[`${which}_moved`] && !changed.has(which);
+        const picked = edit.pickedFor[which];
         return [which === 'header' && card ? cropBox(card, inner) : card ? thumbOf(card) : icon('photo'),
-            chip('Change', () => choosePhoto(which).then(id => id !== null && set(which, id, true))),
+            buildElement('div', { className: 'album-chips' }, [chip('Change', () => choosePhoto(which).then(id => id !== null && set(which, id, true))),
+                which === 'cover' ? chip('Pick again', pickAgain, { title: 'Pick the cover and the header again from the album' }) : null]),
+            picked && picked.id === draft[which] ? buildElement('p', { className: 'album-why', attrs: { 'data-picked': which } },
+                [buildElement('b', { text: 'Picked for you' }), picked.reason ? `: ${picked.reason}` : '']) : null,
             moved ? buildElement('p', { className: 'album-problem', text: `Picked again: the ${which} you chose is no longer in the album.`, attrs: { 'data-moved': which } }) : null];
     };
     const shelves = edit.shelves.map(shelf => chip(shelf.name, (event) => {
@@ -277,6 +341,18 @@ function drawEditor() {
     paintFoot();
 }
 
+/** The editor drawn again, a title or description being typed keeping its place (the picks arriving mid-word). */
+function redrawKeepingTyping() {
+    const fields = () => [...albumsById('album-editor').querySelectorAll('.album-field')];
+    const typing = fields().indexOf(document.activeElement);
+    const at = typing >= 0 ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    drawEditor();
+    if (typing < 0) return;
+    const field = fields()[typing];
+    field.focus();
+    field.setSelectionRange(...at);
+}
+
 /** The editor of album `id` (the person's own; another's opens as family see it): it, a page of its photos and the shelves read. */
 export function openEditor(id) {
     return askAlbums(albumPath(id), (album, asked) => {
@@ -284,12 +360,22 @@ export function openEditor(id) {
         const draft = { title: album.title, description: album.description, cover: album.cover, header: album.header, header_y: album.header_y,
             header_style: album.header_style, visibility: album.visibility, slideshow: album.slideshow, people: album.people_shown,
             download: album.download, shelves: album.shelves || [] };
-        Object.assign(state.albums, { album, shown: 0, cards: new Map(), edit: { id, album, draft, changed: new Set(), problems: {}, shelves: [] } });
+        const edit = { id, album, draft, changed: new Set(), problems: {}, shelves: [], picks: { cover: [], header: [] }, pickedFor: {} };
+        Object.assign(state.albums, { album, shown: 0, cards: new Map(), edit });
         sayAlbums('');
+        // The picks are asked beside the rest but never waited on: the editor is drawn first, and filled when they arrive.
+        const picks = readPicks(edit);
         return Promise.all([readMore(asked), readAlbums('/api/albums').catch(() => ({ shelves: [] }))]).then(([read, list]) => {
             if (!read || asked !== state.albums.asked) return;
-            state.albums.edit.shelves = list.shelves;
+            edit.shelves = list.shelves;
             drawEditor();
+            picks.then(picked => {
+                if (!picked || state.albums.edit !== edit) return;
+                const unchosen = WHICH.filter(which => (!album[`${which}_chosen`] || album[`${which}_moved`]) && !edit.changed.has(which));
+                if (!unchosen.length) return;
+                fillPicks(edit, unchosen);
+                redrawKeepingTyping();
+            });
         });
     });
 }

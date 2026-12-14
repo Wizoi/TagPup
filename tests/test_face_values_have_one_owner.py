@@ -122,6 +122,7 @@ NUMPY_TOP = re.compile(r"\b(?:nan)?arg(?:max|sort|partition)\(|\.reduceat\(|\bnp
 #: paths, names, cards or faces and none of people by likeness (read 2026-10-17, phase 2b); a new one is looked at and counted
 #: here, or goes through clustering.ranked / best_of.
 SORTS_OF_OTHER_THINGS = {
+    os.path.join("tagpup", "services", "albums.py"): 5,   # Picked for you ranks photos, never a face's people
     os.path.join("tagpup", "services", "faces.py"): 3,
     os.path.join("tagpup", "services", "identify.py"): 6,   # RANKS_FACES's one among them
     os.path.join("tagpup", "services", "suggester.py"): 4,

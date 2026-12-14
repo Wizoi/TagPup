@@ -1087,6 +1087,27 @@ class Runtime:
             raise
         return RunModel(model, end)
 
+    def text_vector(self, library, text, what, cancelled=None):
+        """(model key, vector) of `text` under the library's photo model: Suggest's CLIP model (`clip`), its turn on the
+        graphics card taken as `what` for this one call as a Suggest run takes it (_RunTurn), and given up after. The words
+        of a fixed prompt, whose vector a caller keeps (tagpup.services.albums: Picked for you). `cancelled()` true stops
+        the wait for the card (gpu_turns.Cancelled); refused, gpu_turns.OtherModelsInUse, while a run holds another set
+        of models. A model that cannot be loaded raises as its load does."""
+        settings = self.settings(library)
+        with self._lock:
+            self._refuse_another_set(library, settings)
+            clip = self.clip(library, settings)
+            lease = _Lease(None, what, settings)
+            self._leases.append(lease)
+            dropped = self._drop_other_sets(lease.models)
+        _unload(dropped)
+        turn = _RunTurn(self.card, what, (clip,), cancelled)
+        try:
+            return self.model_key(library, settings), _OnTheCard(clip, turn).embed_text(text)
+        finally:
+            turn.close()
+            self._end(lease)
+
     def _another_set(self, models):
         """The run under way (its _Lease) holding other models than `models`, or None: this process holds one set at a
         time, whichever libraries name them (#761). Under the lock."""

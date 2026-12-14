@@ -95,15 +95,18 @@ def read(root, photo_id, path_hash, mtime, size):
     return _read(entry_path(root, photo_id, path_hash, mtime, size))
 
 
-def _entries_of(root, photo_id):
-    """[(name, mtime ms, size)] of every entry of `photo_id` in its shard, whatever its hash."""
+def _listing(shard):
     try:
-        listing = os.listdir(_shard(root, photo_id))
+        return os.listdir(shard)
     except (FileNotFoundError, NotADirectoryError):
         return []
+
+
+def _entries_of(root, photo_id):
+    """[(name, hash, mtime ms, size)] of every entry of `photo_id` in its shard, whatever its hash."""
     found = []
     prefix = "%d_" % photo_id
-    for name in listing:
+    for name in _listing(_shard(root, photo_id)):
         if name.startswith(prefix):
             match = _ENTRY.match(name)
             if match and int(match.group(1)) == photo_id:
@@ -111,15 +114,40 @@ def _entries_of(root, photo_id):
     return found
 
 
-def newest(root, photo_id, path_hash):
-    """The bytes of the newest entry of this photo made from a file at this path, or None: what a photo
-    whose file is not there now is shown, the last it looked like."""
-    held = [each for each in _entries_of(root, photo_id) if each[1] == path_hash]
+def _newest_of(shard, entries, path_hash):
+    held = [each for each in entries if each[1] == path_hash]
     for name, _hash, _mtime, _size in sorted(held, key=lambda each: each[2], reverse=True):
-        data = _read(os.path.join(_shard(root, photo_id), name))
+        data = _read(os.path.join(shard, name))
         if data is not None:
             return data
     return None
+
+
+def newest(root, photo_id, path_hash):
+    """The bytes of the newest entry of this photo made from a file at this path, or None: what a photo
+    whose file is not there now is shown, the last it looked like."""
+    return _newest_of(_shard(root, photo_id), _entries_of(root, photo_id), path_hash)
+
+
+def newest_each(root, hashes):
+    """{photo id: `newest`'s bytes} of the photos `hashes` names ({photo id: path hash}), each shard listed once for them
+    all (an album's 200 photos in one shard: one listing, not 200); one with none kept is left out."""
+    shards = {}
+    for photo_id in hashes:
+        shards.setdefault(_shard(root, photo_id), []).append(photo_id)
+    found = {}
+    for shard, ids in shards.items():
+        entries = {}
+        for name in _listing(shard):
+            match = _ENTRY.match(name)
+            if match:
+                entries.setdefault(int(match.group(1)), []).append(
+                    (name, match.group(2), int(match.group(3)), int(match.group(4))))
+        for photo_id in ids:
+            data = _newest_of(shard, entries.get(photo_id, ()), hashes[photo_id])
+            if data is not None:
+                found[photo_id] = data
+    return found
 
 
 def write(root, photo_id, path_hash, mtime, size, data):

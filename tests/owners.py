@@ -265,6 +265,11 @@ SCENARIOS = {
             "editor, the title checked as typed, a cover changed from the album's photos, the style switched and the "
             "preview following; rapid clicks on Publish are one request at a time, only what changed is sent, and the "
             "album opens; a viewer at an editor's address sees the album as family do."),
+    "V50": ("views", "Picked for you: the album's photos best first for its cover and header in one answer (faces the "
+            "detector is sure of, sharp, bright, near the prompt; a header wide), with a reason, the editor drawn first; "
+            "on a share that is away, in a library with no vectors, with the model still loading or the card held by an "
+            "index it still answers at once, the prompt made afterwards; a hidden photo never suggested; Publish writes "
+            "the top pick once, null meaning pick for me; Pick again from two tabs is one answer."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -583,6 +588,7 @@ _SCENARIO_FILES = {
     "V47": "scenario-recent-on-the-phone",
     "V48": "scenario-looking-at-albums",
     "V49": "scenario-publishing-an-album",
+    "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -822,6 +828,7 @@ _SIZES = {
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
+        "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "

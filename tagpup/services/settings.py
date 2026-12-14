@@ -492,6 +492,13 @@ def of(library):
     return LibrarySettings(_filled(held), stamped=bool(held))
 
 
+def family_withheld(library):
+    """The tag whose photos family are not shown, or None for none: the library's hidden tag (HIDDEN_TAG), read through
+    `of`. The one reader of what family see: a viewer's request (tagpup.web.state.withheld), an album's Picked for you
+    (tagpup.services.albums) and a link's stranger (tagpup.services.share_links)."""
+    return of(library)[HIDDEN_TAG] or None
+
+
 def stamp(library, found=None, operation=WITH_DEFAULTS):
     """Write every setting to a library that holds none, as one journaled change: the
     defaults, but for those `found` ({key: value}: the settings of the library this one

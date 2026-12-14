@@ -7,9 +7,13 @@ by day, people, its settings): VIEW at the remote door, a viewer withheld what t
 publish {id, ...changes}, edit {id, ...changes} (Save draft), unpublish {id}, shelves {op, shelf, name, order}: the
 admin's (decision A-1), the album's owner's in the service. Whether the asker is the admin is the session's (`_admin`),
 handed to the service: the door and the service ask one thing. GET /api/albums/download?id= (Download): a ZIP of the
-originals the asker may see, streamed as it is made, one at a time a person (albums.download).
+originals the asker may see, streamed as it is made, one at a time a person (albums.download). GET
+/api/albums/suggest?id= (Picked for you, the editor's Change and Pick again): the admin's, the album's photos best first
+for its cover and for its header in one answer (albums.suggested), the prompt's vector made after the first answer, on a
+thread of its own, by the process's runtime.
 """
 import os
+import time
 from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request
@@ -92,6 +96,26 @@ def album_unpublish():
 def album_shelves():
     return _answered(lambda: albums.shelves(state.require(), actor.login(), _body().get("op"), _id(_body().get("shelf")),
                                             _body().get("name"), _body().get("order"), admin=_admin()))
+
+
+def _prompt(library):
+    """What makes Picked for you's prompt vector (albums.suggest, on its own thread after the answer): Suggest's model
+    through the process's runtime (tagpup.runtime.Runtime.text_vector), its wait for the graphics card cut at
+    albums.PROMPT_WAIT."""
+    runtime = state.runtime()
+
+    def made(text):
+        deadline = time.monotonic() + albums.PROMPT_WAIT
+        return runtime.text_vector(library, text, "Picked for you in %s" % library.name,
+                                   cancelled=lambda: time.monotonic() > deadline)
+    return made
+
+
+@routes.get("/api/albums/suggest")
+def album_suggest():
+    library = state.require()
+    return _answered(lambda: albums.suggested(library, actor.login(), _id(request.args.get("id")), admin=_admin(),
+                                              prompt=_prompt(library)))
 
 
 @routes.get("/api/albums/download")

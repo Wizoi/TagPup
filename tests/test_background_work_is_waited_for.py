@@ -34,6 +34,9 @@ NOT_WAITED_FOR = {
     "tagpup.services.usage": "the usage writer is best effort by decision (docs/plans/usage-statistics-and-edit-audit.md): "
                              "an update never waits for it, and the queue it holds when the process ends is lost; it "
                              "writes only the home's usage file, never a library or a photo",
+    "tagpup.services.albums": "Picked for you's prompt thread (_make_prompt_later) makes one text vector and writes only the "
+                              "home's prompt vectors file, whole or not at all (tagpup.store.prompt_vectors); cut by the "
+                              "process's end it keeps nothing, and the next ask makes it again",
 }
 
 #: Modules whose work `under_way` reads from the runtime it is handed, not by calling the module: {module: (the argument of

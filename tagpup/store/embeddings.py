@@ -111,6 +111,18 @@ def _follows(conn, photo_id, fingerprint):
     photo_fingerprints.follows(conn, photo_id, fingerprint)
 
 
+def vectors_of(conn, photo_ids, model, chunk=500):
+    """{photo id: vector bytes} of those of `photo_ids` holding one under `model`: by the primary key (photo_id,
+    model), `chunk` ids a statement. Each clip's frame 0, its frames not read."""
+    found = {}
+    photo_ids = sorted(photo_ids)
+    for start in range(0, len(photo_ids), chunk):
+        part = photo_ids[start:start + chunk]
+        found.update(conn.execute("SELECT photo_id, vector FROM embeddings WHERE model = ? AND photo_id IN (%s)"
+                                  % ",".join("?" * len(part)), [model] + part).fetchall())
+    return found
+
+
 def restamp(conn, photo_id, before, after):
     """A write of the app's own changed only a photo's metadata, and the file's stamp
     from `before` -- read from the file just before the write -- to `after`, each

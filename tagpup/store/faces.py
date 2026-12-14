@@ -1011,6 +1011,21 @@ def counts_by_photo(conn, photo_ids):
     return found
 
 
+def boxes_by_photo(conn, photo_ids):
+    """{photo id: [(box as stored, prob)]} of the faces not excluded on those of `photo_ids` that hold one, by
+    idx_faces_photo_id, a chunk at a time: what Picked for you weighs a photo's faces by (tagpup.services.albums). No crop
+    or vector is read; `prob` is None for a face whose detector recorded none."""
+    found = {}
+    photo_ids = sorted(photo_ids)
+    for start in range(0, len(photo_ids), CHUNK):
+        chunk = photo_ids[start:start + CHUNK]
+        for photo_id, box, prob in conn.execute(
+                "SELECT photo_id, box, prob FROM faces INDEXED BY idx_faces_photo_id"
+                " WHERE photo_id IN (%s) AND excluded = 0" % ",".join("?" * len(chunk)), chunk):
+            found.setdefault(photo_id, []).append((box, prob))
+    return found
+
+
 def counts_on(conn, stored_path):
     """(faces, named faces) of the photo stored under exactly `stored_path`."""
     return conn.execute("SELECT COUNT(*), COUNT(name) FROM faces"
