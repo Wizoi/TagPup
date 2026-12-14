@@ -339,26 +339,26 @@ def is_alive(pid):
         return True
 
 
-#: Windows: lists every python process's command line, as UTF-8.
-_PYTHON_COMMAND_LINES = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-                         "Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" "
-                         "| ForEach-Object { $_.CommandLine }")
+#: OpenProcess's right that names a process's image and reads its command line; NtQueryInformationProcess's class of
+#: the command line (Windows 8.1 on), and the status it answers a buffer too small with.
+_QUERY_LIMITED = 0x1000
+_COMMAND_LINE_INFORMATION = 60
+_INFO_LENGTH_MISMATCH = 0xC0000004
 
 
-def python_command_lines(timeout=30):
-    """The command line of every python process running now, [str] (a program's own folder is in its
-    command line, wherever it was started from); None when they cannot be listed. What an install
-    checks before it removes a version's folder: a server or a console program started before the
-    records existed, or by hand, has no record to find it by (docs/findings.md, #756). A caller that
-    gets None does not know that nothing runs, and must act as though something did."""
+def command_lines(python_only=False):
+    """{pid: command line} of every process running now that this user may ask about -- the python ones alone (an image
+    named python*) when `python_only` -- or None when they cannot be listed. A caller that gets None does not know that
+    nothing runs, and must act as though something did.
+
+    On Windows each is read from the process itself (NtQueryInformationProcess): a few milliseconds for the machine.
+    PowerShell's Win32_Process took a second or two at rest and, on a loaded machine (GitHub's runner, four test files
+    at once, 2026-12-13), longer than the 30 s a look was given: a home a server still held was deleted, and a process
+    waited for was never seen."""
     try:
         if os.name == "nt":
-            done = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PYTHON_COMMAND_LINES],
-                       capture_output=True, timeout=timeout)
-            if done.returncode != 0:
-                return None
-            return [line.strip() for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
-        lines = []
+            return _windows_command_lines(python_only)
+        lines = {}
         for entry in os.listdir("/proc"):
             if not entry.isdigit():
                 continue
@@ -367,11 +367,84 @@ def python_command_lines(timeout=30):
                     words = handle.read().decode("utf-8", "replace").split("\0")
             except OSError:
                 continue
-            if words and "python" in os.path.basename(words[0]).lower():
-                lines.append(" ".join(word for word in words if word))
+            if words and words[0] and (not python_only or "python" in os.path.basename(words[0]).lower()):
+                lines[int(entry)] = " ".join(word for word in words if word)
         return lines
     except Exception:
         return None
+
+
+def python_command_lines():
+    """The command line of every python process running now, [str] (a program's own folder is in its
+    command line, wherever it was started from); None when they cannot be listed. What an install
+    checks before it removes a version's folder: a server or a console program started before the
+    records existed, or by hand, has no record to find it by (docs/findings.md, #756). A caller that
+    gets None does not know that nothing runs, and must act as though something did."""
+    found = command_lines(python_only=True)
+    return None if found is None else [line.strip() for line in found.values() if line.strip()]
+
+
+def _windows_command_lines(python_only):
+    """command_lines on Windows: every process id (K32EnumProcesses), each opened for limited information -- one this
+    user may not open (the system's, another user's) is not listed -- its image named and its command line read."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ntdll = ctypes.WinDLL("ntdll")
+    kernel32.K32EnumProcesses.argtypes = (ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                    ctypes.POINTER(wintypes.DWORD))
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+    ntdll.NtQueryInformationProcess.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.ULONG,
+                                                ctypes.POINTER(wintypes.ULONG))
+
+    class Text(ctypes.Structure):   # UNICODE_STRING, at the head of what the command line's class answers
+        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT), ("Buffer", wintypes.LPVOID)]
+
+    size = 4096
+    while True:   # a list as long as the buffer may have been cut short: ask again with room to spare
+        ids, needed = (wintypes.DWORD * size)(), wintypes.DWORD()
+        if not kernel32.K32EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(needed)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if needed.value < ctypes.sizeof(ids):
+            break
+        size *= 2
+
+    def line_of(handle):
+        room = 2048
+        for _ask in range(4):
+            buffer, answered = ctypes.create_string_buffer(room), wintypes.ULONG()
+            status = ntdll.NtQueryInformationProcess(handle, _COMMAND_LINE_INFORMATION, buffer, room,
+                                                     ctypes.byref(answered)) & 0xFFFFFFFF
+            if status == 0:
+                text = Text.from_buffer(buffer)
+                return ctypes.wstring_at(text.Buffer, text.Length // 2) if text.Buffer else ""
+            if status != _INFO_LENGTH_MISMATCH:
+                return None
+            room = max(answered.value, room * 2)
+        return None
+
+    found, image = {}, ctypes.create_unicode_buffer(32768)
+    for pid in ids[:needed.value // ctypes.sizeof(wintypes.DWORD)]:
+        handle = kernel32.OpenProcess(_QUERY_LIMITED, False, pid) if pid else None
+        if not handle:
+            continue
+        try:
+            if python_only:
+                length = wintypes.DWORD(len(image))
+                if not (kernel32.QueryFullProcessImageNameW(handle, 0, image, ctypes.byref(length))
+                        and os.path.basename(image.value).lower().startswith("python")):
+                    continue
+            line = line_of(handle)
+            if line is not None:
+                found[pid] = line
+        finally:
+            kernel32.CloseHandle(handle)
+    return found
 
 
 def recorded_alive(record):
