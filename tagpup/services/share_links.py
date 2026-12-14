@@ -580,22 +580,39 @@ def door(data_folder, link, address):
 
 def download(data_folder, link, address):
     """photos.Download of one ZIP of the live `link`'s pictures as it holds them now, each as its page is given it (at
-    most 2,048 px, nothing of its file: decision A-3), named by its number alone ("0007.jpg"), made as it is sent.
+    most 2,048 px, nothing of its file: decision A-3), named by its number alone ("0007.jpg"), made as it is sent, each
+    asked again just before it is made (`_still_given`): one the link no longer gives -- ended, its photo hidden or taken
+    out since the ZIP began -- is named in its note (photos.NOT_INCLUDED), never sent.
     NotFound for a link that is not an album's or whose album's Download is off; TooMany while another download from
     this address is being sent (photos.download: one at a time)."""
     if not link.live:
         raise NotFound(NO_PICTURE)
-    _library, album, held = _album(data_folder, link)
+    library, album, held = _album(data_folder, link)
     if not album["download"]:
         raise NotFound(NO_PICTURE)
     digits = max(4, len(str(len(held))))
-    pictures = [("%0*d.jpg" % (digits, n), lambda n=n, photo_id=photo_id, document=document: _made(
-        data_folder, link, n, photo_id, document, False)) for n, (photo_id, document) in enumerate(held, 1)]
+
+    def made(n, photo_id, document):
+        if not _still_given(data_folder, library, link, photo_id):
+            raise NotFound(NO_PICTURE)
+        return _made(data_folder, link, n, photo_id, document, False)
+    pictures = [("%0*d.jpg" % (digits, n), lambda n=n, photo_id=photo_id, document=document: made(n, photo_id, document))
+                for n, (photo_id, document) in enumerate(held, 1)]
     try:
         return photos.download(album["title"], photos.pictures_zip(pictures),
                                ("link", paths.key(data_folder), accounts.address_key(address)))
     except Refused as why:
         raise TooMany(str(why)) from None
+
+
+def _still_given(data_folder, library, link, photo_id):
+    """Does the live `link` still give `photo_id` now: the link not ended, its maker still sharing, and the album still
+    showing that photo to the link (albums.still_linked: no resolve of the whole album)? One read of the link's row,
+    one of the album's items and one of the library."""
+    row = collections_store.read(_file(data_folder), lambda cursor: store.by_id(cursor, link.id))
+    if row is None or _ended(row, _now()) or _maker_away(data_folder, row):
+        return False
+    return photo_id in (albums.still_linked(library, link.collection_id, link.id, [photo_id]) or ())
 
 
 def picture(data_folder, link, n, address, small=False):
