@@ -279,7 +279,7 @@ def _picks_at_publish(library, asker, key, collection_id, settings):
 
 def _family_sees(library, items):
     """collections.resolved of `items` as family see them: the library's hidden tag withheld, whoever asks."""
-    return collections.resolved(library, items, library_settings.read(library)[library_settings.HIDDEN_TAG] or None)
+    return collections.resolved(library, items, library_settings.family_withheld(library))
 
 
 def publish(library, asker, collection_id, changes=None, withheld=None, admin=False):

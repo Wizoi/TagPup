@@ -65,6 +65,11 @@ RULES = (
     ("a photo's fields are written by file_changes", os.path.join("tagpup", "services", "file_changes.py"),
      r"field_values\._?write\(|from\s+tagpup\.files\.field_values\s+import\s[^\n]*\b_?write\b",
      (os.path.join("tagpup", "services", "file_only.py"),)),
+    # What family are not shown -- a viewer's request, an album's Picked for you, a link's stranger -- was read in three
+    # places, two ways (settings.read, settings.of): settings.family_withheld. tags reads the tag to carry it through a
+    # rename of the tree, not to withhold it.
+    ("what family are not shown is settings.family_withheld", os.path.join("tagpup", "services", "settings.py"),
+     r"\[\s*(?:\w+\.)?HIDDEN_TAG\s*\]", (os.path.join("tagpup", "services", "tags.py"),)),
 )
 
 

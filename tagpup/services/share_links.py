@@ -167,11 +167,6 @@ def _ended(row, now):
     return revoked_at is not None or (expires_at is not None and expires_at <= _text(now)) or row[5] is None
 
 
-def hidden_tag(library):
-    """The tag whose photos no link shows: the library's hidden tag (settings HIDDEN_TAG), as a viewer is not shown them."""
-    return library_settings.of(library)[library_settings.HIDDEN_TAG] or None
-
-
 def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None, show_name=False):
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
@@ -190,7 +185,7 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     # (docs/plans/shared-collections.md).
     collections.must_own(library, owner, collection_id)
     passcode_hash = accounts.hash_password(passcode) if passcode else None
-    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
+    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, library_settings.family_withheld(library)))
     if not frozen:
         raise Refused(NOTHING_TO_SHARE)
     now, place = _now(), collections.file_of(library)
@@ -231,7 +226,7 @@ def update(library, share_id, asker):
     if _ended(row, _now()):
         raise Refused(ENDED)
     owner, collection_id = row[5], row[1]
-    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
+    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, library_settings.family_withheld(library)))
     if not frozen:
         raise Refused(NOTHING_TO_SHARE)
     now = _now()
@@ -265,7 +260,7 @@ def of_collection(library, owner, collection_id, ids):
         return None
     unheld = [photo_id for photo_id in ids if photo_id not in held]
     if unheld:
-        kept = collections.holding(library, owner, collection_id, unheld, hidden_tag(library))
+        kept = collections.holding(library, owner, collection_id, unheld, library_settings.family_withheld(library))
         unheld = [photo_id for photo_id, _document in photos.shared_photos(library, [i for i in unheld if i in kept])]
     return {"id": row[0], "made_at": row[1], "expires_at": row[2], "title": row[3], "passcode": bool(row[4]),
             "show_name": bool(row[5]), "updated_at": row[6], "count": row[7], "new": len(unheld)}
@@ -466,7 +461,7 @@ def picture(data_folder, link, n, address, small=False):
     folder = os.path.join(whole, GRID) if small else whole
     library = library_of(data_folder, link)
     try:
-        held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], hidden_tag(library))
+        held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], library_settings.family_withheld(library))
         row = photos.shared_row(library, photo_id) if held else None
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
         row = None

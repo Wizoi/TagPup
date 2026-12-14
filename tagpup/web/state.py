@@ -26,8 +26,8 @@ def require():
 
 
 def withheld():
-    """The tag whose photos the person asking is not shown, for a service to hand tagpup.store.library_view.withhold: the
-    library's hidden tag (settings HIDDEN_TAG) for anyone at the remote door who is not a contributor or the admin of the
+    """The tag whose photos the person asking is not shown, for a service to hand tagpup.store.library_view.withhold: what
+    family are not shown (settings.family_withheld, the library's hidden tag) for anyone at the remote door who is not a contributor or the admin of the
     request's library; None at the local door (this PC), for a contributor and the admin, and for a request naming no
     library. Read each request: a setting changed while a viewer's page is open holds from their next request."""
     from tagpup.services import accounts
@@ -39,7 +39,7 @@ def withheld():
     who = auth.person()
     if who is not None and who.role_in(os.path.basename(library.path)) in (accounts.CONTRIBUTOR, accounts.ADMIN):
         return None
-    return settings(library)[library_settings.HIDDEN_TAG]
+    return library_settings.family_withheld(library)
 
 
 def runtime():
