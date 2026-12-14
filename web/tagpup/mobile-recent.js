@@ -19,6 +19,7 @@
  * it shows. Leaving the screen puts the slideshow and the export away.
  */
 import { api, failureSaid } from './common/api.js';
+import { askNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { RECENT_LIMITS, folderExport, folderIds, folderPicture, hasPhotos, heldReply, joinedReply, recentPath, spanSaid, whenChip }
@@ -30,7 +31,7 @@ import { usage } from './common/usage.js';
 import { leafOf } from './common/vocabulary.js';
 import { countSaid, deviceDate } from './format.js';
 import { state } from './mobile-state.js';
-import { openScreen } from './mobile-screens.js';
+import { openScreen, stillShown } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
 
 /** How many folders the first page and each Show more ask. */
@@ -68,15 +69,10 @@ function drawRecentSaid() {
 
 /** The folder's photos large, one after another; only the last ask, while Recent is shown, opens it. */
 function showRecentFolder(folder) {
-    const asked = ++state.recent.shown;
-    const stillHere = () => asked === state.recent.shown && state.screen === 'recent';
-    return folderIds(folder).then(ids => {
-        if (stillHere()) openSlideshow(ids, 0, { label: folder.title });
-    }, err => {
-        if (!stillHere()) return;
+    return askNewest(state.recent.show, folderIds(folder), ids => openSlideshow(ids, 0, { label: folder.title }), err => {
         byId('recent-said').textContent = failureSaid(err, 'The photos of this folder could not be read.');
         byId('recent-said').classList.add('problem-text');
-    });
+    }, stillShown());
 }
 
 /** Slideshow (none for clips alone) and Share of a folder, as buttons of `className`. */
@@ -184,16 +180,14 @@ function drawRecent(added = null) {
  */
 function askRecent({ more = false, limit = PAGE, keep = false } = {}) {
     const recent = state.recent;
-    const asked = ++recent.asked;
     const held = recent.reply;
     const offset = more && held ? held.folders.length : 0;
     const among = offset ? held.among : recent.among;
     recent.busy = true;
     drawRecentSaid();
-    return api.fetch(recentPath(more ? PAGE : limit, offset, among))
-        .then(res => api.answered(res, 'The recent folders could not be read.'))
-        .then(answer => {
-            if (asked !== recent.asked) return;
+    const reading = api.fetch(recentPath(more ? PAGE : limit, offset, among)).then(res => api.answered(res, 'The recent folders could not be read.'));
+    // Drawn while hidden too, the newest ask's reply held drawn (Back from a folder is never a blank screen).
+    return askNewest(recent, reading, answer => {
             Object.assign(recent, { busy: false, failed: '', failedMore: false });
             if (offset) {
                 recent.reply = joinedReply(held, answer);
@@ -205,14 +199,13 @@ function askRecent({ more = false, limit = PAGE, keep = false } = {}) {
             recent.reply = heldReply(answer, among);
             drawRecent();
         }, err => {
-            if (asked !== recent.asked) return;
             // What was drawn stays; the failure is said, with Try again for the folders, Show more again for its page.
             Object.assign(recent, { busy: false, failed: failureSaid(err, 'The recent folders could not be read: the server did not answer.'), failedMore: Boolean(offset) });
             // A chip's read that failed leaves the folders of the list drawn: the chips say that list's.
             if (!offset && held) recent.among = held.among;
             drawRecentChips();
             drawRecentSaid();
-        });
+        }, () => true);
 }
 
 /** Narrow the folders to a cloud item's (`among`, {source, named}), or show them all (null): read again from the top. */
@@ -236,7 +229,7 @@ export function showRecent() {
 
 /** Another screen shown: the slideshow and the export put away, and no slideshow asked here opens after it. */
 export function leaveRecent() {
-    state.recent.shown += 1;
+    state.recent.show.asked += 1;
     closeSlideshow();
     closeExport();
 }

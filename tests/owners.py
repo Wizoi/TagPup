@@ -270,6 +270,12 @@ SCENARIOS = {
             "on a share that is away, in a library with no vectors, with the model still loading or the card held by an "
             "index it still answers at once, the prompt made afterwards; a hidden photo never suggested; Publish writes "
             "the top pick once, null meaning pick for me; Pick again from two tabs is one answer."),
+    "V51": ("views", "The family look at the albums on the phone: Albums is the first tab, the band named for the library, "
+            "the newest album large, the person's own drafts and the shelves of covers scrolling sideways, the person's "
+            "picture at the top opening My account; rapid taps on a tile open one album, one step and one read, its "
+            "header in its style, its buttons, people and photos by day in three columns, a photo the slideshow, "
+            "Download the ZIP; a viewer sees no drafts; a reply after another tab is not drawn; another library is "
+            "another page."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -589,6 +595,7 @@ _SCENARIO_FILES = {
     "V48": "scenario-looking-at-albums",
     "V49": "scenario-publishing-an-album",
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
+    "V51": "scenario-looking-at-albums-on-the-phone",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

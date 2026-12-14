@@ -2,7 +2,9 @@
  * Owner scenario (V46): a person keeps collections on the phone (docs/plans/collections.md, cut 3;
  * web/tagpup/mobile-collections.js). The Collections tab lists their own in this library, each tile's picture counted
  * as the Grid's are; a tile opens the collection, a step of history: its folders (one gone marked, not opened) and its
- * photos, with Slideshow; Back returns to the list; a folder opens live in the Grid. A reply that lands after another tab,
+ * photos, with Slideshow; Back with the slideshow open closes it alone, and Back again returns to the list; Show more
+ * that fails says so with Try again, and one that then succeeds says what the collection said before; a folder opens live
+ * in the Grid. A reply that lands after another tab,
  * or after Back, is not drawn. On a photo, Add to... lists the collections with New collection and adds the photo once
  * however fast the taps, saying the server's count. The photo's heart (docs/plans/favorites.md, cut 3) is read for each
  * photo shown, hearts it once however fast the taps, draws the server's `hearted` and says it with Undo; Library's
@@ -12,7 +14,7 @@
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, click, closeAllApps, testClock, answerDialogs, observed, LEAVE_OPEN } from "./harness.mjs";
+import { loadApp, FakeServer, click, closeAllApps, testClock, answerDialogs, observed, LEAVE_OPEN, answer } from "./harness.mjs";
 import { PHONE_PAGE, el, shown, settle, tab, pageState, phoneCard, phoneLayout } from "./phone-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -83,10 +85,39 @@ describe("Collections on the phone", () => {
     assert.match(show.querySelector(".slideshow-said").textContent, /Harbour summer · 2 of 2/);
 
     await ctx.press(el(ctx, "bar-back"));
-    assert.ok(!show.classList.contains("active"), "Back left the slideshow over the list");
+    assert.ok(!show.classList.contains("active"), "Back left the slideshow open");
+    assert.equal(el(ctx, "collections-heading").textContent, "Harbour summer", "Back with the slideshow open left the collection");
+    await ctx.press(el(ctx, "bar-back"));
     assert.equal(el(ctx, "collections-heading").textContent, "Collections");
     assert.deepEqual(ctx.names(), ["Harbour summer", "Kite days"]);
     assert.equal(ctx.photos().length, 0);
+  });
+
+  test("Show more that fails says so with Try again; Show more again that succeeds says what the collection said before", async (t) => {
+    const ctx = await phone(t);
+    const ids = Array.from({ length: 70 }, (_, i) => 100 + i);
+    ctx.server.first("/api/collections/photos", () => ({ id: 1, name: "Harbour summer", ids, total: 70, held: ids, removable: [], role: "look",
+      owner: "Wren Ashby", members: 1, favorites: false, added_by: {}, folders: [] }));
+    let failing = false;
+    ctx.server.first("/api/library/cards", (url) => (failing ? answer(503, { error: "The library is busy." }) : cardsOf(url)));
+    await ctx.press(tab(ctx, "collections"));
+    await ctx.press(ctx.tile("Harbour summer"));
+    const whose = "Wren Ashby's collection: you can look at it.";
+    assert.equal(el(ctx, "collections-said").textContent, whose);
+    assert.equal(ctx.photos().length, 60);
+
+    failing = true;
+    await ctx.press(el(ctx, "collections-more"));
+    assert.match(el(ctx, "collections-said").textContent, /busy/);
+    assert.ok(!el(ctx, "collections-retry").classList.contains("hidden"), "Try again not offered");
+    assert.ok(!el(ctx, "collections-more").classList.contains("hidden"), "Show more not offered again");
+
+    failing = false;
+    await ctx.press(el(ctx, "collections-more"));
+    assert.equal(ctx.photos().length, 70);
+    assert.equal(el(ctx, "collections-said").textContent, whose, "the failure still said after Show more succeeded");
+    assert.ok(!el(ctx, "collections-said").classList.contains("problem"), "said as a problem after Show more succeeded");
+    assert.ok(el(ctx, "collections-retry").classList.contains("hidden"), "Try again still offered after Show more succeeded");
   });
 
   test("Edit puts a Remove on what the person put there; a Remove takes it out and keeps Edit on; Share opens the sheet", async (t) => {
@@ -272,6 +303,20 @@ describe("The phone's heart", () => {
     await settle(ctx);
     assert.equal(ctx.pressed(), "true");
     assert.deepEqual(ctx.toasts(), ["Added to Favorites."]);
+  });
+
+  test("a heart's read answered after the heart was pressed draws nothing over the press", async (t) => {
+    const ctx = await hearting(t);
+    await ctx.press(el(ctx, "bar-back"));
+    let release = null;
+    ctx.server.first(/\/api\/collections\/favorites\?/, () => new Promise((resolve) => { release = () => resolve({ hearted: [] }); }));
+    await ctx.press([...el(ctx, "grid-cards").querySelectorAll(".phone-card[data-id]")].find((c) => c.dataset.id === "2"));
+    assert.ok(release, "the photo's heart is being read");
+    await ctx.press(el(ctx, "photo-heart"));
+    assert.equal(ctx.pressed(), "true");
+    release();
+    await settle(ctx);
+    assert.equal(ctx.pressed(), "true", "the older read drew over the press");
   });
 
   test("Library's Favorites opens the person's Favorites, or says how to make one", async (t) => {

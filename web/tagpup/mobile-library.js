@@ -14,7 +14,8 @@
 import { buildElement, replaceContent } from './common/dom.js';
 import { goToLibrary, listLibraries, rememberedAndListed } from './common/library.js';
 import { state } from './mobile-state.js';
-import { openScreen, upAScreen } from './mobile-screens.js';
+import { openScreen, stillShown, upAScreen } from './mobile-screens.js';
+import { askNewest } from './common/newest-ask.js';
 
 function libraryChoice(name) {
     const current = name === state.library;
@@ -29,24 +30,20 @@ function libraryChoice(name) {
 
 /** Ask for the libraries and show them, or say the read failed with Try again. */
 export function showLibraries() {
-    const asked = ++state.librariesAsked;
     const list = document.getElementById('library-list');
     const problem = document.getElementById('library-problem');
     problem.classList.add('hidden');
-    listLibraries()
-        .then((names) => {
-            if (asked !== state.librariesAsked) return;
-            const remembered = state.library ? '' : rememberedAndListed(names);
-            if (remembered) {
-                goToLibrary(remembered);
-                return;
-            }
-            replaceContent(list, ...names.map(libraryChoice));
-        }, () => {
-            if (asked !== state.librariesAsked) return;
-            replaceContent(list);
-            problem.classList.remove('hidden');
-        });
+    askNewest(state.libraries, listLibraries(), (names) => {
+        const remembered = state.library ? '' : rememberedAndListed(names);
+        if (remembered) {
+            goToLibrary(remembered);
+            return;
+        }
+        replaceContent(list, ...names.map(libraryChoice));
+    }, () => {
+        replaceContent(list);
+        problem.classList.remove('hidden');
+    }, stillShown());
 }
 
 /** The pill for the screen shown: the library's name (another library is another page), turned up over the list. */

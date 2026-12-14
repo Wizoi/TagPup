@@ -36,10 +36,11 @@ import { paletteOf } from './common/today-colours.js';
 import { closeExport, openExport } from './common/today-export.js';
 import { enableSwipeNavigation } from './common/swipe.js';
 import { leafOf } from './common/vocabulary.js';
+import { askNewest } from './common/newest-ask.js';
 import { agoSaid, deviceDate, monthDaySaid, monthSaid, whenSaid } from './format.js';
 import { memberLabel } from './library-source.js';
 import { state } from './mobile-state.js';
-import { closeSheetStep, openScreen, openSheetStep, replacePlace, sheetShown, upAScreen, whenSheet } from './mobile-screens.js';
+import { closeSheetStep, openScreen, openSheetStep, replacePlace, sheetShown, stillShown, upAScreen, whenSheet } from './mobile-screens.js';
 import { toast } from './mobile-edit.js';
 import { usage } from './common/usage.js';
 
@@ -77,30 +78,26 @@ const narrowedTo = (source) => {
  */
 export function askToday(keepCloud = false) {
     const today = state.today;
-    const asked = ++today.asked;
     const [year, month, day] = today.date.split('-');
     const { among } = today;
     const narrowed = among ? `&among=${encodeURIComponent(JSON.stringify({ kind: among.source.kind, value: among.source.value }))}` : '';
     today.busy = true;
     drawToday();
-    return api.fetch(`/api/today?md=${month}-${day}&year=${year}&scope=${today.scope}${narrowed}`)
-        .then((res) => api.answered(res, 'Today could not be read.'))
-        .then((reply) => {
-            if (asked !== today.asked) return;
-            today.reply = reply && Array.isArray(reply.years) ? reply : null;
-            today.failed = today.reply ? '' : 'Today could not be read.';
-            // Narrowed or shown whole again, the window is the same: its cloud is the one drawn, not asked again.
-            if (today.reply && !(keepCloud === true && sameWindow(today.cloud, today.reply))) askCloud(asked);
-        }, (err) => {
-            if (asked !== today.asked) return;
-            today.reply = null;
-            today.failed = failureSaid(err, 'Today could not be read: the server did not answer.');
-        })
-        .then(() => {
-            if (asked !== today.asked) return;
-            today.busy = false;
-            drawToday();
-        });
+    const reading = api.fetch(`/api/today?md=${month}-${day}&year=${year}&scope=${today.scope}${narrowed}`)
+        .then((res) => api.answered(res, 'Today could not be read.'));
+    return askNewest(today, reading, (reply, asked) => {
+        today.reply = reply && Array.isArray(reply.years) ? reply : null;
+        today.failed = today.reply ? '' : 'Today could not be read.';
+        // Narrowed or shown whole again, the window is the same: its cloud is the one drawn, not asked again.
+        if (today.reply && !(keepCloud === true && sameWindow(today.cloud, today.reply))) askCloud(asked);
+        today.busy = false;
+        drawToday();
+    }, (err) => {
+        today.reply = null;
+        today.failed = failureSaid(err, 'Today could not be read: the server did not answer.');
+        today.busy = false;
+        drawToday();
+    }, () => true);
 }
 
 /**
@@ -136,15 +133,12 @@ function askCloud(asked) {
 
 /** The Hidden list read again (the sheet opened, a hide or an Undo landed). */
 function askHidden() {
-    const today = state.today;
-    const asked = ++today.hiddenAsked;
-    api.fetch('/api/today/hidden').then((res) => api.answered(res, 'The hidden list could not be read.'))
-        .then((hidden) => ({ ...hidden, failed: '' }), (err) => ({ photos: [], people: [], days: [], failed: err.message }))
-        .then((hidden) => {
-            if (asked !== today.hiddenAsked) return;
-            today.hidden = hidden;
-            drawMenu();
-        });
+    const reading = api.fetch('/api/today/hidden').then((res) => api.answered(res, 'The hidden list could not be read.'))
+        .then((hidden) => ({ ...hidden, failed: '' }), (err) => ({ photos: [], people: [], days: [], failed: err.message }));
+    askNewest(state.today.hiddenAsk, reading, (hidden) => {
+        state.today.hidden = hidden;
+        drawMenu();
+    }, () => {}, stillShown());
 }
 
 function tileOf(card, at) {

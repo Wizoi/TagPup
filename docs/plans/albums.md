@@ -1,8 +1,8 @@
 # Albums: the owner publishes a collection as an album, and family find it on an Albums page of shelves
-Status: approved 2026-12-14 (owner: "Yeah go ahead" to the mockups in [albums-mockups/](albums-mockups/index.html), with
+Status: approved 2026-12-13 (owner: "Yeah go ahead" to the mockups in [albums-mockups/](albums-mockups/index.html), with
 his answers below). Nothing built yet.
 Live count: 0 albums (a new kind of record); 2 collections by 2 people, 2 photo items, 0 folder items, 1 live public
-link in the home (counted read-only, 2026-12-14). The user action that makes one: the owner presses Publish as album
+link in the home (counted read-only, 2026-12-13). The user action that makes one: the owner presses Publish as album
 on a collection, or on a folder's menu.
 Domains: Data (the collections file, schema v4, who may see an album), Views (the Albums page, an album's page, the
 editor, the phone), Integration (routes, the rail, the `/s/` link of an album). The security reviewer reviews cut 1 and
@@ -16,11 +16,11 @@ may see them. Publishing does not copy or move a photo, and writes nothing to a 
 
 - **Title, description, cover, header.** The cover is a photo of the album shown on the Albums page; the header a photo
   shown wide on the album's page, cropped by a vertical position (0-100, dragged in the editor), in one of three styles:
-  `full` (the default, owner 2026-12-14), `fade`, `color`.
+  `full` (the default, owner 2026-12-13), `fade`, `color`.
 - **Picked for you.** On publish, and on "Pick again", the cover and the header are suggested from the album's photos
   (below); Change picks any photo of the album, best first.
 - **Features** shown on the page, each a switch: Slideshow, People, Download, all **on** by default (Download on:
-  owner 2026-12-14). Stories joins them when voice stories are built (docs/plans queue: voice stories); until then the
+  owner 2026-12-13). Stories joins them when voice stories are built (docs/plans queue: voice stories); until then the
   switch is not shown (live count 0: no story exists).
 - **Shelves.** A library's named shelves (Trips, Holidays...), each in an order; an album sits on any number, and on
   none (then it shows under "More albums"). Shelves are not folders and not tags.
@@ -32,7 +32,7 @@ may see them. Publishing does not copy or move a photo, and writes nothing to a 
   (owner 2026-12-13: albums stay live, unlike a collection's frozen public link). A photo newly carrying the hidden tag
   drops at once, for everyone.
 
-## Owner's answers (2026-12-13, 2026-12-14)
+## Owner's answers (2026-12-13)
 
 - Albums are a layer over collections, never raw folders; Publish as album from a collection or a folder's menu (the
   folder's makes a collection of that one folder, named after it).

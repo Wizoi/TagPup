@@ -8,7 +8,8 @@
  * picture of a card, its cover and its strip, is seen once half of it has been on screen a second (web/common/usage.js).
  * What the phone's Recent says and asks the same way is web/common/recent-folders.js.
  */
-import { failureSaid, libraryIn } from './common/api.js';
+import { failureSaid } from './common/api.js';
+import { stillNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { folderExport, folderIds, folderPicture, hasPhotos, spanSaid, whenChip } from './common/recent-folders.js';
 import { openExport } from './common/today-export.js';
@@ -30,10 +31,9 @@ export function shareFolder(folder, today) {
  * read as the grid's are, photos alone (`media=photo`). A read that fails says so on Recent's line.
  */
 export function showFolder(folder) {
-    const asked = ++state.recent.shown;
-    const library = libraryIn(window.location.pathname);
     // Only the last ask, while Recent is open on the same library, draws anything.
-    const current = () => state.recent.open && asked === state.recent.shown && library === libraryIn(window.location.pathname);
+    ++state.recent.slideshow.asked;
+    const current = stillNewest(state.recent.slideshow, () => state.recent.open);
     return folderIds(folder)
         .then(ids => {
             if (current()) openSlideshow(ids, 0, { label: folder.title });

@@ -217,17 +217,16 @@ test("at this PC's own door the rail's foot shows no Account and no Sign out", a
   assert.equal(shown(window, null, document.querySelector(".rail-who")), false);
 });
 
-test("on the phone at the remote door the last tab, Account, goes to My account; this PC's own door has none", async (t) => {
+test("on the phone at the remote door the person's picture at the top of Albums goes to My account; this PC's own door has none", async (t) => {
   const away = await loadApp("phone", { server: new FakeServer().on("/api/me", MARA), t });
   await flush(away.window, 4);
-  const button = away.document.getElementById("bar-account");
-  assert.equal(button.classList.contains("hidden"), false);
-  assert.equal(button.getAttribute("href"), "/account");
-  assert.match(button.title, /Mara Ellery/);
-  assert.equal(button.textContent, "Account", "a word, never the name: no name spills on a narrow bar");
-  assert.equal(button.closest("#tabs") !== null, true, "in the bar at the foot, beside the other tabs");
-  assert.equal(away.document.querySelector("#tabs").lastElementChild, button);
+  const picture = away.document.getElementById("albums-account");
+  assert.equal(picture.classList.contains("hidden"), false);
+  assert.equal(picture.getAttribute("href"), "/account");
+  assert.match(picture.title, /Mara Ellery/);
+  assert.equal(picture.textContent, "M", "the initial in a circle, never the name: no name spills on a narrow screen");
+  assert.equal(picture.closest('[data-screen="albums"]') !== null, true, "on the Albums screen, not in the bar");
   const here = await loadApp("phone", { server: new FakeServer(), t });
   await flush(here.window, 4);
-  assert.equal(here.document.getElementById("bar-account").classList.contains("hidden"), true);
+  assert.equal(here.document.getElementById("albums-account").classList.contains("hidden"), true);
 });

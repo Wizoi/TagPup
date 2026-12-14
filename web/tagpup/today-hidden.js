@@ -4,8 +4,9 @@
  * hidden first, each with Unhide (today-hiding.js). Read when the sheet opens and again after each hide or unhide while it
  * is open (today-page.js todayChanged); numbered, and a reply for a library left since is dropped.
  */
-import { api, failureSaid, libraryIn } from './common/api.js';
+import { api, failureSaid } from './common/api.js';
 import { can } from './common/me.js';
+import { askNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { holdFocus, releaseFocus } from './common/dialog.js';
 import { state } from './state.js';
@@ -46,21 +47,15 @@ function drawHidden() {
 /** Read what is hidden; drawn only if it is still the last asked, of this library, with the sheet open. */
 export function askHidden() {
     if (!can('admin')) return Promise.resolve();   // the hidden list is the admin's: not asked for anyone else (#4318)
-    const asked = ++state.today.hiddenAsked;
-    const library = libraryIn(window.location.pathname);
-    const current = () => state.today.hiddenOpen && asked === state.today.hiddenAsked && library === libraryIn(window.location.pathname);
-    return api.fetch('/api/today/hidden')
-        .then(res => api.answered(res, 'What is hidden could not be read.'))
-        .then(hidden => {
-            if (!current()) return;
-            state.today.hidden = hidden;
-            state.today.hiddenFailed = '';
-            drawHidden();
-        }, err => {
-            if (!current()) return;
-            state.today.hiddenFailed = failureSaid(err, 'What is hidden could not be read: the server did not answer.');
-            drawHidden();
-        });
+    const reading = api.fetch('/api/today/hidden').then(res => api.answered(res, 'What is hidden could not be read.'));
+    return askNewest(state.today.hiddenRead, reading, hidden => {
+        state.today.hidden = hidden;
+        state.today.hiddenFailed = '';
+        drawHidden();
+    }, err => {
+        state.today.hiddenFailed = failureSaid(err, 'What is hidden could not be read: the server did not answer.');
+        drawHidden();
+    }, () => state.today.hiddenOpen);
 }
 
 export function openHidden() {

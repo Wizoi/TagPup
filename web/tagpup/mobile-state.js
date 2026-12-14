@@ -80,7 +80,7 @@ export const state = {
     // cloud of that reply and the item of it Today is narrowed to ({source, named}, or null); the Hidden list as last read and its asks; the pick of the open story (its year is the screen's
     // place); its timer to the next pick; the treatment of this device (Calm under reduced motion); the one
     // IntersectionObserver over the tiles' pictures, and the copies sized for the tiles asked, by address (true once loaded).
-    today: { date: '', scope: 'day', asked: 0, reply: null, failed: '', busy: false, cloud: null, among: null, hidden: null, hiddenAsked: 0,
+    today: { date: '', scope: 'day', asked: 0, reply: null, failed: '', busy: false, cloud: null, among: null, hidden: null, hiddenAsk: { asked: 0 },
              at: 0, timer: null, treatment: null, near: null, copies: new Map() },
     // Collections (mobile-collections.js): the asks numbered (a reply to an older one, or landing after the screen or its
     // place changed, is dropped), the collection open as its reply holds it (null on the list), and how many of its
@@ -92,7 +92,12 @@ export const state = {
     // joined to it), whether one is out, the failure's sentence and whether it was Show more's; the cloud of the first page
     // unnarrowed and the item the folders are narrowed to ({source, named}, or null); the device's day the chips are said
     // against; this device's treatment (the export's); the slideshow's asks numbered (leaving the screen drops one out).
-    recent: { asked: 0, reply: null, busy: false, failed: '', failedMore: false, cloud: null, among: null, today: '', treatment: null, shown: 0 },
+    recent: { asked: 0, reply: null, busy: false, failed: '', failedMore: false, cloud: null, among: null, today: '', treatment: null, show: { asked: 0 } },
+    // Albums (mobile-albums.js): the asks numbered (a reply to an older one, or landing after the screen or its place
+    // changed, is dropped), the album open as GET /api/albums/one holds it (null on the shelves), its cards read by id and
+    // how many of its photos are shown; the list drawn last (its reply's JSON: one the same is not drawn again) and each
+    // shelf's sideways scroll by its key, put back when the shelves are shown again.
+    albums: { asked: 0, album: null, cards: new Map(), shown: 0, listed: '', scrolled: new Map() },
     // How many times the library list was asked for: a reply to an older ask is dropped.
-    librariesAsked: 0,
+    libraries: { asked: 0 },
 };

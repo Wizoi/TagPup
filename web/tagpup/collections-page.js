@@ -19,7 +19,7 @@ import { titleBack, titleOver } from './page-title.js';
 import { isOpen, openLibraryView } from './library-view.js';
 import { watched } from './recent-wall.js';
 import { countSaid, several } from './format.js';
-import { askNewest } from './common/newest-ask.js';
+import { askNewest, stillNewest } from './common/newest-ask.js';
 import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
 import { maySharePublicly, shareCollection, updateLink } from './common/share-sheet.js';
 import { shareWithFamily } from './common/collection-members.js';
@@ -191,19 +191,20 @@ function photoTile(card) {
 /** The next PAGE photos of the collection open, appended: true when they were; a failure says so and offers Show more
  * again. */
 function showMore() {
-    const { reply, asked, shown } = state.collections;
+    const { reply, shown } = state.collections;
+    const wanted = stillNewest(state.collections);
     const ids = reply.ids.slice(shown, shown + PAGE);
     const more = byId('collections-more');
     more.hidden = true;
     if (!ids.length) return Promise.resolve(false);
     return readCards(ids).then(({ cards }) => {
-            if (asked !== state.collections.asked) return false;
+            if (!wanted()) return false;
             state.collections.shown = shown + ids.length;
             byId('collections-list').append(...cards.map(photoTile));
             more.hidden = state.collections.shown >= reply.ids.length;
             return true;
         }, err => {
-            if (asked !== state.collections.asked) return false;
+            if (!wanted()) return false;
             more.hidden = false;
             say(failureSaid(err, 'The photos could not be read: the server did not answer.'), true);
             return false;
