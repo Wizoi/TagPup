@@ -134,16 +134,34 @@ def tally(library, selection, withheld=None):
     finally:
         conn.close()
     tags = _kept([(tag, count) for tag, count in found["tags"]], lambda each: each[0])
-    people = _kept(found["people"], lambda each: each[0].name)
-    nameless = set(found["nameless"])
     return {"total": found["total"],
             "tags": [{"tag": tag, "count": count} for tag, count in tags[0]], "more_tags": tags[1],
-            "people": [{"name": person.name, "count": count, "has_node": person not in nameless,
-                        "person": everyone.of_id(person.id), "person_id": person.id}
-                       for person, count in people[0]],
-            "more_people": people[1], "one_folder": photo_actions.one_folder(folders), "taken": taken,
+            **_people(found, everyone), "one_folder": photo_actions.one_folder(folders), "taken": taken,
             "cameras": [{"name": name, "count": count} for name, count in sorted(cameras.items(),
                                                                                key=lambda each: each[0].casefold())]}
+
+
+def people(library, selection, withheld=None):
+    """{"people", "more_people"} of `selection`, as `tally` gives them, without its dates, cameras and folders: an
+    album's page asks only who is in it (services.albums.opened)."""
+    conn = library_view.opened(library, withheld)
+    try:
+        selection = _by_id(conn, selection)
+        found = store.tally(conn, selection.ids, selection.source, selection.excluded)
+        everyone = person_ids.Directory.read(conn)
+    finally:
+        conn.close()
+    return _people(found, everyone)
+
+
+def _people(found, everyone):
+    """The people of a store.tally `found`, at most MAX_TALLIED, each with its node (`everyone`, person_ids.Directory)."""
+    people = _kept(found["people"], lambda each: each[0].name)
+    nameless = set(found["nameless"])
+    return {"people": [{"name": person.name, "count": count, "has_node": person not in nameless,
+                        "person": everyone.of_id(person.id), "person_id": person.id}
+                       for person, count in people[0]],
+            "more_people": people[1]}
 
 
 def _kept(counted, name_of):

@@ -9,6 +9,7 @@ order and an album on none is under More albums. Rows are seeded as the indexer 
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_person_keeps_collections import Collections  # noqa: E402
@@ -18,6 +19,7 @@ from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 from tagpup.services import accounts, albums, collections  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import collections as store_collections  # noqa: E402
+from tagpup.store import library_view as view_store  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 
 
@@ -50,6 +52,9 @@ class FamilySeeAPublishedAlbum(Collections):
                          [(a["title"], a["count"], a["live"], a["mine"]) for a in listed["more"]],
                          "titled as the collection, on no shelf; the Private photo not counted for a viewer")
         self.assertNotIn("visibility", listed["more"][0], "the owner's alone")
+        self.assertEqual(("2020-05-01", "2020-06-14", self.ids["Shore/pier.jpg"]),
+                         (listed["more"][0]["first"], listed["more"][0]["last"], listed["more"][0]["cover"]["id"]),
+                         "its days and its first photo the cover, from the summary")
         self.assertEqual([], listed["drafts"])
         self.assertNotIn("may_publish", listed, "who may publish is /api/me's can, the session's: one source")
         opened = self.album_get(self.wren, "/one", id=str(shore))[1]
@@ -134,6 +139,7 @@ class FamilySeeAPublishedAlbum(Collections):
     def test_a_folder_item_stays_live_and_a_cover_deleted_falls_back_to_the_first(self):
         shore = self.published_shore(cover=self.ids["Shore/dune.jpg"])
         self.assertEqual(self.ids["Shore/dune.jpg"], self.album_get(self.wren, "/one", id=str(shore))[1]["cover"])
+        self.assertEqual(self.ids["Shore/dune.jpg"], self.album_get(self.wren)[1]["more"][0]["cover"]["id"])
         later = self.add_photo("Shore/kite.jpg", {"EXIF:DateTimeOriginal": "2020:04:02 08:00:00"})
         store_photos.forget_photo(self.library.path, os.path.join(self.home.root, "Shore", "dune.jpg"))
         opened = self.album_get(self.wren, "/one", id=str(shore))[1]
@@ -173,6 +179,16 @@ class FamilySeeAPublishedAlbum(Collections):
                 conn, shore, {"visibility": visibility}, "2026-12-13T10:00:00+00:00"))
             self.assertEqual([shore], [a["id"] for a in self.album_get(self.wren)[1]["more"]], visibility)
             self.assertEqual(200, self.album_get(self.wren, "/one", id=str(shore))[0], visibility)
+
+    def test_the_albums_page_reads_no_folders_every_photo_and_an_album_asks_only_its_people(self):
+        """An album of a folder of thousands is listed from its collection's summary (a count and its two ends), never
+        each photo read, and its page asks who is in it, not the dates, cameras and folders a selection's panel shows."""
+        shore = self.published_shore()
+        refused = AssertionError("read photo by photo")
+        with mock.patch.object(view_store, "source_taken", side_effect=refused):
+            self.assertEqual([3], [a["count"] for a in self.album_get(self.wren)[1]["more"]])
+        with mock.patch.object(view_store, "dates_and_cameras", side_effect=refused):
+            self.assertEqual(200, self.album_get(self.wren, "/one", id=str(shore))[0])
 
     def _service_says_none(self, shore):
         try:

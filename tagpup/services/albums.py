@@ -278,9 +278,10 @@ def listed(library, asker, withheld=None, admin=False):
     """{shelves: [{id, name, albums}], more: [album], drafts: [album]}: the library's albums the asker may
     see, published, on each shelf in order and the rest under "More albums" (newest published first), and the asker's
     own drafts (newest changed first); a shelf holding none they may see is left out but for the admin (`admin`, the
-    session's), who keeps the shelves. Whether the asker may publish is /api/me's `can`, not told here. An album: {id, title, count, first, last (days taken), cover: its card or null, live: does its collection
-    hold a folder, mine; to its owner also visibility and published}. One of someone else's holding nothing the asker
-    may see is not listed."""
+    session's), who keeps the shelves. Whether the asker may publish is /api/me's `can`, not told here. An album: {id,
+    title, count, first, last (days taken), cover: its card or null, live: does its collection hold a folder, mine; to
+    its owner also visibility and published}, each from its collection's summary (collections.summaries: no folder's
+    every photo read). One of someone else's holding nothing the asker may see is not listed."""
     asker, key = collections.owner_of(asker), library.file_key
     person = _person(_people(library), asker)
     family = person is not None and collections.in_library(person, key)
@@ -291,21 +292,18 @@ def listed(library, asker, withheld=None, admin=False):
         return (seen, store.shelves(cursor, key), store.placed(cursor, key),
                 store.items(cursor, [album["collection_id"] for album in seen]))
     seen, rows, placed, items = store.read(collections.file_of(library), read, nothing=([], [], [], {}))
-    resolved = collections.resolved(library, items, withheld)
-    seen = [album for album in seen if album["owner"] == asker or resolved[album["collection_id"]][0]]
-    covers = {}
-    for album in seen:
-        ids, _taken = resolved[album["collection_id"]]
-        covers[album["collection_id"]] = _first(album["cover_id"], ids, set(ids))
+    summary = collections.summaries(library, items, {album["collection_id"]: album["cover_id"] for album in seen},
+                                    withheld)
+    seen = [album for album in seen if album["owner"] == asker or summary[album["collection_id"]][0]]
+    covers = [summary[album["collection_id"]][4] for album in seen]
     cards = {card["id"]: card for card in library_view.cards(
-        library, [cover for cover in covers.values() if cover is not None], withheld=withheld)}
+        library, [cover for cover in covers if cover is not None], withheld=withheld)}
 
     def card(album):
         collection_id = album["collection_id"]
-        ids, taken = resolved[collection_id]
-        days = sorted(day for day in map(_day, taken.values()) if day)
-        found = {"id": collection_id, "title": album["title"], "count": len(ids), "first": days[0] if days else None,
-                 "last": days[-1] if days else None, "cover": cards.get(covers[collection_id]),
+        count, _first_photo, low, high, cover = summary[collection_id]
+        found = {"id": collection_id, "title": album["title"], "count": count, "first": _day(low),
+                 "last": _day(high), "cover": cards.get(cover),
                  "live": any(kind == store.FOLDER_ITEM for kind, _photo, _folder in items[collection_id]),
                  "mine": album["owner"] == asker}
         if found["mine"]:
@@ -329,7 +327,7 @@ def listed(library, asker, withheld=None, admin=False):
 def opened(library, asker, collection_id, withheld=None):
     """{id, title, description, header_style, header_y, slideshow, people_shown (the People switch), download, cover,
     header (the chosen photo, or the first when the album no longer holds it for this asker), count, days: [{day: YYYY-MM-DD or null (undated, last), ids}] by Date Taken, oldest first, people: [{name, count,
-    person, person_id}] and more_people (the views' names, selection.tally's; given when the People switch is on, and to
+    person, person_id}] and more_people (the views' names, selection.people's; given when the People switch is on, and to
     the owner), live, mine; to its owner also visibility, published, shelves: [shelf ids], and cover_moved and
     header_moved (the editor's "Picked again": a chosen photo the album no longer holds)}: one album open. NotFound
     for an album the asker may not see, or one of someone else's holding nothing they may see."""
@@ -356,7 +354,7 @@ def opened(library, asker, collection_id, withheld=None):
         days[-1]["ids"].append(photo_id)
     named = {"people": [], "more_people": 0}
     if ids and (album["people"] or mine):
-        tally = selection.tally(library, selection.Selection(ids, None, (), None), withheld)
+        tally = selection.people(library, selection.Selection(ids, None, (), None), withheld)
         named = {"people": [{name: each[name] for name in ("name", "count", "person", "person_id")}
                             for each in tally["people"]], "more_people": tally["more_people"]}
     reply = {"id": collection_id, "title": album["title"], "description": album["description"],

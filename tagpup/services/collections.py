@@ -180,22 +180,47 @@ def _within(folders):
     return within
 
 
-def _summary(conn, items):
+def _summary(conn, items, span=False):
     """(count, its first photo's id or None) of a collection, without reading its folders' photos: each folder counted
     (one under another folder item is in it already) and its first photo read alone; a photo item counted apart only when
-    no folder item holds it."""
+    no folder item holds it. With `span`, also its earliest and latest photos.taken (None for none): each folder's last
+    dated photo read alone too."""
     photos, folders = _photo_items(conn, items), [native for _item, native in _folder_items(conn, items) if native]
     in_folder = _within(folders)
-    count, firsts = 0, []
+    count, ends = 0, []
     for folder in folders:
         if not in_folder(folder):
             count += view_store.count(conn, _under(folder))
-            firsts += view_store.all_ids(conn, _under(folder), 1)[0]
+            ends += view_store.all_ids(conn, _under(folder), 1)[0]
+            if span:
+                ends += view_store.all_ids(conn, _under(folder), 1, view_store.TAKEN_DESC)[0]
     count += sum(1 for path, _taken in photos.values() if not in_folder(path))
     taken = {photo_id: row[1] for photo_id, row in photos.items()}
-    taken.update((photo_id, row[1]) for photo_id, row in view_store.held_rows(conn, firsts).items())
+    taken.update((photo_id, row[1]) for photo_id, row in view_store.held_rows(conn, ends).items())
     first = view_store.in_taken_order(taken)[:1]
-    return count, first[0] if first else None
+    if not span:
+        return count, first[0] if first else None
+    dated = [when for when in taken.values() if when]
+    return count, first[0] if first else None, min(dated, default=None), max(dated, default=None)
+
+
+def summaries(library, items, chosen=None, withheld=None):
+    """{collection id: (count, its first photo id, its earliest photos.taken, its latest, cover)} of `items`
+    ({collection id: its items, as tagpup.store.collections.items reads them}) in one read of the library, less what
+    `withheld` hides, never reading every photo of a folder (_summary): `cover` is `chosen[collection id]` when the
+    collection holds it for this asker, else its first photo (None for none). It asks nobody's right to look, as
+    `resolved` does not (services.albums.listed asked first)."""
+    chosen = chosen or {}
+
+    def read(conn):
+        found = {}
+        for collection_id, held in items.items():
+            count, first, low, high = _summary(conn, held, span=True)
+            pick = chosen.get(collection_id)
+            kept = pick is not None and _kept(conn, held, _selected(conn, [pick]))
+            found[collection_id] = (count, first, low, high, pick if kept else first)
+        return found
+    return _reading(library, withheld, read) if items else {}
 
 
 def _kept(conn, items, selected):
