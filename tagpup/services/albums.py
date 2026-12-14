@@ -25,13 +25,11 @@ listed under "More albums". Drafts are their owner's alone. Visibility is `famil
 **Picked for you** (`suggest`, cut 3): the album's photos best first for its cover or its header, from what the library
 already holds -- the faces the detector is sure of, how sharp and bright the photo's kept grid thumbnail is (a clip's
 poster; never a file of a share), and how near its photo vector is to a fixed prompt, whose vector the Suggest model
-makes once a model and the home keeps beside the collections file (`PROMPT_FILE`). Each part missing -- no thumbnail kept,
+makes once a model and the home keeps beside the collections file (tagpup.store.prompt_vectors). Each part missing -- no thumbnail kept,
 no vector, the model busy or absent -- is scored without, silently. Suggestions are made from the photos family see (the
 library's hidden tag withheld, whoever asks), so a pick written at Publish is one every family member is shown.
 """
-import base64
 import datetime
-import json
 import logging
 import math
 import os
@@ -50,6 +48,7 @@ from tagpup.store import db
 from tagpup.store import embeddings as store_embeddings
 from tagpup.store import faces as store_faces
 from tagpup.store import library_view as store_view
+from tagpup.store import prompt_vectors
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +90,9 @@ WIDE = 1.4
 SURE = 0.7
 BIG_FACE = 0.3
 MOST_FACES = 4
-#: The prompt a photo's vector is held against, the file beside the collections file its vector is kept in (one a model
-#: key), and how long an ask waits for the graphics card before it scores without it.
+#: The prompt a photo's vector is held against (its vector kept by tagpup.store.prompt_vectors, one a model key), and how
+#: long an ask waits for the graphics card before it scores without it.
 PROMPT = "a sharp, bright photo of smiling people"
-PROMPT_FILE = "album-prompt.json"
 PROMPT_WAIT = 2.0
 #: One prompt made at a time in this process: a second ask meanwhile waits PROMPT_WAIT at most, then reads the file.
 _prompt_making = threading.Lock()
@@ -488,36 +486,14 @@ def _score(row, faces, picture, near, for_):
 
 
 def _prompt_file(library):
-    return os.path.join(os.path.dirname(collections.file_of(library)), PROMPT_FILE)
+    return prompt_vectors.file_beside(collections.file_of(library))
 
 
 def _kept_prompt(library, model):
-    """The prompt's vector the home keeps for photo model `model`, or None: none kept, or kept for other words."""
-    held = _prompts(library).get(model)
-    if held is None or held["prompt"] != PROMPT:
-        return None
-    return np.frombuffer(base64.b64decode(held["vector"]), dtype=np.float32)
-
-
-def _prompts(library):
-    """{model key: {prompt, vector}} the home keeps (PROMPT_FILE, only ever written whole: `_keep_prompt`); {} for none."""
-    try:
-        with open(_prompt_file(library), encoding="utf-8") as handle:   # unbounded: the home's own file, not a photo
-            return json.load(handle)
-    except FileNotFoundError:
-        return {}
-
-
-def _keep_prompt(library, model, vector):
-    """The prompt's vector kept for `model` beside the others the file holds: written whole before it is named, so a
-    crash leaves the file before or after, never part of one."""
-    path = _prompt_file(library)
-    held = _prompts(library)
-    held[model] = {"prompt": PROMPT, "vector": base64.b64encode(vector.astype(np.float32).tobytes()).decode("ascii")}
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".part", "w", encoding="utf-8") as handle:   # unbounded: the home's own file, not a photo
-        json.dump(held, handle)
-    os.replace(path + ".part", path)
+    """The prompt's vector the home keeps for photo model `model`, or None: none kept, kept for other words, or a file
+    that cannot be read (tagpup.store.prompt_vectors: made again)."""
+    held = prompt_vectors.kept(_prompt_file(library), model, PROMPT)
+    return None if held is None else np.frombuffer(held, dtype=np.float32)
 
 
 def _prompt_vector(library, model, prompt):
@@ -536,7 +512,8 @@ def _prompt_vector(library, model, prompt):
             if made_for != model:
                 return None
             vector = np.asarray(made, dtype=np.float32)
-            _keep_prompt(library, model, vector)
+            if not prompt_vectors.keep(_prompt_file(library), model, PROMPT, vector.tobytes()):
+                logger.info("Picked for you could not keep the prompt's vector: it is made again next time")
         return vector
     except Exception as why:   # the model busy (the card's wait cut short, another set held), absent, or failing
         logger.info("Picked for you goes on without the prompt's vector: %s", why)

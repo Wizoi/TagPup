@@ -139,7 +139,7 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         return [(pick["id"], pick["reason"]) for pick in body["picks"]]
 
     def prompt_file(self):
-        return os.path.join(os.path.dirname(collections.file_of(self.library)), albums.PROMPT_FILE)
+        return os.path.join(os.path.dirname(collections.file_of(self.library)), "album-prompt.json")
 
     def test_the_sharp_bright_photo_of_three_faces_is_the_cover_and_the_prompt_is_made_once(self):
         self.thumbs_kept()
@@ -229,6 +229,18 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         opened = self.opened_album()
         self.assertEqual((self.party_ids["cake"], self.party_ids["lawn"]), (opened["cover"], opened["header"]),
                          "null at Publish means pick for me, over the cover chosen before")
+
+    def test_a_prompt_file_left_half_written_is_none_kept_and_made_again(self):
+        self.thumbs_kept()
+        os.makedirs(os.path.dirname(self.prompt_file()), exist_ok=True)
+        with open(self.prompt_file(), "w", encoding="utf-8") as handle:
+            handle.write('{"clip-vit-b-32": {"prompt": "a sharp')   # another process's write, cut short
+        self.assertEqual(self.party_ids["cake"], self.picks("cover")[0][0], "Picked for you still answers")
+        status, body = self.album_post("/publish", {"id": self.album})
+        self.assertEqual((200, True), (status, body.get("published")), body)
+        self.assertEqual([albums.PROMPT], self.clip.prompts, "the vector made again")
+        self.picks("cover")
+        self.assertEqual([albums.PROMPT], self.clip.prompts, "and kept whole this time")
 
     def test_two_tabs_asking_pick_again_get_one_answer_and_one_prompt_made(self):
         self.thumbs_kept()
