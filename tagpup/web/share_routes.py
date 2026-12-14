@@ -38,7 +38,7 @@ from markupsafe import escape
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.core.result import Refused
-from tagpup.services import photos, share_links
+from tagpup.services import link_tokens, photos, share_links
 from tagpup.web import auth, libraries, responses, state
 
 public = Blueprint("share_links", __name__)
@@ -62,7 +62,7 @@ PASS_COOKIE = "__Host-tagpup-s"
 MOST_HELD = 8
 #: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library (a 401's and a 429's
 #: say their own: share_links.Closed, share_links.TooMany).
-SAID = {404: share_links.NO_SUCH, 409: share_links.CHANGED, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
+SAID = {404: link_tokens.NO_SUCH, 409: share_links.CHANGED, 410: link_tokens.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
 #: What a link made says when no public name is set: its path alone.
 NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's "
                   "address before it.")
@@ -249,7 +249,7 @@ def shared_download(token):
 @public.get("/s/<path:rest>")
 def shared_nothing(rest=""):
     """Anything else under /s/: 404, as an unknown link is, never the sign-in page."""
-    return _plain(404, share_links.NO_SUCH)
+    return _plain(404, link_tokens.NO_SUCH)
 
 
 @robots.get("/robots.txt")
@@ -267,7 +267,7 @@ def _answered(work):
 def _body():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
-        raise Refused(share_links.NO_SUCH)
+        raise Refused(link_tokens.NO_SUCH)
     return body
 
 
@@ -294,7 +294,7 @@ def share_address():
     def again():
         asked = request.args.get("id", "")
         share_id = int(asked) if asked.isascii() and asked.isdigit() and len(asked) < 20 else None
-        return addressed(share_links.address(tagpup_config.data_dir(), share_id, actor.login()))
+        return addressed(link_tokens.address(tagpup_config.data_dir(), share_id, actor.login()))
     return _answered(again)
 
 

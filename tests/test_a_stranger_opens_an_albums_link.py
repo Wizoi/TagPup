@@ -25,7 +25,7 @@ from test_a_person_keeps_collections import Collections  # noqa: E402
 from test_a_stranger_opens_a_public_link import STRANGER, jpeg_full_of_metadata, markers  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 
-from tagpup.services import accounts, albums, photos, share_links  # noqa: E402
+from tagpup.services import accounts, albums, link_tokens, photos, share_links  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.config import data_dir  # noqa: E402
 from tagpup.core.result import NotFound  # noqa: E402
@@ -122,7 +122,7 @@ class AStrangerOpensAnAlbumsLink(Collections):
 
     def test_a_passcode_album_asks_one_its_door_a_few_pixels_and_a_new_passcode_keeps_the_address(self):
         status, body = self.album("publish", visibility="passcode")
-        self.assertEqual((400, share_links.PASSCODE_NEEDED), (status, body["error"]))
+        self.assertEqual((400, link_tokens.PASSCODE_NEEDED), (status, body["error"]))
         path = self.published(visibility="passcode", passcode=PASSCODE)
         self.assertEqual((401, 401), (self.open(path + "/data").status_code, self.open(path + "/t/1").status_code))
         door = self.open(path + "/door")

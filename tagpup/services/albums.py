@@ -21,12 +21,12 @@ with no command run; a cover or header photo no longer in the album (as the aske
 at read time, never written. Shelves are a library's, in an order; an album sits on any number, and one on none is
 listed under "More albums". Drafts are their owner's alone.
 
-**The album's link** (cut 4): an album published `unlisted` or `passcode` has one live link (share_links.keep_album_link,
+**The album's link** (cut 4): an album published `unlisted` or `passcode` has one live link (link_tokens.keep_album_link,
 `albums.link_share_id`), made in the write that publishes it or changes its visibility, so the album and its link never
 disagree: its photos are the collection's as family see them at each answer, never a frozen list. Back to `family` or to
 a draft (unpublish, by its owner or any admin) revokes it in the same write; a new passcode re-hashes it under the same
-address; a passcode album asks for one (share_links.PASSCODE_NEEDED). Its address is shown to its owner, when the admin,
-in `opened` (share_links.address). A link visitor is never told who is in it (decision A-2: share_links.about builds what
+address; a passcode album asks for one (link_tokens.PASSCODE_NEEDED). Its address is shown to its owner, when the admin,
+in `opened` (link_tokens.address). A link visitor is never told who is in it (decision A-2: share_links.about builds what
 the link's page is told).
 
 **Picked for you** (`suggest`, cut 3): the album's photos best first for its cover and for its header (one scoring, ranked
@@ -48,7 +48,7 @@ import numpy as np
 from tagpup.core import clustering, validation
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import images
-from tagpup.services import accounts, collections, library_view, photos, selection, share_links, thumbnails
+from tagpup.services import accounts, collections, library_view, link_tokens, photos, selection, thumbnails
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as store
 from tagpup.store import db
@@ -250,32 +250,32 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
         if publish:
             count += store.set_published(conn, collection_id, now, now)
         album = store.album(conn, key, collection_id)
-        if passcode is not share_links.KEEP and (album["published_at"] is None or album["visibility"] != "passcode"):
+        if passcode is not link_tokens.KEEP and (album["published_at"] is None or album["visibility"] != "passcode"):
             raise Refused(PASSCODE_AT_PUBLISH)   # nowhere to keep it: refused in the write, never dropped unsaid
         linked, dropped = _keep_link(conn, library, album, passcode, now)
         return count + linked, album["published_at"] is not None, dropped
     changed, published, dropped = store.write(collections.file_of(library), saved)
-    share_links.forget_pictures(library.folder, dropped)
+    link_tokens.forget_pictures(library.folder, dropped)
     return {"id": collection_id, "changed": changed, "published": published}
 
 
 def _passcode(value):
-    """The hash of a passcode typed for the album's link (share_links.PASSCODE_LENGTH), or share_links.KEEP for none
+    """The hash of a passcode typed for the album's link (link_tokens.PASSCODE_LENGTH), or link_tokens.KEEP for none
     typed (the link's own kept)."""
     if value is None or value == "":
-        return share_links.KEEP
-    if not isinstance(value, str) or not share_links.PASSCODE_LENGTH[0] <= len(value) <= share_links.PASSCODE_LENGTH[1]:
-        raise Refused(share_links.PASSCODE)
+        return link_tokens.KEEP
+    if not isinstance(value, str) or not link_tokens.PASSCODE_LENGTH[0] <= len(value) <= link_tokens.PASSCODE_LENGTH[1]:
+        raise Refused(link_tokens.PASSCODE)
     return accounts.hash_password(value)
 
 
 def _keep_link(conn, library, album, passcode, now):
     """(links changed, the id of one revoked or None): the album's live link made to match it, in its write `conn`:
-    one while it is published and not `family`, behind `passcode` (a hash, or share_links.KEEP) when it is `passcode`."""
+    one while it is published and not `family`, behind `passcode` (a hash, or link_tokens.KEEP) when it is `passcode`."""
     collection_id = album["collection_id"]
     held = store.album_link(conn, collection_id)
     wanted = album["published_at"] is not None and album["visibility"] != FAMILY
-    now_id, dropped, changed = share_links.keep_album_link(
+    now_id, dropped, changed = link_tokens.keep_album_link(
         conn, collections.file_of(library), collection_id, album["owner"], held, wanted,
         passcode if album["visibility"] == "passcode" else None, now)
     if now_id != held:
@@ -335,10 +335,10 @@ def unpublish(library, asker, collection_id, admin=False):
         _may(conn, asker, key, collection_id, UNPUBLISH, admin=admin)
         now = _now()
         count = store.set_published(conn, collection_id, None, now)
-        linked, dropped = _keep_link(conn, library, store.album(conn, key, collection_id), share_links.KEEP, now)
+        linked, dropped = _keep_link(conn, library, store.album(conn, key, collection_id), link_tokens.KEEP, now)
         return count + linked, dropped
     changed, dropped = store.write(collections.file_of(library), drafted)
-    share_links.forget_pictures(library.folder, dropped)
+    link_tokens.forget_pictures(library.folder, dropped)
     return {"id": collection_id, "changed": changed, "published": False}
 
 
@@ -725,12 +725,12 @@ def still_linked(library, collection_id, share_id, photo_ids):
 
 
 def _address(library, share_id, asker):
-    """{id, path} of the album's live link, made again for its owner (share_links.address), or None: none, or ended
+    """{id, path} of the album's live link, made again for its owner (link_tokens.address), or None: none, or ended
     (revoked from the links page, its maker no longer the admin)."""
     if share_id is None:
         return None
     try:
-        made = share_links.address(library.folder, share_id, asker)
+        made = link_tokens.address(library.folder, share_id, asker)
     except (NotFound, Refused):
         return None
     return {"id": made["id"], "path": made["path"]}

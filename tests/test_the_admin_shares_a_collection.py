@@ -19,7 +19,7 @@ from test_a_stranger_opens_a_public_link import PublicLinks  # noqa: E402
 from test_the_remote_door import HOST, PASSWORD, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
-from tagpup.services import accounts, photos, share_links  # noqa: E402
+from tagpup.services import accounts, link_tokens, photos, share_links  # noqa: E402
 from tagpup.web import share_routes  # noqa: E402
 
 
@@ -100,12 +100,12 @@ class TheAdminSharesACollection(PublicLinks):
             kept = handle.read()
         self.assertNotIn(token.encode("ascii"), kept)
         os.remove(key)
-        self.assertEqual((400, share_links.NO_ADDRESS), (lambda s, b: (s, b["error"]))(*self.address(made["id"])),
+        self.assertEqual((400, link_tokens.NO_ADDRESS), (lambda s, b: (s, b["error"]))(*self.address(made["id"])),
                          "the key gone: said, never a wrong address")
         with open(key, "wb") as handle:
             handle.write(kept)
         self.local.post("/api/shares/revoke", base_url=LOCAL, headers=SIGNED, json={"id": made["id"]})
-        self.assertEqual((400, share_links.ENDED), (lambda s, b: (s, b["error"]))(*self.address(made["id"])))
+        self.assertEqual((400, link_tokens.ENDED), (lambda s, b: (s, b["error"]))(*self.address(made["id"])))
         _token, remade = self.link(collection=self.shore_kept)
         self.assertNotEqual(made["path"], remade["path"], "Revoke and a new link: a new address")
         self.assertEqual(remade["path"], self.address(remade["id"])[1]["path"])
@@ -182,7 +182,7 @@ class TheAdminSharesACollection(PublicLinks):
             return real(library, photo_ids)
         with mock.patch.object(photos, "shared_photos", revoked_meanwhile):
             status, said = self.update(made["id"])
-        self.assertEqual((400, share_links.ENDED), (status, said["error"]))
+        self.assertEqual((400, link_tokens.ENDED), (status, said["error"]))
         self.assertEqual(4, self.listed()[made["id"]]["count"], "its items as they were")
         self.assertFalse(self.listed()[made["id"]]["live"])
         self.assertEqual(410, self.open("/s/%s/data" % token).status_code, "the stranger sees it ended")
@@ -190,7 +190,7 @@ class TheAdminSharesACollection(PublicLinks):
         _token, other = self.link(collection=self.beach)
         self.post(self.local, "/delete", {"id": self.beach}, base_url=LOCAL)
         self.assertEqual(404, self.make()[0], "Make link on a collection deleted meanwhile")
-        self.assertEqual((400, share_links.ENDED), (lambda s, b: (s, b["error"]))(*self.update(other["id"])),
+        self.assertEqual((400, link_tokens.ENDED), (lambda s, b: (s, b["error"]))(*self.update(other["id"])),
                          "Update link on it: ended with it")
 
     def test_only_the_admin_updates_and_a_link_of_another_library_is_none(self):
@@ -199,13 +199,13 @@ class TheAdminSharesACollection(PublicLinks):
             self.assertEqual(403, self.update(made["id"], client=client, base_url=REMOTE)[0])
         self.assertEqual(200, self.update(made["id"], client=self.warden, base_url=REMOTE)[0], "the admin signed in")
         status, said = self.update(made["id"], client=self.second_admin(), base_url=REMOTE)
-        self.assertEqual((404, share_links.NO_SUCH), (status, said["error"]), "another admin's link is not theirs to update")
+        self.assertEqual((404, link_tokens.NO_SUCH), (status, said["error"]), "another admin's link is not theirs to update")
         self.assertEqual(404, self.update(made["id"] + 100)[0])
         self.assertEqual(404, self.update("1")[0])
         # The admin of two libraries posts the link's id under the other one: none there, and the link as it was.
         self.add_photo("Shore/kite.jpg", {})
         status, said = self.update(made["id"], library="meadow")
-        self.assertEqual((404, share_links.NO_SUCH), (status, said["error"]))
+        self.assertEqual((404, link_tokens.NO_SUCH), (status, said["error"]))
         self.assertEqual(3, self.listed()[made["id"]]["count"], "its items untouched")
 
     def test_a_collection_opened_tells_of_its_link_only_to_this_pc_and_an_admin_not_capped(self):

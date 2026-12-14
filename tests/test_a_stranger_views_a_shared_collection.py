@@ -23,7 +23,7 @@ from test_the_remote_door import HOST, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.files import images  # noqa: E402
-from tagpup.services import accounts, share_links  # noqa: E402
+from tagpup.services import accounts, link_tokens, share_links  # noqa: E402
 from tagpup.web import share_routes  # noqa: E402
 
 PHONE = {"X-Forwarded-For": "203.0.113.40",
@@ -103,7 +103,7 @@ class AStrangerViewsASharedCollection(PublicLinks):
         self.assertIn('id="share-ended"', ended.get_data(as_text=True))
         self.assertEqual(410, self.open(made["path"] + "/data").status_code, "the page's data says it ended")
         guess = self.open("/s/" + "Q" * 43)
-        self.assertEqual((404, "text/plain", share_links.NO_SUCH), (guess.status_code, guess.mimetype, guess.get_data(as_text=True)))
+        self.assertEqual((404, "text/plain", link_tokens.NO_SUCH), (guess.status_code, guess.mimetype, guess.get_data(as_text=True)))
 
     def test_the_private_address_serves_no_page(self):
         token, made = self.link()

@@ -48,7 +48,7 @@ from tagpup import launcher
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
-from tagpup.services import passkeys, share_links
+from tagpup.services import link_tokens, passkeys
 from tagpup.web import responses, roots_ingress, security
 from tagpup.web.identity import oidc
 
@@ -404,7 +404,7 @@ class Door:
         if rule is None and ((named[1] if named else path) + "/").startswith(SHARED):
             # A public link's path at a door that serves none (the private one): the plain 404 an unknown link has,
             # never the sign-in page, whose `next=` would carry the token.
-            return _answer(start_response, "404 NOT FOUND", share_links.NO_SUCH, "text/plain; charset=utf-8")
+            return _answer(start_response, "404 NOT FOUND", link_tokens.NO_SUCH, "text/plain; charset=utf-8")
         need = need_of(rule, method) if rule else None
         token = parse_cookie(environ).get(COOKIE)
         place = accounts_file()
