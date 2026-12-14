@@ -54,7 +54,7 @@ back to family or given another link since answers Ended; item `n` is the n-th o
 NotFound. What its page is told (`about`) is built here, from the album's own fields and item numbers alone, never a
 card, a person, a name, a path or a file name (decision A-2): title, description, the header's style and crop and the
 header's and cover's item numbers, Slideshow and Download, and a `version` that changes with the list. A passcode
-album's door may show its cover blurred (`door`): DOOR_SIDE pixels on its longer side, made by the server, so nothing
+album's door may show its cover (`door`): DOOR_SIDE pixels on its longer side, made by the server, so nothing
 recognisable is given before the passcode. Download (`download`, decision A-3) is one ZIP of the link's stripped pictures
 (photos.pictures_zip), made as it is sent, each named by its number alone, one at a time from one address
 (photos.download, the one turn both ZIP senders take).
@@ -96,6 +96,8 @@ PICTURE_RATE = accounts.Limit(30, 1.0, 0.0)
 #: The folder, in the collections file's, that keeps each link's pictures, and the one in it of the grid's.
 PICTURES = "shared"
 GRID = "grid"
+#: The folder of a passcode album's door picture, beside the grid's.
+DOOR = "door"
 
 NO_SUCH = "There is no such link"
 ENDED = "This link has ended"
@@ -531,26 +533,27 @@ def _album_told(data_folder, link):
         "slideshow": bool(album["slideshow"]), "download": bool(album["download"])}}
 
 
-def _made(data_folder, link, n, photo_id, document, small):
+def _made(data_folder, link, n, photo_id, document, small, door=False):
     """The JPEG of item `n` (`photo_id`, frozen or resolved with `document`): kept from a view before, or made now from
-    its photo. NotFound for a photo the library no longer has, or no longer with `document`, or whose root this machine
-    does not place; Unavailable when its share does not answer."""
+    its photo (`small`: the grid's; `door`: a passcode door's, DOOR_SIDE pixels). NotFound for a photo the library no
+    longer has, or no longer with `document`, or whose root this machine does not place; Unavailable when its share does
+    not answer."""
     whole = _pictures(data_folder, link.id)
-    folder = os.path.join(whole, GRID) if small else whole
+    folder = os.path.join(whole, DOOR) if door else os.path.join(whole, GRID) if small else whole
     try:
         row = photos.shared_row(library_of(data_folder, link), photo_id)
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
         row = None
     if row is None or row[0] != document:
-        thumbs.remove(whole, n)
-        thumbs.remove(os.path.join(whole, GRID), n)
+        for each in (whole, os.path.join(whole, GRID), os.path.join(whole, DOOR)):
+            thumbs.remove(each, n)
         raise NotFound(NO_PICTURE)
     _stored, native, mtime, size = row
     key = thumbs.short_hash(document)
     kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
         return kept
-    data = photos.public_copy(native, small)
+    data = photos.public_copy(native, small, DOOR_SIDE if door else None)
     try:
         thumbs.write(folder, n, key, mtime, size, data)
     except OSError:
@@ -561,24 +564,18 @@ def _made(data_folder, link, n, photo_id, document, small):
 
 
 def door(data_folder, link, address):
-    """The JPEG a passcode album's door shows behind its card: its cover at DOOR_SIDE pixels, blurred further by the
-    page, so nothing in it is recognisable to someone without the passcode. TooMany past PICTURE_RATE; NotFound for a
+    """The JPEG a passcode album's door shows behind its card: its cover at DOOR_SIDE pixels, stretched by the page, so
+    nothing in it is recognisable to someone without the passcode; kept as the grid's pictures are (`_made`). TooMany past PICTURE_RATE; NotFound for a
     link that is not an album's, or an album holding nothing."""
     if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
         raise TooMany(TOO_MANY)
     if not link.live:
         raise NotFound(NO_PICTURE)
-    library, album, held = _album(data_folder, link)
+    _library, album, held = _album(data_folder, link)
     n = _number(held, album["cover"])
     if n is None:
         raise NotFound(NO_PICTURE)
-    try:
-        row = photos.shared_row(library, held[n - 1][0])
-    except paths.RootsError:
-        row = None
-    if row is None:
-        raise NotFound(NO_PICTURE)
-    return photos.public_copy(row[1], side=DOOR_SIDE)
+    return _made(data_folder, link, n, *held[n - 1], False, door=True)
 
 
 def download(data_folder, link, address):
