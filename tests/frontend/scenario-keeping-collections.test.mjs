@@ -147,6 +147,39 @@ describe("Collections, the page", () => {
     assert.ok(!box().classList.contains("active"), "Close left it open");
   });
 
+  test("its slideshow stepped on quickly reads ahead only around the photo it stops on", async (t) => {
+    const copies = [];
+    const prepare = (window) => {
+      const Real = window.Image;
+      window.Image = function Image() { const img = new Real(); copies.push(img); return img; };
+    };
+    const ctx = await open(t, { prepare, listed: { shared: [], collections: [...KEPT, { id: 3, name: "Lantern walk", count: 130, cover: null }] } });
+    const idOf = (img) => Number(new URL(img.src, "http://localhost").searchParams.get("id"));
+    const answerAll = async () => {
+      for (let round = 0; round < 10; round++) {
+        const waiting = copies.filter((img) => !img.complete);
+        if (!waiting.length) return;
+        for (const img of waiting) {
+          Object.defineProperty(img, "naturalWidth", { value: 1280 });
+          Object.defineProperty(img, "complete", { value: true });
+          img.dispatchEvent(new ctx.window.Event("load"));
+        }
+        await flush(ctx.window, 8);
+      }
+    };
+    await ctx.press(ctx.card("Lantern walk").querySelector(".recent-cover"));
+    await ctx.press(ctx.document.getElementById("collections-slideshow"));
+    const box = ctx.document.querySelector(".slideshow");
+    await ctx.press(box.querySelector(".slideshow-pause"));
+    for (let step = 0; step < 20; step++) await ctx.press(box.querySelector(".slideshow-next"));
+    assert.equal(box.querySelector(".slideshow-said").textContent, "Lantern walk · 21 of 130");
+    const before = copies.length;
+    await answerAll();
+    const later = copies.slice(before).map(idOf);
+    assert.deepEqual(later.filter((id) => id < 1019 || id > 1023), [],
+      "photos stepped past went on asking for copies around them: " + later);
+  });
+
   test("deleting Favorites says every photo in it is no longer a favorite, and the hearts are read again", async (t) => {
     const favorites = { id: 4, name: "Favorites", count: 3, cover: null, favorites: true };
     const ctx = await open(t, { listed: { shared: [], collections: [favorites, ...KEPT] } });

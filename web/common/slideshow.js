@@ -1,8 +1,8 @@
 /**
  * A slideshow (docs/plans/recent-redesign.md, cut A; shared: Recent's folders, collections, albums): the photos of a list
  * of ids large, one after another, on the photo's canvas in the look of Today's print shown large (today.css, which the
- * page links). Each is shown at the device's size (`deviceSize`: the screen's long side in device pixels, rounded up to one
- * of SIZES so the browser's kept copy serves the next show too), and the next AHEAD and the one before are read and decoded
+ * page links; the phone's frame is mobile.css's). Each is shown at the device's size (`deviceSize`: the long side of the box
+ * the photo is drawn in, in device pixels, rounded up to one of SIZES so the browser's kept copy serves the next show too), and the next AHEAD and the one before are read and decoded
  * while one is shown, so a step shows the large copy at once. A photo whose copy is not in yet (the first, or a jump past
  * what was read) shows its thumbnail until it is. Playing, the next comes after the chosen time, and not before its copy
  * is ready (at most WAIT_MS more); reduced motion starts paused. The speed slider (right is faster) sets the seconds a
@@ -26,8 +26,10 @@ import { photoFileUrl } from './file-addresses.js';
 import { SLIDE_MS } from './today-treatment.js';
 import { usage } from './usage.js';
 
-/** The long sides a copy is asked at, in pixels: the device's long side rounded up to one of these, the last the most. */
+/** The long sides a copy is asked at, in pixels: the box's long side rounded up to one of these, the last the most. */
 export const SIZES = Object.freeze([1280, 1600, 2048, 2560, 3200, 3840]);
+/** The box a photo is drawn in, in CSS pixels (today.css and mobile.css): at most this wide, and this share of the height. */
+const BOX = Object.freeze({ width: 1600, height: 0.76 });
 /** The cards read at a time (the cards route's most); the photos read ahead of the one shown, and behind it. */
 const BATCH = 200;
 const AHEAD = 3;
@@ -41,9 +43,10 @@ const SPEED_KEY = 'tagpup.slideshowSeconds';
 /** The show open now, or null: one at a time. */
 let shown = null;
 
-/** The long side, in pixels, of the copy for a screen `screen` at `ratio` device pixels a CSS pixel. */
-export function deviceSize(screen = window.screen, ratio = window.devicePixelRatio || 1) {
-    const wanted = Math.max(screen?.width || 0, screen?.height || 0) * ratio;
+/** The long side, in pixels, of the copy for a window `view`: the long side of the box a photo is drawn in, either way
+ * round, at its device pixels. */
+export function deviceSize(view = window) {
+    const wanted = Math.max(Math.min(view.innerWidth || 0, BOX.width), (view.innerHeight || 0) * BOX.height) * (view.devicePixelRatio || 1);
     return SIZES.find(px => px >= wanted) || SIZES[SIZES.length - 1];
 }
 
@@ -147,8 +150,9 @@ function largeOf(show, card) {
     return got;
 }
 
-/** The copies around photo `at` read, the next first, one after another; those further away let go. */
-function readAround(show, at) {
+/** The copies around photo `at` read, the next first, one after another, while the show stays on it (`turn`); those
+ * further away let go. */
+function readAround(show, at, turn) {
     const near = new Set();
     const order = [];
     for (let by = 1; by <= AHEAD; by++) order.push(around(show, at + by));
@@ -157,7 +161,7 @@ function readAround(show, at) {
     for (const id of show.large.keys()) if (!near.has(id)) show.large.delete(id);
     order.reduce((before, index) => before.then(() => cardsFor(show, index)).then(() => {
         const card = show.cards[show.ids[index]];
-        if (shown === show && card && near.has(card.id)) return largeOf(show, card).ready;
+        if (shown === show && turn === show.turn && card) return largeOf(show, card).ready;
         return null;
     }).catch(() => null), Promise.resolve());
 }
@@ -178,13 +182,14 @@ function draw(show) {
 /** While playing, the next photo after the chosen time, once its copy is ready (at most WAIT_MS more). */
 function playOn(show, turn) {
     clearTimeout(show.timer);
+    clearTimeout(show.wait);
     if (show.ids.length < 2) return;
     show.timer = setTimeout(() => {
         const next = around(show, show.at + 1);
         const go = () => { if (shown === show && turn === show.turn && show.playing) showAt(show, next); };
         cardsFor(show, next).then(() => {
             const card = show.cards[show.ids[next]];
-            return card ? Promise.race([largeOf(show, card).ready, new Promise(resolve => { show.timer = setTimeout(resolve, WAIT_MS); })]) : null;
+            return card ? Promise.race([largeOf(show, card).ready, new Promise(resolve => { show.wait = setTimeout(resolve, WAIT_MS); })]) : null;
         }).then(go, go);
     }, show.ms);
 }
@@ -193,11 +198,12 @@ function playOn(show, turn) {
 function showAt(show, at) {
     show.at = around(show, at);
     clearTimeout(show.timer);
+    clearTimeout(show.wait);
     const turn = ++show.turn;
     cardsFor(show, show.at).then(() => {
         if (shown !== show || turn !== show.turn) return; // a later step owns the screen and the one timer
         draw(show);
-        readAround(show, show.at);
+        readAround(show, show.at, turn);
         if (show.playing) playOn(show, turn);
     }, err => {
         if (shown === show && turn === show.turn) replaceContent(part('said'), err && err.said ? err.message : 'The photos could not be read.');
@@ -210,7 +216,7 @@ export function openSlideshow(ids, startAt = 0, { label = '' } = {}) {
     if (!ids || !ids.length) return;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     shown = { ids: [...ids], at: 0, label, cards: {}, batches: new Map(), large: new Map(), px: deviceSize(),
-        ms: keptSeconds() * 1000, playing: !calm, timer: null, turn: 0 };
+        ms: keptSeconds() * 1000, playing: !calm, timer: null, wait: null, turn: 0 };
     const dialog = box();
     dialog.classList.add('active');
     replaceContent(part('pic'));
@@ -225,6 +231,7 @@ export const slideshowIsOpen = () => shown !== null;
 export function closeSlideshow() {
     if (!shown) return;
     clearTimeout(shown.timer);
+    clearTimeout(shown.wait);
     shown = null;
     usage.closed();
     const dialog = box();
