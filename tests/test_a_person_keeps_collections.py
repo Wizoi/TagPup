@@ -35,6 +35,69 @@ from tagpup.store import photos as store_photos  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 
 JUNE = {"EXIF:DateTimeOriginal": "2020:06:14 10:00:00"}
+#: The collections file's tables as version 2 wrote them (the public links added), written out as they were: an old
+#: file is made from these, never from the code's current schema, so an upgrade step it lacks is tested whole.
+VERSION_2 = (
+    """CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, library TEXT NOT NULL,
+           name TEXT NOT NULL, created TEXT NOT NULL, changed TEXT NOT NULL)""",
+    "CREATE UNIQUE INDEX collections_by_owner ON collections(owner, library, name COLLATE NOCASE)",
+    """CREATE TABLE items (collection_id INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('photo', 'folder')),
+           photo_id INTEGER NOT NULL DEFAULT 0, folder TEXT NOT NULL DEFAULT '' COLLATE %s, added TEXT NOT NULL,
+           position INTEGER NOT NULL, PRIMARY KEY (collection_id, kind, photo_id, folder)) WITHOUT ROWID""" % paths.COLLATE,
+    """CREATE TABLE shares (id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE,
+           collection_id INTEGER NOT NULL, made_by TEXT NOT NULL, made_at TEXT NOT NULL, expires_at TEXT,
+           revoked_at TEXT, passcode_hash TEXT, download INTEGER NOT NULL DEFAULT 0,
+           captions INTEGER NOT NULL DEFAULT 0, dates INTEGER NOT NULL DEFAULT 0, show_name INTEGER NOT NULL DEFAULT 1,
+           clips INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', updated_at TEXT)""",
+    "CREATE INDEX shares_by_collection ON shares(collection_id)",
+    """CREATE TABLE share_items (share_id INTEGER NOT NULL, n INTEGER NOT NULL, photo_id INTEGER NOT NULL,
+           document_id TEXT NOT NULL, PRIMARY KEY (share_id, n)) WITHOUT ROWID""",
+)
+#: Version 4's: 3's members and who added each item, 4's albums and shelves (an album's link_share_id, never set then).
+VERSION_4 = VERSION_2 + (
+    "ALTER TABLE items ADD COLUMN added_by TEXT NOT NULL DEFAULT ''",
+    """CREATE TABLE collection_members (collection_id INTEGER NOT NULL, login TEXT NOT NULL,
+           role TEXT NOT NULL CHECK (role IN ('view', 'add')), added TEXT NOT NULL,
+           PRIMARY KEY (collection_id, login)) WITHOUT ROWID""",
+    "CREATE INDEX members_by_login ON collection_members(login, collection_id)",
+    """CREATE TABLE albums (collection_id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+           cover_id INTEGER, header_id INTEGER, header_y INTEGER NOT NULL DEFAULT 50,
+           header_style TEXT NOT NULL DEFAULT 'full' CHECK (header_style IN ('full', 'fade', 'color')),
+           visibility TEXT NOT NULL DEFAULT 'family' CHECK (visibility IN ('family', 'unlisted', 'passcode')),
+           slideshow INTEGER NOT NULL DEFAULT 1, people INTEGER NOT NULL DEFAULT 1, download INTEGER NOT NULL DEFAULT 1,
+           published_at TEXT, changed TEXT NOT NULL, link_share_id INTEGER)""",
+    """CREATE TABLE shelves (id INTEGER PRIMARY KEY AUTOINCREMENT, library TEXT NOT NULL, name TEXT NOT NULL,
+           position INTEGER NOT NULL)""",
+    "CREATE UNIQUE INDEX shelves_by_name ON shelves(library, name COLLATE NOCASE)",
+    """CREATE TABLE album_shelves (collection_id INTEGER NOT NULL, shelf_id INTEGER NOT NULL, position INTEGER NOT NULL,
+           PRIMARY KEY (collection_id, shelf_id)) WITHOUT ROWID""",
+    "CREATE INDEX album_shelves_by_shelf ON album_shelves(shelf_id, position)",
+)
+
+
+def as_version(path, tables, version):
+    """The collections file at `path` made again as one of `version` holds it: `tables` (written out as that version
+    wrote them), its rows carried over in the columns both have, a table that version had not dropped."""
+    conn = db.connect(path)
+    try:
+        names = [name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                 if not name.startswith("sqlite_")]
+        for (index,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL").fetchall():
+            conn.execute("DROP INDEX %s" % index)
+        for name in names:
+            conn.execute("ALTER TABLE %s RENAME TO old_%s" % (name, name))
+        for statement in tables:
+            conn.execute(statement)
+        for name in names:
+            kept = {row[1] for row in conn.execute("PRAGMA table_info(%s)" % name)}
+            columns = ", ".join(row[1] for row in conn.execute("PRAGMA table_info(old_%s)" % name) if row[1] in kept)
+            if columns:
+                conn.execute("INSERT INTO %s (%s) SELECT %s FROM old_%s" % (name, columns, columns, name))
+            conn.execute("DROP TABLE old_%s" % name)
+        conn.execute("PRAGMA user_version = %d" % version)
+        conn.commit()
+    finally:
+        conn.close()
 MAY = {"EXIF:DateTimeOriginal": "2020:05:01 10:00:00"}
 
 
@@ -413,19 +476,33 @@ class FamilyShareACollection(Collections):
         path = collections.file_of(self.library)
         beach = self.made(self.tern, "Beach")
         self.assertEqual(1, self.post(self.tern, "/add", {"id": beach, "photos": [self.ids["Shore/dune.jpg"]]})[1]["added"])
-        conn = db.connect(path)
-        try:   # back to version 2, as a home made before shared collections holds it
-            for table in ("collection_members", "albums", "shelves", "album_shelves"):
-                conn.execute("DROP TABLE %s" % table)
-            conn.execute("ALTER TABLE items DROP COLUMN added_by")
-            conn.execute("PRAGMA user_version = 2")
-            conn.commit()
-        finally:
-            conn.close()
+        as_version(path, VERSION_2, 2)   # as a home made before shared collections holds it
         self.share(self.tern, beach, "wren", "add")
         self.assertEqual([self.ids["Shore/dune.jpg"]], self.opened(self.tern, beach)["removable"])
         self.assertEqual(([], {}), (self.opened(self.wren, beach)["removable"], self.opened(self.wren, beach)["added_by"]),
                          "an item kept before is the owner's")
+
+    def test_a_file_of_version_4_is_upgraded_its_links_kept_frozen_and_its_albums_as_they_were(self):
+        from tagpup.services import share_links
+        trip = self.made(self.warden, "Lake trip")
+        kite = self.add_photo("Shore/kite.jpg", {"XMP-xmpMM:DocumentID": "xmp.did:kite"})
+        self.post(self.warden, "/add", {"id": trip, "photos": [kite]})
+        made = share_links.make(self.library, "warden", trip)
+        shore = self.made(self.warden, "Shore days")
+        self.post(self.warden, "/add", {"id": shore, "photos": [kite]})
+        published = self.warden.post("/library/api/albums/publish", base_url=REMOTE, headers=SIGNED, json={"id": shore})
+        self.assertEqual(200, published.status_code, published.get_data(as_text=True))
+        as_version(collections.file_of(self.library), VERSION_4, 4)   # as a home made before album links holds it
+        link = share_links.lookup(config.data_dir(), made["token"], "203.0.113.7")
+        self.assertEqual((False, 1), (link.live, link.count), "a link kept before is frozen, its items kept")
+        self.assertEqual(1, share_links.about(config.data_dir(), link)["count"])
+        album = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(shore)}).get_json()
+        self.assertEqual((True, "family", None), (album["published"], album["visibility"], album["link"]))
+        conn = db.connect(collections.file_of(self.library))
+        try:
+            self.assertEqual(store_collections.SCHEMA_VERSION, conn.execute("PRAGMA user_version").fetchone()[0])
+        finally:
+            conn.close()
 
 
 class APersonHeartsFavorites(Collections):
