@@ -234,15 +234,17 @@ def touch(conn, collection_id, now):
 
 # --- its items ---
 
-def items(conn, collection_ids):
-    """{collection id: [(kind, photo_id, folder)] in the order added} of `collection_ids`."""
+def items(conn, collection_ids, by=None):
+    """{collection id: [(kind, photo_id, folder)] in the order added} of `collection_ids`; with `by`, only the items
+    that login added (an album's link: its owner's alone)."""
     found = {collection_id: [] for collection_id in collection_ids}
     ids = list(found)
     for start in range(0, len(ids), CHUNK):
         chunk = ids[start:start + CHUNK]
         for collection_id, kind, photo_id, folder in conn.execute(
-                "SELECT collection_id, kind, photo_id, folder FROM items WHERE collection_id IN (%s) "
-                "ORDER BY collection_id, position" % ",".join("?" * len(chunk)), chunk):
+                "SELECT collection_id, kind, photo_id, folder FROM items WHERE collection_id IN (%s)%s "
+                "ORDER BY collection_id, position" % (",".join("?" * len(chunk)), "" if by is None else " AND added_by = ?"),
+                chunk + ([] if by is None else [by])):
             found[collection_id].append((kind, photo_id, folder))
     return found
 

@@ -278,7 +278,13 @@ def holding(library, owner, collection_id, photo_ids, withheld=None):
         except NotFound:
             return None
         return store.items(cursor, [collection_id])[collection_id]
-    items = store.read(file_of(library), read, nothing=None)
+    return kept(library, store.read(file_of(library), read, nothing=None), photo_ids, withheld)
+
+
+def kept(library, items, photo_ids, withheld=None):
+    """The ids of `photo_ids` that `items` (one collection's, as tagpup.store.collections.items reads them) hold now, as
+    `holding` asks it (_kept): one read of the library, less what `withheld` hides. It asks nobody's right to look, as
+    `resolved` does not (services.albums.still_linked asked first)."""
     if not items:
         return set()
     return _reading(library, withheld, lambda conn: _kept(conn, items, _selected(conn, photo_ids)))

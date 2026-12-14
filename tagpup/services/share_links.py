@@ -47,9 +47,10 @@ just resolved it: no second resolve.
 **An album's link** (docs/plans/albums.md, cut 4) is **live** (`shares.live`): made, re-hashed and revoked by
 `keep_album_link` inside the album's own write (tagpup.services.albums), never Updated, never the collection's Share
 sheet's (`of_collection`, `make`'s ONE_LIVE ask frozen links alone), until revoked (no expiry: it ends when the album goes
-back to family or to a draft). It holds no items: each answer resolves its photos afresh (`_now_held`: the one resolver,
-collections.photo_ids, with what family are not shown withheld, settings.family_withheld; photos, not clips), so a photo
-newly hidden drops at once and a folder's new photo appears; item `n` is the n-th of that list, and one past its end is
+back to family or to a draft). It holds no items: each answer asks its album afresh (`_album`: albums.linked, the one
+place a link's album and photos are read: the items its owner added, as family see them, photos not clips), so a photo
+newly hidden drops at once and a folder's new photo appears, a member's addition never shows, and an album taken back,
+back to family or given another link since answers Ended; item `n` is the n-th of that list, and one past its end is
 NotFound. What its page is told (`about`) is built here, from the album's own fields and item numbers alone, never a
 card, a person, a name, a path or a file name (decision A-2): title, description, the header's style and crop and the
 header's and cover's item numbers, Slideshow and Download, and a `version` that changes with the list. A passcode
@@ -75,7 +76,7 @@ from tagpup.core import library as core_library
 from tagpup.core.library import Library
 from tagpup.core.result import Conflict, NotFound, Refused
 from tagpup.files import thumbs
-from tagpup.services import accounts, collections, photos
+from tagpup.services import accounts, albums, collections, photos
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as collections_store
 from tagpup.store import share_links as store
@@ -495,26 +496,24 @@ def library_of(data_folder, link):
 
 
 def _album(data_folder, link):
-    """(the Library, the album's row: tagpup.store.collections.album) of the live `link`; Ended for an album taken back
-    to a draft or deleted since the link was looked up (its write revokes the link: the next lookup says so)."""
+    """(the Library, the album {column: value, cover, header}, [(photo id, document id)] numbered from 1) of the live
+    `link`, as albums.linked gives them; Ended for an album that no longer gives this link (taken back to a draft or to
+    family, deleted, or another link made since: its write revoked this one, and the next lookup says so)."""
     library = library_of(data_folder, link)
-    album = collections_store.read(_file(data_folder), lambda cursor: collections_store.album(
-        cursor, link.library, link.collection_id))
-    if album is None or album["published_at"] is None:
+    found = albums.linked(library, link.collection_id, link.id)
+    if found is None:
         raise Ended(ENDED)
-    return library, album
+    return (library,) + found
 
 
-def _now_held(library, link):
-    """[(photo id, document id)] the live `link` holds now: its collection's photos (not clips) as family see them, in
-    the views' order (collections.photo_ids, the one resolver; settings.family_withheld)."""
-    return photos.shared_photos(library, collections.photo_ids(library, link.owner, link.collection_id,
-                                                               library_settings.family_withheld(library)))
+def _number(held, photo_id):
+    """The item number of `photo_id` among `held`, or None (no photo: an album holding none)."""
+    return next((n for n, (each, _document) in enumerate(held, 1) if each == photo_id), None)
 
 
-def _place(held, photo_id):
-    """The item number of `photo_id` in `held`, else 1 (its first: a chosen cover or header no longer held), or None."""
-    return next((n for n, (each, _document) in enumerate(held, 1) if each == photo_id), 1 if held else None)
+def _version(link, held):
+    """A word that changes with the list of photos a live link holds, and says nothing of them."""
+    return hashlib.sha256(repr((link.id, held)).encode("utf-8")).hexdigest()[:12]
 
 
 def _album_told(data_folder, link):
@@ -522,12 +521,10 @@ def _album_told(data_folder, link):
     live link's page is told, from the album's own fields and item numbers alone (decision A-2: never a card, a person,
     a name, a path or a file name). `version` changes with the list of photos, so a picture kept from before is not
     shown for an item renumbered."""
-    library, album = _album(data_folder, link)
-    held = _now_held(library, link)
-    version = hashlib.sha256(repr((link.id, held)).encode("utf-8")).hexdigest()[:12]
-    return {"title": album["title"], "count": len(held), "version": version, "album": {
+    _library, album, held = _album(data_folder, link)
+    return {"title": album["title"], "count": len(held), "version": _version(link, held), "album": {
         "description": album["description"], "header_style": album["header_style"], "header_y": album["header_y"],
-        "header": _place(held, album["header_id"]), "cover": _place(held, album["cover_id"]),
+        "header": _number(held, album["header"]), "cover": _number(held, album["cover"]),
         "slideshow": bool(album["slideshow"]), "download": bool(album["download"])}}
 
 
@@ -568,9 +565,8 @@ def door(data_folder, link, address):
         raise TooMany(TOO_MANY)
     if not link.live:
         raise NotFound(NO_PICTURE)
-    library, album = _album(data_folder, link)
-    held = _now_held(library, link)
-    n = _place(held, album["cover_id"])
+    library, album, held = _album(data_folder, link)
+    n = _number(held, album["cover"])
     if n is None:
         raise NotFound(NO_PICTURE)
     try:
@@ -589,10 +585,9 @@ def download(data_folder, link, address):
     this address is being sent (photos.download: one at a time)."""
     if not link.live:
         raise NotFound(NO_PICTURE)
-    library, album = _album(data_folder, link)
+    _library, album, held = _album(data_folder, link)
     if not album["download"]:
         raise NotFound(NO_PICTURE)
-    held = _now_held(library, link)
     digits = max(4, len(str(len(held))))
     pictures = [("%0*d.jpg" % (digits, n), lambda n=n, photo_id=photo_id, document=document: _made(
         data_folder, link, n, photo_id, document, False)) for n, (photo_id, document) in enumerate(held, 1)]
@@ -607,13 +602,13 @@ def picture(data_folder, link, n, address, small=False):
     """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
     made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
     longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
-    Unavailable when its share does not answer. A live link's item `n` is the n-th it holds now (`_now_held`)."""
+    Unavailable when its share does not answer. A live link's item `n` is the n-th it holds now (`_album`)."""
     if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
         raise TooMany(TOO_MANY)
     if not isinstance(n, int) or n < 1:
         raise NotFound(NO_PICTURE)
     if link.live:
-        held = _now_held(_album(data_folder, link)[0], link)
+        held = _album(data_folder, link)[2]
         if n > len(held):
             raise NotFound(NO_PICTURE)
         return _made(data_folder, link, n, *held[n - 1], small)

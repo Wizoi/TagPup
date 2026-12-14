@@ -680,6 +680,46 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
     return reply
 
 
+def _link_items(cursor, key, collection_id, share_id):
+    """(the album, the items its owner added) of collection `collection_id` while its live link is `share_id`: published,
+    not family's alone, and naming that link; else None (taken back, back to family, or another link made since)."""
+    album = store.album(cursor, key, collection_id)
+    if album is None or album["published_at"] is None or album["visibility"] == FAMILY \
+            or store.album_link(cursor, collection_id) != share_id:
+        return None
+    return album, store.items(cursor, [collection_id], by=album["owner"])[collection_id]
+
+
+def linked(library, collection_id, share_id):
+    """(the album {column: value, cover, header}, [(photo id, document id)]) a live link `share_id` shows of album
+    `collection_id`, or None when the album no longer gives that link (_link_items): the photos (not clips: a link's
+    pictures are photos.shared_photos') of the items its owner added -- a member's addition is never made public (main
+    session, 2026-12-14), folders as much as photos -- as family see them (_family_sees), in the views' order; `cover`
+    and `header` the chosen photo when it is among them, else the first (`_first`, the one fallback), None for none. The
+    ONE place a link's album and its photos are read (tagpup.services.share_links numbers them)."""
+    found = store.read(collections.file_of(library), lambda cursor: _link_items(cursor, library.file_key, collection_id,
+                                                                                share_id), nothing=None)
+    if found is None:
+        return None
+    album, items = found
+    ids, _taken = _family_sees(library, {collection_id: items}).get(collection_id, ([], {}))
+    held = photos.shared_photos(library, ids)
+    there = [photo_id for photo_id, _document in held]
+    return dict(album, cover=_first(album["cover_id"], there, set(there)),
+                header=_first(album["header_id"], there, set(there))), held
+
+
+def still_linked(library, collection_id, share_id, photo_ids):
+    """The ids of `photo_ids` the live link `share_id` of album `collection_id` shows now, as `linked` would, without
+    resolving the album (collections.kept): what a link's Download asks before each picture. None when the album no
+    longer gives that link."""
+    found = store.read(collections.file_of(library), lambda cursor: _link_items(cursor, library.file_key, collection_id,
+                                                                                share_id), nothing=None)
+    if found is None:
+        return None
+    return collections.kept(library, found[1], photo_ids, library_settings.family_withheld(library))
+
+
 def _address(library, share_id, asker):
     """{id, path} of the album's live link, made again for its owner (share_links.address), or None: none, or ended
     (revoked from the links page, its maker no longer the admin)."""
