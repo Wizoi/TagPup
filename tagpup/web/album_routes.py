@@ -1,0 +1,92 @@
+"""Albums (docs/plans/albums.md; tagpup.services.albums): a collection its owner publishes, seen by family on the Albums
+page, each route the asker's by `actor.login()` in the library the URL names. Who may see or change an album is the
+service's one check (albums._may): an album the asker may not see is 404, the body of one not there.
+
+GET /api/albums (the shelves, More albums and the asker's drafts), GET /api/albums/one?id= (one album open: its photos
+by day, people, its settings): VIEW at the remote door, a viewer withheld what the views withhold (state.withheld). POST
+publish {id, ...changes}, edit {id, ...changes} (Save draft), unpublish {id}, shelves {op, shelf, name, order}: the
+admin's (decision A-1), the album's owner's in the service. Whether the asker is the admin is the session's (`_admin`),
+handed to the service: the door and the service ask one thing.
+"""
+import os
+
+from flask import Blueprint, jsonify, request
+
+from tagpup.core import actor
+from tagpup.core.result import Refused
+from tagpup.services import albums
+from tagpup.web import auth, responses, security, state
+
+routes = Blueprint("albums", __name__)
+
+
+def _answered(work):
+    try:
+        return jsonify(dict(work(), success=True))
+    except responses.ANSWERED as why:
+        return responses.of(why)
+
+
+def _body():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise Refused(albums.ONE_THING)
+    return body
+
+
+def _admin():
+    """May this request's session act as the admin in the library the URL names: what the door's ADMIN row asks
+    (auth.NEEDS, auth.may), /api/me's `can`. This PC at the local door; at a remote door the person signed in, never an
+    admin capped at the public door (auth.Door)."""
+    if security.door() == security.LOCAL_DOOR:
+        return True
+    who = auth.person()
+    return who is not None and auth.ADMIN in auth.may(who.role_in(os.path.basename(state.require().path)))
+
+
+def _id(value):
+    """An album id as asked: digits read as a number (the service bounds it), anything else as given."""
+    return int(value) if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 30 else value
+
+
+def _changes(body):
+    """The album changes the body names, each only when it is there."""
+    asked = {"title": body.get("title"), "description": body.get("description"), "cover": body.get("cover"),
+             "header": body.get("header"), "header_y": body.get("header_y"), "header_style": body.get("header_style"),
+             "visibility": body.get("visibility"), "slideshow": body.get("slideshow"), "people": body.get("people"),
+             "download": body.get("download"), "shelves": body.get("shelves")}
+    return {name: value for name, value in asked.items() if name in body}
+
+
+@routes.get("/api/albums")
+def albums_listed():
+    return _answered(lambda: albums.listed(state.require(), actor.login(), withheld=state.withheld(), admin=_admin()))
+
+
+@routes.get("/api/albums/one")
+def album_opened():
+    return _answered(lambda: albums.opened(state.require(), actor.login(), _id(request.args.get("id")),
+                                           withheld=state.withheld()))
+
+
+@routes.post("/api/albums/publish")
+def album_publish():
+    return _answered(lambda: albums.publish(state.require(), actor.login(), _id(_body().get("id")), _changes(_body()),
+                                            withheld=state.withheld(), admin=_admin()))
+
+
+@routes.post("/api/albums/edit")
+def album_edit():
+    return _answered(lambda: albums.edit(state.require(), actor.login(), _id(_body().get("id")), _changes(_body()),
+                                         withheld=state.withheld(), admin=_admin()))
+
+
+@routes.post("/api/albums/unpublish")
+def album_unpublish():
+    return _answered(lambda: albums.unpublish(state.require(), actor.login(), _id(_body().get("id")), admin=_admin()))
+
+
+@routes.post("/api/albums/shelves")
+def album_shelves():
+    return _answered(lambda: albums.shelves(state.require(), actor.login(), _body().get("op"), _id(_body().get("shelf")),
+                                            _body().get("name"), _body().get("order"), admin=_admin()))

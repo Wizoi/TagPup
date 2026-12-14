@@ -62,7 +62,7 @@ may see them. Publishing does not copy or move a photo, and writes nothing to a 
 |---|---|---|---|
 | Which photos an album holds | `collections.photo_ids` (the album asks it with the asker's role) | Views | existing, reused |
 | An album's settings, shelves, drafts | `store.collections` schema v4: `albums (collection_id PK, title, description, cover_id, header_id, header_y, header_style, visibility, slideshow, people, download, published_at, changed, link_share_id)`, `shelves (id, library, name, position)`, `album_shelves (collection_id, shelf_id, position)` | Data | new tables, one upgrade |
-| Who may see or change an album | `services.albums._may(asker, library, collection_id, need)`: the owner for every change; for VIEW, published + `family` and the asker holds a role in the library; NotFound otherwise (another's draft tells nothing) | Data | new, beside `collections._may` |
+| Who may see or change an album | `services.albums._may(asker, library, collection_id, need)`: the owner for every change, when the session may act as the admin (handed in by the route, the door's one source); to unpublish, any admin; for VIEW, published (whatever its visibility: unlisted and passcode only add a link) and the asker holds a role in the library; NotFound otherwise (another's draft tells nothing) | Data | new, beside `collections._may` |
 | Publish, edit, unpublish, shelves | `tagpup/services/albums.py` (calls `collections` for the collection, `share_links` for the link) | Data | new service |
 | The Albums page's list | `albums.listed(asker, library)`: shelves in order, each album's title, dates, count, cover, visibility (owner only), live mark; the owner's drafts | Views | new |
 | One album's page | `albums.opened(asker, library, id)`: settings, photo ids by Date Taken day (newest day last, as an event reads), people (family only), counts | Views | new |
@@ -82,8 +82,8 @@ suggested photo at read time (never written). One-offs: none.
 - The cover or header photo leaves the album (removed, deleted, hidden): the page shows the top suggestion; the editor
   says "Picked again: the cover you chose is no longer in the album".
 - The collection is deleted: its album, shelves rows and link go in the same write (`store.delete`).
-- A family member whose role is taken away while the page is open: 404 at the next request, the body of an album not
-  there.
+- A family member whose role is taken away while the page is open: 403 (the door's) or 404 at the next request, the body
+  of an album not there; neither tells anything.
 - Switching library on the Albums page: the page shows the library now chosen's albums.
 - A link visitor asks for a photo not in the album, another album's, or by id: 404 (the `/s/` rules hold).
 - An album of thousands of photos: the page loads days in pages as the grid does; Suggest scores at most 200.
