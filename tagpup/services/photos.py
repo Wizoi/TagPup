@@ -545,30 +545,20 @@ def originals_zip(files):
     sink, taken, missed = _Sink(), {NOT_INCLUDED.casefold()}, []
     archive = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED)
     for path in files:
-        try:
-            stamp = shares.reachable_stamp(path, "photo")
-        except Unavailable:
-            stamp = shares.UNANSWERED
+        stamp = shares.stamp_of(path)
         why = shares.not_stamped(stamp)
         if why is not None:
             missed.append((os.path.basename(path), why))
             continue
         info = zipfile.ZipInfo(_zip_name(path, taken), _zip_time(stamp[0]))
         info.file_size = stamp[1]
-        start = 0
         with archive.open(info, "w") as entry:
-            while start < stamp[1]:
-                try:
-                    piece = shares.read_span(path, start, shares.READ_PIECE, stamp)
-                except (OSError, Unavailable) as error:
-                    missed.append((info.filename, "cut short: " + shares.why_not_read(
-                        path, None if isinstance(error, Unavailable) else error)))
-                    break
-                if not piece:
-                    break
-                entry.write(piece)
-                start += len(piece)
-                yield sink.drained()
+            try:
+                for piece in shares.file_pieces(path, stamp):
+                    entry.write(piece)
+                    yield sink.drained()
+            except (OSError, Unavailable) as error:
+                missed.append((info.filename, "cut short: " + shares.why_not_read(path, error)))
         yield sink.drained()
     if missed:
         archive.writestr(NOT_INCLUDED, "These files of the album are not in this ZIP whole:\r\n" + "".join(

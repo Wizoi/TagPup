@@ -487,6 +487,20 @@ def why_not_read(path, error):
     return UNREADABLE
 
 
+def file_pieces(path, stamp):
+    """The pieces of the file at `path` stamped `stamp` (a stamp_of that is a stamp), each a READ_PIECE or less, read in
+    order one read_span at a time, so at most a piece is held. Raises what read_span raises, and FileChanged for a file
+    that ended before its stamped size. The one loop of a file's bytes against its stamp: read_whole joins it, the ZIP of
+    an album's originals (tagpup.services.photos.originals_zip) streams it."""
+    at = 0
+    while at < stamp[1]:
+        piece = read_span(path, at, min(READ_PIECE, stamp[1] - at), stamp)
+        if not piece:
+            raise FileChanged("The file ended before the size it was looked at with.")
+        yield piece
+        at += len(piece)
+
+
 def read_whole(path, stamp=None):
     """("read", the bytes of the file at `path`) | (why it was not read, None: why_not_read's words), never raising:
     stamp_of (or `stamp`, what the caller's stamp_of found), then the file read a READ_PIECE at a time against that
@@ -497,17 +511,10 @@ def read_whole(path, stamp=None):
     why = not_stamped(stamp)
     if why:
         return why, None
-    pieces, at = [], 0
     try:
-        while at < stamp[1]:
-            piece = read_span(path, at, min(READ_PIECE, stamp[1] - at), stamp)
-            if not piece:
-                raise FileChanged("The file ended before the size it was looked at with.")
-            pieces.append(piece)
-            at += len(piece)
+        return "read", b"".join(file_pieces(path, stamp))
     except (OSError, Unavailable) as error:
         return why_not_read(path, error), None
-    return "read", b"".join(pieces)
 
 
 def there(path):

@@ -26,6 +26,7 @@ from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 import photo_rows  # noqa: E402
 
 from tagpup.core import validation  # noqa: E402
+from tagpup.files import shares  # noqa: E402
 from tagpup.services import accounts, albums, collections  # noqa: E402
 from tagpup.services import photos as photos_service  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -295,6 +296,28 @@ class FamilySeeAPublishedAlbum(Collections):
         files = self.zipped(self.wren, shore)[1]
         self.assertNotIn("gull.jpg", files)
         self.assertIn(b"gull.jpg: gone", files[photos_service.NOT_INCLUDED], "what was not sent is said")
+
+    def test_a_file_another_program_holds_is_named_unreadable_in_the_zip_note_and_read_whole_says_the_same(self):
+        """A file that is there but cannot be read (locked, no permission) is listed in the ZIP's note as unreadable, not
+        as unanswered; a file that ends before its stamped size is `changed while read` to read_whole and cut short in the
+        ZIP: one loop of the pieces (shares.file_pieces), one triage."""
+        path = os.path.join(self.home.root, "Garden", "locked.jpg")
+        with open(path, "wb") as made:
+            made.write(b"\xff\xd8 held")
+        with mock.patch.object(shares, "stamp_of", return_value=shares.CANNOT_READ):
+            sent = b"".join(photos_service.originals_zip([path]))
+            self.assertEqual((shares.UNREADABLE, None), shares.read_whole(path))
+        with zipfile.ZipFile(io.BytesIO(sent)) as archive:
+            self.assertEqual(["locked.jpg: unreadable"], [
+                line for line in archive.read(photos_service.NOT_INCLUDED).decode().splitlines() if "locked" in line])
+        found = os.stat(path)
+        longer = (found.st_mtime, found.st_size + 10)
+        with mock.patch.object(shares, "stamp_of", return_value=longer), \
+                mock.patch.object(shares, "read_span", side_effect=[b"", b""]):
+            self.assertEqual((shares.CHANGED, None), shares.read_whole(path))
+            sent = b"".join(photos_service.originals_zip([path]))
+        with zipfile.ZipFile(io.BytesIO(sent)) as archive:
+            self.assertIn(shares.CHANGED, archive.read(photos_service.NOT_INCLUDED).decode())
 
     def test_download_is_one_at_a_time_a_person_and_ends_its_turn_when_cut(self):
         """A second Download of one person's while the first is being sent is refused with a sentence; another person's
