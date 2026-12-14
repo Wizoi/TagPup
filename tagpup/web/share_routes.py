@@ -285,11 +285,11 @@ def addressed(link):
 @admin.get("/api/shares/address")
 def share_address():
     """A live link's address again, to the admin who made it; never logged (the query holds only its id)."""
-    def addressed():
+    def again():
         asked = request.args.get("id", "")
         share_id = int(asked) if asked.isascii() and asked.isdigit() and len(asked) < 20 else None
         return addressed(share_links.address(tagpup_config.data_dir(), share_id, actor.login()))
-    return _answered(addressed)
+    return _answered(again)
 
 
 @admin.post("/api/shares/update")
