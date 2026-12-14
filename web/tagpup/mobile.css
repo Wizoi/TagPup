@@ -2206,7 +2206,13 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
    albums.css's, made a phone's size here; the shelves scroll sideways, an album's photos are three square columns. */
 .albums-screen {
     position: relative;
-    padding-bottom: 1.5rem;
+    padding: 0 0 1.5rem;
+}
+
+/* The band and an album's header from edge to edge, as the mockup; the rest keeps the screen's margin. */
+.albums-screen > .today-status,
+.albums-screen > .browse-show {
+    margin-inline: 1.1rem;
 }
 
 .albums-account {
