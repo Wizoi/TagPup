@@ -13,6 +13,7 @@
  * server's count said on the panel's line.
  */
 import { failureSaid, libraryIn } from './common/api.js';
+import { askNewest } from './common/newest-ask.js';
 import { holdWhileAsked } from './common/dialog.js';
 import { state } from './state.js';
 import { isIdSelected, selectionCount, selectionRequest } from './selected.js';
@@ -57,13 +58,12 @@ function draw(collections, { ids, sentence }, library) {
 
 /** Read the person's collections, and which hold the selection, for the panel. */
 function ask() {
-    const mine = ++state.collections.panelAsked;
     const library = libraryIn(window.location.pathname);
     const chosen = selectedIds();
     const { ids = [] } = chosen;
-    return readCollections(listPath(ids.length <= ASKABLE ? ids : []))
-        .then(reply => mine === state.collections.panelAsked && library === libraryIn(window.location.pathname) && draw(addable(reply), chosen, library),
-            err => mine === state.collections.panelAsked && say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true));
+    return askNewest(state.collections.panel, readCollections(listPath(ids.length <= ASKABLE ? ids : [])),
+        reply => draw(addable(reply), chosen, library),
+        err => say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true), () => true);
 }
 
 /** The selection changed: shown in a library view only, and read again once the clicks settle; with nothing selected
@@ -74,7 +74,7 @@ export function paintCollections() {
     if (!state.library) return;
     const library = libraryIn(window.location.pathname);
     if (!selectionCount() && state.collections.listedIn === library) {
-        state.collections.panelAsked++;
+        state.collections.panel.asked++;
         draw(state.collections.listed, { ids: [] }, library);
     } else state.collections.panelTimer = setTimeout(ask, SETTLE_MS);
 }

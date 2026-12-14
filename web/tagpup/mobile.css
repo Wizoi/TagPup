@@ -299,13 +299,13 @@ button:disabled {
 
     .tab {
         flex-direction: row;
-        gap: 0.25rem;
-        padding: 0.25rem 0.125rem;
+        gap: 0.125rem;
+        padding: 0.25rem 0;
     }
 
     .tab-icon {
         flex: none;
-        width: 2.25rem;
+        width: 2rem;
     }
 
     .tab-label {
