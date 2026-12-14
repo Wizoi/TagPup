@@ -91,6 +91,19 @@ class FamilySeeAPublishedAlbum(Collections):
         self.assertEqual(403, self.album_post(self.tern, "/publish", {"id": theirs})[0], "a contributor publishes nothing")
         self.assertEqual(404, self.album_post(self.warden, "/edit", {"id": shore + 1000, "title": "Mine"})[0])
 
+    def test_favorites_is_never_an_album_published_or_renamed_into_one(self):
+        hearts = self.made(self.warden, collections.FAVORITES)
+        self.post(self.warden, "/add", {"id": hearts, "photos": [self.ids["Garden/rose.jpg"]]})
+        for rule in ("/publish", "/edit"):
+            status, body = self.album_post(self.warden, rule, {"id": hearts})
+            self.assertEqual((400, collections.FAVORITES_OWN), (status, body["error"]), rule)
+        self.assertEqual(([], []), (lambda b: (b["more"], b["drafts"]))(self.album_get(self.warden)[1]))
+        shore = self.published_shore()
+        self.assertEqual(1, self.post(self.warden, "/rename", {"id": hearts, "name": "Hearts"})[1]["changed"])
+        status, body = self.post(self.warden, "/rename", {"id": shore, "name": "favorites"})
+        self.assertEqual((400, collections.FAVORITES_OWN), (status, body["error"]), "an album's collection stays shown")
+        self.assertEqual(["Shore days"], [a["title"] for a in self.album_get(self.wren)[1]["more"]])
+
     def test_two_publishes_of_one_collection_make_one_album_the_second_an_edit(self):
         shore = self.published_shore()
         second = self.album_post(self.warden, "/publish", {"id": shore, "title": "Dunes and piers"})[1]

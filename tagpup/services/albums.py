@@ -96,10 +96,12 @@ def _seen_by_family(album):
 
 def _owned(cursor, asker, key, collection_id):
     """The name of the asker's own collection `collection_id` in the library: what an album is made of. NotFound for
-    anyone else's, a member's alike (A-5: an album is its collection's owner's)."""
+    anyone else's, a member's alike (A-5: an album is its collection's owner's); Refused for their Favorites, each
+    person's own (collections.favorites_alone): every album write asks here."""
     found = store.access(cursor, asker, key, collection_id) if collections.an_id(collection_id) else None
     if found is None or found[2] != collections.OWN:
         raise NotFound(collections.NO_SUCH)
+    collections.favorites_alone(cursor, asker, key, collection_id)
     return found[0]
 
 

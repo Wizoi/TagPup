@@ -398,7 +398,7 @@ def set_member(library, owner, collection_id, person, role):
     """{changed}: the account `person` (its id) made a member of the owner's collection with `role` ('view' or 'add'),
     or no longer one (None). The owner's alone; refused for an account that does not have this library (or is disabled,
     or the owner) unless it is taken off, and for the owner's Favorites, each person's own (a public link of it is still
-    theirs: `_favorites_alone`)."""
+    theirs: `favorites_alone`)."""
     owner, key = owner_of(owner), library.file_key
     if role not in (VIEW, ADD, None) or not an_id(person):
         raise Refused(A_ROLE)
@@ -411,7 +411,7 @@ def set_member(library, owner, collection_id, person, role):
         if login is None or (role is not None and login not in family):
             raise Refused(NOT_FAMILY)
         if role is not None:
-            _favorites_alone(conn, owner, key, collection_id)
+            favorites_alone(conn, owner, key, collection_id)
         now = _now()
         count = store.set_member(conn, collection_id, login, role, now)
         if count:
@@ -493,20 +493,23 @@ def create(library, owner, name):
     return {"id": store.write(file_of(library), made), "name": name, "changed": 1}
 
 
-def _favorites_alone(conn, owner, key, collection_id, name=None):
-    """Refused when the collection would be the owner's Favorites with members: Favorites is each person's own. Asked
-    by the two writes that could make it so: a member added (`name` None: is it Favorites now?) and a rename (`name`:
-    would it be Favorites, while it has members?). Which name is Favorites is the store's lookup, as the unique index
-    compares names (NOCASE)."""
+def favorites_alone(conn, owner, key, collection_id, name=None):
+    """Refused when the collection would be the owner's Favorites shown to others, with members or as an album:
+    Favorites is each person's own. Asked by the writes that could make it so: a member added and every album write
+    (services.albums._owned) (`name` None: is it Favorites now?), and a rename (`name`: would it be Favorites, while it
+    has members or an album?). Which name is Favorites is the store's lookup, as the unique index compares names
+    (NOCASE)."""
     if name is None:
         if store.named(conn, owner, key, FAVORITES) == collection_id:
             raise Refused(FAVORITES_OWN)
-    elif store.same_name(conn, name, FAVORITES) and store.members(conn, collection_id):
+    elif store.same_name(conn, name, FAVORITES) and (store.members(conn, collection_id)
+                                                      or store.album(conn, key, collection_id) is not None):
         raise Refused(FAVORITES_OWN)
 
 
 def rename(library, owner, collection_id, name):
-    """{changed}: the collection renamed, its id kept. A collection with members is not renamed Favorites."""
+    """{changed}: the collection renamed, its id kept. A collection with members or an album is not renamed
+    Favorites."""
     owner, name, key = owner_of(owner), _name(name), library.file_key
 
     def renamed(conn):
@@ -514,7 +517,7 @@ def rename(library, owner, collection_id, name):
         other = store.named(conn, owner, key, name)
         if other is not None and other != collection_id:
             raise Refused(TAKEN % name)
-        _favorites_alone(conn, owner, key, collection_id, name)
+        favorites_alone(conn, owner, key, collection_id, name)
         return store.rename(conn, collection_id, name, _now())
     return {"changed": store.write(file_of(library), renamed)}
 
