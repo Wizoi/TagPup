@@ -199,11 +199,13 @@ function start() {
         return true;
     }
 
-    /** Photo `n`'s picture as an object URL (`big`: the viewer's, else the grid's), or null: a 404 drops the photo. */
+    /** Photo `n`'s picture as an object URL (`big`: the viewer's, else the grid's), or null: a 404 drops the photo, a
+     *  409 (an album's photos changed since its /data: item `n` may be another photo now) reads the album again. */
     async function picture(n, big, first = false) {
         const reply = await queue.ask(big ? addresses.large(n) : addresses.grid(n), first);
         if (settled(reply)) return null;
         if (reply.status === 404) drop(n);
+        if (reply.status === 409) readAgain();
         if (!reply.ok) return null;
         return URL.createObjectURL(await reply.blob());
     }
@@ -276,6 +278,14 @@ function start() {
             });
         }
     }, { rootMargin: '600px 0px' });
+
+    let reading = null;   // the album read again after a 409, once however many pictures said so
+
+    function readAgain() {
+        if (reading) return;
+        closeViewer();
+        reading = album().finally(() => { reading = null; });
+    }
 
     async function album() {
         let reply;

@@ -62,7 +62,7 @@ PASS_COOKIE = "__Host-tagpup-s"
 MOST_HELD = 8
 #: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library (a 401's and a 429's
 #: say their own: share_links.Closed, share_links.TooMany).
-SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
+SAID = {404: share_links.NO_SUCH, 409: share_links.CHANGED, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
 #: What a link made says when no public name is set: its path alone.
 NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's "
                   "address before it.")
@@ -192,8 +192,8 @@ def _picture(token, n, small):
     if refusal is not None:
         return refusal
     try:
-        data = share_links.picture(tagpup_config.data_dir(), link, n, _address(), small)
-    except _REFUSED as why:   # 404 gone, withheld or out of the collection; 429 too fast; 503 its share asleep
+        data = share_links.picture(tagpup_config.data_dir(), link, n, _address(), small, request.args.get("v"))
+    except _REFUSED as why:   # 404 gone, withheld or out of the collection; 409 an album changed; 429; 503 its share asleep
         return _refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
 

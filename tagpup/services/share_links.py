@@ -104,6 +104,7 @@ HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
 ONE_LIVE = "This collection has a live link already: update it, or revoke it and make a new one"
+CHANGED = "This album has changed since the page was opened: open it again."
 NO_ADDRESS = "This link's address cannot be made again here: revoke it and make a new link"
 #: A passcode's length, as the Share sheet takes one.
 PASSCODE_LENGTH = (6, 64)
@@ -617,17 +618,21 @@ def _still_given(data_folder, library, link, photo_id):
     return photo_id in (albums.still_linked(library, link.collection_id, link.id, [photo_id]) or ())
 
 
-def picture(data_folder, link, n, address, small=False):
+def picture(data_folder, link, n, address, small=False, version=None):
     """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
     made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
     longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
-    Unavailable when its share does not answer. A live link's item `n` is the n-th it holds now (`_album`)."""
+    Unavailable when its share does not answer. A live link's item `n` is the n-th it holds now (`_album`): asked with
+    a `version` (the page's, from `about`) the list no longer has, Conflict(CHANGED), so the page reads it again rather
+    than show another photo under item `n`'s place."""
     if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
         raise TooMany(TOO_MANY)
     if not isinstance(n, int) or n < 1:
         raise NotFound(NO_PICTURE)
     if link.live:
         held = _album(data_folder, link)[2]
+        if version and version != _version(link, held):
+            raise Conflict(CHANGED)
         if n > len(held):
             raise NotFound(NO_PICTURE)
         return _made(data_folder, link, n, *held[n - 1], small)
