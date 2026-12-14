@@ -152,6 +152,11 @@ class FamilySeeAPublishedAlbum(Collections):
         made = [self.album_post(self.warden, "/shelves", {"op": "create", "name": name})[1]["id"]
                 for name in ("Trips", "Holidays")]
         self.assertEqual(400, self.album_post(self.warden, "/shelves", {"op": "create", "name": "trips"})[0], "named once")
+        self.assertEqual(400, self.album_post(self.warden, "/shelves", {"op": "create", "name": "Trips", "shelf": made[0]})[0],
+                         "a create naming a shelf id is no rename: told the name is taken, not 503")
+        self.assertEqual(1, self.album_post(self.warden, "/shelves", {"op": "rename", "name": "trips", "shelf": made[0]})[1]
+                         ["changed"], "a rename keeps its own name in another case")
+        self.album_post(self.warden, "/shelves", {"op": "rename", "name": "Trips", "shelf": made[0]})
         self.assertEqual(400, self.album_post(self.warden, "/shelves", {"op": "order", "order": made[:1]})[0],
                          "another window's shelf is not dropped from the order")
         self.assertEqual(2, self.album_post(self.warden, "/shelves", {"op": "order", "order": made[::-1]})[1]["changed"])

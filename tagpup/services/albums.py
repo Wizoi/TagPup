@@ -239,7 +239,7 @@ def shelves(library, asker, op, shelf=None, name=None, order=None):
             raise NotFound(NO_SHELF)
         if op in ("create", "rename"):
             other = store.shelf_named(conn, key, name)
-            if other is not None and other != shelf:
+            if other is not None and (op == "create" or other != shelf):   # a rename keeps its own name
                 raise Refused(SHELF_TAKEN % name)
         if op == "create":
             if len(held) >= MOST_SHELVES:
