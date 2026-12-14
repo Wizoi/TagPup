@@ -169,6 +169,17 @@ def resolved(library, items, withheld=None):
     return _reading(library, withheld, read) if items else {}
 
 
+def files_of(library, items, withheld=None):
+    """[native path] of one collection's photos and clips in the views' order (`items`, as tagpup.store.collections.items
+    reads them), less what `withheld` hides: `resolved`'s read, with each photo's file (an album's Download). It asks
+    nobody's right to look, as `resolved` does not."""
+    def read(conn):
+        ids = _resolved(conn, items)[0]
+        held = view_store.held_rows(conn, ids)
+        return [held[photo_id][0] for photo_id in ids if photo_id in held]
+    return _reading(library, withheld, read) if items else []
+
+
 def _within(folders):
     """Is a path under any of `folders` (natives)? Their keys made once here, a path's once a question: never a key for
     each pair (a collection of 20,000 photo items and 50 folders)."""

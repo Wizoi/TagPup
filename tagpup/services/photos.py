@@ -3,6 +3,8 @@ import collections
 import json
 import logging
 import os
+import time
+import zipfile
 import re
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
@@ -491,6 +493,88 @@ def video_bytes(video, start, length):
             return
         yield piece
         start += len(piece)
+
+
+#: The note a ZIP of originals ends with when a file of it was not put in whole (originals_zip).
+NOT_INCLUDED = "Not included.txt"
+
+
+class _Sink:
+    """What zipfile writes a ZIP into: kept until drained, a piece at a time, never the whole ZIP (it cannot seek, so
+    zipfile writes each entry's sizes after its bytes)."""
+
+    def __init__(self):
+        self.pieces = []
+
+    def write(self, data):
+        self.pieces.append(bytes(data))
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def drained(self):
+        found, self.pieces = b"".join(self.pieces), []
+        return found
+
+
+def _zip_name(path, taken):
+    """The file's name in the ZIP, made unique without case among `taken` (two folders' IMG_0001.jpg: the second
+    "IMG_0001 (2).jpg"), and added to it."""
+    stem, extension = os.path.splitext(os.path.basename(path))
+    name, n = stem + extension, 1
+    while name.casefold() in taken:
+        n += 1
+        name = "%s (%d)%s" % (stem, n, extension)
+    taken.add(name.casefold())
+    return name
+
+
+def _zip_time(mtime):
+    """A file's modified time as a ZIP entry's (local, from 1980, the format's first year)."""
+    return max(time.localtime(mtime)[:6], (1980, 1, 1, 0, 0, 0))
+
+
+def originals_zip(files):
+    """The bytes of a ZIP of the files `files` (native paths, in order), stored as they are (a photo is compressed
+    already), made as it is sent: each file read a READ_PIECE at a time through shares.read_span against the stamp it was
+    looked at with (a share that stops answering is bounded, never a request stalled), at most a piece held at once.
+    Names are each file's own, made unique without case. A file gone, on a share that is away, unreadable, or changed
+    while read is not in the ZIP whole: the ZIP ends with NOT_INCLUDED naming each and why, so what was sent is what
+    the ZIP says. Never raises once begun."""
+    sink, taken, missed = _Sink(), {NOT_INCLUDED.casefold()}, []
+    archive = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED)
+    for path in files:
+        try:
+            stamp = shares.reachable_stamp(path, "photo")
+        except Unavailable:
+            stamp = shares.UNANSWERED
+        why = shares.not_stamped(stamp)
+        if why is not None:
+            missed.append((os.path.basename(path), why))
+            continue
+        info = zipfile.ZipInfo(_zip_name(path, taken), _zip_time(stamp[0]))
+        info.file_size = stamp[1]
+        start = 0
+        with archive.open(info, "w") as entry:
+            while start < stamp[1]:
+                try:
+                    piece = shares.read_span(path, start, shares.READ_PIECE, stamp)
+                except (OSError, Unavailable) as error:
+                    missed.append((info.filename, "cut short: " + shares.why_not_read(
+                        path, None if isinstance(error, Unavailable) else error)))
+                    break
+                if not piece:
+                    break
+                entry.write(piece)
+                start += len(piece)
+                yield sink.drained()
+        yield sink.drained()
+    if missed:
+        archive.writestr(NOT_INCLUDED, "These files of the album are not in this ZIP whole:\r\n" + "".join(
+            "%s: %s\r\n" % (name, why) for name, why in missed))
+    archive.close()
+    yield sink.drained()
 
 
 #: How long a look at a photo's header waits on a network share, and how long a share that did not

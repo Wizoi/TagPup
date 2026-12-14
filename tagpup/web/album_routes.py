@@ -6,11 +6,13 @@ GET /api/albums (the shelves, More albums and the asker's drafts), GET /api/albu
 by day, people, its settings): VIEW at the remote door, a viewer withheld what the views withhold (state.withheld). POST
 publish {id, ...changes}, edit {id, ...changes} (Save draft), unpublish {id}, shelves {op, shelf, name, order}: the
 admin's (decision A-1), the album's owner's in the service. Whether the asker is the admin is the session's (`_admin`),
-handed to the service: the door and the service ask one thing.
+handed to the service: the door and the service ask one thing. GET /api/albums/download?id= (Download): a ZIP of the
+originals the asker may see, streamed as it is made, one at a time a person (albums.download).
 """
 import os
+from urllib.parse import quote
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from tagpup.core import actor
 from tagpup.core.result import Refused
@@ -90,3 +92,17 @@ def album_unpublish():
 def album_shelves():
     return _answered(lambda: albums.shelves(state.require(), actor.login(), _body().get("op"), _id(_body().get("shelf")),
                                             _body().get("name"), _body().get("order"), admin=_admin()))
+
+
+@routes.get("/api/albums/download")
+def album_download():
+    """The album's ZIP as an attachment, sent as it is made (albums.download): 404 as /api/albums/one, 400 with a
+    sentence while another download of the asker's is being sent. Kept by nothing: the album is live."""
+    try:
+        made = albums.download(state.require(), actor.login(), _id(request.args.get("id")), withheld=state.withheld())
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
+    return Response(made, mimetype="application/zip", direct_passthrough=True, headers={
+        "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name)),
+        "Cache-Control": "no-store"})

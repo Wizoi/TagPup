@@ -148,7 +148,7 @@ NEEDS = {
                   "/api/collections/remove /api/collections/favorite /api/collections/members", "POST"),
     # Albums (tagpup.web.album_routes; docs/plans/albums.md): family see the published ones, each withheld as the views
     # withhold; publishing, editing and shelves are the admin's (decision A-1), the album's owner's in the service.
-    **_each(VIEW, "/api/albums /api/albums/one"),
+    **_each(VIEW, "/api/albums /api/albums/one /api/albums/download"),
     **_each(ADMIN, "/api/albums/publish /api/albums/edit /api/albums/unpublish /api/albums/shelves", "POST"),
     # The person's own account (tagpup/web/account_routes.py): the My account page, their name, email and password,
     # and their other devices signed out; always the session's own, never a person the body names.
