@@ -314,6 +314,16 @@ def album(conn, library, collection_id):
     return dict(zip(ALBUM_COLUMNS, row)) if row else None
 
 
+def album_defaults(conn):
+    """{column: value} of what an album is made with, the albums table's own defaults (its schema, the one place they
+    are written): what the editor shows of a collection not yet saved as an album."""
+    found = {}
+    for _cid, name, _kind, _notnull, default, _pk in conn.execute("PRAGMA table_info(albums)"):
+        if default is not None:
+            found[name] = int(default) if default.isdigit() else default.strip("'")
+    return found
+
+
 def albums_of(conn, library):
     """[{column: value}] of every album in `library`, drafts too, by collection id."""
     return [dict(zip(ALBUM_COLUMNS, row)) for row in conn.execute(

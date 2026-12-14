@@ -68,7 +68,7 @@ def albums_listed():
 @routes.get("/api/albums/one")
 def album_opened():
     return _answered(lambda: albums.opened(state.require(), actor.login(), _id(request.args.get("id")),
-                                           withheld=state.withheld()))
+                                           withheld=state.withheld(), admin=_admin()))
 
 
 @routes.post("/api/albums/publish")

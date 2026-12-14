@@ -285,7 +285,8 @@ def listed(library, asker, withheld=None, admin=False):
     see, published, on each shelf in order and the rest under "More albums" (newest published first), and the asker's
     own drafts (newest changed first); a shelf holding none they may see is left out but for the admin (`admin`, the
     session's), who keeps the shelves. Whether the asker may publish is /api/me's `can`, not told here. An album: {id,
-    title, count, first, last (days taken), cover: its card or null, live: does its collection hold a folder, mine; to
+    title, count, first, last (days taken), published_at (null for a draft), cover: its card or null, live: does its
+    collection hold a folder, mine; to
     its owner also visibility and published}, each from its collection's summary (collections.summaries: no folder's
     every photo read). One of someone else's holding nothing the asker may see is not listed."""
     asker, key = collections.owner_of(asker), library.file_key
@@ -311,7 +312,7 @@ def listed(library, asker, withheld=None, admin=False):
         found = {"id": collection_id, "title": album["title"], "count": count, "first": _day(low),
                  "last": _day(high), "cover": cards.get(cover),
                  "live": any(kind == store.FOLDER_ITEM for kind, _photo, _folder in items[collection_id]),
-                 "mine": album["owner"] == asker}
+                 "mine": album["owner"] == asker, "published_at": album["published_at"]}
         if found["mine"]:
             found.update(visibility=album["visibility"], published=album["published_at"] is not None)
         return found
@@ -330,17 +331,35 @@ def listed(library, asker, withheld=None, admin=False):
             "drafts": [card(album) for album in drafts]}
 
 
-def opened(library, asker, collection_id, withheld=None):
+def _unsaved(cursor, asker, key, collection_id):
+    """The album the asker's own collection would be made as, not yet saved (store.album_defaults, titled as the
+    collection): what Publish as album opens the editor on, writing nothing until Save draft or Publish. NotFound, the
+    body of an album not there, for anything else (another's collection, their Favorites, none)."""
+    try:
+        name = _owned(cursor, asker, key, collection_id)
+    except (NotFound, Refused):
+        raise NotFound(NO_SUCH) from None
+    return dict(store.album_defaults(cursor), collection_id=collection_id, owner=asker, name=name, title=name,
+                cover_id=None, header_id=None, published_at=None, changed=None)
+
+
+def opened(library, asker, collection_id, withheld=None, admin=False):
     """{id, title, description, header_style, header_y, slideshow, people_shown (the People switch), download, cover,
     header (the chosen photo, or the first when the album no longer holds it for this asker), count, days: [{day: YYYY-MM-DD or null (undated, last), ids}] by Date Taken, oldest first, people: [{name, count,
     person, person_id}] and more_people (the views' names, selection.people's; given when the People switch is on, and to
     the owner), live, mine; to its owner also visibility, published, shelves: [shelf ids], and cover_moved and
-    header_moved (the editor's "Picked again": a chosen photo the album no longer holds)}: one album open. NotFound
-    for an album the asker may not see, or one of someone else's holding nothing they may see."""
+    header_moved (the editor's "Picked again": a chosen photo the album no longer holds), collection (its name), saved
+    (false: not yet an album, its defaults shown, to the admin -- `admin`, the session's -- of their own collection)}:
+    one album open. NotFound for an album the asker may not see, or one of someone else's holding nothing they may see."""
     asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
 
     def read(cursor):
-        album = _may(cursor, asker, key, collection_id, VIEW, people)
+        try:
+            album = _may(cursor, asker, key, collection_id, VIEW, people)
+        except NotFound:
+            if not admin or store.album(cursor, key, collection_id) is not None:
+                raise
+            album = _unsaved(cursor, asker, key, collection_id)
         return (album, store.items(cursor, [collection_id])[collection_id],
                 [shelf for shelf, each in store.placed(cursor, key) if each == collection_id])
     found = store.read(collections.file_of(library), read, nothing=None)
@@ -372,6 +391,7 @@ def opened(library, asker, collection_id, withheld=None):
              "mine": mine, **named}
     if mine:
         reply.update(visibility=album["visibility"], published=album["published_at"] is not None, shelves=on,
+                     collection=album["name"], saved=album["changed"] is not None,
                      cover_moved=album["cover_id"] is not None and album["cover_id"] not in there,
                      header_moved=album["header_id"] is not None and album["header_id"] not in there)
     return reply

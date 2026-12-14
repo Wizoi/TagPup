@@ -324,6 +324,28 @@ class FamilySeeAPublishedAlbum(Collections):
             conn.close()
         return photo_id
 
+    def test_publish_as_album_left_without_saving_leaves_no_album(self):
+        """The editor opens on a collection not yet an album: its owner, the admin, reads its defaults and photos, saved
+        false; nothing is written, so leaving leaves no draft; family and a contributor are told none; Save draft makes it."""
+        shore = self.made(self.warden, "Shore days")
+        self.post(self.warden, "/add", {"id": shore, "folder": self.shore})
+        status, opened = self.album_get(self.warden, "/one", id=str(shore))
+        self.assertEqual((200, False, "Shore days", "Shore days", "full", 50, True), (status, opened["saved"], opened["title"],
+                         opened["collection"], opened["header_style"], opened["header_y"], opened["download"]), opened)
+        self.assertEqual(4, opened["count"], "the collection's photos, to pick a cover from")
+        self.assertEqual({"shelves": [], "more": [], "drafts": []}, {k: v for k, v in self.album_get(self.warden)[1].items()
+                                                                     if k in ("shelves", "more", "drafts")}, "nothing written")
+        self.assertEqual(404, self.album_get(self.wren, "/one", id=str(shore))[0])
+        self.assertEqual(404, self.album_get(self.tern, "/one", id=str(shore))[0], "a contributor is not the admin")
+        self.album_post(self.warden, "/edit", {"id": shore})
+        self.assertTrue(self.album_get(self.warden, "/one", id=str(shore))[1]["saved"])
+
+    def test_the_list_gives_each_published_albums_date(self):
+        shore = self.published_shore()
+        listed = self.album_get(self.wren)[1]["more"][0]
+        self.assertEqual(shore, listed["id"])
+        self.assertRegex(listed["published_at"], r"^\d{4}-\d{2}-\d{2}T")
+
     def test_shelves_keep_their_order_and_an_album_sits_on_several_or_under_more_albums(self):
         shore, garden = self.published_shore(), self.made(self.warden, "Garden")
         self.post(self.warden, "/add", {"id": garden, "photos": [self.ids["Garden/rose.jpg"]]})
