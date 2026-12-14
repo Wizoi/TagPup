@@ -221,6 +221,15 @@ class AnAlbumsCoverIsPickedForTheOwner(Collections):
         self.assertEqual(200, self.album_post("/publish", {"id": self.album})[0])
         self.assertEqual(self.party_ids["candles"], self.opened_album()["cover"], "a chosen cover is kept")
 
+    def test_publish_with_the_cover_cleared_picks_one_for_it(self):
+        self.thumbs_kept()
+        self.assertEqual(200, self.album_post("/edit", {"id": self.album, "cover": self.party_ids["candles"]})[0])
+        status, body = self.album_post("/publish", {"id": self.album, "cover": None, "header": None})
+        self.assertEqual((200, True), (status, body.get("published")), body)
+        opened = self.opened_album()
+        self.assertEqual((self.party_ids["cake"], self.party_ids["lawn"]), (opened["cover"], opened["header"]),
+                         "null at Publish means pick for me, over the cover chosen before")
+
     def test_two_tabs_asking_pick_again_get_one_answer_and_one_prompt_made(self):
         self.thumbs_kept()
         other_tab, _ = self.signed_in("warden")

@@ -234,9 +234,13 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
         now = _now()
         found = store.album(conn, key, collection_id)
         made = found is None
-        # Picked for you, written as the album's choice at Publish: only where none is chosen still (two tabs: one).
-        picked = {column: photo for column, photo in picks.items() if made or found[column] is None}
-        count = store.save_album(conn, collection_id, dict({"title": name} if made else {}, **picked, **settings), now)
+        values = dict({"title": name} if made else {}, **settings)
+        # Picked for you, written as the album's choice at Publish where the value is none still -- the body's null, or
+        # none chosen before (two tabs: the first's pick is the second's choice): one rule, `_wanted`.
+        for column, photo in picks.items():
+            if _wanted(column, settings, found):
+                values[column] = photo
+        count = store.save_album(conn, collection_id, values, now)
         if shelves is not None:
             if set(shelves) - {shelf for shelf, _name in store.shelves(conn, key)}:
                 raise Refused(NO_SHELF)
@@ -248,14 +252,22 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
     return {"id": collection_id, "changed": changed, "published": published}
 
 
+def _wanted(column, settings, found):
+    """Is the album's `column` (cover_id, header_id) Picked for you at Publish: its value none -- null in `settings`, or
+    not named there and none chosen in `found` (the album's row, None before it is made)? Null at Publish means "pick
+    for me"."""
+    if column in settings:
+        return settings[column] is None
+    return found is None or found[column] is None
+
+
 def _picks_at_publish(library, asker, key, collection_id, settings):
-    """{column: photo id}: the top suggestion (`suggest`) for each of the album's cover and header neither chosen before
-    nor in `settings`, with the prompt's vector only as the home keeps it (Publish never waits for the graphics card)."""
+    """{column: photo id}: the top suggestion (`suggest`) for each of the album's cover and header `_wanted`, with the
+    prompt's vector only as the home keeps it (Publish never waits for the graphics card)."""
     def unchosen(cursor):
         _owned(cursor, asker, key, collection_id)
         found = store.album(cursor, key, collection_id)
-        return ([(which, column) for which, column in PICKED
-                 if settings.get(column) is None and (found is None or found[column] is None)],
+        return ([(which, column) for which, column in PICKED if _wanted(column, settings, found)],
                 store.items(cursor, [collection_id]))
     wanted, items = store.read(collections.file_of(library), unchosen, nothing=([], {}))
     if not wanted:
