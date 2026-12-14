@@ -633,7 +633,8 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
     the owner), live, mine; to its owner also visibility, published, shelves: [shelf ids], and cover_moved and
     header_moved (the editor's "Picked again": a chosen photo the album no longer holds), collection (its name), saved
     (false: not yet an album, its defaults shown, to the admin -- `admin`, the session's -- of their own collection)}:
-    one album open; to its owner when the admin, also `link`: {id, path} of its live link, or null. NotFound for an
+    one album open; to its owner when the admin, also `link`: {id, path, count, of} of its live link (`count` of the
+    album's `of` photos as a link shows them, its owner's additions alone: `_link_told`), or null. NotFound for an
     album the asker may not see, or one of someone else's holding nothing they may see."""
     asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
 
@@ -680,7 +681,7 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
                      cover_chosen=album["cover_id"] is not None, header_chosen=album["header_id"] is not None,
                      cover_moved=album["cover_id"] is not None and album["cover_id"] not in there,
                      header_moved=album["header_id"] is not None and album["header_id"] not in there,
-                     link=_address(library, link_id, asker) if admin else None)
+                     link=_link_told(library, collection_id, items, link_id, asker) if admin else None)
     return reply
 
 
@@ -724,16 +725,21 @@ def still_linked(library, collection_id, share_id, photo_ids):
     return collections.kept(library, found[1], photo_ids, library_settings.family_withheld(library))
 
 
-def _address(library, share_id, asker):
-    """{id, path} of the album's live link, made again for its owner (link_tokens.address), or None: none, or ended
-    (revoked from the links page, its maker no longer the admin)."""
+def _link_told(library, collection_id, items, share_id, asker):
+    """{id, path, count, of} of the album's live link, made again for its owner (link_tokens.address), or None: none, or
+    ended (revoked from the links page, its maker no longer the admin). `count`: the photos the link shows (`linked`:
+    its owner's additions alone); `of`: the photos of all the album's `items` on the same terms (photos, not clips, as
+    family see them), so the editor can say a member's additions are not on the link."""
     if share_id is None:
         return None
     try:
         made = link_tokens.address(library.folder, share_id, asker)
     except (NotFound, Refused):
         return None
-    return {"id": made["id"], "path": made["path"]}
+    shown = linked(library, collection_id, share_id)
+    every, _taken = _family_sees(library, {collection_id: items}).get(collection_id, ([], {}))
+    return {"id": made["id"], "path": made["path"], "count": len(shown[1]) if shown else 0,
+            "of": len(photos.shared_photos(library, every))}
 
 
 def download(library, asker, collection_id, withheld=None):

@@ -285,6 +285,21 @@ def add_folder(conn, collection_id, folder, now, by):
                         (collection_id, folder, now, _next_position(conn, collection_id), by)).rowcount
 
 
+def take_over(conn, collection_id, by, photo_ids=(), folder=None):
+    """The items among `photo_ids` (or the folder item `folder`) of the collection that someone other than `by` added,
+    made `by`'s: its owner adding an item a member added (an album's link shows its owner's items alone). Items
+    changed."""
+    if folder is not None:
+        return conn.execute("UPDATE items SET added_by = ? WHERE collection_id = ? AND kind = 'folder' AND photo_id = 0 "
+                            "AND folder = ? AND added_by != ?", (by, collection_id, folder, by)).rowcount
+    taken, ids = 0, list(photo_ids)
+    for start in range(0, len(ids), CHUNK):
+        chunk = ids[start:start + CHUNK]
+        taken += conn.execute("UPDATE items SET added_by = ? WHERE collection_id = ? AND kind = 'photo' AND photo_id IN (%s) "
+                              "AND added_by != ?" % ",".join("?" * len(chunk)), [by, collection_id] + chunk + [by]).rowcount
+    return taken
+
+
 def _by(by):
     """The clause and value that keep a remove to the items `by` added; none for None (the owner's: any item)."""
     return ("", []) if by is None else (" AND added_by = ?", [by])

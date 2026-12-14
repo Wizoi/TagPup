@@ -6,7 +6,8 @@ numbers, never a person, a name, a path, a file name or an id. Unpublished or ba
 album asks one (its door's cover a few pixels), a new passcode keeps the address. Download is one ZIP of stripped
 pictures named by number, one at a time from one address and a few at once for the home, 404 when the album's Download
 is off; each picture asked again before it is put in, what is skipped named in the ZIP's note. A link shows only what
-the album's owner added, never a member's addition. Revoked from Public links, the album is family's again. A request
+the album's owner added, never a member's addition: the editor says how many of the album's it shows, and the owner
+adding a member's item again puts it on the link. Revoked from Public links, the album is family's again. A request
 in flight when the album goes back to family answers ended; a picture asked with the page's old version answers 409.
 Each in a home of its own through Flask's test client; fictional names only.
 """
@@ -165,6 +166,27 @@ class AStrangerOpensAnAlbumsLink(Collections):
         self.assertEqual(404, self.open(path + "/i/4").status_code)
         family = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(self.shore_days)})
         self.assertGreater(family.get_json()["count"], 3, "family see the member's addition")
+
+    def test_the_editor_says_the_link_shows_fewer_and_the_owner_adding_a_members_item_puts_it_on(self):
+        tern = next(person["id"] for person in accounts.people(self.accounts) if person["login"] == "tern")
+        self.assertEqual(200, self.post(self.warden, "/members", {"id": self.shore_days, "person": tern, "role": "add"})[0])
+        garden = os.path.join(self.home.root, "Garden")
+        rose = self.ids["Garden/rose.jpg"]
+
+        def added(person, **body):
+            reply = self.post(person, "/add", dict(body, id=self.shore_days))[1]
+            return reply["added"], reply["taken"]
+        self.assertEqual(1, self.post(self.tern, "/add", {"id": self.shore_days, "photos": [rose]})[1]["added"])
+        path = self.published(visibility="unlisted")
+        self.assertEqual((3, 4), (self.link()["count"], self.link()["of"]), "the editor is told the link shows 3 of 4")
+        self.assertEqual((0, 0), added(self.tern, folder=self.shore),
+                         "a member adding the owner's folder again takes nothing")
+        self.assertEqual((0, 1), added(self.warden, photos=[rose]))
+        self.assertEqual((4, 4), (self.link()["count"], self.link()["of"]))
+        self.assertEqual(4, self.open(path + "/data").get_json()["count"], "the owner's now: on the link")
+        self.assertEqual(1, self.post(self.tern, "/add", {"id": self.shore_days, "folder": garden})[1]["added"])
+        self.assertEqual((0, 1), added(self.warden, folder=garden),
+                         "a folder a member added is taken over the same way")
 
     def test_a_request_in_flight_when_the_album_goes_back_to_family_answers_ended(self):
         path = self.published(visibility="unlisted")

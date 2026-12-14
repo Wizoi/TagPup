@@ -396,7 +396,10 @@ function passcodeField(edit) {
     return [box, said];
 }
 
-/** The live link of a published Unlisted or Passcode album, its address with Copy; none otherwise. */
+/**
+ * The live link of a published Unlisted or Passcode album, its address with Copy, and when it shows fewer photos than
+ * the album how many (the server's `count` of `of`: a link shows only the photos its owner added); none otherwise.
+ */
 function linkRow(edit) {
     const { album, draft } = edit;
     if (!album.link || !album.published || draft.visibility === 'family') return null;
@@ -410,7 +413,9 @@ function linkRow(edit) {
     });
     return buildElement('div', { className: 'album-link' }, [
         buildElement('div', { className: 'share-address-row' }, [field, copy]),
-        album.link.note ? buildElement('p', { className: 'album-shelf-hint', text: album.link.note }) : null]);
+        album.link.note ? buildElement('p', { className: 'album-shelf-hint', text: album.link.note }) : null,
+        album.link.count < album.link.of ? buildElement('p', { className: 'album-shelf-hint album-link-fewer',
+            text: `The link shows ${album.link.count.toLocaleString()} of ${album.link.of.toLocaleString()}: only photos you added. Add one again to put it on the link.` }) : null]);
 }
 
 /** The editor drawn again, a title or description being typed keeping its place (the picks arriving mid-word). */

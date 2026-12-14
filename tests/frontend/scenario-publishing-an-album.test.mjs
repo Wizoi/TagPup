@@ -109,11 +109,20 @@ describe("Publishing an album", () => {
     assert.deepEqual([sent.visibility, sent.passcode], ["passcode", "harbor-lights"]);
   });
 
+  test("a link showing fewer photos than the album says how many, and why", async (t) => {
+    const link = { id: 9, path: "/s/QQQ", address: "https://pup.example.net/s/QQQ", note: null, count: 3, of: 1200 };
+    const opened = { ...DRAFT, published: true, saved: true, visibility: "unlisted", link };
+    const ctx = await open(t, { hash: "#albums?album=1&edit", opened: () => opened });
+    assert.match(ctx.editor.querySelector(".album-link-fewer").textContent,
+      /^The link shows 3 of 1,200: only photos you added\./);
+  });
+
   test("a published Unlisted album shows its link with Copy, gone once saved back to Family", async (t) => {
-    const link = { id: 9, path: "/s/QQQ", address: "https://pup.example.net/s/QQQ", note: null };
+    const link = { id: 9, path: "/s/QQQ", address: "https://pup.example.net/s/QQQ", note: null, count: 5, of: 5 };
     let opened = { ...DRAFT, published: true, saved: true, visibility: "unlisted", link };
     const ctx = await open(t, { hash: "#albums?album=1&edit", opened: () => opened });
     assert.equal(ctx.editor.querySelector(".share-address").value, "https://pup.example.net/s/QQQ");
+    assert.equal(ctx.editor.querySelector(".album-link-fewer"), null, "the link shows all of the album: nothing said");
     assert.ok(ctx.button("Copy"), "Copy beside it");
     const family = ctx.editor.querySelector('.album-seen input[value="family"]');
     family.checked = true;
