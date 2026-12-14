@@ -1,7 +1,7 @@
 /**
  * Owner scenario (V49): the owner publishes a collection as an album (docs/plans/albums.md, cut 2;
- * web/tagpup/album-editor.js). Publish as album on a collection's tile makes the album the owner's draft and opens the
- * editor: the title is checked as it is typed, a cover is changed from the album's photos, the header style switched,
+ * web/tagpup/album-editor.js). Publish as album on a collection's tile opens the editor writing nothing, its fields in
+ * the mockup's order, the preview showing People: the title is checked as it is typed, a cover is changed from the album's photos, the header style switched,
  * the preview follows; rapid clicks on Publish make one request at a time, and Publish sends only what was changed, then
  * opens the album. A viewer opening an editor's address sees the album as family do. Fictional names only.
  */
@@ -14,22 +14,23 @@ afterEach(() => closeAllApps());
 
 const card = (id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}`, name: `IMG_${id}.jpg` });
 const DRAFT = {
-  id: 1, title: "Harbour summer", description: "", header_style: "full", header_y: 50, slideshow: true, people_shown: true,
+  id: 1, title: "Harbor summer", description: "", header_style: "full", header_y: 50, slideshow: true, people_shown: true,
   download: true, cover: 10, header: 10, count: 3, live: false, mine: true, visibility: "family", published: false,
-  shelves: [], cover_moved: false, header_moved: false, more_people: 0, people: [],
+  shelves: [], cover_moved: false, header_moved: false, more_people: 0, collection: "Harbor summer", saved: false,
+  people: [{ name: "Tern Holloway", count: 2, person: "People/Tern Holloway", person_id: 5 }],
   days: [{ day: "2025-06-12", ids: [10, 11, 12] }],
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 
-async function open(t, { hash = "#collections", opened = DRAFT } = {}) {
+async function open(t, { hash = "#collections", opened = DRAFT, edit = () => ({ id: 1, changed: 1, published: false }) } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
     .on("/api/albums/one", opened)
-    .on("/api/albums/edit", { id: 1, changed: 1, published: false })
+    .on("/api/albums/edit", () => edit())
     .on(/\/api\/albums(\?|$)/, { shelves: [{ id: 4, name: "Trips", albums: [] }], more: [], drafts: [] })
-    .on(/\/api\/collections(\?|$)/, { shared: [], collections: [{ id: 1, name: "Harbour summer", count: 3, cover: null }] })
+    .on(/\/api\/collections(\?|$)/, { shared: [], collections: [{ id: 1, name: "Harbor summer", count: 3, cover: null }] })
     .on("/api/library/cards", (url) => ({ cards: asked(url, "ids").split(",").map(Number).map(card) }));
   const before = (window) => window.localStorage.setItem("tagpup.library", "birch-lane");
   const ctx = await loadApp("tagpup", { t, url: `http://localhost:8090/birch-lane/${hash}`, server, before });
@@ -41,12 +42,19 @@ async function open(t, { hash = "#collections", opened = DRAFT } = {}) {
 }
 
 describe("Publishing an album", () => {
-  test("Publish as album on a collection makes the draft and opens the editor, its preview following the edits", async (t) => {
+  test("Publish as album on a collection opens the editor writing nothing, its preview following the edits", async (t) => {
     const ctx = await open(t);
-    const tile = [...ctx.document.querySelectorAll("#collections-list .recent-card")].find((c) => /Harbour summer/.test(c.textContent));
+    const tile = [...ctx.document.querySelectorAll("#collections-list .recent-card")].find((c) => /Harbor summer/.test(c.textContent));
     await ctx.press(ctx.button("Publish as album", tile));
-    assert.deepEqual(ctx.server.lastBody("/api/albums/edit"), { id: 1 }, "the album is made as the owner's draft");
-    assert.equal(ctx.window.location.hash, "#album=1&edit");
+    assert.equal(ctx.server.urls().filter((u) => /\/api\/albums\/(edit|publish)/.test(u)).length, 0, "nothing written until saved");
+    assert.equal(ctx.window.location.hash, "#albums?album=1&edit");
+    assert.equal(ctx.document.querySelector('.rail [data-rail="albums"]').getAttribute("aria-current"), "page", "Albums is current in the editor");
+    assert.deepEqual([...ctx.editor.querySelectorAll(".album-form-part > h2")].map((h) => h.firstChild.textContent),
+      ["From", "Title", "Cover", "Header", "Header style", "Description", "Shelves", "Who can see it", "Show on the album"], "the mockup's order");
+    assert.deepEqual([...ctx.editor.querySelectorAll(".album-seen input")].map((r) => [r.value, r.checked, r.disabled]),
+      [["family", true, false], ["unlisted", false, true], ["passcode", false, true]]);
+    assert.equal(ctx.editor.querySelector(".album-preview .album-person-name").textContent, "Tern Holloway", "the preview shows People");
+    const header = ctx.editor.querySelector(".album-preview .album-header");
     assert.equal(ctx.editor.hidden, false);
     const title = ctx.editor.querySelector("input.album-field");
     title.value = "   ";
@@ -57,6 +65,7 @@ describe("Publishing an album", () => {
     title.dispatchEvent(new ctx.window.Event("input"));
     assert.equal(ctx.button("Publish").disabled, false);
     assert.equal(ctx.editor.querySelector(".album-preview .album-title").textContent, "<b>Pier</b> days", "a title with markup is text");
+    assert.equal(ctx.editor.querySelector(".album-preview .album-header"), header, "a keystroke changed the words, not the whole preview");
     await ctx.press(ctx.button("Fade"));
     assert.ok(ctx.editor.querySelector(".album-preview .album-header").classList.contains("album-fade"));
     const dialogs = answerDialogs(ctx, () => "use");
@@ -73,11 +82,11 @@ describe("Publishing an album", () => {
     assert.equal(sent.title, "<b>Pier</b> days");
     assert.equal(sent.header_style, "fade");
     assert.ok(!("download" in sent), "only what was changed is sent");
-    assert.equal(ctx.window.location.hash, "#album=1", "Publish opens the album");
+    assert.equal(ctx.window.location.hash, "#albums?album=1", "Publish opens the album");
   });
 
   test("rapid clicks on Publish make one request at a time", async (t) => {
-    const ctx = await open(t, { hash: "#album=1&edit" });
+    const ctx = await open(t, { hash: "#albums?album=1&edit" });
     let release;
     const slow = new Promise((resolve) => { release = resolve; });
     ctx.server.on("/api/albums/publish", () => slow.then(() => ({ id: 1, changed: 1, published: true })));
@@ -89,12 +98,42 @@ describe("Publishing an album", () => {
     assert.equal(sends(), 1, "a second request went while the first was out");
     release();
     await flush(ctx.window, 10);
-    assert.equal(ctx.window.location.hash, "#album=1");
+    assert.equal(ctx.window.location.hash, "#albums?album=1");
+  });
+
+  test("a title typed while Save draft is out stays to send; Unpublish keeps the edits on screen to send", async (t) => {
+    let release;
+    const replies = [() => new Promise((resolve) => { release = () => resolve({ id: 1, changed: 1, published: true }); }),
+      () => ({ id: 1, changed: 1, published: false })];
+    const ctx = await open(t, { hash: "#albums?album=1&edit", opened: { ...DRAFT, published: true, saved: true }, edit: () => replies.shift()() });
+    const title = ctx.editor.querySelector("input.album-field");
+    const type = (words) => { title.value = words; title.dispatchEvent(new ctx.window.Event("input")); };
+    type("Pier days");
+    await ctx.press(ctx.button("Save changes"));
+    type("Pier weeks");
+    release();
+    await flush(ctx.window, 10);
+    assert.equal(ctx.editor.querySelector("input.album-field"), title, "the form was drawn again under the caret");
+    ctx.server.on("/api/albums/unpublish", { id: 1, changed: 1, published: false });
+    await ctx.press(ctx.button("Unpublish"));
+    assert.deepEqual(ctx.server.lastBody("/api/albums/unpublish"), { id: 1 });
+    await ctx.press(ctx.button("Save draft"));
+    assert.equal(ctx.server.lastBody("/api/albums/edit").title, "Pier weeks", "the later title was dropped");
+  });
+
+  test("a moved cover changed and saved is no longer Picked again", async (t) => {
+    const ctx = await open(t, { hash: "#albums?album=1&edit", opened: { ...DRAFT, saved: true, cover_moved: true } });
+    assert.match(ctx.editor.textContent, /Picked again: the cover/);
+    answerDialogs(ctx, () => "use");
+    await ctx.press(ctx.button("Change"));
+    await ctx.press(ctx.button("Save draft"));
+    assert.ok("cover" in ctx.server.lastBody("/api/albums/edit"), "the cover chosen was sent");
+    assert.doesNotMatch(ctx.editor.textContent, /Picked again/);
   });
 
   test("a viewer opening an editor's address sees the album as family do", async (t) => {
-    const ctx = await open(t, { hash: "#album=1&edit", opened: { ...DRAFT, mine: false, published: undefined, visibility: undefined } });
-    assert.equal(ctx.window.location.hash, "#album=1");
+    const ctx = await open(t, { hash: "#albums?album=1&edit", opened: { ...DRAFT, mine: false, published: undefined, visibility: undefined } });
+    assert.equal(ctx.window.location.hash, "#albums?album=1");
     await flush(ctx.window, 10);
     assert.equal(ctx.document.getElementById("album-view").hidden, false);
     assert.equal(ctx.document.querySelector("#album-view .album-owner"), null);

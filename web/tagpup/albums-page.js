@@ -1,10 +1,10 @@
 /**
  * Albums (docs/plans/albums.md, cut 2), the rail's `#albums`: the family's front door to the library's published albums.
- * The warm band (door.css's, the pup) titled with the library's name, the newest album (by the days it holds) as a
- * feature tile, the owner's Drafts with how family see each and a Live mark, then the shelves in their order and More
+ * The warm band (door.css's, the pup) titled with the library's name, the album published last as a feature tile, the
+ * owner's Drafts with how family see each and, on their own, a Live mark, then the shelves in their order and More
  * albums. The admin also gets Shelves (create, rename, reorder, delete: POST /api/albums/shelves); whether the person is
  * the admin is /api/me's `can` (me.js `data-needs`), never the albums reply's. The address also opens one album
- * (`#album=<id>`, album-page.js). Only the last ask's reply, for the library still open, is drawn (album-page.js
+ * (`#albums?album=<id>`, album-page.js). Only the last ask's reply, for the library still open, is drawn (album-page.js
  * askAlbums); a title reaches the page only as text.
  */
 import { failureSaid } from './common/api.js';
@@ -22,9 +22,9 @@ import { countSaid } from './format.js';
 import {
     ALBUMS_HASH, albumHash, albumsById, askAlbums, openAlbum, sayAlbums, seenSaid, sendAlbums, showMoreOfAlbum, spanSaid
 } from './album-page.js';
-import { newAlbum, openEditor } from './album-editor.js';
+import { newAlbum, openEditor, wireAlbumEditor } from './album-editor.js';
 
-const ALBUM_ADDRESS = /^#album=(\d+)(&edit)?$/;
+const ALBUM_ADDRESS = /^#albums\?album=(\d+)(&edit)?$/;
 /** What a shelf change holds while it is sent: one at a time, whichever of the panel's buttons asked it. */
 const SHELVES_HELD = Object.freeze({ name: 'shelves' });
 
@@ -34,7 +34,8 @@ function albumTile(album, feature = false) {
     const open = buildElement('button', { className: 'album-cover', attrs: { type: 'button', 'aria-label': `Open ${album.title}` } },
         [album.cover ? watched(album.cover, feature ? 2 : 4 / 3) : icon('album')]);
     open.addEventListener('click', () => showHash(albumHash(album.id)));
-    const marks = [album.mine && album.published ? seenSaid(album) : null, album.live ? 'Live' : null].filter(Boolean);
+    // Who sees it and whether it follows a folder are the owner's to know.
+    const marks = [album.mine && album.published ? seenSaid(album) : null, album.mine && album.live ? 'Live' : null].filter(Boolean);
     return buildElement('article', { className: feature ? 'album-card album-feature' : 'album-card', title: album.title }, [open,
         buildElement('div', { className: 'album-card-words' }, [
             feature ? buildElement('span', { className: 'album-kicker', text: 'Newest album' }) : null,
@@ -121,7 +122,7 @@ function band(summary) {
 function drawHome(reply) {
     state.albums.list = reply;
     const published = [...new Map([...reply.shelves.flatMap(each => each.albums), ...reply.more].map(album => [album.id, album])).values()];
-    const newest = published.reduce((best, album) => (!best || (album.last || '') > (best.last || '') ? album : best), null);
+    const newest = published.reduce((best, album) => (!best || album.published_at > best.published_at ? album : best), null);
     const summary = [several(published.length, 'album') + (reply.shelves.length ? ` on ${several(reply.shelves.length, 'shelf', 'shelves')}` : ''),
         reply.drafts.length ? several(reply.drafts.length, 'draft') : null].filter(Boolean).join(' · ');
     const shelved = reply.shelves.length > 0;
@@ -175,6 +176,10 @@ function followAddress() {
     if (state.albums.open && state.albums.at === hash) return;
     openAlbums();
     state.albums.at = hash;
+    // What the last address showed goes now: no album, its buttons or its editor's form stays live under this one.
+    replaceContent(albumsById('album-view'));
+    replaceContent(albumsById('album-editor'));
+    Object.assign(state.albums, { album: null, edit: null, cards: new Map(), shown: 0 });
     showAlbumsView(opened ? (opened[2] ? 'editor' : 'album') : 'home');
     if (opened && opened[2]) return openEditor(Number(opened[1]));
     return opened ? openAlbum(Number(opened[1])) : askHome();
@@ -182,6 +187,7 @@ function followAddress() {
 
 export function wireAlbums() {
     albumsById('album-more').addEventListener('click', showMoreOfAlbum);
+    wireAlbumEditor();
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);
     queueMicrotask(followAddress);

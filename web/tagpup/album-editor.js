@@ -1,12 +1,14 @@
 /**
- * The album editor (docs/plans/albums.md, cut 2), `#album=<id>&edit`: the panel of an album's settings beside a live
- * preview of what family see (album-page.js drawAlbum). Title and description checked as typed (validation kinds "album
- * title", "album description"), its shelves, who sees it (Family; Unlisted and Passcode come with cut 4), the switches,
- * the cover and the header chosen with Change from the album's photos (in the album's order: cut 3 orders them best
- * first), the header cropped by dragging a window up or down, and its style. Save draft, Publish, Unpublish: one at a
- * time however fast they are pressed (holdWhileAsked), each sending only what was changed. Publish as album (a
- * collection's, a folder's: collections-page.js, collections-add.js) and the Albums page's New album start here: the
- * album made as the owner's draft (POST /api/albums/edit), then this editor.
+ * The album editor (docs/plans/albums.md, cut 2; the mockup's #view=editor), `#albums?album=<id>&edit`: the panel of an
+ * album's settings beside a preview of what family see, scaled to fit (album-page.js drawAlbum). In the mockup's order:
+ * From (its collection), Title, Cover, Header (a window dragged up or down over it), Header style, Description,
+ * Shelves, Who can see it (Family; Unlisted and Passcode come with cut 4), Show on the album (switches). Title and
+ * description checked as typed (validation kinds "album title", "album description"), each keystroke changing only the
+ * preview's words. Save draft, Publish, Unpublish: one at a time however fast they are pressed (holdWhileAsked), each
+ * sending what was changed; a reply settles only what it sent, so an edit typed meanwhile stays to send. Publish as
+ * album (a collection's, a folder's: collections-page.js, collections-add.js) and New album open this editor on the
+ * collection: the server answers a collection not yet an album with its defaults (`saved: false`), and nothing is
+ * written until Save draft or Publish.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -16,17 +18,23 @@ import { showHash } from './common/rail.js';
 import { ruleProblem } from './common/validate.js';
 import { chooseCollection, listPath, readCollections } from './common/collections-calls.js';
 import { state } from './state.js';
+import { countSaid } from './format.js';
 import { albumHash, albumPath, albumsById, askAlbums, drawAlbum, readAlbums, readMore, sayAlbums, sendAlbums } from './album-page.js';
 
-/** The header's shape on the album's page, wide over shallow, by its style (albums.css). */
-const HEADER_SHAPE = Object.freeze({ full: 16 / 5, fade: 16 / 5, color: 16 / 9 });
 const STYLES = Object.freeze([['full', 'Full'], ['fade', 'Fade'], ['color', 'Color']]);
-const SWITCHES = Object.freeze([['slideshow', 'Slideshow'], ['people', 'People'], ['download', 'Download']]);
+const SWITCHES = Object.freeze([['slideshow', 'Slideshow', 'play'], ['people', 'People', 'people'], ['download', 'Download', 'download']]);
+const SEEN_BY = Object.freeze([
+    ['family', 'Family', 'Everyone signed in to this library. Not listed anywhere else, never searchable.'],
+    ['unlisted', 'Unlisted link', 'Anyone with the link sees this album only. Coming with album links.'],
+    ['passcode', 'Passcode', 'The link asks for a passcode first. Coming with album links.'],
+]);
+/** The width the preview draws the album at, then scaled to the room it has (as the mockup's preview). */
+const PREVIEW_WIDTH = 1140;
 /** What a save holds while it is sent: one at a time, whichever of the editor's buttons asked it. */
 const SAVING = Object.freeze({ name: 'album save' });
 
-/** Collection `id`'s album made, as its owner's draft when there is none, then its editor; a refusal rejects. */
-export const publishAsAlbum = (id) => sendAlbums('edit', { id }).then(() => showHash(albumHash(id, true)));
+/** Collection `id`'s album editor, on its album or, for a collection not yet one, its defaults: nothing written. */
+export const publishAsAlbum = (id) => Promise.resolve(showHash(albumHash(id, true)));
 
 /** New album: which of the person's collections, then its editor. */
 export function newAlbum() {
@@ -46,11 +54,12 @@ function chip(text, act, { on = null, title = text } = {}) {
     return made;
 }
 
-const labelled = (name, ...parts) => buildElement('div', { className: 'album-form-part' }, [buildElement('h2', { text: name }), ...parts]);
+const labelled = (name, hint, ...parts) => buildElement('div', { className: 'album-form-part' }, [
+    buildElement('h2', {}, [name, hint ? buildElement('small', { text: hint }) : null]), ...parts]);
 const thumbOf = (card) => buildElement('img', { attrs: { alt: '', src: api.image(card.thumb) } });
 
-/** The preview's album: the one open with the settings as edited. */
-const previewOf = ({ album, draft }) => ({ ...album, ...draft, people_shown: draft.people, mine: false });
+/** The preview's album: the one open with the settings as edited; its People are the album's list, shown by the switch. */
+const previewOf = ({ album, draft }) => ({ ...album, ...draft, people: album.people, people_shown: draft.people, mine: false });
 
 /** A field checked as typed as `kind`, its problem said under it and kept (`problems`) for Save and Publish. */
 function checked(kind, value, change, long = false) {
@@ -97,16 +106,23 @@ function choosePhoto(which) {
         .then(choice => (choice === 'use' ? pick.id : null));
 }
 
-/** The header photo whole, a window of the header's shape over it, dragged (or moved by the arrows) up and down. */
+/**
+ * The header photo whole, a window over it dragged (or moved by the arrows) up and down. The window's shape is the
+ * preview's header as the stylesheet draws it (albums.css, the one place it is written), measured.
+ */
 function cropBox(card, preview) {
     const { draft, changed } = state.albums.edit;
-    const shape = HEADER_SHAPE[draft.header_style] || HEADER_SHAPE.full;
     const frame = buildElement('div', { className: 'album-crop-window', attrs: { tabindex: 0, role: 'slider', 'aria-label': 'Header: drag up or down to crop',
         'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': draft.header_y } });
     const box = buildElement('div', { className: 'album-crop' }, [thumbOf(card), frame]);
-    const room = () => Math.max(0, box.clientHeight - box.clientWidth / shape);
+    const shape = () => {
+        const shown = preview.querySelector('.album-header-photo');
+        return shown && shown.clientHeight ? shown.clientWidth / shown.clientHeight : 0;
+    };
+    const room = () => (shape() ? Math.max(0, box.clientHeight - box.clientWidth / shape()) : 0);
     const place = () => {
-        frame.style.height = `${Math.min(box.clientHeight, box.clientWidth / shape)}px`;
+        if (!shape()) return;
+        frame.style.height = `${Math.min(box.clientHeight, box.clientWidth / shape())}px`;
         frame.style.top = `${room() * draft.header_y / 100}px`;
     };
     const moveTo = (y) => {
@@ -135,79 +151,129 @@ function cropBox(card, preview) {
     return box;
 }
 
-/** Send `verb` (edit, publish, unpublish) with what was changed: one at a time; Publish opens the album published. */
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Send `verb` (edit, publish, unpublish) with what was changed (Unpublish sends none, and keeps them to send): one at a
+ * time; Publish opens the album published. The reply settles only the names it sent whose values are still as sent, and
+ * the album held takes what it saved (a cover chosen is no longer "Picked again"); the form is not drawn again under the
+ * caret, only its foot.
+ */
 function save(verb) {
     return holdWhileAsked(SAVING, () => {
         const edit = state.albums.edit;
         const problem = Object.values(edit.problems).find(Boolean);
         if (problem) return sayAlbums(problem, true);
-        const body = { id: edit.id };
-        if (verb !== 'unpublish') edit.changed.forEach(name => { body[name] = edit.draft[name]; });
-        return sendAlbums(verb, body).then(reply => {
+        const sent = {};
+        if (verb !== 'unpublish') edit.changed.forEach(name => { sent[name] = edit.draft[name]; });
+        return sendAlbums(verb, { id: edit.id, ...sent }).then(reply => {
             if (state.albums.edit !== edit) return;
             if (verb === 'publish') return showHash(albumHash(edit.id));
-            edit.changed.clear();
-            edit.album.published = reply.published;
-            drawEditor();
+            Object.entries(sent).forEach(([name, value]) => { if (same(edit.draft[name], value)) edit.changed.delete(name); });
+            ['cover', 'header'].filter(which => which in sent).forEach(which => {
+                edit.album[`${which}_moved`] = false;
+                albumsById('album-editor').querySelectorAll(`[data-moved="${which}"]`).forEach(note => note.remove());
+            });
+            Object.assign(edit.album, { published: reply.published, saved: true });
+            paintFoot();
             return sayAlbums(verb === 'unpublish' ? 'Unpublished: only you see it now.' : 'Saved.');
         }, err => sayAlbums(failureSaid(err, 'The album could not be saved: the server did not answer.'), true));
     });
 }
 
+/** The panel's foot: where the album stands, and its buttons. */
+function paintFoot() {
+    const { album } = state.albums.edit;
+    const button = (text, verb, primary = false) => {
+        const made = buildElement('button', { className: primary ? 'today-pill collections-primary' : 'today-pill', text, attrs: { type: 'button', 'data-save': verb } });
+        made.addEventListener('click', () => save(verb));
+        return made;
+    };
+    replaceContent(albumsById('album-editor').querySelector('.album-editor-foot'),
+        buildElement('span', { className: 'album-shelf-hint', text: album.published ? 'Published: family see it' : album.saved ? 'A draft: only you see it' : 'Not saved yet' }),
+        ...(album.published ? [button('Unpublish', 'unpublish'), button('Save changes', 'edit', true)]
+            : [button('Save draft', 'edit'), button('Publish', 'publish', true)]));
+    paintSaves();
+}
+
+/** The preview at PREVIEW_WIDTH, scaled to the room it has. */
+function fitPreview() {
+    const box = albumsById('album-editor').querySelector('.album-preview');
+    if (box && box.clientWidth) box.firstElementChild.style.zoom = String(box.clientWidth / PREVIEW_WIDTH);
+}
+
 function drawEditor() {
     const edit = state.albums.edit;
     const { draft, changed, album } = edit;
-    const preview = buildElement('div', { className: 'album-preview' });
-    const redraw = () => drawAlbum(preview, previewOf(edit), state.albums.cards, { preview: true });
+    const inner = buildElement('div', { className: 'album-preview-inner' });
+    const redraw = () => drawAlbum(inner, previewOf(edit), state.albums.cards, { preview: true });
     const set = (name, value, again = false) => {
         draft[name] = value;
         changed.add(name);
         return again ? drawEditor() : redraw();
     };
+    // A word typed changes the preview's words alone, never the whole preview.
+    const typed = (name, selector) => (value) => {
+        draft[name] = value;
+        changed.add(name);
+        const shown = inner.querySelector(selector);
+        shown.textContent = value;
+        shown.hidden = !value;
+    };
     const photo = (which) => {
         const card = state.albums.cards.get(draft[which]);
         const moved = album[`${which}_moved`] && !changed.has(which);
-        return [which === 'header' && card ? cropBox(card, preview) : card ? thumbOf(card) : icon('photo'),
+        return [which === 'header' && card ? cropBox(card, inner) : card ? thumbOf(card) : icon('photo'),
             chip('Change', () => choosePhoto(which).then(id => id !== null && set(which, id, true))),
-            moved ? buildElement('p', { className: 'album-problem', text: `Picked again: the ${which} you chose is no longer in the album.` }) : null];
+            moved ? buildElement('p', { className: 'album-problem', text: `Picked again: the ${which} you chose is no longer in the album.`, attrs: { 'data-moved': which } }) : null];
     };
     const shelves = edit.shelves.map(shelf => chip(shelf.name, (event) => {
         draft.shelves = draft.shelves.includes(shelf.id) ? draft.shelves.filter(id => id !== shelf.id) : [...draft.shelves, shelf.id];
         changed.add('shelves');
         pressed(event.currentTarget, draft.shelves.includes(shelf.id));
     }, { on: draft.shelves.includes(shelf.id) }));
-    const button = (text, verb, primary = false) => {
-        const made = buildElement('button', { className: primary ? 'today-pill collections-primary' : 'today-pill', text, attrs: { type: 'button', 'data-save': verb } });
-        made.addEventListener('click', () => save(verb));
+    const seenBy = SEEN_BY.map(([value, words, said]) => {
+        const radio = buildElement('input', { attrs: { type: 'radio', name: 'album-visibility', value } });
+        radio.checked = draft.visibility === value;
+        radio.disabled = value !== 'family';
+        radio.addEventListener('change', () => set('visibility', value));
+        return buildElement('label', { className: radio.checked ? 'album-seen on' : 'album-seen' }, [radio, buildElement('span', { text: words }), buildElement('small', { text: said })]);
+    });
+    const switches = SWITCHES.map(([name, words, picture]) => {
+        const made = buildElement('button', { className: 'album-switch', attrs: { type: 'button', role: 'switch', 'aria-checked': String(Boolean(draft[name])) } },
+            [icon(picture), words, buildElement('span', { className: 'album-switch-knob' })]);
+        made.addEventListener('click', () => {
+            set(name, !draft[name]);
+            made.setAttribute('aria-checked', String(Boolean(draft[name])));
+        });
         return made;
-    };
+    });
+    const source = buildElement('div', { className: 'album-source' }, [
+        buildElement('div', {}, [`Collection “${album.collection || album.title}”`, buildElement('small', { text: countSaid(album.count) })]),
+        chip('Open', () => showHash('#collections'), { title: 'Open Collections, where this collection is' })]);
     const form = buildElement('div', { className: 'album-form' }, [
         buildElement('h1', { text: album.published ? 'Edit album' : 'Publish as album' }),
-        labelled('Title', ...checked('album title', draft.title, value => set('title', value))),
-        labelled('Description', ...checked('album description', draft.description, value => set('description', value), true)),
-        labelled('Shelves', shelves.length ? buildElement('div', { className: 'album-chips' }, shelves)
-            : buildElement('p', { className: 'album-shelf-hint', text: 'No shelves yet: make them with Shelves on the Albums page.' })),
-        labelled('Who can see it', buildElement('div', { className: 'album-chips' }, [chip('Family', () => set('visibility', 'family'), { on: true }),
-            chip('Unlisted · coming soon', null, { on: false, title: 'Anyone with the link: coming soon' }),
-            chip('Passcode · coming soon', null, { on: false, title: 'A link that asks a passcode: coming soon' })])),
-        labelled('Show', buildElement('div', { className: 'album-chips' }, SWITCHES.map(([name, words]) => chip(words, (event) => {
-            set(name, !draft[name]);
-            pressed(event.currentTarget, draft[name]);
-        }, { on: draft[name] })))),
-        labelled('Cover', ...photo('cover')),
-        labelled('Header', ...photo('header')),
-        labelled('Header style', buildElement('div', { className: 'album-chips' },
-            STYLES.map(([name, words]) => chip(words, () => set('header_style', name, true), { on: draft.header_style === name })))),
-        buildElement('div', { className: 'album-editor-foot' }, [
-            buildElement('span', { className: 'album-shelf-hint', text: album.published ? 'Published: family see it' : 'Not published yet' }),
-            ...(album.published ? [button('Unpublish', 'unpublish'), button('Save changes', 'edit', true)]
-                : [button('Save draft', 'edit'), button('Publish', 'publish', true)]),
+        buildElement('div', { className: 'album-form-fields' }, [
+            labelled('From', album.live ? 'stays live: new photos in its folders appear' : '', source),
+            labelled('Title', '', ...checked('album title', draft.title, typed('title', '.album-title'))),
+            labelled('Cover', 'on the Albums page', ...photo('cover')),
+            labelled('Header', 'drag the window to crop', ...photo('header')),
+            labelled('Header style', '', buildElement('div', { className: 'album-chips' },
+                STYLES.map(([name, words]) => chip(words, () => set('header_style', name, true), { on: draft.header_style === name })))),
+            labelled('Description', 'shown under the header', ...checked('album description', draft.description, typed('description', '.album-description'), true)),
+            labelled('Shelves', 'any number', shelves.length ? buildElement('div', { className: 'album-chips' }, shelves)
+                : buildElement('p', { className: 'album-shelf-hint', text: 'No shelves yet: make them with Shelves on the Albums page.' })),
+            labelled('Who can see it', '', buildElement('div', { className: 'album-seen-by' }, seenBy)),
+            labelled('Show on the album', '', buildElement('div', { className: 'album-switches' }, switches)),
         ]),
+        buildElement('div', { className: 'album-editor-foot' }),
     ]);
     replaceContent(albumsById('album-editor'), buildElement('div', { className: 'album-editor' }, [form,
-        buildElement('div', { className: 'album-preview-box' }, [buildElement('p', { className: 'album-shelf-hint', text: 'Preview: what family see' }), preview])]));
+        buildElement('div', { className: 'album-preview-box' }, [buildElement('p', { className: 'album-shelf-hint', text: 'Preview: what family see' }),
+            buildElement('div', { className: 'album-preview' }, [inner])])]));
     redraw();
-    paintSaves();
+    fitPreview();
+    paintFoot();
 }
 
 /** The editor of album `id` (the person's own; another's opens as family see it): it, a page of its photos and the shelves read. */
@@ -226,3 +292,6 @@ export function openEditor(id) {
         });
     });
 }
+
+/** The preview scaled again when the window changes size. */
+export const wireAlbumEditor = () => window.addEventListener('resize', () => { if (state.albums.edit) fitPreview(); });

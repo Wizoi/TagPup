@@ -7,22 +7,22 @@
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, testClock } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer } from "./harness.mjs";
 
 beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
 
 const card = (id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}`, name: `IMG_${id}.jpg` });
 const MARKUP = "<img src=x onerror=alert(1)>Pier days";
-const album = (id, title, extra = {}) => ({ id, title, count: 2, first: "2025-06-12", last: "2025-06-20", cover: card(id * 10), live: false, mine: false, ...extra });
+const album = (id, title, extra = {}) => ({ id, title, count: 2, first: "2025-06-12", last: "2025-06-20", published_at: `2026-0${id}-01T10:00:00+00:00`, cover: card(id * 10), live: false, mine: false, ...extra });
 const LISTED = {
-  shelves: [{ id: 1, name: "Trips", albums: [album(1, "Harbour summer", { last: "2025-08-02" }), album(2, MARKUP, { cover: card(8) })] },
+  shelves: [{ id: 1, name: "Trips", albums: [album(1, "Harbor summer", { last: "2025-08-02", published_at: "2026-09-01T10:00:00+00:00", live: true }), album(2, MARKUP, { cover: card(8) })] },
     { id: 2, name: "Holidays", albums: [] }],
-  more: [album(3, "Kite days", { cover: null, last: "2024-04-01" })],
-  drafts: [album(4, "Lantern walk", { mine: true, published: false, visibility: "family" })],
+  more: [album(3, "Kite days", { cover: null, last: "2026-04-01", published_at: "2026-03-01T10:00:00+00:00" })],
+  drafts: [album(4, "Lantern walk", { mine: true, published: false, visibility: "family", published_at: null, live: true })],
 };
 const OPENED = {
-  id: 1, title: "Harbour summer", description: "Nine days at the cabin.", header_style: "fade", header_y: 30, slideshow: true,
+  id: 1, title: "Harbor summer", description: "Nine days at the cabin.", header_style: "fade", header_y: 30, slideshow: true,
   people_shown: true, download: true, cover: 10, header: 11, count: 3, live: true, mine: true, visibility: "family", published: true,
   shelves: [1], cover_moved: false, header_moved: false, more_people: 0,
   days: [{ day: "2025-06-12", ids: [10, 11] }, { day: "2025-06-14", ids: [12] }],
@@ -31,12 +31,14 @@ const OPENED = {
 const VIEWER = { success: true, this_pc: false, display_name: "Wren Holloway", role: "viewer", can: ["view"] };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 
+let opened = null;
 async function open(t, { library = "birch-lane", hash = "#albums", me = null, listed = LISTED } = {}) {
+  opened = null;
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane", "rowan-st"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
     .on("/api/folder/index-status", { status: "completed", percent: 100, message: "Ready" })
-    .on("/api/albums/one", OPENED)
+    .on("/api/albums/one", (url) => (opened ? opened(url) : OPENED))
     .on(/\/api\/albums(\?|$)/, listed)
     .on("/api/library/cards", (url) => ({ cards: asked(url, "ids").split(",").map(Number).map(card) }));
   if (me) server.on(/\/api\/me(\?|$)/, me);
@@ -57,11 +59,18 @@ describe("Albums, the page", () => {
     assert.equal(ctx.document.title, "TagPup - Albums");
     assert.equal(ctx.page.querySelector(".albums-band h1").textContent, "birch-lane");
     assert.equal(ctx.page.querySelector(".albums-band p").textContent, "3 albums on 2 shelves · 1 draft");
-    assert.equal(ctx.page.querySelector(".album-feature .album-card-title").textContent, "Harbour summer", "the newest by its days");
+    assert.equal(ctx.page.querySelector(".album-feature .album-card-title").textContent, "Harbor summer", "the one published last, not the one taken last");
     assert.deepEqual([...ctx.page.querySelectorAll(".album-shelf > h2")].map((h) => h.firstChild.textContent),
       ["Drafts", "Trips", "Holidays", "More albums"]);
     assert.match(ctx.page.querySelector(".album-drafts").textContent, /only you see these.*Lantern walk/);
     assert.equal(ctx.document.querySelector('.rail [data-rail="albums"]').getAttribute("aria-current"), "page");
+    assert.match(ctx.page.querySelector(".album-drafts").textContent, /Live/, "the owner's own draft shows Live");
+  });
+
+  test("family see no Live mark: what follows a folder is the owner's to know", async (t) => {
+    const ctx = await open(t, { me: VIEWER });
+    const marks = [...ctx.page.querySelectorAll(".album-shelf:not(.album-drafts) .album-mark, .album-feature .album-mark")];
+    assert.deepEqual(marks.map((m) => m.textContent), []);
   });
 
   test("a title with markup shows as text", async (t) => {
@@ -96,7 +105,7 @@ describe("Albums, the page", () => {
     const ctx = await open(t, { me: VIEWER, listed: { ...LISTED, drafts: [] } });
     const band = ctx.page.querySelector(".albums-band-actions button");
     assert.equal(ctx.shown(band), false, "Shelves is the admin's");
-    const viewing = await open(t, { me: VIEWER, hash: "#album=1" });
+    const viewing = await open(t, { me: VIEWER, hash: "#albums?album=1" });
     const edit = [...viewing.page.querySelectorAll(".album-owner button")].find((b) => b.textContent === "Edit album");
     assert.ok(!edit || !viewing.shown(edit), "Edit album is the admin's");
   });
@@ -111,12 +120,13 @@ describe("An album, open", () => {
   test("a cover opens the album: its header in its style, the owner's strip, people, photos by day, and Slideshow", async (t) => {
     const ctx = await open(t);
     await ctx.press(ctx.page.querySelector(".album-feature .album-cover"));
-    assert.equal(ctx.window.location.hash, "#album=1");
+    assert.equal(ctx.window.location.hash, "#albums?album=1");
+    assert.equal(ctx.document.querySelector('.rail [data-rail="albums"]').getAttribute("aria-current"), "page", "Albums is current on an album");
     const view = ctx.document.getElementById("album-view");
     assert.equal(view.hidden, false);
     assert.ok(view.querySelector(".album-header").classList.contains("album-fade"));
     assert.equal(view.querySelector(".album-header-img").style.objectPosition, "50% 30%");
-    assert.equal(view.querySelector(".album-title").textContent, "Harbour summer");
+    assert.equal(view.querySelector(".album-title").textContent, "Harbor summer");
     assert.match(view.querySelector(".album-owner").textContent, /Family.*Live/);
     assert.equal(view.querySelector(".album-person-name").textContent, "Tern Holloway");
     assert.equal(view.querySelectorAll(".album-day").length, 2);
@@ -126,7 +136,7 @@ describe("An album, open", () => {
   });
 
   test("Download asks the album's ZIP of this library once, wears the download arrow, and claims no count", async (t) => {
-    const ctx = await open(t, { hash: "#album=1" });
+    const ctx = await open(t, { hash: "#albums?album=1" });
     const clicked = [];
     ctx.window.HTMLAnchorElement.prototype.click = function () { clicked.push(this.getAttribute("href")); };
     const download = [...ctx.page.querySelectorAll(".album-features button")].find((b) => /Download/.test(b.textContent));
@@ -137,5 +147,17 @@ describe("An album, open", () => {
     const said = ctx.document.getElementById("albums-said").textContent;
     assert.match(said, /Download started/);
     assert.doesNotMatch(said, /\d/, "the page cannot know how many arrive");
+  });
+
+  test("another album opened whose read fails leaves nothing of the last one live under its address", async (t) => {
+    const ctx = await open(t, { hash: "#albums?album=1" });
+    const view = ctx.document.getElementById("album-view");
+    assert.ok(view.querySelector(".album-features button"));
+    opened = () => answer(404, { success: false, error: "There is no such album" });
+    ctx.window.location.hash = "#albums?album=2";
+    await flush(ctx.window, 10);
+    assert.equal(view.querySelectorAll("button").length, 0, "the last album's Download and Edit stayed live");
+    assert.equal(ctx.document.getElementById("album-editor").childElementCount, 0);
+    assert.match(ctx.document.getElementById("albums-said").textContent, /no such album/);
   });
 });

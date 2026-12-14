@@ -1,5 +1,5 @@
 /**
- * An album open (docs/plans/albums.md, cut 2), the address's `#album=<id>`: its header photo in the album's style (full,
+ * An album open (docs/plans/albums.md, cut 2), the address's `#albums?album=<id>` (under Albums, so the rail's Albums is current): its header photo in the album's style (full,
  * fade or color) cropped at its height, title, dates and count; to its owner a strip of how family see it and Edit album
  * (the admin's: me.js); the description, the switches' buttons (Slideshow, People, Download), the People strip and its
  * photos by the day they were taken, PAGE at a time, each opening the slideshow at it. What the album holds is the
@@ -19,7 +19,7 @@ import { countSaid } from './format.js';
 
 export const ALBUMS_HASH = '#albums';
 /** The address of album `id`, or of its editor. */
-export const albumHash = (id, edit = false) => `#album=${id}${edit ? '&edit' : ''}`;
+export const albumHash = (id, edit = false) => `${ALBUMS_HASH}?album=${id}${edit ? '&edit' : ''}`;
 export const albumPath = (id) => `/api/albums/one?id=${encodeURIComponent(id)}`;
 const SEEN_BY = Object.freeze({ family: 'Family', unlisted: 'Anyone with the link', passcode: 'Passcode' });
 /** Who sees an album of the person's own: its visibility in words, or that it is a draft. */
@@ -164,7 +164,7 @@ export function drawAlbum(box, album, cards, { preview = false } = {}) {
     const ids = albumIds(album);
     return replaceContent(box, header(album, cards), !preview && album.mine ? ownerStrip(album) : null,
         buildElement('div', { className: 'album-body' }, [
-            album.description ? buildElement('p', { className: 'album-description', text: album.description }) : null,
+            buildElement('p', { className: 'album-description', text: album.description, attrs: album.description ? {} : { hidden: '' } }),
             buildElement('div', { className: 'album-features' }, features(album, ids)),
             peopleStrip(album),
             ...daysOf(album, cards, ids),
