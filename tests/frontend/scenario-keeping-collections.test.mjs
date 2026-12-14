@@ -268,3 +268,46 @@ describe("Collections, adding a folder from its Actions menu", () => {
     assert.ok(ctx.item.classList.contains("hidden"), "offered on a view with no folder");
   });
 });
+
+describe("Publish as album on a folder", () => {
+  afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
+  const FOLDER = "D:\\Pictures\\2024\\Christmas";
+
+  async function publishView(t, names) {
+    const ctx = await loadViewPage(t, { search: `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1` });
+    ctx.server.first(LIST, () => ({ shared: [], collections: names.map((name, at) => ({ id: at + 1, name, holding: 0 })) }));
+    ctx.server.first("/api/collections/create", (url, body) => ({ id: 9, name: body.name, changed: 1 }));
+    ctx.server.first("/api/collections/delete", { id: 9, changed: 1 });
+    ctx.server.first("/api/albums/one", { id: 9, title: "x", description: "", header_style: "full", header_y: 50, slideshow: true, people_shown: true, download: true, cover: null, header: null, count: 0, live: false, mine: true, visibility: "family", published: false, shelves: [], cover_moved: false, header_moved: false, more_people: 0, collection: "x", saved: false, people: [], days: [] });
+    ctx.server.first(/\/api\/albums(\?|$)/, { shelves: [{ id: 4, name: "Trips", albums: [] }], more: [], drafts: [] });
+    ctx.item = ctx.document.getElementById("btn-publish-folder");
+    await ctx.settle(100);
+    return ctx;
+  }
+  const calls = (ctx, verb) => ctx.server.calls.filter((call) => call.url.includes(`/api/collections/${verb}`));
+
+  test("a collection made for the folder that could not hold it is deleted, not left empty", async (t) => {
+    const ctx = await publishView(t, ["Kite days"]);
+    ctx.server.first("/api/collections/add", { error: "The folder could not be read." }, { status: 400 });
+    ctx.item.click();
+    await ctx.settle(200);
+    assert.deepEqual(calls(ctx, "create").map((call) => call.body), [{ name: "Christmas" }]);
+    assert.deepEqual(calls(ctx, "delete").map((call) => call.body), [{ id: 9 }], "the new collection is deleted again");
+    assert.match(ctx.document.getElementById("status-text").textContent, /could not be read/);
+  });
+
+  test("a folder named like another year's takes its parent's name, then the next free number", async (t) => {
+    const first = await publishView(t, ["Christmas", "Kite days"]);
+    first.server.first("/api/collections/add", { added: 1 });
+    first.item.click();
+    await first.settle(200);
+    assert.deepEqual(calls(first, "create").map((call) => call.body), [{ name: "Christmas (2024)" }]);
+    assert.equal(calls(first, "delete").length, 0, "nothing deleted when the add worked");
+    closeAllApps();
+    const second = await publishView(t, ["Christmas", "Christmas (2024)"]);
+    second.server.first("/api/collections/add", { added: 1 });
+    second.item.click();
+    await second.settle(200);
+    assert.deepEqual(calls(second, "create").map((call) => call.body), [{ name: "Christmas (2024) 2" }]);
+  });
+});

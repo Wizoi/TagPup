@@ -21,7 +21,7 @@ import { workFolder } from './looking.js';
 import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
 import { publishAsAlbum } from './album-editor.js';
-import { baseName } from './common/paths.js';
+import { baseName, folderOf } from './common/paths.js';
 import { BUSY, heart } from './favorite.js';
 import { ASKABLE, addAsked, addable, addedSaid, chooseCollection, favoriteSaid, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
 
@@ -113,14 +113,35 @@ function addFolder() {
             err => setStatus('error', failureSaid(err, 'The folder was not added: the server did not answer.'), { transient: false }));
 }
 
+/** The name a folder's collection takes: its own ("Christmas"), else with its parent ("Christmas (2024)"), else that
+ * with the next free number ("Christmas (2024) 2"), none of `taken` (the person's collections' names, any case). */
+function nameFor(folder, taken) {
+    const used = new Set(taken.map(name => name.toLowerCase()));
+    const own = baseName(folder);
+    const parent = baseName(folderOf(folder));
+    const withParent = parent ? `${own} (${parent})` : own;
+    if (!used.has(own.toLowerCase())) return own;
+    if (!used.has(withParent.toLowerCase())) return withParent;
+    let n = 2;
+    while (used.has(`${withParent} ${n}`.toLowerCase())) n++;
+    return `${withParent} ${n}`;
+}
+
 /** The folder open published as an album: a collection named after it holding it (with its subfolders), then its
- * album's editor; a refusal (a name taken, not the admin) is the server's sentence. */
+ * album's editor; a refusal (not the admin) is the server's sentence. A collection made for it that could not hold
+ * the folder is deleted again, not left empty. */
 function publishFolder() {
     const folder = workFolder();
     if (!folder) return null;
-    return changeCollections('create', { name: baseName(folder) })
-        .then(made => changeCollections('add', { id: made.id, folder }).then(() => publishAsAlbum(made.id)))
-        .catch(err => setStatus('error', failureSaid(err, 'The folder was not published: the server did not answer.'), { transient: false }));
+    let made = null;
+    return readCollections(listPath())
+        .then(listed => changeCollections('create', { name: nameFor(folder, listed.collections.map(kept => kept.name)) }))
+        .then(created => { made = created; return changeCollections('add', { id: made.id, folder }); })
+        .then(() => publishAsAlbum(made.id),
+            err => {
+                setStatus('error', failureSaid(err, 'The folder was not published: the server did not answer.'), { transient: false });
+                return made && changeCollections('delete', { id: made.id }).catch(() => null);
+            });
 }
 
 export function wireCollectionsPanel() {
