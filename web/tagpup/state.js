@@ -248,7 +248,9 @@ export const state = {
     // ('home', 'album', 'editor'), `asked` the number of the ask whose reply counts, `list` the Albums page's reply and
     // `shelving` its Shelves panel open; `album` the album open, `cards` its photos' cards read (by id) and `shown` how many
     // of its photos are; `downloads` the number of the Download run that may go on (a later one, or leaving, stops it).
-    albums: { open: false, at: '', view: 'home', asked: 0, list: null, shelving: false, album: null, cards: new Map(), shown: 0, downloads: 0 },
+    // The editor's (album-editor.js) `edit`: {id, album, draft (the settings as edited), changed (their names), problems
+    // (by validation kind), shelves (the library's)}, else null.
+    albums: { open: false, at: '', view: 'home', asked: 0, list: null, shelving: false, album: null, cards: new Map(), shown: 0, downloads: 0, edit: null },
 
     // Favorites (favorite.js): the photo ids `known` and those of them `hearted`, the ids asked about (`pending`) and
     // those with a write out (`writing`), `asked` the number of the forget whose reads count, `writes` the hearts sent and

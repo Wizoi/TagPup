@@ -22,6 +22,7 @@ import { countSaid } from './format.js';
 import {
     ALBUMS_HASH, albumHash, albumsById, askAlbums, openAlbum, sayAlbums, seenSaid, sendAlbums, showMoreOfAlbum, spanSaid
 } from './album-page.js';
+import { newAlbum, openEditor } from './album-editor.js';
 
 const ALBUM_ADDRESS = /^#album=(\d+)(&edit)?$/;
 /** What a shelf change holds while it is sent: one at a time, whichever of the panel's buttons asked it. */
@@ -101,6 +102,8 @@ function shelvesPanel(shelves) {
 function band(summary) {
     const shelves = buildElement('button', { className: 'today-pill', attrs: { type: 'button', 'data-needs': 'admin', 'aria-pressed': String(state.albums.shelving) } },
         [icon('album'), 'Shelves']);
+    const made = buildElement('button', { className: 'today-pill collections-primary', text: 'New album', attrs: { type: 'button', 'data-needs': 'admin' } });
+    made.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, newAlbum));
     shelves.addEventListener('click', () => {
         state.albums.shelving = !state.albums.shelving;
         drawHome(state.albums.list);
@@ -111,7 +114,7 @@ function band(summary) {
             buildElement('p', { text: summary }),
         ]),
         buildElement('img', { className: 'albums-pup', attrs: { src: 'common/icons/welcome-pup.svg', alt: '', width: 520, height: 520 } }),
-        buildElement('div', { className: 'albums-band-actions' }, [shelves]),
+        buildElement('div', { className: 'albums-band-actions' }, [shelves, made]),
     ]);
 }
 
@@ -161,7 +164,7 @@ function closeAlbums() {
     titleBack();
 }
 
-/** The address opens it, an album or the editor: the rail's entry (showHash), Back and Forward, a link. */
+/** The address opens it, an album or its editor (`#album=<id>&edit`): the rail's entry (showHash), Back and Forward, a link. */
 function followAddress() {
     const hash = window.location.hash;
     const opened = ALBUM_ADDRESS.exec(hash);
@@ -173,7 +176,8 @@ function followAddress() {
     openAlbums();
     state.albums.at = hash;
     state.albums.downloads += 1;
-    showAlbumsView(opened ? 'album' : 'home');
+    showAlbumsView(opened ? (opened[2] ? 'editor' : 'album') : 'home');
+    if (opened && opened[2]) return openEditor(Number(opened[1]));
     return opened ? openAlbum(Number(opened[1])) : askHome();
 }
 

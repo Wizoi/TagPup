@@ -23,6 +23,8 @@ import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections
 import { maySharePublicly, shareCollection, updateLink } from './common/share-sheet.js';
 import { shareWithFamily } from './common/collection-members.js';
 import { forgetHearts } from './favorite.js';
+import { can } from './common/me.js';
+import { publishAsAlbum } from './album-editor.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
@@ -130,7 +132,12 @@ function drawList(reply) {
         actions: [chip('Rename', `Rename ${kept.name}`, () => rename(kept)),
             chip('Delete', `Delete ${kept.name}; its photos stay where they are`, () => forget(kept)),
             chip('Share', kept.favorites ? (maySharePublicly() ? `Share ${kept.name} publicly, by a link` : 'Ask the admin to share this')
-                : `Share ${kept.name} with family`, () => share(kept))],
+                : `Share ${kept.name} with family`, () => share(kept)),
+            // An album over it (docs/plans/albums.md, A-1: the admin's); Favorites is each person's own, never an album.
+            // Asked at the click: the list may be drawn before /api/me has answered.
+            kept.favorites ? null : chip('Publish as album', `Publish ${kept.name} as an album for the family`, () => (can('admin')
+                ? publishAsAlbum(kept.id).catch(err => say(failureSaid(err, 'The album could not be made.'), true))
+                : say('Ask the admin to publish this.', true)))].filter(Boolean),
     }));
     const shared = reply.shared.map(kept => tile({
         name: kept.name, count: `${countSaid(kept.count)} · ${kept.owner}'s`, cover: collectionCover(kept), open: () => openCollection(kept.id),

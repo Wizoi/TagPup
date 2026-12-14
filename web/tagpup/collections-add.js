@@ -16,10 +16,12 @@ import { failureSaid, libraryIn } from './common/api.js';
 import { holdWhileAsked } from './common/dialog.js';
 import { state } from './state.js';
 import { isIdSelected, selectionCount, selectionRequest } from './selected.js';
-import { btnCollectFolder } from './elements.js';
+import { btnCollectFolder, btnPublishFolder } from './elements.js';
 import { workFolder } from './looking.js';
 import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
+import { publishAsAlbum } from './album-editor.js';
+import { baseName } from './common/paths.js';
 import { BUSY, heart } from './favorite.js';
 import { ASKABLE, addAsked, addable, addedSaid, chooseCollection, favoriteSaid, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
 
@@ -111,6 +113,16 @@ function addFolder() {
             err => setStatus('error', failureSaid(err, 'The folder was not added: the server did not answer.'), { transient: false }));
 }
 
+/** The folder open published as an album: a collection named after it holding it (with its subfolders), then its
+ * album's editor; a refusal (a name taken, not the admin) is the server's sentence. */
+function publishFolder() {
+    const folder = workFolder();
+    if (!folder) return null;
+    return changeCollections('create', { name: baseName(folder) })
+        .then(made => changeCollections('add', { id: made.id, folder }).then(() => publishAsAlbum(made.id)))
+        .catch(err => setStatus('error', failureSaid(err, 'The folder was not published: the server did not answer.'), { transient: false }));
+}
+
 export function wireCollectionsPanel() {
     const held = (id, work) => byId(id).addEventListener('click', (event) => holdWhileAsked(event.currentTarget, work));
     held('btn-collections-add', () => addSelection((asked) => chooseCollection(state.collections.listed, 'Add to a collection', { asked })));
@@ -118,4 +130,5 @@ export function wireCollectionsPanel() {
     held('btn-favorite-selection', () => favoriteSelection(true));
     held('btn-unfavorite-selection', () => favoriteSelection(false));
     btnCollectFolder.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, addFolder));
+    btnPublishFolder.addEventListener('click', (event) => holdWhileAsked(event.currentTarget, publishFolder));
 }

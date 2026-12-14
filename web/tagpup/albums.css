@@ -91,3 +91,35 @@ body.albums-open .app-content { display: none; }
 .album-photo { flex: var(--ratio, 1.5) 1 calc(var(--ratio, 1.5) * 170px); height: 170px; padding: 0; overflow: hidden; border: 0;
     background: var(--bg-tertiary); cursor: pointer; }
 .album-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* The editor: the settings at the left, the preview at the right, Save draft and Publish at the panel's foot. */
+.album-editor { display: grid; grid-template-columns: minmax(320px, 400px) 1fr; min-height: 100%; }
+.album-form { display: flex; flex-direction: column; gap: 4px; padding: 20px; border-right: 1px solid var(--border-color);
+    background: var(--bg-secondary); }
+.album-form h1 { margin: 0 0 8px; font-size: var(--text-title); }
+.album-form-part h2 { margin: 12px 0 6px; font-size: var(--text-small); color: var(--text-secondary); }
+.album-form .album-field { width: 100%; box-sizing: border-box; min-width: 0; }
+.album-form-part > img { width: 120px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); margin-right: 10px;
+    vertical-align: middle; }
+.album-problem { margin: 4px 0 0; font-size: var(--text-small); color: var(--warn); }
+.album-problem:empty { display: none; }
+.album-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.album-chips .today-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.album-crop { position: relative; margin-bottom: 8px; touch-action: none; }
+.album-crop img { display: block; width: 100%; border-radius: var(--radius); opacity: 0.55; }
+.album-crop-window { position: absolute; left: 0; right: 0; box-sizing: border-box; border: 2px solid var(--accent); cursor: ns-resize;
+    box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg-primary) 35%, transparent); }
+.album-editor-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 12px 0;
+    background: var(--bg-secondary); }
+.album-editor-foot > span { flex: 1; }
+.album-editor-foot .today-pill { background: none; border-color: var(--border-color); color: var(--text-primary); }
+.album-editor-foot .collections-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.album-preview-box { padding: 16px 24px; min-width: 0; }
+.album-preview { overflow: hidden; border: 1px solid var(--border-color); border-radius: var(--radius); }
+.album-preview .album-body { padding-bottom: 24px; }
+.album-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; max-height: 60vh; overflow-y: auto; }
+.album-choice { padding: 0; aspect-ratio: 4 / 3; overflow: hidden; border: 3px solid transparent; border-radius: var(--radius);
+    background: var(--bg-tertiary); cursor: pointer; }
+.album-choice[aria-selected="true"] { border-color: var(--accent); }
+.album-choice img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.album-change .modal-container { width: min(900px, 92vw); max-width: none; }

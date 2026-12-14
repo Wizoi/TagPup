@@ -261,6 +261,10 @@ SCENARIOS = {
             "album large, the owner's drafts and the shelves; a title with markup is text, a cover gone the server's "
             "fallback; a viewer sees no edit controls; another library is another page; an album opens to its header "
             "in its style, its people and its photos by day, with Slideshow, and Download sends one original at a time."),
+    "V49": ("views", "The owner publishes a collection as an album: Publish as album makes the draft and opens the "
+            "editor, the title checked as typed, a cover changed from the album's photos, the style switched and the "
+            "preview following; rapid clicks on Publish are one request at a time, only what changed is sent, and the "
+            "album opens; a viewer at an editor's address sees the album as family do."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -578,6 +582,7 @@ _SCENARIO_FILES = {
     "V46": "scenario-keeping-collections-on-the-phone",
     "V47": "scenario-recent-on-the-phone",
     "V48": "scenario-looking-at-albums",
+    "V49": "scenario-publishing-an-album",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
