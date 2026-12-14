@@ -8,11 +8,13 @@
  * not ask about (over 200, or refused: over 5,000) is told the collections' count or why, never that none holds it; the
  * panel asks the light read (names and holding), and with nothing selected asks nothing once the list is known. A
  * folder's Actions menu adds the folder (cut 3): to one picked or a new one, the server's count said, rapid clicks one
- * write; a keyword's view does not offer it. Fictional names only.
+ * write; a keyword's view does not offer it. Its slideshow reads the next photos' copies ahead, one after another, at the
+ * device's size, so a step shows the large copy at once; playing waits for the next copy; the halves of the screen step
+ * and a click on the photo stays in the show; the speed slider sets the seconds a photo and is kept. Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, testClock, answer, openFolder, answerDialogs } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, testClock, advance, answer, openFolder, answerDialogs } from "./harness.mjs";
 import { loadViewPage, pageErrors } from "./view-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -28,13 +30,14 @@ const OPENED = {
     { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false, removable: true, added_by: null },
     { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true, removable: true, added_by: null }] },
   2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], removable: [9], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
+  5: { id: 5, name: "Tide pools", ids: [21, 22, 23, 24, 25], total: 5, held: [21, 22, 23, 24, 25], removable: [], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
   3: { id: 3, name: "Lantern walk", ids: Array.from({ length: 130 }, (_, i) => 1000 + i), total: 130, held: Array.from({ length: 130 }, (_, i) => 1000 + i), removable: [1000], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
   .map((id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}` })) });
 
-async function open(t, { library = "birch-lane", listed = { shared: [], collections: KEPT } } = {}) {
+async function open(t, { library = "birch-lane", listed = { shared: [], collections: KEPT }, prepare = () => {} } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane", "rowan-st"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
@@ -43,7 +46,7 @@ async function open(t, { library = "birch-lane", listed = { shared: [], collecti
     .on("/api/collections/remove", { removed: 1 })
     .on(LIST, listed)
     .on("/api/library/cards", cardsOf);
-  const before = (window) => window.localStorage.setItem("tagpup.library", library);
+  const before = (window) => { window.localStorage.setItem("tagpup.library", library); prepare(window); };
   const ctx = await loadApp("tagpup", { t, url: `http://localhost:8090/${library}/#collections`, server, before });
   await flush(ctx.window, 8);
   const page = ctx.document.getElementById("collections-page");
@@ -82,6 +85,66 @@ describe("Collections, the page", () => {
     assert.ok(box && box.classList.contains("active"), "Slideshow did not open");
     assert.match(box.querySelector(".slideshow-said").textContent, /Harbour summer · 1 of 2/,
       "the slideshow shows all of it, the folder's photo too");
+  });
+
+  test("its slideshow reads ahead at the device's size, waits for the next copy, steps by the halves and keeps its speed", async (t) => {
+    const copies = [];   // every copy the show asks for (jsdom loads none: the test says when one has loaded)
+    const prepare = (window) => {
+      const Real = window.Image;
+      window.Image = function Image() { const img = new Real(); copies.push(img); return img; };
+    };
+    const ctx = await open(t, { prepare, listed: { shared: [], collections: [...KEPT, { id: 5, name: "Tide pools", count: 5, cover: null }] } });
+    const asked = () => copies.map((img) => Number(new URL(img.src, "http://localhost").searchParams.get("id")));
+    const loaded = async (id) => {
+      const img = copies.find((each) => each.src.includes(`id=${id}&`));
+      assert.ok(img, `the copy of ${id} was not asked for; asked: ${asked()}`);
+      Object.defineProperty(img, "naturalWidth", { value: 1280 });
+      Object.defineProperty(img, "complete", { value: true });
+      img.dispatchEvent(new ctx.window.Event("load"));
+      await flush(ctx.window, 8);
+    };
+    const box = () => ctx.document.querySelector(".slideshow");
+    const said = () => box().querySelector(".slideshow-said").textContent;
+    const picture = () => box().querySelector(".slideshow-pic img");
+    await ctx.press(ctx.card("Tide pools").querySelector(".recent-cover"));
+    await ctx.press(ctx.document.getElementById("collections-slideshow"));
+    assert.equal(said(), "Tide pools · 1 of 5");
+    assert.match(picture().src, /photo-thumb/, "the first photo's thumbnail while its copy loads");
+    assert.deepEqual(asked(), [21, 22], "the shown photo's copy, and the next one's at once");
+    assert.ok(copies.every((img) => img.src.includes("size=1280")), "a copy not at the device's size: " + copies.map((img) => img.src));
+    await loaded(21);
+    assert.match(picture().src, /photo-file\?id=21&size=1280/, "the copy took the thumbnail's place once loaded");
+    await loaded(22);
+    await loaded(23);
+    await loaded(24);
+    assert.deepEqual(asked(), [21, 22, 23, 24, 25], "three ahead and the one before, one after another, the next first");
+
+    click(ctx.window, picture());
+    await flush(ctx.window, 4);
+    assert.ok(box().classList.contains("active"), "a click on the photo left the slideshow");
+    await ctx.press(box().querySelector(".slideshow-next"));
+    assert.equal(said(), "Tide pools · 2 of 5");
+    assert.match(picture().src, /photo-file\?id=22&size=1280/, "a step showed the thumbnail of a copy already read");
+    await ctx.press(box().querySelector(".slideshow-prev"));
+    assert.equal(said(), "Tide pools · 1 of 5", "the left half steps back");
+
+    const speed = box().querySelector(".slideshow-speed");
+    speed.value = "3";
+    speed.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+    assert.equal(ctx.window.localStorage.getItem("tagpup.slideshowSeconds"), "3", "the speed is not kept");
+    assert.equal(box().querySelector(".slideshow-pace-said").textContent, "3 s a photo");
+    await advance(ctx.window, 3000);
+    assert.equal(said(), "Tide pools · 2 of 5", "the chosen speed did not turn it");
+    await advance(ctx.window, 3000);
+    await advance(ctx.window, 3000);
+    assert.equal(said(), "Tide pools · 4 of 5");
+    await advance(ctx.window, 3000);
+    assert.equal(said(), "Tide pools · 4 of 5", "it turned to a photo whose copy has not loaded");
+    await loaded(25);
+    assert.equal(said(), "Tide pools · 5 of 5", "the next came once its copy had loaded");
+    assert.match(picture().src, /photo-file\?id=25&size=1280/);
+    await ctx.press(box().querySelector(".slideshow-close"));
+    assert.ok(!box().classList.contains("active"), "Close left it open");
   });
 
   test("deleting Favorites says every photo in it is no longer a favorite, and the hearts are read again", async (t) => {
