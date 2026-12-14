@@ -175,7 +175,8 @@ class APersonKeepsCollections(Collections):
         store_photos.forget_photo(self.library.path, os.path.join(self.home.root, "Shore", "dune.jpg"))
         found = self.opened(self.wren, beach)
         self.assertEqual([self.ids["Shore/pier.jpg"], self.ids["Garden/rose.jpg"]], found["ids"])
-        self.assertEqual(set(found["ids"]), set(found["held"]))
+        self.assertEqual(found["ids"], found["held"],
+                         "the photos a collection open lists, in the views' order as its slideshow shows them, not as added")
         listed = self.get(self.wren)[1]["collections"]
         self.assertEqual([("Beach", 2, self.ids["Shore/pier.jpg"])], [(c["name"], c["count"], c["cover"]["id"]) for c in listed])
 

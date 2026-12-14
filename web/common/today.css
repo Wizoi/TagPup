@@ -170,6 +170,20 @@ body.today-open .app-content { display: none; }
 .today-lb-close { position: absolute; top: 14px; right: 14px; }
 .modal-header .today-lb-button { background: none; color: var(--text-primary); }
 
+/* The slideshow (web/common/slideshow.js): each half of the screen steps back or on, the photo over them letting clicks
+   through to the half under it; its pace (Pause, the speed slider) and Close stay buttons of their own. */
+.slideshow { grid-template-columns: 1fr; }
+.slideshow-side { position: absolute; top: 0; bottom: 0; width: 50%; display: flex; align-items: center; padding: 0 18px;
+    border: 0; background: none; color: inherit; cursor: pointer; }
+.slideshow-prev { left: 0; justify-content: flex-start; }
+.slideshow-next { right: 0; justify-content: flex-end; }
+.slideshow-side .today-lb-button { opacity: 0.55; transition: opacity 0.15s; }
+.slideshow-side:hover .today-lb-button, .slideshow-side:focus-visible .today-lb-button { opacity: 1; }
+.slideshow-figure { position: relative; pointer-events: none; }
+.slideshow-actions { pointer-events: auto; }
+.slideshow-pace { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-small); }
+.slideshow-speed { width: 140px; accent-color: var(--accent); }
+
 /* What is hidden (today-hidden.js), a dialog of the page's. */
 .today-hidden-body { padding: 8px 24px 20px; overflow-y: auto; }
 .today-hidden-body h3 { margin: 14px 0 6px; font-size: var(--text-small); color: var(--text-secondary); }

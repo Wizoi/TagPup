@@ -2,8 +2,9 @@
  * The phone's Collections (docs/plans/collections.md, cut 3): a tab of its own, the person's collections in this library
  * (GET /api/collections), a tile each with its cover, name and count. A tile opens the collection as a place of the screen
  * (`{id}`), a step of history, so Back returns to the list: its folders as tiles that open the live folder, with its
- * subfolders, in the Grid (a folder renamed or gone is marked Missing and does not open), then its photos, PAGE at a time
- * with Show more; a photo opens the slideshow there (web/common/slideshow.js), and Slideshow shows them all from the first.
+ * subfolders, in the Grid (a folder renamed or gone is marked Missing and does not open; its photos are not listed again:
+ * the folder is one live entry), then the photos added on their own (`held`), PAGE at a time with Show more; a photo
+ * opens the slideshow there (web/common/slideshow.js), and Slideshow shows all of it, folders' photos too, from the first.
  * Share, the owner's, opens the desktop's sheets (web/common/collection-members.js: family members, and from there the
  * public link, share-sheet.js; Favorites' is the public link alone); Edit puts a Remove on each folder and each photo the
  * person may take out (the server's `removable`: the owner's every item of its own, a member's what they added; one there
@@ -158,7 +159,7 @@ function photoTile(card) {
 function showMore() {
     const { reply, shown } = state.collections;
     const wanted = stillNewest(state.collections, stillShown());
-    const ids = reply ? reply.ids.slice(shown, shown + PAGE) : [];
+    const ids = reply ? reply.held.slice(shown, shown + PAGE) : [];
     const more = byId('collections-more');
     more.classList.add('hidden');
     if (!ids.length) return Promise.resolve(false);
@@ -167,7 +168,7 @@ function showMore() {
         say(openedSaid(reply));   // a failed Show more before this one said so, with Try again
         state.collections.shown = shown + ids.length;
         byId('collections-photos').append(...cards.map(photoTile));
-        more.classList.toggle('hidden', state.collections.shown >= reply.ids.length);
+        more.classList.toggle('hidden', state.collections.shown >= reply.held.length);
         return true;
     }, err => {
         if (!wanted()) return false;

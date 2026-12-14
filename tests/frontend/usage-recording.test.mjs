@@ -16,6 +16,7 @@ import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { makeUsage, SEEN_AFTER_MS } from "../../web/common/usage.js";
 import { SLIDE_MS } from "../../web/common/today-treatment.js";
+import { WAIT_MS } from "../../web/common/slideshow.js";
 import { loadApp, FakeServer, flush, click, closeAllApps, testClock, advance, intersect, answer, REPO_ROOT } from "./harness.mjs";
 import { PHONE_PAGE, el, settle } from "./phone-page.mjs";
 
@@ -202,10 +203,11 @@ describe("the pages besides the grid count what they show", () => {
     const kite = [...document.querySelectorAll("#recent-list .recent-card")].find((each) => each.dataset.path.endsWith("Kite day"));
     click(window, [...kite.querySelectorAll("button")].find((button) => button.textContent === "Slideshow"));
     await flush(window, 8);                    // frame 1: photo 3, over the stage
-    await advance(window, SLIDE_MS);           // frame 2: photo 2; the stage turning behind it counts nothing
+    // No copy loads here: each frame waits WAIT_MS past its time for the next one's copy, then shows it anyway.
+    await advance(window, SLIDE_MS + WAIT_MS); // frame 2: photo 2; the stage turning behind it counts nothing
     await flush(window);
     hideTab(window, true);                     // 2's view closed and sent
-    await advance(window, SLIDE_MS);           // frame 3 (photo 3 again) drawn in the hidden tab
+    await advance(window, SLIDE_MS + WAIT_MS); // frame 3 (photo 3 again) drawn in the hidden tab
     await flush(window);
     assert.deepEqual(reported(server).opened, [3, 2], "a frame drawn in a hidden tab was counted");
     hideTab(window, false);                    // photo 3 on show: opened now

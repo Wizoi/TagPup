@@ -137,8 +137,8 @@ def _under(native):
 
 
 def _resolved(conn, items):
-    """(ids in the views' order, {item: (native, photos seen under it)}, the photo items no folder item holds, {id:
-    photos.taken}) of a
+    """(ids in the views' order, {item: (native, photos seen under it)}, the photo items no folder item holds (in the views'
+    order too: a collection open lists them, its folders as one live entry each), {id: photos.taken}) of a
     collection's items, on the library's connection `conn` (a viewer's withholds): the photo items the library has, and
     each folder's photos with its subfolders, each read once, of ids and dates alone, and put in order once."""
     photos = _photo_items(conn, items)
@@ -149,9 +149,10 @@ def _resolved(conn, items):
         folders[item] = (native, len(found))
         taken.update(found)
     within = _within([native for native, _count in folders.values() if native])
-    alone = [photo_id for kind, photo_id, _folder in items
-             if kind == store.PHOTO and photo_id in photos and not within(photos[photo_id][0])]
-    return view_store.in_taken_order(taken), folders, alone, taken
+    alone = {photo_id for kind, photo_id, _folder in items
+             if kind == store.PHOTO and photo_id in photos and not within(photos[photo_id][0])}
+    ordered = view_store.in_taken_order(taken)
+    return ordered, folders, [photo_id for photo_id in ordered if photo_id in alone], taken
 
 
 def resolved(library, items, withheld=None):
@@ -291,8 +292,8 @@ def kept(library, items, photo_ids, withheld=None):
 
 
 def opened(library, owner, collection_id, withheld=None):
-    """{id, name, ids, total, held: the photo items among `ids` that no folder item holds (Remove is theirs; one a folder
-    item holds too is there through the folder), folders: [{item: as held, what remove names, folder:
+    """{id, name, ids, total, held: the photo items among `ids` that no folder item holds, in the order of `ids` (the
+    photos a collection open lists; Remove is theirs; one a folder item holds too is there through the folder), folders: [{item: as held, what remove names, folder:
     native (as held when its root is gone), name, count, missing, added_by, removable}] in the order added, role: the
     asker's ('owner', 'add' or 'view'), owner: the owner's name, removable: the ids of `held` the asker may take out,
     added_by: {photo id of `held`: the name of who added it} for those someone other than the owner added, members: how

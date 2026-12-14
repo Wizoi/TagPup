@@ -76,13 +76,14 @@ describe("Collections on the phone", () => {
     assert.deepEqual(ctx.names(), ["Regatta", "Old pier"]);
     assert.ok(ctx.tile("Old pier").disabled, "a folder gone opens");
     assert.match(ctx.tile("Old pier").textContent, /Missing/);
-    assert.equal(ctx.photos().length, 2);
+    assert.equal(ctx.photos().length, 1, "Photo 8, there through the folder Regatta, was listed flat beside the folder");
     assert.ok(ctx.photos().every((photo) => observed(ctx.window).includes(photo)), "the photos are not counted");
 
-    await ctx.press(ctx.photos()[1]);
+    await ctx.press(ctx.photos()[0]);
     const show = ctx.document.querySelector(".slideshow");
     assert.ok(show && show.classList.contains("active"), "a photo did not open the slideshow");
-    assert.match(show.querySelector(".slideshow-said").textContent, /Harbour summer · 2 of 2/);
+    assert.match(show.querySelector(".slideshow-said").textContent, /Harbour summer · 1 of 2/,
+      "the slideshow shows all of it, the folder's photo too");
 
     await ctx.press(el(ctx, "bar-back"));
     assert.ok(!show.classList.contains("active"), "Back left the slideshow open");
@@ -127,13 +128,12 @@ describe("Collections on the phone", () => {
     const removes = () => [...ctx.document.querySelectorAll(".collections-remove")];
     const screen = ctx.document.querySelector(".collections-screen");
     assert.ok(!screen.classList.contains("editing"), "Edit on before it was pressed");
-    assert.equal(removes().length, 3, "a Remove on each folder and each photo held of its own (Photo 8 is there through a folder)");
+    assert.equal(removes().length, 3, "a Remove on each folder and each photo held of its own");
     await ctx.press(el(ctx, "collections-edit"));
     assert.ok(screen.classList.contains("editing"));
     assert.equal(el(ctx, "collections-edit").textContent, "Done");
     const photo7 = ctx.photos()[0].parentElement.querySelector(".collections-remove");
     assert.ok(photo7, "Photo 7, held of its own, offers no Remove");
-    assert.equal(ctx.photos()[1].parentElement.querySelector(".collections-remove"), null, "a photo there through a folder offered Remove");
     await ctx.press(photo7);
     assert.deepEqual(ctx.server.lastBody("/api/collections/remove"), { id: 1, photos: [7] });
     assert.ok(screen.classList.contains("editing"), "a Remove turned Edit off");

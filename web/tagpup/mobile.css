@@ -2065,13 +2065,14 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
 }
 
 /* The slideshow (web/common/slideshow.js) over the whole page, on the photo's canvas: the desktop's look (today.css's
-   .today-lightbox) is not linked here, so its frame is given here, the arrows at the sides and Close at the top. */
+   .today-lightbox) is not linked here, so its frame is given here: each half of the screen steps back or on (the photo
+   over them letting taps through), its pace (Pause, the speed slider) below it, Close at the top. */
 .slideshow {
     position: fixed;
     inset: 0;
     z-index: 50;
     display: none;
-    grid-template-columns: 3rem 1fr 3rem;
+    grid-template-columns: 1fr;
     align-items: center;
     justify-items: center;
     background: var(--photo-canvas);
@@ -2083,15 +2084,65 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
 }
 
 .slideshow .today-lb-figure {
+    position: relative;
     display: grid;
     justify-items: center;
     gap: 0.75rem;
     margin: 0;
+    pointer-events: none;
+}
+
+.slideshow .slideshow-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.75rem;
+    pointer-events: auto;
+}
+
+.slideshow-side {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 50%;
+    display: flex;
+    align-items: center;
+    padding: 0 0.5rem;
+    color: inherit;
+    background: none;
+    border: none;
+}
+
+.slideshow-prev {
+    left: 0;
+    justify-content: flex-start;
+}
+
+.slideshow-next {
+    right: 0;
+    justify-content: flex-end;
+}
+
+.slideshow-side .today-lb-button {
+    opacity: 0.55;
+}
+
+.slideshow-pace {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: var(--text-small);
+}
+
+.slideshow-speed {
+    width: 8rem;
+    accent-color: var(--accent);
 }
 
 .slideshow .today-lb-pic img {
     display: block;
-    max-width: calc(100vw - 6rem);
+    max-width: 100vw;
     max-height: 76vh;
     object-fit: contain;
 }
