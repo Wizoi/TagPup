@@ -12,6 +12,12 @@ remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder ite
 path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
 keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
 
+Shared collections (docs/plans/shared-collections.md): GET /api/collections/members?id= (who the asker's own collection
+is shared with, and the family accounts it may be shared with, each by account id and name, never a login) and POST
+/api/collections/members {id, person: an account id, role: "view" | "add" | null} (null takes them off), the owner's alone; who may do what with a collection is the service's
+one check (collections._may), so every route above answers a member as their role allows. A member's opened reply has
+no `link`: public links are the owner's.
+
 A person's Favorites (docs/plans/favorites.md): GET /api/collections/favorites?ids= (which of those photos are hearted,
 up to /api/library/cards' cap) and POST /api/collections/favorite {ids, on} (hearted or not, their Favorites made by the
 first heart), each the asker's own as every collection is.
@@ -84,6 +90,19 @@ def collection_favorite():
                                                   withheld=state.withheld()))
 
 
+@routes.get("/api/collections/members")
+def collection_members():
+    """Who the asker's own collection is shared with, and who it may be shared with."""
+    return _answered(lambda: collections.members(state.require(), actor.login(), _id(request.args.get("id"))))
+
+
+@routes.post("/api/collections/members")
+def collection_member():
+    """An account made a member of the asker's own collection, with a role, or taken off (role null)."""
+    return _answered(lambda: collections.set_member(state.require(), actor.login(), _id(_body().get("id")),
+                                                    _body().get("person"), _body().get("role")))
+
+
 @routes.post("/api/collections/create")
 def collection_create():
     return _answered(lambda: collections.create(state.require(), actor.login(), _body().get("name")))
@@ -108,4 +127,4 @@ def collection_add():
 @routes.post("/api/collections/remove")
 def collection_remove():
     return _answered(lambda: collections.remove(state.require(), actor.login(), _id(_body().get("id")),
-                                                _body().get("photos"), _body().get("item")))
+                                                _body().get("photos"), _body().get("item"), withheld=state.withheld()))

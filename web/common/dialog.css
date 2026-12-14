@@ -130,6 +130,11 @@
     gap: 12px;
 }
 
+/* Share with family (web/common/collection-members.js): a person a row, their name and what they may do. */
+.members-sheet .members-row select {
+    min-width: 9em;
+}
+
 .share-address-row,
 .share-actions {
     display: flex;

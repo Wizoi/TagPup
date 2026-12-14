@@ -186,6 +186,9 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     if passcode is not None and passcode != "" and (
             not isinstance(passcode, str) or not PASSCODE_LENGTH[0] <= len(passcode) <= PASSCODE_LENGTH[1]):
         raise Refused(PASSCODE)
+    # The owner's alone, asked before anything of it is read: a member may look at it, never publish it
+    # (docs/plans/shared-collections.md).
+    collections.must_own(library, owner, collection_id)
     passcode_hash = accounts.hash_password(passcode) if passcode else None
     frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, hidden_tag(library)))
     if not frozen:

@@ -65,6 +65,7 @@ class TheAdminSeesTheShareSheetInABrowser(InABrowser):
         self.assertEqual("https://%s/s/" % PUBLIC_NAME, self.address[:-43])
         page = self.here("/library/#collections", DESKTOP)
         page.locator("#collections-page .recent-card button", has_text="Share").first.click()
+        page.locator(".members-sheet button", has_text="Public link...").click()   # Share with family first
         code, _sheet = self.sheet_shown(page)
         self.assertEqual((200, 200), (round(code["width"]), round(code["height"])))
 
@@ -75,6 +76,7 @@ class TheAdminSeesTheShareSheetInABrowser(InABrowser):
         page.locator("button", has_text="Collections").first.click()
         page.locator("button", has_text="Beach").first.click()
         page.locator("#collections-share").click()
+        page.locator(".members-sheet button", has_text="Public link...").click()
         code, sheet = self.sheet_shown(page)
         self.assertEqual("fixed", page.locator(".share-sheet").evaluate("e => getComputedStyle(e).position"),
                          "the sheet framed over the page, not laid under the tabs")

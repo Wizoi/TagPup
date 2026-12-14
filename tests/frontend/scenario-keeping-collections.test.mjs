@@ -23,17 +23,17 @@ const KEPT = [
   { id: 2, name: "Kite days", count: 1, cover: null, holding: 0 },
 ];
 const OPENED = {
-  1: { id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7], folders: [
-    { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false },
-    { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true }] },
-  2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], folders: [] },
-  3: { id: 3, name: "Lantern walk", ids: Array.from({ length: 130 }, (_, i) => 1000 + i), total: 130, held: [1000], folders: [] },
+  1: { id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7], removable: [7], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [
+    { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false, removable: true, added_by: null },
+    { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true, removable: true, added_by: null }] },
+  2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], removable: [9], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
+  3: { id: 3, name: "Lantern walk", ids: Array.from({ length: 130 }, (_, i) => 1000 + i), total: 130, held: [1000], removable: [1000], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 const cardsOf = (url) => ({ cards: asked(url, "ids").split(",").map(Number)
   .map((id) => ({ id, thumb: `/api/photo-thumb?id=${id}&v=1`, mtime: 1, media: "photo", title: `Photo ${id}` })) });
 
-async function open(t, { library = "birch-lane", listed = { collections: KEPT } } = {}) {
+async function open(t, { library = "birch-lane", listed = { shared: [], collections: KEPT } } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane", "rowan-st"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
@@ -85,7 +85,7 @@ describe("Collections, the page", () => {
 
   test("deleting Favorites says every photo in it is no longer a favorite, and the hearts are read again", async (t) => {
     const favorites = { id: 4, name: "Favorites", count: 3, cover: null, favorites: true };
-    const ctx = await open(t, { listed: { collections: [favorites, ...KEPT] } });
+    const ctx = await open(t, { listed: { shared: [], collections: [favorites, ...KEPT] } });
     ctx.server.first("/api/collections/delete", { changed: 1 });
     const dialogs = answerDialogs(ctx, () => true);
     await ctx.press(ctx.button("Favorites", "Delete"));
@@ -96,7 +96,7 @@ describe("Collections, the page", () => {
   });
 
   test("Remove after Show more keeps as many photos shown", async (t) => {
-    const ctx = await open(t, { listed: { collections: [...KEPT, { id: 3, name: "Lantern walk", count: 130, cover: null }] } });
+    const ctx = await open(t, { listed: { shared: [], collections: [...KEPT, { id: 3, name: "Lantern walk", count: 130, cover: null }] } });
     await ctx.press(ctx.card("Lantern walk").querySelector(".recent-cover"));
     await ctx.press(ctx.document.getElementById("collections-more"));
     assert.equal(ctx.names().length, 120);
@@ -140,7 +140,7 @@ describe("Collections, adding from the panel", () => {
     const ctx = await loadViewPage(t, { search: "?view=all", ...(ids ? { ids } : {}) });
     ctx.server.first("/api/collections/add", () => ({ added: 1 }));   // not the 2 sent: the page says the server's count
     ctx.server.first("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }));
-    ctx.server.first(LIST, (url) => ({ collections: KEPT.map((kept) => ({ ...kept, holding: url.includes("photos=") && kept.id === 1 ? 1 : 0 })) }));
+    ctx.server.first(LIST, (url) => ({ shared: [], collections: KEPT.map((kept) => ({ ...kept, holding: url.includes("photos=") && kept.id === 1 ? 1 : 0 })) }));
     ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
     ctx.said = () => ctx.document.getElementById("selection-collections-said").textContent;
     ctx.dialogs.answer = answerWith;
@@ -216,7 +216,7 @@ describe("Collections, adding a folder from its Actions menu", () => {
     const ctx = await loadViewPage(t, { search, ...page });
     ctx.server.first("/api/collections/add", () => ({ added }));
     ctx.server.first("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }));
-    ctx.server.first(LIST, () => ({ collections: KEPT.map(({ id, name }) => ({ id, name, holding: 0 })) }));
+    ctx.server.first(LIST, () => ({ shared: [], collections: KEPT.map(({ id, name }) => ({ id, name, holding: 0 })) }));
     ctx.adds = () => ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body);
     ctx.item = ctx.document.getElementById("btn-collect-folder");
     ctx.dialogs.answer = answerWith;

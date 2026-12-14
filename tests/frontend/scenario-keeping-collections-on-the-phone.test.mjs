@@ -24,10 +24,10 @@ const KEPT = [
   { id: 2, name: "Kite days", count: 1, cover: null },
 ];
 const OPENED = {
-  1: { id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7], folders: [
-    { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false },
-    { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true }] },
-  2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], folders: [] },
+  1: { id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7], removable: [7], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [
+    { item: "@pictures/Regatta", folder: "D:\\Pictures\\Regatta", name: "Regatta", count: 1, missing: false, removable: true, added_by: null },
+    { item: "@pictures/Old pier", folder: "D:\\Pictures\\Old pier", name: "Old pier", count: 0, missing: true, removable: true, added_by: null }] },
+  2: { id: 2, name: "Kite days", ids: [9], total: 1, held: [9], removable: [9], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [] },
 };
 const param = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 const cardsOf = (url) => ({ cards: param(url, "ids").split(",").map(Number).map((id) => phoneCard(id, { title: `Photo ${id}` })) });
@@ -36,10 +36,11 @@ async function phone(t) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
     .on("/api/collections/photos", (url) => OPENED[param(url, "id")])
+    .on("/api/collections/members", { members: [], family: [] })
     .on("/api/collections/add", () => ({ added: 0 }))   // not the 1 sent: the page says the server's count
     .on("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }))
     .on("/api/collections/remove", { removed: 1 })
-    .on(LIST, (url) => ({ collections: url.includes("photos=")
+    .on(LIST, (url) => ({ shared: [], collections: url.includes("photos=")
       ? KEPT.map((kept) => ({ id: kept.id, name: kept.name, holding: kept.id === 1 ? 1 : 0 })) : KEPT }))
     .on("/api/library/ids", () => ({ ids: [1, 2, 3], total: 3, of: 3, videos: [] }))
     .on("/api/library/cards", cardsOf)
@@ -131,8 +132,8 @@ describe("Collections on the phone", () => {
     const ctx = await phone(t);
     let release = null;
     // The first list read is slow; every later one answers at once.
-    ctx.server.first(LIST, () => (release ? { collections: KEPT }
-      : new Promise((resolve) => { release = () => resolve({ collections: [KEPT[1]] }); })));
+    ctx.server.first(LIST, () => (release ? { shared: [], collections: KEPT }
+      : new Promise((resolve) => { release = () => resolve({ shared: [], collections: [KEPT[1]] }); })));
     await ctx.press(tab(ctx, "collections"));
     await ctx.press(tab(ctx, "today"));
     release();
@@ -187,7 +188,7 @@ describe("The phone's add sheet", () => {
   test("Add to... read slowly, with another photo shown by then, asks nothing and adds nothing", async (t) => {
     const ctx = await onPhoto(t, () => "2");
     let release = null;
-    ctx.server.first(LIST, () => new Promise((resolve) => { release = () => resolve({ collections: KEPT }); }));
+    ctx.server.first(LIST, () => new Promise((resolve) => { release = () => resolve({ shared: [], collections: KEPT }); }));
     click(ctx.window, el(ctx, "photo-collect"));
     await settle(ctx);
     await ctx.press(el(ctx, "bar-back"));
@@ -279,7 +280,7 @@ describe("The phone's heart", () => {
     await ctx.press(tab(ctx, "browse"));
     await ctx.press(el(ctx, "browse-favorites"));
     assert.deepEqual(ctx.toasts(), ["No favorites yet: tap the heart on a photo to add it."]);
-    ctx.server.first(LIST, () => ({ collections: [{ id: 2, name: "Favorites", holding: 0, favorites: true }] }));
+    ctx.server.first(LIST, () => ({ shared: [], collections: [{ id: 2, name: "Favorites", holding: 0, favorites: true }] }));
     await ctx.press(el(ctx, "browse-favorites"));
     assert.deepEqual(shown(ctx), ["collections"]);
     assert.equal(el(ctx, "collections-heading").textContent, "Kite days", "the collection the light read marked");

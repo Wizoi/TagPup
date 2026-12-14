@@ -713,7 +713,7 @@ export class FakeServer {
         || (/\/api\/me(\?|$)/.test(url) ? { body: { success: true, this_pc: true, role: "admin", can: ["view", "contribute", "admin", "this-pc"] }, status: 200 } : undefined)
         || (/api\/today\?/.test(url) ? { body: structuredClone(NOTHING_TODAY), status: 200 } : undefined)
         // The selection panel's Collections (collections-add.js): a person with none, unless a test answers it.
-        || (/\/api\/collections(\?|$)/.test(url) ? { body: { success: true, collections: [] }, status: 200 } : undefined)
+        || (/\/api\/collections(\?|$)/.test(url) ? { body: { success: true, collections: [], shared: [] }, status: 200 } : undefined)
         // Which cards are hearted (favorite.js): none, unless a test answers it.
         || (/\/api\/collections\/favorites\?/.test(url) ? { body: { success: true, hearted: [] }, status: 200 } : undefined);
       const headers = (route && route.headers) || {};

@@ -2034,6 +2034,15 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     grid-column: 1 / -1;
 }
 
+/* Shared with me (docs/plans/shared-collections.md): a heading across the list, before the collections others share. */
+.collections-list > .collections-group {
+    grid-column: 1 / -1;
+    margin: 0.75rem 0 0;
+    font-size: var(--text-body);
+    font-weight: var(--weight-strong);
+    color: var(--text-secondary);
+}
+
 .collections-list > .collections-item:first-child > .today-tile {
     aspect-ratio: 4 / 3;
 }

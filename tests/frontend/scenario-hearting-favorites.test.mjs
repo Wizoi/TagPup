@@ -84,7 +84,7 @@ describe("Favorites, the desktop's heart", () => {
     const reads = () => ctx.server.urls().filter((u) => FAVORITES.test(u)).length;
     const before = reads();
     ctx.dialogs.answer = (question) => (question.title === "Add to a collection" ? "1" : true);
-    ctx.server.first(/\/api\/collections(\?|$)/, { collections: [{ id: 1, name: "Favorites", holding: 0, favorites: true }] });
+    ctx.server.first(/\/api\/collections(\?|$)/, { shared: [], collections: [{ id: 1, name: "Favorites", holding: 0, favorites: true }] });
     for (const id of [12, 14]) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
     await ctx.settle(400);
     ctx.document.getElementById("btn-collections-add").click();

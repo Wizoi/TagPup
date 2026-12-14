@@ -4,9 +4,13 @@
  * (`{id}`), a step of history, so Back returns to the list: its folders as tiles that open the live folder, with its
  * subfolders, in the Grid (a folder renamed or gone is marked Missing and does not open), then its photos, PAGE at a time
  * with Show more; a photo opens the slideshow there (web/common/slideshow.js), and Slideshow shows them all from the first.
- * Share opens the desktop's sheet (web/common/share-sheet.js); Edit puts a Remove on each folder and each photo the person
- * put there (one there through a folder is the folder's), and a Remove reads the collection again, as many photos shown.
- * Renaming and deleting a collection are the desktop's.
+ * Share, the owner's, opens the desktop's sheets (web/common/collection-members.js: family members, and from there the
+ * public link, share-sheet.js; Favorites' is the public link alone); Edit puts a Remove on each folder and each photo the
+ * person may take out (the server's `removable`: the owner's every item of its own, a member's what they added; one there
+ * through a folder is the folder's), and a Remove reads the collection again, as many photos shown. Renaming and deleting
+ * a collection are the desktop's. Shared with me (docs/plans/shared-collections.md) lists after the person's own those
+ * others share with them, with the owner's name; one opened says whose it is, and anything someone other than the owner
+ * added says "Added by".
  *
  * Only the reply to the last ask is drawn, and only while the Collections screen is shown at the place it was asked for:
  * a reply landing after another tab, or another collection, was opened is dropped. Leaving the screen closes the slideshow.
@@ -34,6 +38,7 @@ import { photoShown } from './mobile-photo.js';
 import { toast } from './mobile-edit.js';
 import { PAGE, addAsked, addedSaid, favoriteSaid, heartedPath, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
 import { shareCollection } from './common/share-sheet.js';
+import { shareWithFamily } from './common/collection-members.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -78,6 +83,7 @@ function heading(title, reply) {
     state.collections.shown = 0;
     byId('collections-heading').textContent = title;
     byId('collections-actions').classList.toggle('hidden', !reply);
+    byId('collections-share').classList.toggle('hidden', !reply || reply.role !== 'owner');
     byId('collections-more').classList.add('hidden');
     replaceContent(byId('collections-photos'));
     if (reply) heldChanged(reply);
@@ -87,7 +93,7 @@ function heading(title, reply) {
  * (a folder, or a photo of its own; one there through a folder is the folder's to take out). */
 function heldChanged(reply) {
     byId('collections-slideshow').classList.toggle('hidden', !reply.ids.length);
-    const removable = reply.held.length > 0 || reply.folders.length > 0;
+    const removable = reply.removable.length > 0 || reply.folders.some(item => item.removable);
     if (!removable) state.collections.editing = false;
     byId('collections-edit').classList.toggle('hidden', !removable);
     editingShown();
@@ -119,19 +125,28 @@ function removeItem(body) {
             err => toast(failureSaid(err, 'It could not be taken out: the server did not answer.')));
 }
 
-function drawList({ collections }) {
+const collectionTile = (kept, count) => tile(kept.name, count, {
+    cover: kept.cover, glyph: kept.cover ? null : icon('photo'), open: () => openScreen('collections', { id: kept.id }),
+});
+
+function drawList({ collections, shared }) {
     heading('Collections', null);
-    if (!collections.length) say('No collection yet: add a photo to one from its Add to...');
-    replaceContent(byId('collections-list'), ...collections.map(kept =>
-        tile(kept.name, countSaid(kept.count), {
-            cover: kept.cover, glyph: kept.cover ? null : icon('photo'), open: () => openScreen('collections', { id: kept.id }),
-        })));
+    if (!collections.length && !shared.length) say('No collection yet: add a photo to one from its Add to...');
+    replaceContent(byId('collections-list'), ...collections.map(kept => collectionTile(kept, countSaid(kept.count))),
+        ...(shared.length ? [buildElement('h3', { className: 'collections-group', text: 'Shared with me' }),
+            ...shared.map(kept => collectionTile(kept, `${countSaid(kept.count)} · ${kept.owner}'s`))] : []));
 }
 
-/** A folder of the collection, live: its photos and its subfolders' in the Grid. */
-const folderTile = (item) => removable(tile(item.name, item.missing ? 'Missing: renamed or gone' : countSaid(item.count), {
-    glyph: icon('folder'), open: item.missing ? null : () => openScreen('grid', viewOf({ kind: 'folder', value: item.folder, recursive: true })),
-}), { item: item.item }, item.name);
+/** "Added by Wren Holloway", after a count, for an item someone other than its owner added. */
+const withAdder = (count, name) => (name ? `${count ? `${count} · ` : ''}Added by ${name}` : count);
+
+/** A folder of the collection, live: its photos and its subfolders' in the Grid; Remove when the person may take it out. */
+function folderTile(item) {
+    const made = tile(item.name, withAdder(item.missing ? 'Missing: renamed or gone' : countSaid(item.count), item.added_by), {
+        glyph: icon('folder'), open: item.missing ? null : () => openScreen('grid', viewOf({ kind: 'folder', value: item.folder, recursive: true })),
+    });
+    return item.removable ? removable(made, { item: item.item }, item.name) : buildElement('div', { className: 'collections-item' }, [made]);
+}
 
 /** A photo of the collection open: the slideshow from it; under Edit, a Remove when the person put it there itself. */
 function photoTile(card) {
@@ -140,7 +155,9 @@ function photoTile(card) {
     made.append(buildElement('img', { attrs: { alt: '', loading: 'lazy', decoding: 'async', src: api.image(card.thumb) } }));
     usage.watch(made, card.id);
     made.addEventListener('click', () => openSlideshow(reply.ids, Math.max(0, reply.ids.indexOf(card.id)), { label: reply.name }));
-    return reply.held.includes(card.id) ? removable(made, { photos: [card.id] }, card.title || 'this photo')
+    const adder = reply.added_by[card.id];
+    if (adder) made.title = withAdder('', adder);
+    return reply.removable.includes(card.id) ? removable(made, { photos: [card.id] }, card.title || 'this photo')
         : buildElement('div', { className: 'collections-item' }, [made]);
 }
 
@@ -173,7 +190,8 @@ const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collection
  * Remove). */
 function drawOpened(reply, keep = PAGE) {
     heading(reply.name, reply);
-    if (!reply.ids.length && !reply.folders.length) say('Nothing in this collection yet.');
+    const whose = reply.role === 'owner' ? '' : `${reply.owner}'s collection: you can ${reply.role === 'add' ? 'add to it' : 'look at it'}.`;
+    say([whose, !reply.ids.length && !reply.folders.length ? 'Nothing in this collection yet.' : ''].filter(Boolean).join(' '));
     replaceContent(byId('collections-list'), ...reply.folders.map(folderTile));
     return showUpTo(keep);
 }
@@ -254,7 +272,9 @@ export function wireCollections() {
     });
     byId('collections-share').addEventListener('click', () => {
         const { reply } = state.collections;
-        if (reply) shareCollection({ id: reply.id, name: reply.name });
+        if (!reply) return null;
+        const kept = { id: reply.id, name: reply.name };
+        return reply.favorites ? shareCollection(kept) : shareWithFamily(kept);
     });
     byId('collections-edit').addEventListener('click', () => {
         state.collections.editing = !state.collections.editing;
