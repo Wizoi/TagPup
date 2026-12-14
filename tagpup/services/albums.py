@@ -67,6 +67,8 @@ SHELF_TAKEN = "There is a shelf named %s already"
 TOO_MANY_SHELVES = "A library has at most %d shelves: delete one first"
 SHELVES_CHANGED = "The shelves changed in another window: read them again"
 NOT_IN_ALBUM = "Choose a photo of the album"
+PASSCODE_AT_PUBLISH = ("A passcode is kept only by a published Passcode album: publish it, or clear the passcode to "
+                       "save.")
 NO_DOWNLOAD = "This album is not offered for download"
 
 #: The header's styles (full: the default, owner 2026-12-14), who may see an album (family alone, or also anyone holding
@@ -248,6 +250,8 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
         if publish:
             count += store.set_published(conn, collection_id, now, now)
         album = store.album(conn, key, collection_id)
+        if passcode is not share_links.KEEP and (album["published_at"] is None or album["visibility"] != "passcode"):
+            raise Refused(PASSCODE_AT_PUBLISH)   # nowhere to keep it: refused in the write, never dropped unsaid
         linked, dropped = _keep_link(conn, library, album, passcode, now)
         return count + linked, album["published_at"] is not None, dropped
     changed, published, dropped = store.write(collections.file_of(library), saved)
