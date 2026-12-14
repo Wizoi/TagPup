@@ -22,7 +22,8 @@ import { countSaid } from './format.js';
 import { albumHash, albumPath, albumsById, askAlbums, drawAlbum, readAlbums, readMore, sayAlbums, sendAlbums } from './album-page.js';
 
 const STYLES = Object.freeze([['full', 'Full'], ['fade', 'Fade'], ['color', 'Color']]);
-const SWITCHES = Object.freeze([['slideshow', 'Slideshow', 'play'], ['people', 'People', 'people'], ['download', 'Download', 'download']]);
+const SWITCHES = Object.freeze([['slideshow', 'Slideshow', () => icon('play')], ['people', 'People', () => icon('people')],
+    ['download', 'Download', () => icon('download')]]);
 const SEEN_BY = Object.freeze([
     ['family', 'Family', 'Everyone signed in to this library. Not listed anywhere else, never searchable.'],
     ['unlisted', 'Unlisted link', 'Anyone with the link sees this album only. Coming with album links.'],
@@ -241,7 +242,7 @@ function drawEditor() {
     });
     const switches = SWITCHES.map(([name, words, picture]) => {
         const made = buildElement('button', { className: 'album-switch', attrs: { type: 'button', role: 'switch', 'aria-checked': String(Boolean(draft[name])) } },
-            [icon(picture), words, buildElement('span', { className: 'album-switch-knob' })]);
+            [picture(), words, buildElement('span', { className: 'album-switch-knob' })]);
         made.addEventListener('click', () => {
             set(name, !draft[name]);
             made.setAttribute('aria-checked', String(Boolean(draft[name])));
