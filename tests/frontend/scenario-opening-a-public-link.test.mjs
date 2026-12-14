@@ -185,3 +185,12 @@ test('a picture answered 409 (the album changed since the page read it) reads th
     assert.equal(asked.filter(url => url.endsWith('/data')).length, 2, 'the album read again once');
     assert.ok(asked.some(url => url.endsWith('/i/1?v=new')), 'the header asked at the new version');
 });
+
+test("a passcode link's card shows a door picture only when its 401 says it has one (an album's)", async (t) => {
+    for (const [said, door] of [[{}, false], [{ 'X-Share-Door': '1' }, true]]) {
+        const { window } = await openedPage(t, () => ({ status: 401, ok: false, headers: headers(said), text: async () => '' }));
+        assert.equal(window.document.getElementById('share-passcode').hidden, false, 'the card asks the passcode');
+        assert.equal(Boolean(window.document.getElementById('share-door').getAttribute('src')), door,
+            door ? "an album's door" : "a collection's link asks no /door");
+    }
+});

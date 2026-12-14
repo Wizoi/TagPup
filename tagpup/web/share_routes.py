@@ -70,6 +70,8 @@ NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only t
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 
 _TOKEN_IN_PATH = re.compile(r"^(/s/)[^/?]*")
+#: Said beside a passcode link's 401 when it has a door picture (an album's), so the page asks /door for no other.
+DOOR_HEADER = "X-Share-Door"
 
 
 def as_logged(path):
@@ -108,14 +110,18 @@ def _held():
 
 def _link(token, unlocked=True):
     """(the live Link, None) or (None, the answer refusing it): with `unlocked`, a passcode link only to a browser
-    holding its pass."""
+    holding its pass; an album's 401 says it has a door picture (DOOR_HEADER)."""
+    link = None
     try:
         link = share_links.lookup(tagpup_config.data_dir(), token, _address())
         if unlocked:
             share_links.let_in(tagpup_config.data_dir(), link, _held())
         return link, None
     except _REFUSED as why:
-        return None, _refusal(why)
+        refusal = _refusal(why)
+        if link is not None and link.live and isinstance(why, share_links.Closed):
+            refusal.headers[DOOR_HEADER] = "1"
+        return None, refusal
 
 
 @public.after_app_request

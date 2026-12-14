@@ -272,7 +272,9 @@ class AStrangerOpensAnAlbumsLink(Collections):
     def test_a_frozen_links_door_is_404_and_a_passcode_albums_door_is_kept(self):
         made = share_links.make(self.library, "warden", self.shore_days, passcode=PASSCODE)
         self.assertEqual(404, self.open(made["path"] + "/door").status_code, "a collection's link has no door")
+        self.assertIsNone(self.open(made["path"] + "/data").headers.get("X-Share-Door"), "so its page asks none")
         path = self.published(visibility="passcode", passcode=PASSCODE)
+        self.assertEqual("1", self.open(path + "/data").headers.get("X-Share-Door"))
         with mock.patch.object(photos, "public_copy", wraps=photos.public_copy) as copied:
             doors = [self.open(path + "/door") for _ in range(2)]
         self.assertEqual([200, 200], [door.status_code for door in doors])

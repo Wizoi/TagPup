@@ -180,10 +180,11 @@ function start() {
         show('share-ended');
     }
 
-    function askPasscode() {
+    /** The passcode card; `hasDoor` (an album's 401 says so: X-Share-Door), its cover's few pixels behind it. */
+    function askPasscode(hasDoor) {
         closeViewer();
         const door = $('share-door');
-        if (!door.getAttribute('src')) {
+        if (hasDoor && !door.getAttribute('src')) {
             door.addEventListener('load', () => { door.hidden = false; }, { once: true });
             door.src = addresses.door;
         }
@@ -194,7 +195,7 @@ function start() {
     /** What every answer may say of the whole link; true when the page went on to say it. */
     function settled(reply) {
         if (reply.status === 410) ended('This link has ended', 'Ask the person who shared it for a new link.');
-        else if (reply.status === 401) askPasscode();
+        else if (reply.status === 401) askPasscode(reply.headers?.get('X-Share-Door') === '1');
         else return false;
         return true;
     }
