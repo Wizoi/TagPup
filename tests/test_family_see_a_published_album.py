@@ -138,7 +138,7 @@ class FamilySeeAPublishedAlbum(Collections):
         status, body = self.album_post(self.warden, "/shelves", {"op": "create", "name": "Trips" + chr(0x200b)})
         self.assertEqual((400, validation.problem("shelf name", "Trips" + chr(0x200b))), (status, body["error"]))
         for bad in ({"header_style": "neon"}, {"header_y": 101}, {"title": " "}, {"slideshow": "yes"},
-                    {"visibility": "unlisted"}, {"cover": self.ids["Garden/rose.jpg"]}, {"shelves": [7]}):
+                    {"visibility": "public"}, {"cover": self.ids["Garden/rose.jpg"]}, {"shelves": [7]}):
             self.assertEqual(400, self.album_post(self.warden, "/edit", dict(bad, id=shore))[0], bad)
 
     def test_deleting_the_collection_takes_the_album_and_its_shelf_rows_while_its_page_is_open(self):
@@ -326,7 +326,7 @@ class FamilySeeAPublishedAlbum(Collections):
         first = albums.download(self.library, "wren", shore)
         next(iter(first))
         status, body = self.zipped(self.wren, shore)
-        self.assertEqual((400, albums.ONE_DOWNLOAD), (status, body["error"]))
+        self.assertEqual((400, photos_service.ONE_DOWNLOAD), (status, body["error"]))
         self.assertEqual(200, self.zipped(self.tern, shore)[0], "another person's goes")
         first.close()
         self.assertEqual(200, self.zipped(self.wren, shore)[0], "the turn ended with the answer cut")

@@ -26,6 +26,11 @@ id: one album a collection, so two publishes at once make one), a library's shel
 case, in an order) and which shelves each album sits on (`album_shelves`). An album holds no photo: its collection does
 (services.collections.resolved). Written only by tagpup.services.albums. Deleting a collection deletes its album and
 its shelf rows in the same transaction (`delete`).
+
+Version 5 (docs/plans/albums.md, cut 4): a link may be `live` (`shares.live`), an album's: it holds no items, and its
+photos are its collection's as they are at each answer (tagpup.services.share_links). An album names its one live link
+(`albums.link_share_id`), made when it is published unlisted or with a passcode, revoked when it goes back to family or
+to a draft (tagpup.services.albums).
 """
 import os
 
@@ -38,8 +43,8 @@ FILE = "collections.db"
 
 #: The version the code below reads and writes: 2 added the public links (docs/plans/public-share-links.md), 3 the
 #: members and who added each item (docs/plans/shared-collections.md), 4 the albums and their shelves
-#: (docs/plans/albums.md).
-SCHEMA_VERSION = 4
+#: (docs/plans/albums.md), 5 an album's live link (`shares.live`).
+SCHEMA_VERSION = 5
 
 PHOTO, FOLDER_ITEM = "photo", "folder"
 #: A member's roles: looks at the collection, or adds to it too.
@@ -80,7 +85,7 @@ _TABLES += _MEMBERS
 #: An album of a collection (docs/plans/albums.md): how it is shown -- title, description, the cover and header photo
 #: (NULL: its first photo), the header's vertical crop (0-100) and style, the page's switches -- who may see it
 #: (`visibility`), when it was published (NULL: a draft, its owner's alone), when it last changed, and its live link
-#: (`link_share_id`, a row of `shares`: NULL until the album's links are built). A shelf is a library's, named once
+#: (`link_share_id`, a row of `shares`, live: made when it is published unlisted or with a passcode). A shelf is a library's, named once
 #: without case, in `position` order; an album sits on any number of shelves, in `position` order on each.
 _ALBUMS = (
     """CREATE TABLE albums (collection_id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -97,12 +102,16 @@ _ALBUMS = (
     "CREATE INDEX album_shelves_by_shelf ON album_shelves(shelf_id, position)",
 )
 _TABLES += _ALBUMS
+#: A live link, an album's (version 5): no items, its photos its collection's at each answer.
+_LIVE = ("ALTER TABLE shares ADD COLUMN live INTEGER NOT NULL DEFAULT 0",)
+_TABLES += _LIVE
 #: A file of version 1 brought up to 2: the links' tables added, nothing else touched. 2 to 3: the members' table, and
-#: who added each item, its collection's owner for every item kept before. 3 to 4: the albums' tables, empty.
+#: who added each item, its collection's owner for every item kept before. 3 to 4: the albums' tables, empty. 4 to 5:
+#: every link kept is frozen (live 0).
 _UPGRADES = {2: _SHARES, 3: _MEMBERS + (
     "ALTER TABLE items ADD COLUMN added_by TEXT NOT NULL DEFAULT ''",
     "UPDATE items SET added_by = (SELECT owner FROM collections WHERE collections.id = items.collection_id)",
-), 4: _ALBUMS}
+), 4: _ALBUMS, 5: _LIVE}
 
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
@@ -353,6 +362,16 @@ def set_published(conn, collection_id, published_at, now):
                             "AND published_at IS NOT NULL", (now, collection_id)).rowcount
     return conn.execute("UPDATE albums SET published_at = ?, changed = ? WHERE collection_id = ? AND published_at IS NULL",
                         (published_at, now, collection_id)).rowcount
+
+
+def album_link(conn, collection_id):
+    """The id of the album's live link as last made (it may have ended since), or None."""
+    row = conn.execute("SELECT link_share_id FROM albums WHERE collection_id = ?", (collection_id,)).fetchone()
+    return row[0] if row else None
+
+
+def set_album_link(conn, collection_id, share_id):
+    conn.execute("UPDATE albums SET link_share_id = ? WHERE collection_id = ?", (share_id, collection_id))
 
 
 def shelves(conn, library):

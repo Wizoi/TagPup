@@ -4,7 +4,7 @@
 An album is a layer over ONE collection, keyed by its id: the collection still decides which photos (its photo items and
 its folders, live, through services.collections.resolved, the one resolver), and the album adds how they are shown and
 who may see them. Publishing copies, moves and writes no photo. Every read and write of an album or a shelf is here; the
-file is the home's collections file (tagpup.store.collections, version 4).
+file is the home's collections file (tagpup.store.collections, version 5).
 
 **Who may do what** is asked in ONE place, `_may`: the album's owner -- its collection's -- for every change, when they are
 the admin (`_may_publish`, decision A-1); to take it back to a draft, any admin of the library (its owner may have stopped
@@ -19,8 +19,15 @@ it), and an album holding nothing they may see is not shown to them at all.
 An album holds no photo list, so a photo added to its collection's folder, deleted or hidden is right at the next read
 with no command run; a cover or header photo no longer in the album (as the asker sees it) falls back to its first photo
 at read time, never written. Shelves are a library's, in an order; an album sits on any number, and one on none is
-listed under "More albums". Drafts are their owner's alone. Visibility is `family` only until the album's link is built
-(docs/plans/albums.md, cut 4): `unlisted` and `passcode` are refused until then.
+listed under "More albums". Drafts are their owner's alone.
+
+**The album's link** (cut 4): an album published `unlisted` or `passcode` has one live link (share_links.keep_album_link,
+`albums.link_share_id`), made in the write that publishes it or changes its visibility, so the album and its link never
+disagree: its photos are the collection's as family see them at each answer, never a frozen list. Back to `family` or to
+a draft (unpublish, by its owner or any admin) revokes it in the same write; a new passcode re-hashes it under the same
+address; a passcode album asks for one (share_links.PASSCODE_NEEDED). Its address is shown to its owner, when the admin,
+in `opened` (share_links.address). A link visitor is never told who is in it (decision A-2: share_links.about builds what
+the link's page is told).
 
 **Picked for you** (`suggest`, cut 3): the album's photos best first for its cover and for its header (one scoring, ranked
 twice), from what the library already holds -- the faces the detector is sure of, how sharp and bright the photo's kept grid thumbnail is (a clip's
@@ -34,7 +41,6 @@ library's hidden tag withheld, whoever asks), so a pick written at Publish is on
 import datetime
 import logging
 import math
-import re
 import threading
 
 import numpy as np
@@ -42,7 +48,7 @@ import numpy as np
 from tagpup.core import clustering, validation
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import images
-from tagpup.services import accounts, collections, library_view, photos, selection, thumbnails
+from tagpup.services import accounts, collections, library_view, photos, selection, share_links, thumbnails
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as store
 from tagpup.store import db
@@ -61,24 +67,17 @@ SHELF_TAKEN = "There is a shelf named %s already"
 TOO_MANY_SHELVES = "A library has at most %d shelves: delete one first"
 SHELVES_CHANGED = "The shelves changed in another window: read them again"
 NOT_IN_ALBUM = "Choose a photo of the album"
-NOT_YET = "An album is seen by family only, for now: links come later"
-ONE_DOWNLOAD = "A download of yours is under way: when it has finished, ask again."
 NO_DOWNLOAD = "This album is not offered for download"
 
-#: The header's styles (full: the default, owner 2026-12-14), the visibilities taken now (cut 4 adds the link's two),
-#: and the page's switches, each on by default.
+#: The header's styles (full: the default, owner 2026-12-14), who may see an album (family alone, or also anyone holding
+#: its link, or anyone holding its link and its passcode), and the page's switches, each on by default.
 STYLES = ("full", "fade", "color")
-VISIBILITIES = ("family",)
+FAMILY = "family"
+VISIBILITIES = (FAMILY, "unlisted", "passcode")
 SWITCHES = ("slideshow", "people", "download")
 MOST_SHELVES = 100
 #: What an asker needs: to look at an album, or to take it back to a draft (its owner's, or any admin's).
 VIEW, UNPUBLISH = "view", "unpublish"
-#: The people whose Download is being sent (one at a time each, decision A-3), by login; held in this process alone, so
-#: a restart frees it with the download it cut.
-_downloading = set()
-_downloading_lock = threading.Lock()
-#: What a ZIP's name may not hold on Windows, where it is saved.
-_NOT_IN_A_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 #: Picked for you (`suggest`): for what, and the album's column each fills.
 COVER, HEADER = "cover", "header"
@@ -194,7 +193,7 @@ def _settings(changes):
         found["header_style"] = changes["header_style"]
     if "visibility" in changes:
         if changes["visibility"] not in VISIBILITIES:
-            raise Refused(NOT_YET)
+            raise Refused(ONE_THING)
         found["visibility"] = changes["visibility"]
     for name in SWITCHES:
         if name in changes:
@@ -217,6 +216,7 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
     asker, key = collections.owner_of(asker), library.file_key
     _may_publish(admin)
     settings = _settings(changes)
+    passcode = _passcode(changes.get("passcode"))
     shelves = _shelf_ids(changes["shelves"]) if "shelves" in changes else None
     chosen = {settings[column] for column in ("cover_id", "header_id") if settings.get(column) is not None}
     if chosen:
@@ -247,9 +247,36 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
             count += store.shelve(conn, collection_id, shelves)
         if publish:
             count += store.set_published(conn, collection_id, now, now)
-        return count, store.album(conn, key, collection_id)["published_at"] is not None
-    changed, published = store.write(collections.file_of(library), saved)
+        album = store.album(conn, key, collection_id)
+        linked, dropped = _keep_link(conn, library, album, passcode, now)
+        return count + linked, album["published_at"] is not None, dropped
+    changed, published, dropped = store.write(collections.file_of(library), saved)
+    share_links.forget_pictures(library.folder, dropped)
     return {"id": collection_id, "changed": changed, "published": published}
+
+
+def _passcode(value):
+    """The hash of a passcode typed for the album's link (share_links.PASSCODE_LENGTH), or share_links.KEEP for none
+    typed (the link's own kept)."""
+    if value is None or value == "":
+        return share_links.KEEP
+    if not isinstance(value, str) or not share_links.PASSCODE_LENGTH[0] <= len(value) <= share_links.PASSCODE_LENGTH[1]:
+        raise Refused(share_links.PASSCODE)
+    return accounts.hash_password(value)
+
+
+def _keep_link(conn, library, album, passcode, now):
+    """(links changed, the id of one revoked or None): the album's live link made to match it, in its write `conn`:
+    one while it is published and not `family`, behind `passcode` (a hash, or share_links.KEEP) when it is `passcode`."""
+    collection_id = album["collection_id"]
+    held = store.album_link(conn, collection_id)
+    wanted = album["published_at"] is not None and album["visibility"] != FAMILY
+    now_id, dropped, changed = share_links.keep_album_link(
+        conn, collections.file_of(library), collection_id, album["owner"], held, wanted,
+        passcode if album["visibility"] == "passcode" else None, now)
+    if now_id != held:
+        store.set_album_link(conn, collection_id, now_id)
+    return changed, dropped
 
 
 def _wanted(column, settings, found):
@@ -302,8 +329,13 @@ def unpublish(library, asker, collection_id, admin=False):
 
     def drafted(conn):
         _may(conn, asker, key, collection_id, UNPUBLISH, admin=admin)
-        return store.set_published(conn, collection_id, None, _now())
-    return {"id": collection_id, "changed": store.write(collections.file_of(library), drafted), "published": False}
+        now = _now()
+        count = store.set_published(conn, collection_id, None, now)
+        linked, dropped = _keep_link(conn, library, store.album(conn, key, collection_id), share_links.KEEP, now)
+        return count + linked, dropped
+    changed, dropped = store.write(collections.file_of(library), drafted)
+    share_links.forget_pictures(library.folder, dropped)
+    return {"id": collection_id, "changed": changed, "published": False}
 
 
 def shelves(library, asker, op, shelf=None, name=None, order=None, admin=False):
@@ -597,7 +629,8 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
     the owner), live, mine; to its owner also visibility, published, shelves: [shelf ids], and cover_moved and
     header_moved (the editor's "Picked again": a chosen photo the album no longer holds), collection (its name), saved
     (false: not yet an album, its defaults shown, to the admin -- `admin`, the session's -- of their own collection)}:
-    one album open. NotFound for an album the asker may not see, or one of someone else's holding nothing they may see."""
+    one album open; to its owner when the admin, also `link`: {id, path} of its live link, or null. NotFound for an
+    album the asker may not see, or one of someone else's holding nothing they may see."""
     asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
 
     def read(cursor):
@@ -608,11 +641,12 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
                 raise
             album = _unsaved(cursor, asker, key, collection_id)
         return (album, store.items(cursor, [collection_id])[collection_id],
-                [shelf for shelf, each in store.placed(cursor, key) if each == collection_id])
+                [shelf for shelf, each in store.placed(cursor, key) if each == collection_id],
+                store.album_link(cursor, collection_id))
     found = store.read(collections.file_of(library), read, nothing=None)
     if found is None:
         raise NotFound(NO_SUCH)
-    album, items, on = found
+    album, items, on, link_id = found
     ids, taken = collections.resolved(library, {collection_id: items}, withheld)[collection_id]
     mine = album["owner"] == asker
     if not ids and not mine:
@@ -641,34 +675,28 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
                      collection=album["name"], saved=album["changed"] is not None,
                      cover_chosen=album["cover_id"] is not None, header_chosen=album["header_id"] is not None,
                      cover_moved=album["cover_id"] is not None and album["cover_id"] not in there,
-                     header_moved=album["header_id"] is not None and album["header_id"] not in there)
+                     header_moved=album["header_id"] is not None and album["header_id"] not in there,
+                     link=_address(library, link_id, asker) if admin else None)
     return reply
 
 
-class Download:
-    """An album's ZIP as it is sent (`name`, the file's; iterate it for the bytes): close() -- the server's, when the
-    answer ended, was cut or never began -- ends the asker's turn."""
-
-    def __init__(self, name, chunks, login):
-        self.name, self._chunks, self._login = name, chunks, login
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        return next(self._chunks)
-
-    def close(self):
-        self._chunks.close()
-        with _downloading_lock:
-            _downloading.discard(self._login)
+def _address(library, share_id, asker):
+    """{id, path} of the album's live link, made again for its owner (share_links.address), or None: none, or ended
+    (revoked from the links page, its maker no longer the admin)."""
+    if share_id is None:
+        return None
+    try:
+        made = share_links.address(library.folder, share_id, asker)
+    except (NotFound, Refused):
+        return None
+    return {"id": made["id"], "path": made["path"]}
 
 
 def download(library, asker, collection_id, withheld=None):
     """Download: a Download of the ZIP of the original files of the photos and clips of album `collection_id` the asker
     may see, as `opened` shows them (the same check and the same withholding). NotFound as `opened`; Refused when the
     album's Download switch is off for someone not its owner, and while another download of the asker's is being sent
-    (ONE_DOWNLOAD: one at a time a person). Its turn is taken here and ended by the Download's close()."""
+    (photos.download: one at a time a person, a link's visitors too)."""
     asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
 
     def read(cursor):
@@ -682,9 +710,4 @@ def download(library, asker, collection_id, withheld=None):
     files = collections.files_of(library, items, withheld)
     if not files and album["owner"] != asker:
         raise NotFound(NO_SUCH)
-    with _downloading_lock:
-        if asker in _downloading:
-            raise Refused(ONE_DOWNLOAD)
-        _downloading.add(asker)
-    name = (_NOT_IN_A_NAME.sub("", album["title"]).strip(" .") or "Album") + ".zip"
-    return Download(name, photos.originals_zip(files), asker)
+    return photos.download(album["title"], photos.originals_zip(files), ("person", asker))

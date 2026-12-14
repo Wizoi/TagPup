@@ -44,6 +44,19 @@ items are frozen again from what the collection holds now, under the same token 
 collection's order, and the kept pictures of each item whose photo changed dropped. What the collection's page tells
 the admin of its link (`of_collection`) counts the photos Update link would add from the collection as the page has
 just resolved it: no second resolve.
+**An album's link** (docs/plans/albums.md, cut 4) is **live** (`shares.live`): made, re-hashed and revoked by
+`keep_album_link` inside the album's own write (tagpup.services.albums), never Updated, never the collection's Share
+sheet's (`of_collection`, `make`'s ONE_LIVE ask frozen links alone), until revoked (no expiry: it ends when the album goes
+back to family or to a draft). It holds no items: each answer resolves its photos afresh (`_now_held`: the one resolver,
+collections.photo_ids, with what family are not shown withheld, settings.family_withheld; photos, not clips), so a photo
+newly hidden drops at once and a folder's new photo appears; item `n` is the n-th of that list, and one past its end is
+NotFound. What its page is told (`about`) is built here, from the album's own fields and item numbers alone, never a
+card, a person, a name, a path or a file name (decision A-2): title, description, the header's style and crop and the
+header's and cover's item numbers, Slideshow and Download, and a `version` that changes with the list. A passcode
+album's door may show its cover blurred (`door`): DOOR_SIDE pixels on its longer side, made by the server, so nothing
+recognisable is given before the passcode. Download (`download`, decision A-3) is one ZIP of the link's stripped pictures
+(photos.pictures_zip), made as it is sent, each named by its number alone, one at a time from one address
+(photos.download, the one turn both ZIP senders take).
 Nothing here logs or returns a token but `make`'s and `address`'s answers.
 """
 import base64
@@ -106,6 +119,11 @@ PASS_SECONDS = 24 * 60 * 60
 MOST_PASSES = 10000
 TOO_MANY = "Too many requests came from here. Try again later."
 PASSES_FULL = "Too many people are viewing links just now. Try again later."
+#: A passcode album's link left with the passcode it holds (keep_album_link), and what a passcode album asks without one.
+KEEP = object()
+PASSCODE_NEEDED = "Type a passcode for the album's link"
+#: A passcode door's cover: so few pixels on its longer side that nothing in it can be recognised.
+DOOR_SIDE = 16
 
 
 class Ended(Exception):
@@ -133,6 +151,7 @@ class Link(NamedTuple):
     show_name: bool
     passcode_hash: str = None
     updated_at: str = None
+    live: bool = False
 
 
 def _now():
@@ -221,7 +240,7 @@ def update(library, share_id, asker):
     if not _an_id(share_id):
         raise NotFound(NO_SUCH)
     row = collections_store.read(collections.file_of(library), lambda cursor: store.by_id(cursor, share_id))
-    if row is None or row[6] not in (library.file_key, None) or row[8] != asker:
+    if row is None or row[6] not in (library.file_key, None) or row[8] != asker or row[12]:   # an album's is live
         raise NotFound(NO_SUCH)
     if _ended(row, _now()):
         raise Refused(ENDED)
@@ -286,6 +305,33 @@ def address(data_folder, share_id, asker):
     return {"id": share_id, "token": token, "path": "/s/" + token}
 
 
+def keep_album_link(conn, place, collection_id, owner, share_id, wanted, passcode, now):
+    """(its live link's id now or None, the id of one revoked or None, links changed): album `collection_id`'s live link
+    `share_id` (or None) made to match the album, inside the album's own write `conn` on the collections file `place`
+    (tagpup.services.albums): `wanted` (published, not family) and none open, a new one of `owner`'s, behind `passcode` (a
+    hash; None: no passcode; KEEP: the one it holds), until revoked, naming nobody; open, its passcode made `passcode`'s;
+    not `wanted`, revoked. Refused(PASSCODE_NEEDED) for KEEP with no passcode to keep."""
+    held = store.open_passcode(conn, share_id, now) if share_id is not None else None
+    if not wanted:
+        return None, share_id if held is not None and store.revoke(conn, share_id, now) else None, int(held is not None)
+    if passcode is KEEP:
+        if held is None or held[0] is None:
+            raise Refused(PASSCODE_NEEDED)
+        passcode = held[0]
+    if held is not None:
+        return share_id, None, store.set_passcode(conn, share_id, passcode)
+    secret = store.secret_in(place, make=True)
+    made = store.add(conn, lambda made_id: _hash(_token_of(secret, made_id, now)), collection_id, owner, now, None, "",
+                     [], passcode, False, live=True)
+    return made, None, 1
+
+
+def forget_pictures(data_folder, share_id):
+    """The kept pictures of link `share_id` (None: none) dropped: one an album's write revoked."""
+    if share_id is not None:
+        thumbs.remove_all(_pictures(data_folder, share_id))
+
+
 def revoke(data_folder, share_id, asker=None):
     """{changed}: the link revoked, and its pictures dropped. A link revoked already changes nothing. With `asker` (a
     sharer who is not the admin) only a link that login made: another's is NotFound, as none is."""
@@ -305,9 +351,10 @@ def revoke(data_folder, share_id, asker=None):
 
 def listed(data_folder):
     """{shares: [{id, collection_id, collection, library, made_by, made_at, expires_at, revoked_at, title, count, passcode,
-    live, paused}]}:
+    live, paused, album}]}:
     every link of the home, newest first (the admin's view). A deleted collection's name and library are null. `paused`:
-    not ended, but its maker may no longer share it (_maker_away), so it answers 410 until they may again; not `live`."""
+    not ended, but its maker may no longer share it (_maker_away), so it answers 410 until they may again; not `live`.
+    `album`: an album's live link, whose count is its album's at each answer (0 here: it freezes none)."""
     now = _now()
     rows = collections_store.read(_file(data_folder), store.every, nothing=[])
     _sweep(data_folder, now, rows)
@@ -324,7 +371,7 @@ def listed(data_folder):
         shares.append({"id": row[0], "collection_id": row[1], "collection": row[2], "library": row[3],
                        "made_by": row[4], "made_at": row[5], "expires_at": row[6], "revoked_at": row[7],
                        "title": row[8], "count": row[9], "passcode": bool(row[10]), "live": open_ and not held,
-                       "paused": held})
+                       "paused": held, "album": bool(row[11])})
     return {"shares": shares}
 
 
@@ -366,7 +413,7 @@ def lookup(data_folder, token, address):
         raise Ended(ENDED)
     if _maker_away(data_folder, row):
         raise Ended(ENDED)
-    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10], row[11])
+    return Link(row[0], row[1], row[5], row[6], row[4], row[7], row[8], bool(row[9]), row[10], row[11], bool(row[12]))
 
 
 _passes = {}   # a pass's SHA-256 -> (the home, the link's id, its passcode's hash then, until when: _tick's)
@@ -426,7 +473,9 @@ def about(data_folder, link):
     still have an account; else the key is not there. `version`, for a link Update link has frozen again, a word that
     changes with each Update and says nothing of when: the page puts it in its picture addresses, so a picture a
     browser kept from before (PICTURE_SECONDS) is not shown for an item renumbered. Unavailable when the accounts file
-    cannot be read."""
+    cannot be read. A live link's is its album's (`_album_told`)."""
+    if link.live:
+        return _album_told(data_folder, link)
     told = {"title": link.title, "count": link.count}
     if link.updated_at:
         told["version"] = hashlib.sha256(("%d %s" % (link.id, link.updated_at)).encode("ascii")).hexdigest()[:12]
@@ -445,24 +494,51 @@ def library_of(data_folder, link):
     raise NotFound(NO_PICTURE)
 
 
-def picture(data_folder, link, n, address, small=False):
-    """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
-    made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
-    longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
-    Unavailable when its share does not answer."""
-    if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
-        raise TooMany(TOO_MANY)
-    if not isinstance(n, int) or not 0 < n <= link.count:
-        raise NotFound(NO_PICTURE)
-    item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n))
-    if item is None:
-        raise NotFound(NO_PICTURE)
-    (photo_id, document), whole = item, _pictures(data_folder, link.id)
-    folder = os.path.join(whole, GRID) if small else whole
+def _album(data_folder, link):
+    """(the Library, the album's row: tagpup.store.collections.album) of the live `link`; Ended for an album taken back
+    to a draft or deleted since the link was looked up (its write revokes the link: the next lookup says so)."""
     library = library_of(data_folder, link)
+    album = collections_store.read(_file(data_folder), lambda cursor: collections_store.album(
+        cursor, link.library, link.collection_id))
+    if album is None or album["published_at"] is None:
+        raise Ended(ENDED)
+    return library, album
+
+
+def _now_held(library, link):
+    """[(photo id, document id)] the live `link` holds now: its collection's photos (not clips) as family see them, in
+    the views' order (collections.photo_ids, the one resolver; settings.family_withheld)."""
+    return photos.shared_photos(library, collections.photo_ids(library, link.owner, link.collection_id,
+                                                               library_settings.family_withheld(library)))
+
+
+def _place(held, photo_id):
+    """The item number of `photo_id` in `held`, else 1 (its first: a chosen cover or header no longer held), or None."""
+    return next((n for n, (each, _document) in enumerate(held, 1) if each == photo_id), 1 if held else None)
+
+
+def _album_told(data_folder, link):
+    """{title, count, version, album: {description, header_style, header_y, header, cover, slideshow, download}}: what a
+    live link's page is told, from the album's own fields and item numbers alone (decision A-2: never a card, a person,
+    a name, a path or a file name). `version` changes with the list of photos, so a picture kept from before is not
+    shown for an item renumbered."""
+    library, album = _album(data_folder, link)
+    held = _now_held(library, link)
+    version = hashlib.sha256(repr((link.id, held)).encode("utf-8")).hexdigest()[:12]
+    return {"title": album["title"], "count": len(held), "version": version, "album": {
+        "description": album["description"], "header_style": album["header_style"], "header_y": album["header_y"],
+        "header": _place(held, album["header_id"]), "cover": _place(held, album["cover_id"]),
+        "slideshow": bool(album["slideshow"]), "download": bool(album["download"])}}
+
+
+def _made(data_folder, link, n, photo_id, document, small):
+    """The JPEG of item `n` (`photo_id`, frozen or resolved with `document`): kept from a view before, or made now from
+    its photo. NotFound for a photo the library no longer has, or no longer with `document`, or whose root this machine
+    does not place; Unavailable when its share does not answer."""
+    whole = _pictures(data_folder, link.id)
+    folder = os.path.join(whole, GRID) if small else whole
     try:
-        held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], library_settings.family_withheld(library))
-        row = photos.shared_row(library, photo_id) if held else None
+        row = photos.shared_row(library_of(data_folder, link), photo_id)
     except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
         row = None
     if row is None or row[0] != document:
@@ -482,6 +558,80 @@ def picture(data_folder, link, n, address, small=False):
     if _revoked_meanwhile(data_folder, link.id):
         thumbs.remove_all(whole)
     return data
+
+
+def door(data_folder, link, address):
+    """The JPEG a passcode album's door shows behind its card: its cover at DOOR_SIDE pixels, blurred further by the
+    page, so nothing in it is recognisable to someone without the passcode. TooMany past PICTURE_RATE; NotFound for a
+    link that is not an album's, or an album holding nothing."""
+    if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
+        raise TooMany(TOO_MANY)
+    if not link.live:
+        raise NotFound(NO_PICTURE)
+    library, album = _album(data_folder, link)
+    held = _now_held(library, link)
+    n = _place(held, album["cover_id"])
+    if n is None:
+        raise NotFound(NO_PICTURE)
+    try:
+        row = photos.shared_row(library, held[n - 1][0])
+    except paths.RootsError:
+        row = None
+    if row is None:
+        raise NotFound(NO_PICTURE)
+    return photos.public_copy(row[1], side=DOOR_SIDE)
+
+
+def download(data_folder, link, address):
+    """photos.Download of one ZIP of the live `link`'s pictures as it holds them now, each as its page is given it (at
+    most 2,048 px, nothing of its file: decision A-3), named by its number alone ("0007.jpg"), made as it is sent.
+    NotFound for a link that is not an album's or whose album's Download is off; TooMany while another download from
+    this address is being sent (photos.download: one at a time)."""
+    if not link.live:
+        raise NotFound(NO_PICTURE)
+    library, album = _album(data_folder, link)
+    if not album["download"]:
+        raise NotFound(NO_PICTURE)
+    held = _now_held(library, link)
+    digits = max(4, len(str(len(held))))
+    pictures = [("%0*d.jpg" % (digits, n), lambda n=n, photo_id=photo_id, document=document: _made(
+        data_folder, link, n, photo_id, document, False)) for n, (photo_id, document) in enumerate(held, 1)]
+    try:
+        return photos.download(album["title"], photos.pictures_zip(pictures),
+                               ("link", paths.key(data_folder), accounts.address_key(address)))
+    except Refused as why:
+        raise TooMany(str(why)) from None
+
+
+def picture(data_folder, link, n, address, small=False):
+    """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
+    made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
+    longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
+    Unavailable when its share does not answer. A live link's item `n` is the n-th it holds now (`_now_held`)."""
+    if not accounts.admitted(("picture", paths.key(data_folder), accounts.address_key(address)), PICTURE_RATE):
+        raise TooMany(TOO_MANY)
+    if not isinstance(n, int) or n < 1:
+        raise NotFound(NO_PICTURE)
+    if link.live:
+        held = _now_held(_album(data_folder, link)[0], link)
+        if n > len(held):
+            raise NotFound(NO_PICTURE)
+        return _made(data_folder, link, n, *held[n - 1], small)
+    item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n)) \
+        if n <= link.count else None
+    if item is None:
+        raise NotFound(NO_PICTURE)
+    photo_id, document = item
+    library = library_of(data_folder, link)
+    try:
+        held = photo_id in collections.holding(library, link.owner, link.collection_id, [photo_id], library_settings.family_withheld(library))
+    except paths.RootsError:   # its root not placed on this machine: no picture, and nothing said of roots
+        held = False
+    if not held:
+        thumbs.remove(_pictures(data_folder, link.id), n)
+        thumbs.remove(os.path.join(_pictures(data_folder, link.id), GRID), n)
+        raise NotFound(NO_PICTURE)
+    return _made(data_folder, link, n, photo_id, document, small)
 
 
 def _revoked_meanwhile(data_folder, share_id):
