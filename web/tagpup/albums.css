@@ -1,0 +1,93 @@
+/* Albums (web/tagpup/albums-page.js, album-page.js, album-editor.js; docs/plans/albums.md, cut 2): the Albums page on
+   door.css's warm band, an album's page in its three header styles, and the editor. Colours and corners are the theme's
+   (theme.css). */
+
+body.albums-open .app-content { display: none; }
+.albums-page { padding-bottom: 32px; }
+
+/* The band: the library's name and the pup, the admin's buttons at its top right. */
+.albums-band { position: relative; display: flex; align-items: flex-end; min-height: 210px; padding: 0 40px 26px;
+    overflow: hidden; color: var(--on-accent); }
+.albums-band-words h1 { margin: 0; font-size: 2.4rem; font-weight: var(--weight-strong); }
+.albums-band-words p { margin: 4px 0 0; }
+.albums-pup { position: absolute; right: 60px; bottom: -40px; width: 200px; height: 200px; pointer-events: none; }
+.albums-band-actions { position: absolute; top: 16px; right: 20px; display: flex; gap: 8px; }
+.albums-band-actions .today-pill { display: inline-flex; align-items: center; gap: 6px; }
+
+/* The tiles: a cover and its words; the newest wide. */
+.album-features-row, .album-shelf { padding: 0 40px; }
+.album-features-row { margin-top: 20px; }
+.album-shelf h2 { margin: 26px 0 10px; font-size: var(--text-title); }
+.album-shelf-hint { margin-left: 10px; font-size: var(--text-small); font-weight: var(--weight-regular); color: var(--text-muted); }
+.album-drafts { margin: 22px 40px 0; padding: 4px 16px 16px; border: 1px dashed var(--border-color); border-radius: var(--radius); }
+.album-shelf-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 18px; }
+.album-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.album-cover { display: grid; place-items: center; padding: 0; aspect-ratio: 4 / 3; overflow: hidden; border: 0;
+    border-radius: var(--radius); background: var(--bg-tertiary); color: var(--text-muted); cursor: pointer; }
+.album-cover img { width: 100%; height: 100%; object-fit: cover; transition: transform var(--motion-standard) var(--ease-out); }
+.album-cover:hover img, .album-cover:focus-visible img { transform: scale(1.03); }
+.album-cover .icon { width: 48px; height: 48px; }
+.album-card-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.album-card-title { font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.album-card-meta { font-size: var(--text-small); color: var(--text-muted); }
+.album-card-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.album-feature { position: relative; max-width: 900px; }
+.album-feature .album-cover { aspect-ratio: 2 / 1; }
+.album-feature .album-card-words { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 20px 16px;
+    border-radius: 0 0 var(--radius) var(--radius); background: linear-gradient(transparent, var(--scrim)); color: var(--on-scrim);
+    pointer-events: none; }
+.album-feature .album-card-title { font-size: 1.8rem; }
+.album-feature .album-card-meta { color: inherit; }
+.album-kicker { font-size: var(--text-caption); letter-spacing: 0.08em; text-transform: uppercase; }
+.album-mark { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--bg-tertiary); color: var(--text-secondary);
+    font-size: var(--text-caption); }
+.album-mark.live { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+
+/* The admin's Shelves. */
+.album-shelves-panel { margin: 18px 40px 0; padding: 12px 16px; border: 1px solid var(--border-color); border-radius: var(--radius);
+    background: var(--bg-secondary); }
+.album-shelves-panel h2 { margin: 0 0 8px; font-size: var(--text-body); }
+.album-shelf-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.album-field { min-width: 220px; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: var(--radius);
+    background: var(--bg-primary); color: var(--text-primary); font: inherit; }
+.album-field[aria-invalid="true"] { border-color: var(--danger); }
+
+/* An album's header: full (the photo across, the words over its foot), fade (the photo fading into the page, the words
+   centred), color (the words on the accent's colour beside the photo). The photo is cropped at the album's height. */
+.album-header { position: relative; display: grid; overflow: hidden; background: var(--photo-canvas); }
+.album-header-photo { aspect-ratio: 16 / 5; max-height: 460px; width: 100%; }
+.album-header-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.album-header-words { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 40px 22px; color: var(--on-scrim);
+    background: linear-gradient(transparent, var(--scrim)); }
+.album-title { margin: 0; font-size: 2.6rem; line-height: 1.1; overflow-wrap: anywhere; }
+.album-meta { margin: 6px 0 0; }
+.album-fade .album-header-photo { mask-image: linear-gradient(black 55%, transparent); }
+.album-fade .album-header-words { text-align: center; background: none; }
+.album-color { grid-template-columns: 45fr 55fr; background: var(--accent); }
+.album-color .album-header-photo { order: 2; aspect-ratio: 16 / 9; }
+.album-color .album-header-words { position: static; align-self: center; padding: 30px 40px; background: none; color: var(--on-accent); }
+
+/* The owner's strip, the description, the buttons, the people, and the photos by day in rows as wide as the page. */
+.album-owner { display: flex; align-items: center; gap: 8px; padding: 10px 40px; border-bottom: 1px solid var(--border-color);
+    background: var(--bg-secondary); }
+.album-owner-gap { flex: 1; }
+.album-body { padding: 0 40px; }
+.album-description { max-width: 46em; margin: 20px 0 0; white-space: pre-line; line-height: 1.6; color: var(--text-secondary); }
+.album-features { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
+.album-features .today-pill, .album-owner .today-pill { display: inline-flex; align-items: center; gap: 6px; background: none;
+    border-color: var(--border-color); color: var(--text-primary); }
+.album-features .collections-primary, .album-owner .collections-primary { background: var(--accent); border-color: var(--accent);
+    color: var(--on-accent); }
+.album-section h2, .album-day h2 { margin: 24px 0 10px; font-size: var(--text-body); }
+.album-people { display: flex; flex-wrap: wrap; gap: 14px; }
+.album-person { display: grid; justify-items: center; width: 76px; text-align: center; font-size: var(--text-caption); }
+.album-person-dot { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--bg-tertiary);
+    font-size: 1.3rem; color: var(--text-primary); }
+.album-person-name { margin-top: 4px; color: var(--text-primary); overflow-wrap: anywhere; }
+.album-person-count, .album-person-more { color: var(--text-muted); }
+.album-person-more { align-self: center; font-size: var(--text-small); }
+.album-day-photos { display: flex; flex-wrap: wrap; gap: 4px; }
+.album-day-photos::after { content: ""; flex-grow: 999; }
+.album-photo { flex: var(--ratio, 1.5) 1 calc(var(--ratio, 1.5) * 170px); height: 170px; padding: 0; overflow: hidden; border: 0;
+    background: var(--bg-tertiary); cursor: pointer; }
+.album-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }

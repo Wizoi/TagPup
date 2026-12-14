@@ -23,6 +23,8 @@
     <link rel="stylesheet" href="common/dialog.css">
     <link rel="stylesheet" href="common/today.css">
     <link rel="stylesheet" href="common/today-export.css">
+    <link rel="stylesheet" href="common/door.css">
+    <link rel="stylesheet" href="albums.css">
 </head>
 <body>
     <div id="roots-banner" class="roots-banner hidden" role="alert">
@@ -662,6 +664,14 @@
                 <button type="button" class="today-chip" id="collections-update">Update link</button></p>
             <div class="recent-wall collections-wall" id="collections-list"></div>
             <p class="recent-foot"><button type="button" class="today-chip" id="collections-more" hidden>Show more</button></p>
+        </section>
+        <!-- Albums (web/tagpup/albums-page.js, album-page.js; docs/plans/albums.md): the published albums, one album open. -->
+        <section id="albums-page" class="today-page albums-page" aria-label="Albums" hidden>
+            <div id="albums-home"></div>
+            <p class="today-said recent-said" id="albums-said" role="status"></p>
+            <div id="album-view" hidden></div>
+            <p class="recent-foot"><button type="button" class="today-chip" id="album-more" hidden>Show more</button></p>
+            <div id="album-editor" hidden></div>
         </section>
         <!-- Recent (web/tagpup/recent-page.js; docs/plans/recent-folders.md): the folders of the photos taken last. -->
         <section id="recent-page" class="today-page recent-page" aria-label="Recent folders" hidden>

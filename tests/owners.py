@@ -257,6 +257,10 @@ SCENARIOS = {
             "read, Back is Today; a card opens the folder's own photos in the Grid and Back is Recent drawn at once; a chip "
             "narrows the folders and Show more asks the next of them; Slideshow and Share as the desktop offers them; a read "
             "that fails says so with Try again; a slow reply after a newer ask is not drawn; another library is another page."),
+    "V48": ("views", "The family look at the albums: the rail's Albums shows the band named for the library, the newest "
+            "album large, the owner's drafts and the shelves; a title with markup is text, a cover gone the server's "
+            "fallback; a viewer sees no edit controls; another library is another page; an album opens to its header "
+            "in its style, its people and its photos by day, with Slideshow, and Download sends one original at a time."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -573,6 +577,7 @@ _SCENARIO_FILES = {
     "V45": "scenario-keeping-collections scenario-hearting-favorites scenario-sharing-a-collection-with-family",
     "V46": "scenario-keeping-collections-on-the-phone",
     "V47": "scenario-recent-on-the-phone",
+    "V48": "scenario-looking-at-albums",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
