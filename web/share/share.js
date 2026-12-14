@@ -7,6 +7,11 @@
  * ahead, and Slideshow fading from one to the next every SLIDE_MS. A passcode link first asks its passcode, an ended
  * link says so: either is one card on the page and nothing else.
  *
+ * An album's link (docs/plans/albums.md, cut 4; its /data's `album`): its header photo above the title, cropped at the
+ * album's height in its style, its description under it, Slideshow and Download (one ZIP of its pictures) when the album
+ * offers them, and no "Shared by": an album's link names nobody. A passcode album's card shows its cover behind the
+ * pup, a few pixels the server made (/door), stretched: nothing in it is recognisable before the passcode.
+ *
  * A photo's shape is its grid picture's, learnt as the picture arrives (the library's stored size is the file's pixels
  * before its Orientation turns them, wrong for a photo taken on its side). Rows are laid from the top only as far as
  * every shape in them is known, so a picture arriving never moves a row above it; the rest wait at the rows' height.
@@ -46,6 +51,8 @@ export function addressesOf(pathname, version = '') {
         passcode: `${base}/passcode`,
         grid: n => `${base}/t/${n}${kept}`,
         large: n => `${base}/i/${n}${kept}`,
+        download: `${base}/download`,
+        door: `${base}/door`,
     };
 }
 
@@ -173,8 +180,14 @@ function start() {
         show('share-ended');
     }
 
-    function askPasscode() {
+    /** The passcode card; `hasDoor` (an album's 401 says so: X-Share-Door), its cover's few pixels behind it. */
+    function askPasscode(hasDoor) {
         closeViewer();
+        const door = $('share-door');
+        if (hasDoor && !door.getAttribute('src')) {
+            door.addEventListener('load', () => { door.hidden = false; }, { once: true });
+            door.src = addresses.door;
+        }
         show('share-passcode');
         $('share-passcode-input').focus();
     }
@@ -182,16 +195,18 @@ function start() {
     /** What every answer may say of the whole link; true when the page went on to say it. */
     function settled(reply) {
         if (reply.status === 410) ended('This link has ended', 'Ask the person who shared it for a new link.');
-        else if (reply.status === 401) askPasscode();
+        else if (reply.status === 401) askPasscode(reply.headers?.get('X-Share-Door') === '1');
         else return false;
         return true;
     }
 
-    /** Photo `n`'s picture as an object URL (`big`: the viewer's, else the grid's), or null: a 404 drops the photo. */
+    /** Photo `n`'s picture as an object URL (`big`: the viewer's, else the grid's), or null: a 404 drops the photo, a
+     *  409 (an album's photos changed since its /data: item `n` may be another photo now) reads the album again. */
     async function picture(n, big, first = false) {
         const reply = await queue.ask(big ? addresses.large(n) : addresses.grid(n), first);
         if (settled(reply)) return null;
         if (reply.status === 404) drop(n);
+        if (reply.status === 409) readAgain();
         if (!reply.ok) return null;
         return URL.createObjectURL(await reply.blob());
     }
@@ -265,6 +280,14 @@ function start() {
         }
     }, { rootMargin: '600px 0px' });
 
+    let reading = null;   // the album read again after a 409, once however many pictures said so
+
+    function readAgain() {
+        if (reading) return;
+        closeViewer();
+        reading = album().finally(() => { reading = null; });
+    }
+
     async function album() {
         let reply;
         try {
@@ -286,6 +309,7 @@ function start() {
         }
         $('share-by').textContent = told.shared_by ? `Shared by ${told.shared_by}` : 'Shared from TagPup';
         $('share-count').textContent = counted(told.count);
+        drawAlbum(told.album);
         seen.disconnect();
         large = told.count <= FEW;
         items = Array.from({ length: told.count }, (_, i) => ({ n: i + 1, ratio: null }));
@@ -293,6 +317,22 @@ function start() {
         show('share-album');
         layout();
         for (const item of items) seen.observe(item.cell);
+    }
+
+    /** An album link's header, description, Slideshow and Download (`album`, its /data's), or none of them. */
+    function drawAlbum(album) {
+        const header = $('share-header');
+        header.hidden = !album?.header;
+        $('share-description').hidden = !album?.description;
+        $('share-description').textContent = album?.description || '';
+        $('share-play').hidden = Boolean(album) && !album.slideshow;
+        $('share-download').hidden = !album?.download;
+        if (album?.download) $('share-download').href = addresses.download;
+        if (!album?.header) return;
+        header.className = `share-header share-${album.header_style}`;
+        const img = $('share-header-img');
+        img.style.objectPosition = `50% ${album.header_y}%`;
+        picture(album.header, true, true).then((url) => { if (url) img.src = url; });
     }
 
     /** The viewer's picture of photo `n`, asked once while it is near the open one. */

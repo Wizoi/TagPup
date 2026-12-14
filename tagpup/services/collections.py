@@ -278,7 +278,13 @@ def holding(library, owner, collection_id, photo_ids, withheld=None):
         except NotFound:
             return None
         return store.items(cursor, [collection_id])[collection_id]
-    items = store.read(file_of(library), read, nothing=None)
+    return kept(library, store.read(file_of(library), read, nothing=None), photo_ids, withheld)
+
+
+def kept(library, items, photo_ids, withheld=None):
+    """The ids of `photo_ids` that `items` (one collection's, as tagpup.store.collections.items reads them) hold now, as
+    `holding` asks it (_kept): one read of the library, less what `withheld` hides. It asks nobody's right to look, as
+    `resolved` does not (services.albums.still_linked asked first)."""
     if not items:
         return set()
     return _reading(library, withheld, lambda conn: _kept(conn, items, _selected(conn, photo_ids)))
@@ -583,9 +589,11 @@ def _folder(folder):
 
 
 def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=None):
-    """{added}: photos by id (those the library has and the asker may see; another is as one the library lacks), or
-    one folder the library holds a photo the asker may see in, kept as the library holds a row; an item already kept is not
-    added again. Each item records who added it. The owner's, or a member's who may add."""
+    """{added, taken}: photos by id (those the library has and the asker may see; another is as one the library lacks),
+    or one folder the library holds a photo the asker may see in, kept as the library holds a row; an item already kept
+    is not added again. Each item records who added it; the collection's owner adding an item a member added makes it
+    theirs (`taken`: an album's link shows its owner's items alone, albums.linked). The owner's, or a member's who may
+    add."""
     owner, key = owner_of(owner), library.file_key
     if (photo_ids is None) == (folder is None):
         raise Refused(ONE_THING)
@@ -602,16 +610,19 @@ def add(library, owner, collection_id, photo_ids=None, folder=None, withheld=Non
         wanted = _seen(library, _ids(photo_ids), withheld)
 
     def added(conn):
-        _may(conn, owner, key, collection_id, ADD)
+        theirs = _may(conn, owner, key, collection_id, ADD)[1] == owner
         now = _now()
+        taken = (store.take_over(conn, collection_id, owner, folder=folder) if folder is not None else
+                 store.take_over(conn, collection_id, owner, wanted)) if theirs else 0
         count = store.add_folder(conn, collection_id, folder, now, owner) if folder is not None else \
             store.add_photos(conn, collection_id, wanted, now, owner)
-        if count:
-            if store.item_count(conn, collection_id) > MOST_ITEMS:
-                raise Refused(FULL % MOST_ITEMS)   # the transaction rolled back: nothing added
+        if count and store.item_count(conn, collection_id) > MOST_ITEMS:
+            raise Refused(FULL % MOST_ITEMS)   # the transaction rolled back: nothing added
+        if count or taken:
             store.touch(conn, collection_id, now)
-        return count
-    return {"added": store.write(file_of(library), added)}
+        return count, taken
+    count, taken = store.write(file_of(library), added)
+    return {"added": count, "taken": taken}
 
 
 def remove(library, owner, collection_id, photo_ids=None, item=None, withheld=None):

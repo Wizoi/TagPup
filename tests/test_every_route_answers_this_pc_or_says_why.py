@@ -43,7 +43,7 @@ OPEN = {
     "what a page saw and opened, reported by a person signed in; this PC's own door records nothing": "/api/usage",
     "a public link's page, data and pictures: anyone holding its token, whatever their address":
         "/s/ /s/<path:rest> /s/<token> /s/share.js /s/share.css /s/<token>/data /s/<token>/i/<int:n> /s/<token>/t/<int:n> "
-        "/s/<token>/passcode",
+        "/s/<token>/passcode /s/<token>/door /s/<token>/download",
     A_LIBRARYS_PAGES: (
         "/api/databases /api/face-crop /api/face-matches "
         "/api/face-matches-unmatched /api/face/match /api/face/unmatch /api/faces/exclude /api/faces/excluded "

@@ -3,6 +3,7 @@ import collections
 import json
 import logging
 import os
+import threading
 import time
 import zipfile
 import re
@@ -355,9 +356,9 @@ NO_PUBLIC_PICTURE = "This picture cannot be shown"
 PUBLIC_PICTURE_AWAY = "This picture cannot be reached just now. Try again in a moment."
 
 
-def public_copy(photo_path, small=False):
-    """The JPEG a public link gives of the photo at `photo_path` (images.public_copy; `small`, its grid's), never the
-    file itself: NotFound
+def public_copy(photo_path, small=False, side=None):
+    """The JPEG a public link gives of the photo at `photo_path` (images.public_copy; `small`, its grid's; `side`, at
+    most so many pixels, a passcode door's), never the file itself: NotFound
     for a file that is not there, not a photo or does not decode; Unavailable when its network share does not answer
     (shares.file_refusal). No sentence names the path."""
     if not images.is_photo(photo_path):
@@ -368,7 +369,7 @@ def public_copy(photo_path, small=False):
             raise Unavailable(PUBLIC_PICTURE_AWAY)
         raise NotFound(NO_PUBLIC_PICTURE)
     try:
-        return images.public_copy(photo_path, images.PUBLIC_GRID_SIDE if small else images.PUBLIC_SIDE)
+        return images.public_copy(photo_path, side or (images.PUBLIC_GRID_SIDE if small else images.PUBLIC_SIDE))
     except OSError as e:
         logger.warning("A public link's picture could not be made: %s", type(e).__name__)
         raise NotFound(NO_PUBLIC_PICTURE) from None
@@ -495,8 +496,54 @@ def video_bytes(video, start, length):
         start += len(piece)
 
 
-#: The note a ZIP of originals ends with when a file of it was not put in whole (originals_zip).
+#: The note a ZIP ends with when a file of it was not put in whole (originals_zip, pictures_zip).
 NOT_INCLUDED = "Not included.txt"
+#: What the note says of a picture that could not be made (pictures_zip): nothing of its file.
+NOT_MADE = "not there now"
+#: A picture's time in a ZIP of public pictures: the format's first instant, so it carries none of the photo's.
+NO_TIME = (1980, 1, 1, 0, 0, 0)
+ONE_DOWNLOAD = "A download of yours is under way: when it has finished, ask again."
+MANY_DOWNLOADS = "Many downloads are under way just now. Try again in a few minutes."
+#: What a ZIP's name may not hold on Windows, where it is saved.
+_NOT_IN_A_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+#: Whose ZIP is being sent (one at a time each, docs/plans/albums.md A-3): a person's login, a link visitor's address;
+#: held in this process alone, so a restart frees it with the download it cut.
+_sending = set()
+_sending_lock = threading.Lock()
+
+
+class Download:
+    """A ZIP as it is sent (`name`, the file's; iterate it for the bytes): close() -- the server's, when the answer
+    ended, was cut or never began -- ends the sender's turn (`download`)."""
+
+    def __init__(self, name, chunks, key):
+        self.name, self._chunks, self._key = name, chunks, key
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._chunks)
+
+    def close(self):
+        self._chunks.close()
+        with _sending_lock:
+            _sending.discard(self._key)
+
+
+def download(title, chunks, key, most=None):
+    """A Download of the ZIP `chunks` (originals_zip's or pictures_zip's, not begun), named for `title`, the turn of
+    `key` (who asks: one ZIP at a time each, both senders) taken here; Refused(ONE_DOWNLOAD) while another of theirs is
+    being sent. With `most`, at most so many at once of every key alike but for its last part (a home's link visitors,
+    whatever their addresses): Refused(MANY_DOWNLOADS) past it."""
+    with _sending_lock:
+        refused = ONE_DOWNLOAD if key in _sending else MANY_DOWNLOADS if most is not None and sum(
+            1 for each in _sending if each[:-1] == key[:-1]) >= most else None
+        if refused is not None:
+            chunks.close()
+            raise Refused(refused)
+        _sending.add(key)
+    return Download((_NOT_IN_A_NAME.sub("", title).strip(" .") or "Album") + ".zip", chunks, key)
 
 
 class _Sink:
@@ -535,36 +582,70 @@ def _zip_time(mtime):
     return max(time.localtime(mtime)[:6], (1980, 1, 1, 0, 0, 0))
 
 
-def originals_zip(files):
-    """The bytes of a ZIP of the files `files` (native paths, in order), stored as they are (a photo is compressed
-    already), made as it is sent: each file read a READ_PIECE at a time through shares.read_span against the stamp it was
-    looked at with (a share that stops answering is bounded, never a request stalled), at most a piece held at once.
-    Names are each file's own, made unique without case. A file gone, on a share that is away, unreadable, or changed
-    while read is not in the ZIP whole: the ZIP ends with NOT_INCLUDED naming each and why, so what was sent is what
-    the ZIP says. Never raises once begun."""
-    sink, taken, missed = _Sink(), {NOT_INCLUDED.casefold()}, []
+def _sent_zip(entries):
+    """The bytes of a ZIP of `entries`, stored as they are (a photo is compressed already), made as it is sent, at most
+    a piece held at once: each (ZipInfo, its pieces, why_cut(error)), or (name, None, why) for one not put in. One whose
+    pieces fail part way (OSError, Unavailable) is not in the ZIP whole: the ZIP ends with NOT_INCLUDED naming each and
+    why, so what was sent is what the ZIP says. Never raises once begun."""
+    sink, missed = _Sink(), []
     archive = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED)
-    for path in files:
-        stamp = shares.stamp_of(path)
-        why = shares.not_stamped(stamp)
-        if why is not None:
-            missed.append((os.path.basename(path), why))
+    for info, pieces, why in entries:
+        if pieces is None:
+            missed.append((info, why))
             continue
-        info = zipfile.ZipInfo(_zip_name(path, taken), _zip_time(stamp[0]))
-        info.file_size = stamp[1]
         with archive.open(info, "w") as entry:
             try:
-                for piece in shares.file_pieces(path, stamp):
+                for piece in pieces:
                     entry.write(piece)
                     yield sink.drained()
             except (OSError, Unavailable) as error:
-                missed.append((info.filename, "cut short: " + shares.why_not_read(path, error)))
+                missed.append((info.filename, why(error)))
         yield sink.drained()
     if missed:
         archive.writestr(NOT_INCLUDED, "These files of the album are not in this ZIP whole:\r\n" + "".join(
             "%s: %s\r\n" % (name, why) for name, why in missed))
     archive.close()
     yield sink.drained()
+
+
+def originals_zip(files):
+    """The bytes of a ZIP of the files `files` (native paths, in order), made as it is sent (_sent_zip): each file read
+    a READ_PIECE at a time through shares.read_span against the stamp it was looked at with (a share that stops
+    answering is bounded, never a request stalled). Names are each file's own, made unique without case. A file gone,
+    on a share that is away, unreadable, or changed while read is named in NOT_INCLUDED, and why."""
+    def entries():
+        taken = {NOT_INCLUDED.casefold()}
+        for path in files:
+            stamp = shares.stamp_of(path)
+            why = shares.not_stamped(stamp)
+            if why is not None:
+                yield os.path.basename(path), None, why
+                continue
+            info = zipfile.ZipInfo(_zip_name(path, taken), _zip_time(stamp[0]))
+            info.file_size = stamp[1]
+            yield info, shares.file_pieces(path, stamp), (
+                lambda error, path=path: "cut short: " + shares.why_not_read(path, error))
+    return _sent_zip(entries())
+
+
+def pictures_zip(pictures):
+    """The bytes of a ZIP of public pictures, made as it is sent (_sent_zip), one at a time: `pictures` [(name, make)],
+    make() the picture's bytes (a public link's, stripped: never a file of the library), or NotFound or Unavailable for
+    one not there now, named in NOT_INCLUDED; any other error of make() is named there too (and logged by its kind),
+    never the ZIP cut short. Each entry carries its name and NO_TIME alone."""
+    def entries():
+        for name, make in pictures:
+            try:
+                data = make()
+            except Exception as error:   # a stream begun is never broken: what it could not make, its note names
+                if not isinstance(error, (NotFound, Unavailable)):
+                    logger.warning("A picture of a ZIP could not be made: %s", type(error).__name__)
+                yield name, None, NOT_MADE
+                continue
+            info = zipfile.ZipInfo(name, NO_TIME)
+            info.file_size = len(data)
+            yield info, (data,), None
+    return _sent_zip(entries())
 
 
 #: How long a look at a photo's header waits on a network share, and how long a share that did not

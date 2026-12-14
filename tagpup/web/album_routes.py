@@ -6,7 +6,9 @@ GET /api/albums (the shelves, More albums and the asker's drafts), GET /api/albu
 by day, people, its settings): VIEW at the remote door, a viewer withheld what the views withhold (state.withheld). POST
 publish {id, ...changes}, edit {id, ...changes} (Save draft), unpublish {id}, shelves {op, shelf, name, order}: the
 admin's (decision A-1), the album's owner's in the service. Whether the asker is the admin is the session's (`_admin`),
-handed to the service: the door and the service ask one thing. GET /api/albums/download?id= (Download): a ZIP of the
+handed to the service: the door and the service ask one thing. An album published unlisted or with a passcode (its
+`passcode` in the body) has a live link (docs/plans/albums.md, cut 4), whose address /one gives its owner, the admin, as
+the Share sheet's (share_routes.addressed: the public door's). GET /api/albums/download?id= (Download): a ZIP of the
 originals the asker may see, streamed as it is made, one at a time a person (albums.download). GET
 /api/albums/suggest?id= (Picked for you, the editor's Change and Pick again): the admin's, the album's photos best first
 for its cover and for its header in one answer (albums.suggested), the prompt's vector made after the first answer, on a
@@ -21,7 +23,7 @@ from flask import Blueprint, Response, jsonify, request
 from tagpup.core import actor
 from tagpup.core.result import Refused
 from tagpup.services import albums
-from tagpup.web import auth, responses, security, state
+from tagpup.web import auth, responses, security, share_routes, state
 
 routes = Blueprint("albums", __name__)
 
@@ -60,7 +62,7 @@ def _changes(body):
     asked = {"title": body.get("title"), "description": body.get("description"), "cover": body.get("cover"),
              "header": body.get("header"), "header_y": body.get("header_y"), "header_style": body.get("header_style"),
              "visibility": body.get("visibility"), "slideshow": body.get("slideshow"), "people": body.get("people"),
-             "download": body.get("download"), "shelves": body.get("shelves")}
+             "download": body.get("download"), "shelves": body.get("shelves"), "passcode": body.get("passcode")}
     return {name: value for name, value in asked.items() if name in body}
 
 
@@ -71,8 +73,13 @@ def albums_listed():
 
 @routes.get("/api/albums/one")
 def album_opened():
-    return _answered(lambda: albums.opened(state.require(), actor.login(), _id(request.args.get("id")),
-                                           withheld=state.withheld(), admin=_admin()))
+    def opened():
+        reply = albums.opened(state.require(), actor.login(), _id(request.args.get("id")), withheld=state.withheld(),
+                              admin=_admin())
+        if reply.get("link"):
+            reply["link"] = share_routes.addressed(reply["link"])
+        return reply
+    return _answered(opened)
 
 
 @routes.post("/api/albums/publish")

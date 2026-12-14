@@ -395,6 +395,11 @@ SCENARIOS = {
             "stranger then sees them; two Update presses at once are one after the other; a link revoked from the list "
             "or whose collection was deleted while its sheet is open is told ended; a viewer is told to ask the admin; "
             "the Public links list revokes a link and greys the ended."),
+    "I37": ("apps", "A stranger opens an album's link: published unlisted or with a passcode it has one live link; a "
+            "photo hidden after publishing drops at once, a folder's new photo appears, an item past the end is 404; its "
+            "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
+            "family it answers 410; a passcode album asks one, its door's cover a few pixels, a new passcode the same "
+            "address; Download is one ZIP of stripped pictures named by number, one at a time from one address."),
     "I32": ("apps", "The owner changes a photo at this PC, which acts as the home's admin: History and the photo's "
             "last change name the admin, and so does recording turned off there, while /api/me still says this PC "
             "and what this PC looks at is never recorded; the family at the remote door and a stranger there or at "
@@ -527,6 +532,7 @@ _SCENARIO_FILES = {
     "I35": ("test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser "
             "scenario-opening-a-public-link"),
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
+    "I37": "test_a_stranger_opens_an_albums_link",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -836,7 +842,7 @@ _SIZES = {
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
         "test_an_albums_cover_is_picked_for_the_owner "
-        "test_a_stranger_opens_a_public_link "
+        "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "
         "test_a_stranger_views_a_shared_collection test_a_stranger_sees_the_shared_page_in_a_browser test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser "
         "test_a_test_run_takes_its_turn_and_leaves_nothing test_the_repository_names_no_real_machine "
         "test_a_bake_is_planned_from_the_library test_a_bulk_delete_stopped_part_way "

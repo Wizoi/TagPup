@@ -2,7 +2,7 @@
  * The album editor (docs/plans/albums.md, cut 2; the mockup's #view=editor), `#albums?album=<id>&edit`: the panel of an
  * album's settings beside a preview of what family see, scaled to fit (album-page.js drawAlbum). In the mockup's order:
  * From (its collection), Title, Cover, Header (a window dragged up or down over it), Header style, Description,
- * Shelves, Who can see it (Family; Unlisted and Passcode come with cut 4), Show on the album (switches). Title and
+ * Shelves, Who can see it (Family, Unlisted link, Passcode: cut 4), Show on the album (switches). Title and
  * description checked as typed (validation kinds "album title", "album description"), each keystroke changing only the
  * preview's words. Save draft, Publish, Unpublish: one at a time however fast they are pressed (holdWhileAsked), each
  * sending what was changed; a reply settles only what it sent, so an edit typed meanwhile stays to send. Publish as
@@ -12,7 +12,12 @@
  * chosen (and not changed meanwhile) is filled with the server's top suggestion when it arrives (/api/albums/suggest,
  * both in one answer), said under it with its reason; Pick again asks again and fills both; Change
  * lists the album's photos best first, the top SUGGESTED marked with why, or By date. Suggestions that cannot be read
- * leave the editor as it was, saying nothing.
+ * leave the editor as it was, saying nothing. Who can see it: Unlisted link or Passcode gives a published album one live
+ * link (the server's, made by the save); Passcode shows a passcode field (6 to 64 characters, checked as typed; left
+ * empty, the link's own is kept), and once published the link's address with Copy, as the collection Share sheet's.
+ * A save that changes who can see it opens the editor again, so the address shown is the server's, keeping what was
+ * typed while it was asked (typedMeanwhile); Publish of an Unlisted or Passcode album stays in the editor so, showing
+ * the new link.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -30,8 +35,8 @@ const SWITCHES = Object.freeze([['slideshow', 'Slideshow', () => icon('play')], 
     ['download', 'Download', () => icon('download')]]);
 const SEEN_BY = Object.freeze([
     ['family', 'Family', 'Everyone signed in to this library. Not listed anywhere else, never searchable.'],
-    ['unlisted', 'Unlisted link', 'Anyone with the link sees this album only. Coming with album links.'],
-    ['passcode', 'Passcode', 'The link asks for a passcode first. Coming with album links.'],
+    ['unlisted', 'Unlisted link', 'Anyone with the link sees this album only, never who is in it.'],
+    ['passcode', 'Passcode', 'The link asks for a passcode first.'],
 ]);
 /** The width the preview draws the album at, then scaled to the room it has (as the mockup's preview). */
 const PREVIEW_WIDTH = 1140;
@@ -43,6 +48,9 @@ const PICKING = Object.freeze({ name: 'album pick again' });
 const SUGGESTED = 3;
 const WHICH = Object.freeze(['cover', 'header']);
 const suggestPath = (id) => `/api/albums/suggest?id=${encodeURIComponent(id)}`;
+/** A passcode's length, as the server takes one (share_links.PASSCODE_LENGTH). */
+const PASSCODE_LENGTH = Object.freeze([6, 64]);
+const PASSCODE_SAID = `A passcode is ${PASSCODE_LENGTH[0]} to ${PASSCODE_LENGTH[1]} characters.`;
 
 /** Collection `id`'s album editor, on its album or, for a collection not yet one, its defaults: nothing written. */
 export const publishAsAlbum = (id) => Promise.resolve(showHash(albumHash(id, true)));
@@ -214,6 +222,13 @@ function cropBox(card, preview) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** What was changed while `sent` was asked -- a name not sent, or sent and changed again since -- and the problems said
+ *  meanwhile (none were when it was sent): what openEditor keeps over the album it reads again. */
+function typedMeanwhile(edit, sent) {
+    const names = [...edit.changed].filter(name => !(name in sent) || !same(edit.draft[name], sent[name]));
+    return { draft: Object.fromEntries(names.map(name => [name, edit.draft[name]])), problems: { ...edit.problems } };
+}
+
 /**
  * Send `verb` (edit, publish, unpublish) with what was changed (Unpublish sends none, and keeps them to send): one at a
  * time; Publish opens the album published. The reply settles only the names it sent whose values are still as sent, and
@@ -229,7 +244,17 @@ function save(verb) {
         if (verb !== 'unpublish') edit.changed.forEach(name => { sent[name] = edit.draft[name]; });
         return sendAlbums(verb, { id: edit.id, ...sent }).then(reply => {
             if (state.albums.edit !== edit) return;
-            if (verb === 'publish') return showHash(albumHash(edit.id));
+            const linked = (sent.visibility ?? edit.album.visibility) !== 'family';
+            if (verb === 'publish' && !linked) return showHash(albumHash(edit.id));
+            if (verb === 'publish') {
+                return openEditor(edit.id, typedMeanwhile(edit, sent)).then(() => sayAlbums('Published. Copy its link to share it.'));
+            }
+            if (verb === 'unpublish') {
+                edit.album.link = null;
+                albumsById('album-editor').querySelectorAll('.album-link').forEach(row => row.remove());
+            } else if ('visibility' in sent || 'passcode' in sent) {
+                return openEditor(edit.id, typedMeanwhile(edit, sent)).then(() => sayAlbums('Saved.'));
+            }
             Object.entries(sent).forEach(([name, value]) => { if (same(edit.draft[name], value)) edit.changed.delete(name); });
             ['cover', 'header'].filter(which => which in sent).forEach(which => {
                 edit.album[`${which}_moved`] = false;
@@ -300,10 +325,19 @@ function drawEditor() {
     const seenBy = SEEN_BY.map(([value, words, said]) => {
         const radio = buildElement('input', { attrs: { type: 'radio', name: 'album-visibility', value } });
         radio.checked = draft.visibility === value;
-        radio.disabled = value !== 'family';
-        radio.addEventListener('change', () => set('visibility', value));
+        radio.addEventListener('change', () => {
+            if (value !== 'passcode') {
+                delete edit.problems.passcode;
+                delete draft.passcode;
+                changed.delete('passcode');
+            }
+            set('visibility', value, true);
+        });
         return buildElement('label', { className: radio.checked ? 'album-seen on' : 'album-seen' }, [radio, buildElement('span', { text: words }), buildElement('small', { text: said })]);
     });
+    if (draft.visibility === 'passcode') seenBy.push(...passcodeField(edit));
+    const link = linkRow(edit);
+    if (link) seenBy.push(link);
     const switches = SWITCHES.map(([name, words, picture]) => {
         const made = buildElement('button', { className: 'album-switch', attrs: { type: 'button', role: 'switch', 'aria-checked': String(Boolean(draft[name])) } },
             [picture(), words, buildElement('span', { className: 'album-switch-knob' })]);
@@ -341,6 +375,49 @@ function drawEditor() {
     paintFoot();
 }
 
+/** The passcode field of a Passcode album: checked as typed; empty, the link's own passcode is kept. */
+function passcodeField(edit) {
+    const box = buildElement('input', { className: 'album-field album-passcode', attrs: {
+        type: 'password', autocomplete: 'new-password', maxlength: PASSCODE_LENGTH[1], 'aria-label': 'Passcode',
+        placeholder: edit.album.link ? 'Type a new passcode to change it' : `At least ${PASSCODE_LENGTH[0]} characters` } });
+    box.value = edit.draft.passcode || '';
+    const said = buildElement('p', { className: 'album-problem', attrs: { role: 'status' } });
+    box.addEventListener('input', () => {
+        const typed = box.value;
+        const problem = typed && (typed.length < PASSCODE_LENGTH[0] || typed.length > PASSCODE_LENGTH[1]) ? PASSCODE_SAID : '';
+        edit.problems.passcode = problem;
+        said.textContent = problem;
+        box.setAttribute('aria-invalid', problem ? 'true' : 'false');
+        edit.draft.passcode = typed;
+        if (typed) edit.changed.add('passcode');
+        else edit.changed.delete('passcode');
+        paintSaves();
+    });
+    return [box, said];
+}
+
+/**
+ * The live link of a published Unlisted or Passcode album, its address with Copy, and when it shows fewer photos than
+ * the album how many (the server's `count` of `of`: a link shows only the photos its owner added); none otherwise.
+ */
+function linkRow(edit) {
+    const { album, draft } = edit;
+    if (!album.link || !album.published || draft.visibility === 'family') return null;
+    const address = album.link.address || album.link.path;
+    const field = buildElement('input', { className: 'share-address', attrs: { type: 'text', readonly: true, value: address, 'aria-label': 'The link' } });
+    const copy = buildElement('button', { className: 'today-pill collections-primary', text: 'Copy', attrs: { type: 'button' } });
+    copy.addEventListener('click', () => {
+        field.select();
+        const copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(address) : Promise.reject(new Error('none'));
+        copied.then(() => sayAlbums('The link is copied.'), () => sayAlbums('Press Ctrl+C to copy the selected link.'));
+    });
+    return buildElement('div', { className: 'album-link' }, [
+        buildElement('div', { className: 'share-address-row' }, [field, copy]),
+        album.link.note ? buildElement('p', { className: 'album-shelf-hint', text: album.link.note }) : null,
+        album.link.count < album.link.of ? buildElement('p', { className: 'album-shelf-hint album-link-fewer',
+            text: `The link shows ${album.link.count.toLocaleString()} of ${album.link.of.toLocaleString()}: only photos you added. Add one again to put it on the link.` }) : null]);
+}
+
 /** The editor drawn again, a title or description being typed keeping its place (the picks arriving mid-word). */
 function redrawKeepingTyping() {
     const fields = () => [...albumsById('album-editor').querySelectorAll('.album-field')];
@@ -354,13 +431,14 @@ function redrawKeepingTyping() {
 }
 
 /** The editor of album `id` (the person's own; another's opens as family see it): it, a page of its photos and the shelves read. */
-export function openEditor(id) {
+export function openEditor(id, kept = { draft: {}, problems: {} }) {
     return askAlbums(albumPath(id), (album, asked) => {
         if (!album.mine) return showHash(albumHash(id));
         const draft = { title: album.title, description: album.description, cover: album.cover, header: album.header, header_y: album.header_y,
             header_style: album.header_style, visibility: album.visibility, slideshow: album.slideshow, people: album.people_shown,
-            download: album.download, shelves: album.shelves || [] };
-        const edit = { id, album, draft, changed: new Set(), problems: {}, shelves: [], picks: { cover: [], header: [] }, pickedFor: {} };
+            download: album.download, shelves: album.shelves || [], ...kept.draft };
+        const edit = { id, album, draft, changed: new Set(Object.keys(kept.draft)), problems: { ...kept.problems }, shelves: [],
+            picks: { cover: [], header: [] }, pickedFor: {} };
         Object.assign(state.albums, { album, shown: 0, cards: new Map(), edit });
         sayAlbums('');
         // The picks are asked beside the rest but never waited on: the editor is drawn first, and filled when they arrive.

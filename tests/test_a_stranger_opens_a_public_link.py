@@ -27,7 +27,7 @@ from tagpup.files import shares  # noqa: E402
 from tagpup.logs import REQUESTS  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
-from tagpup.services import photos, share_links  # noqa: E402
+from tagpup.services import link_tokens, photos, share_links  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -182,7 +182,7 @@ class AStrangerOpensAPublicLink(PublicLinks):
                      "/s/%s/i/..%%2F1" % token, "/s/%s/../1" % token, "/s/%s/i/-1" % token):
             with self.subTest(path=path):
                 reply = self.open(path)
-                self.assertEqual((404, share_links.NO_SUCH), (reply.status_code, reply.get_data(as_text=True)),
+                self.assertEqual((404, link_tokens.NO_SUCH), (reply.status_code, reply.get_data(as_text=True)),
                                  "one sentence, naming no photo")
 
     def test_the_picture_carries_nothing_of_its_file(self):

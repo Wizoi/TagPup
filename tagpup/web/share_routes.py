@@ -2,7 +2,9 @@
 
 `public`: GET /s/<token>, the viewer page (web/share/: its own share.js and share.css at /s/, the door's /common/
 theme), which reads GET /s/<token>/data (what the link lets the page show: share_links.about) and the pictures, GET
-/s/<token>/t/<n> (item n's, for the grid) and GET /s/<token>/i/<n> (item n's, for the viewer); registered only at the
+/s/<token>/t/<n> (item n's, for the grid) and GET /s/<token>/i/<n> (item n's, for the viewer); an album's link also
+GET /s/<token>/download (one ZIP of its stripped pictures, share_links.download) and GET /s/<token>/door (its cover at a
+few pixels, behind its passcode card, answered without the pass: share_links.door); registered only at the
 public door and at this PC's own door (tagpup.web.app), `public` in auth.NEEDS. No route here names a library or takes a
 photo id: the token names the link, the link its collection, `n` its frozen item. A passcode link's data and pictures
 answer 401 until POST /s/<token>/passcode {passcode} is answered with its pass, kept in PASS_COOKIE (HttpOnly, Secure,
@@ -28,6 +30,7 @@ again, to the one who made it: decision B-1), GET /api/shares (every link of the
 """
 import os
 import re
+from urllib.parse import quote
 
 from flask import Blueprint, Response, current_app, jsonify, request
 from markupsafe import escape
@@ -35,7 +38,7 @@ from markupsafe import escape
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.core.result import Refused
-from tagpup.services import photos, share_links
+from tagpup.services import link_tokens, photos, share_links
 from tagpup.web import auth, libraries, responses, state
 
 public = Blueprint("share_links", __name__)
@@ -59,7 +62,7 @@ PASS_COOKIE = "__Host-tagpup-s"
 MOST_HELD = 8
 #: What a refusal under /s/ says, by its status: nothing of the link, the photo or the library (a 401's and a 429's
 #: say their own: share_links.Closed, share_links.TooMany).
-SAID = {404: share_links.NO_SUCH, 410: share_links.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
+SAID = {404: link_tokens.NO_SUCH, 409: share_links.CHANGED, 410: link_tokens.ENDED, 503: photos.PUBLIC_PICTURE_AWAY}
 #: What a link made says when no public name is set: its path alone.
 NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's "
                   "address before it.")
@@ -67,6 +70,8 @@ NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only t
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 
 _TOKEN_IN_PATH = re.compile(r"^(/s/)[^/?]*")
+#: Said beside a passcode link's 401 when it has a door picture (an album's), so the page asks /door for no other.
+DOOR_HEADER = "X-Share-Door"
 
 
 def as_logged(path):
@@ -105,14 +110,18 @@ def _held():
 
 def _link(token, unlocked=True):
     """(the live Link, None) or (None, the answer refusing it): with `unlocked`, a passcode link only to a browser
-    holding its pass."""
+    holding its pass; an album's 401 says it has a door picture (DOOR_HEADER)."""
+    link = None
     try:
         link = share_links.lookup(tagpup_config.data_dir(), token, _address())
         if unlocked:
             share_links.let_in(tagpup_config.data_dir(), link, _held())
         return link, None
     except _REFUSED as why:
-        return None, _refusal(why)
+        refusal = _refusal(why)
+        if link is not None and link.live and isinstance(why, share_links.Closed):
+            refusal.headers[DOOR_HEADER] = "1"
+        return None, refusal
 
 
 @public.after_app_request
@@ -189,8 +198,8 @@ def _picture(token, n, small):
     if refusal is not None:
         return refusal
     try:
-        data = share_links.picture(tagpup_config.data_dir(), link, n, _address(), small)
-    except _REFUSED as why:   # 404 gone, withheld or out of the collection; 429 too fast; 503 its share asleep
+        data = share_links.picture(tagpup_config.data_dir(), link, n, _address(), small, request.args.get("v"))
+    except _REFUSED as why:   # 404 gone, withheld or out of the collection; 409 an album changed; 429; 503 its share asleep
         return _refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
 
@@ -207,11 +216,40 @@ def shared_grid_picture(token, n):
     return _picture(token, n, True)
 
 
+@public.get("/s/<token>/door")
+def shared_door(token):
+    """An album link's cover, so few pixels nothing in it is recognisable, for its passcode card: no pass asked."""
+    link, refusal = _link(token, unlocked=False)
+    if refusal is not None:
+        return refusal
+    try:
+        data = share_links.door(tagpup_config.data_dir(), link, _address())
+    except _REFUSED as why:
+        return _refusal(why)
+    return responses.image(data, "image/jpeg", PICTURE_SECONDS)
+
+
+@public.get("/s/<token>/download")
+def shared_download(token):
+    """An album link's pictures, one ZIP sent as it is made (share_links.download): 404 for a link that is not an
+    album's or whose Download is off, 429 while another from this address is being sent."""
+    link, refusal = _link(token)
+    if refusal is not None:
+        return refusal
+    try:
+        made = share_links.download(tagpup_config.data_dir(), link, _address())
+    except _REFUSED as why:
+        return _refusal(why)
+    plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
+    return Response(made, mimetype="application/zip", direct_passthrough=True, headers={
+        "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name))})
+
+
 @public.get("/s/")
 @public.get("/s/<path:rest>")
 def shared_nothing(rest=""):
     """Anything else under /s/: 404, as an unknown link is, never the sign-in page."""
-    return _plain(404, share_links.NO_SUCH)
+    return _plain(404, link_tokens.NO_SUCH)
 
 
 @robots.get("/robots.txt")
@@ -229,7 +267,7 @@ def _answered(work):
 def _body():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
-        raise Refused(share_links.NO_SUCH)
+        raise Refused(link_tokens.NO_SUCH)
     return body
 
 
@@ -240,11 +278,11 @@ def share_make():
         link = share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
                                 body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"),
                                 body.get("show_name", False))
-        return _addressed(link)
+        return addressed(link)
     return _answered(made)
 
 
-def _addressed(link):
+def addressed(link):
     """`link` ({path, ...}) with the address to give, the public door's, and a note when there is none."""
     door = auth.public_address()
     return dict(link, address=door + link["path"] if door else None, note=None if door else NO_PUBLIC_NAME)
@@ -253,11 +291,11 @@ def _addressed(link):
 @admin.get("/api/shares/address")
 def share_address():
     """A live link's address again, to the admin who made it; never logged (the query holds only its id)."""
-    def addressed():
+    def again():
         asked = request.args.get("id", "")
         share_id = int(asked) if asked.isascii() and asked.isdigit() and len(asked) < 20 else None
-        return _addressed(share_links.address(tagpup_config.data_dir(), share_id, actor.login()))
-    return _answered(addressed)
+        return addressed(link_tokens.address(tagpup_config.data_dir(), share_id, actor.login()))
+    return _answered(again)
 
 
 @admin.post("/api/shares/update")

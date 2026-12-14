@@ -148,3 +148,49 @@ test('a link titled with markup shows its title and its sharer as text, never as
     assert.equal(by.children.length, 0, 'the name became an element');
     assert.equal(window.document.querySelectorAll('img[src="x"], b').length, 0);
 });
+
+/** The viewer page in a document of its own at an album link, its requests answered by `answer(url)`. */
+async function openedPage(t, answer) {
+    const share = path.join(REPO_ROOT, 'web', 'share');
+    const dom = new JSDOM(fs.readFileSync(path.join(share, 'index.html'), 'utf8'), {
+        url: 'https://photos.example.org/s/Zx9_-token', runScripts: 'outside-only', pretendToBeVisual: true });
+    const { window } = dom;
+    t.after(() => window.close());
+    window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+    window.URL.createObjectURL = () => 'blob:picture';
+    const asked = [];
+    window.fetch = async (url) => {
+        asked.push(String(url));
+        return answer(String(url));
+    };
+    window.eval(pageScript(share));
+    await flush(window, 12);
+    return { window, asked };
+}
+
+const headers = (named = {}) => ({ get: name => named[name] ?? null });
+
+test('a picture answered 409 (the album changed since the page read it) reads the album again, its pictures at the new version', async (t) => {
+    let version = 'old';
+    const album = { description: '', header_style: 'full', header_y: 50, header: 1, cover: 1, slideshow: true, download: false };
+    const { asked } = await openedPage(t, (url) => {
+        if (url.endsWith('/data')) {
+            const told = { success: true, title: 'Shore days', count: 3, version, album };
+            version = 'new';
+            return { status: 200, ok: true, headers: headers(), json: async () => told };
+        }
+        if (url.includes('v=old')) return { status: 409, ok: false, headers: headers(), text: async () => 'changed' };
+        return { status: 200, ok: true, headers: headers(), blob: async () => ({}) };
+    });
+    assert.equal(asked.filter(url => url.endsWith('/data')).length, 2, 'the album read again once');
+    assert.ok(asked.some(url => url.endsWith('/i/1?v=new')), 'the header asked at the new version');
+});
+
+test("a passcode link's card shows a door picture only when its 401 says it has one (an album's)", async (t) => {
+    for (const [said, door] of [[{}, false], [{ 'X-Share-Door': '1' }, true]]) {
+        const { window } = await openedPage(t, () => ({ status: 401, ok: false, headers: headers(said), text: async () => '' }));
+        assert.equal(window.document.getElementById('share-passcode').hidden, false, 'the card asks the passcode');
+        assert.equal(Boolean(window.document.getElementById('share-door').getAttribute('src')), door,
+            door ? "an album's door" : "a collection's link asks no /door");
+    }
+});

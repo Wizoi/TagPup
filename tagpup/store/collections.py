@@ -24,8 +24,14 @@ owner's). Who may do what is asked in one place, services.collections._may, from
 Version 4 (docs/plans/albums.md): an album, a published layer over one collection (`albums`, keyed by its collection's
 id: one album a collection, so two publishes at once make one), a library's shelves (`shelves`, named once each without
 case, in an order) and which shelves each album sits on (`album_shelves`). An album holds no photo: its collection does
-(services.collections.resolved). Written only by tagpup.services.albums. Deleting a collection deletes its album and
+(services.collections.resolved). Written only by tagpup.services.albums, but for an album's live link revoked from
+Public links, which sets that album back to family in the revoke's own write (`link_revoked`, tagpup.services.share_links.revoke). Deleting a collection deletes its album and
 its shelf rows in the same transaction (`delete`).
+
+Version 5 (docs/plans/albums.md, cut 4): a link may be `live` (`shares.live`), an album's: it holds no items, and its
+photos are its collection's as they are at each answer (tagpup.services.share_links). An album names its one live link
+(`albums.link_share_id`), made when it is published unlisted or with a passcode, revoked when it goes back to family or
+to a draft (tagpup.services.albums).
 """
 import os
 
@@ -38,8 +44,8 @@ FILE = "collections.db"
 
 #: The version the code below reads and writes: 2 added the public links (docs/plans/public-share-links.md), 3 the
 #: members and who added each item (docs/plans/shared-collections.md), 4 the albums and their shelves
-#: (docs/plans/albums.md).
-SCHEMA_VERSION = 4
+#: (docs/plans/albums.md), 5 an album's live link (`shares.live`).
+SCHEMA_VERSION = 5
 
 PHOTO, FOLDER_ITEM = "photo", "folder"
 #: A member's roles: looks at the collection, or adds to it too.
@@ -80,7 +86,7 @@ _TABLES += _MEMBERS
 #: An album of a collection (docs/plans/albums.md): how it is shown -- title, description, the cover and header photo
 #: (NULL: its first photo), the header's vertical crop (0-100) and style, the page's switches -- who may see it
 #: (`visibility`), when it was published (NULL: a draft, its owner's alone), when it last changed, and its live link
-#: (`link_share_id`, a row of `shares`: NULL until the album's links are built). A shelf is a library's, named once
+#: (`link_share_id`, a row of `shares`, live: made when it is published unlisted or with a passcode). A shelf is a library's, named once
 #: without case, in `position` order; an album sits on any number of shelves, in `position` order on each.
 _ALBUMS = (
     """CREATE TABLE albums (collection_id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -97,12 +103,16 @@ _ALBUMS = (
     "CREATE INDEX album_shelves_by_shelf ON album_shelves(shelf_id, position)",
 )
 _TABLES += _ALBUMS
+#: A live link, an album's (version 5): no items, its photos its collection's at each answer.
+_LIVE = ("ALTER TABLE shares ADD COLUMN live INTEGER NOT NULL DEFAULT 0",)
+_TABLES += _LIVE
 #: A file of version 1 brought up to 2: the links' tables added, nothing else touched. 2 to 3: the members' table, and
-#: who added each item, its collection's owner for every item kept before. 3 to 4: the albums' tables, empty.
+#: who added each item, its collection's owner for every item kept before. 3 to 4: the albums' tables, empty. 4 to 5:
+#: every link kept is frozen (live 0).
 _UPGRADES = {2: _SHARES, 3: _MEMBERS + (
     "ALTER TABLE items ADD COLUMN added_by TEXT NOT NULL DEFAULT ''",
     "UPDATE items SET added_by = (SELECT owner FROM collections WHERE collections.id = items.collection_id)",
-), 4: _ALBUMS}
+), 4: _ALBUMS, 5: _LIVE}
 
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
@@ -225,15 +235,17 @@ def touch(conn, collection_id, now):
 
 # --- its items ---
 
-def items(conn, collection_ids):
-    """{collection id: [(kind, photo_id, folder)] in the order added} of `collection_ids`."""
+def items(conn, collection_ids, by=None):
+    """{collection id: [(kind, photo_id, folder)] in the order added} of `collection_ids`; with `by`, only the items
+    that login added (an album's link: its owner's alone)."""
     found = {collection_id: [] for collection_id in collection_ids}
     ids = list(found)
     for start in range(0, len(ids), CHUNK):
         chunk = ids[start:start + CHUNK]
         for collection_id, kind, photo_id, folder in conn.execute(
-                "SELECT collection_id, kind, photo_id, folder FROM items WHERE collection_id IN (%s) "
-                "ORDER BY collection_id, position" % ",".join("?" * len(chunk)), chunk):
+                "SELECT collection_id, kind, photo_id, folder FROM items WHERE collection_id IN (%s)%s "
+                "ORDER BY collection_id, position" % (",".join("?" * len(chunk)), "" if by is None else " AND added_by = ?"),
+                chunk + ([] if by is None else [by])):
             found[collection_id].append((kind, photo_id, folder))
     return found
 
@@ -271,6 +283,21 @@ def add_folder(conn, collection_id, folder, now, by):
     return conn.execute("INSERT OR IGNORE INTO items (collection_id, kind, folder, added, position, added_by) "
                         "VALUES (?, 'folder', ?, ?, ?, ?)",
                         (collection_id, folder, now, _next_position(conn, collection_id), by)).rowcount
+
+
+def take_over(conn, collection_id, by, photo_ids=(), folder=None):
+    """The items among `photo_ids` (or the folder item `folder`) of the collection that someone other than `by` added,
+    made `by`'s: its owner adding an item a member added (an album's link shows its owner's items alone). Items
+    changed."""
+    if folder is not None:
+        return conn.execute("UPDATE items SET added_by = ? WHERE collection_id = ? AND kind = 'folder' AND photo_id = 0 "
+                            "AND folder = ? AND added_by != ?", (by, collection_id, folder, by)).rowcount
+    taken, ids = 0, list(photo_ids)
+    for start in range(0, len(ids), CHUNK):
+        chunk = ids[start:start + CHUNK]
+        taken += conn.execute("UPDATE items SET added_by = ? WHERE collection_id = ? AND kind = 'photo' AND photo_id IN (%s) "
+                              "AND added_by != ?" % ",".join("?" * len(chunk)), [by, collection_id] + chunk + [by]).rowcount
+    return taken
 
 
 def _by(by):
@@ -353,6 +380,23 @@ def set_published(conn, collection_id, published_at, now):
                             "AND published_at IS NOT NULL", (now, collection_id)).rowcount
     return conn.execute("UPDATE albums SET published_at = ?, changed = ? WHERE collection_id = ? AND published_at IS NULL",
                         (published_at, now, collection_id)).rowcount
+
+
+def album_link(conn, collection_id):
+    """The id of the album's live link as last made (it may have ended since), or None."""
+    row = conn.execute("SELECT link_share_id FROM albums WHERE collection_id = ?", (collection_id,)).fetchone()
+    return row[0] if row else None
+
+
+def set_album_link(conn, collection_id, share_id):
+    conn.execute("UPDATE albums SET link_share_id = ? WHERE collection_id = ?", (share_id, collection_id))
+
+
+def link_revoked(conn, share_id, now):
+    """The album whose live link is `share_id` back to family, the link forgotten: that link revoked from Public links,
+    in the revoke's write (main session, 2026-12-14), so the album never makes a new link its owner did not ask for."""
+    conn.execute("UPDATE albums SET visibility = 'family', link_share_id = NULL, changed = ? WHERE link_share_id = ?",
+                 (now, share_id))
 
 
 def shelves(conn, library):

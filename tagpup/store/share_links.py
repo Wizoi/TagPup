@@ -4,7 +4,8 @@ written by tagpup.services.share_links alone, on a cursor or connection that fil
 A link names its collection by id; the collection's owner and library are read from the collection's row. Its token is
 stored as its SHA-256 alone, and is made again from the home's link secret (`secret_in`, a file beside the collections
 file) by tagpup.services.share_links. Its items are frozen when it is made, and again by Update link (`refreeze`, the same id and
-token): item `n` (from 1) is a photo id and its document id.
+token): item `n` (from 1) is a photo id and its document id. A live link (an album's, `live`) holds no items: its
+photos are resolved at each answer by tagpup.services.share_links.
 """
 import os
 
@@ -15,11 +16,11 @@ SECRET = "share-links.key"
 SECRET_BYTES = 32
 
 #: The columns of a link a lookup reads, the collection's owner and library with them (None for a collection deleted),
-#: then who made it, whether the page names them, its passcode's hash (None: no passcode), and when Update link last
-#: froze it (None: never).
+#: then who made it, whether the page names them, its passcode's hash (None: no passcode), when Update link last
+#: froze it (None: never), and whether it is live (an album's).
 _LINK = ("s.id, s.collection_id, s.expires_at, s.revoked_at, s.title, c.owner, c.library, "
          "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.made_by, s.show_name, s.passcode_hash, "
-         "s.updated_at")
+         "s.updated_at, s.live")
 
 
 def secret_in(collections_file, make=False):
@@ -46,13 +47,13 @@ def secret_in(collections_file, make=False):
     return held
 
 
-def add(conn, hash_of, collection_id, made_by, now, expires_at, title, photos, passcode_hash, show_name):
-    """A new link of the collection holding `photos`, [(photo id, document id)], as items 1, 2, ...; its id. Its token
-    hash is `hash_of(its id)`, written in the same transaction (the id is the token's)."""
+def add(conn, hash_of, collection_id, made_by, now, expires_at, title, photos, passcode_hash, show_name, live=False):
+    """A new link of the collection holding `photos`, [(photo id, document id)], as items 1, 2, ... (a `live` link: none);
+    its id. Its token hash is `hash_of(its id)`, written in the same transaction (the id is the token's)."""
     share_id = conn.execute("INSERT INTO shares (token_hash, collection_id, made_by, made_at, expires_at, title, "
-                            "passcode_hash, show_name) VALUES ('making ' || hex(randomblob(16)), ?, ?, ?, ?, ?, ?, ?)",
+                            "passcode_hash, show_name, live) VALUES ('making ' || hex(randomblob(16)), ?, ?, ?, ?, ?, ?, ?, ?)",
                             (collection_id, made_by, now, expires_at, title, passcode_hash,
-                             int(show_name))).lastrowid
+                             int(show_name), int(live))).lastrowid
     conn.execute("UPDATE shares SET token_hash = ? WHERE id = ?", (hash_of(share_id), share_id))
     conn.executemany("INSERT INTO share_items (share_id, n, photo_id, document_id) VALUES (?, ?, ?, ?)",
                      ((share_id, n, photo_id, document_id) for n, (photo_id, document_id) in enumerate(photos, 1)))
@@ -61,7 +62,7 @@ def add(conn, hash_of, collection_id, made_by, now, expires_at, title, photos, p
 
 def by_hash(conn, token_hash):
     """(id, collection id, expires_at, revoked_at, title, owner, library, count, made_by, show_name, passcode_hash,
-    updated_at) of the link whose token hashes to `token_hash`, or None."""
+    updated_at, live) of the link whose token hashes to `token_hash`, or None."""
     return conn.execute("SELECT %s FROM shares s LEFT JOIN collections c ON c.id = s.collection_id "
                         "WHERE s.token_hash = ?" % _LINK, (token_hash,)).fetchone()
 
@@ -102,15 +103,28 @@ def refreeze(conn, share_id, photos, now):
 
 
 def live_of(conn, owner, library, collection_id, now):
-    """(id, made_at, expires_at, title, has a passcode, show_name, updated_at, count) of the newest link of the owner's
-    collection in `library` that has not ended at `now` (its text), or None."""
+    """(id, made_at, expires_at, title, has a passcode, show_name, updated_at, count) of the newest frozen link of the
+    owner's collection in `library` that has not ended at `now` (its text), or None: its album's live link is not the
+    collection's Share sheet's."""
     return conn.execute(
         "SELECT s.id, s.made_at, s.expires_at, s.title, s.passcode_hash IS NOT NULL, s.show_name, s.updated_at, "
         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id) "
         "FROM shares s JOIN collections c ON c.id = s.collection_id "
-        "WHERE s.collection_id = ? AND c.owner = ? AND c.library = ? AND s.revoked_at IS NULL "
+        "WHERE s.collection_id = ? AND c.owner = ? AND c.library = ? AND s.revoked_at IS NULL AND s.live = 0 "
         "AND (s.expires_at IS NULL OR s.expires_at > ?) ORDER BY s.id DESC LIMIT 1",
         (collection_id, owner, library, now)).fetchone()
+
+
+def open_passcode(conn, share_id, now):
+    """(its passcode's hash or None,) of the link `share_id` when it has not ended at `now`, or None."""
+    return conn.execute("SELECT passcode_hash FROM shares WHERE id = ? AND revoked_at IS NULL "
+                        "AND (expires_at IS NULL OR expires_at > ?)", (share_id, now)).fetchone()
+
+
+def set_passcode(conn, share_id, passcode_hash):
+    """Links changed: the link's passcode's hash made `passcode_hash` (None: no passcode)."""
+    return conn.execute("UPDATE shares SET passcode_hash = ? WHERE id = ? AND passcode_hash IS NOT ?",
+                        (passcode_hash, share_id, passcode_hash)).rowcount
 
 
 def revoke(conn, share_id, now):
@@ -120,8 +134,8 @@ def revoke(conn, share_id, now):
 
 def every(conn):
     """[(id, collection id, collection name or None, library or None, made_by, made_at, expires_at, revoked_at, title,
-    count, has a passcode)] of every link of the home, newest first."""
+    count, has a passcode, live)] of every link of the home, newest first."""
     return conn.execute(
         "SELECT s.id, s.collection_id, c.name, c.library, s.made_by, s.made_at, s.expires_at, s.revoked_at, s.title, "
-        "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.passcode_hash IS NOT NULL "
+        "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id), s.passcode_hash IS NOT NULL, s.live "
         "FROM shares s LEFT JOIN collections c ON c.id = s.collection_id ORDER BY s.id DESC").fetchall()
