@@ -239,8 +239,9 @@ def opened(library, owner, collection_id, withheld=None):
     asker's ('owner', 'add' or 'view'), owner: the owner's name, removable: the ids of `held` the asker may take out,
     added_by: {photo id of `held`: the name of who added it} for those someone other than the owner added, members: how
     many (the owner's alone; 0 for a member), favorites: is it its owner's Favorites}: a collection open. NotFound for one
-    the asker may not look at. A folder item holding nothing the asker may see (missing, or all withheld) is shown only
-    to who added it, the owner included: a contributor's folder of hidden photos is not named to a viewer who owns the
+    the asker may not look at. A folder item holding nothing the asker may see (renamed, or all withheld) is shown only
+    to who added it, the owner included, but one whose root the library no longer has is shown to all, missing, so the
+    owner can take it out (its path names no photo): a contributor's folder of hidden photos is not named to a viewer who owns the
     collection."""
     owner, key = _owner(owner), library.file_key
 
@@ -273,7 +274,7 @@ def opened(library, owner, collection_id, withheld=None):
                          "missing": not count, "added_by": by(store.FOLDER_ITEM, 0, item),
                          "removable": may_remove(store.FOLDER_ITEM, 0, item)}
                         for item, (native, count) in folders.items()
-                        if count or (adders.get((store.FOLDER_ITEM, 0, item)) or keeper) == owner]}
+                        if count or native is None or (adders.get((store.FOLDER_ITEM, 0, item)) or keeper) == owner]}
 
 
 def _people(library):

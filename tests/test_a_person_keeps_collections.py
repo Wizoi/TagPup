@@ -401,8 +401,10 @@ class FamilyShareACollection(Collections):
         kite = self.add_photo("Shore/kite.jpg", {"XMP-xmpMM:DocumentID": "xmp.did:kite"})   # a link keeps its DocumentID
         self.post(self.tern, "/add", {"id": trip, "photos": [kite]})
         self.share(self.tern, trip, "warden", "add")   # the admin, who may make public links
-        reply = self.warden.post("/library/api/shares/make", base_url=REMOTE, headers=SIGNED, json={"collection": trip})
+        with mock.patch.object(collections, "photo_ids", wraps=collections.photo_ids) as resolved:
+            reply = self.warden.post("/library/api/shares/make", base_url=REMOTE, headers=SIGNED, json={"collection": trip})
         self.assertEqual(404, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual(0, resolved.call_count, "refused before anything of it was read")
         share_links.make(self.library, "tern", trip)
         self.assertIsNone(self.opened(self.warden, trip)["link"], "the owner's live link is not told to a member")
         self.assertIsNotNone(share_links.of_collection(self.library, "tern", trip, self.opened(self.tern, trip)["ids"]))
