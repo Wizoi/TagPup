@@ -645,6 +645,7 @@ def opened(library, asker, collection_id, withheld=None, admin=False):
     if mine:
         reply.update(visibility=album["visibility"], published=album["published_at"] is not None, shelves=on,
                      collection=album["name"], saved=album["changed"] is not None,
+                     cover_chosen=album["cover_id"] is not None, header_chosen=album["header_id"] is not None,
                      cover_moved=album["cover_id"] is not None and album["cover_id"] not in there,
                      header_moved=album["header_id"] is not None and album["header_id"] not in there)
     return reply

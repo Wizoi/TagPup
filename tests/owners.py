@@ -587,7 +587,7 @@ _SCENARIO_FILES = {
     "V47": "scenario-recent-on-the-phone",
     "V48": "scenario-looking-at-albums",
     "V49": "scenario-publishing-an-album",
-    "V50": "test_an_albums_cover_is_picked_for_the_owner",
+    "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

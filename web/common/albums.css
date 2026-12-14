@@ -151,4 +151,10 @@ body.albums-open .app-content { display: none; }
     background: var(--bg-tertiary); cursor: pointer; }
 .album-choice[aria-selected="true"] { border-color: var(--accent); }
 .album-choice img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Picked for you: Change's top suggestions marked with why, and the line under the cover and the header. */
+.album-choice { position: relative; }
+.album-suggested { position: absolute; top: 6px; left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--accent);
+    color: var(--bg-primary); font-size: var(--text-small); }
+.album-choice .album-why { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px; background: var(--bg-tertiary); }
+.album-why { margin: 4px 0 0; font-size: var(--text-small); color: var(--text-muted); }
 .album-change .modal-container { width: min(900px, 92vw); max-width: none; }
