@@ -415,7 +415,8 @@ class FamilyShareACollection(Collections):
         self.assertEqual(1, self.post(self.tern, "/add", {"id": beach, "photos": [self.ids["Shore/dune.jpg"]]})[1]["added"])
         conn = db.connect(path)
         try:   # back to version 2, as a home made before shared collections holds it
-            conn.execute("DROP TABLE collection_members")
+            for table in ("collection_members", "albums", "shelves", "album_shelves"):
+                conn.execute("DROP TABLE %s" % table)
             conn.execute("ALTER TABLE items DROP COLUMN added_by")
             conn.execute("PRAGMA user_version = 2")
             conn.commit()

@@ -20,6 +20,12 @@ longer has is left (its id is never another photo's) and resolves to nothing (se
 Version 3 (docs/plans/shared-collections.md): a collection's members (`collection_members`: a login, 'view' or 'add',
 once each), and who added each item (`items.added_by`, a login; an item kept before version 3 is its collection's
 owner's). Who may do what is asked in one place, services.collections._may, from `access`.
+
+Version 4 (docs/plans/albums.md): an album, a published layer over one collection (`albums`, keyed by its collection's
+id: one album a collection, so two publishes at once make one), a library's shelves (`shelves`, named once each without
+case, in an order) and which shelves each album sits on (`album_shelves`). An album holds no photo: its collection does
+(services.collections.resolved). Written only by tagpup.services.albums. Deleting a collection deletes its album and
+its shelf rows in the same transaction (`delete`).
 """
 import os
 
@@ -31,8 +37,9 @@ FOLDER = "collections"
 FILE = "collections.db"
 
 #: The version the code below reads and writes: 2 added the public links (docs/plans/public-share-links.md), 3 the
-#: members and who added each item (docs/plans/shared-collections.md).
-SCHEMA_VERSION = 3
+#: members and who added each item (docs/plans/shared-collections.md), 4 the albums and their shelves
+#: (docs/plans/albums.md).
+SCHEMA_VERSION = 4
 
 PHOTO, FOLDER_ITEM = "photo", "folder"
 #: A member's roles: looks at the collection, or adds to it too.
@@ -70,12 +77,32 @@ _MEMBERS = (
     "CREATE INDEX members_by_login ON collection_members(login, collection_id)",
 )
 _TABLES += _MEMBERS
+#: An album of a collection (docs/plans/albums.md): how it is shown -- title, description, the cover and header photo
+#: (NULL: its first photo), the header's vertical crop (0-100) and style, the page's switches -- who may see it
+#: (`visibility`), when it was published (NULL: a draft, its owner's alone), when it last changed, and its live link
+#: (`link_share_id`, a row of `shares`: NULL until the album's links are built). A shelf is a library's, named once
+#: without case, in `position` order; an album sits on any number of shelves, in `position` order on each.
+_ALBUMS = (
+    """CREATE TABLE albums (collection_id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+           cover_id INTEGER, header_id INTEGER, header_y INTEGER NOT NULL DEFAULT 50,
+           header_style TEXT NOT NULL DEFAULT 'full' CHECK (header_style IN ('full', 'fade', 'color')),
+           visibility TEXT NOT NULL DEFAULT 'family' CHECK (visibility IN ('family', 'unlisted', 'passcode')),
+           slideshow INTEGER NOT NULL DEFAULT 1, people INTEGER NOT NULL DEFAULT 1, download INTEGER NOT NULL DEFAULT 1,
+           published_at TEXT, changed TEXT NOT NULL, link_share_id INTEGER)""",
+    """CREATE TABLE shelves (id INTEGER PRIMARY KEY AUTOINCREMENT, library TEXT NOT NULL, name TEXT NOT NULL,
+           position INTEGER NOT NULL)""",
+    "CREATE UNIQUE INDEX shelves_by_name ON shelves(library, name COLLATE NOCASE)",
+    """CREATE TABLE album_shelves (collection_id INTEGER NOT NULL, shelf_id INTEGER NOT NULL, position INTEGER NOT NULL,
+           PRIMARY KEY (collection_id, shelf_id)) WITHOUT ROWID""",
+    "CREATE INDEX album_shelves_by_shelf ON album_shelves(shelf_id, position)",
+)
+_TABLES += _ALBUMS
 #: A file of version 1 brought up to 2: the links' tables added, nothing else touched. 2 to 3: the members' table, and
-#: who added each item, its collection's owner for every item kept before.
+#: who added each item, its collection's owner for every item kept before. 3 to 4: the albums' tables, empty.
 _UPGRADES = {2: _SHARES, 3: _MEMBERS + (
     "ALTER TABLE items ADD COLUMN added_by TEXT NOT NULL DEFAULT ''",
     "UPDATE items SET added_by = (SELECT owner FROM collections WHERE collections.id = items.collection_id)",
-)}
+), 4: _ALBUMS}
 
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
@@ -182,10 +209,13 @@ def rename(conn, collection_id, name, now):
 
 
 def delete(conn, collection_id, now):
-    """The collection, its items and its members deleted, and its public links revoked at `now`; collections deleted."""
+    """The collection, its items, its members, its album and the album's shelf rows deleted, and its public links
+    revoked at `now`; collections deleted."""
     conn.execute("UPDATE shares SET revoked_at = ? WHERE collection_id = ? AND revoked_at IS NULL", (now, collection_id))
     conn.execute("DELETE FROM items WHERE collection_id = ?", (collection_id,))
     conn.execute("DELETE FROM collection_members WHERE collection_id = ?", (collection_id,))
+    conn.execute("DELETE FROM album_shelves WHERE collection_id = ?", (collection_id,))
+    conn.execute("DELETE FROM albums WHERE collection_id = ?", (collection_id,))
     return conn.execute("DELETE FROM collections WHERE id = ?", (collection_id,)).rowcount
 
 
@@ -263,3 +293,115 @@ def remove_folder(conn, collection_id, folder, by=None):
     clause, value = _by(by)
     return conn.execute("DELETE FROM items WHERE collection_id = ? AND kind = 'folder' AND photo_id = 0 AND folder = ?"
                         + clause, [collection_id, folder] + value).rowcount
+
+
+# --- albums (docs/plans/albums.md) ---
+
+#: An album's columns as `album` and `albums_of` read them, in this order.
+ALBUM_COLUMNS = ("collection_id", "owner", "name", "title", "description", "cover_id", "header_id", "header_y",
+                 "header_style", "visibility", "slideshow", "people", "download", "published_at", "changed")
+#: The ones a change of the album sets (`save_album`).
+SETTINGS = ALBUM_COLUMNS[3:13]
+_ALBUM_SELECT = ("SELECT c.id, c.owner, c.name, a.title, a.description, a.cover_id, a.header_id, a.header_y, "
+                 "a.header_style, a.visibility, a.slideshow, a.people, a.download, a.published_at, a.changed "
+                 "FROM albums a JOIN collections c ON c.id = a.collection_id")
+
+
+def album(conn, library, collection_id):
+    """{column: value} (ALBUM_COLUMNS) of the album of collection `collection_id` in `library`, or None: another
+    library's and none alike."""
+    row = conn.execute(_ALBUM_SELECT + " WHERE a.collection_id = ? AND c.library = ?", (collection_id, library)).fetchone()
+    return dict(zip(ALBUM_COLUMNS, row)) if row else None
+
+
+def albums_of(conn, library):
+    """[{column: value}] of every album in `library`, drafts too, by collection id."""
+    return [dict(zip(ALBUM_COLUMNS, row)) for row in conn.execute(
+        _ALBUM_SELECT + " WHERE c.library = ? ORDER BY a.collection_id", (library,))]
+
+
+def save_album(conn, collection_id, settings, now):
+    """The album of the collection made with `settings` ({column of SETTINGS: value}), or those of an album it has
+    changed to them; rows changed (0: it held them already)."""
+    names = [name for name in SETTINGS if name in settings]
+    values = [settings[name] for name in names]
+    if conn.execute("SELECT 1 FROM albums WHERE collection_id = ?", (collection_id,)).fetchone() is None:
+        return conn.execute("INSERT INTO albums (collection_id, changed, %s) VALUES (?, ?, %s)"
+                            % (", ".join(names), ", ".join("?" * len(names))), [collection_id, now] + values).rowcount
+    if not names:
+        return 0
+    return conn.execute("UPDATE albums SET changed = ?, %s WHERE collection_id = ? AND NOT (%s)"
+                        % (", ".join("%s = ?" % name for name in names), " AND ".join("%s IS ?" % name for name in names)),
+                        [now] + values + [collection_id] + values).rowcount
+
+
+def set_published(conn, collection_id, published_at, now):
+    """The album published at `published_at` (kept when it is published already), or back to a draft (None); rows
+    changed."""
+    if published_at is None:
+        return conn.execute("UPDATE albums SET published_at = NULL, changed = ? WHERE collection_id = ? "
+                            "AND published_at IS NOT NULL", (now, collection_id)).rowcount
+    return conn.execute("UPDATE albums SET published_at = ?, changed = ? WHERE collection_id = ? AND published_at IS NULL",
+                        (published_at, now, collection_id)).rowcount
+
+
+def shelves(conn, library):
+    """[(id, name)] of the library's shelves, in their order."""
+    return conn.execute("SELECT id, name FROM shelves WHERE library = ? ORDER BY position, id", (library,)).fetchall()
+
+
+def placed(conn, library):
+    """[(shelf id, collection id)] of the albums on the library's shelves, each shelf's in its order."""
+    return conn.execute("SELECT s.shelf_id, s.collection_id FROM album_shelves s JOIN shelves h ON h.id = s.shelf_id "
+                        "WHERE h.library = ? ORDER BY s.shelf_id, s.position, s.collection_id", (library,)).fetchall()
+
+
+def shelf_named(conn, library, name):
+    """The id of the library's shelf called `name` (without case), or None."""
+    row = conn.execute("SELECT id FROM shelves WHERE library = ? AND name = ? COLLATE NOCASE", (library, name)).fetchone()
+    return row[0] if row else None
+
+
+def add_shelf(conn, library, name):
+    """A new shelf, last of the library's; its id."""
+    return conn.execute("INSERT INTO shelves (library, name, position) VALUES (?, ?, "
+                        "(SELECT COALESCE(MAX(position), 0) + 1 FROM shelves WHERE library = ?))",
+                        (library, name, library)).lastrowid
+
+
+def rename_shelf(conn, library, shelf_id, name):
+    """Rows changed."""
+    return conn.execute("UPDATE shelves SET name = ? WHERE id = ? AND library = ? AND name IS NOT ?",
+                        (name, shelf_id, library, name)).rowcount
+
+
+def order_shelves(conn, library, shelf_ids):
+    """The library's shelves put in the order of `shelf_ids`; rows changed."""
+    return sum(conn.execute("UPDATE shelves SET position = ? WHERE id = ? AND library = ? AND position IS NOT ?",
+                            (position, shelf_id, library, position)).rowcount
+               for position, shelf_id in enumerate(shelf_ids, 1))
+
+
+def delete_shelf(conn, library, shelf_id):
+    """The shelf and its albums' places on it deleted (the albums stay); shelves deleted."""
+    if conn.execute("SELECT 1 FROM shelves WHERE id = ? AND library = ?", (shelf_id, library)).fetchone() is None:
+        return 0
+    conn.execute("DELETE FROM album_shelves WHERE shelf_id = ?", (shelf_id,))
+    return conn.execute("DELETE FROM shelves WHERE id = ?", (shelf_id,)).rowcount
+
+
+def shelve(conn, collection_id, shelf_ids):
+    """The album on exactly the shelves `shelf_ids` (the caller checked they are its library's): a shelf it was on
+    keeps its place, a new one has it last; rows changed."""
+    held = {shelf for (shelf,) in conn.execute("SELECT shelf_id FROM album_shelves WHERE collection_id = ?",
+                                               (collection_id,))}
+    wanted = set(shelf_ids)
+    changed = 0
+    for shelf_id in held - wanted:
+        changed += conn.execute("DELETE FROM album_shelves WHERE collection_id = ? AND shelf_id = ?",
+                                (collection_id, shelf_id)).rowcount
+    for shelf_id in [shelf for shelf in shelf_ids if shelf not in held]:
+        changed += conn.execute("INSERT INTO album_shelves (collection_id, shelf_id, position) VALUES (?, ?, "
+                                "(SELECT COALESCE(MAX(position), 0) + 1 FROM album_shelves WHERE shelf_id = ?))",
+                                (collection_id, shelf_id, shelf_id)).rowcount
+    return changed
