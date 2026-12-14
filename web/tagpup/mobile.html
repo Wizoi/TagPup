@@ -14,6 +14,8 @@
     <link rel="stylesheet" href="common/icons.css">
     <link rel="stylesheet" href="common/today-export.css">
     <link rel="stylesheet" href="common/dialog.css">
+    <link rel="stylesheet" href="common/door.css">
+    <link rel="stylesheet" href="common/albums.css">
 </head>
 <body>
     <div id="roots-banner" class="roots-banner hidden" role="alert">
@@ -30,6 +32,19 @@
     </header>
 
     <main>
+        <!-- Albums (mobile-albums.js; docs/plans/albums.md, cut 4): the band and the shelves of covers; a tile opens the album,
+             its header, its feature buttons, its people and its photos by day. The person's picture opens My account. -->
+        <section id="albums-screen" class="screen albums-screen hidden" data-screen="albums">
+            <a id="albums-account" class="albums-account hidden" href="/account" aria-label="My account"></a>
+            <div id="albums-home"></div>
+            <div id="albums-album"></div>
+            <div class="today-status">
+                <p id="albums-said" class="today-said" role="status"></p>
+                <button type="button" id="albums-retry" class="problem-retry hidden">Try again</button>
+            </div>
+            <button type="button" id="albums-more" class="browse-show hidden">Show more</button>
+        </section>
+
         <!-- Today (mobile-today.js): a tile a year, the cloud under them; a tile opens its year's story over the page. -->
         <section id="today-screen" class="screen today-screen hidden" data-screen="today">
             <div class="today-top">
@@ -272,15 +287,15 @@
         </section>
     </main>
 
-    <!-- The bar of tabs (mobile-tabs.js), Today first, Recent beside it: each opens its screen as a step of history; Collections
-         the person's own (mobile-collections.js), Account last. The Grid is Library's All photos, its Filter the chip above the grid. -->
+    <!-- The bar of tabs (mobile-tabs.js), Albums first, then Today and Recent beside it: each opens its screen as a step of
+         history; Collections the person's own (mobile-collections.js). The Grid is Library's All photos, its Filter the chip
+         above the grid. The person's account is their picture at the top of Albums (mobile-account.js). -->
     <nav id="tabs" class="tabs hidden" aria-label="Screens">
+        <button type="button" class="tab" data-tab="albums"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Albums</span></button>
         <button type="button" class="tab" data-tab="today"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Today</span></button>
         <button type="button" class="tab" data-tab="recent"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Recent</span></button>
         <button type="button" class="tab" data-tab="browse"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Library</span></button>
         <button type="button" class="tab" data-tab="collections"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Collections</span></button>
-        <!-- The person's own account, last, at the remote door only (mobile-account.js): a page of its own, not a screen. -->
-        <a id="bar-account" class="tab tab-account hidden" href="/account"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Account</span></a>
     </nav>
     <div id="edit-toasts" class="edit-toasts" aria-live="polite"></div>
 

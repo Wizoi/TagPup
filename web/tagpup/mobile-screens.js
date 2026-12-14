@@ -23,6 +23,7 @@
  */
 import { state } from './mobile-state.js';
 import { cancelQuestion } from './common/dialog.js';
+import { closeSlideshow, slideshowIsOpen } from './common/slideshow.js';
 
 /** What runs each time a screen is shown, by its name. */
 const onShow = new Map();
@@ -82,6 +83,16 @@ export function samePlace(a, b) {
     return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
+/**
+ * A reply asked now, on the screen shown, is still wanted later while that screen is shown at the same place: the `still` a
+ * phone screen gives web/common/newest-ask.js (askNewest, stillNewest), the one place that rule is written for the phone.
+ */
+export function stillShown() {
+    const screen = state.screen;
+    const place = state.place;
+    return () => state.screen === screen && samePlace(state.place, place);
+}
+
 /** Is this history entry the page's first step: no Back above it. */
 function isFirst() {
     return Boolean(window.history.state && window.history.state.first);
@@ -125,12 +136,19 @@ export function upAScreen() {
     else window.history.back();
 }
 
+/** The slideshow (web/common/slideshow.js: Albums', Collections', Recent's) put away: true when it was open. */
+function closeShow() {
+    if (!slideshowIsOpen()) return false;
+    closeSlideshow();
+    return true;
+}
+
 /** Back goes up a screen: the browser's own Back and the bar's. */
 export function wireScreens() {
     window.addEventListener('popstate', (event) => {
-        // A question open (Add to..., a confirm): Back closes it and stays where it was, as a phone's Back closes a dialog.
-        // Forward returns to the step left; landing on it changes nothing, the screen and place being the same.
-        if (cancelQuestion()) {
+        // A question open (Add to..., a confirm), or the slideshow: Back closes it and stays where it was, as a phone's Back
+        // closes a dialog. Forward returns to the step left; landing on it changes nothing, the screen and place being the same.
+        if (cancelQuestion() || closeShow()) {
             window.history.forward();
             return;
         }

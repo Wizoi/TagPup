@@ -18,6 +18,7 @@
  * (the bar's, the window; the print shown large's, that photo) opens the image export (web/common/today-export.js).
  */
 import { api, libraryIn } from './common/api.js';
+import { stillNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { cssOf, treatmentFor } from './common/today-treatment.js';
 import { closeExport, openExport, windowWords } from './common/today-export.js';
@@ -36,11 +37,6 @@ import { showHash } from './common/rail.js';
 import { showCrumb } from './today-crumb.js';
 
 const byId = (id) => document.getElementById(id);
-
-/** Is a reply to request `asked`, sent from `library`, still the one to draw? */
-function current(asked, library) {
-    return state.today.open && asked === state.today.asked && library === libraryIn(window.location.pathname);
-}
 
 /** The controls as the state says: the date, the width pressed, "Today" once the date shown is not the device's. */
 function showControls() {
@@ -179,7 +175,8 @@ function askAnother() {
 
 /** Ask for the date and width the state holds; the reply drawn only if it is still the last asked, of this library. */
 export function askToday() {
-    const asked = ++state.today.asked;
+    ++state.today.asked;
+    const wanted = stillNewest(state.today);
     const library = libraryIn(window.location.pathname);
     state.today.library = library;
     showControls();
@@ -198,13 +195,13 @@ export function askToday() {
     return api.fetch(`/api/today?md=${month}-${day}&year=${year}&scope=${state.today.scope}${narrowed}`)
         .then(res => api.answered(res, 'Today could not be read.'))
         .then(reply => {
-            if (!current(asked, library)) return;
+            if (!wanted()) return;
             state.today.reply = reply;
             state.today.failed = '';
             drawToday();
             putBack();
         }, err => {
-            if (!current(asked, library)) return;
+            if (!wanted()) return;
             state.today.reply = null;
             state.today.restore = null;
             state.today.failed = err && err.said ? err.message : 'Today could not be read: the server did not answer.';

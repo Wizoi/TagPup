@@ -18,10 +18,9 @@ import { ruleProblem } from './common/validate.js';
 import { state } from './state.js';
 import { titleBack, titleOver } from './page-title.js';
 import { watched } from './recent-wall.js';
-import { countSaid, several } from './format.js';
-import { spanSaid } from './common/recent-folders.js';
 import {
-    ALBUMS_HASH, albumHash, albumsById, askAlbums, openAlbum, sayAlbums, seenSaid, sendAlbums, showMoreOfAlbum
+    ALBUMS_HASH, NO_ALBUM_SAID, albumHash, albumMarks, albumsById, askAlbums, listedOf, listedSaid, openAlbum, sayAlbums, sendAlbums,
+    showMoreOfAlbum
 } from './album-page.js';
 import { newAlbum, openEditor, wireAlbumEditor } from './album-editor.js';
 
@@ -33,13 +32,12 @@ function albumTile(album, feature = false) {
     const open = buildElement('button', { className: 'album-cover', attrs: { type: 'button', 'aria-label': `Open ${album.title}` } },
         [album.cover ? watched(album.cover, feature ? 2 : 4 / 3) : icon('album')]);
     open.addEventListener('click', () => showHash(albumHash(album.id)));
-    // Who sees it and whether it follows a folder are the owner's to know.
-    const marks = [album.mine && album.published ? seenSaid(album) : null, album.mine && album.live ? 'Live' : null].filter(Boolean);
+    const marks = albumMarks(album);
     return buildElement('article', { className: feature ? 'album-card album-feature' : 'album-card', title: album.title }, [open,
         buildElement('div', { className: 'album-card-words' }, [
             feature ? buildElement('span', { className: 'album-kicker', text: 'Newest album' }) : null,
             buildElement('span', { className: 'album-card-title', text: album.title }),
-            buildElement('span', { className: 'album-card-meta', text: [spanSaid(album.last, album.first), countSaid(album.count)].filter(Boolean).join(' · ') }),
+            buildElement('span', { className: 'album-card-meta', text: listedSaid(album) }),
             marks.length ? buildElement('span', { className: 'album-card-marks' }, marks.map(text => buildElement('span', { className: 'album-mark', text }))) : null,
         ])]);
 }
@@ -120,15 +118,12 @@ function band(summary) {
 
 function drawHome(reply) {
     state.albums.list = reply;
-    const published = [...new Map([...reply.shelves.flatMap(each => each.albums), ...reply.more].map(album => [album.id, album])).values()];
-    const newest = published.reduce((best, album) => (!best || album.published_at > best.published_at ? album : best), null);
-    const summary = [several(published.length, 'album') + (reply.shelves.length ? ` on ${several(reply.shelves.length, 'shelf', 'shelves')}` : ''),
-        reply.drafts.length ? several(reply.drafts.length, 'draft') : null].filter(Boolean).join(' · ');
+    const { newest, summary } = listedOf(reply);
     const shelved = reply.shelves.length > 0;
     replaceContent(albumsById('albums-home'), band(summary),
         state.albums.shelving ? shelvesPanel(reply.shelves) : null,
         newest ? buildElement('div', { className: 'album-features-row' }, [albumTile(newest, true)])
-            : buildElement('p', { className: 'today-said', text: 'No album yet: an album is a collection published for the family to see.' }),
+            : buildElement('p', { className: 'today-said', text: NO_ALBUM_SAID }),
         reply.drafts.length ? shelf('Drafts', reply.drafts, { hint: 'only you see these', className: 'album-shelf album-drafts' }) : null,
         ...reply.shelves.map(each => shelf(each.name, each.albums)),
         reply.more.length ? shelf(shelved ? 'More albums' : 'Albums', reply.more) : null);

@@ -120,6 +120,21 @@ describe("Collections, the page", () => {
     assert.deepEqual(ctx.names(), ["Photo 9"], "the slower reply was drawn over the last");
   });
 
+  test("a Show more answered after Back to the list draws no photo over the list", async (t) => {
+    const ctx = await open(t, { listed: { shared: [], collections: [...KEPT, { id: 3, name: "Lantern walk", count: 130, cover: null }] } });
+    await ctx.press(ctx.card("Lantern walk").querySelector(".recent-cover"));
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    ctx.server.first("/api/library/cards", (url) => slow.then(() => cardsOf(url)));
+    click(ctx.window, ctx.document.getElementById("collections-more"));
+    await flush(ctx.window, 4);
+    await ctx.press(ctx.document.getElementById("collections-back"));
+    const listed = ctx.names();
+    release();
+    await flush(ctx.window, 8);
+    assert.deepEqual(ctx.names(), listed, "the late photos were drawn over the list");
+  });
+
   test("this PC with no admin account says the server's sentence as it is", async (t) => {
     const refused = "Make an admin account first: collections are kept for a person.";
     const ctx = await open(t, { listed: () => answer(400, { success: false, error: refused }) });

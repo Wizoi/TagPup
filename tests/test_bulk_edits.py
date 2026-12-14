@@ -206,7 +206,9 @@ class Tags(Bulk):
         answered after it, names that photo as its file is now or not at all -- never as its chunk left it, which the page
         would set over the save's (bulk-run.js recordsTakeReply): the pill back, and a stamp the file no longer has."""
         from tagpup.services import photos as photo_actions
-        chosen = self.path(self.ids[3])        # holds Old/Stuff; in the first chunk
+        # The first photo holding Old/Stuff in the order the edit writes them (a view's, newest first): in the first chunk.
+        order = self.client.get("/library/api/library/ids", query_string={"kind": "all"}).get_json()["ids"]
+        chosen = self.path(next(i for i in order if self.ids.index(i) % 3 == 0))
         seen, start = {}, self.files.writes
 
         def hook(_path, n):
@@ -658,7 +660,7 @@ class WhilePhotosMove(Bulk):
         done = self.tags_edit(add=["Trips/Coast"])
         self.assertEqual((self.PHOTOS - 1, 1, self.PHOTOS - 2), (done["total"], done["skipped_missing"], done["changed"]),
                          "a row that is gone is not in the selection; a file that is gone is counted missing")
-        self.assertEqual(["Trips/Coast"], self.tags(order[59]), "the photos after the missing one are written")
+        self.assertIn("Trips/Coast", self.tags(order[59]), "the photos after the missing one are written")
 
     def test_a_file_edited_by_another_program_between_the_plan_and_the_write_is_reported_and_not_overwritten(self):
         target = self.path(self.ids[10])

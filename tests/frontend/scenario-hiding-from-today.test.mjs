@@ -115,6 +115,28 @@ describe("hiding from Today, and its cloud", () => {
     assert.equal(ctx.out.today.length, 2, "and Today");
   });
 
+  test("the Hidden sheet closed before its reply comes draws nothing; the cloud's earlier ask answered after a later one draws nothing", async (t) => {
+    const ctx = await opened(t);
+    const { document, window } = ctx;
+    click(window, document.getElementById("today-hidden-open"));
+    await flush(window);
+    click(window, document.getElementById("today-hidden-close"));
+    await flush(window);
+    await reply(ctx, "hidden", "hidden");
+    assert.equal(document.querySelectorAll("#today-hidden-body .today-hidden-row").length, 0, "rows drawn into a sheet that was shut");
+    const before = cloud(document);
+    click(window, document.getElementById("today-cloud-by-count"));
+    await flush(window);
+    click(window, document.getElementById("today-cloud-by-score"));
+    await flush(window);
+    ctx.out.cloud[1].answered = true;
+    ctx.out.cloud[1].resolve(answer(200, { ...copy("cloud").reply, items: [] }));
+    await flush(window, 4);
+    assert.deepEqual(cloud(document), before, "the older ask's reply was drawn");
+    await reply(ctx, "cloud", "cloud");
+    assert.deepEqual(cloud(document), before, "the newest ask's reply draws the cloud again");
+  });
+
   test("a library switched while a hide is out drops its answer", async (t) => {
     const ctx = await opened(t);
     const { document, window } = ctx;

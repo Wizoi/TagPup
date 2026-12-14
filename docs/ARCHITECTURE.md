@@ -502,9 +502,10 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   its modules are served as every page module is. It has no rail and no link to the Faces page. `mobile-browse.js` walks a section a level
   at a time, `mobile-grid.js` shows a view through library-source.js's card windows and `vgrid.js`, `mobile-photo.js`
   shows one photo large, swiped through with `web/common/swipe.js`, the swipe the desktop page uses too, and zoomed with
-  `web/common/image-zoom.js`. `mobile-tabs.js` is its bar of tabs at the foot of the screen (Library, Photos, Filter):
-  a tab is a screen of `mobile-screens.js` and a press is `openScreen`, so Back goes to the screen it was pressed
-  on. Browse rows and the People strip at its top show covers from `GET /api/library/covers`
+  `web/common/image-zoom.js`. `mobile-tabs.js` is its bar of tabs at the foot of the screen (Albums, Today, Recent, Library,
+  Collections): a tab is a screen of `mobile-screens.js` and a press is `openScreen`, so Back goes to the screen it was
+  pressed on. `mobile-albums.js` is Albums, read and worded by the desktop's `album-page.js`; the person's account is
+  their picture at its top (`mobile-account.js`). Browse rows and the People strip at its top show covers from `GET /api/library/covers`
   (`tagpup.services.library_view.covers`: each row's first photo by the views' order and its thumbnail's URL, read from the
   index alone, nothing stored), asked by `mobile-browse.js` for the rows near the screen, at most 24 at a time.
   `mobile-edit.js` is its Edit sheet, a history step of its own over the photo: a tag added
