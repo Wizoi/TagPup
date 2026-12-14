@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Albums and the family site: mockups</title>
+<!-- Mockups for docs/plans/albums.md (to be written once the owner picks): published albums over collections, the family's
+     Albums page and an album's page, desktop and phone. Drawn pictures and fictional names only: this file is in the public
+     repository. Served from the repository's root (python -m http.server) so the theme, the fonts and the icons are the
+     app's own. A state is linked by its hash: #view=album&device=phone&as=family&style=fade -->
+<link rel="stylesheet" href="../../../web/common/fonts.css">
+<link rel="stylesheet" href="../../../web/common/theme.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #0a0a0a; color: var(--text-primary); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+svg.i { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* The mockup's own bar: not part of the design. */
+.mock-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; align-items: center; padding: .55rem 1rem; background: #000; border-bottom: 1px solid #222; font-size: .78rem; color: #999; }
+.mock-bar b { color: #ddd; font-weight: 600; margin-right: .2rem; }
+.mock-bar .seg { display: inline-flex; border: 1px solid #333; }
+.mock-bar .seg button { background: none; border: 0; padding: .25rem .6rem; cursor: pointer; color: #aaa; }
+.mock-bar .seg button.on { background: #F2B134; color: #111; }
+.stage { display: grid; place-items: start center; padding: 1.5rem 1rem 3rem; }
+.note { max-width: 1280px; margin: 0 auto; padding: 0 1rem 1rem; color: #8a8a85; font-size: .82rem; line-height: 1.5; }
+.note b { color: #ccc; }
+
+/* Frames. */
+.desk { width: 1280px; height: 800px; display: grid; grid-template-columns: 56px 1fr; background: var(--bg-primary); border: 1px solid #2a2a2a; overflow: hidden; position: relative; }
+.desk.link { grid-template-columns: 1fr; }
+.phone { width: 390px; height: 844px; border-radius: 34px; border: 10px solid #1d1d1f; background: var(--bg-primary); overflow: hidden; position: relative; display: grid; grid-template-rows: 1fr auto; font-family: system-ui, 'Segoe UI', sans-serif; }
+.scroll { overflow-y: auto; overflow-x: hidden; position: relative; scrollbar-width: thin; }
+
+/* The rail, as the app draws it. */
+.rail { background: var(--bg-secondary); border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; align-items: center; padding: .6rem 0; gap: .25rem; }
+.rail .mark { width: 30px; height: 30px; margin-bottom: .6rem; }
+.rail a { width: 42px; height: 42px; display: grid; place-items: center; color: var(--text-secondary); border-radius: var(--radius); position: relative; }
+.rail a.on { color: var(--accent-text); background: var(--bg-tertiary); }
+.rail a.on::before { content: ""; position: absolute; left: -7px; top: 8px; bottom: 8px; width: 3px; background: var(--accent); }
+.rail a.new::after { content: "new"; position: absolute; right: -6px; top: -2px; font-size: 9px; background: var(--accent); color: var(--on-accent); padding: 0 3px; }
+.rail .foot { margin-top: auto; }
+
+/* Photos are drawn (sceneUrl), shown as backgrounds so a crop is a position. */
+.ph { background-size: cover; background-position: center; background-color: #222; }
+
+/* Pills and buttons in the app's look. */
+.btn { display: inline-flex; align-items: center; gap: .45rem; min-height: 36px; padding: 0 .9rem; border: 1px solid var(--border-color); background: var(--bg-tertiary); border-radius: var(--radius); cursor: pointer; font-size: var(--text-small); white-space: nowrap; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.btn.ghost { background: none; }
+.pill { display: inline-flex; align-items: center; gap: .3rem; font-size: .72rem; padding: .1rem .5rem; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text-secondary); white-space: nowrap; }
+.pill svg.i { width: .8rem; height: .8rem; }
+.pill.amber { background: rgba(242,177,52,.16); color: var(--accent-text); }
+.pill.green { background: rgba(125,194,116,.15); color: var(--ok); }
+
+/* ---- The Albums page (the family's front door) ---- */
+.home-band { position: relative; height: 210px; background: var(--accent) url("../../../web/common/icons/welcome-glow.svg") center / 100% 100% no-repeat; overflow: hidden; display: flex; align-items: flex-end; padding: 0 2.5rem 1.6rem; }
+.home-band .pup { position: absolute; right: 2rem; bottom: -40px; width: 230px; }
+.home-band h1 { margin: 0; color: #18181A; font-size: 2.3rem; letter-spacing: -0.02em; line-height: 1.1; }
+.home-band p { margin: .35rem 0 0; color: rgba(24,24,26,.75); font-size: 1rem; }
+.home-band .tools { position: absolute; top: 1rem; right: 1.25rem; display: flex; gap: .5rem; }
+.home-band .tools .btn { background: rgba(255,255,255,.55); border-color: rgba(24,24,26,.15); color: #18181A; }
+.home-band .tools .btn.primary { background: #18181A; color: #FFE6B3; border-color: #18181A; }
+.home-body { padding: 1.2rem 2.5rem 3rem; }
+.shelf { margin-top: 1.6rem; }
+.shelf h2 { display: flex; align-items: baseline; gap: .6rem; margin: 0 0 .7rem; font-size: 1.15rem; }
+.shelf h2 small { font-weight: 400; color: var(--text-muted); font-size: .8rem; }
+.shelf h2 a { margin-left: auto; font-size: .8rem; font-weight: 400; color: var(--text-secondary); }
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 258px; gap: 1.1rem; overflow: hidden; }
+.tile { cursor: pointer; }
+.tile .ph { aspect-ratio: 4/3; border-radius: 6px; position: relative; box-shadow: 0 1px 0 rgba(255,255,255,.04) inset; transition: transform var(--motion-quick) var(--ease-out); }
+.tile:hover .ph { transform: translateY(-2px); }
+.tile .ph .badges { position: absolute; top: .45rem; left: .45rem; display: flex; gap: .3rem; }
+.tile .ph .badges .pill { background: rgba(0,0,0,.6); color: #fff; }
+.tile .ph .live { position: absolute; right: .45rem; top: .45rem; }
+.tile b { display: block; margin-top: .55rem; font-size: .95rem; }
+.tile span { color: var(--text-muted); font-size: .8rem; }
+.hero-row { display: grid; grid-template-columns: 1.7fr 1fr; gap: 1.1rem; }
+.hero-tile { position: relative; height: 270px; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.hero-tile .ph { position: absolute; inset: 0; }
+.hero-tile .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 2.5rem 1.2rem 1rem; background: linear-gradient(transparent, rgba(0,0,0,.72)); color: #fff; }
+.hero-tile .cap small { display: block; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: #FFE6B3; }
+.hero-tile .cap b { font-size: 1.5rem; display: block; margin: .15rem 0; }
+.hero-tile .cap span { font-size: .85rem; opacity: .85; }
+.side-stack { display: grid; grid-template-rows: 1fr 1fr; gap: 1.1rem; }
+.side-stack .hero-tile { height: auto; }
+.side-stack .hero-tile .cap b { font-size: 1.1rem; }
+.drafts { border: 1px dashed var(--border-color); padding: .9rem 1rem 1rem; border-radius: 6px; }
+.drafts .tiles { grid-auto-columns: 200px; }
+
+/* ---- An album's page ---- */
+.album-head { position: relative; }
+.album-head.full { height: 420px; }
+.album-head.full .ph { position: absolute; inset: 0; }
+.album-head.full .t { position: absolute; left: 0; right: 0; bottom: 0; padding: 5rem 2.5rem 1.8rem; background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; }
+.album-head.fade { height: 470px; }
+.album-head.fade .ph { position: absolute; inset: 0 0 0 0; -webkit-mask-image: linear-gradient(#000 45%, transparent 100%); mask-image: linear-gradient(#000 45%, transparent 100%); }
+.album-head.fade .t { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 2.5rem 1rem; text-align: center; }
+.album-head.fade .t .meta { justify-content: center; }
+.album-head.color { display: grid; grid-template-columns: 1fr 1.25fr; height: 360px; }
+.album-head.color .t { display: flex; flex-direction: column; justify-content: center; padding: 2rem 2.5rem; color: #18181A; }
+.album-head.color .t .meta { color: rgba(24,24,26,.75); }
+.album-head h1 { margin: 0; font-size: 2.6rem; letter-spacing: -0.02em; line-height: 1.08; }
+.album-head .meta { display: flex; gap: .9rem; flex-wrap: wrap; margin-top: .5rem; font-size: .92rem; opacity: .9; }
+.owner-strip { display: flex; align-items: center; gap: .7rem; padding: .55rem 2.5rem; background: var(--bg-secondary); border-bottom: 1px solid var(--line-soft); font-size: .82rem; color: var(--text-secondary); }
+.owner-strip .grow { flex: 1; }
+.album-body { padding: 1.3rem 2.5rem 3rem; }
+.lede { max-width: 62ch; color: var(--text-secondary); line-height: 1.6; margin: 0 0 1.1rem; font-size: 1rem; }
+.features { display: flex; gap: .6rem; flex-wrap: wrap; margin-bottom: 1.6rem; }
+.feature { display: inline-flex; align-items: center; gap: .55rem; padding: .55rem 1rem; border: 1px solid var(--border-color); background: var(--bg-secondary); border-radius: var(--radius-pill); cursor: pointer; font-size: .9rem; }
+.feature svg.i { color: var(--accent-text); }
+.feature.main { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.feature.main svg.i { color: var(--on-accent); }
+.sec-title { display: flex; align-items: baseline; gap: .6rem; margin: 1.6rem 0 .7rem; font-size: 1.05rem; }
+.sec-title small { color: var(--text-muted); font-weight: 400; font-size: .8rem; }
+.stories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
+.story { display: grid; grid-template-columns: 44px 1fr; gap: .2rem .8rem; padding: .9rem; background: var(--bg-secondary); border: 1px solid var(--line-soft); border-radius: 6px; }
+.story .play { grid-row: span 3; width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+.story .play svg.i { fill: currentColor; stroke: none; margin-left: 2px; }
+.story b { font-size: .9rem; }
+.story .when { font-size: .75rem; color: var(--text-muted); }
+.story q { font-size: .85rem; color: var(--text-secondary); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.story .wave { grid-column: 2; height: 14px; background: repeating-linear-gradient(90deg, var(--text-muted) 0 2px, transparent 2px 5px); -webkit-mask-image: linear-gradient(90deg, #000 30%, rgba(0,0,0,.35)); mask-image: linear-gradient(90deg, #000 30%, rgba(0,0,0,.35)); opacity: .6; }
+.people { display: flex; gap: 1.1rem; }
+.face { text-align: center; font-size: .8rem; color: var(--text-secondary); width: 72px; }
+.face .ph { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto .35rem; border: 2px solid var(--bg-tertiary); }
+.face small { display: block; color: var(--text-muted); font-size: .7rem; }
+.day { margin-top: 1.5rem; }
+.day h3 { margin: 0 0 .5rem; font-size: .9rem; color: var(--text-secondary); font-weight: 600; }
+.jgrid { display: flex; flex-wrap: wrap; gap: 4px; }
+.jgrid .ph { height: 170px; flex-grow: 1; position: relative; }
+.jgrid .ph.clip::after { content: "0:42"; position: absolute; left: 6px; bottom: 6px; font-size: .7rem; background: var(--scrim); color: #fff; padding: 0 4px; }
+.jgrid .ph.story-mark::before { content: ""; position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent) url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3a3 3 0 013 3v6a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4' fill='none' stroke='%2318181A' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.link-top { display: flex; align-items: center; gap: .7rem; padding: .7rem 1.4rem; background: var(--bg-secondary); border-bottom: 1px solid var(--line-soft); font-size: .85rem; color: var(--text-secondary); }
+.link-top img { width: 24px; height: 24px; }
+.link-top .grow { flex: 1; }
+
+/* ---- The editor ---- */
+.editor { display: grid; grid-template-columns: 420px 1fr; height: 800px; }
+.ed-panel { background: var(--bg-secondary); border-right: 1px solid var(--line-soft); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+.ed-head { padding: .9rem 1.2rem; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: .6rem; }
+.ed-head h2 { margin: 0; font-size: 1.05rem; flex: 1; }
+.ed-scroll { overflow-y: auto; padding: .4rem 1.2rem 1.2rem; }
+.ed-foot { padding: .8rem 1.2rem; border-top: 1px solid var(--line-soft); display: flex; gap: .6rem; align-items: center; }
+.ed-foot .grow { flex: 1; font-size: .75rem; color: var(--text-muted); }
+.fld { margin-top: 1rem; }
+.fld > label, .fld > .lbl { display: flex; justify-content: space-between; font-size: .78rem; font-weight: 600; color: var(--text-secondary); margin-bottom: .4rem; }
+.fld > label small, .fld > .lbl small { font-weight: 400; color: var(--text-muted); }
+.inp { width: 100%; min-height: 36px; padding: .45rem .7rem; border: 1px solid var(--border-color); background: var(--bg-tertiary); color: var(--text-primary); border-radius: var(--radius); font: inherit; font-size: .9rem; }
+textarea.inp { min-height: 66px; resize: none; line-height: 1.45; }
+.source { display: flex; gap: .7rem; align-items: center; padding: .6rem .7rem; border: 1px solid var(--line-soft); background: var(--bg-tertiary); font-size: .82rem; }
+.source .ph { width: 40px; height: 40px; flex: none; }
+.source div { flex: 1; line-height: 1.35; }
+.source small { color: var(--text-muted); display: block; }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chip { display: inline-flex; align-items: center; gap: .3rem; padding: .25rem .65rem; border: 1px solid var(--border-color); border-radius: var(--radius-pill); font-size: .8rem; color: var(--text-secondary); cursor: pointer; }
+.chip.on { border-color: var(--accent); color: var(--accent-text); background: rgba(242,177,52,.1); }
+.chip.add { border-style: dashed; }
+.vis { display: grid; gap: .4rem; }
+.vis label { display: grid; grid-template-columns: 20px 1fr; gap: .1rem .5rem; padding: .55rem .7rem; border: 1px solid var(--line-soft); background: var(--bg-tertiary); cursor: pointer; font-size: .85rem; }
+.vis label.on { border-color: var(--accent); }
+.vis input { margin: .15rem 0 0; accent-color: var(--accent); }
+.vis small { grid-column: 2; color: var(--text-muted); font-size: .75rem; line-height: 1.35; }
+.vis .extra { grid-column: 2; display: flex; gap: .4rem; margin-top: .35rem; }
+.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.tog { display: flex; align-items: center; gap: .5rem; padding: .45rem .6rem; border: 1px solid var(--line-soft); background: var(--bg-tertiary); font-size: .82rem; }
+.tog .sw { margin-left: auto; width: 30px; height: 17px; border-radius: 9px; background: var(--surface-3); position: relative; }
+.tog .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--text-muted); }
+.tog.on .sw { background: var(--accent); }
+.tog.on .sw::after { left: 15px; background: var(--on-accent); }
+.pick { display: grid; grid-template-columns: 96px 1fr; gap: .7rem; align-items: center; }
+.pick .ph { aspect-ratio: 4/3; border-radius: 4px; }
+.pick .why { font-size: .75rem; color: var(--text-muted); line-height: 1.4; }
+.pick .why b { color: var(--ok); font-weight: 600; }
+.crop { position: relative; height: 210px; border: 1px solid var(--line-soft); overflow: hidden; user-select: none; }
+.crop .ph { position: absolute; inset: 0; background-size: cover; filter: brightness(.45); }
+.crop .win { position: absolute; left: 0; right: 0; height: 74px; border: 2px solid var(--accent); box-shadow: 0 0 0 999px rgba(0,0,0,.0); cursor: grab; background-size: 100% auto; }
+.crop .win::after { content: "drag"; position: absolute; right: 6px; bottom: 4px; font-size: .65rem; background: var(--accent); color: var(--on-accent); padding: 0 4px; }
+.styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+.sty { border: 1px solid var(--line-soft); background: var(--bg-tertiary); padding: .35rem; font-size: .72rem; text-align: center; color: var(--text-secondary); cursor: pointer; }
+.sty.on { border-color: var(--accent); color: var(--accent-text); }
+.sty i { display: block; height: 38px; margin-bottom: .3rem; position: relative; }
+.sty i.full { background: linear-gradient(180deg, #E59A55, #6b4a39); }
+.sty i.full::after { content: ""; position: absolute; left: 6px; bottom: 6px; width: 40%; height: 5px; background: #fff; }
+.sty i.fade { background: linear-gradient(180deg, #E59A55 30%, var(--bg-tertiary)); }
+.sty i.fade::after { content: ""; position: absolute; left: 30%; right: 30%; bottom: 5px; height: 5px; background: var(--text-primary); }
+.sty i.color { background: linear-gradient(90deg, #F8C267 45%, #8a5a3c 45%); }
+.sty i.color::after { content: ""; position: absolute; left: 6px; top: 16px; width: 30%; height: 5px; background: #18181A; }
+.preview-wrap { background: #0c0c0c; display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.preview-bar { display: flex; align-items: center; gap: .6rem; padding: .55rem 1rem; font-size: .78rem; color: var(--text-muted); border-bottom: 1px solid #1e1e1e; }
+.preview-bar .grow { flex: 1; }
+.preview { margin: 1rem auto; width: 760px; height: 700px; overflow: hidden; border: 1px solid #262626; background: var(--bg-primary); position: relative; }
+.preview .inner { width: 1140px; transform: scale(.6667); transform-origin: 0 0; }
+
+/* ---- The Change cover dialog ---- */
+.scrim { position: absolute; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 5; }
+.dialog { width: 860px; background: var(--bg-secondary); border: 1px solid var(--border-color); }
+.dialog .dh { display: flex; align-items: center; gap: .6rem; padding: .9rem 1.2rem; border-bottom: 1px solid var(--line-soft); }
+.dialog .dh h2 { margin: 0; font-size: 1.05rem; flex: 1; }
+.dialog .db { padding: 1rem 1.2rem; }
+.dialog .df { display: flex; gap: .6rem; justify-content: flex-end; padding: .8rem 1.2rem; border-top: 1px solid var(--line-soft); }
+.cands { display: grid; grid-template-columns: repeat(5, 1fr); gap: .6rem; }
+.cand { position: relative; cursor: pointer; }
+.cand .ph { aspect-ratio: 4/3; border: 2px solid transparent; }
+.cand.on .ph { border-color: var(--accent); }
+.cand .sg { position: absolute; top: .3rem; left: .3rem; }
+.cand .sg .pill { background: var(--accent); color: var(--on-accent); }
+.cand small { display: block; font-size: .68rem; color: var(--text-muted); margin-top: .25rem; }
+.tabs-row { display: flex; gap: .3rem; margin-bottom: .8rem; }
+
+/* ---- The passcode door ---- */
+.pass { display: grid; grid-template-columns: 1.15fr 1fr; height: 800px; }
+.pass .scene { background: var(--accent) url("../../../web/common/icons/welcome-glow.svg") center / 100% 100% no-repeat; display: grid; place-items: center; position: relative; }
+.pass .print { width: 380px; background: #fff; padding: 14px 14px 46px; transform: rotate(-4deg); box-shadow: 0 18px 40px rgba(80,30,10,.35); }
+.pass .print .ph { aspect-ratio: 4/3; filter: blur(6px) saturate(.9); }
+.pass .print2 { position: absolute; width: 300px; background: #fff; padding: 12px 12px 36px; transform: translate(150px, 120px) rotate(7deg); box-shadow: 0 18px 40px rgba(80,30,10,.3); }
+.pass .print2 .ph { aspect-ratio: 4/3; filter: blur(6px); }
+.pass .side { display: grid; place-items: center; padding: 2rem; }
+.pass .card { width: 100%; max-width: 23rem; display: grid; gap: 1.1rem; }
+.pass h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; }
+.pass .lede { margin: 0; }
+
+/* ---- Phone ---- */
+.p-tabs { display: grid; grid-template-columns: repeat(5, 1fr); height: 62px; background: var(--bg-secondary); border-top: 1px solid var(--line-soft); padding-bottom: 6px; }
+.p-tabs div { display: grid; place-items: center; align-content: center; gap: 2px; font-size: 10.5px; color: var(--text-secondary); }
+.p-tabs div.on { color: var(--accent-text); }
+.p-tabs svg.i { width: 22px; height: 22px; }
+.phone .home-band { height: 170px; padding: 0 1.1rem 1.1rem; }
+.phone .home-band h1 { font-size: 1.45rem; max-width: 9.5em; }
+.phone .home-band p { font-size: .85rem; }
+.phone .home-band .pup { width: 112px; right: -16px; bottom: -26px; }
+.phone .home-band .tools { top: .7rem; right: .7rem; }
+.phone .home-band .tools .btn { min-height: 32px; padding: 0 .6rem; font-size: .78rem; }
+.phone .home-body { padding: .4rem 1.1rem 2rem; }
+.phone .tiles { grid-auto-columns: 150px; gap: .7rem; }
+.phone .tile b { font-size: .85rem; margin-top: .4rem; }
+.phone .tile span { font-size: .72rem; }
+.phone .shelf { margin-top: 1.2rem; }
+.phone .shelf h2 { font-size: 1rem; }
+.phone .hero-tile { height: 210px; }
+.phone .hero-tile .cap b { font-size: 1.25rem; }
+.phone .album-head.full { height: 330px; }
+.phone .album-head.fade { height: 360px; }
+.phone .album-head.color { grid-template-columns: 1fr; grid-template-rows: 200px auto; height: auto; }
+.phone .album-head.color .ph { grid-row: 1; }
+.phone .album-head.color .t { padding: 1rem 1.1rem 1.2rem; }
+.phone .album-head h1 { font-size: 1.8rem; }
+.phone .album-head .t { padding-left: 1.1rem; padding-right: 1.1rem; }
+.phone .album-head .meta { font-size: .8rem; gap: .6rem; }
+.phone .album-body { padding: 1rem 1.1rem 2rem; }
+.phone .lede { font-size: .9rem; }
+.phone .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+.phone .feature { flex-direction: column; gap: .3rem; padding: .6rem .2rem; border-radius: 10px; font-size: .72rem; justify-content: center; }
+.phone .stories { grid-template-columns: 1fr; }
+.phone .people { overflow: hidden; gap: .6rem; }
+.phone .face { width: 62px; }
+.phone .face .ph { width: 54px; height: 54px; }
+.phone .jgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.phone .jgrid .ph { height: auto; aspect-ratio: 1; }
+.phone .owner-strip { padding: .5rem 1.1rem; font-size: .75rem; }
+.p-top { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; justify-content: space-between; padding: .7rem .8rem; }
+.p-top .round { width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; top: 54px; background: var(--bg-secondary); border-radius: 14px 14px 0 0; display: grid; grid-template-rows: auto 1fr auto; box-shadow: 0 -10px 30px rgba(0,0,0,.5); z-index: 4; }
+.sheet .grab { width: 40px; height: 4px; background: var(--surface-3); border-radius: 2px; margin: .5rem auto 0; }
+.sheet .ed-head { padding: .5rem 1rem .7rem; }
+.sheet .ed-scroll { padding: 0 1rem 1rem; }
+.sheet .ed-foot { padding: .7rem 1rem 1rem; }
+.phone .toggles { grid-template-columns: 1fr 1fr; }
+.phone .crop { height: 170px; }
+.phone .pass { grid-template-columns: 1fr; grid-template-rows: 300px 1fr; height: 100%; }
+.phone .pass .print { width: 230px; padding: 9px 9px 28px; }
+.phone .pass .print2 { width: 170px; padding: 8px 8px 22px; transform: translate(80px, 60px) rotate(7deg); }
+.phone .pass .side { align-items: start; padding: 1.4rem 1.2rem; }
+.phone .pass h1 { font-size: 1.6rem; }
+</style></head>
+<body>
+<div class="mock-bar" id="bar"></div>
+<div class="note" id="note"></div>
+<div class="stage" id="stage"></div>
+<div id="sprite" hidden></div>
+
+<script>
+'use strict';
+// ---------------------------------------------------------------- drawn photographs
+// Each "photo" is an SVG scene drawn from a kind and a seed: no photograph of anyone is in this file.
+function rng(seed) { let s = seed * 9301 + 49297; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
+const SKIN = ['#F2C9A0', '#E0AC7E', '#C68B5E', '#8D5A3B', '#F7D7B5', '#B27750'];
+const HAIR = ['#2B1B12', '#5A3A1E', '#A0652E', '#D9B26A', '#1A1A1A', '#7A4B2A', '#C9C3BA'];
+const SHIRT = ['#E4572E', '#29335C', '#F3A712', '#669BBC', '#A8C686', '#C2185B', '#FFFFFF', '#2E7D32', '#6A4C93'];
+function person(x, y, s, r, opts = {}) {
+    const skin = SKIN[Math.floor(r() * SKIN.length)], hair = HAIR[Math.floor(r() * HAIR.length)], shirt = opts.shirt || SHIRT[Math.floor(r() * SHIRT.length)];
+    const h = 34 * s;
+    return `<g transform="translate(${x},${y}) scale(${s})">
+      <path d="M-22 70 Q-22 18 0 18 Q22 18 22 70 Z" fill="${shirt}"/>
+      <circle cx="0" cy="0" r="15" fill="${skin}"/>
+      <path d="M-15 -2 Q-15 -17 0 -17 Q15 -17 15 -2 Q9 -10 0 -9 Q-9 -10 -15 -2Z" fill="${hair}"/>
+      <circle cx="-5" cy="1" r="1.6" fill="#2a1a10"/><circle cx="5" cy="1" r="1.6" fill="#2a1a10"/>
+      <path d="M-6 6 Q0 12 6 6" stroke="#7a3b2a" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+      ${opts.hat ? `<path d="M-17 -8 Q0 -30 17 -8 Z" fill="${opts.hat}"/><circle cx="0" cy="-24" r="4" fill="#fff"/>` : ''}
+    </g>`;
+}
+function group(n, cx, base, s, r, opts) { let g = ''; const gap = 46 * s; const x0 = cx - (n - 1) * gap / 2; for (let i = 0; i < n; i++) g += person(x0 + i * gap + (r() - .5) * 8, base - 70 * s + (r() - .5) * 6, s * (0.85 + r() * .3), r, opts); return g; }
+const SCENES = {
+    lake(r, w, h) { const sun = 60 + r() * 30; return `
+      <defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7EC8E3"/><stop offset="1" stop-color="#FDE7C3"/></linearGradient>
+      <linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C8DAD"/><stop offset="1" stop-color="#1F4E6B"/></linearGradient></defs>
+      <rect width="400" height="300" fill="url(#sk)"/><circle cx="${300 - r() * 120}" cy="${sun}" r="22" fill="#FFF3C4"/>
+      <path d="M0 170 L70 105 L120 150 L190 85 L260 150 L320 110 L400 160 L400 190 L0 190Z" fill="#4E6E58"/>
+      <path d="M0 175 L90 135 L170 172 L250 128 L330 168 L400 150 L400 195 L0 195Z" fill="#2F4B3A"/>
+      <rect y="188" width="400" height="112" fill="url(#wa)"/>
+      <path d="M20 215h120M200 240h150M60 265h90" stroke="#9fd3e6" stroke-width="2" opacity=".5"/>
+      ${r() > .4 ? `<rect x="${230 + r() * 40}" y="230" width="160" height="12" fill="#8B5E3C"/><path d="M250 242v40M300 242v40M350 242v40" stroke="#6b4429" stroke-width="5"/>` : ''}
+      ${r() > .3 ? group(1 + Math.floor(r() * 4), 120 + r() * 160, 290, 1.25, r) : ''}`; },
+    beach(r) { return `
+      <rect width="400" height="300" fill="#8FD3F4"/><rect y="150" width="400" height="60" fill="#2E86AB"/>
+      <path d="M0 165 Q100 155 200 165 T400 165" stroke="#fff" stroke-width="3" fill="none" opacity=".6"/>
+      <rect y="200" width="400" height="100" fill="#F4D6A0"/><circle cx="330" cy="60" r="26" fill="#FFF6D5"/>
+      <path d="M60 200 Q75 120 110 95" stroke="#7a5230" stroke-width="7" fill="none"/><path d="M110 95 q-40 -5 -60 15 M110 95 q-10 -35 -45 -40 M110 95 q30 -25 55 -10 M110 95 q35 5 45 35" stroke="#3E8E41" stroke-width="9" fill="none" stroke-linecap="round"/>
+      ${group(2 + Math.floor(r() * 3), 230 + r() * 60, 300, 1.15, r)}`; },
+    canyon(r) { return `
+      <rect width="400" height="300" fill="#9AD0EC"/><path d="M0 120 L60 110 L80 140 L150 135 L170 100 L260 105 L280 140 L340 130 L400 135 L400 300 L0 300Z" fill="#C2552D"/>
+      <path d="M0 170 L90 160 L120 200 L230 190 L260 165 L400 180 L400 300 L0 300Z" fill="#A23E22"/>
+      <path d="M0 230 L400 215 L400 300 L0 300Z" fill="#7A2E19"/><path d="M0 150h400M0 190h400" stroke="#E0875A" stroke-width="2" opacity=".35"/>
+      ${r() > .35 ? group(2 + Math.floor(r() * 3), 130 + r() * 140, 300, 1.2, r) : ''}`; },
+    snow(r) { let trees = ''; for (let i = 0; i < 7; i++) { const x = r() * 400, s = .6 + r() * .8; trees += `<path d="M${x} ${150 - 60 * s} l${-22 * s} ${60 * s} h${44 * s}z M${x} ${165 - 50 * s} l${-27 * s} ${55 * s} h${54 * s}z" fill="#2F5D50"/>`; }
+      return `<rect width="400" height="300" fill="#BFD7EA"/><path d="M0 150 Q120 110 230 150 T400 140 L400 300 L0 300Z" fill="#F4F8FB"/>${trees}
+      <path d="M0 210 Q200 170 400 215 L400 300 L0 300Z" fill="#FFFFFF"/>${group(2 + Math.floor(r() * 3), 200, 300, 1.2, r, { hat: '#C62828' })}`; },
+    xmas(r) { let lights = ''; for (let i = 0; i < 26; i++) lights += `<circle cx="${70 + r() * 110}" cy="${60 + r() * 170}" r="3" fill="${['#FFD54F', '#FF7043', '#4FC3F7', '#FFFFFF'][i % 4]}"/>`;
+      return `<rect width="400" height="300" fill="#3B2A2F"/><rect y="230" width="400" height="70" fill="#5A3B2E"/><rect x="260" y="40" width="110" height="90" fill="#1d2a44"/><path d="M315 40v90M260 85h110" stroke="#6b4a39" stroke-width="5"/>
+      <path d="M125 40 L60 240 L190 240Z" fill="#2E6B3F"/>${lights}<path d="M125 30l5 10 10 1-8 7 3 10-10-6-10 6 3-10-8-7 10-1z" fill="#FFD54F"/>
+      <rect x="70" y="235" width="40" height="30" fill="#C62828"/><rect x="120" y="242" width="34" height="24" fill="#F3A712"/>${group(2 + Math.floor(r() * 2), 290, 300, 1.25, r, { hat: r() > .5 ? '#C62828' : null })}`; },
+    cake(r) { const n = 3 + Math.floor(r() * 6); let c = ''; for (let i = 0; i < n; i++) c += `<rect x="${170 + i * 60 / n}" y="160" width="4" height="22" fill="#fff"/><ellipse cx="${172 + i * 60 / n}" cy="155" rx="4" ry="7" fill="#FFC107"/>`;
+      return `<rect width="400" height="300" fill="#F6E1C3"/><circle cx="200" cy="150" r="140" fill="#FFE9A8" opacity=".55"/><path d="M0 40 Q100 70 200 40 T400 40" stroke="#E4572E" stroke-width="4" fill="none"/><path d="M40 52l8 16 8-14M140 56l8 16 8-14M250 52l8 16 8-14M340 56l8 16 8-14" fill="#29335C"/>
+      ${group(3 + Math.floor(r() * 2), 200, 250, 1.1, r)}<rect y="230" width="400" height="70" fill="#C98B5B"/><rect x="160" y="182" width="80" height="50" rx="6" fill="#FFFFFF"/><rect x="160" y="200" width="80" height="8" fill="#E57399"/>${c}`; },
+    pumpkin(r) { return `<rect width="400" height="300" fill="#2A1F3D"/><circle cx="320" cy="60" r="30" fill="#FFF1C9"/><rect y="220" width="400" height="80" fill="#3E2C1F"/>
+      <ellipse cx="120" cy="230" rx="55" ry="42" fill="#F57C00"/><path d="M95 220l12-12 12 12zM130 220l12-12 12 12zM95 245 q25 15 50 0" fill="#FFE082"/><rect x="115" y="180" width="10" height="16" fill="#4E342E"/>
+      ${group(2 + Math.floor(r() * 2), 270, 300, 1.25, r, { shirt: ['#6A1B9A', '#212121', '#2E7D32'][Math.floor(r() * 3)] })}`; },
+    school(r) { return `<rect width="400" height="300" fill="#A7D8F0"/><rect x="40" y="90" width="320" height="140" fill="#B5543A"/><rect x="170" y="60" width="60" height="40" fill="#B5543A"/>
+      <path d="M60 110h40v30h-40zM120 110h40v30h-40zM240 110h40v30h-40zM300 110h40v30h-40z" fill="#DDEFF7"/><rect x="180" y="160" width="40" height="70" fill="#5D3A1A"/><rect y="230" width="400" height="70" fill="#7CB342"/>
+      ${group(1 + Math.floor(r() * 2), 200 + (r() - .5) * 120, 300, 1.35, r)}`; },
+    stage(r) { return `<rect width="400" height="300" fill="#16121E"/><path d="M80 0 L40 300 H140Z M320 0 L260 300 H360Z" fill="#FFF3C4" opacity=".14"/><rect y="200" width="400" height="100" fill="#4A3020"/>
+      <path d="M0 0h60v300H0zM340 0h60v300h-60z" fill="#7B1E2B"/>${group(4 + Math.floor(r() * 3), 200, 230, .95, r, { shirt: '#FFFFFF' })}`; },
+    field(r) { return `<defs><linearGradient id="ev" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB86B"/><stop offset="1" stop-color="#FCE3B0"/></linearGradient></defs>
+      <rect width="400" height="300" fill="url(#ev)"/><circle cx="${100 + r() * 200}" cy="170" r="40" fill="#FFF1C9"/><path d="M0 180 Q200 150 400 185 L400 300 L0 300Z" fill="#C9A44C"/>
+      <path d="M0 220 Q200 200 400 230 L400 300 L0 300Z" fill="#8E7A2D"/>${r() > .3 ? group(2 + Math.floor(r() * 3), 200, 290, 1.2, r) : ''}`; },
+    portrait(r) { const bg = ['#F8C267', '#9AD0EC', '#A8C686', '#E8B4BC', '#C9B6E4'][Math.floor(r() * 5)];
+      return `<rect width="400" height="300" fill="${bg}"/><circle cx="200" cy="150" r="130" fill="#fff" opacity=".25"/>${person(200, 120, 3.1, r)}`; },
+};
+const CACHE = new Map();
+function sceneUrl(kind, seed) {
+    const k = kind + seed; if (CACHE.has(k)) return CACHE.get(k);
+    const r = rng(seed * 7 + kind.length * 131);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">${SCENES[kind](r)}</svg>`;
+    const url = `url('data:image/svg+xml;utf8,${encodeURIComponent(svg).replace(/'/g, '%27')}')`; CACHE.set(k, url); return url;
+}
+const ph = (kind, seed, cls = '', style = '') => `<div class="ph ${cls}" style="background-image:${sceneUrl(kind, seed)};${style}"></div>`;
+
+// ---------------------------------------------------------------- icons (the app's own sprite)
+const ic = (name) => `<svg class="i" aria-hidden="true"><use href="#${name}"/></svg>`;
+const MIC = `<svg class="i" viewBox="0 0 24 24"><path d="M12 3a3 3 0 013 3v6a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4"/></svg>`;
+const ALBUM = `<svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="14" rx="1"/><path d="M6 3h12M3.5 15l5-4.5 4 3.5 3-2.5 5 4"/><circle cx="15.5" cy="9.5" r="1.4"/></svg>`;
+const LOCK = `<svg class="i" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>`;
+const HOUSE = `<svg class="i" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg>`;
+const SHELF = `<svg class="i" viewBox="0 0 24 24"><path d="M3 20h18M3 13h18M5 13V5h4v8M10 13V7h4v6M16 20v-5h3v5M6 20v-4h5v4"/></svg>`;
+const DL = `<svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>`;
+const LIVE = `<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M7.5 7.5a6.4 6.4 0 000 9M16.5 7.5a6.4 6.4 0 010 9"/></svg>`;
+
+// ---------------------------------------------------------------- fictional albums
+const SHELVES = [
+    { name: 'Trips', albums: [
+        { t: 'Summer at the lake', d: 'June 2025', n: 148, k: 'lake', s: 4, vis: 'family', live: true },
+        { t: 'Grand Canyon', d: 'April 2024', n: 212, k: 'canyon', s: 2, vis: 'passcode' },
+        { t: 'Coast road', d: 'August 2023', n: 96, k: 'beach', s: 3, vis: 'family' },
+        { t: 'Snow week', d: 'February 2025', n: 77, k: 'snow', s: 5, vis: 'unlisted' },
+        { t: 'Harvest fair', d: 'October 2024', n: 54, k: 'field', s: 8, vis: 'family' } ] },
+    { name: 'Holidays', albums: [
+        { t: 'Christmas 2025', d: 'December 2025', n: 63, k: 'xmas', s: 1, vis: 'family', live: true },
+        { t: 'Halloween', d: 'October 2025', n: 41, k: 'pumpkin', s: 3, vis: 'family' },
+        { t: 'Christmas 2024', d: 'December 2024', n: 88, k: 'xmas', s: 6, vis: 'family' },
+        { t: 'Thanksgiving at Gran’s', d: 'November 2024', n: 52, k: 'field', s: 2, vis: 'family' },
+        { t: 'Halloween', d: 'October 2024', n: 37, k: 'pumpkin', s: 9, vis: 'family' } ] },
+    { name: 'Birthdays', albums: [
+        { t: 'Mira turns 9', d: 'March 2025', n: 58, k: 'cake', s: 2, vis: 'family' },
+        { t: 'Grandpa Walt’s 80th', d: 'May 2025', n: 120, k: 'cake', s: 7, vis: 'passcode' },
+        { t: 'Owen turns 12', d: 'September 2024', n: 44, k: 'cake', s: 4, vis: 'family' },
+        { t: 'Mira turns 8', d: 'March 2024', n: 61, k: 'cake', s: 11, vis: 'family' } ] },
+    { name: 'School years', albums: [
+        { t: 'First day, 2025', d: 'September 2025', n: 18, k: 'school', s: 3, vis: 'family' },
+        { t: 'Spring concert', d: 'May 2025', n: 33, k: 'stage', s: 2, vis: 'unlisted' },
+        { t: 'First day, 2024', d: 'September 2024', n: 15, k: 'school', s: 6, vis: 'family' },
+        { t: 'Winter concert', d: 'December 2024', n: 29, k: 'stage', s: 5, vis: 'family' } ] },
+];
+const PEOPLE = ['Mira', 'Owen', 'Rowan', 'Gran Edith', 'Grandpa Walt', 'Aunt Tess', 'Jonah'];
+const VIS = { family: ['Family', ic('people')], unlisted: ['Unlisted link', ic('link')], passcode: ['Passcode', LOCK] };
+
+// ---------------------------------------------------------------- state
+const DEFAULT = { view: 'home', device: 'desktop', as: 'owner', style: 'full', crop: 62 };
+let S = { ...DEFAULT };
+function readHash() { const p = new URLSearchParams(location.hash.slice(1)); S = { ...DEFAULT }; for (const k of Object.keys(DEFAULT)) if (p.has(k)) S[k] = k === 'crop' ? +p.get(k) : p.get(k); }
+function setS(patch) { Object.assign(S, patch); const p = new URLSearchParams(); for (const k of Object.keys(DEFAULT)) if (S[k] !== DEFAULT[k]) p.set(k, S[k]); history.replaceState(null, '', '#' + p); render(); }
+const seg = (key, opts) => `<span class="seg">${opts.map(([v, l]) => `<button class="${S[key] === v ? 'on' : ''}" onclick="setS({${key}:'${v}'})">${l}</button>`).join('')}</span>`;
+
+const NOTES = {
+    home: '<b>Albums page.</b> The family’s front door (the rail’s new Albums entry; the phone’s first tab). A newest-first feature row, then shelves of cover tiles. Shelves are their own names, not folders: an album can sit on several. The owner also sees drafts, each album’s visibility, a live mark on albums that follow their folders, + New album and Shelves. Family sees only what they may open; a link visitor never sees this page.',
+    album: '<b>An album’s page.</b> Header image in one of three styles (try Full, Fade, Color), title, dates and counts, the description, then the feature buttons the album turned on: Slideshow, Download, Stories (the folder’s voice stories), People. Photos by day; a mic mark on a photo with its own story. The owner sees a strip with visibility, Live, Share link and Edit album. A link visitor sees this album and nothing else (no rail, no tabs).',
+    editor: '<b>Publish as album.</b> Opened from a collection (or a folder’s menu, which makes the collection for you). Left: title, description, shelves, who can see it, which features, cover and header. Cover and header are picked for you (sharp, well lit, smiling faces; a wide landscape for the header) with Change. Drag the gold window to crop the header; the preview on the right follows as you drag. Nothing is published until Publish.',
+    cover: '<b>Change cover.</b> The album’s photos, best first, the top picks marked with why (sharp, bright, smiles). The same dialog changes the header, where it lists wide photos first.',
+    passcode: '<b>Passcode door.</b> An album set to Passcode asks once per browser, in the warm sign-in style, with the cover blurred behind. A family member who is signed in never sees this; it is for links handed to people without an account.',
+};
+
+function render() {
+    document.getElementById('bar').innerHTML = `
+      <span><b>Screen</b>${seg('view', [['home', 'Albums page'], ['album', 'Album page'], ['editor', 'Album editor'], ['cover', 'Change cover'], ['passcode', 'Passcode door']])}</span>
+      <span><b>Device</b>${seg('device', [['desktop', 'Desktop'], ['phone', 'Phone']])}</span>
+      <span><b>Seen by</b>${seg('as', [['owner', 'Owner'], ['family', 'Family'], ['link', 'Link visitor']])}</span>
+      <span><b>Header style</b>${seg('style', [['full', 'Full'], ['fade', 'Fade'], ['color', 'Color']])}</span>`;
+    document.getElementById('note').innerHTML = NOTES[S.view];
+    document.getElementById('stage').innerHTML = S.device === 'phone' ? phoneFrame() : deskFrame();
+    wireCrop();
+}
+
+// ---------------------------------------------------------------- desktop
+function rail(active) {
+    const items = [['home', ic('home'), 'Home'], ['recent', ic('folder'), 'Recent'], ['browse', ic('browse'), 'Browse'], ['albums', ALBUM, 'Albums'], ['collections', ic('photo'), 'Collections'], ['faces', ic('people'), 'Faces'], ['tags', ic('tag'), 'Tags']];
+    const fam = S.as === 'family';
+    const shown = fam ? items.filter(([id]) => ['albums', 'home', 'recent', 'browse', 'collections'].includes(id)).sort((a, b) => (a[0] === 'albums' ? -1 : b[0] === 'albums' ? 1 : 0)) : items;
+    return `<nav class="rail"><img class="mark" src="../../../web/common/icons/tagpup-mark.png" alt="">
+      ${shown.map(([id, svg, l]) => `<a class="${id === active ? 'on' : ''} ${id === 'albums' ? 'new' : ''}" title="${l}">${svg}</a>`).join('')}
+      <div class="foot"></div>${fam ? `<a title="Account">${ic('account')}</a>` : `<a title="History">${ic('clock')}</a><a title="Settings">${ic('settings')}</a>`}</nav>`;
+}
+function deskFrame() {
+    const link = S.as === 'link' && (S.view === 'album' || S.view === 'passcode');
+    let body;
+    if (S.view === 'home') body = S.as === 'link' ? linkRefused() : homePage();
+    else if (S.view === 'album') body = albumPage();
+    else if (S.view === 'editor') body = editorPage();
+    else if (S.view === 'cover') body = editorPage() + coverDialog();
+    else body = passPage();
+    if (S.view === 'passcode') return `<div class="desk link">${body}</div>`;
+    return `<div class="desk ${link ? 'link' : ''}">${link ? '' : rail(S.view === 'editor' || S.view === 'cover' ? 'collections' : 'albums')}<div class="scroll" style="${S.view === 'cover' ? 'overflow:hidden' : ''}">${body}</div></div>`;
+}
+function linkRefused() {
+    return `<div style="display:grid;place-items:center;height:100%;color:var(--text-secondary);text-align:center;padding:2rem"><div>${ALBUM}<p style="max-width:34ch">A link visitor never sees the Albums page: their link opens one album, and the address of any other page asks them to sign in.</p></div></div>`;
+}
+
+function tile(a, owner) {
+    const badges = owner ? `<div class="badges">${a.vis !== 'family' ? `<span class="pill">${VIS[a.vis][1]}${VIS[a.vis][0]}</span>` : ''}</div>${a.live ? `<span class="live pill amber" style="background:rgba(0,0,0,.6);color:#F2B134">${LIVE}Live</span>` : ''}` : '';
+    return `<div class="tile">${ph(a.k, a.s, '', '')}`.replace('></div>', `>${badges}</div>`) + `<b>${a.t}</b><span>${a.d} · ${a.n} photos</span></div>`;
+}
+function homePage() {
+    const owner = S.as === 'owner';
+    const phone = S.device === 'phone';
+    const shelves = SHELVES.map(sh => {
+        const list = owner ? sh.albums : sh.albums.filter(a => a.vis !== 'unlisted');
+        return `<section class="shelf"><h2>${sh.name} <small>${list.length} albums</small><a>See all</a></h2><div class="tiles">${list.map(a => tile(a, owner)).join('')}</div></section>`;
+    }).join('');
+    const drafts = owner ? `<section class="shelf drafts"><h2>Drafts <small>only you see these</small><a>${ic('plus')} New album</a></h2><div class="tiles">
+        ${tile({ t: 'Pool days', d: 'July 2025', n: 34, k: 'beach', s: 12 }, false)}${tile({ t: 'Rowan’s first year', d: '2025', n: 310, k: 'portrait', s: 4 }, false)}</div></section>` : '';
+    const hero = `<div class="hero-row" ${phone ? 'style="grid-template-columns:1fr"' : ''}>
+        <div class="hero-tile">${ph('xmas', 1)}<div class="cap"><small>Newest album</small><b>Christmas 2025</b><span>December 2025 · 63 photos · 2 stories</span></div></div>
+        ${phone ? '' : `<div class="side-stack"><div class="hero-tile">${ph('school', 3)}<div class="cap"><small>Added to</small><b>First day, 2025</b><span>3 new photos this week</span></div></div>
+        <div class="hero-tile">${ph('lake', 4)}<div class="cap"><small>A new story</small><b>Summer at the lake</b><span>Gran Edith told one, 2:41</span></div></div></div>`}</div>`;
+    return `<header class="home-band"><img class="pup" src="../../../web/common/icons/welcome-pup.svg" alt="">
+        <div><h1>The Thackeray family</h1><p>${owner ? '18 albums on 4 shelves · 2 drafts' : 'Albums from the whole family, newest first'}</p></div>
+        ${owner ? `<div class="tools"><span class="btn">${SHELF}${phone ? '' : 'Shelves'}</span><span class="btn primary">${ic('plus')}New album</span></div>` : `<div class="tools"><span class="btn">${ic('search')}${phone ? '' : 'Search albums'}</span></div>`}</header>
+      <div class="home-body">${hero}${drafts}${shelves}</div>`;
+}
+
+// ---------------------------------------------------------------- an album's page
+function albumHead(style, cropPct) {
+    const pos = `background-position:center ${cropPct}%`;
+    const meta = `<div class="meta"><span>June 12 – 20, 2025</span><span>148 photos · 4 videos</span><span>3 stories</span></div>`;
+    if (style === 'color') return `<header class="album-head color" style="background:linear-gradient(90deg,#F8C267,#EE9A55)"><div class="t"><h1>Summer at the lake</h1>${meta}</div>${ph('lake', 4, '', pos)}</header>`;
+    return `<header class="album-head ${style}">${ph('lake', 4, '', pos)}<div class="t"><h1>Summer at the lake</h1>${meta}</div></header>`;
+}
+function albumBody(o = {}) {
+    const owner = S.as === 'owner' && !o.preview;
+    const phone = S.device === 'phone';
+    const days = [
+        ['Thursday, June 12', [['lake', 21], ['lake', 22, 'clip'], ['field', 23], ['portrait', 24], ['lake', 25], ['beach', 26]]],
+        ['Friday, June 13', [['lake', 31, 'story-mark'], ['portrait', 32], ['lake', 33], ['field', 34], ['lake', 35]]],
+    ];
+    const widths = [1.5, 1, 1.33, .75, 1.5, 1.33, 1, 1.5];
+    return `${owner ? `<div class="owner-strip"><span class="pill">${ic('people')}Family</span><span class="pill amber">${LIVE}Live: follows 2 folders</span><span class="grow">${phone ? '' : 'From the collection “Lake 2025” · published Dec 2'}</span>${phone ? `<span class="btn">${ic('edit')}</span>` : `<span class="btn">${ic('link')}Share link</span><span class="btn primary">${ic('edit')}Edit album</span>`}</div>` : ''}
+      <div class="album-body">
+        <p class="lede">Nine days at the cabin: the dock at sunrise, Owen’s first fish, the storm on Tuesday and the long walk around the point. Gran Edith tells the story of the cabin the way her father built it.</p>
+        <div class="features"><span class="feature main">${ic('play')}Slideshow</span><span class="feature">${MIC}Stories</span><span class="feature">${ic('people')}People</span><span class="feature">${DL}Download</span></div>
+        <div class="sec-title">Stories <small>told about this trip</small></div>
+        <div class="stories">
+          <div class="story"><span class="play">${ic('play')}</span><b>Gran Edith</b><span class="when">2:41 · recorded Dec 3</span><q>My father built that dock the summer I was six, and every board of it came across the lake in a rowboat…</q><span class="wave"></span></div>
+          ${phone ? '' : `<div class="story"><span class="play">${ic('play')}</span><b>Owen</b><span class="when">0:58 · recorded June 20</span><q>So the fish was THIS big and Dad said throw it back but I said no way, it’s my first one…</q><span class="wave"></span></div>
+          <div class="story"><span class="play">${ic('play')}</span><b>Aunt Tess</b><span class="when">1:37 · recorded June 21</span><q>The storm came in so fast we had to run the canoes up to the porch in our pajamas…</q><span class="wave"></span></div>`}
+        </div>
+        <div class="sec-title">People <small>in this album</small></div>
+        <div class="people">${PEOPLE.slice(0, phone ? 5 : 7).map((p, i) => `<div class="face">${ph('portrait', 40 + i)}${p}<small>${[61, 54, 40, 22, 19, 17, 9][i]} photos</small></div>`).join('')}</div>
+        ${days.map(([d, list], di) => `<div class="day"><h3>${d}</h3><div class="jgrid">${list.map(([k, s, cls], i) => ph(k, s, cls || '', phone ? '' : `width:${170 * widths[(i + di * 3) % widths.length]}px`)).join('')}</div></div>`).join('')}
+      </div>`;
+}
+function albumPage() {
+    const link = S.as === 'link';
+    return `${link ? `<div class="link-top"><img src="../../../web/common/icons/tagpup-mark.png" alt=""><span class="grow">Shared with you by the Thackerays</span><span class="btn ghost">Sign in</span></div>` : ''}${albumHead(S.style, S.crop)}${albumBody()}`;
+}
+
+// ---------------------------------------------------------------- the editor
+function editorFields(phone) {
+    return `
+      <div class="fld"><div class="lbl">From <small>stays live: new photos in these folders appear</small></div>
+        <div class="source">${ph('lake', 22)}<div>Collection “Lake 2025”<small>2 folders and 6 photos · 148 photos, 4 videos</small></div><span class="btn ghost">Open</span></div></div>
+      <div class="fld"><label>Title</label><input class="inp" value="Summer at the lake"></div>
+      <div class="fld"><div class="lbl">Cover <small>on the Albums page</small></div><div class="pick">${ph('lake', 4)}<div><div class="why"><b>Picked for you:</b> sharp, bright, 3 smiling faces</div><span class="btn" style="margin-top:.4rem" onclick="setS({view:'cover'})">Change</span></div></div></div>
+      <div class="fld"><div class="lbl">Header <small>drag the window to crop</small></div>
+        <div class="crop" id="crop">${ph('lake', 4)}<div class="win" id="win" style="top:${S.crop / 100 * (phone ? 96 : 136)}px;background-image:${sceneUrl('lake', 4)};background-position:center ${S.crop}%"></div></div>
+        <div style="display:flex;gap:.5rem;align-items:center;margin-top:.5rem"><span class="why" style="font-size:.75rem;color:var(--text-muted);flex:1"><b style="color:var(--ok)">Picked for you:</b> the widest landscape</span><span class="btn">Change</span></div></div>
+      <div class="fld"><div class="lbl">Header style</div><div class="styles">${[['full', 'Full'], ['fade', 'Fade'], ['color', 'Color']].map(([v, l]) => `<span class="sty ${S.style === v ? 'on' : ''}" onclick="setS({style:'${v}'})"><i class="${v}"></i>${l}</span>`).join('')}</div></div>
+      <div class="fld"><label>Description <small>shown under the header</small></label><textarea class="inp">Nine days at the cabin: the dock at sunrise, Owen’s first fish, the storm on Tuesday and the long walk around the point.</textarea></div>
+      <div class="fld"><div class="lbl">Shelves <small>any number</small></div><div class="chips"><span class="chip on">Trips</span><span class="chip on">Summers</span><span class="chip">Holidays</span><span class="chip">Birthdays</span><span class="chip">School years</span><span class="chip add">${ic('plus')}New shelf</span></div></div>
+      <div class="fld"><div class="lbl">Who can see it</div><div class="vis">
+        <label class="on"><input type="radio" name="v" checked><span>Family</span><small>Everyone signed in to this library. Not listed anywhere else, never searchable.</small></label>
+        <label><input type="radio" name="v"><span>Unlisted link</span><small>Anyone with the link sees this album only. Expires like a share link.</small></label>
+        <label><input type="radio" name="v"><span>Passcode</span><small>The link asks for a passcode first.</small></label>
+      </div></div>
+      <div class="fld"><div class="lbl">Show on the album</div><div class="toggles">
+        <span class="tog on">${ic('play')}Slideshow<span class="sw"></span></span><span class="tog on">${MIC}Stories<span class="sw"></span></span>
+        <span class="tog on">${ic('people')}People<span class="sw"></span></span><span class="tog">${DL}Download<span class="sw"></span></span></div></div>`;
+}
+function editorPage() {
+    return `<div class="editor"><aside class="ed-panel"><div class="ed-head"><h2>Publish as album</h2><span class="btn ghost">${ic('close')}</span></div>
+        <div class="ed-scroll">${editorFields(false)}</div>
+        <div class="ed-foot"><span class="grow">Not published yet</span><span class="btn">Save draft</span><span class="btn primary">Publish</span></div></aside>
+      <section class="preview-wrap"><div class="preview-bar"><span class="grow">Preview: what family sees</span><span class="pill">Desktop</span><span class="pill" style="opacity:.5">Phone</span></div>
+        <div class="preview"><div class="inner" id="pv">${albumHead(S.style, S.crop)}${albumBody({ preview: true })}</div></div></section></div>`;
+}
+function coverDialog() {
+    const c = [['lake', 4, 'sharp · bright · 3 smiles', 1], ['lake', 25, 'sharp · 4 smiles', 1], ['portrait', 32, 'sharp · 1 smile', 1], ['lake', 21, 'bright'], ['field', 23, ''], ['beach', 26, ''], ['lake', 33, ''], ['field', 34, ''], ['lake', 35, 'blurry'], ['portrait', 24, ''], ['lake', 22, ''], ['lake', 31, '']];
+    return `<div class="scrim"><div class="dialog"><div class="dh"><h2>Change cover</h2><span class="btn ghost">${ic('close')}</span></div>
+      <div class="db"><div class="tabs-row"><span class="chip on">Best first</span><span class="chip">By date</span><span class="chip">With people</span><span class="chip">Landscape</span></div>
+      <div class="cands">${c.map(([k, s, why, sg], i) => `<div class="cand ${i === 0 ? 'on' : ''}">${ph(k, s)}${sg ? `<span class="sg"><span class="pill">Suggested</span></span>` : ''}<small>${why || '&nbsp;'}</small></div>`).join('')}</div></div>
+      <div class="df"><span class="btn">Cancel</span><span class="btn primary">Use this cover</span></div></div></div>`;
+}
+
+// ---------------------------------------------------------------- passcode
+function passPage() {
+    return `<div class="pass"><div class="scene"><div class="print">${ph('canyon', 2)}</div><div class="print2">${ph('canyon', 9)}</div></div>
+      <div class="side"><div class="card"><p class="door-brand" style="display:flex;gap:.6rem;align-items:center;margin:0;font-weight:600"><img src="../../../web/common/icons/tagpup-mark.png" alt="" style="width:2rem;height:2rem">TagPup</p>
+        <h1>Grand Canyon</h1><p class="lede">April 2024 · 212 photos. The Thackerays shared this album with a passcode.</p>
+        <label style="display:grid;gap:.4rem;font-size:.875rem;font-weight:600;color:var(--text-secondary)">Passcode<input class="inp" style="min-height:3rem;font-size:1rem" type="password" value="••••••"></label>
+        <span class="btn primary" style="min-height:3rem;justify-content:center;font-size:1rem">Open album</span>
+        <p style="margin:0;font-size:.8rem;color:var(--text-muted)">Family with an account can <u>sign in</u> instead.</p></div></div></div>`;
+}
+
+// ---------------------------------------------------------------- phone
+function phoneFrame() {
+    const tabs = (on) => `<nav class="p-tabs">${[['albums', ALBUM, 'Albums'], ['today', ic('home'), 'Today'], ['recent', ic('folder'), 'Recent'], ['browse', ic('browse'), 'Library'], ['collections', ic('photo'), 'Collections']].map(([id, svg, l]) => `<div class="${id === on ? 'on' : ''}">${svg}${l}</div>`).join('')}</nav>`;
+    if (S.view === 'passcode') return `<div class="phone" style="grid-template-rows:1fr"><div class="scroll">${passPage()}</div></div>`;
+    if (S.view === 'home') return `<div class="phone"><div class="scroll">${S.as === 'link' ? linkRefused() : homePage()}</div>${S.as === 'link' ? '' : tabs('albums')}</div>`;
+    const link = S.as === 'link';
+    const top = `<div class="p-top"><span class="round">${ic('back')}</span><span class="round">${ic('more')}</span></div>`;
+    if (S.view === 'album') return `<div class="phone" ${link ? 'style="grid-template-rows:1fr"' : ''}><div class="scroll">${link ? '' : top}${albumPage()}</div>${link ? '' : tabs('albums')}</div>`;
+    // editor and cover: a sheet over the album
+    const sheet = S.view === 'cover'
+        ? `<div class="sheet"><div class="grab"></div><div class="ed-head"><h2>Change cover</h2><span class="btn ghost">${ic('close')}</span></div>
+            <div class="ed-scroll"><div class="tabs-row"><span class="chip on">Best first</span><span class="chip">With people</span><span class="chip">Landscape</span></div>
+            <div class="cands" style="grid-template-columns:repeat(3,1fr)">${[['lake', 4, 1], ['lake', 25, 1], ['portrait', 32, 1], ['lake', 21], ['field', 23], ['beach', 26], ['lake', 33], ['field', 34], ['lake', 35], ['portrait', 24], ['lake', 22], ['lake', 31]].map(([k, s, sg], i) => `<div class="cand ${i === 0 ? 'on' : ''}">${ph(k, s)}${sg ? `<span class="sg"><span class="pill">Suggested</span></span>` : ''}</div>`).join('')}</div></div>
+            <div class="ed-foot"><span class="grow"></span><span class="btn primary">Use this cover</span></div></div>`
+        : `<div class="sheet"><div class="grab"></div><div class="ed-head"><h2>Publish as album</h2><span class="btn ghost">${ic('close')}</span></div>
+            <div class="ed-scroll">${editorFields(true)}</div><div class="ed-foot"><span class="grow">Not published</span><span class="btn">Preview</span><span class="btn primary">Publish</span></div></div>`;
+    return `<div class="phone"><div class="scroll" style="overflow:hidden">${top}${albumHead(S.style, S.crop)}${albumBody()}</div>${tabs('collections')}${sheet}</div>`;
+}
+
+// ---------------------------------------------------------------- dragging the header's crop window
+function wireCrop() {
+    const box = document.getElementById('crop'), win = document.getElementById('win'); if (!box || !win) return;
+    let startY = 0, startTop = 0, dragging = false;
+    const range = () => box.clientHeight - win.offsetHeight;
+    win.addEventListener('pointerdown', e => { dragging = true; startY = e.clientY; startTop = win.offsetTop; win.setPointerCapture(e.pointerId); win.style.cursor = 'grabbing'; });
+    win.addEventListener('pointermove', e => {
+        if (!dragging) return;
+        const top = Math.max(0, Math.min(range(), startTop + e.clientY - startY));
+        const pct = Math.round(top / range() * 100);
+        win.style.top = top + 'px'; win.style.backgroundPosition = `center ${pct}%`; S.crop = pct;
+        document.querySelectorAll('.album-head .ph').forEach(el => el.style.backgroundPosition = `center ${pct}%`);
+    });
+    win.addEventListener('pointerup', () => { dragging = false; win.style.cursor = ''; setS({ crop: S.crop }); });
+}
+
+fetch('../../../web/common/icons/icons.svg').then(r => r.text()).then(t => { document.getElementById('sprite').innerHTML = t; }).finally(() => { readHash(); render(); });
+window.addEventListener('hashchange', () => { readHash(); render(); });
+</script>
+</body></html>
