@@ -7,6 +7,11 @@
  * ahead, and Slideshow fading from one to the next every SLIDE_MS. A passcode link first asks its passcode, an ended
  * link says so: either is one card on the page and nothing else.
  *
+ * An album's link (docs/plans/albums.md, cut 4; its /data's `album`): its header photo above the title, cropped at the
+ * album's height in its style, its description under it, Slideshow and Download (one ZIP of its pictures) when the album
+ * offers them, and no "Shared by": an album's link names nobody. A passcode album's card shows its cover behind the
+ * pup, a few pixels the server made (/door), blurred: nothing in it is recognisable before the passcode.
+ *
  * A photo's shape is its grid picture's, learnt as the picture arrives (the library's stored size is the file's pixels
  * before its Orientation turns them, wrong for a photo taken on its side). Rows are laid from the top only as far as
  * every shape in them is known, so a picture arriving never moves a row above it; the rest wait at the rows' height.
@@ -46,6 +51,8 @@ export function addressesOf(pathname, version = '') {
         passcode: `${base}/passcode`,
         grid: n => `${base}/t/${n}${kept}`,
         large: n => `${base}/i/${n}${kept}`,
+        download: `${base}/download`,
+        door: `${base}/door`,
     };
 }
 
@@ -175,6 +182,11 @@ function start() {
 
     function askPasscode() {
         closeViewer();
+        const door = $('share-door');
+        if (!door.getAttribute('src')) {
+            door.addEventListener('load', () => { door.hidden = false; }, { once: true });
+            door.src = addresses.door;
+        }
         show('share-passcode');
         $('share-passcode-input').focus();
     }
@@ -286,6 +298,7 @@ function start() {
         }
         $('share-by').textContent = told.shared_by ? `Shared by ${told.shared_by}` : 'Shared from TagPup';
         $('share-count').textContent = counted(told.count);
+        drawAlbum(told.album);
         seen.disconnect();
         large = told.count <= FEW;
         items = Array.from({ length: told.count }, (_, i) => ({ n: i + 1, ratio: null }));
@@ -293,6 +306,22 @@ function start() {
         show('share-album');
         layout();
         for (const item of items) seen.observe(item.cell);
+    }
+
+    /** An album link's header, description, Slideshow and Download (`album`, its /data's), or none of them. */
+    function drawAlbum(album) {
+        const header = $('share-header');
+        header.hidden = !album?.header;
+        $('share-description').hidden = !album?.description;
+        $('share-description').textContent = album?.description || '';
+        $('share-play').hidden = Boolean(album) && !album.slideshow;
+        $('share-download').hidden = !album?.download;
+        if (album?.download) $('share-download').href = addresses.download;
+        if (!album?.header) return;
+        header.className = `share-header share-${album.header_style}`;
+        const img = $('share-header-img');
+        img.style.objectPosition = `50% ${album.header_y}%`;
+        picture(album.header, true, true).then((url) => { if (url) img.src = url; });
     }
 
     /** The viewer's picture of photo `n`, asked once while it is near the open one. */

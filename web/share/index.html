@@ -22,25 +22,30 @@
 </head>
 <!-- A public link's page (tagpup/web/share_routes.py; share.js): the same for every link. It names no library, has no
      sign-in and no menu; what it shows of the link it reads from /s/<token>/data, and nothing outside /s/ and the door's
-     /common/ theme. An album: the strip, the heading, the grid and the footer; a passcode or an ended link: its card
-     alone (body[data-state]). -->
+     /common/ theme. An album: the strip, the heading, the grid and the footer (an album's link also its header photo,
+     description and Download); a passcode or an ended link: its card alone (body[data-state]). -->
 <body class="share" data-state="opening">
     <header class="share-top door-band">
         <p class="share-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="28" height="28"> TagPup</p>
     </header>
     <main class="share-main">
         <section id="share-album" class="share-album" hidden>
+            <figure id="share-header" class="share-header" hidden><img id="share-header-img" alt=""></figure>
             <div class="share-heading">
                 <div class="share-titles">
                     <h1 id="share-title">Photos shared with you</h1>
                     <p class="share-meta"><span id="share-count"></span><span class="share-dot" aria-hidden="true">&#xB7;</span><span id="share-by">Shared from TagPup</span></p>
                 </div>
-                <button id="share-play" class="share-button" type="button"><svg class="share-play-mark" aria-hidden="true"><use href="/common/icons/icons.svg#play"/></svg> Slideshow</button>
+                <div class="share-actions">
+                    <button id="share-play" class="share-button" type="button"><svg class="share-play-mark" aria-hidden="true"><use href="/common/icons/icons.svg#play"/></svg> Slideshow</button>
+                    <a id="share-download" class="share-button" download hidden>Download</a>
+                </div>
             </div>
+            <p id="share-description" class="share-description" hidden></p>
             <div id="share-grid" class="share-grid"></div>
         </section>
         <section id="share-passcode" class="share-card" hidden>
-            <div class="share-card-band door-band"><img class="share-card-pup" src="/common/icons/welcome-pup.svg" alt="" width="520" height="520"></div>
+            <div class="share-card-band door-band"><img id="share-door" class="share-door" alt="" hidden><img class="share-card-pup" src="/common/icons/welcome-pup.svg" alt="" width="520" height="520"></div>
             <div class="share-card-body">
                 <p class="door-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
                 <h1>This link has a passcode</h1>
