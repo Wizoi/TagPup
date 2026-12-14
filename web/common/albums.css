@@ -4,6 +4,8 @@
 
 body.albums-open .app-content { display: none; }
 .albums-page { padding-bottom: 32px; }
+/* Show more's foot (recent.css's padding) takes room only while the button is there: not above the editor's panel. */
+.albums-page .recent-foot:has(> [hidden]) { display: none; }
 
 /* The band: the library's name and the pup, the admin's buttons at its top right. */
 .albums-band { position: relative; display: flex; align-items: flex-end; min-height: 210px; padding: 0 40px 26px;
