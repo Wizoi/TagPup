@@ -93,6 +93,10 @@ export const state = {
     // unnarrowed and the item the folders are narrowed to ({source, named}, or null); the device's day the chips are said
     // against; this device's treatment (the export's); the slideshow's asks numbered (leaving the screen drops one out).
     recent: { asked: 0, reply: null, busy: false, failed: '', failedMore: false, cloud: null, among: null, today: '', treatment: null, shown: 0 },
+    // Albums (mobile-albums.js): the asks numbered (a reply to an older one, or landing after the screen or its place
+    // changed, is dropped), the album open as GET /api/albums/one holds it (null on the shelves), its cards read by id and
+    // how many of its photos are shown.
+    albums: { asked: 0, album: null, cards: new Map(), shown: 0 },
     // How many times the library list was asked for: a reply to an older ask is dropped.
     librariesAsked: 0,
 };

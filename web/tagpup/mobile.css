@@ -278,15 +278,6 @@ button:disabled {
     opacity: 0.4;
 }
 
-/* The Account tab (mobile-account.js) is a link, shown only to someone signed in. */
-.tab-account {
-    text-decoration: none;
-}
-
-.tab-account.hidden {
-    display: none;
-}
-
 /* Tabs on a narrow phone (320-380 px), up to five of them: the labels a step smaller and the tabs without side padding, so
    Collections is not cut off. */
 @media (max-width: 380px) {
@@ -328,8 +319,8 @@ button:disabled {
     --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z'/%3E%3C/svg%3E");
 }
 
-.tab-account {
-    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88C7.55 15.8 9.68 15 12 15s4.45.8 6.14 2.12C16.43 19.18 14.03 20 12 20z'/%3E%3C/svg%3E");
+.tab[data-tab="albums"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4zm0 15l3-3.86 2.14 2.58 3-3.86L18 19H6z'/%3E%3C/svg%3E");
 }
 
 .tab[data-tab="collections"] {
@@ -2209,4 +2200,287 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     border: 1px solid var(--border-color);
     border-radius: var(--radius);
     font: inherit;
+}
+
+/* Albums (mobile-albums.js; docs/plans/albums.md, cut 4, the owner's mockup): the band and an album's header are
+   albums.css's, made a phone's size here; the shelves scroll sideways, an album's photos are three square columns. */
+.albums-screen {
+    position: relative;
+    padding-bottom: 1.5rem;
+}
+
+.albums-account {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.8rem;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--radius-pill);
+    background-color: var(--bg-secondary);
+    color: var(--text-primary);
+    font-weight: var(--weight-strong);
+    text-decoration: none;
+    box-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+}
+
+.albums-account.hidden,
+.albums-screen.album-open .albums-account {
+    display: none;
+}
+
+.phone-albums-band {
+    min-height: 170px;
+    padding: 0 1.1rem 1.1rem;
+}
+
+.phone-albums-band h1 {
+    max-width: 9.5em;
+    font-size: 1.45rem;
+    overflow-wrap: anywhere;
+}
+
+.phone-albums-band p {
+    font-size: var(--text-small);
+}
+
+.phone-albums-band .albums-pup {
+    right: -16px;
+    bottom: -26px;
+    width: 112px;
+    height: 112px;
+}
+
+.phone-album-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+    padding: 0;
+    color: inherit;
+    text-align: start;
+    background: none;
+    border: none;
+}
+
+.phone-album-cover {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background-color: var(--bg-tertiary);
+}
+
+.phone-album-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.phone-album-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: var(--text-caption);
+    color: var(--text-muted);
+}
+
+.phone-album-words b {
+    font-size: var(--text-small);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.phone-album-marks {
+    color: var(--accent-text);
+}
+
+/* The newest album, the width of the screen, its words over the foot of its cover. */
+.phone-album-feature {
+    position: relative;
+    margin: 1rem 1.1rem 0;
+}
+
+.phone-album-feature .phone-album-cover {
+    aspect-ratio: 16 / 10;
+}
+
+.phone-album-feature .phone-album-words {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 2.5rem 1rem 0.8rem;
+    color: var(--on-scrim);
+    background: linear-gradient(to top, rgb(0 0 0 / 0.75), transparent);
+    border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.phone-album-feature .phone-album-words b {
+    font-size: 1.25rem;
+    color: inherit;
+}
+
+.phone-album-feature small {
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.phone-album-shelf h2 {
+    margin: 1.2rem 1.1rem 0.5rem;
+    font-size: var(--text-body);
+}
+
+.phone-album-shelf h2 small {
+    margin-inline-start: 0.5rem;
+    font-size: var(--text-caption);
+    font-weight: var(--weight-regular);
+    color: var(--text-muted);
+}
+
+.phone-album-row {
+    display: grid;
+    grid-auto-columns: 150px;
+    grid-auto-flow: column;
+    gap: 0.7rem;
+    padding: 0 1.1rem;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+}
+
+.phone-album-row > * {
+    scroll-snap-align: start;
+}
+
+.phone-album-drafts {
+    margin: 1rem 1.1rem 0;
+    padding-bottom: 0.8rem;
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius);
+}
+
+.phone-album-drafts h2 {
+    margin-inline: 0.8rem;
+}
+
+.phone-album-drafts .phone-album-row {
+    padding: 0 0.8rem;
+}
+
+/* An album open: its header the phone's height, in its style. */
+.albums-screen .album-header-photo {
+    height: 330px;
+    aspect-ratio: auto;
+}
+
+.albums-screen .album-fade .album-header-photo {
+    height: 360px;
+}
+
+.albums-screen .album-color {
+    grid-template-columns: 1fr;
+}
+
+.albums-screen .album-color .album-header-photo {
+    order: 0;
+    height: 200px;
+}
+
+.albums-screen .album-header-words {
+    padding: 3rem 1.1rem 1.1rem;
+}
+
+.albums-screen .album-color .album-header-words {
+    padding: 1rem 1.1rem 1.2rem;
+}
+
+.albums-screen .album-title {
+    font-size: 1.8rem;
+}
+
+.albums-screen .album-meta {
+    font-size: var(--text-small);
+}
+
+.phone-album-owner {
+    margin: 0;
+    padding: 0.5rem 1.1rem;
+    font-size: var(--text-caption);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.albums-screen .album-body {
+    padding: 0 1.1rem;
+}
+
+.albums-screen .album-description {
+    margin-top: 1rem;
+    font-size: var(--text-small);
+}
+
+.phone-album-actions {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.4rem;
+    margin-top: 1rem;
+}
+
+.phone-album-action {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    min-height: 3.5rem;
+    padding: 0.6rem 0.2rem;
+    font-size: var(--text-caption);
+    color: var(--text-primary);
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.phone-album-action.primary {
+    font-weight: var(--weight-strong);
+    color: var(--on-accent);
+    background-color: var(--accent);
+    border-color: var(--accent);
+}
+
+.albums-screen .album-people {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.albums-screen .album-person {
+    flex: none;
+}
+
+.phone-album-day h3 {
+    margin: 1.4rem 0 0.5rem;
+    font-size: var(--text-small);
+}
+
+.phone-album-photos {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+}
+
+.phone-album-photo {
+    aspect-ratio: 1;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-tertiary);
+    border: none;
+}
+
+.phone-album-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
