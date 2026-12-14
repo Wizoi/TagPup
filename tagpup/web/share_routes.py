@@ -2,7 +2,9 @@
 
 `public`: GET /s/<token>, the viewer page (web/share/: its own share.js and share.css at /s/, the door's /common/
 theme), which reads GET /s/<token>/data (what the link lets the page show: share_links.about) and the pictures, GET
-/s/<token>/t/<n> (item n's, for the grid) and GET /s/<token>/i/<n> (item n's, for the viewer); registered only at the
+/s/<token>/t/<n> (item n's, for the grid) and GET /s/<token>/i/<n> (item n's, for the viewer); an album's link also
+GET /s/<token>/download (one ZIP of its stripped pictures, share_links.download) and GET /s/<token>/door (its cover at a
+few pixels, behind its passcode card, answered without the pass: share_links.door); registered only at the
 public door and at this PC's own door (tagpup.web.app), `public` in auth.NEEDS. No route here names a library or takes a
 photo id: the token names the link, the link its collection, `n` its frozen item. A passcode link's data and pictures
 answer 401 until POST /s/<token>/passcode {passcode} is answered with its pass, kept in PASS_COOKIE (HttpOnly, Secure,
@@ -28,6 +30,7 @@ again, to the one who made it: decision B-1), GET /api/shares (every link of the
 """
 import os
 import re
+from urllib.parse import quote
 
 from flask import Blueprint, Response, current_app, jsonify, request
 from markupsafe import escape
@@ -207,6 +210,35 @@ def shared_grid_picture(token, n):
     return _picture(token, n, True)
 
 
+@public.get("/s/<token>/door")
+def shared_door(token):
+    """An album link's cover, so few pixels nothing in it is recognisable, for its passcode card: no pass asked."""
+    link, refusal = _link(token, unlocked=False)
+    if refusal is not None:
+        return refusal
+    try:
+        data = share_links.door(tagpup_config.data_dir(), link, _address())
+    except _REFUSED as why:
+        return _refusal(why)
+    return responses.image(data, "image/jpeg", PICTURE_SECONDS)
+
+
+@public.get("/s/<token>/download")
+def shared_download(token):
+    """An album link's pictures, one ZIP sent as it is made (share_links.download): 404 for a link that is not an
+    album's or whose Download is off, 429 while another from this address is being sent."""
+    link, refusal = _link(token)
+    if refusal is not None:
+        return refusal
+    try:
+        made = share_links.download(tagpup_config.data_dir(), link, _address())
+    except _REFUSED as why:
+        return _refusal(why)
+    plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
+    return Response(made, mimetype="application/zip", direct_passthrough=True, headers={
+        "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name))})
+
+
 @public.get("/s/")
 @public.get("/s/<path:rest>")
 def shared_nothing(rest=""):
@@ -240,11 +272,11 @@ def share_make():
         link = share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
                                 body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"),
                                 body.get("show_name", False))
-        return _addressed(link)
+        return addressed(link)
     return _answered(made)
 
 
-def _addressed(link):
+def addressed(link):
     """`link` ({path, ...}) with the address to give, the public door's, and a note when there is none."""
     door = auth.public_address()
     return dict(link, address=door + link["path"] if door else None, note=None if door else NO_PUBLIC_NAME)
@@ -256,7 +288,7 @@ def share_address():
     def addressed():
         asked = request.args.get("id", "")
         share_id = int(asked) if asked.isascii() and asked.isdigit() and len(asked) < 20 else None
-        return _addressed(share_links.address(tagpup_config.data_dir(), share_id, actor.login()))
+        return addressed(share_links.address(tagpup_config.data_dir(), share_id, actor.login()))
     return _answered(addressed)
 
 

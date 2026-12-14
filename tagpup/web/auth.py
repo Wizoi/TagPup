@@ -127,7 +127,7 @@ NEEDS = {
     # A public link's page, its data and pictures, and robots.txt: served at the public door only
     # (tagpup.web.share_routes).
     **_each(PUBLIC, "/s/ /s/<path:rest> /s/<token> /s/share.js /s/share.css /s/<token>/data /s/<token>/i/<int:n> "
-                    "/s/<token>/t/<int:n> /robots.txt"),
+                    "/s/<token>/t/<int:n> /s/<token>/door /s/<token>/download /robots.txt"),
     **_each(PUBLIC, "/s/<token>/passcode", "POST"),
     **_each(VIEW, _PAGE_FILES),
     # The signed-in person's own passkeys: the page, the list, add and remove.
