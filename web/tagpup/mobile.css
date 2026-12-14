@@ -2233,7 +2233,8 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
 }
 
 .albums-account.hidden,
-.albums-screen.album-open .albums-account {
+.albums-screen.album-open .albums-account,
+.albums-screen.album-open > #albums-home {
     display: none;
 }
 

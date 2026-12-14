@@ -5,14 +5,17 @@
  * person's picture at its top opens My account (scenario-a-role-sees-only-what-it-may-do). A tile opens the album, one
  * step and one read however fast the taps: its header in its style, its feature buttons in a row, its people and its
  * photos by day in three columns, a photo opening the slideshow at it, Download the server's ZIP of this library. A
- * viewer is sent no drafts and sees none, nor the owner's marks; a reply landing after another tab is not drawn; another
- * library is another page, asking that library's albums.
+ * viewer is sent no drafts and sees none, nor the owner's marks; a reply landing after another tab, or after Back and
+ * another album opened, is not drawn; another library is another page, asking that library's albums. Back with the
+ * slideshow open closes it alone; Back from an album shows the shelves as they were at once, each shelf scrolled sideways
+ * where it was, while they are read afresh. Show more that fails says so with Try again, and one that then succeeds
+ * clears both; Forward or a reload onto an album's step opens that album.
  *
  * Every name is made up; the real library is photographs of real people, many of them minors.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, click, closeAllApps, testClock, observed } from "./harness.mjs";
+import { loadApp, FakeServer, click, closeAllApps, testClock, observed, answer } from "./harness.mjs";
 import { PHONE_PAGE, el, shown, settle, tab, phoneCard } from "./phone-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -38,14 +41,17 @@ const OPENED = {
   people: [{ name: "Tern Holloway", count: 2, person: "People/Tern Holloway", person_id: 5 }],
 };
 const param = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
+const cardsOf = (asked) => ({ cards: param(asked, "ids").split(",").map(Number).map((id) => phoneCard(id, { title: `Photo ${id}` })) });
+/** An album of 70 photos: the first page (60) and one Show more. */
+const BIG = { ...OPENED, header: 100, cover: 100, count: 70, days: [{ day: "2025-06-12", ids: Array.from({ length: 70 }, (_, i) => 100 + i) }] };
 
-async function phone(t, { url = PHONE_PAGE, listed = OWNERS } = {}) {
+async function phone(t, { url = PHONE_PAGE, listed = OWNERS, before } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
     .on("/api/albums/one", () => OPENED)
     .on(LIST, listed)
-    .on("/api/library/cards", (asked) => ({ cards: param(asked, "ids").split(",").map(Number).map((id) => phoneCard(id, { title: `Photo ${id}` })) }));
-  const ctx = await loadApp("phone", { t, server, url });
+    .on("/api/library/cards", cardsOf);
+  const ctx = await loadApp("phone", { t, server, url, before });
   return Object.assign(ctx, {
     press: async (element) => { click(ctx.window, element); await settle(ctx); },
     home: () => el(ctx, "albums-home"),
@@ -110,8 +116,92 @@ describe("Albums on the phone", () => {
 
     ctx.window.history.back();
     await settle(ctx);
-    assert.ok(!show.classList.contains("active"), "Back left the slideshow over the shelves");
-    assert.deepEqual(ctx.shelves(), ["Drafts", "Trips", "More albums"]);
+    assert.ok(!show.classList.contains("active"), "Back left the slideshow open");
+    assert.deepEqual(shown(ctx), ["albums"]);
+    assert.equal(view.querySelector(".album-title")?.textContent, "Harbor summer", "Back with the slideshow open left the album");
+    ctx.window.history.back();
+    await settle(ctx);
+    assert.deepEqual(ctx.shelves(), ["Drafts", "Trips", "More albums"], "a second Back is the shelves");
+  });
+
+  test("Back from an album shows the shelves as they were at once, each scrolled sideways where it was, then as read afresh", async (t) => {
+    const ctx = await phone(t);
+    await ctx.press(tab(ctx, "albums"));
+    const row = (name) => [...ctx.home().querySelectorAll(".phone-album-shelf")].find((s) => s.querySelector("h2").firstChild.textContent === name)
+      ?.querySelector(".phone-album-row");
+    row("Trips").scrollLeft = 140;
+    row("Trips").dispatchEvent(new ctx.window.Event("scroll"));
+    await ctx.press(ctx.tile("Pier days"));
+
+    let release = null;
+    const fresh = { ...OWNERS, more: [...OWNERS.more, album(5, "Lantern walk two")] };
+    ctx.server.first(LIST, () => new Promise((resolve) => { release = () => resolve(fresh); }));
+    ctx.window.history.back();
+    await settle(ctx);
+    assert.deepEqual(ctx.shelves(), ["Drafts", "Trips", "More albums"], "the shelves were blank while read afresh");
+    assert.equal(row("Trips").scrollLeft, 140, "the shelf did not come back where it was scrolled");
+    release();
+    await settle(ctx);
+    assert.ok(ctx.titles().includes("Lantern walk two"), "the fresh read was not drawn");
+    assert.equal(row("Trips").scrollLeft, 140, "the fresh read lost the shelf's sideways scroll");
+  });
+
+  test("Show more that fails says so with Try again; Show more again that succeeds clears both", async (t) => {
+    const ctx = await phone(t);
+    let failing = false;
+    ctx.server.first("/api/albums/one", () => BIG);
+    ctx.server.first("/api/library/cards", (asked) => (failing ? answer(503, { error: "The library is busy." }) : cardsOf(asked)));
+    await ctx.press(tab(ctx, "albums"));
+    await ctx.press(ctx.tile("Pier days"));
+    const photos = () => el(ctx, "albums-album").querySelectorAll(".phone-album-photo").length;
+    assert.equal(photos(), 60);
+    assert.ok(!el(ctx, "albums-more").classList.contains("hidden"), "Show more not offered");
+
+    failing = true;
+    await ctx.press(el(ctx, "albums-more"));
+    assert.match(el(ctx, "albums-said").textContent, /busy/);
+    assert.ok(!el(ctx, "albums-retry").classList.contains("hidden"), "Try again not offered");
+    assert.ok(!el(ctx, "albums-more").classList.contains("hidden"), "Show more not offered again");
+
+    failing = false;
+    await ctx.press(el(ctx, "albums-more"));
+    assert.equal(photos(), 70);
+    assert.equal(el(ctx, "albums-said").textContent, "", "the failure still said after Show more succeeded");
+    assert.ok(el(ctx, "albums-retry").classList.contains("hidden"), "Try again still offered after Show more succeeded");
+    assert.ok(el(ctx, "albums-more").classList.contains("hidden"), "Show more offered with nothing left");
+  });
+
+  test("album A's reply landing after Back and album B opened is not drawn: B is", async (t) => {
+    const ctx = await phone(t);
+    let release = null;
+    ctx.server.first("/api/albums/one", (asked) => (param(asked, "id") === "1"
+      ? new Promise((resolve) => { release = () => resolve(OPENED); }) : { ...OPENED, id: 2, title: "Pier days" }));
+    await ctx.press(tab(ctx, "albums"));
+    await ctx.press(ctx.tile("Harbor summer"));
+    ctx.window.history.back();
+    await settle(ctx);
+    await ctx.press(ctx.tile("Pier days"));
+    release();
+    await settle(ctx);
+    assert.equal(el(ctx, "albums-album").querySelector(".album-title").textContent, "Pier days");
+  });
+
+  test("Forward, or a reload, onto an album's step opens that album", async (t) => {
+    const ctx = await phone(t);
+    await ctx.press(tab(ctx, "albums"));
+    await ctx.press(ctx.tile("Pier days"));
+    ctx.window.history.back();
+    await settle(ctx);
+    ctx.window.history.forward();
+    await settle(ctx);
+    assert.equal(el(ctx, "albums-album").querySelector(".album-title")?.textContent, "Harbor summer", "Forward did not open the album");
+    assert.equal(ctx.asked(/\/api\/albums\/one/).length, 2, "the album is read afresh on Forward");
+
+    const reloaded = await phone(t, { before: (window) => window.history.replaceState({ screen: "albums", place: { id: 1 } }, "") });
+    await settle(reloaded);
+    assert.deepEqual(shown(reloaded), ["albums"]);
+    assert.equal(el(reloaded, "albums-album").querySelector(".album-title")?.textContent, "Harbor summer", "a reload did not open the album");
+    assert.equal(tab(reloaded, "albums").getAttribute("aria-current"), "page");
   });
 
   test("Download asks the album's ZIP of this library once and says it started", async (t) => {

@@ -13,7 +13,9 @@
  * added says "Added by".
  *
  * Only the reply to the last ask is drawn, and only while the Collections screen is shown at the place it was asked for:
- * a reply landing after another tab, or another collection, was opened is dropped. Leaving the screen closes the slideshow.
+ * a reply landing after another tab, or another collection, was opened is dropped. Leaving the screen closes the slideshow,
+ * and Back with it open closes it alone (mobile-screens.js). A Show more that succeeds after one that failed says again
+ * what the collection said (openedSaid), its Try again put away.
  * The pictures drawn are counted as the Grid's are (web/common/usage.js); the slideshow counts what it shows.
  *
  * The add sheet: the Photo screen's Add to... (collections-calls.js addAsked) lists the person's collections, those
@@ -162,6 +164,7 @@ function showMore() {
     if (!ids.length) return Promise.resolve(false);
     return readCards(ids).then(({ cards }) => {
         if (!wanted()) return false;
+        say(openedSaid(reply));   // a failed Show more before this one said so, with Try again
         state.collections.shown = shown + ids.length;
         byId('collections-photos').append(...cards.map(photoTile));
         more.classList.toggle('hidden', state.collections.shown >= reply.ids.length);
@@ -177,12 +180,17 @@ function showMore() {
 /** Pages of photos until `wanted` are shown, or all, or a read fails or is overtaken. */
 const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collections.shown < wanted ? showUpTo(wanted) : null));
 
+/** What a collection open says under its heading: whose it is when not the person's, and that it is empty. */
+function openedSaid(reply) {
+    const whose = reply.role === 'owner' ? '' : `${reply.owner}'s collection: you can ${reply.role === 'add' ? 'add to it' : 'look at it'}.`;
+    return [whose, !reply.ids.length && !reply.folders.length ? 'Nothing in this collection yet.' : ''].filter(Boolean).join(' ');
+}
+
 /** One collection open: its folders, then its photos, `keep` of them at first (a page, or as many as were shown before a
  * Remove). */
 function drawOpened(reply, keep = PAGE) {
     heading(reply.name, reply);
-    const whose = reply.role === 'owner' ? '' : `${reply.owner}'s collection: you can ${reply.role === 'add' ? 'add to it' : 'look at it'}.`;
-    say([whose, !reply.ids.length && !reply.folders.length ? 'Nothing in this collection yet.' : ''].filter(Boolean).join(' '));
+    say(openedSaid(reply));
     replaceContent(byId('collections-list'), ...reply.folders.map(folderTile));
     return showUpTo(keep);
 }

@@ -3,7 +3,9 @@
  * published albums, as the desktop's Albums page (albums-page.js) shows them. The warm band (door.css's, the pup) titled
  * with the library's name, the album published last as a feature tile, the person's own drafts (the server sends a
  * person only their own), then the shelves in their order, each a row of covers scrolling sideways, and More albums. A
- * tile opens the album as a place of the screen (`{id}`), a step of history, so Back returns to the shelves: its header
+ * tile opens the album as a place of the screen (`{id}`), a step of history, so Back returns to the shelves, drawn as
+ * they were at once (the last list drawn is kept, hidden under the album, as mobile-recent.js keeps its reply), each shelf
+ * scrolled sideways where it was, then read afresh and drawn again only when the reply differs: its header
  * in its style and crop, title, dates and count, the description, its feature buttons in a row (Slideshow, People,
  * Download: GET /api/albums/download), the People strip and its photos by day in three columns, PAGE at a time with Show
  * more; a photo opens the slideshow at it (web/common/slideshow.js), as the phone's Collections does. The album is edited
@@ -11,7 +13,8 @@
  *
  * What albums hold and how they are worded is album-page.js's (its reads, header, People strip and lines), one copy for
  * both pages. Only the reply to the last ask is drawn, and only while Albums is shown at the place it was asked for: a
- * reply landing after another tab, or another album, was opened is dropped. Leaving the screen closes the slideshow.
+ * reply landing after another tab, or another album, was opened is dropped. Leaving the screen closes the slideshow, and
+ * Back with it open closes it alone (mobile-screens.js).
  * The covers and photos drawn are counted as the Grid's are (web/common/usage.js); the slideshow counts what it shows.
  * Another library is another page (goToLibrary), so nothing of one library is drawn on another's.
  */
@@ -60,11 +63,19 @@ function albumTile(album, feature = false) {
     return made;
 }
 
-function albumShelf(name, albums, hint = '', className = 'phone-album-shelf') {
+/** A shelf's row of covers, `key` naming it among the shelves: its sideways scroll kept as it scrolls (scrolledBack). */
+function albumShelf(key, name, albums, hint = '', className = 'phone-album-shelf') {
+    const row = buildElement('div', { className: 'phone-album-row', attrs: { 'data-shelf': key } }, albums.map(album => albumTile(album)));
+    row.addEventListener('scroll', () => state.albums.scrolled.set(key, row.scrollLeft), { passive: true });
     return buildElement('section', { className }, [
         buildElement('h2', {}, [name, hint ? buildElement('small', { text: hint }) : null]),
-        buildElement('div', { className: 'phone-album-row' }, albums.map(album => albumTile(album))),
+        row,
     ]);
+}
+
+/** Each shelf's row scrolled sideways where it was last scrolled. */
+function scrolledBack() {
+    for (const row of byId('albums-home').querySelectorAll('.phone-album-row')) row.scrollLeft = state.albums.scrolled.get(row.dataset.shelf) || 0;
 }
 
 /** The shelves: the band, the newest album, the person's drafts, the shelves holding an album, More albums. */
@@ -72,6 +83,9 @@ function drawShelves(reply) {
     const { newest, summary } = listedOf(reply);
     const shelves = reply.shelves.filter(each => each.albums.length);
     if (!newest && !reply.drafts.length) sayAlbum(NO_ALBUM_SAID);
+    const listed = JSON.stringify(reply);
+    if (listed === state.albums.listed) return;   // as drawn: nothing drawn again, nothing scrolled back
+    state.albums.listed = listed;
     replaceContent(byId('albums-home'),
         buildElement('div', { className: 'albums-band door-band phone-albums-band' }, [
             buildElement('div', { className: 'albums-band-words' }, [
@@ -81,9 +95,10 @@ function drawShelves(reply) {
             buildElement('img', { className: 'albums-pup', attrs: { src: 'common/icons/welcome-pup.svg', alt: '', width: 520, height: 520 } }),
         ]),
         newest ? albumTile(newest, true) : null,
-        reply.drafts.length ? albumShelf('Drafts', reply.drafts, 'only you see these', 'phone-album-shelf phone-album-drafts') : null,
-        ...shelves.map(each => albumShelf(each.name, each.albums)),
-        reply.more.length ? albumShelf(reply.shelves.length ? 'More albums' : 'Albums', reply.more) : null);
+        reply.drafts.length ? albumShelf('drafts', 'Drafts', reply.drafts, 'only you see these', 'phone-album-shelf phone-album-drafts') : null,
+        ...shelves.map(each => albumShelf(`shelf-${each.id}`, each.name, each.albums)),
+        reply.more.length ? albumShelf('more', reply.shelves.length ? 'More albums' : 'Albums', reply.more) : null);
+    scrolledBack();
 }
 
 /** The album's feature buttons (album-page.js albumFeatures), each a column of a row of four, held while what it does is out. */
@@ -133,13 +148,17 @@ function showMoreAlbum() {
         sayAlbum(failureSaid(err, 'The photos could not be read: the server did not answer.'), true);
     }).then(read => {
         if (!read) return false;
+        sayAlbum('');   // a failed Show more before this one said so, with Try again
         drawAlbumOpen();
         more.classList.toggle('hidden', slot.shown >= albumIds(slot.album).length);
         return true;
     });
 }
 
-/** The screen shown (its tab, Back, Forward, a reload): the shelves, or the album its place names, read afresh. */
+/**
+ * The screen shown (its tab, Back, Forward, a reload): the shelves, drawn as they were at once (hidden under an album, never
+ * let go) and read afresh, or the album its place names, read afresh.
+ */
 export function showAlbums() {
     closeSlideshow();
     sayAlbum('');
@@ -147,9 +166,11 @@ export function showAlbums() {
     Object.assign(state.albums, { album: null, cards: new Map(), shown: 0 });
     byId('albums-screen').classList.toggle('album-open', Boolean(place));
     byId('albums-more').classList.add('hidden');
-    replaceContent(byId('albums-home'));
     replaceContent(byId('albums-album'));
-    if (!place) return askAlbum('/api/albums', drawShelves);
+    if (!place) {
+        scrolledBack();
+        return askAlbum('/api/albums', drawShelves);
+    }
     return askAlbum(albumPath(place.id), (album) => {
         Object.assign(state.albums, { album, shown: 0, cards: new Map() });
         return showMoreAlbum();

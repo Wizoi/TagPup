@@ -95,8 +95,9 @@ export const state = {
     recent: { asked: 0, reply: null, busy: false, failed: '', failedMore: false, cloud: null, among: null, today: '', treatment: null, show: { asked: 0 } },
     // Albums (mobile-albums.js): the asks numbered (a reply to an older one, or landing after the screen or its place
     // changed, is dropped), the album open as GET /api/albums/one holds it (null on the shelves), its cards read by id and
-    // how many of its photos are shown.
-    albums: { asked: 0, album: null, cards: new Map(), shown: 0 },
+    // how many of its photos are shown; the list drawn last (its reply's JSON: one the same is not drawn again) and each
+    // shelf's sideways scroll by its key, put back when the shelves are shown again.
+    albums: { asked: 0, album: null, cards: new Map(), shown: 0, listed: '', scrolled: new Map() },
     // How many times the library list was asked for: a reply to an older ask is dropped.
     librariesAsked: 0,
 };
