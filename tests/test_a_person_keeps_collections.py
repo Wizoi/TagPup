@@ -328,6 +328,11 @@ class FamilyShareACollection(Collections):
             self.assertEqual(400, self.share(self.tern, trip, login, role)[0], (login, role))
         self.assertEqual(1, self.share(self.tern, trip, "wren", None)[1]["changed"])
         self.assertEqual([], self.shared(self.wren))
+        self.post(self.tern, "/favorite", {"ids": [self.ids["Shore/dune.jpg"]], "on": True})
+        favorites = self.get(self.tern)[1]["collections"][0]
+        self.assertTrue(favorites["favorites"])
+        status, said = self.share(self.tern, favorites["id"], "wren", "view")
+        self.assertEqual((400, collections.FAVORITES_OWN), (status, said["error"]), "Favorites is each person's own")
         self.assertEqual(404, self.get(self.wren, "/photos", id=str(trip))[0], "taken off: as none")
         self.share(self.tern, trip, "wren", "view")
         self.assertEqual(1, self.post(self.tern, "/delete", {"id": trip})[1]["changed"])

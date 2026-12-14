@@ -55,6 +55,7 @@ ONLY_LOOK = "You may look at this collection; its owner may let you add to it"
 OWNERS_ALONE = "Only the collection's owner may do that"
 NOT_FAMILY = "Share with an account that has this library"
 A_ROLE = "A member can view or can add"
+FAVORITES_OWN = "Favorites is yours alone: make a collection to share with family"
 #: What a person may do with a collection, each reaching the ones before it: look, add (and take out what they added),
 #: and everything (rename, delete, members, public links): the owner's.
 VIEW, ADD, OWN = store.VIEW, store.ADD, "owner"
@@ -237,18 +238,19 @@ def opened(library, owner, collection_id, withheld=None):
     native (as held when its root is gone), name, count, missing, added_by, removable}] in the order added, role: the
     asker's ('owner', 'add' or 'view'), owner: the owner's name, removable: the ids of `held` the asker may take out,
     added_by: {photo id of `held`: the name of who added it} for those someone other than the owner added, members: how
-    many (the owner's alone; 0 for a member)}: a collection open. NotFound for one the asker may not look at. A member is
+    many (the owner's alone; 0 for a member), favorites: is it its owner's Favorites}: a collection open. NotFound for one the asker may not look at. A member is
     not shown a folder item holding nothing they may see (missing to them, or all withheld)."""
     owner, key = _owner(owner), library.file_key
 
     def read(cursor):
         name, keeper, role = _may(cursor, owner, key, collection_id, VIEW)
         return (name, keeper, role, store.items(cursor, [collection_id])[collection_id], store.adders(cursor, collection_id),
-                len(store.members(cursor, collection_id)) if role == OWN else 0)
+                len(store.members(cursor, collection_id)) if role == OWN else 0,
+                store.named(cursor, keeper, key, FAVORITES) == collection_id)
     found = store.read(file_of(library), read, nothing=None)
     if found is None:
         raise NotFound(NO_SUCH)
-    name, keeper, role, items, adders, members = found
+    name, keeper, role, items, adders, members, favorites = found
     ids, folders, held = _reading(library, withheld, lambda conn: _resolved(conn, items))
     names = _names(library)
 
@@ -261,7 +263,7 @@ def opened(library, owner, collection_id, withheld=None):
         return role == OWN or (role == ADD and adders.get((kind, photo_id, folder)) == owner)
     added_by = {photo_id: by(store.PHOTO, photo_id, "") for photo_id in held}
     return {"id": collection_id, "name": name, "ids": ids, "total": len(ids), "held": held, "role": role,
-            "owner": names.get(keeper, keeper), "members": members,
+            "owner": names.get(keeper, keeper), "members": members, "favorites": favorites,
             "removable": [photo_id for photo_id in held if may_remove(store.PHOTO, photo_id, "")],
             "added_by": {photo_id: name for photo_id, name in added_by.items() if name},
             "folders": [{"item": item, "folder": native or item, "name": paths.row_name(item), "count": count,
@@ -355,7 +357,7 @@ def members(library, owner, collection_id):
 def set_member(library, owner, collection_id, login, role):
     """{changed}: `login` made a member of the owner's collection with `role` ('view' or 'add'), or no longer one
     (None). The owner's alone; refused for an account that does not have this library (or is disabled, or the owner)
-    unless it is taken off."""
+    unless it is taken off, and for the owner's Favorites, each person's own (a public link of it is still theirs)."""
     owner, key = _owner(owner), library.file_key
     if role not in (VIEW, ADD, None) or not isinstance(login, str) or not login:
         raise Refused(A_ROLE)
@@ -365,6 +367,8 @@ def set_member(library, owner, collection_id, login, role):
         _may(conn, owner, key, collection_id, OWN)   # first: anyone else's id is NotFound, whoever they name
         if role is not None and login not in family:
             raise Refused(NOT_FAMILY)
+        if role is not None and store.named(conn, owner, key, FAVORITES) == collection_id:
+            raise Refused(FAVORITES_OWN)
         now = _now()
         count = store.set_member(conn, collection_id, login, role, now)
         if count:

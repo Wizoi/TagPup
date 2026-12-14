@@ -21,7 +21,7 @@ import { workFolder } from './looking.js';
 import { setStatus } from './status.js';
 import { changeCollections } from './collections-page.js';
 import { BUSY, heart } from './favorite.js';
-import { ASKABLE, addAsked, addedSaid, chooseCollection, favoriteSaid, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
+import { ASKABLE, addAsked, addable, addedSaid, chooseCollection, favoriteSaid, folderAddedSaid, listPath, newCollection, readCollections } from './common/collections-calls.js';
 
 const byId = (id) => document.getElementById(id);
 const SETTLE_MS = 250;
@@ -60,7 +60,7 @@ function ask() {
     const chosen = selectedIds();
     const { ids = [] } = chosen;
     return readCollections(listPath(ids.length <= ASKABLE ? ids : []))
-        .then(reply => mine === state.collections.panelAsked && library === libraryIn(window.location.pathname) && draw(reply.collections, chosen, library),
+        .then(reply => mine === state.collections.panelAsked && library === libraryIn(window.location.pathname) && draw(addable(reply), chosen, library),
             err => mine === state.collections.panelAsked && say(failureSaid(err, 'The collections could not be read: the server did not answer.'), true));
 }
 

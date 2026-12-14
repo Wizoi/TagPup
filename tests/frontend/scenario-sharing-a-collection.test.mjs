@@ -1,6 +1,7 @@
 /**
  * Owner scenario (I36): the admin shares a collection (docs/plans/public-share-links.md, cut 2b; web/common/share-sheet.js,
- * web/workbench/links.js). A collection's Share opens the sheet: its options, Make link (rapid clicks make one link), the
+ * web/workbench/links.js). A collection's Share opens Share with family (scenario-sharing-a-collection-with-family), whose
+ * Public link... opens the sheet: its options, Make link (rapid clicks make one link), the
  * address the server gave with Copy and its QR code (none for a path with no public name), and again when the sheet
  * is opened later; Never asks once more; a collection deleted meanwhile is said in the
  * server's sentence. A collection with a live link shows it, Update link and Revoke; one opened that holds photos its link
@@ -19,7 +20,7 @@ afterEach(() => closeAllApps());
 const KEPT = [{ id: 1, name: "Harbour summer", count: 2, cover: null, holding: 0 }];
 const LINK = { id: 9, made_at: "2026-12-12T09:00:00+00:00", expires_at: "2027-01-11T09:00:00+00:00", title: "Harbour",
                passcode: true, show_name: false, updated_at: null, count: 2, new: 3 };
-const opened = (link) => ({ id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7, 8], folders: [], link });
+const opened = (link) => ({ id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7, 8], removable: [7, 8], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [], link });
 const MADE = { id: 9, token: "t", path: "/s/t", address: "https://photos.example.org/s/t", note: null, count: 2,
                expires_at: "2027-01-11T09:00:00+00:00", passcode: false };
 
@@ -33,7 +34,8 @@ async function collectionsPage(t, { link = null, can = null, made = MADE } = {})
     .on("/api/shares/make", () => { shared = made.error ? null : { ...LINK, passcode: false, new: 0 }; return made; })
     .on("/api/shares/update", { added: 3, removed: 0, count: 5 })
     .on("/api/collections/photos", () => opened(shared))
-    .on(/\/api\/collections(\?|$)/, { collections: KEPT })
+    .on("/api/collections/members", { members: [], family: [] })
+    .on(/\/api\/collections(\?|$)/, { shared: [], collections: KEPT })
     .on("/api/library/cards", { cards: [] });
   if (can) server.first("/api/me", { success: true, this_pc: false, role: "viewer", can });
   const before = (window) => window.localStorage.setItem("tagpup.library", "birch-lane");
@@ -44,7 +46,12 @@ async function collectionsPage(t, { link = null, can = null, made = MADE } = {})
   const inSheet = (words) => [...sheet().querySelectorAll("button")].find((b) => b.textContent === words);
   const share = () => [...ctx.document.querySelectorAll("#collections-page .recent-card button")].find((b) => b.textContent === "Share");
   const posted = (route) => server.calls.filter((c) => c.url.endsWith(route) && c.method === "POST");
-  return Object.assign(ctx, { press, sheet, inSheet, share, posted });
+  /** The tile's Share, then the family sheet's Public link... */
+  const sharePublicly = async () => {
+    await press(share());
+    await press([...ctx.document.querySelectorAll(".members-sheet button")].find((b) => b.textContent === "Public link..."));
+  };
+  return Object.assign(ctx, { press, sheet, inSheet, share, posted, sharePublicly });
 }
 
 /** The dark modules the sheet's QR code draws, as a matrix, or null when it shows none. */
@@ -63,7 +70,7 @@ function drawnCode(sheet) {
 describe("Share publicly, a collection's sheet", () => {
   test("Make link: rapid clicks make one link, and the address the server gave is shown with Copy", async (t) => {
     const ctx = await collectionsPage(t);
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     const make = ctx.inSheet("Make link");
     click(ctx.window, make);
     click(ctx.window, make);
@@ -80,7 +87,7 @@ describe("Share publicly, a collection's sheet", () => {
 
   test("with no public name the path is shown with its note, and no QR code: a path opens nothing on another phone", async (t) => {
     const ctx = await collectionsPage(t, { made: { ...MADE, address: null, note: "There is no public name yet." } });
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     await ctx.press(ctx.inSheet("Make link"));
     assert.equal(ctx.sheet().querySelector(".share-address").value, "/s/t");
     assert.equal(drawnCode(ctx.sheet()), null);
@@ -89,7 +96,7 @@ describe("Share publicly, a collection's sheet", () => {
 
   test("a shared collection's sheet opened later shows its address again with Copy", async (t) => {
     const ctx = await collectionsPage(t, { link: LINK });
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     assert.equal(ctx.sheet().querySelector(".share-address").value, "https://photos.example.org/s/t");
     assert.ok(ctx.inSheet("Copy") && ctx.inSheet("Update link") && ctx.inSheet("Revoke"));
     assert.ok(ctx.server.calls.some((c) => c.url.includes("/api/shares/address?id=9") && c.method === "GET"));
@@ -99,7 +106,7 @@ describe("Share publicly, a collection's sheet", () => {
   test("a live link whose address cannot be made again says the server's sentence", async (t) => {
     const ctx = await collectionsPage(t, { link: LINK });
     ctx.server.first("/api/shares/address", answer(400, { success: false, error: "This link's address cannot be made again here" }));
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     assert.equal(ctx.sheet().querySelector(".share-address"), null);
     assert.match(ctx.sheet().textContent, /cannot be made again here/);
   });
@@ -109,7 +116,7 @@ describe("Share publicly, a collection's sheet", () => {
     let reads = 0;
     ctx.server.first("/api/collections/photos", () => opened(reads++ === 0 ? null : LINK));
     ctx.server.first("/api/shares/make", answer(409, { success: false, error: "This collection has a live link already" }));
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     await ctx.press(ctx.inSheet("Make link"));
     assert.match(ctx.sheet().querySelector(".share-said").textContent, /has a live link already/);
     assert.equal(ctx.sheet().querySelector(".share-address").value, "https://photos.example.org/s/t");
@@ -118,7 +125,7 @@ describe("Share publicly, a collection's sheet", () => {
 
   test("Never asks once more, and a short passcode is refused before anything is sent", async (t) => {
     const ctx = await collectionsPage(t);
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     const howLong = ctx.sheet().querySelector("select");
     howLong.value = "never";
     const answers = answerDialogs(ctx, false);
@@ -132,7 +139,7 @@ describe("Share publicly, a collection's sheet", () => {
 
   test("a collection deleted while its sheet is open: Make link says the server's sentence", async (t) => {
     const ctx = await collectionsPage(t, { made: answer(404, { success: false, error: "There is no such collection" }) });
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     await ctx.press(ctx.inSheet("Make link"));
     assert.match(ctx.sheet().querySelector(".share-said").textContent, /There is no such collection/);
   });
@@ -154,7 +161,7 @@ describe("Share publicly, a collection's sheet", () => {
   test("a viewer is told to ask the admin, and nothing is sent", async (t) => {
     const ctx = await collectionsPage(t, { can: ["view"] });
     const answers = answerDialogs(ctx, true);
-    await ctx.press(ctx.share());
+    await ctx.sharePublicly();
     assert.match(answers.asked[0].text, /Ask the admin to share this/);
     assert.equal(ctx.sheet(), null);
     assert.equal(ctx.server.calls.filter((c) => c.url.includes("/api/shares")).length, 0);

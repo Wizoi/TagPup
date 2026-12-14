@@ -1,6 +1,9 @@
 /**
  * Collections (docs/plans/collections.md, cut 2), the rail's `#collections`: the person's own in this library, each with
- * Rename, Delete and Share (share-sheet.js: the admin's public link; anyone else is told to ask the admin); one opened
+ * Rename, Delete and Share (collection-members.js: family members, Can view or Can add, and from there the public link,
+ * share-sheet.js; Favorites' Share is the public link alone), then Shared with me (docs/plans/shared-collections.md):
+ * those others share with them, with the owner's name. One opened by a member offers Remove only on what they added,
+ * and says whose it is and what they may do; anything someone other than the owner added says "Added by". One opened
  * shows its folders (live; one gone marked, with Remove) and its photos PAGE at a time, with Slideshow and Remove, and,
  * to the admin of a collection shared publicly that now holds photos its link does not, how many with Update link. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
@@ -18,6 +21,7 @@ import { watched } from './recent-wall.js';
 import { countSaid } from './format.js';
 import { PAGE, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
 import { maySharePublicly, shareCollection, updateLink } from './common/share-sheet.js';
+import { shareWithFamily } from './common/collection-members.js';
 import { forgetHearts } from './favorite.js';
 
 const byId = (id) => document.getElementById(id);
@@ -77,12 +81,26 @@ function heldSaid(reply) {
     return parts.filter(Boolean).join(' · ');
 }
 
+/** Whose a collection open is and what the person may do, after what it holds: "Tern Holloway's · you can add", or
+ * for its owner "shared with 2". */
+function whoseSaid(reply) {
+    if (reply.role !== 'owner') return `${reply.owner}'s · you can ${reply.role === 'add' ? 'add' : 'view'}`;
+    return reply.members ? `shared with ${reply.members.toLocaleString()}` : '';
+}
+
+/** Share of a collection of the person's own: Favorites' is the public link alone (each person's own), another's the
+ * family sheet, the public link offered from there; the list read again after a change. */
+function share(kept) {
+    return kept.favorites ? shareCollection(kept) : shareWithFamily(kept, { changed: () => (state.collections.reply
+        ? openCollection(state.collections.reply.id, state.collections.shown) : askList()) });
+}
+
 function heading(title, reply, meta = '') {
     state.collections.reply = reply;
     byId('collections-title').textContent = title;
-    byId('collections-meta').textContent = reply ? heldSaid(reply) : meta;
+    byId('collections-meta').textContent = reply ? [heldSaid(reply), whoseSaid(reply)].filter(Boolean).join(' · ') : meta;
     byId('collections-back').hidden = !reply;
-    byId('collections-share').hidden = !reply;
+    byId('collections-share').hidden = !(reply && reply.role === 'owner');
     byId('collections-slideshow').hidden = !(reply && reply.ids.length);
     byId('collections-more').hidden = true;
     byId('collections-list').classList.toggle('collections-photos', Boolean(reply));
@@ -100,18 +118,26 @@ function updateOpen() {
         err => say(failureSaid(err, 'The link could not be updated.'), true));
 }
 
+const collectionCover = (kept) => (kept.cover ? watched(kept.cover, 4 / 3) : icon('photo'));
+
 function drawList(reply) {
     heading('Collections', null, reply.collections.length
         ? `${several(reply.collections.length, 'collection')} · to add photos or a folder, select them in Browse` : '');
-    if (!reply.collections.length) say("No collection yet: select photos in Browse and add them from the panel's Collections.");
-    replaceContent(byId('collections-list'), ...reply.collections.map(kept => tile({
-        name: kept.name, count: countSaid(kept.count), cover: kept.cover ? watched(kept.cover, 4 / 3) : icon('photo'),
-        open: () => openCollection(kept.id),
+    if (!reply.collections.length && !reply.shared.length) say("No collection yet: select photos in Browse and add them from the panel's Collections.");
+    const own = reply.collections.map(kept => tile({
+        name: kept.name, count: [countSaid(kept.count), kept.members && `shared with ${kept.members.toLocaleString()}`].filter(Boolean).join(' · '),
+        cover: collectionCover(kept), open: () => openCollection(kept.id),
         actions: [chip('Rename', `Rename ${kept.name}`, () => rename(kept)),
             chip('Delete', `Delete ${kept.name}; its photos stay where they are`, () => forget(kept)),
-            chip('Share', maySharePublicly() ? `Share ${kept.name} publicly, by a link` : 'Ask the admin to share this',
-                () => shareCollection(kept))],
-    })));
+            chip('Share', kept.favorites ? (maySharePublicly() ? `Share ${kept.name} publicly, by a link` : 'Ask the admin to share this')
+                : `Share ${kept.name} with family`, () => share(kept))],
+    }));
+    const shared = reply.shared.map(kept => tile({
+        name: kept.name, count: `${countSaid(kept.count)} · ${kept.owner}'s`, cover: collectionCover(kept), open: () => openCollection(kept.id),
+        title: `${kept.name}, ${kept.owner}'s: you can ${kept.role === 'add' ? 'add to it' : 'look at it'}`, actions: [],
+    }));
+    replaceContent(byId('collections-list'), ...own,
+        ...(shared.length ? [buildElement('h2', { className: 'collections-group', text: 'Shared with me' }), ...shared] : []));
 }
 
 export const askList = () => ask(listPath(), drawList);
@@ -142,20 +168,24 @@ function openFolder(folder) {
     return isOpen(spec) ? closeCollections() : openLibraryView(spec);
 }
 
+/** "Added by Wren Holloway", for an item someone other than its owner added. */
+const addedBySaid = (name) => (name ? `Added by ${name}` : '');
+
 const folderTile = (item) => tile({
     name: item.name, title: item.folder, cover: icon('folder'),
-    count: item.missing ? 'Missing: renamed or gone' : countSaid(item.count),
+    count: [item.missing ? 'Missing: renamed or gone' : countSaid(item.count), addedBySaid(item.added_by)].filter(Boolean).join(' · '),
     open: item.missing ? null : () => openFolder(item.folder),
-    actions: [chip('Remove', `Take ${item.name} out of this collection`, () => removeItem({ item: item.item }))],
+    actions: item.removable ? [chip('Remove', `Take ${item.name} out of this collection`, () => removeItem({ item: item.item }))] : [],
 });
 
 function photoTile(card) {
     const { reply } = state.collections;
     return tile({
-        name: card.title || '', count: '', cover: watched(card, 4 / 3),
+        name: card.title || '', count: addedBySaid(reply.added_by[card.id]), cover: watched(card, 4 / 3),
         open: () => openSlideshow(reply.ids, Math.max(0, reply.ids.indexOf(card.id)), { label: reply.name }),
-        // A photo there through a folder is not an item of its own: taking it out is the folder's Remove.
-        actions: reply.held.includes(card.id)
+        // A photo there through a folder is not an item of its own: taking it out is the folder's Remove. A member takes
+        // out only what they added (the server's `removable`).
+        actions: reply.removable.includes(card.id)
             ? [chip('Remove', 'Take this photo out of the collection; the photo itself stays', () => removeItem({ photos: [card.id] }))] : [],
     });
 }
@@ -226,7 +256,7 @@ export function wireCollections() {
     byId('collections-back').addEventListener('click', askList);
     byId('collections-more').addEventListener('click', () => showMore());
     byId('collections-update').addEventListener('click', updateOpen);
-    byId('collections-share').addEventListener('click', () => shareCollection(state.collections.reply));
+    byId('collections-share').addEventListener('click', () => share(state.collections.reply));
     byId('collections-slideshow').addEventListener('click', () => openSlideshow(state.collections.reply.ids, 0, { label: state.collections.reply.name }));
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);

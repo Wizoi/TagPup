@@ -3351,6 +3351,9 @@ body.collections-open .app-content { display: none; }
    card is as tall as what it shows. */
 .recent-wall.collections-wall { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px; padding-top: 14px; }
 .recent-wall.collections-photos { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+/* Shared with me (docs/plans/shared-collections.md): a heading across the wall, before the collections others share. */
+.collections-wall > .collections-group { grid-column: 1 / -1; margin: 12px 0 0; font-size: var(--text-body);
+    font-weight: var(--weight-strong); color: var(--text-secondary); }
 .collections-card { gap: 6px; padding: 8px; }
 .collections-card:hover, .collections-card:focus-within { transform: translateY(-2px); }
 .collections-card .recent-about { gap: 2px 8px; }

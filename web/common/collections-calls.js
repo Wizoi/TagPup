@@ -24,8 +24,9 @@ export function sendCollections(verb, body) {
 /** GET `path`: its reply, or a rejection in the server's sentence. */
 export const readCollections = (path) => api.fetch(path).then(res => api.answered(res, 'The collections could not be read.'));
 
-/** The person's collections, each counted with its cover; or, `photos` given (an array, maybe empty), the light read:
- * names and how many of those photos each holds, nothing counted. */
+/** The person's collections, each counted with its cover, and those shared with them (`shared`); or, `photos` given (an
+ * array, maybe empty), the light read: names and how many of those photos each holds, nothing counted, `shared` only
+ * those they may add to. */
 export const listPath = (photos) => (photos ? `/api/collections?photos=${photos.join(',')}` : '/api/collections');
 /** One collection open: its photos' ids, its photo items (`held`) and its folders. */
 export const openedPath = (id) => `/api/collections/photos?id=${encodeURIComponent(id)}`;
@@ -47,6 +48,11 @@ export function favoriteSaid({ changed, hearted }, on, asked = 1) {
     if (on) return `Added ${changed.toLocaleString()} to Favorites.`;
     return `Removed ${changed.toLocaleString()} from Favorites.${held ? ` ${held.toLocaleString()} stay, through a folder in Favorites.` : ''}`;
 }
+
+/** The collections a person may add to, from the light read's reply: their own, then those shared with them that they
+ * can add to (docs/plans/shared-collections.md), each named with its owner's name ("Lake trip (Tern's)"). */
+export const addable = ({ collections, shared }) => [...collections,
+    ...shared.map(kept => ({ ...kept, name: `${kept.name} (${kept.owner}'s)` }))];
 
 /** What an add says: the server's count. */
 export const addedSaid = (added, name) => `Added ${added.toLocaleString()} to ${name}.`;
@@ -81,7 +87,7 @@ export function newCollection(send = sendCollections) {
  */
 export function addAsked(body, { title, photos = [], send = sendCollections, stillHere = () => true }) {
     return readCollections(listPath(photos.length <= ASKABLE ? photos : []))
-        .then(({ collections }) => (stillHere() ? chooseCollection(collections, title, { offerNew: true, asked: photos.length || 1 }) : null))
+        .then(reply => (stillHere() ? chooseCollection(addable(reply), title, { offerNew: true, asked: photos.length || 1 }) : null))
         .then(chosen => (chosen === 'new' ? newCollection(send) : chosen))
         .then(kept => kept && send('add', { id: kept.id, ...body }).then(reply => ({ name: kept.name, added: reply.added })));
 }

@@ -241,7 +241,9 @@ SCENARIOS = {
             "its folders (one gone marked, with Remove) and its photos, with Slideshow and Remove; a slow reply for a "
             "collection left is not drawn; this PC with no admin says the server's sentence; another library's page asks "
             "its own; the panel says which hold the selection, adds it at once to one or a new one, rapid clicks one write; "
-            "a folder's Actions menu adds the folder to one picked or made, the server's count said, rapid clicks one write."),
+            "a folder's Actions menu adds the folder to one picked or made, the server's count said, rapid clicks one write; "
+            "the owner shares one with family, Can view or Can add, one write a change, and Shared with me lists those "
+            "others share, opened with Remove only on what the person added and Added by under it, desktop and phone."),
     "V46": ("views", "A person hearts a photo into their Favorites on the phone, with Undo, and opens Favorites from Library; a person keeps collections on the phone: the Collections tab lists their own, a tile opens one to its "
             "folders (one gone marked) and photos with Slideshow, Back returns, a folder opens live in the Grid; a reply "
             "landing after another tab or Back is not drawn; a photo's Add to... adds it once however fast the taps, to "
@@ -563,7 +565,7 @@ _SCENARIO_FILES = {
     "V42": "scenario-sharing-a-day",
     "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
     "V44": "scenario-recent",
-    "V45": "scenario-keeping-collections scenario-hearting-favorites",
+    "V45": "scenario-keeping-collections scenario-hearting-favorites scenario-sharing-a-collection-with-family",
     "V46": "scenario-keeping-collections-on-the-phone",
     "V47": "scenario-recent-on-the-phone",
 }
