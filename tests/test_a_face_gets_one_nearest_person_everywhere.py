@@ -204,7 +204,10 @@ class AFaceGetsOneNearestPersonEverywhere(unittest.TestCase):
         asked_years, asked_photos = [2020, None, 1991, 2006, 2019], [13, 99, 10, 16, 17]
         whole = rows.likeness(asked, asked_years, asked_photos)
         for only in ([0], [2], [1, 2], [2, 0]):
-            np.testing.assert_array_equal(whole[:, only], rows.likeness(asked, asked_years, asked_photos, only=only))
+            # The same number to float32's last place: a product with fewer rows may be summed in another order by the
+            # BLAS (GitHub's runner, 2026-12-13: 6e-08 apart), and the -inf of a masked face is -inf in both.
+            np.testing.assert_allclose(rows.likeness(asked, asked_years, asked_photos, only=only), whole[:, only],
+                                       rtol=0, atol=1e-6)
         with self.assertRaises(ValueError):   # a column twice would leave its own photo unmasked in one copy
             rows.likeness(asked, asked_years, asked_photos, only=[2, 2])
 

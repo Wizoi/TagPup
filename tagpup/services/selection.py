@@ -459,6 +459,10 @@ def resolve(library, selection):
         # In the order a view of the source opens in, a request naming none (library_view.order_of).
         found, total = store.source_ids(conn, selection.source, batches.MAX_BATCH + len(selection.excluded),
                                         library_view.order_of(None))
+        if len(found) < total:
+            # Cut short, it is over the limit whatever the excluded are; an excluded photo past the cut is still one
+            # fewer, so the sentence counts them against the whole list, read in the same transaction.
+            found = store.all_ids(conn, selection.source, total, library_view.order_of(None))[0]
     finally:
         conn.close()
     left_out = set(selection.excluded)

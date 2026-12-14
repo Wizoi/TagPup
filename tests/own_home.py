@@ -221,11 +221,6 @@ def left_by_ended_processes():
 #: The records the processes of a home keep of themselves (tagpup.launcher keeps them in servers/, below).
 _RECORDS = ()
 
-#: Lists the processes whose command line names the folder in TAGPUP_END_UNDER (Windows).
-_UNDER = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
-          "$_.CommandLine.Contains($env:TAGPUP_END_UNDER) } | ForEach-Object { $_.ProcessId }")
-
-
 def _recorded(root):
     """The live processes the home's records name: [pid]."""
     paths = [os.path.join(root, *parts) for parts in _RECORDS]
@@ -249,12 +244,8 @@ def _named_under(root):
     """The processes whose command line names `root` (Windows; elsewhere none)."""
     if os.name != "nt":
         return []
-    try:
-        out = processes.run(["powershell", "-NoProfile", "-Command", _UNDER], capture_output=True, text=True,
-                            timeout=60, env=dict(os.environ, TAGPUP_END_UNDER=os.path.normpath(root))).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
-    return [int(line) for line in out.split() if line.strip().isdigit() and int(line) != os.getpid()]
+    under = os.path.normpath(root)
+    return [pid for pid, line in (processes.command_lines() or {}).items() if under in line and pid != os.getpid()]
 
 
 def ran_processes(root):

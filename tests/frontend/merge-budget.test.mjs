@@ -22,10 +22,14 @@ const HOOKS = path.join(ROOT, ".githooks");
 const JUDGE = path.join(ROOT, ".claude", "hooks", "merge-budget.mjs");
 const FILLER = (lines) => "y\n".repeat(lines);
 
-/** Runs git in `cwd` as `t`, never throwing: `{ status, stdout, stderr }`. */
+/**
+ * Runs git in `cwd` as `t`, never throwing: `{ status, stdout, stderr }`. Its editor is `true`: a `git merge --continue`
+ * opens the editor on the merge's message, and where none is set (GitHub's runner) that is vi, waiting on a terminal
+ * there is none of until the file's 600 s were up.
+ */
 function gitIn(cwd, args, options = {}) {
   return spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-                   { cwd, encoding: "utf8", ...options });
+                   { cwd, encoding: "utf8", ...options, env: { ...(options.env ?? process.env), GIT_EDITOR: "true" } });
 }
 
 /** A scratch folder, removed when the test ends. */
