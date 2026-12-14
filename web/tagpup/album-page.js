@@ -5,6 +5,10 @@
  * photos by the day they were taken, PAGE at a time, each opening the slideshow at it. What the album holds is the
  * server's (GET /api/albums/one); the editor's preview draws the same (album-editor.js, `drawAlbum`). Titles,
  * descriptions and names reach the page only as text (dom.js).
+ *
+ * The phone's Albums (mobile-albums.js) reads and words albums as this does: the reads, the header, the People strip, a
+ * listed album's line and marks, the Albums page's sentence and its newest album, the day's heading, the next page of
+ * cards to read and Download are exported for it from here, one copy for both pages.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -15,7 +19,7 @@ import { openSlideshow } from './common/slideshow.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { PAGE, readCards } from './common/collections-calls.js';
 import { state } from './state.js';
-import { countSaid } from './format.js';
+import { countSaid, several } from './format.js';
 import { askNewest } from './common/newest-ask.js';
 import { spanSaid } from './common/recent-folders.js';
 
@@ -51,16 +55,39 @@ export const askAlbums = (path, draw) => askNewest(state.albums, readAlbums(path
 
 const dayDate = (day) => new Date(`${day}T12:00:00`);
 const dateSaid = (day, options) => dayDate(day).toLocaleDateString(undefined, options);
+const FULL_DAY = Object.freeze({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+/** A day's heading over its photos: "Thursday, June 12, 2025", or Undated. */
+export const dayHeading = (day) => (day ? dateSaid(day, FULL_DAY) : 'Undated');
 
-const albumIds = (album) => album.days.flatMap(day => day.ids);
+/** The album's photo ids, day after day, as the server ordered them. */
+export const albumIds = (album) => album.days.flatMap(day => day.ids);
 const dated = (album) => album.days.filter(day => day.day).map(day => day.day);
+
+/** A listed album's line: its dates and its count. */
+export const listedSaid = (album) => [spanSaid(album.last, album.first), countSaid(album.count)].filter(Boolean).join(' · ');
+/** The marks on a listed album of the person's own: who sees it, and Live when it follows a folder (the owner's to know). */
+export const albumMarks = (album) => [album.mine && album.published ? seenSaid(album) : null, album.mine && album.live ? 'Live' : null].filter(Boolean);
+export const NO_ALBUM_SAID = 'No album yet: an album is a collection published for the family to see.';
+
+/**
+ * The Albums page's reply (GET /api/albums) read for its band: the published albums each once (an album on two shelves
+ * is one), the one published last, and the band's sentence.
+ */
+export function listedOf(reply) {
+    const published = [...new Map([...reply.shelves.flatMap(each => each.albums), ...reply.more].map(album => [album.id, album])).values()];
+    const newest = published.reduce((best, album) => (!best || album.published_at > best.published_at ? album : best), null);
+    const summary = [several(published.length, 'album') + (reply.shelves.length ? ` on ${several(reply.shelves.length, 'shelf', 'shelves')}` : ''),
+        reply.drafts.length ? several(reply.drafts.length, 'draft') : null].filter(Boolean).join(' · ');
+    return { published, newest, summary };
+}
 
 /** A card's picture at `size` (a clip's still: its thumbnail). */
 const pictureOf = (card, size) => (card.media === 'video' ? api.image(card.thumb) : photoFileUrl(card, size));
 
-function header(album, cards) {
+/** The album's header in its style, its photo at `size` px cropped at its height, the title, dates and count. */
+export function albumHeader(album, cards, size = 2048) {
     const card = cards.get(album.header);
-    const picture = card ? buildElement('img', { className: 'album-header-img', attrs: { alt: '', src: pictureOf(card, 2048) } }) : null;
+    const picture = card ? buildElement('img', { className: 'album-header-img', attrs: { alt: '', src: pictureOf(card, size) } }) : null;
     if (picture) picture.style.objectPosition = `50% ${album.header_y}%`;
     const days = dated(album);
     const meta = [spanSaid(days[days.length - 1], days[0]), countSaid(album.count)].filter(Boolean).join(' · ');
@@ -88,14 +115,14 @@ function ownerStrip(album) {
 /**
  * Download: the album's ZIP of its originals, which the server makes as it sends it, one at a time a person (GET
  * /api/albums/download); the browser saves it, and the page stays. What reaches the person is the browser's to say:
- * the page says only that it started.
+ * the sentence returned says only that it started.
  */
-function startDownload(album) {
+export function downloadAlbum(album) {
     const link = buildElement('a', { attrs: { href: api.url(`/api/albums/download?id=${encodeURIComponent(album.id)}`), download: '' } });
     document.body.append(link);
     link.click();
     link.remove();
-    sayAlbums('Download started: your browser saves the album as a ZIP.');
+    return 'Download started: your browser saves the album as a ZIP.';
 }
 
 function features(album, ids) {
@@ -108,11 +135,12 @@ function features(album, ids) {
     return [
         album.slideshow && ids.length ? button('Slideshow', icon('play'), () => openSlideshow(ids, 0, { label: album.title }), true) : null,
         people ? button('People', icon('people'), () => albumsById('album-people').scrollIntoView({ behavior: 'smooth' })) : null,
-        album.download && ids.length ? button('Download', icon('download'), () => startDownload(album)) : null,
+        album.download && ids.length ? button('Download', icon('download'), () => sayAlbums(downloadAlbum(album))) : null,
     ].filter(Boolean);
 }
 
-function peopleStrip(album) {
+/** The People strip (family only: the server sends no names to anyone else), or null. */
+export function peopleStrip(album) {
     if (!album.people_shown || !album.people.length) return null;
     const person = (one) => buildElement('span', { className: 'album-person', title: `${one.name}: ${countSaid(one.count)}` }, [
         buildElement('span', { className: 'album-person-dot', text: one.name.slice(0, 1) }),
@@ -136,11 +164,10 @@ function photoTile(card, ids, label) {
 }
 
 function daysOf(album, cards, ids) {
-    const full = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
     return album.days.map(day => {
         const shown = day.ids.filter(id => cards.has(id));
         return shown.length ? buildElement('section', { className: 'album-day' }, [
-            buildElement('h2', { text: day.day ? dateSaid(day.day, full) : 'Undated' }),
+            buildElement('h2', { text: dayHeading(day.day) }),
             buildElement('div', { className: 'album-day-photos' }, shown.map(id => photoTile(cards.get(id), ids, album.title))),
         ]) : null;
     }).filter(Boolean);
@@ -149,7 +176,7 @@ function daysOf(album, cards, ids) {
 /** Album `album` (GET /api/albums/one's reply, or the editor's preview of one) drawn into `box`, from the cards read. */
 export function drawAlbum(box, album, cards, { preview = false } = {}) {
     const ids = albumIds(album);
-    return replaceContent(box, header(album, cards), !preview && album.mine ? ownerStrip(album) : null,
+    return replaceContent(box, albumHeader(album, cards), !preview && album.mine ? ownerStrip(album) : null,
         buildElement('div', { className: 'album-body' }, [
             buildElement('p', { className: 'album-description', text: album.description, attrs: album.description ? {} : { hidden: '' } }),
             buildElement('div', { className: 'album-features' }, features(album, ids)),
@@ -159,12 +186,15 @@ export function drawAlbum(box, album, cards, { preview = false } = {}) {
         ]));
 }
 
+/** The cards to read for the next PAGE photos of `album` after `shown` (the first time with its header's and cover's). */
+export const cardsWanted = (album, shown, cards) => [...new Set([...albumIds(album).slice(shown, shown + PAGE), ...(shown ? [] : [album.header, album.cover])])]
+    .filter(id => id !== null && id !== undefined && !cards.has(id));
+
 /** The next PAGE photos' cards of the album open read (the first time with its header's and cover's): true when read. */
 export function readMore(asked) {
     const { album, shown, cards } = state.albums;
     const ids = albumIds(album);
-    const wanted = [...new Set([...ids.slice(shown, shown + PAGE), ...(shown ? [] : [album.header, album.cover])])]
-        .filter(id => id !== null && id !== undefined && !cards.has(id));
+    const wanted = cardsWanted(album, shown, cards);
     const more = albumsById('album-more');
     more.hidden = true;
     return (wanted.length ? readCards(wanted) : Promise.resolve({ cards: [] })).then(reply => {
