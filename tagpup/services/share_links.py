@@ -399,7 +399,10 @@ def _sweep(data_folder, now, rows=None):
 
 def _maker_away(data_folder, row):
     """May the person who made the link of `row` (store.by_hash's) no longer share it: disabled, the library's role or
-    the admin's switch taken away (accounts.still_shares)? Its pictures are kept: given back, the link answers again
+    the admin's switch taken away (accounts.still_shares)? An album's live link needs its maker to be the admin: its
+    maker is the album's owner, who published it as the admin (albums._may_publish), and no writer makes an admin a
+    non-admin (accounts has none), so for them still_shares asks exactly that -- not disabled, still in the library --
+    with no second check written for a case nothing makes. Its pictures are kept: given back, the link answers again
     as it was. An accounts file that cannot be read answers 503 (Unavailable): closed, never open."""
     return not accounts.still_shares(accounts.file_in(data_folder), row[8], row[6])
 
