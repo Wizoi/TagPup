@@ -1,0 +1,370 @@
+"""Albums: the owner publishes a collection as an album, and family find it on the Albums page, on shelves
+(docs/plans/albums.md).
+
+An album is a layer over ONE collection, keyed by its id: the collection still decides which photos (its photo items and
+its folders, live, through services.collections.resolved, the one resolver), and the album adds how they are shown and
+who may see them. Publishing copies, moves and writes no photo. Every read and write of an album or a shelf is here; the
+file is the home's collections file (tagpup.store.collections, version 4).
+
+**Who may do what** is asked in ONE place, `_may`: the album's owner -- its collection's -- for every change, when they are
+the admin (`_may_publish`, decision A-1); to look at, also anyone holding a role in the library (collections.in_library)
+when the album is published and its visibility is `family`. Anyone else, another library's album and none at all are
+NotFound alike, so an id tells nothing of another's draft. A family member sees the album, never the collection (A-5).
+Each asker is shown only what their own role lets them see (`withheld`, the views' rule, as collections.photo_ids does
+it), and an album holding nothing they may see is not shown to them at all.
+
+An album holds no photo list, so a photo added to its collection's folder, deleted or hidden is right at the next read
+with no command run; a cover or header photo no longer in the album (as the asker sees it) falls back to its first photo
+at read time, never written. Shelves are a library's, in an order; an album sits on any number, and one on none is
+listed under "More albums". Drafts are their owner's alone. Visibility is `family` only until the album's link is built
+(docs/plans/albums.md, cut 4): `unlisted` and `passcode` are refused until then.
+"""
+import datetime
+import re
+
+from tagpup.core import validation
+from tagpup.core.result import NotFound, Refused
+from tagpup.services import accounts, collections, library_view, selection
+from tagpup.store import collections as store
+
+NO_SUCH = "There is no such album"
+ASK_THE_ADMIN = "Ask the admin to publish this. Only the admin publishes albums."
+ONE_THING = "Name an album by its collection's id, and what to change"
+TITLE = "An album's title is 1 to %d characters, with no line break or control character"
+DESCRIPTION = "An album's description is at most %d characters"
+SHELF_NAME = "A shelf's name is 1 to %d characters, with no line break or control character"
+NO_SHELF = "There is no such shelf"
+SHELF_TAKEN = "There is a shelf named %s already"
+TOO_MANY_SHELVES = "A library has at most %d shelves: delete one first"
+SHELVES_CHANGED = "The shelves changed in another window: read them again"
+NOT_IN_ALBUM = "Choose a photo of the album"
+NOT_YET = "An album is seen by family only, for now: links come later"
+
+#: The header's styles (full: the default, owner 2026-12-14), the visibilities taken now (cut 4 adds the link's two),
+#: and the page's switches, each on by default.
+STYLES = ("full", "fade", "color")
+VISIBILITIES = ("family",)
+SWITCHES = ("slideshow", "people", "download")
+MOST_TITLE, MOST_DESCRIPTION, MOST_SHELF_NAME, MOST_SHELVES = 120, 2000, 60, 100
+#: What an asker needs: to look at an album, or to change it (its owner's).
+VIEW, OWN = "view", "owner"
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _people(library):
+    """The home's accounts (accounts.people): none when there is no accounts file yet."""
+    return accounts.people(accounts.file_in(library.folder))
+
+
+def _person(people, login):
+    return next((person for person in people if person["login"] == login), None)
+
+
+def _admin(people, login):
+    person = _person(people, login)
+    return person is not None and not person["disabled"] and person["admin"]
+
+
+def _may_publish(people, asker):
+    """Refused unless the asker is the admin (decision A-1: the admin publishes; a contributor or viewer is told to ask).
+    The one check to change to let others publish."""
+    if not _admin(people, asker):
+        raise Refused(ASK_THE_ADMIN)
+
+
+def _may(cursor, asker, key, collection_id, need, people):
+    """The album ({column: value}, store.ALBUM_COLUMNS) of collection `collection_id` in the library keyed `key`, when
+    `asker` may do what `need` asks: the ONE check (module doc). NotFound otherwise, with the body of an album not there."""
+    found = store.album(cursor, key, collection_id) if collections.an_id(collection_id) else None
+    if found is not None and found["owner"] == asker:
+        if need == OWN:
+            _may_publish(people, asker)
+        return found
+    if found is not None and need == VIEW and _seen_by_family(found):
+        person = _person(people, asker)
+        if person is not None and collections.in_library(person, key):
+            return found
+    raise NotFound(NO_SUCH)
+
+
+def _seen_by_family(album):
+    return album["published_at"] is not None and album["visibility"] == "family"
+
+
+def _owned(cursor, asker, key, collection_id):
+    """The name of the asker's own collection `collection_id` in the library: what an album is made of. NotFound for
+    anyone else's, a member's alike (A-5: an album is its collection's owner's)."""
+    found = store.access(cursor, asker, key, collection_id) if collections.an_id(collection_id) else None
+    if found is None or found[2] != collections.OWN:
+        raise NotFound(collections.NO_SUCH)
+    return found[0]
+
+
+def _text(value, most, sentence, lines=False):
+    """`value` trimmed, or Refused with `sentence`: a string of 1 to `most` characters (0 to `most` with `lines`, where a
+    line break is allowed), no control character, nothing invisible."""
+    if not isinstance(value, str):
+        raise Refused(sentence % most)
+    value = validation.trim(value)
+    bad = validation.NOT_IN_XML if lines else validation.CONTROL
+    if len(value) > most or (not lines and not value) or re.search(bad, value) or re.search(validation.INVISIBLE, value):
+        raise Refused(sentence % most)
+    return value
+
+
+def _photo(value):
+    if value is not None and not collections.an_id(value):
+        raise Refused(NOT_IN_ALBUM)
+    return value
+
+
+def _settings(changes):
+    """{column: value} of the album changes asked ({title, description, cover, header, header_y, header_style,
+    visibility, slideshow, people, download}, each optional), checked; Refused with a sentence for one out of bounds."""
+    if not isinstance(changes, dict):
+        raise Refused(ONE_THING)
+    found = {}
+    if "title" in changes:
+        found["title"] = _text(changes["title"], MOST_TITLE, TITLE)
+    if "description" in changes:
+        found["description"] = _text(changes["description"], MOST_DESCRIPTION, DESCRIPTION, lines=True)
+    for name, column in (("cover", "cover_id"), ("header", "header_id")):
+        if name in changes:
+            found[column] = _photo(changes[name])
+    if "header_y" in changes:
+        value = changes["header_y"]
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 100:
+            raise Refused(ONE_THING)
+        found["header_y"] = value
+    if "header_style" in changes:
+        if changes["header_style"] not in STYLES:
+            raise Refused(ONE_THING)
+        found["header_style"] = changes["header_style"]
+    if "visibility" in changes:
+        if changes["visibility"] not in VISIBILITIES:
+            raise Refused(NOT_YET)
+        found["visibility"] = changes["visibility"]
+    for name in SWITCHES:
+        if name in changes:
+            if not isinstance(changes[name], bool):
+                raise Refused(ONE_THING)
+            found[name] = int(changes[name])
+    return found
+
+
+def _shelf_ids(value):
+    if not isinstance(value, list) or len(value) > MOST_SHELVES or not all(map(collections.an_id, value)):
+        raise Refused(ONE_THING)
+    return list(dict.fromkeys(value))
+
+
+def _save(library, asker, collection_id, changes, publish, withheld):
+    """{id, changed, published}: the asker's album of their collection made (a draft, titled as the collection, the
+    defaults on) or changed, and published when `publish` (kept as published when it is already): one write, so two
+    tabs publishing one collection at once make one album, the second an edit (A-4)."""
+    asker, key = collections.owner_of(asker), library.file_key
+    _may_publish(_people(library), asker)
+    settings = _settings(changes)
+    shelves = _shelf_ids(changes["shelves"]) if "shelves" in changes else None
+    chosen = {settings[column] for column in ("cover_id", "header_id") if settings.get(column) is not None}
+    if chosen:
+        def items(cursor):
+            _owned(cursor, asker, key, collection_id)
+            return store.items(cursor, [collection_id])
+        ids, _taken = collections.resolved(library, store.read(collections.file_of(library), items, nothing={}),
+                                           withheld).get(collection_id, ([], {}))
+        if chosen - set(ids):
+            raise Refused(NOT_IN_ALBUM)
+
+    def saved(conn):
+        name = _owned(conn, asker, key, collection_id)
+        now = _now()
+        made = store.album(conn, key, collection_id) is None
+        count = store.save_album(conn, collection_id, dict({"title": name} if made else {}, **settings), now)
+        if shelves is not None:
+            if set(shelves) - {shelf for shelf, _name in store.shelves(conn, key)}:
+                raise Refused(NO_SHELF)
+            count += store.shelve(conn, collection_id, shelves)
+        if publish:
+            count += store.set_published(conn, collection_id, now, now)
+        return count, store.album(conn, key, collection_id)["published_at"] is not None
+    changed, published = store.write(collections.file_of(library), saved)
+    return {"id": collection_id, "changed": changed, "published": published}
+
+
+def publish(library, asker, collection_id, changes=None, withheld=None):
+    """The asker's album of their collection published, made first when there is none, with `changes` (as `edit`)."""
+    return _save(library, asker, collection_id, changes or {}, True, withheld)
+
+
+def edit(library, asker, collection_id, changes, withheld=None):
+    """The asker's album of their collection changed, or made as a draft (Save draft): `changes` {title, description,
+    cover, header (photo ids of the album, or null: its first photo), header_y (0-100), header_style, visibility,
+    slideshow, people, download (true or false), shelves: [shelf ids] (exactly those it sits on)}, each optional."""
+    return _save(library, asker, collection_id, changes, False, withheld)
+
+
+def unpublish(library, asker, collection_id):
+    """{id, changed, published: false}: the album back to a draft, its owner's alone again."""
+    asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
+
+    def drafted(conn):
+        _may(conn, asker, key, collection_id, OWN, people)
+        return store.set_published(conn, collection_id, None, _now())
+    return {"id": collection_id, "changed": store.write(collections.file_of(library), drafted), "published": False}
+
+
+def shelves(library, asker, op, shelf=None, name=None, order=None):
+    """{changed, id, shelves: [{id, name}] in order}: the library's shelves changed, the admin's: `op` "create" (`name`;
+    `id` the new shelf's), "rename" (`shelf`, `name`), "order" (`order`: every shelf's id, in the order wanted) or
+    "delete" (`shelf`: its albums stay, on their other shelves or under More albums)."""
+    asker, key = collections.owner_of(asker), library.file_key
+    _may_publish(_people(library), asker)
+    if op in ("create", "rename"):
+        name = _text(name, MOST_SHELF_NAME, SHELF_NAME)
+    if op in ("rename", "delete") and not collections.an_id(shelf):
+        raise Refused(NO_SHELF)
+    if op == "order":
+        order = _shelf_ids(order)
+    elif op not in ("create", "rename", "delete"):
+        raise Refused(ONE_THING)
+
+    def changed(conn):
+        held = [each for each, _name in store.shelves(conn, key)]
+        made = None
+        if op in ("rename", "delete") and shelf not in held:
+            raise NotFound(NO_SHELF)
+        if op in ("create", "rename"):
+            other = store.shelf_named(conn, key, name)
+            if other is not None and other != shelf:
+                raise Refused(SHELF_TAKEN % name)
+        if op == "create":
+            if len(held) >= MOST_SHELVES:
+                raise Refused(TOO_MANY_SHELVES % MOST_SHELVES)
+            made = store.add_shelf(conn, key, name)
+            count = 1
+        elif op == "rename":
+            count = store.rename_shelf(conn, key, shelf, name)
+        elif op == "order":
+            if sorted(order) != sorted(held):
+                raise Refused(SHELVES_CHANGED)
+            count = store.order_shelves(conn, key, order)
+        else:
+            count = store.delete_shelf(conn, key, shelf)
+        return count, made, store.shelves(conn, key)
+    count, made, rows = store.write(collections.file_of(library), changed)
+    return {"changed": count, "id": made, "shelves": [{"id": each, "name": called} for each, called in rows]}
+
+
+def _day(taken):
+    """The day a photo was taken, YYYY-MM-DD, from photos.taken as the index recorded it ("2020:06:14 10:00:00"), or
+    None for none."""
+    return taken[:10].replace(":", "-") if taken else None
+
+
+def _first(chosen, ids, there):
+    """The chosen photo when the album holds it for this asker, else its first photo (None for none)."""
+    return chosen if chosen in there else (ids[0] if ids else None)
+
+
+def listed(library, asker, withheld=None):
+    """{shelves: [{id, name, albums}], more: [album], drafts: [album], may_publish}: the library's albums the asker may
+    see, published, on each shelf in order and the rest under "More albums" (newest published first), and the asker's
+    own drafts (newest changed first); a shelf holding none they may see is left out but for the admin, who keeps the
+    shelves. An album: {id, title, count, first, last (days taken), cover: its card or null, live: does its collection
+    hold a folder, mine; to its owner also visibility and published}. One of someone else's holding nothing the asker
+    may see is not listed."""
+    asker, key = collections.owner_of(asker), library.file_key
+    people = _people(library)
+    person, admin = _person(people, asker), _admin(people, asker)
+    family = person is not None and collections.in_library(person, key)
+
+    def read(cursor):
+        seen = [album for album in store.albums_of(cursor, key)
+                if album["owner"] == asker or (family and _seen_by_family(album))]
+        return (seen, store.shelves(cursor, key), store.placed(cursor, key),
+                store.items(cursor, [album["collection_id"] for album in seen]))
+    seen, rows, placed, items = store.read(collections.file_of(library), read, nothing=([], [], [], {}))
+    resolved = collections.resolved(library, items, withheld)
+    seen = [album for album in seen if album["owner"] == asker or resolved[album["collection_id"]][0]]
+    covers = {}
+    for album in seen:
+        ids, _taken = resolved[album["collection_id"]]
+        covers[album["collection_id"]] = _first(album["cover_id"], ids, set(ids))
+    cards = {card["id"]: card for card in library_view.cards(
+        library, [cover for cover in covers.values() if cover is not None], withheld=withheld)}
+
+    def card(album):
+        collection_id = album["collection_id"]
+        ids, taken = resolved[collection_id]
+        days = sorted(day for day in map(_day, taken.values()) if day)
+        found = {"id": collection_id, "title": album["title"], "count": len(ids), "first": days[0] if days else None,
+                 "last": days[-1] if days else None, "cover": cards.get(covers[collection_id]),
+                 "live": any(kind == store.FOLDER_ITEM for kind, _photo, _folder in items[collection_id]),
+                 "mine": album["owner"] == asker}
+        if found["mine"]:
+            found.update(visibility=album["visibility"], published=album["published_at"] is not None)
+        return found
+    published = {album["collection_id"]: album for album in seen if album["published_at"] is not None}
+    shelved = {}
+    for shelf, collection_id in placed:
+        if collection_id in published:
+            shelved.setdefault(shelf, []).append(collection_id)
+    on_a_shelf = {collection_id for each in shelved.values() for collection_id in each}
+    newest = sorted(published.values(), key=lambda album: album["published_at"], reverse=True)
+    drafts = sorted((album for album in seen if album["published_at"] is None), key=lambda album: album["changed"],
+                    reverse=True)
+    return {"shelves": [{"id": shelf, "name": name, "albums": [card(published[each]) for each in shelved.get(shelf, [])]}
+                        for shelf, name in rows if admin or shelved.get(shelf)],
+            "more": [card(album) for album in newest if album["collection_id"] not in on_a_shelf],
+            "drafts": [card(album) for album in drafts], "may_publish": admin}
+
+
+def opened(library, asker, collection_id, withheld=None):
+    """{id, title, description, header_style, header_y, slideshow, people_shown (the People switch), download, cover,
+    header (the chosen photo, or the first when the album no longer holds it for this asker), count, days: [{day: YYYY-MM-DD or null (undated, last), ids}] by Date Taken, oldest first, people: [{name, count,
+    person, person_id}] and more_people (the views' names, selection.tally's; given when the People switch is on, and to
+    the owner), live, mine; to its owner also visibility, published, shelves: [shelf ids], and cover_moved and
+    header_moved (the editor's "Picked again": a chosen photo the album no longer holds)}: one album open. NotFound
+    for an album the asker may not see, or one of someone else's holding nothing they may see."""
+    asker, key, people = collections.owner_of(asker), library.file_key, _people(library)
+
+    def read(cursor):
+        album = _may(cursor, asker, key, collection_id, VIEW, people)
+        return (album, store.items(cursor, [collection_id])[collection_id],
+                [shelf for shelf, each in store.placed(cursor, key) if each == collection_id])
+    found = store.read(collections.file_of(library), read, nothing=None)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    album, items, on = found
+    ids, taken = collections.resolved(library, {collection_id: items}, withheld)[collection_id]
+    mine = album["owner"] == asker
+    if not ids and not mine:
+        raise NotFound(NO_SUCH)
+    there = set(ids)
+    days = []
+    for photo_id in ids:
+        day = _day(taken[photo_id])
+        if not days or days[-1]["day"] != day:
+            days.append({"day": day, "ids": []})
+        days[-1]["ids"].append(photo_id)
+    named = {"people": [], "more_people": 0}
+    if ids and (album["people"] or mine):
+        tally = selection.tally(library, selection.Selection(ids, None, (), None), withheld)
+        named = {"people": [{name: each[name] for name in ("name", "count", "person", "person_id")}
+                            for each in tally["people"]], "more_people": tally["more_people"]}
+    reply = {"id": collection_id, "title": album["title"], "description": album["description"],
+             "header_style": album["header_style"], "header_y": album["header_y"],
+             "slideshow": bool(album["slideshow"]), "people_shown": bool(album["people"]),
+             "download": bool(album["download"]),
+             "cover": _first(album["cover_id"], ids, there), "header": _first(album["header_id"], ids, there),
+             "count": len(ids), "days": days, "live": any(kind == store.FOLDER_ITEM for kind, _p, _f in items),
+             "mine": mine, **named}
+    if mine:
+        reply.update(visibility=album["visibility"], published=album["published_at"] is not None, shelves=on,
+                     cover_moved=album["cover_id"] is not None and album["cover_id"] not in there,
+                     header_moved=album["header_id"] is not None and album["header_id"] not in there)
+    return reply
