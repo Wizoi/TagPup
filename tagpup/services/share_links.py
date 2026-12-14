@@ -560,7 +560,7 @@ def _made(data_folder, link, n, photo_id, document, small, door=False):
     kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
         return kept
-    data = photos.public_copy(native, small, DOOR_SIDE if door else None)
+    data = photos.public_copy(native, side=DOOR_SIDE) if door else photos.public_copy(native, small)
     try:
         thumbs.write(folder, n, key, mtime, size, data)
     except OSError:
