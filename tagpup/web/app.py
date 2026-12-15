@@ -299,9 +299,12 @@ def _gzip_big_json(response):
 
 def _as_sent():
     """The request as the browser sent it, library and all: the middleware has taken
-    the library off the path by now. A sign-in route's query is left off: a provider's
-    callback carries its one-use code and state there; a public link's token is <hidden> (share_routes.as_logged)."""
-    sent = request.path if request.path.startswith("/api/signin/") else request.full_path.rstrip("?")
+    the library off the path by now. A sign-in route's query is left off, and a connected account's callback's: a
+    provider's callback carries its one-use code and state there; a public link's token is <hidden>
+    (share_routes.as_logged)."""
+    path = request.path
+    no_query = path.startswith("/api/signin/") or (path.startswith("/api/connected/") and path.endswith("/callback"))
+    sent = path if no_query else request.full_path.rstrip("?")
     return "%s %s" % (request.method, request.script_root + share_routes.as_logged(sent))
 
 

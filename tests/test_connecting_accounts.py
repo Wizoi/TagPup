@@ -15,6 +15,7 @@ its own, through Flask's test client. Fictional names and example.org only.
 """
 import base64
 import hashlib
+import logging
 import os
 import secrets
 import sys
@@ -361,6 +362,21 @@ class TheOwnerConnectsAccounts(Connecting):
                                query_string={"state": asked["state"], "error": "access_denied"})
         self.assertIn("connected=cancelled", reply.headers["Location"])
         self.assertEqual(1, len(self.listed()))
+
+    def test_the_request_log_holds_no_state_or_code(self):
+        records = []
+        handler = logging.Handler(logging.DEBUG)
+        handler.emit = records.append
+        root = logging.getLogger()
+        root.addHandler(handler)
+        self.addCleanup(root.removeHandler, handler)
+        self.enterContext(mock.patch.object(web, "SLOW_REQUEST_SECONDS", 0))   # every request logged as slow
+        _url, asked = self.start(self.local, service="google")
+        code = self.services.grant(asked, "google", "g-1001", "ada.warden@example.org")
+        self.assertEqual("connected", self.back(self.local, "google", asked, code)[1])
+        logged = [record.getMessage() for record in records]
+        self.assertTrue([line for line in logged if "/api/connected/google/callback" in line], "the callback was logged")
+        self.assertEqual([], [line for line in logged if asked["state"] in line or code in line])
 
     def test_google_photos_left_unticked_is_refused(self):
         self.services.scope_left_out = True
