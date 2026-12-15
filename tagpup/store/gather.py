@@ -277,6 +277,7 @@ def to_cluster(conn, gathering_id):
     candidates = conn.execute(
         "SELECT c.id, c.contributor_id, k.person_id, c.kind, c.taken_at FROM candidates c"
         " JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
-        " WHERE c.gathering_id = ? AND c.status IN (?, ?) AND c.taken_at IS NOT NULL AND (g.folder IS NULL OR %s)"
-        " ORDER BY c.taken_at, c.id" % _OUT_OF_WINDOW, (gathering_id,) + UNFILED).fetchall()
+        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL AND (g.folder IS NULL OR %s)"
+        " ORDER BY c.taken_at, c.id" % (",".join("?" * len(UNFILED)), _OUT_OF_WINDOW),
+        (gathering_id,) + UNFILED).fetchall()
     return tuple(gathering), candidates

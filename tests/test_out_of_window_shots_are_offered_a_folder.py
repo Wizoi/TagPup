@@ -117,23 +117,31 @@ class AWedding(Gathering):
             brunch += self.sent(self.id, self.guests[n % 3], at, kind="video" if n >= 18 else "photo")
         self.sent(self.id, first, "2026-11-22 16:00", "2026-11-22 21:00")      # in the window: the queue's, not a cluster's
         self.sent(self.id, second, None, None)                                  # undated: never clustered
-        settled = self.sent(self.id, third, "2026-11-23 15:00")
-        gather.write(self.gather_path, lambda conn: conn.execute(
-            "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, settled[0])))
+        settled = self.sent(self.id, third, "2026-11-23 15:00", "2026-11-23 15:05", "2026-11-23 15:15")
+        # Approved is still to be filed: clustered. Rejected, imported and a duplicate are settled: never.
+        gather.write(self.gather_path, lambda conn: conn.executemany(
+            "UPDATE candidates SET status = ? WHERE id = ?",
+            [(gather.APPROVED, brunch[4])] + list(zip((gather.REJECTED, gather.IMPORTED, gather.DUPLICATE), settled))))
 
         found = self.suggestions(self.id)
 
         self.assertEqual(1, len(found), found)
         offered = found[0]
         self.assertEqual("Nov 23, 2:10 to 5:40 PM: 18 photos, 3 videos, from 3 people. Create folder?", offered["sentence"])
-        self.assertEqual(brunch, offered["candidates"], "a rejected, undated or in-window candidate was clustered")
+        self.assertEqual(brunch, offered["candidates"],
+                         "a settled, undated or in-window candidate was clustered, or an approved one was not")
         self.assertEqual((18, 3, 3, None, None), (offered["photos"], offered["videos"], offered["people"],
                                                   offered["folder"], offered["folder_name"]))
         self.assertEqual((instant("2026-11-23 14:10"), instant("2026-11-23 17:40")), (offered["first"], offered["last"]))
 
-    def test_five_photos_from_one_person_are_offered_nothing(self):
-        self.sent(self.id, self.guests[0], *("2026-11-23 1%d:00" % n for n in range(5)))
-        self.assertEqual([], self.suggestions(self.id))
+    def test_seven_photos_from_one_person_are_offered_nothing_and_eight_across_a_pause_of_1_h_55_are_one_folder(self):
+        self.sent(self.id, self.guests[0], *("2026-11-23 1%d:00" % n for n in range(7)))
+        self.assertEqual([], self.suggestions(self.id), "7 items from one person were offered a folder")
+        self.sent(self.id, self.guests[1], "2026-11-25 09:00", "2026-11-25 09:10", "2026-11-25 09:20", "2026-11-25 09:30")
+        self.sent(self.id, self.guests[1], "2026-11-25 11:25", "2026-11-25 11:35", "2026-11-25 11:45", "2026-11-25 11:55")
+        self.assertEqual(["Nov 25, 9:00 to 11:55 AM: 8 photos, from 1 person. Create folder?"],
+                         [each["sentence"] for each in self.suggestions(self.id)],
+                         "a pause of 1 h 55 split a cluster")
 
     def test_one_person_sending_by_drop_and_by_google_is_one_person_and_three_items_are_offered_nothing(self):
         by_drop, by_google = gather.write(self.gather_path, lambda conn: [
@@ -197,6 +205,17 @@ class AnExistingFolder(Gathering):
         self.assertIn("idx_photo_folder_folder", plan)
         self.assertNotRegex(plan, r"SCAN (p|p2|photos)\b")
 
+
+    def test_a_folder_of_three_days_is_offered_and_one_of_four_is_not(self):
+        self.folder("2026-11-01 Long weekend", "2026:11:01 09:00:00", "2026:11:03 18:00:00")
+        self.folder("2026-11-10 Four days away", "2026:11:10 09:00:00", "2026:11:13 18:00:00")
+        wedding = self.folder("2026-11-22 Wedding", "2026:11:22 15:30:00")
+        gathering_id = self.gathering(wedding, "2026-11-22 15:00", "2026-11-22 23:00")
+        guest, = self.senders(gathering_id, "Marisol Venn")
+        self.sent(gathering_id, guest, *("2026-11-02 1%d:00" % n for n in range(8)))
+        self.sent(gathering_id, guest, *("2026-11-11 1%d:00" % n for n in range(8)))
+        self.assertEqual(["2026-11-01 Long weekend", None],
+                         [each["folder_name"] for each in self.suggestions(gathering_id)])
 
     def test_of_two_folders_of_the_cluster_s_day_the_one_taken_nearest_its_times_is_offered(self):
         self.folder("2026-11-28 Morning swim", "2026:11:28 08:00:00", "2026:11:28 10:00:00")       # made first
