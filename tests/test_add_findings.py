@@ -190,6 +190,35 @@ class AThirdFixForOnePlace(unittest.TestCase):
                               "--branch-file", branch)
         self.assertEqual((0, ""), (code, said))
         self.assertIn("| B-3 |", self.read(branch))
+        code, said = self.add_nothing("--take", branch)
+        self.assertEqual((0, ""), (code, said), "the merge takes the rows --branch-file accepted, the escape naming B-2")
+        self.assertIn("second fix of #47: the single place", self.read(self.findings))
+
+    def test_the_merge_takes_a_row_whose_escape_names_an_earlier_row_of_its_branch(self):
+        """A branch fixes the clip patcher (#40, #45 fixed it before) under a row that names no module, then a second row
+        names it and says the single place, `second fix of B-1`: --branch-file took it, and so does the merge's --take."""
+        branch = os.path.join(self.folder, "pending.md")
+        code, said = self.add("| ? | 2026-12-15 | wrong: a clip's title is lost on save. | open |", "--branch-file", branch)
+        self.assertEqual((0, ""), (code, said))
+        fix = self.commit("tagpup/files/clip_patch.py", "BOUND = None\nNESTED = True\nTITLE = 1\n")
+        self.assertEqual(0, run(["--branch-file", branch, "--status", "B-1", "fixed: " + fix, *self.base[:2]])[0])
+        second = ("| ? | 2026-12-15 | wrong: `clip_patch.packet_of` still drops the title. second fix of B-1: the single "
+                  "place is `clip_patch.packet_of`; guarded by `tests/test_clip_patch.py`. | open |")
+        code, said = self.add(second, "--branch-file", branch)
+        self.assertEqual((0, ""), (code, said))
+        code, said = self.add_nothing("--take", branch)
+        self.assertEqual((0, ""), (code, said), "the merge refused a row --branch-file accepted")
+        self.assertIn("second fix of #46: the single place", self.read(self.findings))
+
+    def add_nothing(self, *more):
+        """(the exit code, what was said on stderr) of a run that adds no row of its own."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                code, _out = run(self.base + list(more))
+            except SystemExit as stop:
+                code = stop.code
+        return code, err.getvalue()
 
     def test_a_low_row_or_a_place_fixed_once_is_added(self):
         code, said = self.add("| ? | 2026-11-13 | low: `clip_patch.packet_of` has no docstring (live: 1). | open |")

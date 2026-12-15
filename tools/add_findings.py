@@ -667,8 +667,13 @@ def main(argv=None):
         text, given = add(text, rows, floor=floor)
     if args.take:
         taken = _read(args.take).replace("\r\n", "\n")
-        _check_rows(parser, [line for line in taken.splitlines() if re.match(r"\| (?:B-\d+|\?) \|", line)], text,
-                    args.archive_dir, watching, args.repo)
+        branch_rows = [line for line in taken.splitlines() if re.match(r"\| (?:B-\d+|\?) \|", line)]
+        # A row whose escape names an earlier row of the branch (`second fix of B-n`) is checked against the branch's
+        # rows before it, as --branch-file checked it when it was added; every other row against the file alone.
+        for at, row in enumerate(branch_rows):
+            named = SINGLE_PLACE.search(row)
+            before = branch_rows[:at] if named and named.group(1).upper().startswith("B-") else ()
+            _check_rows(parser, [row], text, args.archive_dir, watching, args.repo, before)
         text, mapping = take(text, _read(args.take).replace("\r\n", "\n"), floor=floor)
     if args.archive:
         text, moves, moved = archive(text, archives)
