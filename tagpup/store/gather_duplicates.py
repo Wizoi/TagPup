@@ -11,8 +11,8 @@ from tagpup.store import gather
 #: (the accounts file's people.id; None: a name typed at the drop page).
 Candidate = collections.namedtuple(
     "Candidate", "id gathering_id library contributor_id person_id source remote_id original_name held_name size width "
-                 "height taken_at status duplicate_of duplicate_of_photo_id stack tags caption imported_library "
-                 "imported_photo_id created_at")
+                 "height taken_at status duplicate_of duplicate_of_photo_id stack tags caption import_copied "
+                 "imported_library imported_photo_id created_at")
 #: One sender of a kept candidate or of its duplicate: a provenance row's own columns, and the sender's person.
 CopySender = collections.namedtuple("CopySender",
                                     "candidate_id contributor_id source remote_id original_name received_at person_id")
@@ -21,7 +21,7 @@ NO_PICTURE = b""
 
 _CANDIDATE = ("SELECT c.id, c.gathering_id, g.library, c.contributor_id, p.person_id, c.source, c.remote_id,"
               " c.original_name, c.held_name, c.size, c.width, c.height, c.taken_at, c.status, c.duplicate_of,"
-              " c.duplicate_of_photo_id, c.stack, c.tags, c.caption, c.imported_library, c.imported_photo_id,"
+              " c.duplicate_of_photo_id, c.stack, c.tags, c.caption, c.import_copied, c.imported_library, c.imported_photo_id,"
               " c.created_at FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
               " JOIN contributors p ON p.id = c.contributor_id")
 
@@ -60,10 +60,10 @@ def first_of_same_bytes(cur, candidate_id, library):
 
 
 def taken_between(cur, gathering_id, start, end, before_id):
-    """[(id, held name, width, height, signature)] of the photos of `gathering_id` added before `before_id` and taken
+    """[(id, held name, width, height, signature, status)] of the photos of `gathering_id` added before `before_id` and taken
     from `start` to `end` (UTC instants, as taken_at), in any status, as they came; the signature None when no settle
     kept one yet, NO_PICTURE when its file did not decode. A clip is never a near match: none is read."""
-    return cur.execute("SELECT id, held_name, width, height, signature FROM candidates WHERE gathering_id = ?"
+    return cur.execute("SELECT id, held_name, width, height, signature, status FROM candidates WHERE gathering_id = ?"
                        " AND status IN (?, ?, ?, ?, ?) AND taken_at BETWEEN ? AND ? AND id < ? AND kind = 'photo'"
                        " ORDER BY id",
                        (gathering_id,) + _STATUSES + (start, end, before_id)).fetchall()
@@ -77,10 +77,10 @@ def keep_picture(conn, candidate_id, width, height, signature, fingerprint):
 
 
 def mark_in_library(conn, candidate_id, photo_id):
-    """Mark the pending candidate `candidate_id` a duplicate of the library's photo `photo_id`. Rows changed (0: it
-    was not pending)."""
-    return conn.execute("UPDATE candidates SET status = ?, duplicate_of_photo_id = ? WHERE id = ? AND status = ?",
-                        (gather.DUPLICATE, photo_id, candidate_id, gather.PENDING)).rowcount
+    """Mark the pending candidate `candidate_id` a duplicate of the library's photo `photo_id` (its status through
+    gather.set_status). Rows changed."""
+    conn.execute("UPDATE candidates SET duplicate_of_photo_id = ? WHERE id = ?", (photo_id, candidate_id))
+    return int(gather.set_status(conn, candidate_id, gather.DUPLICATE))
 
 
 def give_review(conn, candidate_id, tags, caption):
@@ -98,8 +98,8 @@ def mark_duplicate(conn, candidate_id, kept_id):
     """Mark the candidate `candidate_id` a duplicate of `kept_id`, and its own duplicates duplicates of `kept_id`: a
     duplicate names its stack's kept one, never another duplicate."""
     conn.execute("UPDATE candidates SET duplicate_of = ? WHERE duplicate_of = ?", (kept_id, candidate_id))
-    conn.execute("UPDATE candidates SET status = ?, duplicate_of = ? WHERE id = ?",
-                 (gather.DUPLICATE, kept_id, candidate_id))
+    conn.execute("UPDATE candidates SET duplicate_of = ? WHERE id = ?", (kept_id, candidate_id))
+    gather.set_status(conn, candidate_id, gather.DUPLICATE)
 
 
 def credit(conn, library, photo_id, sender):

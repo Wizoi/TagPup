@@ -80,7 +80,14 @@ Sender = collections.namedtuple("Sender", "candidate_id contributor_id source re
 
 _TAKEN_AT = "%Y-%m-%dT%H:%M:%SZ"   # a candidate's taken_at, UTC (gather)
 _TAKEN = "%Y:%m:%d %H:%M:%S"       # a photo's taken, as the library holds it (dates.date_taken), its offset after
-_REVIEWING = (gather.PENDING, gather.APPROVED)
+_DECODED = (gather.PENDING, gather.APPROVED)   # whose held file is there: the import releases the others'
+
+
+def _fixed(candidate):
+    """Is `candidate` the owner's decision already, never given another's review: imported, rejected, or approved and
+    its import under way (its file copied or placed, gather.set_status)?"""
+    return candidate.status in (gather.IMPORTED, gather.REJECTED) or (
+        candidate.status == gather.APPROVED and (candidate.import_copied or candidate.imported_photo_id is not None))
 
 
 def picture(img):
@@ -156,8 +163,9 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
     near = store.taken_between(cur, row.gathering_id, (at - slack).strftime(_TAKEN_AT),
                                (at + slack).strftime(_TAKEN_AT), candidate_id)
     pictures = {other_id: Picture(width, height, signature, None)
-                for other_id, _held, width, height, signature in near if signature}   # NO_PICTURE: no picture
-    undecoded = {other_id: held for other_id, held, _w, _h, signature in near if signature is None}
+                for other_id, _held, width, height, signature, _status in near if signature}   # NO_PICTURE: no picture
+    undecoded = {other_id: held for other_id, held, _w, _h, signature, status in near
+                 if signature is None and status in _DECODED}   # never settled; another's held file may be gone
     if undecoded:   # added and not settled yet (a process stopped between): decoded from the holding area
         pictures.update(picture_of(undecoded))
     roots = []
@@ -202,7 +210,7 @@ def resolve(conn, candidate_id, verdict):
             store.restack(conn, restacked, top.id)
         return Resolved(None, (), 0, restacked)
     kept = store.candidate(conn, verdict.candidates[0])   # SAME_FILE: the earlier copy's kept one
-    if kept.status in _REVIEWING and not (kept.tags or kept.caption) and (row.tags or row.caption):
+    if not _fixed(kept) and not (kept.tags or kept.caption) and (row.tags or row.caption):
         store.give_review(conn, kept.id, row.tags, row.caption)
     store.mark_duplicate(conn, candidate_id, kept.id)
     credited = 0

@@ -230,6 +230,26 @@ class TwoGuestsSendOnePhoto(Gathering):
                 self.assertEqual((gather.DUPLICATE, first_id), self.candidate(again_id)[:2])
 
 
+class ACopyOfOneBeingImported(Gathering):
+    def test_it_gives_no_review_to_the_one_whose_import_is_under_way(self):
+        scene = a_scene(23)
+        first_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "one.jpg"))
+        held_name, sha256, size = self.held(scene, "one.jpg")
+        theo = self.sender("Theo Brannock")
+
+        def copying_and_reviewed(conn):   # its import copied its file; the copy was tagged before its settle
+            gather.set_status(conn, first_id, gather.APPROVED)
+            conn.execute("UPDATE candidates SET import_name = 'one.jpg', import_copied = 1 WHERE id = ?", (first_id,))
+            again = gather.add_candidate(conn, self.gathering, theo, "drop", held_name, sha256, size, "photo", AT,
+                                         taken_at=TAKEN_AT)
+            conn.execute("UPDATE candidates SET tags = ? WHERE id = ?", ('["Events/Regatta"]', again))
+            return again
+        again_id = gather.write(self.path, copying_and_reviewed)
+        duplicates.settle(self.path, again_id, self.picture_of({again_id: held_name})[again_id], None, self.picture_of)
+        self.assertEqual((gather.APPROVED, None), (self.candidate(first_id)[0], self.candidate(first_id)[3]))
+        self.assertEqual((gather.DUPLICATE, first_id), self.candidate(again_id)[:2])
+
+
 class ABurstFromOneSender(Gathering):
     def test_two_frames_of_one_scene_both_wait_for_review_stacked(self):
         scene = a_scene(16)
@@ -390,6 +410,21 @@ class AStopBetweenArrivalAndSettle(Gathering):
         self.assertEqual(duplicates.NEAR, verdict.kind)
         self.assertEqual((full_id, full_id), (self.candidate(full_id)[5], self.candidate(small_id)[5]),
                          "the full-size one first: its size kept when it was decoded")
+
+    def test_one_rejected_before_its_settle_is_not_decoded_again(self):
+        scene = a_scene(22)
+        name, sha256, size = self.held(scene, "full.jpg")
+        marisol = self.sender("Marisol Venn")
+
+        def rejected(conn):   # added, the process stopped, the owner rejected it (its held file is released)
+            rejected_id = gather.add_candidate(conn, self.gathering, marisol, "drop", name, sha256, size, "photo", AT,
+                                               taken_at=TAKEN_AT)
+            gather.set_status(conn, rejected_id, gather.REJECTED)
+            return rejected_id
+        gather.write(self.path, rejected)
+        os.remove(os.path.join(self.holding, name))
+        small_id, verdict, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50))
+        self.assertEqual(([small_id], duplicates.NEW), (self.decoded, verdict.kind))
 
     def test_settling_the_pending_ones_again_changes_nothing_settled(self):
         scene = a_scene(14)
