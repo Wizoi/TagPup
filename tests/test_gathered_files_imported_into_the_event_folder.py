@@ -292,6 +292,25 @@ class AnImportCutOffIsCarriedOnAtItsName(AGathering):
         self.assertEqual(1, again.changed, again)
         self.assert_one_file(photo, "IMG_1105.jpg")
 
+    def test_a_strangers_file_at_its_name_after_its_row_went_is_left_alone(self):
+        photo = self.take_in(self.sent_photo("IMG_1106.jpg", shade=(10, 10, 10)))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("write_fields", gather_import.file_changes)
+        target = os.path.join(self.folder, "IMG_1106.jpg")
+        os.remove(target)
+        photos.forget_photo(self.vl.library.path, target)   # sync took its row
+        stranger = self.sent_photo("another camera.jpg", shade=(200, 50, 50))
+        with open(stranger, "rb") as source, open(target, "wb") as out:   # another camera's IMG_1106.jpg
+            before = source.read()
+            out.write(before)
+        again = self.import_now()
+        self.assertEqual(1, again.changed, again)
+        self.assertEqual(["IMG_1106 (2).jpg", "IMG_1106.jpg"], self.in_folder())
+        with open(target, "rb") as handle:
+            self.assertEqual(before, handle.read(), "the stranger's file is left as it was")
+        self.assertEqual(os.path.join(self.folder, "IMG_1106 (2).jpg"),
+                         photos.path_and_kind(self.vl.conn, again.details["imported"][photo])[0])
+
     def test_a_placed_file_gone_is_placed_again_at_its_name(self):
         photo = self.take_in(self.sent_photo("IMG_1103.jpg"))
         self.approve(photo, ["Trips/Harbour"])

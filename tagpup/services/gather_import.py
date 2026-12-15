@@ -301,7 +301,7 @@ def _placed_at(library, gather_path, candidate):
         conn.close()
     if found is None:
         gather.write(gather_path, lambda conn: gather_imports.unplaced(conn, candidate.id))
-        candidate.photo_id = None
+        candidate.photo_id, candidate.copied = None, 0
         return None
     stamp = shares.stamp_of(found[0])
     if isinstance(stamp, tuple):

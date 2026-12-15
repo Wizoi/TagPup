@@ -72,8 +72,8 @@ def placing(conn, candidate_id, name, was=None):
 
 
 def copied(conn, candidate_id, name):
-    """Record that the candidate's import renamed its copy into place at its recorded `name`: a file there is its own
-    from now on, whatever it holds."""
+    """Record that the candidate's import renamed its copy into place at its recorded `name`: a file there is its own,
+    whatever it holds, until its first row is recorded (placed, unplaced: the mark cleared)."""
     conn.execute("UPDATE candidates SET import_copied = 1 WHERE id = ? AND import_name = ?", (candidate_id, name))
 
 
@@ -81,15 +81,16 @@ def placed(conn, candidate_id, library, photo_id, was=None):
     """Record that the approved candidate's file is in its folder as the photo `photo_id` of `library`, where it was
     recorded placed as `was` (None: not placed; a photo id: placed again, its file gone). False when it is not
     approved, or another import recorded it placed meanwhile."""
-    return conn.execute("UPDATE candidates SET imported_library = ?, imported_photo_id = ? WHERE id = ? AND status = ?"
-                        " AND imported_photo_id IS ?",
+    return conn.execute("UPDATE candidates SET imported_library = ?, imported_photo_id = ?, import_copied = 0"
+                        " WHERE id = ? AND status = ? AND imported_photo_id IS ?",
                         (library, photo_id, candidate_id, gather.APPROVED, was)).rowcount == 1
 
 
 def unplaced(conn, candidate_id):
     """Forget the photo row an approved candidate was placed as: the row is gone, so its import places it again at its
     recorded name (import_name, kept)."""
-    conn.execute("UPDATE candidates SET imported_library = NULL, imported_photo_id = NULL WHERE id = ? AND status = ?",
+    conn.execute("UPDATE candidates SET imported_library = NULL, imported_photo_id = NULL, import_copied = 0"
+                 " WHERE id = ? AND status = ?",
                  (candidate_id, gather.APPROVED))
 
 
