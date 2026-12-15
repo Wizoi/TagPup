@@ -285,13 +285,12 @@ def _free_name(library, folder, candidate):
     """The path in `folder` the candidate's file goes to: its sent name, else `stem (2).ext` and on, the first that no
     file and no row holds -- or the one holding the held bytes already (an import cut off after its copy was renamed
     into place). None when the share did not answer."""
-    stem, extension = os.path.splitext(os.path.basename(candidate.original_name))
+    sent = os.path.basename(candidate.original_name)
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         n = 1
         while True:
-            name = stem + extension if n == 1 else "%s (%d)%s" % (stem, n, extension)
-            target = os.path.join(paths.stored(folder), name)
+            target = os.path.join(paths.stored(folder), names.numbered(sent, n))
             stamp = shares.stamp_of(target)
             if stamp is shares.UNANSWERED:
                 return None

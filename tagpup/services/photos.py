@@ -568,11 +568,11 @@ class _Sink:
 def _zip_name(path, taken):
     """The file's name in the ZIP, made unique without case among `taken` (two folders' IMG_0001.jpg: the second
     "IMG_0001 (2).jpg"), and added to it."""
-    stem, extension = os.path.splitext(os.path.basename(path))
-    name, n = stem + extension, 1
+    first = os.path.basename(path)
+    name, n = first, 1
     while name.casefold() in taken:
         n += 1
-        name = "%s (%d)%s" % (stem, n, extension)
+        name = names.numbered(first, n)
     taken.add(name.casefold())
     return name
 
