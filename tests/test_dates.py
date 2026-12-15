@@ -191,6 +191,43 @@ class TheLibraryKeepsIt(unittest.TestCase):
         self.assertEqual((None, 2018), kept(renamed))
 
 
+class TheInstantAFileWasTaken(unittest.TestCase):
+    """dates.instant_of and instant_taken: what a gathering's file records as when an item was taken, a UTC instant,
+    from a file's date with its own zone, a fraction, a Z, or none and the gathering's zone (a Takeout read in Tokyo's
+    zone on a PC set to Chicago's)."""
+
+    def test_an_offset_a_fraction_a_z_and_a_zone(self):
+        from tagpup.core import dates
+        tokyo = datetime.timezone(datetime.timedelta(hours=9))
+        self.assertEqual("2019-07-14T01:22:31Z", dates.instant_of("2019:07:14 10:22:31+09:00"))
+        self.assertEqual("2019-07-14T15:22:31Z", dates.instant_of("2019:07:14 10:22:31.50-05:00", tokyo))
+        self.assertEqual("2019-07-14T10:22:31Z", dates.instant_of("2019:07:14 10:22:31Z", tokyo))
+        self.assertEqual("2019-07-14T01:22:31Z", dates.instant_of("2019:07:14 10:22:31.123", tokyo))
+        local = datetime.datetime(2019, 7, 14, 10, 22, 31).astimezone(datetime.timezone.utc)
+        self.assertEqual(dates.instant(local), dates.instant_of("2019:07:14 10:22:31"))
+        for nothing in (None, "", "2019:07:14", "2019:07:14 24:00:00", "2019:07:14 10:22:31 next Tuesday"):
+            self.assertIsNone(dates.instant_of(nothing, tokyo), nothing)
+
+    def test_a_clips_utc_header_is_utc_whatever_the_zone(self):
+        from tagpup.core import dates
+        tokyo = datetime.timezone(datetime.timedelta(hours=9))
+        clip = {"QuickTime:CreateDate": "2019:07:14 18:30:00"}
+        self.assertEqual("2019-07-14T18:30:00Z", dates.instant_taken(clip, dates.VIDEO, tokyo))
+        self.assertEqual("2019-07-14T18:30:00Z", dates.instant_taken(clip, dates.VIDEO))
+        written = dict(clip, **{"XMP:DateTimeOriginal": "2019:07:14 10:00:00"})
+        self.assertEqual("2019-07-14T01:00:00Z", dates.instant_taken(written, dates.VIDEO, tokyo))
+        photo = {"EXIF:DateTimeOriginal": "2019:07:14 10:22:31", "EXIF:CreateDate": "2001:01:01 00:00:00"}
+        self.assertEqual("2019-07-14T01:22:31Z", dates.instant_taken(photo, "photo", tokyo))
+        self.assertIsNone(dates.instant_taken({}, "photo", tokyo))
+
+    def test_a_zone_this_pc_does_not_know_is_refused_by_name(self):
+        from tagpup.core import dates
+        for name in ("Nowhere/Zone", "", " ", "../x", None):
+            with self.assertRaises(ValueError) as refused:
+                dates.zone_named(name)
+            self.assertIn("is not one this PC knows", str(refused.exception))
+
+
 class TheYearOfARecord(unittest.TestCase):
     """dates.record_year: a year is a number or nothing, whatever shape the record is."""
 

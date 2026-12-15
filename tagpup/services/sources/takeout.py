@@ -22,7 +22,8 @@ without a file, are each reported (`Reading.unpaired_files`, `unpaired_sidecars`
 **Exif wins.** An item's date taken, place and description are the file's own fields where it holds them, read by the
 library's own reader (field_values.Fields.whole: one record shape, never ExifTool), and the JSON's only where it holds
 none; `taken_from` and the others say which. A date the file holds with no zone (EXIF's DateTimeOriginal) is read in
-the zone `read` is given, else as this PC's local time (core.dates.instant_of); a JSON's photoTakenTime is UTC.
+the zone `read` is given, else as this PC's local time; a clip's QuickTime header and a JSON's photoTakenTime are UTC
+(core.dates.instant_taken). A zone this PC knows nothing of is refused by `read`, before anything is read.
 
 **How it fails.** A part that is no whole archive (cut short, corrupt) is named in `problems` and the rest read; a tgz cut
 short keeps what was read before the cut; a file whose bytes fail their CRC is named and left out; a JSON that does not
@@ -388,7 +389,7 @@ class Reading:
     `first_taken`, `last_taken` (the span of the items yielded, UTC instants)."""
     def __init__(self, parts, work, zone=None):
         self._parts = [_part(path) for path in parts]
-        self._work, self._zone = work, zone
+        self._work, self._zone = work, None if zone is None else dates.zone_named(zone)
         self._scratch = None
         self.problems, self.unpaired_files, self.unpaired_sidecars, self.not_kept = [], [], [], []
         self.first_taken = self.last_taken = None
@@ -513,7 +514,7 @@ class Reading:
         record = reader.whole([path])[0]
         unread = record.get("read_error") or record.get("unread")
         raw = {} if unread else record.get("raw_metadata") or {}
-        taken = dates.instant_of(dates.date_taken(raw, None, kind), self._zone)
+        taken = dates.instant_taken(raw, kind, self._zone)
         latitude, longitude = (_degrees(raw.get("Composite:GPSLatitude")),
                                _degrees(raw.get("Composite:GPSLongitude")))
         description = fields.description_of(raw)
@@ -564,5 +565,6 @@ def read(parts, work, zone=None):
     folders they were unpacked into, in any order. `work`, a folder of this PC's the caller owns: each item of an archive
     is copied there while it is looked at (Item.path), removed when the next is asked for or the reading ends; an
     unpacked item's path is its own file, never written. `zone`, the gathering's (an IANA name): a date a file holds
-    with no zone is read in it; None, this PC's local time (dates.instant_of)."""
+    with no zone is read in it; None, this PC's local time (dates.instant_taken). Raises ValueError, a sentence naming
+    the zone, for a zone this PC knows none of (dates.zone_named), an empty one too: nothing is read."""
     return Reading(list(parts), work, zone)

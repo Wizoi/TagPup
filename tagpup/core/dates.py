@@ -140,15 +140,18 @@ def name_date(path):
     return None
 
 
-def _clip_dates(raw_metadata):
+def _clip_dates(raw_metadata, utc=False):
     """Each date a clip's record holds: its XMP dates (CLIP_XMP_DATE_FIELDS), then its QuickTime ones
-    (CLIP_DATE_FIELDS), a date of zeros none."""
+    (CLIP_DATE_FIELDS), a date of zeros none. CreateDate as local time; `utc`, as the UTC it is, marked "Z"
+    (instant_taken)."""
     written = (_clip_date(raw_metadata, field) for field in CLIP_XMP_DATE_FIELDS)
     yield from (value for value in written if value)
     creation, create = (_clip_date(raw_metadata, field) for field in CLIP_DATE_FIELDS)
     if creation:
         yield creation
-    if create:
+    if create and utc:
+        yield create + "Z"
+    elif create:
         local = _local_of_utc(create)
         if local:
             yield local
@@ -264,10 +267,22 @@ def instant(when):
     return when.astimezone(datetime.timezone.utc).strftime(INSTANT)
 
 
+def zone_named(name):
+    """The time zone of an IANA name ("America/Chicago"), for instant_of; ValueError, its sentence naming it, for a name
+    this PC knows no zone of (an empty or odd one, or any on a Python with no time zone data: zoneinfo reads the
+    system's, and Windows keeps none it can read)."""
+    try:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(name)
+        return zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, TypeError, OSError):
+        raise ValueError("The time zone %r is not one this PC knows." % (name,)) from None
+
+
 def instant_of(value, zone=None):
     """An EXIF date and time a file holds ("2019:07:14 10:22:31", a fraction and a zone after it or none) as a UTC
-    instant (instant); one holding no zone is read in `zone` (an IANA name, through zoneinfo), None: this PC's local
-    time, as _local_of_utc makes a clip's UTC header local. None for a value that is not a date and time."""
+    instant (instant); one holding no zone is read in `zone` (a tzinfo: zone_named's, or a fixed offset), None: this
+    PC's local time. None for a value that is not a date and time."""
     found = _EXIF_TIME.match(str(value or "").strip())
     if not found:
         return None
@@ -283,10 +298,18 @@ def instant_of(value, zone=None):
         elif rest:
             return None
         elif zone is not None:
-            when = when.replace(tzinfo=zoneinfo.ZoneInfo(zone))
+            when = when.replace(tzinfo=zone)
         return instant(when)
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def instant_taken(raw_metadata, kind, zone=None):
+    """The first Date Taken of a file's own record (date_taken's, `path` None) as a UTC instant (instant_of), None for
+    none: a clip's QuickTime CreateDate read as the UTC it is, never through this PC's local time; a date holding no
+    zone read in `zone` (instant_of)."""
+    given = _clip_dates(raw_metadata, utc=True) if kind == VIDEO else _dates_given(raw_metadata, None, kind)
+    return instant_of(next(given, None), zone)
 
 
 #: How every time TagPup records is spelled: local time, "YYYY-MM-DD HH:MM:SS".

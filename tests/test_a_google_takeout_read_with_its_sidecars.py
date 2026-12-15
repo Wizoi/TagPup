@@ -20,9 +20,11 @@ import tempfile
 import time
 import unittest
 import zipfile
+from unittest import mock
 
 from PIL import Image
 
+from tagpup.core import dates
 from tagpup.services.sources import takeout
 
 YEAR = "Takeout/Google Photos/Photos from 2019/"
@@ -78,6 +80,12 @@ def clip(seconds=0, filler=64):
                         + box("mdia", full("mdhd", struct.pack(">II", seconds, seconds) + bytes(12))
                               + full("hdlr", bytes(4) + b"vide" + bytes(12)))))
             + box("mdat", random.Random(filler).randbytes(filler)))
+
+
+def since_1904(*when):
+    """A UTC time as QuickTime keeps it: seconds since 1904."""
+    return int((datetime.datetime(*when, tzinfo=datetime.timezone.utc)
+                - datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)).total_seconds())
 
 
 def sidecar(title, seconds, place=None, description="", url=None):
@@ -310,6 +318,25 @@ class ATakeoutExport(unittest.TestCase):
         reading = iter(takeout.read([archive], self.work))
         next(reading)
         reading.close()
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_in_the_gatherings_zone_a_photos_own_date_moves_and_a_clips_utc_header_does_not(self):
+        archive = os.path.join(self.root, "takeout-001.zip")
+        write_zip(archive, {YEAR + "VID_0001.mp4": clip(since_1904(2019, 7, 14, 18, 30, 0)),
+                            YEAR + "IMG_0001.jpg": jpeg(1, taken="2019:07:14 10:22:31")})
+        tokyo = datetime.timezone(datetime.timedelta(hours=9))
+        # This PC may hold no time zone data (its Python reads none from Windows): the zone's name stands for +09:00.
+        with mock.patch.object(dates.zoneinfo, "ZoneInfo", lambda name: tokyo):
+            items = {item.original_name: item.taken_at for item in takeout.read([archive], self.work, "Asia/Tokyo")}
+        self.assertEqual({"VID_0001.mp4": "2019-07-14T18:30:00Z", "IMG_0001.jpg": "2019-07-14T01:22:31Z"}, items)
+
+    def test_a_zone_this_pc_does_not_know_is_refused_before_anything_is_read(self):
+        archive = os.path.join(self.root, "takeout-001.zip")
+        write_zip(archive, export())
+        for zone in ("Nowhere/Zone", "", "  ", "../x"):
+            with self.assertRaises(ValueError) as refused:
+                takeout.read([archive], self.work, zone)
+            self.assertIn("time zone", str(refused.exception))
         self.assertEqual([], os.listdir(self.work))
 
     def test_a_json_cut_by_google_pairs_only_the_file_its_title_names_and_a_tie_pairs_neither(self):
