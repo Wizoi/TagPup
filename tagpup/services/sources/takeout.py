@@ -18,9 +18,14 @@ which a zip part keeps and the other forms read): it is yielded once, from the y
 - `name-edited.jpg` shares the JSON of `name.jpg` (`edited_of`), or takes it when no original is there;
 - a file whose own name holds a counter or `-edited` (`Screenshot (1).png`, uploaded so) is paired by that name first:
   the counter or suffix is Google's only when no JSON is named for the whole name;
-- a Live or Motion photo's video (`IMG_1234.MP4` beside `IMG_1234.HEIC`) shares its still's JSON (`motion_of`).
+- a Live or Motion photo's video (`IMG_1234.MP4` beside `IMG_1234.HEIC`) shares its still's JSON (`motion_of`), when
+  every part was read whole: with a part cut short, a video with no JSON may be another camera's whose JSON was lost,
+  and is left unpaired.
 Two candidates equally good for one JSON pair neither: never a guess. A file left without a JSON, and a JSON left
 without a file, are each reported (`Reading.unpaired_files`, `unpaired_sidecars`).
+
+A path is taken from `Google Photos/` on, wherever it starts (a part's `Takeout/Google Photos/...`, a folder given at
+`Takeout` or at `Google Photos` itself): the parts pair across however each was given.
 
 **Exif wins.** An item's date taken, place and description are the file's own fields where it holds them, read by the
 library's own reader (field_values.Fields.whole: one record shape, never ExifTool), and the JSON's only where it holds
@@ -55,6 +60,8 @@ TRUNCATED_AT = 46
 SUPPLEMENTAL = ".supplemental-metadata"
 #: What an edited copy's name adds to its original's.
 EDITED = "-edited"
+#: The folder of an export every item is under: a path is read from it on (_inside).
+GOOGLE_PHOTOS = "Google Photos"
 #: A year folder's name: every item is in one.
 YEAR_FOLDER = re.compile(r"^Photos from \d{4}$")
 #: Where an item's date, place and description were read from.
@@ -145,14 +152,15 @@ def _same_title(title, name):
     return title is not None and title.replace("'", "_") == name.replace("'", "_")
 
 
-def pair(files, sidecars):
+def pair(files, sidecars, motion=True):
     """{a file's name: (its JSON's name, the file whose JSON it shares, or None for its own)} of the files of one folder
     (their names) and its JSON sidecars ({name: its title, or None}), by Google's names (the module's text). A file it
-    cannot pair, or can pair only by a guess between two, is left out."""
-    return _pairing(files, sidecars)[0]
+    cannot pair, or can pair only by a guess between two, is left out. `motion` False: a video with no JSON never shares
+    its still's."""
+    return _pairing(files, sidecars, motion)[0]
 
 
-def _pairing(files, sidecars):
+def _pairing(files, sidecars, motion=True):
     """(pair's answer, {a file's name: the key it was paired by: _key's, or (its own name, 0, False)})."""
     named, cut = {}, {}
     for name, title in sidecars.items():
@@ -215,7 +223,7 @@ def _pairing(files, sidecars):
     for name in paired:
         if images.kind_of(name) != "video" and paired[name][1] is None:
             stills.setdefault((os.path.splitext(keys[name][0])[0], keys[name][1]), []).append(name)
-    for name in files:
+    for name in files if motion else ():
         if name not in paired and images.kind_of(name) == "video":
             still = stills.get((os.path.splitext(keys[name][0])[0], keys[name][1]), [])
             if len(still) == 1:
@@ -253,10 +261,12 @@ def _sidecar_of(folder, name, where, data):
 
 
 def _inside(member):
-    """A path in a part (an archive's member names and _Folder's are spelled with "/"), the leading `Takeout/` left
-    out: the parts and a folder unpacked from them agree."""
+    """A path in a part (an archive's member names and _Folder's are spelled with "/") from GOOGLE_PHOTOS on, else
+    with the leading `Takeout/` left out: the parts and a folder unpacked from them agree, wherever it was given."""
     parts = [piece for piece in pathlib.PurePosixPath(member).parts if piece != "/"]
-    if parts and parts[0].lower() == "takeout":
+    if GOOGLE_PHOTOS in parts:
+        parts = parts[parts.index(GOOGLE_PHOTOS) + 1:]
+    elif parts and parts[0].lower() == "takeout":
         parts = parts[1:]
     return posixpath.join(*parts) if parts else ""
 
@@ -279,10 +289,10 @@ class _Folder(_Part):
             try:
                 found = shares.listing(folder)
             except OSError as error:
-                reading.problem("%s: the folder %s could not be listed: %s" % (self.name, inside or ".", error))
+                reading.lost("%s: the folder %s could not be listed: %s" % (self.name, inside or ".", error))
                 continue
             if found is shares.UNANSWERED:
-                reading.problem("%s: the folder %s did not answer" % (self.name, inside or "."))
+                reading.lost("%s: the folder %s did not answer" % (self.name, inside or "."))
                 continue
             for entry in sorted(found, key=lambda each: each.name, reverse=True):
                 member = inside + "/" + entry.name if inside else entry.name
@@ -293,7 +303,7 @@ class _Folder(_Part):
                 if entry.name.lower().endswith(".json"):
                     why, data = shares.read_whole(entry.path)
                     if data is None:
-                        reading.problem("%s: %s was not read: %s" % (self.name, member, why))
+                        reading.lost("%s: %s was not read: %s" % (self.name, member, why))
                         continue
                 yield member, entry.stat().st_size, None, data
 
@@ -327,7 +337,7 @@ class _Zip(_Part):
         try:
             archive = zipfile.ZipFile(self.path)
         except (zipfile.BadZipFile, OSError) as error:
-            reading.problem("%s: not a whole zip, nothing of it read: %s" % (self.name, error))
+            reading.lost("%s: not a whole zip, nothing of it read: %s" % (self.name, error))
             return
         with archive:
             for info in archive.infolist():
@@ -338,7 +348,7 @@ class _Zip(_Part):
                     try:
                         data = archive.read(info)
                     except (zipfile.BadZipFile, OSError, zlib.error, EOFError) as error:
-                        reading.problem("%s: %s could not be read: %s" % (self.name, info.filename, error))
+                        reading.lost("%s: %s could not be read: %s" % (self.name, info.filename, error))
                         continue
                 yield info.filename, info.file_size, info.CRC, data
 
@@ -374,7 +384,7 @@ class _Tgz(_Part):
                     if info.isfile() and (wanted is None or info.name in wanted):
                         yield take(info, archive.extractfile(info))
         except (tarfile.TarError, OSError, EOFError, zlib.error) as error:
-            reading.problem("%s: cut short or corrupt, read up to there: %s" % (self.name, error or "it ended"))
+            reading.lost("%s: cut short or corrupt, read up to there: %s" % (self.name, error or "it ended"))
 
     def listed(self, reading):
         def take(info, handle):
@@ -416,10 +426,16 @@ class Reading:
         self._scratch = None
         self.problems, self.unpaired_files, self.unpaired_sidecars, self.not_kept = [], [], [], []
         self.first_taken = self.last_taken = None
+        self._short = False
 
     def problem(self, sentence):
         if sentence not in self.problems:
             self.problems.append(sentence)
+
+    def lost(self, sentence):
+        """A part or a JSON not read whole: a problem, and a JSON may be missing (pair's `motion`)."""
+        self._short = True
+        self.problem(sentence)
 
     def scratch(self, member):
         self.forget(self._scratch)
@@ -462,7 +478,8 @@ class Reading:
         used = set()
         for folder, held in by_folder.items():
             known = sidecars.get(folder, {})
-            found, keys = _pairing([entry.name for entry in held], {name: car.title for name, car in known.items()})
+            found, keys = _pairing([entry.name for entry in held], {name: car.title for name, car in known.items()},
+                                   motion=not self._short)
             for entry in held:
                 entry.key = keys[entry.name]
                 if entry.name in found:

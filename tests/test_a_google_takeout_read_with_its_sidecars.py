@@ -185,7 +185,9 @@ class ATakeoutExport(unittest.TestCase):
                 handle.write(data)
         return folder
 
-    def assert_the_whole_export_read(self, reading, items, listed):
+    def assert_the_whole_export_read(self, reading, items, listed, short=False):
+        """`short`: a part was read short, so the Live photo's video, holding no JSON, is left unpaired (it could be
+        another camera's whose JSON was in what was lost)."""
         # Each kept photo and video once: the album's copy of IMG_0001 is not another item, the HEIC not one at all.
         self.assertEqual(sorted(["IMG_0001.jpg", "IMG_0001-edited.jpg", "IMG_0002.jpg", "IMG_0005.jpg", "IMG_0003.jpg",
                                  "IMG_0003(1).jpg", "IMG_0004.MP4", LONG_51, LONG_46, "lonely.jpg", "broken.jpg"]),
@@ -215,15 +217,16 @@ class ATakeoutExport(unittest.TestCase):
         self.assertEqual((utc(AUGUST_2019), "u-3b"), (items["IMG_0003(1).jpg"].taken_at,
                                                       items["IMG_0003(1).jpg"].remote_id))
         motion = items["IMG_0004.MP4"]
-        self.assertEqual(("video", "IMG_0004.HEIC", utc(JUNE_2019), takeout.FROM_SIDECAR, None),
+        self.assertEqual(("video", None, None, None, None) if short else
+                         ("video", "IMG_0004.HEIC", utc(JUNE_2019), takeout.FROM_SIDECAR, None),
                          (motion.kind, motion.motion_of, motion.taken_at, motion.taken_from, motion.remote_id))
         self.assertEqual(utc(JUNE_2019), items[LONG_51].taken_at)
         self.assertEqual(utc(AUGUST_2019), items[LONG_46].taken_at)
         # What was left alone is said, by where it is.
         self.assertEqual([("lonely.jpg", None), ("broken.jpg", None)],
                          [(name, items[name].taken_at) for name in ("lonely.jpg", "broken.jpg")])
-        self.assertEqual(["broken.jpg", "lonely.jpg"], sorted(where.rpartition("/")[2]
-                                                              for where in reading.unpaired_files))
+        self.assertEqual(["IMG_0004.MP4"] * short + ["broken.jpg", "lonely.jpg"],
+                         sorted(where.rpartition("/")[2] for where in reading.unpaired_files))
         self.assertEqual(["ghost.jpg.supplemental-metadata.json"],
                          [where.rpartition("/")[2] for where in reading.unpaired_sidecars])
         self.assertEqual(["IMG_0004.HEIC", "archive_browser.html"],
@@ -253,13 +256,27 @@ class ATakeoutExport(unittest.TestCase):
         with open(three, "r+b") as handle:
             handle.truncate(os.path.getsize(three) // 2)
         reading, items, listed = self.read([three, one, two])
-        self.assert_the_whole_export_read(reading, items, listed)
+        self.assert_the_whole_export_read(reading, items, listed, short=True)
         cut = [problem for problem in reading.problems if "does not parse" not in problem]
         self.assertEqual(1, len(cut), reading.problems)
         self.assertTrue(cut[0].startswith(os.path.basename(three) + ": not a whole zip"), cut)
         self.assertTrue(items["IMG_0002.jpg"].sidecar.startswith(os.path.basename(two)))
         # Every copy made to read an item is gone once the reading ends.
         self.assertEqual([], os.listdir(self.work))
+
+    def test_a_zip_and_a_folder_given_at_its_google_photos_folder_pair_across(self):
+        members = export()
+        jsons = os.path.join(self.root, "takeout-002.zip")
+        write_zip(jsons, {name: data for name, data in members.items() if name.endswith(".json")})
+        folder = self.unpacked({name: data for name, data in members.items() if not name.endswith(".json")})
+        reading, items, listed = self.read([os.path.join(folder, "Takeout", "Google Photos"), jsons])
+        self.assertEqual(11, len(listed))
+        self.assertEqual(["broken.jpg", "lonely.jpg"],
+                         sorted(where.rpartition("/")[2] for where in reading.unpaired_files))
+        self.assertEqual(["ghost.jpg.supplemental-metadata.json"],
+                         [where.rpartition("/")[2] for where in reading.unpaired_sidecars])
+        self.assertEqual(("IMG_0004.HEIC", utc(MAY_2019)), (items["IMG_0004.MP4"].motion_of,
+                                                            items["IMG_0002.jpg"].taken_at))
 
     def test_a_zip_part_whose_file_fails_its_check_names_it_and_reads_the_rest(self):
         archive = os.path.join(self.root, "takeout-001.zip")
@@ -298,8 +315,9 @@ class ATakeoutExport(unittest.TestCase):
         self.assertEqual(12, len(listed))
         self.assertEqual((local_as_utc(2019, 7, 14, 10, 22, 31), ("Lake Weekend",)),
                          (items["IMG_0001.jpg"].taken_at, items["IMG_0001.jpg"].albums))
-        self.assertEqual(("IMG_0004.HEIC", utc(JUNE_2019)), (items["IMG_0004.MP4"].motion_of,
-                                                             items["IMG_0004.MP4"].taken_at))
+        # A part cut short: a video with no JSON may be another camera's whose JSON was cut off, and is not dated
+        # by the still beside it.
+        self.assertEqual((None, None), (items["IMG_0004.MP4"].motion_of, items["IMG_0004.MP4"].taken_at))
         self.assertEqual(["ghost.jpg.supplemental-metadata.json"],
                          [where.rpartition("/")[2] for where in reading.unpaired_sidecars])
         self.assertEqual([], os.listdir(self.work))
