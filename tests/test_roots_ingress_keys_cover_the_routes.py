@@ -36,6 +36,8 @@ NOT_A_PATH = frozenset({
     "keep", "login", "password", "token", "next", "said", "by",
     # an invite's token handed to Continue with Google from its welcome page
     "invite",
+    # a connected account's service (tagpup.web.connected_routes): google or microsoft, and its callback's state, code and error
+    "service", "state", "code", "error",
     # the admin's Usage view (tagpup.web.usage_routes): a period, what to rank by, a person's login, and recording on or
     # off and whose viewing to clear (a page's offset is below)
     "period", "rank", "on", "who", "everyone",
@@ -75,8 +77,8 @@ RESOLVED_ELSEWHERE = {
 
 #: URL variables of the routes, and no path.
 #: provider: a sign-in provider's name (oidc); token, n and rest: a public link's token, its item, anything else under
-#: /s/ (tagpup.web.share_routes), none a path.
-URL_VARIABLES = frozenset({"name", "change_id", "provider", "token", "n", "rest"})
+#: /s/ (tagpup.web.share_routes), none a path; service: a connected account's service (tagpup.web.connected_routes).
+URL_VARIABLES = frozenset({"name", "change_id", "provider", "token", "n", "rest", "service"})
 
 #: Helpers that read a request parameter by a name their caller gives; the callers' literal names are read below.
 NAMED_BY_CALLER = {"_int_arg": 0, "int_arg": 0}

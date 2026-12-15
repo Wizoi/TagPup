@@ -1,0 +1,459 @@
+"""Connected accounts: an admin's connections to a family member's (or their own) Google Photos and OneDrive, which the
+event gathering's sources read (docs/plans/event-gathering.md, G1).
+
+A connection is made by an OAuth code flow with PKCE run by TagPup (`begin`, then `finish` at the callback): the
+admin is sent to the service with a state and a verifier's challenge, picks an account there and allows reading, and
+comes back with a code, exchanged here with the service's client (tagpup.services.oauth_clients, the client set on
+this PC, the one Google's sign-in uses too) for an access token and a refresh token. Who the account is comes from the
+service itself, asked with that token (Google's userinfo, Microsoft Graph's /me): its stable id (`service_account_id`)
+and the address it shows. Each connection records its admin (`owner_person_id`) and whose account it is: a person of
+the accounts file picked, or a typed name for one who has none; the admin's own when neither is given. An admin holds
+several of one service; the same account connected again by the same admin is that connection signed in again.
+
+The state of a connection begun is kept in this process (`_ceremonies`), for CEREMONY_SECONDS, and used once: a second
+callback with one state, one after a restart, or one of another admin's ceremony is refused and stores nothing.
+
+Signing one in again must bring back the same account at the service; another is refused with a sentence and stores
+nothing. Removing one revokes its token at the service where the service offers it (Google; Microsoft offers an app no
+revocation of one token), then marks it removed and drops the token. Nothing else is ever changed at a service: the
+scopes asked are read-only (SCOPES).
+
+A source asks `access_token` for a token to read with: refreshed when it is about to expire, the refreshed one kept; a
+refresh the service refuses as `invalid_grant` (revoked, expired, the password changed) marks the connection
+needs_sign_in and raises NotUsable with a sentence. Tokens are kept sealed by Windows DPAPI for the current user
+(tagpup.core.dpapi), so the gather file copied elsewhere opens none; a token that cannot be opened here is a
+connection to sign in again. No reply, log line or error carries a token, a code or a secret.
+"""
+import base64
+import datetime
+import hashlib
+import http.client
+import json
+import logging
+import os
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from tagpup.core import dpapi
+from tagpup.core.result import NotFound, Result, Unavailable
+from tagpup.services import accounts, oauth_clients
+from tagpup.store import connected_accounts as store
+from tagpup.store import gather
+
+logger = logging.getLogger(__name__)
+
+GOOGLE, MICROSOFT = "google", "microsoft"
+#: The services an account is connected at, by the name in their routes.
+SERVICES = (GOOGLE, MICROSOFT)
+LABELS = {name: oauth_clients.LABELS[name] for name in SERVICES}
+#: Google's Photos Picker scope: what a person picks, read-only (the Library API reads only app-made items).
+PICKER_SCOPE = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly"
+#: What each service is asked for: read-only, and a refresh token (Google's `access_type=offline`, Microsoft's
+#: `offline_access`).
+SCOPES = {GOOGLE: "openid email " + PICKER_SCOPE, MICROSOFT: "Files.Read offline_access User.Read"}
+#: Each service's addresses. Microsoft's `common` tenant takes a personal account and a work or school one.
+ENDPOINTS = {
+    GOOGLE: {"authorize": "https://accounts.google.com/o/oauth2/v2/auth",
+             "token": "https://oauth2.googleapis.com/token",
+             "me": "https://openidconnect.googleapis.com/v1/userinfo",
+             "revoke": "https://oauth2.googleapis.com/revoke"},
+    MICROSOFT: {"authorize": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+                "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+                "me": "https://graph.microsoft.com/v1.0/me",
+                "revoke": None},
+}
+#: What the authorization request adds for each: Google issues a refresh token only with offline access and consent
+#: asked each time; both offer their account chooser.
+_ASKED = {GOOGLE: {"access_type": "offline", "prompt": "consent select_account"},
+          MICROSOFT: {"prompt": "select_account"}}
+
+#: How long a connection begun waits for its callback, in seconds.
+CEREMONY_SECONDS = 600
+#: A token this close to its expiry is refreshed before it is given, in seconds.
+EARLY = 120
+#: The most a request to a service may take, in seconds, and the most of its answer read.
+TIMEOUT = 15.0
+_MOST_BYTES = 1 << 20
+#: The longest typed name of whose account it is.
+MOST_NAME = 100
+
+#: The sentence of each way a connection's callback ends (`said`), by its code in the page's address.
+SAID = {
+    "connected": "The %s account is connected.",
+    "signed-in-again": "The %s account is signed in again.",
+    "already-connected": "That %s account was connected already: it is signed in again.",
+    "different-account": "That was a different %s account. Sign in again as the account this connection is for, or "
+                         "add the other one as a new connection.",
+    "no-photos": "%s was not allowed to share photos. Add the account again and tick the photos box.",
+    "cancelled": "The %s sign-in was cancelled. Nothing was connected.",
+    "expired": "That %s sign-in took too long, or the server restarted meanwhile. Add the account again.",
+    "gone": "That %s connection was removed meanwhile. Add the account again.",
+    "away": "%s did not answer. Try again in a moment.",
+    "failed": "The %s account could not be connected. Try again.",
+}
+
+NO_SERVICE = "Only Google and Microsoft accounts are connected."
+NO_ADMIN = "Make the admin account first: a connection is an admin's."
+NO_CLIENT = "Set the %s client on this PC first."
+NO_SUCH = "That connection is not there any more."
+NO_PERSON = "That person has no account here. Pick one, or type the name of whose account it is."
+ONE_WHOSE = "Pick a person or type a name, not both."
+NOT_A_NAME = "Type the name of whose account it is, up to %d characters." % MOST_NAME
+AWAY = "%s did not answer, so nothing was removed. Try again in a moment."
+NOT_REVOKED = ("Removed. %s offers no way for an app to revoke its access: to end it there too, remove TagPup from the "
+               "account's app permissions.")
+NEEDS_SIGN_IN = "The %s account %s needs to be signed in again."
+NOT_SET = "The %s client is not set on this PC."
+
+
+class NotUsable(Exception):
+    """A connection that gives no token: it needs signing in again, or its client is not set. The sentence says which;
+    never a token."""
+
+
+_ceremonies = {}   # state -> what the callback needs; used once
+_ceremonies_lock = threading.Lock()
+_refresh_locks = {}   # account id -> its lock: one refresh of a token at a time in this process
+_refresh_locks_lock = threading.Lock()
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _gather_file(data_folder):
+    return gather.file_in(data_folder)
+
+
+def _clients_folder(data_folder):
+    return os.path.dirname(accounts.file_in(data_folder))
+
+
+def said(code, service):
+    """The sentence of a callback's `code` (SAID) for `service`; None for a code there is none of."""
+    if code not in SAID or service not in SERVICES:
+        return None
+    return SAID[code] % LABELS[service]
+
+
+def forget():
+    """Every connection begun and not finished forgotten, as a restart does."""
+    with _ceremonies_lock:
+        _ceremonies.clear()
+
+
+# --- a service, over HTTPS ---
+
+def _ask(url, form=None, bearer=None):
+    """(HTTP status, the JSON object answered, {} for none) of a request to a service: a form POSTed when given, the
+    access token as a bearer when given. Unavailable when it does not answer, or answers 5xx."""
+    host = urllib.parse.urlsplit(url).netloc
+    if not url.startswith("https://"):
+        raise Unavailable("%s is not asked: only https" % host)
+    headers = {"Accept": "application/json"}
+    if bearer is not None:
+        headers["Authorization"] = "Bearer " + bearer
+    data = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=TIMEOUT) as reply:
+            status, body = reply.status, reply.read(_MOST_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        status = e.code
+        try:
+            body = e.read(_MOST_BYTES + 1)
+        except (OSError, http.client.HTTPException):
+            body = b""
+        e.close()
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:   # HTTPException: cut mid-answer
+        raise Unavailable("%s did not answer (%s)" % (host, type(e).__name__)) from None
+    if status >= 500:
+        raise Unavailable("%s answered %d" % (host, status))
+    try:
+        answer = json.loads(body) if body and len(body) <= _MOST_BYTES else {}
+    except ValueError:
+        answer = {}
+    return status, answer if isinstance(answer, dict) else {}
+
+
+def _b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _client(data_folder, service):
+    """The service's client set on this PC, or None."""
+    return oauth_clients.configured(_clients_folder(data_folder)).get(service)
+
+
+def _sealed(answer, kept_refresh=None):
+    """A token answer sealed for the gather file: its access token, refresh token (the one kept when the answer brings
+    none, as Google's refresh does not) and when the access token expires (epoch seconds)."""
+    held = {"access_token": answer.get("access_token"), "refresh_token": answer.get("refresh_token") or kept_refresh,
+            "expires_at": time.time() + float(answer.get("expires_in") or 0)}
+    return dpapi.seal(json.dumps(held).encode("utf-8"))
+
+
+def _opened(sealed):
+    """What _sealed sealed; None when it cannot be opened here (another Windows user or PC) or is not one."""
+    try:
+        held = json.loads(dpapi.unseal(sealed).decode("utf-8"))
+    except (dpapi.Unsealable, ValueError, TypeError):
+        return None
+    return held if isinstance(held, dict) else None
+
+
+# --- connecting ---
+
+def begin(data_folder, owner_person_id, service, redirect_uri_of, for_person_id=None, for_name=None, account_id=None,
+          next_path="/"):
+    """A connection begun for the admin `owner_person_id`: to `service` for a new connection (whose account it is: the
+    person `for_person_id`, or the typed `for_name`, or the admin's own when neither), or the connection `account_id`
+    signed in again (its service is the connection's). Result: refused with a sentence, or details["url"], where the
+    browser is sent; the callback at `redirect_uri_of(service)` finishes it. Unavailable when the gather, accounts or
+    clients file cannot be read."""
+    result = Result(attempted=1)
+    if owner_person_id is None:
+        result.refuse(NO_ADMIN)
+        return result
+    hint = None
+    if account_id is not None:
+        row = gather.read(_gather_file(data_folder), lambda cursor: store.one(cursor, account_id))
+        if row is None or row["status"] == gather.REMOVED:
+            result.refuse(NO_SUCH)
+            return result
+        service, for_person_id, for_name, hint = row["service"], None, None, row["account_name"]
+    elif service not in SERVICES:
+        result.refuse(NO_SERVICE)
+        return result
+    else:
+        why = _whose_refusal(data_folder, for_person_id, for_name)
+        if why:
+            result.refuse(why)
+            return result
+        if for_name is not None:
+            for_name = for_name.strip()
+        elif for_person_id is None:
+            for_person_id = owner_person_id
+    client = _client(data_folder, service)
+    if client is None:
+        result.refuse(NO_CLIENT % LABELS[service])
+        return result
+    state, verifier, redirect_uri = secrets.token_urlsafe(32), secrets.token_urlsafe(48), redirect_uri_of(service)
+    now = time.monotonic()
+    with _ceremonies_lock:
+        for kept in [kept for kept, ceremony in _ceremonies.items() if ceremony["until"] <= now]:
+            del _ceremonies[kept]
+        _ceremonies[state] = {"owner": owner_person_id, "service": service, "for_person_id": for_person_id,
+                              "for_name": for_name, "account_id": account_id, "verifier": verifier,
+                              "redirect_uri": redirect_uri, "next": next_path, "until": now + CEREMONY_SECONDS}
+    query = {"response_type": "code", "client_id": client["client_id"], "redirect_uri": redirect_uri,
+             "scope": SCOPES[service], "state": state, **_ASKED[service],
+             "code_challenge": _b64url(hashlib.sha256(verifier.encode("ascii")).digest()),
+             "code_challenge_method": "S256"}
+    if hint:
+        query["login_hint"] = hint
+    result.details["url"] = ENDPOINTS[service]["authorize"] + "?" + urllib.parse.urlencode(query)
+    return result
+
+
+def _whose_refusal(data_folder, for_person_id, for_name):
+    """Why whose account it is cannot be what was given; None when it can."""
+    if for_person_id is not None and for_name is not None:
+        return ONE_WHOSE
+    if for_name is not None:
+        name = for_name.strip() if isinstance(for_name, str) else ""
+        if not name or len(name) > MOST_NAME or any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+            return NOT_A_NAME
+        return None
+    if for_person_id is None:
+        return None
+    people = accounts.people(accounts.file_in(data_folder))
+    if (not isinstance(for_person_id, int) or isinstance(for_person_id, bool)
+            or not any(p["id"] == for_person_id and not p["disabled"] for p in people)):
+        return NO_PERSON
+    return None
+
+
+def _ended(result, code, next_path="/"):
+    result.details.update({"said": code, "next": next_path})
+    if code not in ("connected", "signed-in-again", "already-connected"):
+        result.refuse(code)
+    return result
+
+
+def finish(data_folder, asker_person_id, service, state, code=None, error=None):
+    """Back from the service at the callback: the ceremony of `state` used once (it must be `asker_person_id`'s and of
+    `service`), `code` exchanged, who the account is asked of the service, and the connection written. Result:
+    details["said"] (a SAID code; refused with it when nothing was connected) and details["next"], where to send the
+    browser; details["account_id"] when connected. Unavailable when the gather or clients file cannot be read."""
+    result = Result(attempted=1)
+    with _ceremonies_lock:
+        ceremony = _ceremonies.pop(state, None) if isinstance(state, str) else None
+    if ceremony is None or ceremony["until"] <= time.monotonic():
+        return _ended(result, "expired")
+    next_path = ceremony["next"]
+    if ceremony["service"] != service or ceremony["owner"] != asker_person_id:
+        return _ended(result, "failed", next_path)
+    if error or not isinstance(code, str) or not code or len(code) > 4096:
+        return _ended(result, "cancelled", next_path)
+    client = _client(data_folder, service)
+    if client is None:
+        return _ended(result, "failed", next_path)
+    try:
+        status, answer = _ask(ENDPOINTS[service]["token"], form={
+            "grant_type": "authorization_code", "code": code, "redirect_uri": ceremony["redirect_uri"],
+            "client_id": client["client_id"], "client_secret": client["client_secret"],
+            "code_verifier": ceremony["verifier"]})
+        if status != 200 or not isinstance(answer.get("access_token"), str):
+            logger.warning("%s refused the code (%d).", LABELS[service], status)
+            return _ended(result, "failed", next_path)
+        if service == GOOGLE and PICKER_SCOPE not in str(answer.get("scope", "")).split():
+            return _ended(result, "no-photos", next_path)
+        account = _who(service, answer["access_token"])
+    except Unavailable as e:
+        logger.warning("%s did not answer: %s", LABELS[service], e)
+        return _ended(result, "away", next_path)
+    if account is None:
+        return _ended(result, "failed", next_path)
+    sealed = _sealed(answer)
+    said_code, account_id = gather.write(_gather_file(data_folder),
+                                         lambda conn: _keep(conn, ceremony, service, account, sealed))
+    if account_id is not None:
+        result.changed, result.details["account_id"] = 1, account_id
+        logger.info("A %s account was connected (%s, connection %d).", LABELS[service], said_code, account_id)
+    return _ended(result, said_code, next_path)
+
+
+def _who(service, access_token):
+    """(the account's stable id, the address it shows) as the service answers for the token; None when it does not."""
+    status, me = _ask(ENDPOINTS[service]["me"], bearer=access_token)
+    if status != 200:
+        return None
+    if service == GOOGLE:
+        found, shown = me.get("sub"), me.get("email")
+    else:
+        found, shown = me.get("id"), me.get("mail") or me.get("userPrincipalName")
+    if not isinstance(found, str) or not found or not isinstance(shown, str) or not shown:
+        return None
+    return found, shown
+
+
+def _keep(conn, ceremony, service, account, sealed):
+    """The connection written in one transaction: (SAID code, the connection's id, or None when nothing was kept)."""
+    found, shown = account
+    if ceremony["account_id"] is not None:
+        row = store.one(conn, ceremony["account_id"])
+        if row is None or row["status"] == gather.REMOVED:
+            return "gone", None
+        if row["service_account_id"] != found:
+            return "different-account", None
+        store.signed_in_again(conn, row["id"], shown, sealed)
+        return "signed-in-again", row["id"]
+    kept = store.found(conn, ceremony["owner"], service, found)
+    if kept is not None:
+        store.signed_in_again(conn, kept, shown, sealed)
+        return "already-connected", kept
+    return "connected", store.add(conn, ceremony["owner"], ceremony["for_person_id"], ceremony["for_name"], service,
+                                  found, shown, sealed, _now())
+
+
+# --- what a page and a source read ---
+
+def listed(data_folder):
+    """Every connection not removed, as dicts of gather.ACCOUNT_COLUMNS (never the token); [] when the gather file is
+    not there yet. Unavailable when it cannot be read."""
+    return gather.read(_gather_file(data_folder), store.listed, nothing=[])
+
+
+def _lock_of(account_id):
+    with _refresh_locks_lock:
+        return _refresh_locks.setdefault(account_id, threading.Lock())
+
+
+def access_token(data_folder, account_id):
+    """A fresh access token of the connection `account_id`, for a source to read with: the one kept, or one refreshed
+    when it is within EARLY of its expiry (the refreshed token kept). Its last use is stamped. NotFound when there is no
+    such connection or it was removed; NotUsable (a sentence) when it needs signing in again -- a refresh the service
+    refused as invalid_grant marks it so -- or its client is not set; Unavailable when the service does not answer or
+    the gather file cannot be read."""
+    path = _gather_file(data_folder)
+    with _lock_of(account_id):
+        row = gather.read(path, lambda cursor: (store.one(cursor, account_id), store.token_of(cursor, account_id)))
+        shown, kept = row if row is not None else (None, None)
+        if shown is None or shown["status"] == gather.REMOVED:
+            raise NotFound("connection %s" % account_id)
+        service = shown["service"]
+        if shown["status"] == gather.NEEDS_SIGN_IN:
+            raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], shown["account_name"]))
+        held = _opened(kept[2])
+        if held is None or not held.get("access_token"):
+            return _needs_sign_in(path, account_id, service, shown["account_name"], "its token cannot be opened here")
+        if float(held.get("expires_at") or 0) - EARLY > time.time():
+            if not gather.write(path, lambda conn: store.used(conn, account_id, _now())):
+                raise NotFound("connection %s" % account_id)
+            return held["access_token"]
+        return _refreshed(data_folder, path, account_id, service, shown["account_name"], held)
+
+
+def _refreshed(data_folder, path, account_id, service, account_name, held):
+    client = _client(data_folder, service)
+    if client is None:
+        raise NotUsable(NOT_SET % LABELS[service])
+    if not held.get("refresh_token"):
+        return _needs_sign_in(path, account_id, service, account_name, "it has no refresh token")
+    status, answer = _ask(ENDPOINTS[service]["token"], form={
+        "grant_type": "refresh_token", "refresh_token": held["refresh_token"], "client_id": client["client_id"],
+        "client_secret": client["client_secret"]})
+    if status == 200 and isinstance(answer.get("access_token"), str):
+        sealed = _sealed(answer, kept_refresh=held["refresh_token"])
+        if not gather.write(path, lambda conn: store.used(conn, account_id, _now(), sealed)):
+            raise NotFound("connection %s" % account_id)
+        return answer["access_token"]
+    if answer.get("error") == "invalid_grant":
+        return _needs_sign_in(path, account_id, service, account_name, "the service refused its refresh")
+    raise Unavailable("%s refused the refresh (%d %s)" % (LABELS[service], status, answer.get("error", "")))
+
+
+def _needs_sign_in(path, account_id, service, account_name, why):
+    """The connection marked needs_sign_in; NotUsable raised with its sentence."""
+    gather.write(path, lambda conn: store.needs_sign_in(conn, account_id))
+    logger.warning("A %s connection (%d) needs signing in again: %s.", LABELS[service], account_id, why)
+    raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], account_name))
+
+
+# --- removing ---
+
+def remove(data_folder, account_id):
+    """The connection `account_id` removed: its token revoked at the service where it offers revocation (Google), then
+    marked removed and its token dropped. Result: changed 1, or 0 for one removed already or not there; refused with a
+    sentence, nothing changed, when the service does not answer the revocation; details["revoked"] whether it was
+    revoked there, and details["said"], a sentence when it could not be (Microsoft). Unavailable when the gather file
+    cannot be read."""
+    result = Result(attempted=1)
+    path = _gather_file(data_folder)
+    row = gather.read(path, lambda cursor: store.token_of(cursor, account_id))
+    if row is None or row[1] == gather.REMOVED:
+        return result
+    service, _status, kept = row
+    held = _opened(kept) if kept is not None else None
+    revoke = ENDPOINTS[service]["revoke"]
+    result.details["revoked"] = False
+    if revoke is None:
+        result.details["said"] = NOT_REVOKED % LABELS[service]
+    elif held is not None and (held.get("refresh_token") or held.get("access_token")):
+        try:
+            status, answer = _ask(revoke, form={"token": held.get("refresh_token") or held["access_token"]})
+        except Unavailable as e:
+            logger.warning("%s did not answer the revocation: %s", LABELS[service], e)
+            result.refuse(AWAY % LABELS[service])
+            return result
+        # 400 invalid_token: revoked or expired there already, which is what was asked.
+        result.details["revoked"] = status == 200 or answer.get("error") == "invalid_token"
+    result.changed = gather.write(path, lambda conn: store.removed(conn, account_id))
+    if result.changed:
+        logger.info("A %s connection (%d) was removed; revoked there: %s.", LABELS[service], account_id,
+                    result.details["revoked"])
+    return result
