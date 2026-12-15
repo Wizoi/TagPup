@@ -1,6 +1,6 @@
 # Event gathering: the owner gathers an event's photos and videos from family, guests, Google and OneDrive into one review, and files the keepers into the event folder with where each came from
 
-Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Nothing built.
+Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Built: S3 (the door check, below). S1, S2 wait on the owner's Picker scope and Microsoft client.
 Live count: none yet (a new feature over new tables; nothing to backfill). Count event folders with a date range per library in S3.
 Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout reader), Media (video in review), Views (review pages, drop page, clusters), Integration (routes, jobs, accounts, Google and OneDrive sources, drop link); integration reviews the seams.
 
@@ -62,4 +62,26 @@ Cuts (one domain each, worker brief cites `Plan: docs/plans/event-gathering.md`,
 | R1 | Scenario tests for the four scenarios, small committed test library | Integration | ~400 | wave 4 | 5 |
 
 Units in one wave run in parallel, each its own worker in its own worktree. The first real gathering works after wave 4.
+
+**S3, the door check (2026-12-15, read from the trunk at 8229f7e9).**
+- The public door already serves routes to nobody signed in: the share links (`/s/...`, `tagpup.web.auth.NEEDS` entries
+  marked PUBLIC, `tagpup/web/share_routes.py`), with a passcode answered by POST and locked per address and per link
+  (`share_links.unlock`, PASSCODE_LIMIT and LINK_PASSCODE_LIMIT). The drop link is the same shape: D1 adds its paths to
+  `NEEDS` as PUBLIC, reuses the share links' passcode lock (one owner of the lock, not a copy), and is listed in
+  `security.py` with why it is not this PC's only (`tests/test_every_route_answers_this_pc_or_says_why.py`).
+- Body size bounds the upload: the remote doors read at most `MOST_REMOTE_BODY` (2 MiB, Flask 413) and Waitress takes in
+  at most `MOST_BODY` (64 MiB) on either door. So D1's upload is chunked below 2 MiB a request (the plan's resumable
+  chunks), and neither limit is raised; a phone video arrives as many chunks.
+- Nothing is uploaded today ("nothing is uploaded" is said in app.py's comments on both limits): D1 rewrites those two
+  comments, and its security review (D3) covers the first route that writes bytes from a stranger to disk.
+- The logins plan: phase one cuts 1-5 are on the trunk (cut 4 2551ea3d, cut 5 43ba9f16), the plan's own status line
+  still says cut 0 only; the public door caps the admin to a contributor, so the Connected accounts page (G4) and its
+  OAuth callbacks are at this PC's door and the private remote door only, never the public one.
+- Connected accounts' OAuth callbacks (G1): `/api/connected/<service>/callback` (`google`, `microsoft`), at
+  `http://localhost:<port>` and each `auth.door_addresses()` entry. The Google sign-in client already configured in the
+  home's `sign-in-providers.json` can serve the Picker once the Photos Picker API and its scope are added; Microsoft has
+  no client yet. G1 keeps each service's client id and secret where the sign-in providers are kept (the home's accounts
+  folder), set from Settings, never the environment (oidc.py's reason holds).
+- Live count: folders with photos 26, 4, 32, 18, 5, 2,579 and 8 in the seven libraries; of those whose Date Taken spans
+  three days or less (an event's shape) 25, 4, 31, 18, 5, 2,120 and 8 (counted read-only 2026-12-15).
 Design doc with scenarios and references: kept by the owner outside the repo.
