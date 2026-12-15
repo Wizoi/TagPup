@@ -62,9 +62,11 @@ def _local_base():
 
 
 def _base():
-    """The address of the door the request came by, as the callback is registered at; None at a name not configured."""
+    """The address of the door the request came by, as the callback is registered at; None at a name not configured,
+    and at this PC's door reached by a name not this PC's own (an allowed tailnet name), whose way back the service
+    would send to a localhost the asking device does not have."""
     if security.door() == security.LOCAL_DOOR:
-        return _local_base()
+        return _local_base() if security.hostname_of(request.host) in security.LOCAL_HOSTS else None
     return auth.door_address()
 
 

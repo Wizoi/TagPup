@@ -31,7 +31,7 @@ from tagpup.services import accounts, connected_accounts, https_json  # noqa: E4
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
-from tagpup.web import security  # noqa: E402
+from tagpup.web import connected_routes, security  # noqa: E402
 
 NAME = "photos.example.org:8443"
 REMOTE = "https://" + NAME
@@ -397,6 +397,12 @@ class TheOwnerConnectsAccounts(Connecting):
         code = self.services.grant(asked, "google", "g-1001", "ada.warden@example.org")
         self.assertEqual("failed", self.back(rook, "google", asked, code, base=REMOTE)[1])
         self.assertEqual([], self.listed())
+
+    def test_this_pcs_door_reached_by_another_name_begins_nothing(self):
+        self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": "pc.example-tailnet.ts.net"}))
+        for route, body in (("/api/connected/start", {"service": "google"}), ("/api/connected/sign-in-again", {"id": 1})):
+            reply = self.local.post(route, base_url="http://pc.example-tailnet.ts.net:8090", headers=SIGNED, json=body)
+            self.assertEqual((400, connected_routes.NO_ADDRESS), (reply.status_code, reply.get_json()["error"]), route)
 
     def test_the_request_log_holds_no_state_or_code(self):
         records = []
