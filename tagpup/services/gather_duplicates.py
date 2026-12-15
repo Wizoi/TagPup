@@ -3,7 +3,7 @@
 in provenance, the kept file's sender is the photographer.
 
 A candidate is, in this order:
-- SEEN: a service's item (its remote id, by source and account) the gathering's library was sent before, in this
+- seen: a service's item (its remote id, by source and account) the gathering's library was sent before, in this
   gathering or another of the library's. Asked before the item is fetched (`seen`), so nothing is downloaded and no
   candidate added: the gather file takes a remote id once a gathering, source and account (gather, candidates_by_remote_id).
 - SAME_FILE: the same bytes (its SHA-256) as an earlier candidate of a gathering of the same library.
@@ -50,8 +50,8 @@ NEAR_SECONDS = 2
 NEAR_DISTANCE = 8
 SHAPE_SLACK = 0.02
 
-#: What check answers.
-SEEN, SAME_FILE, IN_LIBRARY, NEAR, NEW, SETTLED = "seen", "same file", "in library", "near", "new", "settled"
+#: What check answers (a service's item seen before is `seen`'s, asked before it is fetched: no candidate to check).
+SAME_FILE, IN_LIBRARY, NEAR, NEW, SETTLED = "same file", "in library", "near", "new", "settled"
 
 #: A decoded picture's measure: its upright size and its signature (8 bytes).
 Picture = collections.namedtuple("Picture", "width height signature")
@@ -108,10 +108,7 @@ def in_library(library_path, fingerprint, taken):
     cannot be read raises."""
     if fingerprint is None or taken is None:
         return None
-    try:
-        at = datetime.datetime.strptime(taken[:19], _TAKEN)
-    except ValueError:
-        return None
+    at = datetime.datetime.strptime(taken[:19], _TAKEN)   # every live taken is so spelled (2026-12-15)
     start = (at - datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN)
     end = (at + datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN) + "~"   # its offset sorts before "~"
     row = db.read_with_connection(library_path, lambda cur: store.photo_by_picture(
@@ -135,7 +132,7 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
     `picture_of({candidate id: held name})` gives {candidate id: Picture or None} of the earlier candidates taken near it,
     decoded from the holding area. A candidate not pending is SETTLED: another's arrival settled it."""
     row = store.candidate(cur, candidate_id)
-    if row is None or row.status != gather.PENDING:
+    if row.status != gather.PENDING:
         return Verdict(SETTLED, (), None)
     same = store.first_of_same_bytes(cur, candidate_id, row.library)
     if same is not None:
@@ -183,7 +180,7 @@ def resolve(conn, candidate_id, verdict, picture_of=None):
     library's photo when there is one. `picture_of`, as check's, tells the larger of a stack. A Resolved of what
     changed."""
     row = store.candidate(conn, candidate_id)
-    if verdict.kind in (SEEN, NEW, SETTLED) or row is None or row.status != gather.PENDING:
+    if verdict.kind in (NEW, SETTLED) or row.status != gather.PENDING:
         return Resolved(None, (), 0)
     if verdict.kind == IN_LIBRARY:
         photo = verdict.photo
