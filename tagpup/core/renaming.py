@@ -45,13 +45,14 @@ def safe_file_name(name, spare=0):
     into (an event gathering's take_in) and an album ZIP's name; a Smart Rename name ends in its extension, so
     sanitize_filename is enough for it."""
     name = sanitize_filename(name).rstrip(" .")
+    stem, extension = (name, "") if name.startswith(".") else _split(name)
+    while stem and _units(stem + extension) + spare + 1 > LONGEST_NAME:   # 1: room for a device name's underscore
+        stem = stem[:-1]
+    name = (stem.rstrip(" .") + extension) if stem else name[:max(LONGEST_NAME - spare - 1, 0)]
     stem, dot, rest = name.partition(".")
     if stem.rstrip(" ").upper() in RESERVED_NAMES:
         name = stem + "_" + dot + rest
-    stem, extension = (name, "") if name.startswith(".") else _split(name)
-    while stem and _units(stem + extension) + spare > LONGEST_NAME:
-        stem = stem[:-1]
-    return (stem.rstrip(" .") + extension) if stem else name[:max(LONGEST_NAME - spare, 0)]
+    return name
 
 
 def _split(name):
