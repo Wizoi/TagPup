@@ -59,6 +59,7 @@ class FakeServices:
         self.revoked = []     # tokens revoked at Google
         self.issued = []      # every token and code handed out: none may appear in a reply
         self.scope_left_out = False
+        self.revocation_refused = False
 
     def grant(self, asked, service, account_id, address):
         """The code the service hands back for the authorization request `asked`, the person having picked the account
@@ -111,6 +112,8 @@ class FakeServices:
         if url == places["revoke"]:
             token = form.get("token")
             self.revoked.append(token)
+            if self.revocation_refused:
+                return 400, {"error": "invalid_request"}
             held = self.refreshes.pop(token, None) or self.tokens.pop(token, None)
             return (200, {}) if held else (400, {"error": "invalid_token"})
         raise AssertionError("an address the service does not have: " + url)
@@ -332,6 +335,15 @@ class TheOwnerConnectsAccounts(Connecting):
                                                        json={"id": microsoft["id"]}))["changed"])
         # The same account connected again is a new connection.
         self.assertEqual("connected", self.connect(self.local, "google", "g-1001", "ada.warden@example.org")[1])
+
+    def test_a_revocation_google_refused_says_where_to_end_it(self):
+        self.connect(self.local, "google", "g-1001", "ada.warden@example.org")
+        self.services.revocation_refused = True
+        answer = self.check(self.local.post("/api/connected/remove", base_url=LOCAL, headers=SIGNED,
+                                            json={"id": self.listed()[0]["id"]}))
+        self.assertEqual((1, False, connected_accounts.NOT_CONFIRMED % "Google"),
+                         (answer["changed"], answer["revoked"], answer["said"]))
+        self.assertIn("remove TagPup from the account's app permissions", answer["said"])
 
     def test_google_not_answering_the_revocation_removes_nothing(self):
         self.connect(self.local, "google", "g-1001", "ada.warden@example.org")

@@ -103,6 +103,8 @@ NOT_A_NAME = "Type the name of whose account it is, up to %d characters." % MOST
 AWAY = "%s did not answer, so nothing was removed. Try again in a moment."
 NOT_REVOKED = ("Removed. %s offers no way for an app to revoke its access: to end it there too, remove TagPup from the "
                "account's app permissions.")
+NOT_CONFIRMED = ("Removed here, but %s did not confirm its access was revoked: to end it there too, remove TagPup from "
+                 "the account's app permissions.")
 NEEDS_SIGN_IN = "The %s account %s needs to be signed in again."
 NOT_SET = "The %s client is not set on this PC."
 
@@ -425,6 +427,8 @@ def remove(data_folder, account_id):
             return result
         # 400 invalid_token: revoked or expired there already, which is what was asked.
         result.details["revoked"] = status == 200 or answer.get("error") == "invalid_token"
+    if not result.details["revoked"] and "said" not in result.details:
+        result.details["said"] = NOT_CONFIRMED % LABELS[service]   # refused there, or a token not opened here
     result.changed = gather.write(path, lambda conn: store.removed(conn, account_id))
     if result.changed:
         logger.info("A %s connection (%d) was removed; revoked there: %s.", LABELS[service], account_id,
