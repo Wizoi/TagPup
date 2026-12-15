@@ -253,3 +253,24 @@ def queue(conn, gathering_id, status=PENDING):
         " COALESCE(c.taken_at < g.window_start OR c.taken_at > g.window_end, 0)"
         " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
         " WHERE c.gathering_id = ? AND c.status = ? ORDER BY c.taken_at, c.id", (gathering_id, status)).fetchall()
+
+
+#: The states of a candidate still to be filed: what the time clusters group (tagpup.services.gather_clusters).
+UNFILED = (PENDING, APPROVED)
+
+
+def to_cluster(conn, gathering_id):
+    """((library, folder, window_start, window_end, zone), [(id, contributor_id, kind, taken_at)]) of the gathering, or
+    None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a gathering of a folder,
+    out of its window as it is now; for a backfill's (folder NULL) every dated one. By time taken, then id."""
+    gathering = conn.execute("SELECT library, folder, window_start, window_end, zone FROM gatherings WHERE id = ?",
+                             (gathering_id,)).fetchone()
+    if gathering is None:
+        return None
+    _library, folder, start, end, _zone = gathering
+    outside = "" if folder is None else " AND (taken_at < ? OR taken_at > ?)"
+    candidates = conn.execute(
+        "SELECT id, contributor_id, kind, taken_at FROM candidates WHERE gathering_id = ? AND status IN (?, ?)"
+        " AND taken_at IS NOT NULL%s ORDER BY taken_at, id" % outside,
+        (gathering_id,) + UNFILED + (() if folder is None else (start, end))).fetchall()
+    return tuple(gathering), candidates
