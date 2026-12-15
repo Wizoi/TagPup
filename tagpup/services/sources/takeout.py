@@ -12,9 +12,12 @@ which a zip part keeps and the other forms read): it is yielded once, from the y
 **Pairing a file with its JSON** (`pair`), within its folder, whichever part holds each, under Google's names:
 - `IMG_1234.jpg.supplemental-metadata.json` (since 2024), `IMG_1234.jpg.json` (before);
 - the JSON's name cut at TRUNCATED_AT characters or more, its counter aside (`...supplemental-meta.json`): taken
-  as the file's only when its `title` names the file;
+  as the file's only when its `title` names the file (an apostrophe in the title is `_` in the file's name); a file of
+  no counter takes a cut name of another counter whose title names it when no other file wants it;
 - `name(1).jpg` paired with `name.jpg(1).json` (or `name.jpg.supplemental-metadata(1).json`): the counter is the pair's;
 - `name-edited.jpg` shares the JSON of `name.jpg` (`edited_of`), or takes it when no original is there;
+- a file whose own name holds a counter or `-edited` (`Screenshot (1).png`, uploaded so) is paired by that name first:
+  the counter or suffix is Google's only when no JSON is named for the whole name;
 - a Live or Motion photo's video (`IMG_1234.MP4` beside `IMG_1234.HEIC`) shares its still's JSON (`motion_of`).
 Two candidates equally good for one JSON pair neither: never a guess. A file left without a JSON, and a JSON left
 without a file, are each reported (`Reading.unpaired_files`, `unpaired_sidecars`).
@@ -110,6 +113,7 @@ class _Entry:
     sidecar: _Sidecar = None
     borrowed: bool = False
     shares_with: str = None
+    key: tuple = None       # the name it was paired by (_key, or its own name whole)
     copies: list = None     # the album copies it stands for, its own entry first
     copy: bool = False      # an album's copy of an item yielded from elsewhere
 
@@ -136,38 +140,58 @@ def _sidecar_key(name):
     return rest, 0, len(name)
 
 
+def _same_title(title, name):
+    """Whether a JSON's title names a file of `name`: Google writes a title's apostrophe as `_` in the file's name."""
+    return title is not None and title.replace("'", "_") == name.replace("'", "_")
+
+
 def pair(files, sidecars):
     """{a file's name: (its JSON's name, the file whose JSON it shares, or None for its own)} of the files of one folder
     (their names) and its JSON sidecars ({name: its title, or None}), by Google's names (the module's text). A file it
     cannot pair, or can pair only by a guess between two, is left out."""
+    return _pairing(files, sidecars)[0]
+
+
+def _pairing(files, sidecars):
+    """(pair's answer, {a file's name: the key it was paired by: _key's, or (its own name, 0, False)})."""
     named, cut = {}, {}
     for name, title in sidecars.items():
         said, counter, length = _sidecar_key(name)
         named.setdefault((said, counter), []).append(name)
         if length >= TRUNCATED_AT:
-            cut.setdefault((said, counter), []).append((name, title))
-    lengths = sorted({len(said) for said, _ in cut})
+            cut.setdefault(said, []).append((name, title, counter))
+    lengths = sorted({len(said) for said in cut})
 
-    def candidates(name):
-        """{JSON name: score}: 2 named in full, 1 its name cut and its title (when it holds one) the file's."""
-        original, counter, _ = _key(name)
+    def candidates(key):
+        """{JSON name: score}: 2 named in full; 1 its name cut, of the file's counter, its title (when it holds one) the
+        file's; 0.5 its name cut, of another counter, its title the file's (of a file of no counter)."""
+        original, counter, _ = key
         found = {json_name: 2 for said in (original, original + SUPPLEMENTAL)
                  for json_name in named.get((said, counter), ())}
         whole = original + SUPPLEMENTAL
         for length in lengths:
             if length >= len(whole) or whole[:length] == original:
                 continue
-            for json_name, title in cut.get((whole[:length], counter), ()):
-                if title is None or title == original:
+            for json_name, title, its in cut.get(whole[:length], ()):
+                if its == counter and (title is None or _same_title(title, original)):
                     found.setdefault(json_name, 1)
+                elif counter == 0 and _same_title(title, original):
+                    found.setdefault(json_name, 0.5)
         return found
+
+    keys = {}
+    for name in files:
+        literal = (name, 0, False)
+        found = candidates(literal)
+        own = any(score == 2 or sidecars.get(json_name) is not None for json_name, score in found.items())
+        keys[name] = literal if own else _key(name)
 
     paired, taken = {}, set()
 
     def claim(names):
         """Pair each of `names` with its one best JSON not taken, best score first; a tie pairs neither."""
-        wanting = {name: candidates(name) for name in names}
-        for score in (2, 1):
+        wanting = {name: candidates(keys[name]) for name in names}
+        for score in (2, 1, 0.5):
             asked = {}
             for name, found in wanting.items():
                 if name in paired:
@@ -180,7 +204,6 @@ def pair(files, sidecars):
                     paired[askers[0]] = (json_name, None)
                     taken.add(json_name)
 
-    keys = {name: _key(name) for name in files}
     claim([name for name in files if not keys[name][2]])
     originals = {keys[name][:2]: name for name in paired}
     for name in files:
@@ -197,7 +220,7 @@ def pair(files, sidecars):
             still = stills.get((os.path.splitext(keys[name][0])[0], keys[name][1]), [])
             if len(still) == 1:
                 paired[name] = (paired[still[0]][0], still[0])
-    return paired
+    return paired, keys
 
 
 def _sidecar_of(folder, name, where, data):
@@ -439,8 +462,9 @@ class Reading:
         used = set()
         for folder, held in by_folder.items():
             known = sidecars.get(folder, {})
-            found = pair([entry.name for entry in held], {name: car.title for name, car in known.items()})
+            found, keys = _pairing([entry.name for entry in held], {name: car.title for name, car in known.items()})
             for entry in held:
+                entry.key = keys[entry.name]
                 if entry.name in found:
                     json_name, entry.shares_with = found[entry.name]
                     entry.sidecar, entry.borrowed = known[json_name], entry.shares_with is not None
@@ -543,7 +567,7 @@ class Reading:
         albums = sorted({posixpath.basename(copy.folder) for copy in copies
                          if not YEAR_FOLDER.match(posixpath.basename(copy.folder))})
         own = car is not None and not entry.borrowed
-        original, _, edited = _key(entry.name)
+        original, _, edited = entry.key
         return Item(
             member="%s: %s" % (entry.part.name, entry.member), path=path,
             original_name=car.title if own and car.title else entry.name, kind=kind, size=entry.size,

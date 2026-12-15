@@ -346,6 +346,42 @@ class ATakeoutExport(unittest.TestCase):
         self.assertEqual({}, takeout.pair([twin_a, twin_b], {cut_a: None}))
         self.assertEqual({twin_b: (cut_a, None)}, takeout.pair([twin_a, twin_b], {cut_a: twin_b}))
 
+    def test_a_name_uploaded_with_a_counter_or_edited_in_it_keeps_its_own_json(self):
+        own = takeout.SUPPLEMENTAL + ".json"
+        self.assertEqual({"Screenshot (1).png": ("Screenshot (1).png" + own, None)},
+                         takeout.pair(["Screenshot (1).png"], {"Screenshot (1).png" + own: "Screenshot (1).png"}))
+        # Beside Google's own duplicate: each its JSON, the literal name's by its name, Google's by its counter.
+        self.assertEqual({"photo(1).jpg": ("photo(1).jpg.json", None), "photo.jpg": ("photo.jpg.json", None)},
+                         takeout.pair(["photo(1).jpg", "photo.jpg"],
+                                      {"photo(1).jpg.json": "photo(1).jpg", "photo.jpg.json": "photo.jpg"}))
+        self.assertEqual({"photo.jpg": ("photo.jpg.json", None), "photo(1).jpg": ("photo.jpg(1).json", None)},
+                         takeout.pair(["photo(1).jpg", "photo.jpg"],
+                                      {"photo.jpg(1).json": "photo.jpg", "photo.jpg.json": "photo.jpg"}))
+        # An -edited name uploaded so is an item of its own, edited from nothing.
+        archive = os.path.join(self.root, "takeout-001.zip")
+        write_zip(archive, {YEAR + "sunset-edited.jpg": jpeg(20),
+                            YEAR + "sunset-edited.jpg" + own: sidecar("sunset-edited.jpg", MAY_2019, url="u-s")})
+        reading, items, _ = self.read([archive])
+        sunset = items["sunset-edited.jpg"]
+        self.assertEqual((utc(MAY_2019), None, "u-s", []),
+                         (sunset.taken_at, sunset.edited_of, sunset.remote_id, reading.unpaired_files))
+
+    def test_cut_json_names_told_apart_by_a_counter_and_a_title_with_an_apostrophe(self):
+        twin_a, twin_b = ("Screenshot_20190714-102231_Some Long App Name Here %s.jpg" % part for part in "AB")
+        cut = (twin_a + takeout.SUPPLEMENTAL)[:46]
+        self.assertEqual({twin_a: (cut + ".json", None), twin_b: (cut + "(1).json", None)},
+                         takeout.pair([twin_a, twin_b], {cut + ".json": twin_a, cut + "(1).json": twin_b}))
+        # Google's own duplicate of one long name: the counter still decides.
+        long = LONG_46
+        counted = long[:-4] + "(1).jpg"
+        long_cut = (long + takeout.SUPPLEMENTAL)[:41]
+        self.assertEqual({long: (long_cut + ".json", None), counted: (long_cut + "(1).json", None)},
+                         takeout.pair([long, counted], {long_cut + ".json": long, long_cut + "(1).json": long}))
+        titled = "Nana's birthday party at the lake house 2019 no 1.jpg"
+        on_disk = titled.replace("'", "_")
+        cut_name = (on_disk + takeout.SUPPLEMENTAL)[:46] + ".json"
+        self.assertEqual({on_disk: (cut_name, None)}, takeout.pair([on_disk], {cut_name: titled}))
+
     def test_a_folder_of_forty_thousand_names_pairs_in_one_pass(self):
         files = ["PXL_2019%04d_%06d.jpg" % (n // 1000, n) for n in range(40000)]
         sidecars = {name + takeout.SUPPLEMENTAL + ".json": name for name in files}
