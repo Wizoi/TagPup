@@ -32,7 +32,8 @@ senders of a stack not yet imported are the import's to write (`senders`: the ke
 
 How it fails: two arrivals at once are settled one at a time (`settle`, one IMMEDIATE transaction of the gather file),
 each only against the candidates added before it, so two copies settled in either order make one stack; a candidate
-already settled is left. A held file that cannot be decoded is no picture (`picture_of` answers None): a clip, or a
+already settled is left, and one settled again changes nothing, so a process stopped between a candidate's arrival and
+its settle leaves it pending, and settling the gathering's pending ones again settles it. A held file that cannot be decoded is no picture (`picture_of` answers None): a clip, or a
 file a sender cut short, is checked by its bytes alone. A library that cannot be read raises from `in_library`, before
 anything is written.
 """
@@ -158,7 +159,7 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
         root = _root(cur, store.candidate(cur, other_id))
         if isinstance(root, LibraryPhoto):
             return Verdict(IN_LIBRARY, (), root)
-        if root.id not in roots:
+        if root.id not in roots and root.id != candidate_id:   # settled again: its stack's are its own
             roots.append(root.id)
     if roots:
         return Verdict(NEAR, tuple(roots), None)

@@ -284,6 +284,21 @@ class TwoArrivalsAtOnce(Gathering):
         self.assertEqual((gather.DUPLICATE, full_id), self.candidate(small_id)[:2])
 
 
+class AStopBetweenArrivalAndSettle(Gathering):
+    def test_settling_the_pending_ones_again_changes_nothing_settled(self):
+        scene = a_scene(14)
+        small_id, _, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50))
+        full_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "full.jpg"))
+        before = [self.candidate(n) for n in (small_id, full_id)]
+        for candidate_id in (small_id, full_id):   # a restart settles every pending one again
+            name = "small.jpg" if candidate_id == small_id else "full.jpg"
+            its_picture = self.picture_of({candidate_id: name})[candidate_id]
+            verdict, resolved = duplicates.settle(self.path, candidate_id, its_picture, None, self.picture_of)
+            self.assertEqual((), resolved.duplicates)
+        self.assertEqual(duplicates.NEW, verdict.kind, "the kept one has nothing before it of its own")
+        self.assertEqual(before, [self.candidate(n) for n in (small_id, full_id)])
+
+
 class TheMeasure(unittest.TestCase):
     def test_a_compressed_copy_is_similar_and_another_shot_is_not(self):
         one = duplicates.picture(a_scene(12))
