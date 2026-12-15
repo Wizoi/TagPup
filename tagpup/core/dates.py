@@ -22,6 +22,7 @@ hand in fourteen places; tests/test_rules_have_one_owner.py fails the build on a
 import datetime
 import re
 import time
+import zoneinfo
 from pathlib import PurePath
 
 #: The fields that say when a photo was taken, the most specific first: what a time shift moves too, where a photo holds
@@ -251,6 +252,41 @@ def record_year(meta):
         return year
     text = str(year).strip() if year is not None else ""
     return int(text) if text.isdigit() else None
+
+
+#: How a UTC instant is spelled in the home's files (accounts, gather): fixed width, so instants compare as text.
+INSTANT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def instant(when):
+    """`when`, an aware datetime, as a UTC instant ("2026-12-15T09:30:00Z", INSTANT): the one spelling of the home
+    files' instants (tagpup.services.accounts, the gather file's taken_at through tagpup.services.sources)."""
+    return when.astimezone(datetime.timezone.utc).strftime(INSTANT)
+
+
+def instant_of(value, zone=None):
+    """An EXIF date and time a file holds ("2019:07:14 10:22:31", a fraction and a zone after it or none) as a UTC
+    instant (instant); one holding no zone is read in `zone` (an IANA name, through zoneinfo), None: this PC's local
+    time, as _local_of_utc makes a clip's UTC header local. None for a value that is not a date and time."""
+    found = _EXIF_TIME.match(str(value or "").strip())
+    if not found:
+        return None
+    rest = found.group(7).strip()
+    rest = rest[rest.index(".") + 1:].lstrip("0123456789") if rest.startswith(".") else rest
+    try:
+        when = datetime.datetime(*(int(part) for part in found.groups()[:6]))
+        if rest in ("Z", "z"):
+            when = when.replace(tzinfo=datetime.timezone.utc)
+        elif rest[:1] in ("+", "-") and re.fullmatch(r"[+-]\d\d:?\d\d", rest):
+            offset = datetime.timedelta(hours=int(rest[1:3]), minutes=int(rest[-2:]))
+            when = when.replace(tzinfo=datetime.timezone(-offset if rest[0] == "-" else offset))
+        elif rest:
+            return None
+        elif zone is not None:
+            when = when.replace(tzinfo=zoneinfo.ZoneInfo(zone))
+        return instant(when)
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 #: How every time TagPup records is spelled: local time, "YYYY-MM-DD HH:MM:SS".

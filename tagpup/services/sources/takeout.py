@@ -21,8 +21,8 @@ without a file, are each reported (`Reading.unpaired_files`, `unpaired_sidecars`
 
 **Exif wins.** An item's date taken, place and description are the file's own fields where it holds them, read by the
 library's own reader (field_values.Fields.whole: one record shape, never ExifTool), and the JSON's only where it holds
-none; `taken_from` and the others say which. A date the file holds with no zone (EXIF's DateTimeOriginal) is read as
-this PC's local time, as the library reads a clip's UTC header date (core.dates); a JSON's photoTakenTime is UTC.
+none; `taken_from` and the others say which. A date the file holds with no zone (EXIF's DateTimeOriginal) is read in
+the zone `read` is given, else as this PC's local time (core.dates.instant_of); a JSON's photoTakenTime is UTC.
 
 **How it fails.** A part that is no whole archive (cut short, corrupt) is named in `problems` and the rest read; a tgz cut
 short keeps what was read before the cut; a file whose bytes fail their CRC is named and left out; a JSON that does not
@@ -57,7 +57,6 @@ YEAR_FOLDER = re.compile(r"^Photos from \d{4}$")
 FROM_FILE, FROM_SIDECAR = "file", "takeout_json"
 
 _COUNTER = re.compile(r"^(.*)\((\d+)\)$")
-_EXIF_TIME = re.compile(r"^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?$")
 _PIECE = 1 << 20
 
 
@@ -200,31 +199,6 @@ def pair(files, sidecars):
     return paired
 
 
-def _instant(when):
-    return when.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _file_instant(value):
-    """A date the file holds ("2019:07:14 10:22:31", a zone after it or none: this PC's local time) as a UTC instant;
-    None for one that is not a date."""
-    found = _EXIF_TIME.match(str(value or "").strip())
-    if not found:
-        return None
-    try:
-        when = datetime.datetime(*(int(part) for part in found.groups()[:6]))
-        zone = found.group(7)
-        if zone:
-            if zone == "Z":
-                when = when.replace(tzinfo=datetime.timezone.utc)
-            else:
-                sign = -1 if zone[0] == "-" else 1
-                hours, minutes = int(zone[1:3]), int(zone[-2:])
-                when = when.replace(tzinfo=datetime.timezone(sign * datetime.timedelta(hours=hours, minutes=minutes)))
-        return _instant(when)
-    except (ValueError, OverflowError, OSError):
-        return None
-
-
 def _sidecar_of(folder, name, where, data):
     """A _Sidecar of a JSON's bytes; None for a JSON that is no sidecar (an album's metadata.json, the export's other
     lists); raises ValueError for one that does not parse."""
@@ -235,7 +209,7 @@ def _sidecar_of(folder, name, where, data):
     try:
         seconds = int((held.get("photoTakenTime") or {}).get("timestamp") or 0)
         if seconds > 0:
-            taken = _instant(datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc))
+            taken = dates.instant(datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc))
     except (TypeError, ValueError, OverflowError, OSError, AttributeError):
         taken = None
     latitude = longitude = None
@@ -412,9 +386,9 @@ class Reading:
     `problems` (a part or a file not read, a JSON that does not parse: each a sentence naming it), `unpaired_files` and
     `unpaired_sidecars` (where each is), `not_kept` (where each file of a kind the library keeps no row of is), and
     `first_taken`, `last_taken` (the span of the items yielded, UTC instants)."""
-    def __init__(self, parts, work):
+    def __init__(self, parts, work, zone=None):
         self._parts = [_part(path) for path in parts]
-        self._work = work
+        self._work, self._zone = work, zone
         self._scratch = None
         self.problems, self.unpaired_files, self.unpaired_sidecars, self.not_kept = [], [], [], []
         self.first_taken = self.last_taken = None
@@ -539,7 +513,7 @@ class Reading:
         record = reader.whole([path])[0]
         unread = record.get("read_error") or record.get("unread")
         raw = {} if unread else record.get("raw_metadata") or {}
-        taken = _file_instant(dates.date_taken(raw, None, kind))
+        taken = dates.instant_of(dates.date_taken(raw, None, kind), self._zone)
         latitude, longitude = (_degrees(raw.get("Composite:GPSLatitude")),
                                _degrees(raw.get("Composite:GPSLongitude")))
         description = fields.description_of(raw)
@@ -585,9 +559,10 @@ def _degrees(value):
         return None
 
 
-def read(parts, work):
+def read(parts, work, zone=None):
     """The items of a Google Takeout export (a Reading: iterate it once), from `parts`: its `.zip` or `.tgz` parts, or the
     folders they were unpacked into, in any order. `work`, a folder of this PC's the caller owns: each item of an archive
     is copied there while it is looked at (Item.path), removed when the next is asked for or the reading ends; an
-    unpacked item's path is its own file, never written."""
-    return Reading(list(parts), work)
+    unpacked item's path is its own file, never written. `zone`, the gathering's (an IANA name): a date a file holds
+    with no zone is read in it; None, this PC's local time (dates.instant_of)."""
+    return Reading(list(parts), work, zone)
