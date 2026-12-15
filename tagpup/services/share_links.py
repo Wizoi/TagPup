@@ -158,13 +158,20 @@ def _file(data_folder):
     return collections_store.file_in(data_folder)
 
 
+def _held(shared):
+    """Of `shared`, [(photo id, document id)] as photos.shared_photos answers them, those a link can hold: each with a
+    document id (a link's item is checked by it; a photo the index has given none yet is left out). The one rule of what
+    a link holds, for what it freezes (_frozen) and what Update link would add (of_collection)."""
+    return [(photo_id, document) for photo_id, document in shared if document]
+
+
 def _frozen(library, owner, collection_id):
     """[(photo id, document id)] a link of the collection holds now: its photos the hidden tag does not withhold, each
     with the document id its row holds (a link's item is checked by it; a photo the index has given none yet is left
     out). Refused(NOTHING_TO_SHARE) for none, Refused(NO_IDENTITY) when only photos of no document id are left."""
     shared = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id,
                                                                 library_settings.family_withheld(library)))
-    frozen = [(photo_id, document) for photo_id, document in shared if document]
+    frozen = _held(shared)
     if not frozen:
         raise Refused(NO_IDENTITY if shared else NOTHING_TO_SHARE)
     return frozen
@@ -214,7 +221,9 @@ def update(library, share_id, asker):
     each item whose photo changed are dropped. NotFound for a link of another library, another's, or none; Refused(link_tokens.ENDED) for one
     that ended (its collection deleted among them), before or while the photos were read; Refused(NOTHING_TO_SHARE),
     the link left as it was, for a
-    collection that holds no photo to share now. Two at once are one after the other: the second changes nothing."""
+    collection that holds no photo to share now, Refused(NO_IDENTITY) for one whose photos have no document id yet: a
+    photo of none is left out (_held), so `count` can be smaller than the collection. Two at once are one after the
+    other: the second changes nothing."""
     if not link_tokens.an_id(share_id):
         raise NotFound(link_tokens.NO_SUCH)
     row = collections_store.read(collections.file_of(library), lambda cursor: store.by_id(cursor, share_id))
@@ -246,7 +255,8 @@ def of_collection(library, owner, collection_id, ids):
     """{id, made_at, expires_at, title, passcode, show_name, updated_at, count, new} of the newest live link of the
     owner's collection in `library`, or None: `new`, how many of `ids` -- the collection's photos as its page has just
     resolved them (collections.opened) -- Update link would add: those the link does not hold, asked again only for
-    the hidden tag and for being photos, not clips. One read of the link's photo ids; no second resolve."""
+    the hidden tag, for being photos, not clips, and for a document id (_held). One read of the link's photo ids; no
+    second resolve."""
     def read(cursor):
         row = store.live_of(cursor, owner, library.file_key, collection_id, link_tokens.text(_now()))
         return (row, store.photo_ids_of(cursor, row[0])) if row is not None else (None, set())
@@ -256,7 +266,7 @@ def of_collection(library, owner, collection_id, ids):
     unheld = [photo_id for photo_id in ids if photo_id not in held]
     if unheld:
         kept = collections.holding(library, owner, collection_id, unheld, library_settings.family_withheld(library))
-        unheld = [photo_id for photo_id, _document in photos.shared_photos(library, [i for i in unheld if i in kept])]
+        unheld = [photo_id for photo_id, _document in _held(photos.shared_photos(library, [i for i in unheld if i in kept]))]
     return {"id": row[0], "made_at": row[1], "expires_at": row[2], "title": row[3], "passcode": bool(row[4]),
             "show_name": bool(row[5]), "updated_at": row[6], "count": row[7], "new": len(unheld)}
 

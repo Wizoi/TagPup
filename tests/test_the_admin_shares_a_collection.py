@@ -171,6 +171,15 @@ class TheAdminSharesACollection(PublicLinks):
         status, said = self.make(collection=only)
         self.assertEqual((400, share_links.NO_IDENTITY), (status, said.get("error")))
 
+    def test_a_photo_of_no_document_id_dropped_into_a_shared_folder_is_never_told_new(self):
+        status, made = self.make(collection=self.shore_kept)
+        self.assertEqual(200, status, made)
+        super(PublicLinks, self).add_photo("Shore/driftwood.jpg", {})   # as the indexer stores one with no DocumentID
+        self.assertEqual(0, self.link_of(self.shore_kept)["new"], "Update link would add nothing")
+        status, updated = self.update(made["id"])
+        self.assertEqual((200, 0), (status, updated.get("added")))
+        self.assertEqual(0, self.link_of(self.shore_kept)["new"])
+
     def test_two_update_presses_at_once_are_one_after_the_other(self):
         _token, made = self.link(collection=self.shore_kept)
         self.add_photo("Shore/kite.jpg", {})
