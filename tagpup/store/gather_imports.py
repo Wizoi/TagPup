@@ -54,8 +54,9 @@ def approved(conn, gathering_id):
 
 
 def state(conn, candidate_id):
-    """(status, import_name, imported_photo_id) of the candidate as it is now; None when there is no such candidate."""
-    return conn.execute("SELECT status, import_name, imported_photo_id FROM candidates WHERE id = ?",
+    """(status, import_name, imported_photo_id, import_copied) of the candidate as it is now; None when there is no
+    such candidate."""
+    return conn.execute("SELECT status, import_name, imported_photo_id, import_copied FROM candidates WHERE id = ?",
                         (candidate_id,)).fetchone()
 
 
@@ -63,11 +64,17 @@ def placing(conn, candidate_id, name, was=None):
     """Record `name` as the name in its folder that the approved, unplaced candidate's import places it at, where its
     recorded name is still `was` (None: none yet). The name recorded now -- another import's, when it recorded one
     first -- or None when the candidate is no longer approved and unplaced."""
-    conn.execute("UPDATE candidates SET import_name = ? WHERE id = ? AND status = ? AND imported_photo_id IS NULL"
-                 " AND import_name IS ?", (name, candidate_id, gather.APPROVED, was))
+    conn.execute("UPDATE candidates SET import_name = ?, import_copied = 0 WHERE id = ? AND status = ?"
+                 " AND imported_photo_id IS NULL AND import_name IS ?", (name, candidate_id, gather.APPROVED, was))
     found = conn.execute("SELECT import_name FROM candidates WHERE id = ? AND status = ? AND imported_photo_id IS NULL",
                          (candidate_id, gather.APPROVED)).fetchone()
     return found[0] if found else None
+
+
+def copied(conn, candidate_id, name):
+    """Record that the candidate's import renamed its copy into place at its recorded `name`: a file there is its own
+    from now on, whatever it holds."""
+    conn.execute("UPDATE candidates SET import_copied = 1 WHERE id = ? AND import_name = ?", (candidate_id, name))
 
 
 def placed(conn, candidate_id, library, photo_id, was=None):
@@ -114,15 +121,22 @@ def provenance_of(conn, library, photo_id):
                         " WHERE library = ? AND photo_id = ? ORDER BY photographer DESC, id", (library, photo_id)).fetchall()
 
 
-def unwanted(conn, held_names):
-    """The names among `held_names` that no candidate wants any more (_WANTING): the held files to remove."""
-    names = sorted(set(held_names))
+def unwanted(conn, held_names, settled=()):
+    """The names among `held_names` that no candidate wants any more (_WANTING), the candidates `settled` aside (a kept
+    candidate's duplicates, once it is imported): the held files to remove."""
+    names, settled = sorted(set(held_names)), list(settled)
     if not names:
         return []
     wanted = {name for name, in conn.execute(
-        "SELECT DISTINCT sha256 FROM candidates WHERE sha256 IN (%s) AND status IN (?, ?, ?)" % ",".join("?" * len(names)),
-        names + list(_WANTING))}
+        "SELECT DISTINCT sha256 FROM candidates WHERE sha256 IN (%s) AND status IN (?, ?, ?) AND id NOT IN (%s)"
+        % (",".join("?" * len(names)), ",".join("?" * len(settled))), names + list(_WANTING) + settled)}
     return [name for name in names if name not in wanted]
+
+
+def duplicates_of(conn, candidate_id):
+    """[(id, held_name)] of the candidates found duplicates of `candidate_id` (its stack)."""
+    return conn.execute("SELECT id, held_name FROM candidates WHERE duplicate_of = ? AND status = ?",
+                        (candidate_id, gather.DUPLICATE)).fetchall()
 
 
 def held_names_of(conn, candidate_ids):

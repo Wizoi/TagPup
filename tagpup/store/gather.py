@@ -36,7 +36,8 @@ What each table holds (wave 2 adds functions over them, never tables):
   into the file. `original_name` is the name it was sent under, `file_name` that name made one Windows takes (the
   sent name's characters Windows refuses replaced, tagpup.core.renaming.safe_file_name). `import_name` is the name
   in the event folder its import chose, recorded before its copy (placing), so an import cut off at any step carries it
-  on at that name. An imported one names the library and the photo row it became. A candidate's status is changed
+  on at that name; `import_copied` says its import renamed its copy there, so a file at that name is its own whatever
+  it holds now. An imported one names the library and the photo row it became. A candidate's status is changed
   only through set_status, which refuses to move one out of APPROVED once its import has recorded a name, but for the
   import itself: its file may be in the folder, and only the import ends it.
 - `connected_accounts`: an admin's (`owner_person_id`) connection to a service, whose account it is (a person of the
@@ -140,6 +141,7 @@ _TABLES = (
            original_name TEXT,
            file_name TEXT,
            import_name TEXT,
+           import_copied INTEGER NOT NULL DEFAULT 0 CHECK (import_copied IN (0, 1)),
            sha256 TEXT NOT NULL,
            size INTEGER NOT NULL,
            kind TEXT NOT NULL CHECK (kind IN ('photo', 'video')),

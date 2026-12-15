@@ -283,6 +283,15 @@ class AnImportCutOffIsCarriedOnAtItsName(AGathering):
         self.assert_one_file(photo, "IMG_1102.jpg")
         self.assertEqual(["Trips/Harbour"], photo_rows.read_whole([os.path.join(self.folder, "IMG_1102.jpg")])[0]["tags"])
 
+    def test_a_copy_written_by_another_program_before_its_row_is_adopted(self):
+        photo = self.take_in(self.sent_photo("IMG_1105.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("ensure_row", photos)
+        write_outside(os.path.join(self.folder, "IMG_1105.jpg"), {"XMP:Title": "Edited meanwhile"})
+        again = self.import_now()
+        self.assertEqual(1, again.changed, again)
+        self.assert_one_file(photo, "IMG_1105.jpg")
+
     def test_a_placed_file_gone_is_placed_again_at_its_name(self):
         photo = self.take_in(self.sent_photo("IMG_1103.jpg"))
         self.approve(photo, ["Trips/Harbour"])
@@ -316,6 +325,23 @@ class AnImportCutOffIsCarriedOnAtItsName(AGathering):
         again = self.import_now()
         self.assertEqual(1, again.changed, again)
         self.assert_one_file(photo, "IMG_1104.jpg")
+
+
+class AStackKeptAndImported(AGathering):
+
+    def test_its_duplicates_held_files_go_with_it(self):
+        kept = self.take_in(self.sent_photo("IMG_1601.jpg", shade=(10, 20, 30)))
+        other = gather.write(self.gather_path, lambda conn: gather.add_contributor(
+            conn, self.gathering, "Ida Marsh", "drop", AT))
+        with open(self.sent_photo("IMG_1602.jpg", shade=(12, 20, 30)), "rb") as handle:
+            near = gather_import.take_in(self.gather_path, self.gathering, other, "drop", io.BytesIO(handle.read()),
+                                         "IMG_1602.jpg", at=AT).details["candidate"]
+        gather.write(self.gather_path, lambda conn: conn.execute(   # the duplicate check (F3) stacks it under the kept
+            "UPDATE candidates SET status = ?, duplicate_of = ? WHERE id = ?", (gather.DUPLICATE, kept, near)))
+        self.approve(kept)
+        self.assertEqual(2, len(self.held()))
+        self.assertEqual(1, self.import_now().changed)
+        self.assertEqual([], self.held())
 
 
 class TwoImportsAtOnce(AGathering):

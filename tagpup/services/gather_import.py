@@ -278,7 +278,7 @@ def _place(library, gather_path, folder, candidate, indexing):
         found = gather.read(gather_path, lambda conn: gather_imports.state(conn, candidate.id), None)
         if found is None or found[0] != gather.APPROVED:
             raise _Settled(SETTLED)
-        _status, candidate.import_name, candidate.photo_id = found
+        _status, candidate.import_name, candidate.photo_id, candidate.copied = found
         if indexing is not None and indexing.covering(folder):
             raise _Stopped(INDEXED_NOW)
         if candidate.photo_id is not None:
@@ -316,7 +316,7 @@ def _placed_now(library, gather_path, folder, candidate):
     target, mine = None, False
     if candidate.import_name:
         target = os.path.join(paths.stored(folder), candidate.import_name)
-        mine = _at(target, candidate)
+        mine = _at(target, candidate, renamed=candidate.copied)
         if mine is None and candidate.photo_id is None:
             target = None   # another file came to a name nothing was placed at: a free name instead
         elif mine is None:
@@ -335,6 +335,7 @@ def _placed_now(library, gather_path, folder, candidate):
     copied = False
     if not mine:
         copied = _copy(gather_path, target, candidate)
+        gather.write(gather_path, lambda conn: gather_imports.copied(conn, candidate.id, candidate.import_name))
     photo_id = db.write_with_connection(library.path, lambda conn: photos.ensure_row(
         conn, target, kind=images.kind_of(target) or candidate.kind), label="an imported file's row")
     if photo_id == candidate.photo_id or gather.write(gather_path, lambda conn: gather_imports.placed(
@@ -369,12 +370,15 @@ def _copy(gather_path, target, candidate):
     return True
 
 
-def _at(target, candidate):
-    """What is at `target`: False for nothing, True for a file of the candidate's held bytes, None for another file.
+def _at(target, candidate, renamed=False):
+    """What is at `target`: False for nothing, True for a file of the candidate's held bytes -- or any file, when its
+    import `renamed` its copy there (written since by another program, it is still its own) -- None for another file.
     Raises _Stopped for a share that did not answer, _NotNow for a file that could not be read: neither is nothing."""
     stamp = shares.stamp_of(target)
     if stamp is None:
         return False
+    if renamed and isinstance(stamp, tuple):
+        return True
     if stamp is shares.UNANSWERED:
         raise _Stopped(COPY_FAILED % "the share did not answer")
     if stamp is shares.CANNOT_READ:
@@ -464,12 +468,14 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
 
 
 def _ended(gather_path, candidate, at):
-    """Step 3: the placed `candidate` imported with its provenance, and its held file removed in that transaction when
-    no other candidate wants it. False when another import ended it first."""
+    """Step 3: the placed `candidate` imported with its provenance, and its held file and those of its duplicates (its
+    stack) removed in that transaction when no other candidate wants them. False when another import ended it first."""
     def work(conn):
+        stack = gather_imports.duplicates_of(conn, candidate.id)
         if not gather_imports.imported(conn, candidate.id, at):
             return False
-        for name in gather_imports.unwanted(conn, [candidate.held_name]):
+        for name in gather_imports.unwanted(conn, [candidate.held_name] + [held for _id, held in stack],
+                                            settled=[each for each, _held in stack]):
             holding.remove(holding_folder(gather_path), name)
         return True
     return gather.write(gather_path, work)
