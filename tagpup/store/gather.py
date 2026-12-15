@@ -29,7 +29,10 @@ What each table holds (wave 2 adds functions over them, never tables):
   the source they sent through, and the connected account it came through, if any.
 - `candidates`: one file a source sent, in the holding area under `held_name`, by its content's SHA-256, until it is
   approved, rejected, imported or found a duplicate: of another candidate (`duplicate_of`) or of a photo the library
-  has (`duplicate_of_photo_id`, of the gathering's library). A remote id (the service's id of the item) is once per
+  has (`duplicate_of_photo_id`, of the gathering's library); a photo like others taken a moment apart is stacked
+  with them (`stack`, the id of the stack's larger original; each member stays as it was, for the owner to keep one or
+  more). Its settle keeps its upright size, its picture's signature (empty: a file that did not decode) and its
+  fingerprint's hash (tagpup.services.gather_duplicates). A remote id (the service's id of the item) is once per
   gathering, source and account (`account_id` 0: none); `taken_at` is a UTC instant and `taken_from` what it was read
   from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
   (a JSON list of full tag paths), title and caption the owner gave it in review are held here until its import writes them
@@ -150,10 +153,13 @@ _TABLES = (
            taken_from TEXT,
            width INTEGER,
            height INTEGER,
+           signature BLOB,
+           fingerprint BLOB,
            status TEXT NOT NULL DEFAULT 'pending'
                CHECK (status IN ('pending', 'approved', 'rejected', 'imported', 'duplicate')),
            duplicate_of INTEGER REFERENCES candidates(id),
            duplicate_of_photo_id INTEGER,
+           stack INTEGER REFERENCES candidates(id),
            compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1)),
            tags TEXT,
            title TEXT,
@@ -169,6 +175,7 @@ _TABLES = (
            WHERE remote_id IS NOT NULL""",
     "CREATE INDEX candidates_by_contributor ON candidates(contributor_id)",
     "CREATE INDEX candidates_by_duplicate ON candidates(duplicate_of) WHERE duplicate_of IS NOT NULL",
+    "CREATE INDEX candidates_by_stack ON candidates(stack) WHERE stack IS NOT NULL",
     """CREATE INDEX candidates_by_import ON candidates(imported_library, imported_photo_id)
            WHERE imported_photo_id IS NOT NULL""",
     """CREATE TABLE provenance (

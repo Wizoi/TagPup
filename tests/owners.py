@@ -125,6 +125,13 @@ SCENARIOS = {
             "written; a name holding ? | : or a device's name is made one Windows takes, the name as sent kept; a file "
             "sent again after its import is not held again; a folder renamed away is refused in one sentence; a name "
             "taken gets a suffix."),
+    "F19": ("files", "Guests and the owner's accounts send an event's photos in: one photo sent at full size and "
+            "compressed, in either order, is stacked, the larger first, each copy waiting for review with its own; two "
+            "frames of a burst stay two, stacked; the same file sent twice is one candidate, its senders listed once a "
+            "person; a pick of a photo the library has is never imported again and its sender credited on the photo "
+            "once, with the library's DocumentID; a clip or a file cut short is not decoded again; an item picked again "
+            "later is not fetched; two arrivals settled in either order make one stack; a library unreadable stops the "
+            "check."),
     "C1": ("media", "A clip in a folder is indexed as a row of kind video, dated by its XMP dates first, then its QuickTime ones, its vector made of its frames after the photos; the owed scan never queues it again, the folder view lists it beside its photos, and the photos beside it are indexed as before; sync follows a clip moved or renamed and reads again one whose copy went on; a clip cut short is a row never decoded, tried again by every index; an index stopped part-way makes the rest next time; two libraries holding one folder of clips keep their own rows."),
     "C2": ("media", "A clip's tags and title are written in place into its XMP, never by ExifTool's rewrite: a selection of photos and clips tagged writes both, a clip the patch cannot place is refused before anything is written, a cleared title frees its QuickTime title and its undo gives it back, a tag save undone from History puts its XMP back; a clip's Windows Tags moved into its XMP free its Windows Xtra in the same patch, a second move and a clip with no Windows Tags write nothing, and its undo gives the Xtra back; the one-time move over a library (a dry run reads and writes nothing, nor settles a change left half done; --apply refused while the app runs, --limit, Ctrl+C and a re-run continuing, a clip open in a player refused while the others go, a share away left for the next run, a tag not in the tree left as it is, the tags a clip holds kept); a write cut short is settled by its bytes at the next start (written again, cut back, recorded, or a conflict), two writes of one clip run one after the other, and the player streams it at its new size; a turn naming a clip, or a time shift over its folder, leaves its file as it was with a sentence, the photos beside it written."),
     "C3": ("media", "A clip of a folder the library holds is Smart Renamed with the photos (a day's selection, its button, a Save after its title), the name it had kept first in its XMP, undone from History; a clip the patch cannot place keeps its name with a sentence while the photos beside it are renamed, a rename stopped part-way and run again renames with the names kept, a second library finds it by the name it kept, and a clip of a folder the library does not hold keeps its name."),
@@ -515,6 +522,7 @@ _SCENARIO_FILES = {
     "F16": "scenario-writing-a-caption-beside-the-title",
     "F17": "test_gathered_files_imported_into_the_event_folder",
     "F18": "test_a_google_takeout_read_with_its_sidecars",
+    "F19": "test_gathered_duplicates_are_stacked_and_credited",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
         "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "
@@ -958,7 +966,7 @@ _SIZES = {
         "test_smart_rename_one_photo test_spec_accuracy test_stale_record_precondition "
         "test_suggest_then_apply_all test_suggest_thread_keeps_its_library test_switching_a_librarys_photo_model "
         "test_sync test_sync_entry_points test_a_tag_typed_into_a_bulk_edit_is_in_the_tree test_tag_a_photo_read_it_back_and_undo "
-        "test_gathered_files_imported_into_the_event_folder "
+        "test_gathered_files_imported_into_the_event_folder test_gathered_duplicates_are_stacked_and_credited "
         "test_tag_tree_edits_are_batches "
         "test_tag_usage_from_photo_tags test_a_tag_merged_through_its_route test_tag_writes_keep_the_index_true test_tagpup_routes "
         "test_tags_are_checked_where_they_are_set test_tags_from_faces test_tags_from_faces_in_a_folder "

@@ -355,8 +355,10 @@ class AStackKeptAndImported(AGathering):
         with open(self.sent_photo("IMG_1602.jpg", shade=(12, 20, 30)), "rb") as handle:
             near = gather_import.take_in(self.gather_path, self.gathering, other, "drop", io.BytesIO(handle.read()),
                                          "IMG_1602.jpg", at=AT).details["candidate"]
-        gather.write(self.gather_path, lambda conn: conn.execute(   # the duplicate check (F3) stacks it under the kept
-            "UPDATE candidates SET status = ?, duplicate_of = ? WHERE id = ?", (gather.DUPLICATE, kept, near)))
+        def found_a_duplicate(conn):   # as the duplicate check (F3) marks one: its status through set_status
+            conn.execute("UPDATE candidates SET duplicate_of = ? WHERE id = ?", (kept, near))
+            self.assertTrue(gather.set_status(conn, near, gather.DUPLICATE))
+        gather.write(self.gather_path, found_a_duplicate)
         self.approve(kept)
         self.assertEqual(2, len(self.held()))
         self.assertEqual(1, self.import_now().changed)
