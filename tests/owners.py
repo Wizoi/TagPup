@@ -100,7 +100,7 @@ SCENARIOS = {
     "F13": ("files", "Every photo file a write marks done or undone leaves one audit record: a patch's header before and after, a rewrite's picture checksum from the picture check, the stamps the write's reply carries; a kill between the file and its row leaves none, and the next start's settle records it, its bytes not seen; a write that fails leaves none; a full disk writes the photo and says the record was not kept; a long save keeps its records a chunk at a time."),
     "F14": ("files", "Once a day each file a write changed since its last review is read through: a picture damaged after its write at a 64-byte stride found damaged once, said with its path and counted by the doctor until a later write's review finds it whole; one reviewed whole not read again until a newer write; a run stopped or killed part way keeps what it reviewed; a share slow to wake is waited for once and every file reviewed; a share asleep or a file busy or renamed is not reached and stays owed; two runs at once, the second refused by the job's claim; an update stops it at its next file; each library reviews its own; a big first day stops at its hour; a file another program changed, its picture as long or not, is changed and decoded, never damaged on its CRC, and tagged by a patch after is decoded, never held to the CRC from before; a clip read through, its boxes walked."),
     "F15": ("files", "A library read before reads were by grouped names alone, and one read since, read alike: an old row (each field grouped and again bare, as the rows read before 2026-11-29 held them) and a new read of the same photo and clip give the page and the gear search the same date, title, captions, tags, DocumentID, camera and lens, and so does a library of both (an index stopped part way); a clip's title and camera in QuickTime alone and a photo's camera in XMP alone are read by name; Smart Rename and the caption check read a clip's QuickTime title by field; a bulk tag, a save and its undo on an old row leave every reader as a fresh read."),
-    "F17": ("files", "The owner hands over a Google Takeout export (its zip or tgz parts, or the folder they were unpacked "
+    "F18": ("files", "The owner hands over a Google Takeout export (its zip or tgz parts, or the folder they were unpacked "
             "into): each photo and video comes out once, paired with its JSON under each of Google's names, an album's "
             "copy noted on the year folder's item, its date, place and description the file's own where it holds "
             "them and the JSON's only where not; a part cut short or a file failing its check is named and the rest "
@@ -490,7 +490,7 @@ _SCENARIO_FILES = {
     "F14": "test_a_daily_review_of_what_writes_changed",
     "F15": "test_a_library_read_by_grouped_names",
     "F16": "scenario-writing-a-caption-beside-the-title",
-    "F17": "test_a_google_takeout_read_with_its_sidecars",
+    "F18": "test_a_google_takeout_read_with_its_sidecars",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
         "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "

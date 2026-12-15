@@ -1,6 +1,6 @@
 """The owner hands TagPup a Google Takeout export of Google Photos, as Google gives it (the .zip or .tgz parts, or the
 folder they were unpacked into), and each photo and video comes out once, with the date, place and description it was
-taken with: the file's own where it holds them, the JSON beside it only where it does not (F17;
+taken with: the file's own where it holds them, the JSON beside it only where it does not (F18;
 tagpup.services.sources.takeout; docs/plans/event-gathering.md, T1).
 
 The export is built here, small and synthetic (fictional names, tiny JPEGs made with Pillow, a clip made of its boxes as
