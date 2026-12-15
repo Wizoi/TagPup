@@ -504,8 +504,6 @@ NOT_MADE = "not there now"
 NO_TIME = (1980, 1, 1, 0, 0, 0)
 ONE_DOWNLOAD = "A download of yours is under way: when it has finished, ask again."
 MANY_DOWNLOADS = "Many downloads are under way just now. Try again in a few minutes."
-#: What a ZIP's name may not hold on Windows, where it is saved.
-_NOT_IN_A_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 #: Whose ZIP is being sent (one at a time each, docs/plans/albums.md A-3): a person's login, a link visitor's address;
 #: held in this process alone, so a restart frees it with the download it cut.
 _sending = set()
@@ -543,7 +541,7 @@ def download(title, chunks, key, most=None):
             chunks.close()
             raise Refused(refused)
         _sending.add(key)
-    return Download((_NOT_IN_A_NAME.sub("", title).strip(" .") or "Album") + ".zip", chunks, key)
+    return Download((renaming.safe_file_name(title, spare=len(".zip")) or "Album") + ".zip", chunks, key)
 
 
 class _Sink:
