@@ -43,6 +43,7 @@ from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import oauth_clients  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
@@ -909,10 +910,10 @@ class TheProviderAndItsSecret(GoogleDoor):
 
     def test_the_file_is_made_only_by_the_save(self):
         folder = os.path.dirname(self.accounts)
-        os.remove(oidc.file_of(folder))
+        os.remove(oauth_clients.file_of(folder))
         self.app().test_client().get("/api/signin/providers", base_url=REMOTE)
         self.this_pc().get("/api/accounts/sign-in-providers", base_url="http://localhost")
-        self.assertFalse(os.path.exists(oidc.file_of(folder)))
+        self.assertFalse(os.path.exists(oauth_clients.file_of(folder)))
 
     def test_a_stranger_begins_only_the_limit_of_ceremonies(self):
         browser = self.app().test_client()
