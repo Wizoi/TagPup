@@ -62,6 +62,10 @@ SCENARIOS = {
             "the hidden tag; a draft the owner's alone and 404 to family; another library's or person's album 404 as "
             "none; two publishes one album; the collection deleted takes the album while its page is open; a folder "
             "item live; a cover deleted falls back to the first; a role taken away refuses at the next request."),
+    "D16": ("data", "An event gathering's file: made whole by the first gathering, in a folder the library picker "
+            "never offers; a look before then, or at a file gone, unreadable or newer, refused, never empty; a first "
+            "write cut off leaves no schema; two makers at once make it once and both land; an older file brought up "
+            "keeping its rows."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -433,6 +437,7 @@ _SCENARIO_FILES = {
     "D13": "test_signing_in",
     "D14": "test_inviting_a_person",
     "D15": "test_family_see_a_published_album",
+    "D16": "test_an_event_gathering_is_kept_in_its_own_file",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -803,7 +808,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
-        "test_inviting_a_person test_signing_in "
+        "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
