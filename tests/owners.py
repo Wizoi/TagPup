@@ -282,7 +282,8 @@ SCENARIOS = {
             "another page."),
     "V52": ("views", "The owner gathers a wedding and the guests' shots from outside its window are offered as folders: "
             "an afternoon from three guests is one new folder said in the gathering's zone, five photos from one "
-            "person nothing, an afternoon inside a folder's days that folder's, the narrowest of an event's shape; a "
+            "person nothing (one person by drop and by Google is one), an afternoon inside a folder's days that "
+            "folder's, of an event's shape, of two the one taken nearest; a "
             "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
             "never; another library's gathering refused."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
