@@ -25,8 +25,8 @@ cut at its gaps, a sort and one pass.
 """
 import collections
 import datetime
-import zoneinfo
 
+from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused
 from tagpup.services import library_view
 from tagpup.store import gather
@@ -88,8 +88,8 @@ def _zone(name):
     """The gathering's zone; Refused when this PC has no zone of that name (a Python with no time zone data knows
     none: zoneinfo reads the system's, and Windows keeps none it can read)."""
     try:
-        return zoneinfo.ZoneInfo(name)
-    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return dates.zone_named(name)
+    except ValueError:
         raise Refused("The gathering's time zone, %s, is not one this PC knows." % name) from None
 
 
