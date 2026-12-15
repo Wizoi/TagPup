@@ -204,6 +204,11 @@ NEEDS = {
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
                    "/api/accounts/remove-request /api/accounts/may-share "
                    "/api/accounts/sign-out-everywhere /api/accounts/email", "POST"),
+    # Connected accounts (tagpup.web.connected_routes; docs/plans/event-gathering.md, G1): the admin's at the private
+    # door, never the public one (not registered there, and the admin is capped there); the service's callback is the
+    # browser's navigation back, carrying the admin's session (SameSite=Lax). Each service's client is this PC's alone.
+    **_each(ADMIN, "/api/connected /api/connected/<service>/callback"),
+    **_each(ADMIN, "/api/connected/start /api/connected/sign-in-again /api/connected/remove", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
     **_each(CONTRIBUTE, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
@@ -238,7 +243,9 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                                                 "/api/account/password", "/api/account/sign-out-elsewhere",
                                                 "/passkeys", "/api/passkeys", "/api/passkeys/options",
                                                 "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
-                                                "/api/shares/address", "/api/shares/revoke"]
+                                                "/api/shares/address", "/api/shares/revoke", "/api/connected",
+                                                "/api/connected/<service>/callback", "/api/connected/start",
+                                                "/api/connected/sign-in-again", "/api/connected/remove"]
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 
@@ -746,7 +753,7 @@ def _providers_folder():
     return os.path.dirname(accounts_file())
 
 
-def _same_site_path(text):
+def same_site_path(text):
     """`text` when it is a path of this site (`/...`, never `//` or a backslash, which a browser reads as another
     site, and no control character), else `/`."""
     if (not isinstance(text, str) or not text.startswith("/") or text.startswith("//") or "\\" in text
@@ -758,7 +765,7 @@ def _same_site_path(text):
 def _back_to_sign_in(code, provider, next_path=None):
     """The sign-in page, told to say the sentence of `code` (accounts.SAID) and where to go once signed in."""
     query = {"said": code, "by": provider}
-    if next_path and _same_site_path(next_path) != "/":
+    if next_path and same_site_path(next_path) != "/":
         query["next"] = next_path
     return redirect("/signin?" + urllib.parse.urlencode(query), code=302)
 
@@ -798,7 +805,7 @@ def oidc_start(provider):
         return responses.error(403, NOT_A_NAVIGATION)
     if "invite" in request.args:
         return responses.error(403, INVITE_BY_FORM)
-    return _oidc_start(provider, _same_site_path(request.args.get("next")), request.args.get("keep") == "1", None)
+    return _oidc_start(provider, same_site_path(request.args.get("next")), request.args.get("keep") == "1", None)
 
 
 @routes.post("/api/signin/oidc/<provider>/start")
@@ -883,7 +890,7 @@ def oidc_callback(provider):
             details = result.details if result is not None else {}
             reply = _back_to_sign_in(details.get("said", "failed"), provider, details.get("next"))
         else:
-            reply = _with_session(redirect(_same_site_path(result.details["next"]), code=302), result.details["token"],
+            reply = _with_session(redirect(same_site_path(result.details["next"]), code=302), result.details["token"],
                                   result.details["keep"])
     reply.delete_cookie(OIDC_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return reply

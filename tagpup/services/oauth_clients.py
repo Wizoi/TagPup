@@ -1,0 +1,127 @@
+"""The OAuth clients set on this PC: each service's client id and secret, in a file of their own beside the accounts
+file (PROVIDERS_FILE), written whole and renamed into place, made only by a save.
+
+One client a service, two uses: Google's serves "Continue with Google" (tagpup.web.identity.oidc, which offers only
+the services it has an issuer for) and the connected accounts' Google Photos Picker (tagpup.services.connected_accounts);
+Microsoft's serves the connected accounts alone and is never offered as a sign-in. Set from this PC only (the Users
+view, Settings' Connected accounts). The secret is write-only: `shown` says only whether one is set, and nothing here
+logs it. No environment value is read (owner, 2026-12-12: the environment does not reach an installed server reliably).
+"""
+import json
+import logging
+import os
+import threading
+
+from tagpup.core.result import Unavailable
+
+logger = logging.getLogger(__name__)
+
+#: The file beside the accounts file that holds each service's client id and secret (its name from when it held the
+#: sign-in providers alone).
+PROVIDERS_FILE = "sign-in-providers.json"
+#: The services a client is kept for, and how each is named to a person.
+LABELS = {"google": "Google", "microsoft": "Microsoft"}
+
+NO_SERVICE = "Only Google and Microsoft clients are kept."
+NO_CLIENT_ID = "Paste the client ID %s gave you."
+NO_SECRET = "Paste the client secret %s gave you."
+NOT_A_VALUE = "That is not a client ID or secret: one line, no spaces."
+
+_file_lock = threading.Lock()
+
+
+def file_of(folder):
+    """The clients file in the accounts folder `folder`."""
+    return os.path.join(folder, PROVIDERS_FILE)
+
+
+def _read(folder):
+    """{name: {"client_id", "client_secret"}} of each client set; {} when the file is not there yet."""
+    path = file_of(folder)
+    try:
+        with open(path, encoding="utf-8") as handle:   # unbounded: the home's own settings file, not a photo
+            data = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise Unavailable("the sign-in providers file cannot be read (%s)" % type(e).__name__) from e
+    found = data.get("providers") if isinstance(data, dict) else None
+    if not isinstance(found, dict):
+        raise Unavailable("the sign-in providers file is not one")
+    return {name: {"client_id": entry["client_id"], "client_secret": entry["client_secret"]}
+            for name, entry in found.items() if name in LABELS and isinstance(entry, dict)
+            and isinstance(entry.get("client_id"), str) and isinstance(entry.get("client_secret"), str)}
+
+
+def _write(folder, providers):
+    """The file written whole beside its final name and renamed over it: a crash leaves the old one or the new one."""
+    path = file_of(folder)
+    temporary = "%s.%d.tmp" % (path, os.getpid())
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(temporary, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump({"version": 1, "providers": providers}, handle, indent=2, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except OSError as e:
+        raise Unavailable("the sign-in providers file cannot be written (%s)" % type(e).__name__) from e
+    finally:
+        if os.path.exists(temporary):   # unbounded: the home's own settings file, not a photo
+            os.remove(temporary)
+
+
+def configured(folder):
+    """Each client set on this PC: {name: {"client_id", "client_secret"}}. Unavailable when the file cannot be read."""
+    with _file_lock:
+        return _read(folder)
+
+
+def shown(folder, names=None):
+    """What a page is told of the clients set (of `names`, every service when None): {name: {"client_id",
+    "secret_set"}}, never the secret."""
+    return {name: {"client_id": entry["client_id"], "secret_set": bool(entry["client_secret"])}
+            for name, entry in configured(folder).items() if names is None or name in names}
+
+
+def _value(text):
+    """A pasted value trimmed of the blanks around it; None when what is left is not one line without spaces."""
+    text = text.strip() if isinstance(text, str) else ""
+    return text if len(text) <= 512 and not any(c.isspace() for c in text) else None
+
+
+def save(folder, name, client_id, client_secret):
+    """The service's client id, and its secret when one is given (none given keeps the one set), written: (changed 0
+    or 1, None), or (0, a refusal sentence)."""
+    client_id, client_secret = _value(client_id), _value(client_secret)
+    if not isinstance(name, str) or name not in LABELS:
+        return 0, NO_SERVICE
+    if client_id is None or client_secret is None:
+        return 0, NOT_A_VALUE
+    if not client_id:
+        return 0, NO_CLIENT_ID % LABELS[name]
+    with _file_lock:
+        providers = _read(folder)
+        was = providers.get(name)
+        if not client_secret and not (was and was["client_secret"]):
+            return 0, NO_SECRET % LABELS[name]
+        now = {"client_id": client_id, "client_secret": client_secret or was["client_secret"]}
+        if now == was:
+            return 0, None
+        providers[name] = now
+        _write(folder, providers)
+    logger.info("The %s client is set on this PC.", LABELS[name])
+    return 1, None
+
+
+def remove(folder, name):
+    """The service's client removed: changed 1, or 0 when it was not set."""
+    if not isinstance(name, str) or name not in LABELS:
+        return 0
+    with _file_lock:
+        providers = _read(folder)
+        if providers.pop(name, None) is None:
+            return 0
+        _write(folder, providers)
+    logger.info("The %s client is removed on this PC.", LABELS[name])
+    return 1
