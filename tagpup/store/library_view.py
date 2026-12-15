@@ -1197,14 +1197,31 @@ def recent_folders(conn, limit, offset=0, among=None):
     seen = seen[offset:offset + limit]
     if not seen:
         return [], more
-    extra, params = withheld_where(conn)
-    marks = _marks(seen)
-    counted = {row[0]: row for row in conn.execute(
-        "SELECT f.id, f.path, f.name, COUNT(*), MAX(p.taken), MIN(p.taken) FROM folders f"
-        " JOIN photo_folder pf ON pf.folder_id = f.id JOIN photos p ON p.id = pf.photo_id"
-        " WHERE f.id IN (%s)%s GROUP BY f.id" % (marks, extra), tuple(seen) + params)}
+    counted = {row.id: row for row in _folder_spans(conn, "f.id IN (%s)" % _marks(seen), tuple(seen))}
     rows = store_roots.natives(conn, [counted[folder_id] for folder_id in seen], 1)
     return [RecentFolder(*row) for row in rows], more
+
+
+def _folder_spans(conn, which, params):
+    """[RecentFolder] of the folders `which` (a clause on `f`) names, in one statement: each one's count of photos held
+    directly and its newest and oldest Date Taken (photos.taken; MIN and MAX leave the undated out), its path as the
+    library holds it. The one reading of a folder's dates: Recent's (recent_folders) and the time clusters'
+    (folders_taken_within). On a viewer's connection (withhold) the photos it withholds are in no count or date."""
+    extra, more = withheld_where(conn)
+    return [RecentFolder(*row) for row in conn.execute(
+        "SELECT f.id, f.path, f.name, COUNT(*), MAX(p.taken), MIN(p.taken) FROM folders f"
+        " JOIN photo_folder pf ON pf.folder_id = f.id JOIN photos p ON p.id = pf.photo_id"
+        " WHERE %s%s GROUP BY f.id" % (which, extra), tuple(params) + more)]
+
+
+def folders_taken_within(conn, first, before):
+    """[RecentFolder] of every folder holding a photo taken from `first` up to `before` (photos.taken's spelling,
+    "2026:11:22 00:00:00"; `before` not included), each with its whole count and dates, not those of the span alone, its
+    path as the library holds it (paths' row form, as a gathering names its folder): the folders a gathering's time
+    clusters may be offered to (tagpup.services.gather_clusters). In one statement, however many folders the span
+    touches: the span read by a SEARCH of idx_photos_taken, each folder's photos by idx_photo_folder_folder."""
+    return _folder_spans(conn, "f.id IN (SELECT pf2.folder_id FROM photos p2 JOIN photo_folder pf2"
+                               " ON pf2.photo_id = p2.id WHERE p2.taken >= ? AND p2.taken < ?)", (first, before))
 
 
 def folders(conn):
