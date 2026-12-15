@@ -76,7 +76,7 @@ Verdict = collections.namedtuple("Verdict", "kind candidates photo")
 Resolved = collections.namedtuple("Resolved", "kept duplicates credited stacked")
 #: One sender of a file the import writes into the library: a provenance row's own columns.
 Sender = collections.namedtuple("Sender", "candidate_id gathering_id contributor_id source remote_id original_name "
-                                          "received_at photographer")
+                                          "received_at photographer person_id")
 
 _TAKEN_AT = "%Y-%m-%dT%H:%M:%SZ"   # a candidate's taken_at, UTC (gather)
 _TAKEN = "%Y:%m:%d %H:%M:%S"       # a photo's taken, as the library holds it (dates.date_taken), its offset after
@@ -200,7 +200,7 @@ def resolve(conn, candidate_id, verdict):
         photo_id = verdict.photo
         if not store.mark_in_library(conn, candidate_id, photo_id):
             return Resolved(None, (), 0, ())
-        credited = store.credit(conn, row.library, photo_id, row)
+        credited = store.credit(conn, row.library, photo_id, [_sender_of(row)])
         return Resolved(None, (candidate_id,), credited, ())
     if verdict.kind == NEAR:
         members = store.stacked_with(conn, verdict.candidates + (candidate_id,))
@@ -215,7 +215,7 @@ def resolve(conn, candidate_id, verdict):
     store.mark_duplicate(conn, candidate_id, kept.id)
     credited = 0
     if kept.status == gather.IMPORTED:   # in_library did not find its photo: one of no Date Taken
-        credited = store.credit(conn, kept.imported_library, kept.imported_photo_id, row)
+        credited = store.credit(conn, kept.imported_library, kept.imported_photo_id, [_sender_of(row)])
     return Resolved(kept.id, (candidate_id,), credited, ())
 
 
@@ -253,13 +253,19 @@ def senders(cur, kept_id):
         who = ("person", sender.person_id) if sender.person_id is not None else ("contributor", sender.contributor_id)
         if who not in listed:
             listed.add(who)
-            found.append(Sender(*sender[:-1], photographer=int(sender.candidate_id == kept_id)))
+            found.append(Sender(*sender[:-1], photographer=int(sender.candidate_id == kept_id),
+                                person_id=sender.person_id))
     return found
 
 
 def credit_import(conn, kept_id, library, photo_id):
     """Write the provenance of the photo `photo_id` of `library` that the candidate `kept_id` became, in the import's
-    transaction of the gather file (tagpup.services.gather_import): its `senders`. The rows written."""
-    found = senders(conn, kept_id)
-    store.add_senders(conn, library, photo_id, found)
-    return len(found)
+    transaction of the gather file (tagpup.services.gather_import): its `senders`, once a person as a copy's
+    credit is (store.credit). The rows written."""
+    return store.credit(conn, library, photo_id, senders(conn, kept_id))
+
+
+def _sender_of(row):
+    """The Sender of the Candidate `row`, a duplicate of a photo the library has: never its photographer."""
+    return Sender(row.id, row.gathering_id, row.contributor_id, row.source, row.remote_id, row.original_name,
+                  row.created_at, 0, row.person_id)

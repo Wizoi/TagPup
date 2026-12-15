@@ -103,28 +103,25 @@ def mark_duplicate(conn, candidate_id, kept_id):
     gather.set_status(conn, candidate_id, gather.DUPLICATE)
 
 
-def add_senders(conn, library, photo_id, senders):
-    """Add the senders `senders` (gather_duplicates.Sender) to the provenance of the photo `photo_id` of `library`."""
-    conn.executemany(
-        "INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, candidate_id, source, remote_id,"
-        " original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [(library, photo_id, sender.gathering_id, sender.contributor_id, sender.candidate_id, sender.source,
-          sender.remote_id, sender.original_name, sender.received_at, sender.photographer) for sender in senders])
-
-
-def credit(conn, library, photo_id, sender):
-    """Add the Candidate `sender`'s sender to the provenance of the photo `photo_id` of `library`, not as its
-    photographer, once a person: by their person id, else (a name typed at the drop page) by the contributor. 1 when
-    added, 0 when they were there."""
-    if conn.execute("SELECT 1 FROM provenance v JOIN contributors p ON p.id = v.contributor_id"
-                    " WHERE v.library = ? AND v.photo_id = ? AND (v.contributor_id = ? OR p.person_id = ?)",
-                    (library, photo_id, sender.contributor_id, sender.person_id)).fetchone():
-        return 0
-    conn.execute("INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, candidate_id,"
-                 " source, remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                 (library, photo_id, sender.gathering_id, sender.contributor_id, sender.id, sender.source,
-                  sender.remote_id, sender.original_name, sender.created_at))
-    return 1
+def credit(conn, library, photo_id, senders):
+    """Add each of `senders` (gather_duplicates.Sender) to the provenance of the photo `photo_id` of `library`, once a
+    person: by their person id, else (a name typed at the drop page) by the contributor. One there already is left,
+    but for the photographer, who takes the place of their row there (a copy credited before the import ended). The
+    rows added."""
+    added = 0
+    for sender in senders:
+        there = conn.execute("SELECT v.id, v.photographer FROM provenance v JOIN contributors p ON p.id = v.contributor_id"
+                             " WHERE v.library = ? AND v.photo_id = ? AND (v.contributor_id = ? OR p.person_id = ?)",
+                             (library, photo_id, sender.contributor_id, sender.person_id)).fetchall()
+        if there and not (sender.photographer and not any(photographer for _id, photographer in there)):
+            continue
+        conn.executemany("DELETE FROM provenance WHERE id = ?", [(row_id,) for row_id, _p in there])
+        conn.execute("INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, candidate_id, source,"
+                     " remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (library, photo_id, sender.gathering_id, sender.contributor_id, sender.candidate_id,
+                      sender.source, sender.remote_id, sender.original_name, sender.received_at, sender.photographer))
+        added += 1
+    return added
 
 
 def copies(cur, kept_id):

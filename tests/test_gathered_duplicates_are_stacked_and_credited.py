@@ -310,7 +310,7 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
             duplicates.in_library(self.home.library("gone.db"), images.fingerprint(img), TAKEN)
 
 
-class AStackImported(AGathering):
+class ImportedGathering(AGathering):
     """The import of F2 (gather_import), in a library of its own: what it leaves is what the check meets next."""
 
     def picture_of(self, held):
@@ -319,7 +319,7 @@ class AStackImported(AGathering):
         return {candidate_id: duplicates.picture(images.opened(os.path.join(folder, name), upright=True))
                 for candidate_id, name in held.items()}
 
-    def send(self, contributor, path, source="drop", remote_id=None):
+    def send(self, contributor, path, source="drop", remote_id=None, library_photo=None):
         with open(path, "rb") as handle:
             taken = gather_import.take_in(self.gather_path, self.gathering, contributor, source,
                                           io.BytesIO(handle.read()), os.path.basename(path), remote_id=remote_id,
@@ -328,9 +328,11 @@ class AStackImported(AGathering):
         held_name = gather.read(self.gather_path, lambda conn: conn.execute(
             "SELECT held_name FROM candidates WHERE id = ?", (candidate_id,)).fetchone()[0])
         return candidate_id, duplicates.settle(self.gather_path, candidate_id,
-                                               self.picture_of({candidate_id: held_name})[candidate_id], None,
-                                               self.picture_of)
+                                               self.picture_of({candidate_id: held_name})[candidate_id],
+                                               library_photo, self.picture_of)
 
+
+class AStackImported(ImportedGathering):
     def test_each_person_is_credited_once_and_a_later_copy_is_stacked_with_it(self):
         def contributor(name, source, person_id=None):
             return gather.write(self.gather_path, lambda conn: gather.add_contributor(
@@ -358,6 +360,25 @@ class AStackImported(AGathering):
             "SELECT status, stack FROM candidates WHERE id = ?", (copy_id,)).fetchone()), "the owner decides on it")
         self.assertEqual(credited, gather.read(self.gather_path, lambda conn: gather_imports.provenance_of(
             conn, self.vl.library.file_key, photo_id)), "nothing in the library replaced")
+
+
+class ACopyCreditedBeforeTheImportEnds(ImportedGathering):
+    def test_its_sender_is_one_person_on_the_photo_the_photographer(self):
+        ida = gather.write(self.gather_path, lambda conn: gather.add_contributor(
+            conn, self.gathering, "Ida Marsh", "drop", AT, person_id=9))
+        ida_on_google = gather.write(self.gather_path, lambda conn: gather.add_contributor(
+            conn, self.gathering, "Ida Marsh", "google_picker", AT, person_id=9))
+        photo = make_jpeg(os.path.join(self.sources, "IMG_1701.jpg"), shade=(40, 90, 150), size=(64, 48))
+        kept_id, _ = self.send(ida, photo)
+        self.approve(kept_id)
+        self.cut_off("_ended", gather_import)   # placed and written; its end cut off
+        photo_id = self.candidate(kept_id)[1]
+        _, (verdict, resolved) = self.send(ida_on_google, photo, "google_picker", "media-1", library_photo=photo_id)
+        self.assertEqual((duplicates.IN_LIBRARY, 1), (verdict.kind, resolved.credited))
+        self.assertEqual(1, self.import_now().changed)
+        credited = gather.read(self.gather_path, lambda conn: gather_imports.provenance_of(
+            conn, self.vl.library.file_key, photo_id))
+        self.assertEqual([(ida, "drop", 1)], [(who, source, photographer) for who, source, _n, photographer in credited])
 
 
 class TwoShotsASecondApart(Gathering):
