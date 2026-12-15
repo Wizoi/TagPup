@@ -38,6 +38,7 @@ FOLDER = "@Pictures/2026/2026-11-22 Harbour picnic"
 ADMIN = 1
 TAKEN_AT = "2026-11-22T20:04:05Z"
 TAKEN = "2026:11:22 15:04:05"
+DID = "xmp.did:2201"
 
 
 def a_scene(seed, size=(1200, 900)):
@@ -64,9 +65,9 @@ class Gathering(unittest.TestCase):
             conn, LIBRARY, FOLDER, "2026-11-22T14:00:00Z", "2026-11-22T23:00:00Z", "America/Toronto",
             ("drop", "google_picker"), ADMIN, AT))
 
-    def sender(self, name, source="drop", gathering=None):
+    def sender(self, name, source="drop", gathering=None, person_id=None):
         return gather.write(self.path, lambda conn: gather.add_contributor(
-            conn, gathering or self.gathering, name, source, AT))
+            conn, gathering or self.gathering, name, source, AT, person_id=person_id))
 
     def held(self, img, name, size=None, quality=92, comment=b""):
         """A file in the holding area of `img` (made `size` and saved at `quality`): its name, SHA-256 and bytes."""
@@ -118,6 +119,10 @@ class Gathering(unittest.TestCase):
         with open(os.path.join(self.holding, name), "wb") as handle:
             handle.write(data)
         return name, hashlib.sha256(data).hexdigest(), len(data)
+
+    def candidate_sender(self, candidate_id):
+        return gather.read(self.path, lambda cur: cur.execute(
+            "SELECT contributor_id FROM candidates WHERE id = ?", (candidate_id,)).fetchone()[0])
 
     def candidate(self, candidate_id):
         return gather.read(self.path, lambda cur: cur.execute(
@@ -187,12 +192,43 @@ class TwoGuestsSendOnePhoto(Gathering):
         self.assertEqual((gather.PENDING, full_id), self.candidate(small_id)[::5], "the owner decides on the copy")
         self.assertEqual([(full_sender, 1, "xmp.did:41")], self.provenance(41), "nothing in the library replaced")
 
-    def test_the_same_file_sent_twice_is_one_candidate(self):
+    def test_the_same_file_sent_twice_is_one_candidate_each_person_listed_once(self):
         scene = a_scene(7)
-        first_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "one.jpg"))
+        marisol = self.sender("Marisol Venn", person_id=7)
+        first_id, _, _ = self.arrive(marisol, self.held(scene, "one.jpg"))
         again_id, verdict, resolved = self.arrive(self.sender("Theo Brannock"), self.held(scene, "one.jpg"))
         self.assertEqual((duplicates.SAME_FILE, (first_id,)), verdict[:2])
         self.assertEqual((first_id, (again_id,), 0, ()), tuple(resolved))
+        self.arrive(self.sender("Marisol Venn", "google_picker", person_id=7), self.held(scene, "one.jpg"),
+                    source="google_picker", remote_id="media-3", account_id=2)
+        self.assertEqual([marisol, self.candidate_sender(again_id)], [who for who, _ in self.senders(first_id)],
+                         "Marisol by the drop link and from Google is one sender")
+
+    def test_the_kept_copy_keeps_its_own_review_or_takes_the_duplicates(self):
+        for kept_reviewed in (True, False):
+            with self.subTest(kept_reviewed=kept_reviewed):
+                scene = a_scene(20 if kept_reviewed else 21)
+                name = "one_%d.jpg" % kept_reviewed
+                first_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, name))
+                held_name, sha256, size = self.held(scene, name)
+                theo = self.sender("Theo Brannock")
+
+                def reviewed_before_its_settle(conn):   # a stop between its arrival and its settle
+                    if kept_reviewed:
+                        conn.execute("UPDATE candidates SET tags = ? WHERE id = ?", ('["Events/Harbour picnic"]',
+                                                                                     first_id))
+                    again = gather.add_candidate(conn, self.gathering, theo, "drop", held_name, sha256, size, "photo",
+                                                 AT, taken_at=TAKEN_AT)
+                    conn.execute("UPDATE candidates SET tags = ?, caption = ? WHERE id = ?",
+                                 ('["Events/Regatta"]', "The far boat", again))
+                    return again
+                again_id = gather.write(self.path, reviewed_before_its_settle)
+                duplicates.settle(self.path, again_id, self.picture_of({again_id: held_name})[again_id], None,
+                                  self.picture_of)
+                expected = ('["Events/Harbour picnic"]', None) if kept_reviewed else ('["Events/Regatta"]',
+                                                                                       "The far boat")
+                self.assertEqual((gather.PENDING,) + expected, self.candidate(first_id)[:1] + self.candidate(first_id)[3:5])
+                self.assertEqual((gather.DUPLICATE, first_id), self.candidate(again_id)[:2])
 
 
 class ABurstFromOneSender(Gathering):
@@ -225,14 +261,15 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
         self.scene.save(photo_path, "JPEG", quality=90)
         conn = db.connect(self.library_path)
         try:
-            self.photo_id = photo_rows.add_indexed(conn, photo_path, {"EXIF:DateTimeOriginal": TAKEN})
+            self.photo_id = photo_rows.add_indexed(conn, photo_path, {"EXIF:DateTimeOriginal": TAKEN,
+                                                                      "XMP-xmpMM:DocumentID": "xmp.did:2201"})
             conn.commit()
         finally:
             conn.close()
 
-    def pick(self, sender, name, remote_id, account_id):
+    def pick(self, sender, name, remote_id, account_id, comment=b"picked"):
         """A Google pick: the same picture as the library's file, its bytes not (the service drops a field)."""
-        held = self.held(self.scene, name, quality=90, comment=b"picked")
+        held = self.held(self.scene, name, quality=90, comment=comment)
         img = images.opened(os.path.join(self.holding, name), upright=True)
         found = duplicates.in_library(self.library_path, duplicates.picture(img).fingerprint, TAKEN)
         return self.arrive(sender, held, source="google_picker", remote_id=remote_id, account_id=account_id,
@@ -244,16 +281,24 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
         self.assertEqual((duplicates.IN_LIBRARY, self.photo_id), (verdict.kind, verdict.photo.photo_id))
         self.assertEqual((None, (candidate_id,), 1, ()), tuple(resolved))
         self.assertEqual((gather.DUPLICATE, None, self.photo_id), self.candidate(candidate_id)[:3])
-        self.assertEqual([(marisol, 0, None)], self.provenance(self.photo_id))
+        self.assertEqual([(marisol, 0, DID)], self.provenance(self.photo_id))
         self.assertEqual([], gather.read(self.path, lambda cur: gather.queue(cur, self.gathering)),
                          "nothing of it waits for review")
 
         theo = self.sender("Theo Brannock", "google_picker")
         _, _, by_theo = self.pick(theo, "pick_theo.jpg", "media-9", 5)
-        _, again, by_marisol = self.pick(marisol, "pick_again.jpg", "media-2", 3)
+        _, again, by_marisol = self.pick(marisol, "pick_again.jpg", "media-2", 3, comment=b"again")
+        on_her_phone = self.sender("Marisol Venn", person_id=7)
+        gather.write(self.path, lambda conn: conn.execute("UPDATE contributors SET person_id = 7 WHERE id = ?",
+                                                          (marisol,)))
+        _, _, by_her_phone = self.pick(on_her_phone, "drop_again.jpg", None, 0, comment=b"again")
         self.assertEqual(1, by_theo.credited)
-        self.assertEqual((duplicates.IN_LIBRARY, 0), (again.kind, by_marisol.credited), "a sender is credited once")
-        self.assertEqual([(marisol, 0, None), (theo, 0, None)], self.provenance(self.photo_id))
+        self.assertEqual((duplicates.IN_LIBRARY, 0, 0), (again.kind, by_marisol.credited, by_her_phone.credited),
+                         "a person is credited once, by any source")
+        ines = self.sender("Ines Okafor")
+        _, _, by_ines = self.pick(ines, "drop_ines.jpg", None, 0, comment=b"again")
+        self.assertEqual([(marisol, 0, DID), (theo, 0, DID), (ines, 0, DID)], self.provenance(self.photo_id),
+                         "the DocumentID the library holds, whichever earlier copy these bytes match")
 
     def test_a_library_that_cannot_be_read_stops_the_check(self):
         name, _, _ = self.held(self.scene, "pick.jpg")

@@ -6,12 +6,14 @@ A candidate is, in this order:
 - seen: a service's item (its remote id, by source and account) the gathering's library was sent before, in this
   gathering or another of the library's. Asked before the item is fetched (`seen`), so nothing is downloaded and no
   candidate added: the gather file takes a remote id once a gathering, source and account (gather, candidates_by_remote_id).
-- SAME_FILE: the same bytes (its SHA-256) as an earlier candidate of a gathering of the same library.
 - IN_LIBRARY: the same picture as a photo the library holds: its upright decode's fingerprint
   (images.fingerprint, photo_fingerprints' key) equal to a photo's taken within NEAR_SECONDS of it (`in_library`). The
   library is read by when the photo was taken (photos' idx_photos_taken), each photo's row then by its id: the
   fingerprints have no index by hash (photo_index 2026-12-15: 60,079 rows, a hash scan). A photo of no Date Taken is
   not found so (74 of photo_index's fingerprinted photos, 2026-12-15).
+- SAME_FILE: the same bytes (its SHA-256) as an earlier candidate of a gathering of the same library, its kept one a
+  candidate: one whose earlier copy was the library's photo, which the library no longer holds by its date, is checked
+  on as if new.
 - NEAR: taken within NEAR_SECONDS of an earlier candidate of the gathering, and a similar picture (`similar`): a copy
   another sender sent compressed or made smaller, or the next frame of a burst. Never marked a duplicate: it is
   stacked with them (below).
@@ -26,14 +28,18 @@ burst frames, one scene a moment apart, are as alike as a compressed copy. No di
 exact match (the same remote id, the same bytes, the library's same pixels) is made a duplicate without the owner.
 
 The keep rule (`resolve`): an exact match is marked DUPLICATE and names what it duplicates, `duplicate_of` the kept
-candidate, never another duplicate, or `duplicate_of_photo_id` the library's photo. Of a stack, the larger original is
-kept (more pixels, then more bytes, then the first to arrive), taking the review the owner gave the others (approved,
-the tags and caption); one the owner already imported or rejected stays the kept one, as the library's photo does:
-nothing in the library is replaced. A near match is stacked instead (candidates' `stack`): every member names the
+candidate, never another duplicate, or `duplicate_of_photo_id` the library's photo. Of the same bytes the earlier is
+kept, in whatever status the owner left it (one imported or rejected stays so, as the library's photo does: nothing in
+the library is replaced); it keeps its own review (the tags and caption), or takes the duplicate's when it has none.
+A near match is stacked instead (candidates' `stack`): every member names the
 stack's larger original, so the larger is first, and stays pending (or as the owner left it) with its own review; the
-owner keeps one or more (F6). One that is like two stacks joins them, under the larger of all. A sender of a duplicate of a photo the library has (the library's own,
-or the one a kept candidate became) is added to that photo's provenance, never as its photographer, once a sender; the
-senders of a stack not yet imported are the import's to write (`senders`: the kept one's the photographer).
+owner keeps one or more (F6). One that is like two stacks joins them, under the larger of all.
+
+A sender of a duplicate of a photo the library has (the library's own, or the one a kept candidate became) is added to
+that photo's provenance, never as its photographer, once a person (their person id, else the contributor), with the
+DocumentID in_library read of the photo (none when in_library did not find it: a copy of an imported candidate of no
+Date Taken); the senders of a candidate not yet imported are the import's to write (`senders`: the kept one's the
+photographer).
 
 How it fails: two arrivals at once are settled one at a time (`settle`, one IMMEDIATE transaction of the gather file),
 each only against the candidates added before it, so two copies settled in either order make one stack; a candidate
@@ -78,8 +84,7 @@ Sender = collections.namedtuple("Sender", "candidate_id contributor_id source re
 
 _TAKEN_AT = "%Y-%m-%dT%H:%M:%SZ"   # a candidate's taken_at, UTC (gather)
 _TAKEN = "%Y:%m:%d %H:%M:%S"       # a photo's taken, as the library holds it (dates.date_taken), its offset after
-_FIXED = (gather.IMPORTED, gather.REJECTED)
-_SWAPPED = (gather.PENDING, gather.APPROVED)
+_REVIEWING = (gather.PENDING, gather.APPROVED)
 
 
 def picture(img):
@@ -128,13 +133,10 @@ def in_library(library_path, fingerprint, taken):
 
 
 def _root(cur, row):
-    """The kept Candidate of `row`'s stack (a duplicate names its kept one), or a LibraryPhoto when its stack's is the
-    library's."""
-    if row.status == gather.DUPLICATE and row.duplicate_of_photo_id is not None:
-        return LibraryPhoto(row.duplicate_of_photo_id, store.document_credited(cur, row.id))
-    if row.status == gather.DUPLICATE and row.duplicate_of is not None:
-        return store.candidate(cur, row.duplicate_of)
-    return row
+    """The kept Candidate of `row` (a duplicate names its kept one), or None for a duplicate of the library's photo."""
+    if row.status != gather.DUPLICATE:
+        return row
+    return store.candidate(cur, row.duplicate_of) if row.duplicate_of is not None else None
 
 
 def check(cur, candidate_id, its_picture, library_photo, picture_of):
@@ -146,14 +148,12 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
     row = store.candidate(cur, candidate_id)
     if row.status != gather.PENDING:
         return Verdict(SETTLED, (), None)
-    same = store.first_of_same_bytes(cur, candidate_id, row.library)
-    if same is not None:
-        root = _root(cur, store.candidate(cur, same))
-        if isinstance(root, LibraryPhoto):
-            return Verdict(IN_LIBRARY, (), root)
-        return Verdict(SAME_FILE, (root.id,), None)
     if library_photo is not None:
         return Verdict(IN_LIBRARY, (), library_photo)
+    same = store.first_of_same_bytes(cur, candidate_id, row.library)
+    root = _root(cur, store.candidate(cur, same)) if same is not None else None
+    if root is not None:
+        return Verdict(SAME_FILE, (root.id,), None)
     if its_picture is None or row.taken_at is None:
         return Verdict(NEW, (), None)
     at = datetime.datetime.strptime(row.taken_at, _TAKEN_AT)
@@ -170,8 +170,8 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
         if not similar(its_picture, pictures.get(other_id)):
             continue
         root = _root(cur, store.candidate(cur, other_id))
-        if isinstance(root, LibraryPhoto):
-            continue   # not a candidate the owner reviews: no stack to join
+        if root is None:
+            continue   # the library's photo's copy: not a candidate the owner reviews, no stack to join
         if root.id not in roots and root.id != candidate_id:   # settled again: its stack's are its own
             roots.append(root.id)
     if roots:
@@ -206,23 +206,14 @@ def resolve(conn, candidate_id, verdict):
         if restacked:
             store.restack(conn, restacked, top.id)
         return Resolved(None, (), 0, restacked)
-    members = [store.candidate(conn, kept_id) for kept_id in verdict.candidates] + [row]
-    fixed = [member for member in members if member.status in _FIXED]
-    kept = fixed[0] if fixed else _larger(members)
-    if kept.status in _SWAPPED:
-        approved = any(member.status == gather.APPROVED for member in members)
-        review = next((member for member in members if member.tags or member.caption), kept)
-        store.give_review(conn, kept.id, gather.APPROVED if approved else kept.status, review.tags, review.caption)
-    marked, credited = [], 0
-    for member in members:
-        if member.id == kept.id or member.status in _FIXED:
-            continue   # an imported or rejected one is the owner's review: never made a duplicate after it
-        store.mark_duplicate(conn, member.id, kept.id)
-        marked.append(member.id)
-        if kept.status == gather.IMPORTED:
-            document_id = store.document_of(conn, kept.imported_library, kept.imported_photo_id)
-            credited += store.credit(conn, kept.imported_library, kept.imported_photo_id, document_id, member)
-    return Resolved(kept.id, tuple(marked), credited, ())
+    kept = store.candidate(conn, verdict.candidates[0])   # SAME_FILE: the earlier copy's kept one
+    if kept.status in _REVIEWING and not (kept.tags or kept.caption) and (row.tags or row.caption):
+        store.give_review(conn, kept.id, row.tags, row.caption)
+    store.mark_duplicate(conn, candidate_id, kept.id)
+    credited = 0
+    if kept.status == gather.IMPORTED:   # in_library did not find its photo (no Date Taken): no DocumentID read
+        credited = store.credit(conn, kept.imported_library, kept.imported_photo_id, None, row)
+    return Resolved(kept.id, (candidate_id,), credited, ())
 
 
 def settle(gather_path, candidate_id, its_picture, library_photo, picture_of):
@@ -252,10 +243,12 @@ def _keep(conn, candidate_id, its_picture):
 
 def senders(cur, kept_id):
     """[Sender] of the candidate `kept_id` and its duplicates, for the import to write into the provenance of the photo it
-    becomes: the kept one's sender first, the photographer, then each duplicate's sender not listed yet, as they came."""
+    becomes: the kept one's sender first, the photographer, then each duplicate's sender not listed yet (a person once,
+    by their person id, else the contributor), as they came."""
     found, listed = [], set()
     for sender in store.copies(cur, kept_id):
-        if sender.contributor_id not in listed:
-            listed.add(sender.contributor_id)
-            found.append(Sender(*sender, photographer=int(sender.candidate_id == kept_id)))
+        who = ("person", sender.person_id) if sender.person_id is not None else ("contributor", sender.contributor_id)
+        if who not in listed:
+            listed.add(who)
+            found.append(Sender(*sender[:-1], photographer=int(sender.candidate_id == kept_id)))
     return found
