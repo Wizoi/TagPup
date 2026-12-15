@@ -1,0 +1,300 @@
+"""Gathered duplicates are stacked and their senders credited (tagpup.services.gather_duplicates; docs/plans/
+event-gathering.md, F3; the keep rule, owner 2026-12-15).
+
+What the owner lives through as the sources send in an event's photos: two guests send one photo, one at full size and
+one compressed by a messenger, in either order: one is kept, the larger, the owner's review of the other carried onto
+it, and both senders are credited, the kept one's the photographer; a Google pick of a photo the library has already is
+never imported again and its sender is added to the photo's provenance, once; two shots a second apart that are
+different pictures stay two; the same Google item picked again in a later session is not fetched again; two arrivals
+settled in either order make one stack; a library that cannot be read stops the check before anything is written.
+
+The pictures are real decodes (made here with Pillow and decoded by images.opened, as the holding area's are); the
+library's photo is a row as a whole index leaves it (photo_rows.add_indexed: its fingerprint from its decode). Each test
+runs in a home of its own. Fictional names only.
+"""
+import hashlib
+import os
+import sqlite3
+import sys
+import unittest
+
+from PIL import Image, ImageDraw
+
+WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, WORKSPACE_DIR)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_home  # noqa: E402
+import photo_rows  # noqa: E402
+
+from tagpup.files import images  # noqa: E402
+from tagpup.services import gather_duplicates as duplicates  # noqa: E402
+from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.store import db, gather  # noqa: E402
+
+AT = "2026-12-15T09:30:00Z"
+LIBRARY = "photo_index.db"
+FOLDER = "@Pictures/2026/2026-11-22 Harbour picnic"
+ADMIN = 1
+TAKEN_AT = "2026-11-22T20:04:05Z"
+TAKEN = "2026:11:22 15:04:05"
+
+
+def a_scene(seed, size=(1200, 900)):
+    """A picture with structure, different for each `seed`: what a camera's frame is to a difference hash."""
+    img = Image.new("RGB", size, (30 + seed * 40 % 200, 90, 160))
+    draw = ImageDraw.Draw(img)
+    width, height = size
+    for n in range(6):
+        x = (seed * 97 + n * 173) % width
+        y = (seed * 61 + n * 131) % height
+        draw.ellipse((x, y, x + width // 4, y + height // 3), fill=((seed * 50 + n * 40) % 255, (n * 70) % 255, 40))
+    draw.rectangle((0, height * 2 // 3, width, height), fill=(200 - seed * 30 % 150, 180, 120))
+    return img
+
+
+class Gathering(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="gather_dups_")
+        self.path = gather.file_in(self.home.data)
+        self.holding = os.path.join(self.home.root, "holding")
+        os.makedirs(self.holding)
+        self.decoded = []
+        self.gathering = gather.write(self.path, lambda conn: gather.add_gathering(
+            conn, LIBRARY, FOLDER, "2026-11-22T14:00:00Z", "2026-11-22T23:00:00Z", "America/Toronto",
+            ("drop", "google_picker"), ADMIN, AT))
+
+    def sender(self, name, source="drop", gathering=None):
+        return gather.write(self.path, lambda conn: gather.add_contributor(
+            conn, gathering or self.gathering, name, source, AT))
+
+    def held(self, img, name, size=None, quality=92, comment=b""):
+        """A file in the holding area of `img` (made `size` and saved at `quality`): its name, SHA-256 and bytes."""
+        if size is not None:
+            img = img.resize(size)
+        path = os.path.join(self.holding, name)
+        img.save(path, "JPEG", quality=quality, comment=comment)
+        with open(path, "rb") as handle:
+            data = handle.read()
+        return name, hashlib.sha256(data).hexdigest(), len(data)
+
+    def picture_of(self, held):
+        """{candidate id: Picture} of held files, decoded as the holding area's are."""
+        self.decoded.extend(held)
+        found = {}
+        for candidate_id, name in held.items():
+            img = images.opened(os.path.join(self.holding, name), upright=True)
+            found[candidate_id] = duplicates.picture(img)
+        return found
+
+    def arrive(self, sender, held, source="drop", remote_id=None, account_id=0, taken_at=TAKEN_AT, gathering=None,
+               library_photo=None):
+        """A file a source sent: added as a source adds it, then settled. (candidate id, Verdict, Resolved)."""
+        name, sha256, size = held
+        candidate_id = gather.write(self.path, lambda conn: gather.add_candidate(
+            conn, gathering or self.gathering, sender, source, name, sha256, size, "photo", AT, remote_id=remote_id,
+            account_id=account_id, taken_at=taken_at))
+        its_picture = self.picture_of({candidate_id: name})[candidate_id]
+        verdict, resolved = duplicates.settle(self.path, candidate_id, its_picture, library_photo, self.picture_of)
+        return candidate_id, verdict, resolved
+
+    def candidate(self, candidate_id):
+        return gather.read(self.path, lambda cur: cur.execute(
+            "SELECT status, duplicate_of, duplicate_of_photo_id, tags, caption FROM candidates WHERE id = ?",
+            (candidate_id,)).fetchone())
+
+    def senders(self, kept_id):
+        return [(sender.contributor_id, sender.photographer)
+                for sender in gather.read(self.path, lambda cur: duplicates.senders(cur, kept_id))]
+
+    def provenance(self, photo_id):
+        return gather.read(self.path, lambda cur: cur.execute(
+            "SELECT contributor_id, photographer, document_id FROM provenance WHERE library = ? AND photo_id = ?"
+            " ORDER BY id", (LIBRARY, photo_id)).fetchall())
+
+
+class TwoGuestsSendOnePhoto(Gathering):
+    def test_the_full_size_one_is_kept_and_both_senders_credited_in_either_order(self):
+        for first_full in (True, False):
+            with self.subTest(full_size_first=first_full):
+                scene = a_scene(3 if first_full else 4)
+                tag = "a" if first_full else "b"
+                full = self.held(scene, "full_%s.jpg" % tag)
+                small = self.held(scene, "small_%s.jpg" % tag, size=(600, 450), quality=50)
+                full_sender, small_sender = self.sender("Marisol Venn"), self.sender("Theo Brannock")
+                order = [(full_sender, full), (small_sender, small)]
+                if not first_full:
+                    order.reverse()
+                (first_id, first, _), (second_id, verdict, resolved) = [self.arrive(*arrival) for arrival in order]
+                full_id, small_id = (first_id, second_id) if first_full else (second_id, first_id)
+                self.assertEqual(duplicates.NEW, first.kind)
+                self.assertEqual(duplicates.NEAR, verdict.kind)
+                self.assertEqual((full_id, (small_id,)), resolved[:2], "the larger is kept, the other its duplicate")
+                self.assertEqual((gather.DUPLICATE, full_id, None), self.candidate(small_id)[:3])
+                self.assertEqual(gather.PENDING, self.candidate(full_id)[0])
+                self.assertEqual([(full_sender, 1), (small_sender, 0)], self.senders(full_id),
+                                 "both senders listed for the import, the kept file's the photographer")
+
+    def test_the_owners_review_of_the_smaller_copy_moves_to_the_larger(self):
+        scene = a_scene(5)
+        small_id, _, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50))
+        gather.write(self.path, lambda conn: conn.execute(
+            "UPDATE candidates SET status = ?, tags = ?, caption = ? WHERE id = ?",
+            (gather.APPROVED, '["Events/Harbour picnic"]', "The boats at noon", small_id)))
+        full_id, _, resolved = self.arrive(self.sender("Marisol Venn"), self.held(scene, "full.jpg"))
+        self.assertEqual(full_id, resolved.kept)
+        self.assertEqual((gather.APPROVED, None, None, '["Events/Harbour picnic"]', "The boats at noon"),
+                         self.candidate(full_id))
+        self.assertEqual(gather.DUPLICATE, self.candidate(small_id)[0])
+
+    def test_a_copy_arriving_after_the_import_is_credited_on_the_photo(self):
+        scene = a_scene(6)
+        full_sender, small_sender = self.sender("Marisol Venn"), self.sender("Theo Brannock")
+        full_id, _, _ = self.arrive(full_sender, self.held(scene, "full.jpg"))
+
+        def imported(conn):   # what the import leaves (F2): the candidate's photo row, and its senders' provenance
+            conn.execute("UPDATE candidates SET status = ?, imported_library = ?, imported_photo_id = 41 WHERE id = ?",
+                         (gather.IMPORTED, LIBRARY, full_id))
+            for sender in duplicates.senders(conn, full_id):
+                conn.execute("INSERT INTO provenance (library, photo_id, document_id, gathering_id, contributor_id,"
+                             " candidate_id, source, received_at, photographer) VALUES (?, 41, 'xmp.did:41', ?, ?, ?,"
+                             " ?, ?, ?)", (LIBRARY, self.gathering, sender.contributor_id, sender.candidate_id,
+                                           sender.source, sender.received_at, sender.photographer))
+        gather.write(self.path, imported)
+        small_id, verdict, resolved = self.arrive(small_sender, self.held(scene, "small.jpg", (600, 450), 50))
+        self.assertEqual((duplicates.NEAR, full_id, (small_id,), 1), (verdict.kind,) + tuple(resolved))
+        self.assertEqual([(full_sender, 1, "xmp.did:41"), (small_sender, 0, "xmp.did:41")], self.provenance(41),
+                         "nothing in the library replaced; the second sender credited, not as the photographer")
+
+    def test_the_same_file_sent_twice_is_one_candidate(self):
+        scene = a_scene(7)
+        first_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "one.jpg"))
+        again_id, verdict, resolved = self.arrive(self.sender("Theo Brannock"), self.held(scene, "one.jpg"))
+        self.assertEqual((duplicates.SAME_FILE, (first_id,)), verdict[:2])
+        self.assertEqual((first_id, (again_id,), 0), tuple(resolved))
+
+
+class AGooglePickOfAPhotoInTheLibrary(Gathering):
+    def setUp(self):
+        super().setUp()
+        self.library_path = self.home.library(LIBRARY)
+        library_actions.create(self.library_path)
+        folder = os.path.join(self.home.root, "Pictures", "2026-11-22 Harbour picnic")
+        os.makedirs(folder)
+        self.scene = a_scene(8)
+        photo_path = os.path.join(folder, "IMG_2201.jpg")
+        self.scene.save(photo_path, "JPEG", quality=90)
+        conn = db.connect(self.library_path)
+        try:
+            self.photo_id = photo_rows.add_indexed(conn, photo_path, {"EXIF:DateTimeOriginal": TAKEN})
+            conn.commit()
+        finally:
+            conn.close()
+
+    def pick(self, sender, name, remote_id, account_id):
+        """A Google pick: the same picture as the library's file, its bytes not (the service drops a field)."""
+        held = self.held(self.scene, name, quality=90, comment=b"picked")
+        img = images.opened(os.path.join(self.holding, name), upright=True)
+        found = duplicates.in_library(self.library_path, images.fingerprint(img), TAKEN)
+        return self.arrive(sender, held, source="google_picker", remote_id=remote_id, account_id=account_id,
+                           library_photo=found)
+
+    def test_it_is_never_imported_again_and_its_sender_is_credited_once(self):
+        marisol = self.sender("Marisol Venn", "google_picker")
+        candidate_id, verdict, resolved = self.pick(marisol, "pick.jpg", "media-1", 3)
+        self.assertEqual((duplicates.IN_LIBRARY, self.photo_id), (verdict.kind, verdict.photo.photo_id))
+        self.assertEqual((None, (candidate_id,), 1), tuple(resolved))
+        self.assertEqual((gather.DUPLICATE, None, self.photo_id), self.candidate(candidate_id)[:3])
+        self.assertEqual([(marisol, 0, None)], self.provenance(self.photo_id))
+        self.assertEqual([], gather.read(self.path, lambda cur: gather.queue(cur, self.gathering)),
+                         "nothing of it waits for review")
+
+        theo = self.sender("Theo Brannock", "google_picker")
+        _, _, by_theo = self.pick(theo, "pick_theo.jpg", "media-9", 5)
+        _, again, by_marisol = self.pick(marisol, "pick_again.jpg", "media-2", 3)
+        self.assertEqual(1, by_theo.credited)
+        self.assertEqual((duplicates.IN_LIBRARY, 0), (again.kind, by_marisol.credited), "a sender is credited once")
+        self.assertEqual([(marisol, 0, None), (theo, 0, None)], self.provenance(self.photo_id))
+
+    def test_a_library_that_cannot_be_read_stops_the_check(self):
+        name, _, _ = self.held(self.scene, "pick.jpg")
+        img = images.opened(os.path.join(self.holding, name), upright=True)
+        with self.assertRaises(sqlite3.OperationalError):
+            duplicates.in_library(self.home.library("gone.db"), images.fingerprint(img), TAKEN)
+
+
+class TwoShotsASecondApart(Gathering):
+    def test_different_pictures_do_not_stack(self):
+        marisol = self.sender("Marisol Venn")
+        first_id, _, _ = self.arrive(marisol, self.held(a_scene(1), "IMG_0001.jpg"))
+        second_id, verdict, resolved = self.arrive(marisol, self.held(a_scene(2), "IMG_0002.jpg"),
+                                                   taken_at="2026-11-22T20:04:06Z")
+        self.assertIn(first_id, self.decoded, "the earlier shot was looked at")
+        self.assertEqual((duplicates.NEW, (None, (), 0)), (verdict.kind, tuple(resolved)))
+        self.assertEqual([gather.PENDING, gather.PENDING], [self.candidate(n)[0] for n in (first_id, second_id)])
+
+    def test_one_picture_taken_three_seconds_apart_is_not_a_near_match(self):
+        scene = a_scene(9)
+        self.arrive(self.sender("Marisol Venn"), self.held(scene, "full.jpg"))
+        _, verdict, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50),
+                                    taken_at="2026-11-22T20:04:08Z")
+        self.assertEqual(duplicates.NEW, verdict.kind)
+
+
+class TheSameItemPickedAgainLater(Gathering):
+    def test_it_is_seen_before_it_is_fetched(self):
+        marisol = self.sender("Marisol Venn", "google_picker")
+        first_id, _, _ = self.arrive(marisol, self.held(a_scene(10), "pick.jpg"), source="google_picker",
+                                     remote_id="media-7", account_id=3)
+
+        def seen(account_id=3, library_key=LIBRARY):
+            return gather.read(self.path, lambda cur: duplicates.seen(cur, library_key, "google_picker", account_id,
+                                                                      "media-7"))
+        self.assertEqual(first_id, seen(), "a later session of the gathering: not fetched again")
+        later = gather.write(self.path, lambda conn: gather.add_gathering(
+            conn, LIBRARY, "@Pictures/2026/2026-11-23 Brunch", "2026-11-23T14:00:00Z", "2026-11-23T20:00:00Z",
+            "America/Toronto", ("google_picker",), ADMIN, AT))
+        self.assertNotEqual(self.gathering, later)
+        self.assertEqual(first_id, seen(), "nor in another gathering of the library")
+        self.assertIsNone(seen(account_id=4), "another account's item of that id is its own")
+        self.assertIsNone(seen(library_key="ridge-track.db"), "another library has not seen it")
+        with self.assertRaises(sqlite3.IntegrityError):   # what fetching it again would meet
+            self.arrive(marisol, self.held(a_scene(10), "pick2.jpg"), source="google_picker", remote_id="media-7",
+                        account_id=3)
+
+
+class TwoArrivalsAtOnce(Gathering):
+    def test_settled_in_either_order_they_make_one_stack(self):
+        scene = a_scene(11)
+        name, sha256, size = self.held(scene, "small.jpg", (600, 450), 50)
+        full_name, full_sha, full_size = self.held(scene, "full.jpg")
+        marisol, theo = self.sender("Marisol Venn"), self.sender("Theo Brannock")
+
+        def add(conn):   # both added before either is settled
+            return [gather.add_candidate(conn, self.gathering, who, "drop", held, digest, length, "photo", AT,
+                                         taken_at=TAKEN_AT)
+                    for who, held, digest, length in ((theo, name, sha256, size), (marisol, full_name, full_sha,
+                                                                                    full_size))]
+        small_id, full_id = gather.write(self.path, add)
+        pictures = self.picture_of({small_id: name, full_id: full_name})
+        later = duplicates.settle(self.path, full_id, pictures[full_id], None, self.picture_of)
+        earlier = duplicates.settle(self.path, small_id, pictures[small_id], None, self.picture_of)
+        self.assertEqual((full_id, (small_id,)), later[1][:2])
+        self.assertEqual(duplicates.SETTLED, earlier[0].kind, "the earlier one was settled by the later's arrival")
+        self.assertEqual(gather.PENDING, self.candidate(full_id)[0])
+        self.assertEqual((gather.DUPLICATE, full_id), self.candidate(small_id)[:2])
+
+
+class TheMeasure(unittest.TestCase):
+    def test_a_compressed_copy_is_similar_and_another_shot_is_not(self):
+        one = duplicates.picture(a_scene(12))
+        copy = duplicates.picture(a_scene(12).resize((300, 225)))
+        other = duplicates.picture(a_scene(13))
+        turned = duplicates.picture(a_scene(12).rotate(90, expand=True))
+        self.assertTrue(duplicates.similar(one, copy))
+        self.assertFalse(duplicates.similar(one, other))
+        self.assertFalse(duplicates.similar(one, turned), "another shape")
+        self.assertFalse(duplicates.similar(one, None), "no picture: a clip")
+
+
+if __name__ == "__main__":
+    unittest.main()
