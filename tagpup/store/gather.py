@@ -35,8 +35,15 @@ What each table holds (wave 2 adds functions over them, never tables):
   fingerprint's hash (tagpup.services.gather_duplicates). A remote id (the service's id of the item) is once per
   gathering, source and account (`account_id` 0: none); `taken_at` is a UTC instant and `taken_from` what it was read
   from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
-  (a JSON list of full tag paths) and caption the owner gave it in review are held here until its import writes them
-  into the file. An imported one names the library and the photo row it became.
+  (a JSON list of full tag paths), title and caption the owner gave it in review are held here until its import writes them
+  into the file. `original_name` is the name it was sent under, `file_name` that name made one Windows takes (the
+  sent name's characters Windows refuses replaced, tagpup.core.renaming.safe_file_name). `import_name` is the name
+  in the event folder its import chose, recorded before its copy (placing), so an import cut off at any step carries it
+  on at that name; `import_copied` says its import renamed its copy there, so a file at that name is its own whatever
+  it holds now. An imported one names the library and the photo row it became. A candidate's status is changed
+  only through set_status, which refuses to move one out of APPROVED once its import has copied its file into the
+  folder or placed it (import_copied, imported_photo_id), but for the import itself: only the import ends it. One with
+  only its name recorded is moved, its name forgotten.
 - `connected_accounts`: an admin's (`owner_person_id`) connection to a service, whose account it is (a person of the
   accounts file, or a typed name for a family member who has none), the account's stable id at the service
   (`service_account_id`: once an owner and service among the connections not removed, so connecting one again finds
@@ -45,8 +52,7 @@ What each table holds (wave 2 adds functions over them, never tables):
 - `source_cursors`: where a source goes on from, by source and gathering or account (0: none): a Picker session's id,
   a delta link, as the service gave it, and when it was kept.
 - `provenance`: every sender of a file imported into a library, by the library and the photo's row id (`photos.id`,
-  kept across a rename or move, as the photo's every other row is; never a path), with the DocumentID its row held at
-  import; at most one of a photo's is its photographer, the kept file's sender.
+  kept across a rename or move, as the photo's every other row is; never a path); at most one of a photo's is its photographer, the kept file's sender.
 
 Instants are UTC text, `2026-12-15T09:30:00Z`, fixed width, as the accounts file's, so they compare as text in SQL. A
 person id is the accounts file's people.id, in another file: no foreign key reaches it. The REFERENCES within the file
@@ -137,6 +143,9 @@ _TABLES = (
            contributor_id INTEGER NOT NULL REFERENCES contributors(id),
            held_name TEXT NOT NULL,
            original_name TEXT,
+           file_name TEXT,
+           import_name TEXT,
+           import_copied INTEGER NOT NULL DEFAULT 0 CHECK (import_copied IN (0, 1)),
            sha256 TEXT NOT NULL,
            size INTEGER NOT NULL,
            kind TEXT NOT NULL CHECK (kind IN ('photo', 'video')),
@@ -153,6 +162,7 @@ _TABLES = (
            stack INTEGER REFERENCES candidates(id),
            compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1)),
            tags TEXT,
+           title TEXT,
            caption TEXT,
            imported_library TEXT,
            imported_photo_id INTEGER,
@@ -172,7 +182,6 @@ _TABLES = (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
            library TEXT NOT NULL,
            photo_id INTEGER NOT NULL,
-           document_id TEXT,
            gathering_id INTEGER NOT NULL REFERENCES gatherings(id),
            contributor_id INTEGER NOT NULL REFERENCES contributors(id),
            candidate_id INTEGER REFERENCES candidates(id),
@@ -213,6 +222,19 @@ def write(path, work):
     return _FILE.write(path, work)
 
 
+def set_status(conn, candidate_id, new, *, by_import=False):
+    """Move the candidate to the status `new`: the one change of a candidate's status (the review, the duplicate check,
+    the import). False, and nothing changed, when there is no such candidate, or it is APPROVED and its import has
+    copied its file into the event folder or placed it (import_copied, imported_photo_id) and this is not the import
+    (`by_import`). Moved by another writer, an approved one whose import only recorded its name forgets the name: that
+    import ends it SETTLED when it reads it again, and a copy it renamed into place meanwhile it removes itself (its
+    placed record refused)."""
+    return conn.execute(
+        "UPDATE candidates SET status = ?, import_name = CASE WHEN ? = 0 AND status = ? THEN NULL ELSE import_name END"
+        " WHERE id = ? AND (? OR status != ? OR (import_copied = 0 AND imported_photo_id IS NULL))",
+        (new, 1 if by_import else 0, APPROVED, candidate_id, 1 if by_import else 0, APPROVED)).rowcount == 1
+
+
 # --- what the scenario tests prove the schema with; wave 2's services add the rest ---
 
 def add_gathering(conn, library, folder, window_start, window_end, zone, sources, created_by, at):
@@ -251,12 +273,40 @@ def add_candidate(conn, gathering_id, contributor_id, source, held_name, sha256,
          at)).lastrowid
 
 
+#: A candidate `c` taken outside its gathering `g`'s window as it is now: the one reading of it, the queue's and the
+#: time clusters'. NULL for an undated one.
+_OUT_OF_WINDOW = "(c.taken_at < g.window_start OR c.taken_at > g.window_end)"
+
+
 def queue(conn, gathering_id, status=PENDING):
     """[(id, contributor_id, sha256, taken_at, out_of_window)] of the gathering's candidates in `status`, by time taken,
     the undated first (in candidates_queue's order: no sort of its own). `out_of_window` (0 or 1) is read against the
     gathering's window as it is now; an undated one is never out of it."""
     return conn.execute(
         "SELECT c.id, c.contributor_id, c.sha256, c.taken_at,"
-        " COALESCE(c.taken_at < g.window_start OR c.taken_at > g.window_end, 0)"
+        " COALESCE(%s, 0)"
         " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
-        " WHERE c.gathering_id = ? AND c.status = ? ORDER BY c.taken_at, c.id", (gathering_id, status)).fetchall()
+        " WHERE c.gathering_id = ? AND c.status = ? ORDER BY c.taken_at, c.id" % _OUT_OF_WINDOW,
+        (gathering_id, status)).fetchall()
+
+
+#: The states of a candidate still to be filed: what the time clusters group (tagpup.services.gather_clusters).
+UNFILED = (PENDING, APPROVED)
+
+
+def to_cluster(conn, gathering_id):
+    """((library, folder, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of the
+    gathering, or
+    None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a gathering of a folder,
+    out of its window as it is now; for a backfill's (folder NULL) every dated one. By time taken, then id."""
+    gathering = conn.execute("SELECT library, folder, window_start, window_end, zone FROM gatherings WHERE id = ?",
+                             (gathering_id,)).fetchone()
+    if gathering is None:
+        return None
+    candidates = conn.execute(
+        "SELECT c.id, c.contributor_id, k.person_id, c.kind, c.taken_at FROM candidates c"
+        " JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
+        " WHERE c.gathering_id = ? AND c.status IN (%s) AND c.taken_at IS NOT NULL AND (g.folder IS NULL OR %s)"
+        " ORDER BY c.taken_at, c.id" % (",".join("?" * len(UNFILED)), _OUT_OF_WINDOW),
+        (gathering_id,) + UNFILED).fetchall()
+    return tuple(gathering), candidates

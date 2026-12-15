@@ -504,8 +504,6 @@ NOT_MADE = "not there now"
 NO_TIME = (1980, 1, 1, 0, 0, 0)
 ONE_DOWNLOAD = "A download of yours is under way: when it has finished, ask again."
 MANY_DOWNLOADS = "Many downloads are under way just now. Try again in a few minutes."
-#: What a ZIP's name may not hold on Windows, where it is saved.
-_NOT_IN_A_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 #: Whose ZIP is being sent (one at a time each, docs/plans/albums.md A-3): a person's login, a link visitor's address;
 #: held in this process alone, so a restart frees it with the download it cut.
 _sending = set()
@@ -543,7 +541,7 @@ def download(title, chunks, key, most=None):
             chunks.close()
             raise Refused(refused)
         _sending.add(key)
-    return Download((_NOT_IN_A_NAME.sub("", title).strip(" .") or "Album") + ".zip", chunks, key)
+    return Download((renaming.safe_file_name(title, spare=len(".zip")) or "Album") + ".zip", chunks, key)
 
 
 class _Sink:
@@ -568,11 +566,11 @@ class _Sink:
 def _zip_name(path, taken):
     """The file's name in the ZIP, made unique without case among `taken` (two folders' IMG_0001.jpg: the second
     "IMG_0001 (2).jpg"), and added to it."""
-    stem, extension = os.path.splitext(os.path.basename(path))
-    name, n = stem + extension, 1
+    first = os.path.basename(path)
+    name, n = first, 1
     while name.casefold() in taken:
         n += 1
-        name = "%s (%d)%s" % (stem, n, extension)
+        name = names.numbered(first, n)
     taken.add(name.casefold())
     return name
 

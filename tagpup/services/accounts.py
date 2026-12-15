@@ -52,6 +52,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import Dict, NamedTuple, Optional
 
+from tagpup.core import dates
 from tagpup.core import library as core_library
 from tagpup.core import paths
 from tagpup.core.result import Result, Unavailable
@@ -199,11 +200,11 @@ def _tick():
 
 
 def _text(instant):
-    return instant.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dates.instant(instant)
 
 
 def _instant(text):
-    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    return datetime.datetime.strptime(text, dates.INSTANT).replace(tzinfo=datetime.timezone.utc)
 
 
 def _token_hash(token):

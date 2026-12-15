@@ -100,6 +100,11 @@ SCENARIOS = {
     "F13": ("files", "Every photo file a write marks done or undone leaves one audit record: a patch's header before and after, a rewrite's picture checksum from the picture check, the stamps the write's reply carries; a kill between the file and its row leaves none, and the next start's settle records it, its bytes not seen; a write that fails leaves none; a full disk writes the photo and says the record was not kept; a long save keeps its records a chunk at a time."),
     "F14": ("files", "Once a day each file a write changed since its last review is read through: a picture damaged after its write at a 64-byte stride found damaged once, said with its path and counted by the doctor until a later write's review finds it whole; one reviewed whole not read again until a newer write; a run stopped or killed part way keeps what it reviewed; a share slow to wake is waited for once and every file reviewed; a share asleep or a file busy or renamed is not reached and stays owed; two runs at once, the second refused by the job's claim; an update stops it at its next file; each library reviews its own; a big first day stops at its hour; a file another program changed, its picture as long or not, is changed and decoded, never damaged on its CRC, and tagged by a patch after is decoded, never held to the CRC from before; a clip read through, its boxes walked."),
     "F15": ("files", "A library read before reads were by grouped names alone, and one read since, read alike: an old row (each field grouped and again bare, as the rows read before 2026-11-29 held them) and a new read of the same photo and clip give the page and the gear search the same date, title, captions, tags, DocumentID, camera and lens, and so does a library of both (an index stopped part way); a clip's title and camera in QuickTime alone and a photo's camera in XMP alone are read by name; Smart Rename and the caption check read a clip's QuickTime title by field; a bulk tag, a save and its undo on an old row leave every reader as a fresh read."),
+    "F18": ("files", "The owner hands over a Google Takeout export (its zip or tgz parts, or the folder they were unpacked "
+            "into): each photo and video comes out once, paired with its JSON under each of Google's names, an album's "
+            "copy noted on the year folder's item, its date, place and description the file's own where it holds "
+            "them and the JSON's only where not; a part cut short or a file failing its check is named and the rest "
+            "read; a file or a JSON left alone, and a JSON that does not parse, are said; one item at a time is held."),
     "F16": ("files", "Somebody writes a photo's caption beside its title: a photo holding one opens its box and shows it, "
             "and is no edit (stored with CRLF too); edited and saved it names the caption the page read, and an undo from "
             "History shows it back, in a folder or a library view; a titled photo's box opens by its pencil, Enter is a new "
@@ -108,11 +113,25 @@ SCENARIOS = {
             "under a caption, in the server's words, the two cleared together going; a caption or a title typed while a save "
             "that renames the photo is out is kept; moving off asks; a save refused as changed on disk keeps the text; a "
             "clip's box is inert; a refresh bringing a caption opens the box without taking the title being typed."),
+    "F17": ("files", "The owner imports a gathering's approved photos and videos into the event folder: each lands with "
+            "its approved tags, the photo's caption (one with no title, or a video's, said and kept) and the name it was "
+            "sent under, its provenance written and its held file gone; the same file arriving twice at once is held "
+            "once and is one candidate; a share that stops answering part way leaves the rest approved and nothing half "
+            "written; an import cut off at any step (before the placed record, after the rename and an index making "
+            "the row, before its fields) carries on at its recorded name without a second copy; two imports at once "
+            "make one file, one row and one provenance; one set aside while it is copied leaves no copy; a placed file "
+            "gone is placed again at its name; a share that misses one look is never taken as gone, the candidate "
+            "approved and said; an index beginning to cover the folder part way leaves the rest approved and nothing "
+            "written; a name holding ? | : or a device's name is made one Windows takes, the name as sent kept; a file "
+            "sent again after its import is not held again; a folder renamed away is refused in one sentence; a name "
+            "taken gets a suffix."),
     "F19": ("files", "Guests and the owner's accounts send an event's photos in: one photo sent at full size and "
-            "compressed, in either order, is one, the larger kept with the review of the other and both senders "
-            "credited, the kept one's the photographer; a pick of a photo the library has is never imported again and "
-            "its sender credited on the photo once; two shots a second apart stay two; an item picked again later is "
-            "not fetched; two arrivals settled in either order make one stack; a library unreadable stops the check."),
+            "compressed, in either order, is stacked, the larger first, each copy waiting for review with its own; two "
+            "frames of a burst stay two, stacked; the same file sent twice is one candidate, its senders listed once a "
+            "person; a pick of a photo the library has is never imported again and its sender credited on the photo "
+            "once, with the library's DocumentID; a clip or a file cut short is not decoded again; an item picked again "
+            "later is not fetched; two arrivals settled in either order make one stack; a library unreadable stops the "
+            "check."),
     "C1": ("media", "A clip in a folder is indexed as a row of kind video, dated by its XMP dates first, then its QuickTime ones, its vector made of its frames after the photos; the owed scan never queues it again, the folder view lists it beside its photos, and the photos beside it are indexed as before; sync follows a clip moved or renamed and reads again one whose copy went on; a clip cut short is a row never decoded, tried again by every index; an index stopped part-way makes the rest next time; two libraries holding one folder of clips keep their own rows."),
     "C2": ("media", "A clip's tags and title are written in place into its XMP, never by ExifTool's rewrite: a selection of photos and clips tagged writes both, a clip the patch cannot place is refused before anything is written, a cleared title frees its QuickTime title and its undo gives it back, a tag save undone from History puts its XMP back; a clip's Windows Tags moved into its XMP free its Windows Xtra in the same patch, a second move and a clip with no Windows Tags write nothing, and its undo gives the Xtra back; the one-time move over a library (a dry run reads and writes nothing, nor settles a change left half done; --apply refused while the app runs, --limit, Ctrl+C and a re-run continuing, a clip open in a player refused while the others go, a share away left for the next run, a tag not in the tree left as it is, the tags a clip holds kept); a write cut short is settled by its bytes at the next start (written again, cut back, recorded, or a conflict), two writes of one clip run one after the other, and the player streams it at its new size; a turn naming a clip, or a time shift over its folder, leaves its file as it was with a sentence, the photos beside it written."),
     "C3": ("media", "A clip of a folder the library holds is Smart Renamed with the photos (a day's selection, its button, a Save after its title), the name it had kept first in its XMP, undone from History; a clip the patch cannot place keeps its name with a sentence while the photos beside it are renamed, a rename stopped part-way and run again renames with the names kept, a second library finds it by the name it kept, and a clip of a folder the library does not hold keeps its name."),
@@ -285,6 +304,12 @@ SCENARIOS = {
             "header in its style, its buttons, people and photos by day in three columns, a photo the slideshow, "
             "Download the ZIP; a viewer sees no drafts; a reply after another tab is not drawn; another library is "
             "another page."),
+    "V52": ("views", "The owner gathers a wedding and the guests' shots from outside its window are offered as folders: "
+            "an afternoon from three guests is one new folder said in the gathering's zone, five photos from one "
+            "person nothing (one person by drop and by Google is one), an afternoon inside a folder's days that "
+            "folder's, of an event's shape, of two the one taken nearest; a "
+            "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
+            "never; another library's gathering refused."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -404,6 +429,11 @@ SCENARIOS = {
             "stranger then sees them; two Update presses at once are one after the other; a link revoked from the list "
             "or whose collection was deleted while its sheet is open is told ended; a viewer is told to ask the admin; "
             "the Public links list revokes a link and greys the ended."),
+    "I38": ("apps", "The owner sets the Google and Microsoft clients on this PC and connects their own two Google "
+            "accounts and a relative's OneDrive, picked at the service; signing one in again as another account is "
+            "refused and keeps it; a token revoked at the service makes it 'needs sign in'; removing one revokes it at "
+            "Google and drops its token; a replayed callback stores nothing; the public door answers none of it; no "
+            "reply carries a token, a code or a secret."),
     "I37": ("apps", "A stranger opens an album's link: published unlisted or with a passcode it has one live link; a "
             "photo hidden after publishing drops at once, a folder's new photo appears, an item past the end is 404; its "
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
@@ -490,6 +520,8 @@ _SCENARIO_FILES = {
     "F14": "test_a_daily_review_of_what_writes_changed",
     "F15": "test_a_library_read_by_grouped_names",
     "F16": "scenario-writing-a-caption-beside-the-title",
+    "F17": "test_gathered_files_imported_into_the_event_folder",
+    "F18": "test_a_google_takeout_read_with_its_sidecars",
     "F19": "test_gathered_duplicates_are_stacked_and_credited",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
@@ -544,6 +576,7 @@ _SCENARIO_FILES = {
             "scenario-opening-a-public-link"),
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "I37": "test_a_stranger_opens_an_albums_link",
+    "I38": "test_connecting_accounts",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -613,6 +646,7 @@ _SCENARIO_FILES = {
     "V49": "scenario-publishing-an-album",
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
+    "V52": "test_out_of_window_shots_are_offered_a_folder",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -795,6 +829,7 @@ _SIZES = {
     "pure": (
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
+        "test_a_google_takeout_read_with_its_sidecars "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "
         "test_clip_sees_photos_upright test_cluster_candidates test_code_tool test_config "
         "test_config_single_owner test_container_layout test_derived_writers "
@@ -816,6 +851,7 @@ _SIZES = {
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
         "test_gathered_duplicates_are_stacked_and_credited "
+        "test_out_of_window_shots_are_offered_a_folder "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
@@ -931,6 +967,7 @@ _SIZES = {
         "test_smart_rename_one_photo test_spec_accuracy test_stale_record_precondition "
         "test_suggest_then_apply_all test_suggest_thread_keeps_its_library test_switching_a_librarys_photo_model "
         "test_sync test_sync_entry_points test_a_tag_typed_into_a_bulk_edit_is_in_the_tree test_tag_a_photo_read_it_back_and_undo "
+        "test_gathered_files_imported_into_the_event_folder "
         "test_tag_tree_edits_are_batches "
         "test_tag_usage_from_photo_tags test_a_tag_merged_through_its_route test_tag_writes_keep_the_index_true test_tagpup_routes "
         "test_tags_are_checked_where_they_are_set test_tags_from_faces test_tags_from_faces_in_a_folder "
@@ -941,7 +978,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

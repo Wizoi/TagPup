@@ -17,6 +17,16 @@ def _field(meta, *names):
             yield base, value
 
 
+def numbered(name, n):
+    """`name` (a file's name or path) as the `n`-th file of that name in one place: itself for 1, else
+    `stem (n).ext` -- `IMG_0001 (2).jpg`. The one spelling of a name made free by a number: the Recycle Bin's mirror,
+    an album's ZIP and an event gathering's import each count up through it to the first name not taken."""
+    if n == 1:
+        return name
+    stem, extension = os.path.splitext(name)
+    return "%s (%d)%s" % (stem, n, extension)
+
+
 def preserved_name(meta):
     """The name a photo had before Smart Rename first renamed it, as an ExifTool record of it
     (`meta`) holds it under any group; "" for none. The one reader of the field."""

@@ -55,7 +55,7 @@ import uuid
 import winreg
 
 from tagpup.core import paths
-from tagpup.files import images, lock_owners
+from tagpup.files import images, lock_owners, names
 
 #: GetDriveType's answers.
 DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE = 2, 3, 4
@@ -641,11 +641,10 @@ def _hash(path):
 
 def _free_name(target):
     """`target`, or `name (2).jpg` and so on when a copy of that name is in the mirror already (an earlier one, restored)."""
-    stem, ext = os.path.splitext(target)
-    n = 1
+    first, n = target, 1
     while os.path.exists(target):
         n += 1
-        target = "%s (%d)%s" % (stem, n, ext)
+        target = names.numbered(first, n)
     return target
 
 

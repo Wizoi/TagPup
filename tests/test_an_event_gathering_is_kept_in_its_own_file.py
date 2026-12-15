@@ -236,8 +236,8 @@ class TheRulesTheSchemaHolds(GatherFileCase):
 
         def sent(contributor_id, photographer):
             return lambda conn: conn.execute(
-                "INSERT INTO provenance (library, photo_id, document_id, gathering_id, contributor_id, source,"
-                " original_name, received_at, photographer) VALUES (?, 412, 'xmp.did:4a1f', ?, ?, 'drop', 'IMG_2210.JPG',"
+                "INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, source,"
+                " original_name, received_at, photographer) VALUES (?, 412, ?, ?, 'drop', 'IMG_2210.JPG',"
                 " ?, ?)", (LIBRARY, self.gathering_id, contributor_id, AT, photographer))
         gather.write(self.path, sent(self.sender, 1))
         gather.write(self.path, sent(cousin, 0))
