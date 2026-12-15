@@ -216,6 +216,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,
                        invites, passkeys, ceremonies, events, the sign-in limits), passkeys (WebAuthn's options
                        and checks over py_webauthn, for accounts)
+    sources/           an event gathering's sources, one module each: takeout (a Google Takeout export read, each
+                       item paired with its JSON sidecar, the file's own date, place and description first)
   jobs/                background work: indexing queue, suggestions,
                        naming_faces, identify, watching, recurring
   web/                 one Flask app per page from one factory (app.py), *_routes.py by concern, security,

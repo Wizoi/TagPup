@@ -1,0 +1,332 @@
+"""The owner hands TagPup a Google Takeout export of Google Photos, as Google gives it (the .zip or .tgz parts, or the
+folder they were unpacked into), and each photo and video comes out once, with the date, place and description it was
+taken with: the file's own where it holds them, the JSON beside it only where it does not (F17;
+tagpup.services.sources.takeout; docs/plans/event-gathering.md, T1).
+
+The export is built here, small and synthetic (fictional names, tiny JPEGs made with Pillow, a clip made of its boxes as
+tests/test_a_clips_fields_read_from_its_boxes.py makes one), holding each of Google's naming quirks: the sidecar's
+`.supplemental-metadata.json` and the older `.json`, its name cut at 46 and at 51 characters, `name(1).jpg` paired with
+`name.jpg(1).json`, an `-edited` copy, a Live photo's video beside its HEIC, an album repeating a year folder's photo; and
+what goes wrong: a file and a JSON each left alone, a JSON that does not parse, a zip part cut short, a tgz cut short.
+"""
+import datetime
+import io
+import json
+import os
+import random
+import struct
+import tarfile
+import tempfile
+import time
+import unittest
+import zipfile
+
+from PIL import Image
+
+from tagpup.services.sources import takeout
+
+YEAR = "Takeout/Google Photos/Photos from 2019/"
+ALBUM = "Takeout/Google Photos/Lake Weekend/"
+
+
+def utc(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def local_as_utc(*when):
+    """A date a file holds with no zone, as the reader takes it: this PC's local time."""
+    return datetime.datetime(*when).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def xmp(description):
+    return ("<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+            "<rdf:Description rdf:about='' xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:description><rdf:Alt>"
+            "<rdf:li xml:lang='x-default'>" + description + "</rdf:li></rdf:Alt></dc:description></rdf:Description>"
+            "</rdf:RDF></x:xmpmeta>").encode("utf-8")
+
+
+def jpeg(shade, taken=None, place=None, description=None):
+    """A tiny JPEG of its own bytes (`shade`), holding an EXIF DateTimeOriginal, a GPS position, an XMP description."""
+    picture = Image.new("RGB", (8 + shade % 5, 6), (shade % 256, 40, 90))
+    exif = Image.Exif()
+    if taken:
+        exif.get_ifd(0x8769)[0x9003] = taken
+    if place:
+        gps = exif.get_ifd(0x8825)
+        gps[1], gps[2], gps[3], gps[4] = "N", (place[0], 0.0, 0.0), "W", (place[1], 0.0, 0.0)
+    out = io.BytesIO()
+    options = {"exif": exif.tobytes()} if taken or place else {}
+    if description:
+        options["xmp"] = xmp(description)
+    picture.save(out, "JPEG", **options)
+    return out.getvalue()
+
+
+def box(kind, payload=b""):
+    return struct.pack(">I", 8 + len(payload)) + kind.encode("latin-1") + payload
+
+
+def full(kind, payload):
+    return box(kind, bytes(4) + payload)
+
+
+def clip(seconds=0, filler=64):
+    """An .mp4 of boxes alone; `seconds` its QuickTime dates since 1904 (0: none, as a phone's motion clip may hold)."""
+    return (box("ftyp", b"mp42\0\0\0\0isommp42")
+            + box("moov", full("mvhd", struct.pack(">II", seconds, seconds) + bytes(92))
+                  + box("trak", full("tkhd", struct.pack(">II", seconds, seconds) + bytes(72))
+                        + box("mdia", full("mdhd", struct.pack(">II", seconds, seconds) + bytes(12))
+                              + full("hdlr", bytes(4) + b"vide" + bytes(12)))))
+            + box("mdat", random.Random(filler).randbytes(filler)))
+
+
+def sidecar(title, seconds, place=None, description="", url=None):
+    held = {"title": title, "description": description,
+            "photoTakenTime": {"timestamp": str(seconds), "formatted": "fictional"},
+            "creationTime": {"timestamp": str(seconds + 3600)},
+            "url": url or "https://photos.google.com/photo/" + title.replace(" ", "-")}
+    if place:
+        held["geoData"] = {"latitude": place[0], "longitude": place[1], "altitude": 0.0}
+    return json.dumps(held).encode("utf-8")
+
+
+#: Two long names, their JSONs' names cut by Google at 51 and at 46 characters.
+LONG_51 = "Grandma Odile reading to the twins at dusk.jpg"
+LONG_46 = "Uncle Bertram flipping pancakes on the deck.jpg"
+JULY_2018, MAY_2019, JUNE_2019, AUGUST_2019 = 1530000000, 1557000000, 1560000000, 1565000000
+
+
+def export():
+    """{path in the export: bytes}: every quirk, once."""
+    first = jpeg(1, taken="2019:07:14 10:22:31")
+    return {
+        # Exif wins: the file says 14 July 2019, its JSON says July 2018; the place and the description only the JSON has.
+        YEAR + "IMG_0001.jpg": first,
+        YEAR + "IMG_0001.jpg.supplemental-metadata.json": sidecar("IMG_0001.jpg", JULY_2018, (47.5, -122.25),
+                                                                  "Picnic at the lake"),
+        # Its edited copy shares its JSON.
+        YEAR + "IMG_0001-edited.jpg": jpeg(2),
+        # No date of its own: the JSON's, by its older name.
+        YEAR + "IMG_0002.jpg": jpeg(3),
+        YEAR + "IMG_0002.jpg.json": sidecar("IMG_0002.jpg", MAY_2019),
+        # The file holds a place and a description: they win over the JSON's.
+        YEAR + "IMG_0005.jpg": jpeg(4, place=(40.0, 74.0), description="Sandcastle contest"),
+        YEAR + "IMG_0005.jpg.supplemental-metadata.json": sidecar("IMG_0005.jpg", JUNE_2019, (1.0, 2.0), "Not this"),
+        # Two uploads of one name: name(1).jpg is paired with the JSON of the same counter.
+        YEAR + "IMG_0003.jpg": jpeg(5),
+        YEAR + "IMG_0003(1).jpg": jpeg(6),
+        YEAR + "IMG_0003.jpg.supplemental-metadata.json": sidecar("IMG_0003.jpg", MAY_2019, url="u-3"),
+        YEAR + "IMG_0003.jpg.supplemental-metadata(1).json": sidecar("IMG_0003.jpg", AUGUST_2019, url="u-3b"),
+        # A Live photo: the library keeps no HEIC, its video takes the still's JSON.
+        YEAR + "IMG_0004.HEIC": b"\0\0\0\x18ftypheic" + bytes(32),
+        YEAR + "IMG_0004.MP4": clip(),
+        YEAR + "IMG_0004.HEIC.supplemental-metadata.json": sidecar("IMG_0004.HEIC", JUNE_2019),
+        # The JSON names cut at 51 and at 46 characters.
+        YEAR + LONG_51: jpeg(7),
+        YEAR + (LONG_51 + takeout.SUPPLEMENTAL)[:46] + ".json": sidecar(LONG_51, JUNE_2019),
+        YEAR + LONG_46: jpeg(8),
+        YEAR + (LONG_46 + takeout.SUPPLEMENTAL)[:41] + ".json": sidecar(LONG_46, AUGUST_2019),
+        # Left alone: a file with no JSON, a JSON with no file, a JSON that does not parse.
+        YEAR + "lonely.jpg": jpeg(9),
+        YEAR + "ghost.jpg.supplemental-metadata.json": sidecar("ghost.jpg", MAY_2019),
+        YEAR + "broken.jpg": jpeg(10),
+        YEAR + "broken.jpg.supplemental-metadata.json": b"{not json",
+        # An album repeats IMG_0001 (the same bytes, its own JSON) and holds the album's metadata.json.
+        ALBUM + "IMG_0001.jpg": first,
+        ALBUM + "IMG_0001.jpg.supplemental-metadata.json": sidecar("IMG_0001.jpg", JULY_2018, (47.5, -122.25),
+                                                                   "Picnic at the lake"),
+        ALBUM + "metadata.json": json.dumps({"title": "Lake Weekend", "description": "", "access": "protected"}
+                                            ).encode("utf-8"),
+        "Takeout/archive_browser.html": b"<html></html>",
+    }
+
+
+def write_zip(path, members):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+
+
+def write_tgz(path, members):
+    with tarfile.open(path, "w:gz") as archive:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime = len(data), 1560000000
+            archive.addfile(info, io.BytesIO(data))
+
+
+class ATakeoutExport(unittest.TestCase):
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.root = held.name
+        self.work = os.path.join(self.root, "work")
+        os.mkdir(self.work)
+
+    def read(self, parts):
+        reading = takeout.read(parts, self.work)
+        items = list(reading)
+        return reading, {item.member.split(": ", 1)[1].rpartition("/")[2]: item for item in items}, items
+
+    def unpacked(self, members):
+        folder = os.path.join(self.root, "unpacked")
+        for name, data in members.items():
+            path = os.path.join(folder, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(data)
+        return folder
+
+    def assert_the_whole_export_read(self, reading, items, listed):
+        # Each kept photo and video once: the album's copy of IMG_0001 is not another item, the HEIC not one at all.
+        self.assertEqual(sorted(["IMG_0001.jpg", "IMG_0001-edited.jpg", "IMG_0002.jpg", "IMG_0005.jpg", "IMG_0003.jpg",
+                                 "IMG_0003(1).jpg", "IMG_0004.MP4", LONG_51, LONG_46, "lonely.jpg", "broken.jpg"]),
+                         sorted(items))
+        self.assertEqual(11, len(listed))
+        first = items["IMG_0001.jpg"]
+        # Exif wins: the file's date, though its JSON says a year before; the JSON fills what the file lacks.
+        self.assertEqual((local_as_utc(2019, 7, 14, 10, 22, 31), takeout.FROM_FILE), (first.taken_at, first.taken_from))
+        self.assertEqual((47.5, -122.25, takeout.FROM_SIDECAR), (first.latitude, first.longitude, first.place_from))
+        self.assertEqual(("Picnic at the lake", takeout.FROM_SIDECAR), (first.description, first.description_from))
+        self.assertIn("Photos from 2019", first.member)
+        self.assertEqual(("Lake Weekend",), first.albums)
+        self.assertEqual(("photo", "IMG_0001.jpg"), (first.kind, first.original_name))
+        self.assertEqual((8 + 1, 6), (first.width, first.height))
+        self.assertIsNotNone(first.remote_id)
+        edited = items["IMG_0001-edited.jpg"]
+        self.assertEqual(("IMG_0001.jpg", utc(JULY_2018), takeout.FROM_SIDECAR, None),
+                         (edited.edited_of, edited.taken_at, edited.taken_from, edited.remote_id))
+        self.assertEqual((utc(MAY_2019), takeout.FROM_SIDECAR), (items["IMG_0002.jpg"].taken_at,
+                                                                  items["IMG_0002.jpg"].taken_from))
+        fifth = items["IMG_0005.jpg"]
+        self.assertEqual((40.0, -74.0, takeout.FROM_FILE), (fifth.latitude, fifth.longitude, fifth.place_from))
+        self.assertEqual(("Sandcastle contest", takeout.FROM_FILE), (fifth.description, fifth.description_from))
+        self.assertEqual((utc(MAY_2019), "u-3", "IMG_0003.jpg"),
+                         (items["IMG_0003.jpg"].taken_at, items["IMG_0003.jpg"].remote_id,
+                          items["IMG_0003.jpg"].original_name))
+        self.assertEqual((utc(AUGUST_2019), "u-3b"), (items["IMG_0003(1).jpg"].taken_at,
+                                                      items["IMG_0003(1).jpg"].remote_id))
+        motion = items["IMG_0004.MP4"]
+        self.assertEqual(("video", "IMG_0004.HEIC", utc(JUNE_2019), takeout.FROM_SIDECAR, None),
+                         (motion.kind, motion.motion_of, motion.taken_at, motion.taken_from, motion.remote_id))
+        self.assertEqual(utc(JUNE_2019), items[LONG_51].taken_at)
+        self.assertEqual(utc(AUGUST_2019), items[LONG_46].taken_at)
+        # What was left alone is said, by where it is.
+        self.assertEqual([("lonely.jpg", None), ("broken.jpg", None)],
+                         [(name, items[name].taken_at) for name in ("lonely.jpg", "broken.jpg")])
+        self.assertEqual(["broken.jpg", "lonely.jpg"], sorted(where.rpartition("/")[2]
+                                                              for where in reading.unpaired_files))
+        self.assertEqual(["ghost.jpg.supplemental-metadata.json"],
+                         [where.rpartition("/")[2] for where in reading.unpaired_sidecars])
+        self.assertEqual(["IMG_0004.HEIC", "archive_browser.html"],
+                         sorted(where.rpartition("/")[2] for where in reading.not_kept))
+        self.assertEqual(1, len([problem for problem in reading.problems if "broken.jpg.supplemental-metadata.json"
+                                 in problem and "does not parse" in problem]), reading.problems)
+        self.assertEqual((utc(JULY_2018), utc(AUGUST_2019)),
+                         (reading.first_taken, reading.last_taken))
+
+    def test_an_unpacked_export_reads_every_quirk_and_says_what_it_left(self):
+        folder = self.unpacked(export())
+        reading, items, listed = self.read([folder])
+        self.assert_the_whole_export_read(reading, items, listed)
+        self.assertEqual([], [problem for problem in reading.problems if "does not parse" not in problem])
+        # An unpacked item is read where it is: nothing copied.
+        self.assertTrue(items["IMG_0002.jpg"].path.startswith(folder))
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_zip_parts_with_an_item_in_one_and_its_json_in_another_and_a_part_cut_short(self):
+        members = export()
+        jsons = {name: data for name, data in members.items() if name.endswith(".json")}
+        files = {name: data for name, data in members.items() if not name.endswith(".json")}
+        one, two, three = (os.path.join(self.root, "takeout-20261215T000000Z-00%d.zip" % n) for n in (1, 2, 3))
+        write_zip(one, files)
+        write_zip(two, jsons)
+        write_zip(three, {YEAR + "IMG_0099.jpg": jpeg(99)})
+        with open(three, "r+b") as handle:
+            handle.truncate(os.path.getsize(three) // 2)
+        reading, items, listed = self.read([three, one, two])
+        self.assert_the_whole_export_read(reading, items, listed)
+        cut = [problem for problem in reading.problems if "does not parse" not in problem]
+        self.assertEqual(1, len(cut), reading.problems)
+        self.assertTrue(cut[0].startswith(os.path.basename(three) + ": not a whole zip"), cut)
+        self.assertTrue(items["IMG_0002.jpg"].sidecar.startswith(os.path.basename(two)))
+        # Every copy made to read an item is gone once the reading ends.
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_a_zip_part_whose_file_fails_its_check_names_it_and_reads_the_rest(self):
+        archive = os.path.join(self.root, "takeout-001.zip")
+        damaged, sound = jpeg(70, taken="2019:09:01 12:00:00"), jpeg(71, taken="2019:09:02 12:00:00")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as written:
+            written.writestr(YEAR + "IMG_0070.jpg", damaged)
+            written.writestr(YEAR + "IMG_0071.jpg", sound)
+        with open(archive, "r+b") as handle:
+            held = handle.read()
+            at = held.index(damaged) + len(damaged) // 2
+            handle.seek(at)
+            handle.write(bytes([held[at] ^ 0xFF]))
+        reading, items, _ = self.read([archive])
+        self.assertEqual(["IMG_0071.jpg"], sorted(items))
+        self.assertEqual(1, len(reading.problems), reading.problems)
+        self.assertIn("IMG_0070.jpg could not be read", reading.problems[0])
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_a_tgz_export_and_a_tgz_part_cut_short_keeps_what_came_before_the_cut(self):
+        whole = os.path.join(self.root, "takeout-001.tgz")
+        write_tgz(whole, export())
+        early = jpeg(50, taken="2019:08:01 09:00:00")
+        cut = os.path.join(self.root, "takeout-002.tgz")
+        write_tgz(cut, {YEAR + "IMG_0050.jpg": early, YEAR + "IMG_0051.mp4": clip(filler=400000)})
+        with open(cut, "r+b") as handle:
+            handle.truncate(os.path.getsize(cut) * 2 // 3)
+        reading, items, listed = self.read([whole, cut])
+        # What the cut part held before its cut is read; what it cut off is not, and the cut is said once.
+        self.assertEqual((local_as_utc(2019, 8, 1, 9, 0, 0), takeout.FROM_FILE),
+                         (items["IMG_0050.jpg"].taken_at, items["IMG_0050.jpg"].taken_from))
+        self.assertNotIn("IMG_0051.mp4", items)
+        said = [problem for problem in reading.problems if "does not parse" not in problem]
+        self.assertEqual(1, len(said), reading.problems)
+        self.assertTrue(said[0].startswith("takeout-002.tgz: cut short"), said)
+        # The whole part reads as the unpacked export does.
+        self.assertEqual(12, len(listed))
+        self.assertEqual((local_as_utc(2019, 7, 14, 10, 22, 31), ("Lake Weekend",)),
+                         (items["IMG_0001.jpg"].taken_at, items["IMG_0001.jpg"].albums))
+        self.assertEqual(("IMG_0004.HEIC", utc(JUNE_2019)), (items["IMG_0004.MP4"].motion_of,
+                                                             items["IMG_0004.MP4"].taken_at))
+        self.assertEqual(["ghost.jpg.supplemental-metadata.json"],
+                         [where.rpartition("/")[2] for where in reading.unpaired_sidecars])
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_one_item_at_a_time_is_held_in_the_work_folder(self):
+        archive = os.path.join(self.root, "takeout-001.zip")
+        write_zip(archive, export())
+        seen = []
+        for item in takeout.read([archive], self.work):
+            for earlier in seen:
+                self.assertFalse(os.path.exists(earlier) and earlier != item.path, earlier)
+            self.assertEqual([os.path.basename(item.path)], os.listdir(self.work))
+            seen.append(item.path)
+        self.assertEqual([], os.listdir(self.work))
+        # A reading left part way (the owner closed the page) leaves nothing either.
+        reading = iter(takeout.read([archive], self.work))
+        next(reading)
+        reading.close()
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_a_json_cut_by_google_pairs_only_the_file_its_title_names_and_a_tie_pairs_neither(self):
+        twin_a, twin_b = ("Our long summer holiday at the seaside with the cousins, part %s.jpg" % part for part in "AB")
+        cut_a, cut_b = ((name + takeout.SUPPLEMENTAL)[:46] + ".json" for name in (twin_a, twin_b))
+        self.assertEqual(cut_a, cut_b)
+        self.assertEqual({}, takeout.pair([twin_a, twin_b], {cut_a: None}))
+        self.assertEqual({twin_b: (cut_a, None)}, takeout.pair([twin_a, twin_b], {cut_a: twin_b}))
+
+    def test_a_folder_of_forty_thousand_names_pairs_in_one_pass(self):
+        files = ["PXL_2019%04d_%06d.jpg" % (n // 1000, n) for n in range(40000)]
+        sidecars = {name + takeout.SUPPLEMENTAL + ".json": name for name in files}
+        started = time.monotonic()
+        paired = takeout.pair(files, sidecars)
+        self.assertEqual(40000, len(paired))
+        self.assertLess(time.monotonic() - started, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
