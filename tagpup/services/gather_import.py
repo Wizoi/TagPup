@@ -18,7 +18,7 @@ off:
    between the rename and that record leaves a file of the held bytes at the name: the next import takes it as its own
    (its hash) and places nothing again.
 2. Its fields written, through the one write path (file_changes.write_fields, journaled as a save: undone as one): the
-   approved tags added to those it holds, the caption -- into a photo holding a title of its own; a caption on a photo
+   approved tags added to those it holds, the approved title, the caption -- into a photo whose title, approved or its own, is not empty; a caption on a photo
    with none would be shown as its title (tagging.CAPTION_NEEDS_TITLE), and a clip's caption is not written
    (fields.CLIP_WRITES): either is said, kept in the candidate -- and its sent name as the name it had before
    (PreservedFileName), when it holds none.
@@ -54,7 +54,8 @@ OPERATION = "save photo"
 #: What the write reads of a photo, and of a clip (fields.asked_of_a_clip: a clip's write is of its tags and name).
 PHOTO_READ = tuple(dict.fromkeys(tagging.KEYWORD_READ + tuple(core_fields.title_fields(""))
                                  + core_fields.HELD_CAPTION_FIELDS + (core_fields.PRESERVED_NAME,)))
-CLIP_READ = tuple(core_fields.asked_of_a_clip(tagging.KEYWORD_READ + (core_fields.PRESERVED_NAME,)))
+CLIP_READ = tuple(core_fields.asked_of_a_clip(tagging.KEYWORD_READ + tuple(core_fields.title_fields(""))
+                                              + (core_fields.CLIP_TITLE, core_fields.PRESERVED_NAME)))
 
 NO_GATHERING = "There is no such gathering."
 OTHER_LIBRARY = "This gathering belongs to another library: open that library to import it."
@@ -143,7 +144,7 @@ class _Candidate:
 
     def __init__(self, row):
         (self.id, self.contributor_id, self.source, self.remote_id, self.held_name, self.original_name, self.sha256,
-         self.size, self.kind, tags, self.caption, self.library, self.photo_id, self.created_at) = row
+         self.size, self.kind, tags, self.title, self.caption, self.library, self.photo_id, self.created_at) = row
         self.tags = json.loads(tags) if tags else []
 
     def label(self):
@@ -315,7 +316,9 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
         held_tags = list(vocabulary.extract_tags({field: held.get(field) for field in core_fields.TAG_SOURCE_FIELDS}))
         if any(tag not in held_tags for tag in candidate.tags):
             wanted.update(tagging.keywords_planner(library, lambda _path, _held: (candidate.tags, ()))(path, held).after)
-        if candidate.caption and (clips or not core_fields.own_title(held)):
+        if candidate.title and core_fields.own_title(held) != candidate.title:
+            wanted.update(core_fields.title_fields(candidate.title))
+        if candidate.caption and (clips or not (candidate.title or core_fields.own_title(held))):
             unwritten[candidate.id] = CAPTION_OF_A_CLIP if clips else CAPTION_UNTITLED
         elif candidate.caption and core_fields.caption_of(held) != candidate.caption:
             wanted.update(core_fields.caption_fields(candidate.caption))
@@ -327,6 +330,7 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
 
     for key, (path, candidate) in list(group.items()):
         problem = validation.first_problem("tag", candidate.tags) or (
+            validation.problem("title", candidate.title) if candidate.title else None) or (
             validation.problem("caption", candidate.caption) if candidate.caption else None)
         if problem:
             result.fail(candidate.label(), problem)

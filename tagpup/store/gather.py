@@ -32,7 +32,7 @@ What each table holds (wave 2 adds functions over them, never tables):
   has (`duplicate_of_photo_id`, of the gathering's library). A remote id (the service's id of the item) is once per
   gathering, source and account (`account_id` 0: none); `taken_at` is a UTC instant and `taken_from` what it was read
   from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
-  (a JSON list of full tag paths) and caption the owner gave it in review are held here until its import writes them
+  (a JSON list of full tag paths), title and caption the owner gave it in review are held here until its import writes them
   into the file. An imported one names the library and the photo row it became.
 - `connected_accounts`: an admin's (`owner_person_id`) connection to a service, whose account it is (a person of the
   accounts file, or a typed name for a family member who has none), the account's stable id at the service
@@ -147,6 +147,7 @@ _TABLES = (
            duplicate_of_photo_id INTEGER,
            compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1)),
            tags TEXT,
+           title TEXT,
            caption TEXT,
            imported_library TEXT,
            imported_photo_id INTEGER,

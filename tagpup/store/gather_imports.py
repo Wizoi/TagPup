@@ -17,7 +17,7 @@ from tagpup.store import gather
 _WANTING = (gather.PENDING, gather.APPROVED, gather.DUPLICATE)
 
 #: An approved candidate as an import reads it (approved()).
-_APPROVED_COLUMNS = ("id, contributor_id, source, remote_id, held_name, original_name, sha256, size, kind, tags, caption, "
+_APPROVED_COLUMNS = ("id, contributor_id, source, remote_id, held_name, original_name, sha256, size, kind, tags, title, caption, "
                      "imported_library, imported_photo_id, created_at")
 
 

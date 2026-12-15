@@ -67,10 +67,10 @@ class AGathering(unittest.TestCase):
         self.assertTrue(taken.ok, taken.message())
         return taken.details["candidate"]
 
-    def approve(self, candidate_id, tags=(), caption=None):
+    def approve(self, candidate_id, tags=(), caption=None, title=None):
         gather.write(self.gather_path, lambda conn: conn.execute(
-            "UPDATE candidates SET status = ?, tags = ?, caption = ? WHERE id = ?",
-            (gather.APPROVED, json.dumps(list(tags)), caption, candidate_id)))
+            "UPDATE candidates SET status = ?, tags = ?, title = ?, caption = ? WHERE id = ?",
+            (gather.APPROVED, json.dumps(list(tags)), title, caption, candidate_id)))
 
     def import_now(self):
         with field_values.opened() as fields:
@@ -135,6 +135,15 @@ class APhotoAndAVideoLandInTheEventFolder(AGathering):
         self.assertEqual([("candidate %d" % photo, gather_import.CAPTION_UNTITLED)], result.skipped)
         read = photo_rows.read_whole([os.path.join(self.folder, "IMG_0500.jpg")])[0]
         self.assertEqual("", core_fields.caption_of(read["raw_metadata"]) or "")
+
+    def test_a_title_given_in_review_is_written_and_carries_the_caption(self):
+        photo = self.take_in(self.sent_photo("IMG_0510.jpg"))
+        self.approve(photo, ["Trips/Harbour"], "Ropes on the quay", title="The quay at dusk")
+        result = self.import_now()
+        self.assertEqual((1, []), (result.changed, result.skipped), result)
+        raw = photo_rows.read_whole([os.path.join(self.folder, "IMG_0510.jpg")])[0]["raw_metadata"]
+        self.assertEqual("The quay at dusk", core_fields.own_title(raw))
+        self.assertEqual("Ropes on the quay", core_fields.caption_of(raw))
 
 
 class TheSameFileArrivesTwiceAtOnce(AGathering):
