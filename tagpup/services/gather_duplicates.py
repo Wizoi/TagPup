@@ -41,7 +41,7 @@ import collections
 import datetime
 
 from tagpup.files import images
-from tagpup.store import db, gather
+from tagpup.store import db, gather, photo_fingerprints
 from tagpup.store import gather_duplicates as store
 
 #: A near match: taken within this many seconds, and a picture within NEAR_DISTANCE bits of the other's signature
@@ -111,8 +111,8 @@ def in_library(library_path, fingerprint, taken):
     at = datetime.datetime.strptime(taken[:19], _TAKEN)   # every live taken is so spelled (2026-12-15)
     start = (at - datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN)
     end = (at + datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN) + "~"   # its offset sorts before "~"
-    row = db.read_with_connection(library_path, lambda cur: store.photo_by_picture(
-        cur, images.FINGERPRINT_KEY, fingerprint, start, end))
+    row = db.read_with_connection(library_path, lambda cur: photo_fingerprints.taken_with(
+        cur, (images.FINGERPRINT_KEY, fingerprint), start, end))
     return LibraryPhoto(*row) if row else None
 
 

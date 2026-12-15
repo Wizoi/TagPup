@@ -1,8 +1,8 @@
 """The reads and writes of an event gathering's duplicate check (tagpup.services.gather_duplicates, which holds the rule;
-docs/plans/event-gathering.md, F3): over the gather file's candidates and provenance (tagpup.store.gather), and the one
-read of a library it makes, a photo by its picture's fingerprint. Each lookup is by an index (EXPLAIN QUERY PLAN,
-2026-12-15): candidates_by_remote_id, candidates_by_hash, candidates_queue, candidates_by_duplicate, provenance_by_photo
-and provenance_by_candidate; a library's photos by idx_photos_taken, then each fingerprint row by its photo's id."""
+docs/plans/event-gathering.md, F3): over the gather file's candidates and provenance (tagpup.store.gather); its read
+of a library is photo_fingerprints.taken_with. Each lookup is by an index (EXPLAIN QUERY PLAN, 2026-12-15):
+candidates_by_remote_id, candidates_by_hash, candidates_queue, candidates_by_duplicate, provenance_by_photo and
+provenance_by_candidate."""
 import collections
 
 from tagpup.store import gather
@@ -108,10 +108,3 @@ def stack(cur, kept_id):
                        " FROM candidates WHERE duplicate_of = ?", (kept_id, kept_id)).fetchall()
     return [StackSender(*row) for row in sorted(rows, key=lambda row: (row[0] != kept_id, row[0]))]
 
-
-def photo_by_picture(cur, key, digest, start, end):
-    """(id, DocumentID) of the first photo of the library open on `cur` taken from `start` to before `end` (its taken,
-    as the library spells it) whose fingerprint row is (`key`, `digest`), or None."""
-    return cur.execute("SELECT p.id, p.document_id FROM photos p JOIN photo_fingerprints f ON f.photo_id = p.id"
-                       " WHERE p.taken >= ? AND p.taken < ? AND f.key = ? AND f.hash = ? ORDER BY p.id LIMIT 1",
-                       (start, end, key, bytes(digest))).fetchone()
