@@ -9,7 +9,7 @@ under their hash in the transaction of the gather file that adds the candidate, 
 between the file held and the candidate that wants it. One sender's two arrivals of one file are one candidate -- found
 before the claim, so a file sent again after its candidate was imported or rejected is not held again; another
 sender's same bytes are a candidate of their own, sharing the held file (the duplicate check, F3, stacks them). The
-name it was sent under is made one Windows takes, once, here (safe_name): the name as sent is kept as the candidate's
+name it was sent under is made one Windows takes, once, here (renaming.safe_file_name): the name as sent is kept as the candidate's
 original name and written into the file as the name it had before (PreservedFileName).
 
 **Importing** (import_approved), each approved candidate in three steps, each resumed by the next import if one is cut
@@ -86,9 +86,6 @@ ENDED_ELSEWHERE = "another import ended it first"
 NOT_LOOKED_AT = ("its file in the folder could not be looked at just now (%s); it stays approved, to import again: "
                  "nothing is taken as gone that could not be seen")
 NAME_HELD = "its name in the folder holds another file now; it stays approved, to import again"
-#: The names Windows keeps for devices: a file's name may not be one, whatever its extension.
-RESERVED_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"] + ["COM%d" % n for n in range(1, 10)]
-                           + ["LPT%d" % n for n in range(1, 10)])
 
 
 def holding_folder(gather_path):
@@ -103,17 +100,6 @@ def now():
 
 # ---- taking in ----
 
-def safe_name(sent):
-    """`sent`, the name a file was sent under, as a name Windows takes in a folder: the characters it refuses replaced
-    (renaming.sanitize_filename, Smart Rename's rule of a name's characters), its trailing dots and spaces trimmed, and a
-    device's name (CON, NUL, COM1 and the rest, with any extension) given an underscore."""
-    name = renaming.sanitize_filename(os.path.basename(sent)).rstrip(" .")
-    stem, dot, rest = name.partition(".")
-    if stem.rstrip(" ").upper() in RESERVED_NAMES:
-        name = stem + "_" + dot + rest
-    return name
-
-
 def take_in(gather_path, gathering_id, contributor_id, source, stream, original_name, kind=None, remote_id=None,
             account_id=0, taken_at=None, at=None):
     """Take the bytes of `stream` into holding as a candidate of `gathering_id` sent by `contributor_id` through `source`
@@ -123,7 +109,7 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
     account already (SEEN). Raises the OSError of a write to the holding area that failed, and whatever the stream
     raised."""
     result = Result(attempted=1)
-    file_name = safe_name(original_name or "")
+    file_name = renaming.safe_file_name(os.path.basename(original_name or ""))
     if not file_name:
         result.refuse(NO_NAME)
         return result

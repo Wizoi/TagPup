@@ -34,7 +34,7 @@ What each table holds (wave 2 adds functions over them, never tables):
   from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
   (a JSON list of full tag paths), title and caption the owner gave it in review are held here until its import writes them
   into the file. `original_name` is the name it was sent under, `file_name` that name made one Windows takes (the
-  sent name's characters Windows refuses replaced, tagpup.services.gather_import.safe_name). `import_name` is the name
+  sent name's characters Windows refuses replaced, tagpup.core.renaming.safe_file_name). `import_name` is the name
   in the event folder its import chose, recorded before its copy (placing), so an import cut off at any step carries it
   on at that name. An imported one names the library and the photo row it became.
 - `connected_accounts`: an admin's (`owner_person_id`) connection to a service, whose account it is (a person of the

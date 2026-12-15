@@ -24,6 +24,23 @@ def sanitize_filename(name):
     return name.strip()
 
 
+#: The names Windows keeps for devices: a file's name may not be one, whatever its extension.
+RESERVED_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"] + ["COM%d" % n for n in range(1, 10)]
+                           + ["LPT%d" % n for n in range(1, 10)])
+
+
+def safe_file_name(name):
+    """`name`, a whole file name with its extension, as one Windows takes in a folder: its characters by
+    sanitize_filename, its trailing dots and spaces trimmed, and a device's name (CON, NUL, COM1 and the rest, with any
+    extension) given an underscore (`CON_.jpg`). What a name sent from outside is made into (an event gathering's
+    take_in); a Smart Rename name ends in its extension, so sanitize_filename is enough for it."""
+    name = sanitize_filename(name).rstrip(" .")
+    stem, dot, rest = name.partition(".")
+    if stem.rstrip(" ").upper() in RESERVED_NAMES:
+        name = stem + "_" + dot + rest
+    return name
+
+
 def file_base(fmt, grouping, index, caption):
     """The file name, without its extension, that the format `fmt` gives a photo.
 
