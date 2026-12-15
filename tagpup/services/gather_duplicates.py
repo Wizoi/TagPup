@@ -13,20 +13,25 @@ A candidate is, in this order:
   fingerprints have no index by hash (photo_index 2026-12-15: 60,079 rows, a hash scan). A photo of no Date Taken is
   not found so (74 of photo_index's fingerprinted photos, 2026-12-15).
 - NEAR: taken within NEAR_SECONDS of an earlier candidate of the gathering, and a similar picture (`similar`): a copy
-  another sender sent compressed or made smaller. Its stack is the earlier one's.
+  another sender sent compressed or made smaller, or the next frame of a burst. Never marked a duplicate: it is
+  stacked with them (below).
 - NEW.
 
 The fingerprint answers only "the same pixels": a copy a messenger compressed or made smaller decodes to other pixels.
 So a near match is by a picture's signature (`picture`): a 64-bit difference hash of its upright decode, and its shape.
 On photo_index (2026-12-15, read-only): 150 photos copied at 1,600 px and JPEG quality 55 were 0 to 3 bits from
-their original; 300 pairs of different pictures taken in the same second were 13 bits apart or more. NEAR_DISTANCE is
-between.
+their original. Of 700 pairs of different photos taken within 2 seconds of each other by one camera into one folder
+(2026-12-15, read-only, no second holding more than 5), 34 were within NEAR_DISTANCE bits and 33 of them of one shape:
+burst frames, one scene a moment apart, are as alike as a compressed copy. No distance tells the two apart, so only an
+exact match (the same remote id, the same bytes, the library's same pixels) is made a duplicate without the owner.
 
-The keep rule (`resolve`): a duplicate is marked DUPLICATE and names what it duplicates, `duplicate_of` the stack's
-kept candidate, never another duplicate, or `duplicate_of_photo_id` the library's photo. Of a stack, the larger
-original is kept (more pixels, then more bytes, then the first to arrive), taking the review the owner gave the others
-(approved, the tags and caption); one the owner already imported or rejected stays the kept one, as the library's
-photo does: nothing in the library is replaced. A sender of a duplicate of a photo the library has (the library's own,
+The keep rule (`resolve`): an exact match is marked DUPLICATE and names what it duplicates, `duplicate_of` the kept
+candidate, never another duplicate, or `duplicate_of_photo_id` the library's photo. Of a stack, the larger original is
+kept (more pixels, then more bytes, then the first to arrive), taking the review the owner gave the others (approved,
+the tags and caption); one the owner already imported or rejected stays the kept one, as the library's photo does:
+nothing in the library is replaced. A near match is stacked instead (candidates' `stack`): every member names the
+stack's larger original, so the larger is first, and stays pending (or as the owner left it) with its own review; the
+owner keeps one or more (F6). One that is like two stacks joins them, under the larger of all. A sender of a duplicate of a photo the library has (the library's own,
 or the one a kept candidate became) is added to that photo's provenance, never as its photographer, once a sender; the
 senders of a stack not yet imported are the import's to write (`senders`: the kept one's the photographer).
 
@@ -62,9 +67,9 @@ Picture = collections.namedtuple("Picture", "width height signature fingerprint"
 LibraryPhoto = collections.namedtuple("LibraryPhoto", "photo_id document_id")
 #: check's answer: `kind`, the stack's kept candidates it joins (SAME_FILE, NEAR), the library's photo (IN_LIBRARY).
 Verdict = collections.namedtuple("Verdict", "kind candidates photo")
-#: What resolve changed: the kept candidate (None: the library's photo is kept), the ids it marked DUPLICATE, and
-#: the provenance rows it added.
-Resolved = collections.namedtuple("Resolved", "kept duplicates credited")
+#: What resolve changed: the kept candidate (None: the library's photo is kept, or none), the ids it marked
+#: DUPLICATE, the provenance rows it added, and the ids whose stack it set (a near match).
+Resolved = collections.namedtuple("Resolved", "kept duplicates credited stacked")
 #: One sender of a file the import writes into the library: a provenance row's own columns.
 Sender = collections.namedtuple("Sender", "candidate_id contributor_id source remote_id original_name received_at "
                                           "photographer")
@@ -134,7 +139,8 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
     """What the candidate `candidate_id` duplicates: a Verdict, read only, against the candidates added before it.
     `its_picture` is its Picture (None: no picture, a clip); `library_photo` what in_library found of it (None: none);
     `picture_of({candidate id: held name})` gives {candidate id: Picture or None} of the earlier candidates taken near it,
-    decoded from the holding area. A candidate not pending is SETTLED: another's arrival settled it."""
+    decoded from the holding area. A candidate not pending is SETTLED: another's arrival settled it. NEAR names the
+    stacks it joins by a member each (a duplicate's kept one); a duplicate of the library's photo is in no stack."""
     row = store.candidate(cur, candidate_id)
     if row.status != gather.PENDING:
         return Verdict(SETTLED, (), None)
@@ -163,7 +169,7 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
             continue
         root = _root(cur, store.candidate(cur, other_id))
         if isinstance(root, LibraryPhoto):
-            return Verdict(IN_LIBRARY, (), root)
+            continue   # not a candidate the owner reviews: no stack to join
         if root.id not in roots and root.id != candidate_id:   # settled again: its stack's are its own
             roots.append(root.id)
     if roots:
@@ -180,18 +186,26 @@ def _larger(members):
 
 
 def resolve(conn, candidate_id, verdict):
-    """Settle the candidate `candidate_id` by `verdict` (check's), in the caller's transaction of the gather file: mark
-    the stack's losers DUPLICATE, naming the kept candidate or the library's photo, and credit each loser's sender on the
-    library's photo when there is one. The larger of a stack is told by the sizes its settles kept. A Resolved of what
-    changed."""
+    """Settle the candidate `candidate_id` by `verdict` (check's), in the caller's transaction of the gather file. An
+    exact match is marked DUPLICATE, naming the kept candidate or the library's photo, its sender credited on the
+    library's photo when there is one; a near match joins the stacks it is like under their larger original (by the
+    sizes the settles kept), every member left as it was. A Resolved of what changed."""
     row = store.candidate(conn, candidate_id)
     if verdict.kind in (NEW, SETTLED) or row.status != gather.PENDING:
-        return Resolved(None, (), 0)
+        return Resolved(None, (), 0, ())
     if verdict.kind == IN_LIBRARY:
         photo = verdict.photo
         if not store.mark_in_library(conn, candidate_id, photo.photo_id):
-            return Resolved(None, (), 0)
-        return Resolved(None, (candidate_id,), store.credit(conn, row.library, photo.photo_id, photo.document_id, row))
+            return Resolved(None, (), 0, ())
+        credited = store.credit(conn, row.library, photo.photo_id, photo.document_id, row)
+        return Resolved(None, (candidate_id,), credited, ())
+    if verdict.kind == NEAR:
+        members = store.stacked_with(conn, verdict.candidates + (candidate_id,))
+        top = _larger(members)
+        restacked = tuple(member.id for member in members if member.stack != top.id)
+        if restacked:
+            store.restack(conn, restacked, top.id)
+        return Resolved(None, (), 0, restacked)
     members = [store.candidate(conn, kept_id) for kept_id in verdict.candidates] + [row]
     fixed = [member for member in members if member.status in _FIXED]
     kept = fixed[0] if fixed else _larger(members)
@@ -208,7 +222,7 @@ def resolve(conn, candidate_id, verdict):
         if kept.status == gather.IMPORTED:
             document_id = store.document_of(conn, kept.imported_library, kept.imported_photo_id)
             credited += store.credit(conn, kept.imported_library, kept.imported_photo_id, document_id, member)
-    return Resolved(kept.id, tuple(marked), credited)
+    return Resolved(kept.id, tuple(marked), credited, ())
 
 
 def settle(gather_path, candidate_id, its_picture, library_photo, picture_of):
@@ -224,10 +238,10 @@ def settle(gather_path, candidate_id, its_picture, library_photo, picture_of):
 
 
 def senders(cur, kept_id):
-    """[Sender] of the candidate `kept_id` and its stack, for the import to write into the provenance of the photo it
+    """[Sender] of the candidate `kept_id` and its duplicates, for the import to write into the provenance of the photo it
     becomes: the kept one's sender first, the photographer, then each duplicate's sender not listed yet, as they came."""
     found, listed = [], set()
-    for sender in store.stack(cur, kept_id):
+    for sender in store.copies(cur, kept_id):
         if sender.contributor_id not in listed:
             listed.add(sender.contributor_id)
             found.append(Sender(*sender, photographer=int(sender.candidate_id == kept_id)))

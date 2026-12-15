@@ -2,8 +2,9 @@
 event-gathering.md, F3; the keep rule, owner 2026-12-15).
 
 What the owner lives through as the sources send in an event's photos: two guests send one photo, one at full size and
-one compressed by a messenger, in either order: one is kept, the larger, the owner's review of the other carried onto
-it, and both senders are credited, the kept one's the photographer; a Google pick of a photo the library has already is
+one compressed by a messenger, in either order: the two are stacked, the larger first, and both wait for the owner's
+review, each with its own; two frames of a burst from one sender are stacked the same way, neither lost; the same file
+sent twice is one candidate; a Google pick of a photo the library has already is
 never imported again and its sender is added to the photo's provenance, once; two shots a second apart that are
 different pictures stay two; the same Google item picked again in a later session is not fetched again; two arrivals
 settled in either order make one stack; a library that cannot be read stops the check before anything is written.
@@ -99,7 +100,7 @@ class Gathering(unittest.TestCase):
 
     def candidate(self, candidate_id):
         return gather.read(self.path, lambda cur: cur.execute(
-            "SELECT status, duplicate_of, duplicate_of_photo_id, tags, caption FROM candidates WHERE id = ?",
+            "SELECT status, duplicate_of, duplicate_of_photo_id, tags, caption, stack FROM candidates WHERE id = ?",
             (candidate_id,)).fetchone())
 
     def senders(self, kept_id):
@@ -113,7 +114,7 @@ class Gathering(unittest.TestCase):
 
 
 class TwoGuestsSendOnePhoto(Gathering):
-    def test_the_full_size_one_is_kept_and_both_senders_credited_in_either_order(self):
+    def test_the_two_are_stacked_the_full_size_one_first_in_either_order(self):
         for first_full in (True, False):
             with self.subTest(full_size_first=first_full):
                 scene = a_scene(3 if first_full else 4)
@@ -128,25 +129,25 @@ class TwoGuestsSendOnePhoto(Gathering):
                 full_id, small_id = (first_id, second_id) if first_full else (second_id, first_id)
                 self.assertEqual(duplicates.NEW, first.kind)
                 self.assertEqual(duplicates.NEAR, verdict.kind)
-                self.assertEqual((full_id, (small_id,)), resolved[:2], "the larger is kept, the other its duplicate")
-                self.assertEqual((gather.DUPLICATE, full_id, None), self.candidate(small_id)[:3])
-                self.assertEqual(gather.PENDING, self.candidate(full_id)[0])
-                self.assertEqual([(full_sender, 1), (small_sender, 0)], self.senders(full_id),
-                                 "both senders listed for the import, the kept file's the photographer")
+                self.assertEqual((None, (), 0), resolved[:3], "nothing marked a duplicate, nobody credited")
+                self.assertEqual({full_id, small_id}, set(resolved.stacked))
+                for candidate_id in (full_id, small_id):
+                    self.assertEqual((gather.PENDING, full_id), self.candidate(candidate_id)[::5],
+                                     "both wait for review, stacked under the larger")
 
-    def test_the_owners_review_of_the_smaller_copy_moves_to_the_larger(self):
+    def test_each_copy_keeps_the_owners_review_of_it(self):
         scene = a_scene(5)
         small_id, _, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50))
         gather.write(self.path, lambda conn: conn.execute(
             "UPDATE candidates SET status = ?, tags = ?, caption = ? WHERE id = ?",
             (gather.APPROVED, '["Events/Harbour picnic"]', "The boats at noon", small_id)))
         full_id, _, resolved = self.arrive(self.sender("Marisol Venn"), self.held(scene, "full.jpg"))
-        self.assertEqual(full_id, resolved.kept)
-        self.assertEqual((gather.APPROVED, None, None, '["Events/Harbour picnic"]', "The boats at noon"),
-                         self.candidate(full_id))
-        self.assertEqual(gather.DUPLICATE, self.candidate(small_id)[0])
+        self.assertEqual({full_id, small_id}, set(resolved.stacked))
+        self.assertEqual((gather.APPROVED, None, None, '["Events/Harbour picnic"]', "The boats at noon", full_id),
+                         self.candidate(small_id))
+        self.assertEqual((gather.PENDING, None, None, None, None, full_id), self.candidate(full_id))
 
-    def test_a_copy_arriving_after_the_import_is_credited_on_the_photo(self):
+    def test_a_copy_arriving_after_the_import_is_stacked_with_it(self):
         scene = a_scene(6)
         full_sender, small_sender = self.sender("Marisol Venn"), self.sender("Theo Brannock")
         full_id, _, _ = self.arrive(full_sender, self.held(scene, "full.jpg"))
@@ -161,16 +162,34 @@ class TwoGuestsSendOnePhoto(Gathering):
                                            sender.source, sender.received_at, sender.photographer))
         gather.write(self.path, imported)
         small_id, verdict, resolved = self.arrive(small_sender, self.held(scene, "small.jpg", (600, 450), 50))
-        self.assertEqual((duplicates.NEAR, full_id, (small_id,), 1), (verdict.kind,) + tuple(resolved))
-        self.assertEqual([(full_sender, 1, "xmp.did:41"), (small_sender, 0, "xmp.did:41")], self.provenance(41),
-                         "nothing in the library replaced; the second sender credited, not as the photographer")
+        self.assertEqual((duplicates.NEAR, None, (), 0), (verdict.kind,) + tuple(resolved[:3]))
+        self.assertEqual((gather.PENDING, full_id), self.candidate(small_id)[::5], "the owner decides on the copy")
+        self.assertEqual([(full_sender, 1, "xmp.did:41")], self.provenance(41), "nothing in the library replaced")
 
     def test_the_same_file_sent_twice_is_one_candidate(self):
         scene = a_scene(7)
         first_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "one.jpg"))
         again_id, verdict, resolved = self.arrive(self.sender("Theo Brannock"), self.held(scene, "one.jpg"))
         self.assertEqual((duplicates.SAME_FILE, (first_id,)), verdict[:2])
-        self.assertEqual((first_id, (again_id,), 0), tuple(resolved))
+        self.assertEqual((first_id, (again_id,), 0, ()), tuple(resolved))
+
+
+class ABurstFromOneSender(Gathering):
+    def test_two_frames_of_one_scene_both_wait_for_review_stacked(self):
+        scene = a_scene(16)
+        frame = Image.new("RGB", scene.size, scene.getpixel((0, 0)))
+        frame.paste(scene, (9, 5))   # the camera moved a little between the two
+        marisol = self.sender("Marisol Venn")
+        first_id, _, _ = self.arrive(marisol, self.held(scene, "IMG_0101.jpg"))
+        second_id, verdict, resolved = self.arrive(marisol, self.held(frame, "IMG_0102.jpg"),
+                                                   taken_at="2026-11-22T20:04:06Z")
+        self.assertEqual(duplicates.NEAR, verdict.kind, "alike as a compressed copy is")
+        self.assertEqual((), resolved.duplicates)
+        top = self.candidate(first_id)[5]
+        self.assertIn(top, (first_id, second_id))
+        self.assertEqual([(gather.PENDING, None, top)] * 2,
+                         [self.candidate(n)[:2] + self.candidate(n)[5:] for n in (first_id, second_id)],
+                         "neither frame lost: both pending, one stack")
 
 
 class AGooglePickOfAPhotoInTheLibrary(Gathering):
@@ -202,7 +221,7 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
         marisol = self.sender("Marisol Venn", "google_picker")
         candidate_id, verdict, resolved = self.pick(marisol, "pick.jpg", "media-1", 3)
         self.assertEqual((duplicates.IN_LIBRARY, self.photo_id), (verdict.kind, verdict.photo.photo_id))
-        self.assertEqual((None, (candidate_id,), 1), tuple(resolved))
+        self.assertEqual((None, (candidate_id,), 1, ()), tuple(resolved))
         self.assertEqual((gather.DUPLICATE, None, self.photo_id), self.candidate(candidate_id)[:3])
         self.assertEqual([(marisol, 0, None)], self.provenance(self.photo_id))
         self.assertEqual([], gather.read(self.path, lambda cur: gather.queue(cur, self.gathering)),
@@ -229,7 +248,7 @@ class TwoShotsASecondApart(Gathering):
         second_id, verdict, resolved = self.arrive(marisol, self.held(a_scene(2), "IMG_0002.jpg"),
                                                    taken_at="2026-11-22T20:04:06Z")
         self.assertIn(first_id, self.decoded, "the earlier shot was looked at")
-        self.assertEqual((duplicates.NEW, (None, (), 0)), (verdict.kind, tuple(resolved)))
+        self.assertEqual((duplicates.NEW, (None, (), 0, ())), (verdict.kind, tuple(resolved)))
         self.assertEqual([gather.PENDING, gather.PENDING], [self.candidate(n)[0] for n in (first_id, second_id)])
 
     def test_one_picture_taken_three_seconds_apart_is_not_a_near_match(self):
@@ -264,24 +283,26 @@ class TheSameItemPickedAgainLater(Gathering):
 
 class TwoArrivalsAtOnce(Gathering):
     def test_settled_in_either_order_they_make_one_stack(self):
-        scene = a_scene(11)
-        name, sha256, size = self.held(scene, "small.jpg", (600, 450), 50)
-        full_name, full_sha, full_size = self.held(scene, "full.jpg")
-        marisol, theo = self.sender("Marisol Venn"), self.sender("Theo Brannock")
+        for later_first in (True, False):
+            with self.subTest(later_settled_first=later_first):
+                scene = a_scene(11 if later_first else 12)
+                tag = "a" if later_first else "b"
+                name, sha256, size = self.held(scene, "small_%s.jpg" % tag, (600, 450), 50)
+                full_name, full_sha, full_size = self.held(scene, "full_%s.jpg" % tag)
+                marisol, theo = self.sender("Marisol Venn"), self.sender("Theo Brannock")
 
-        def add(conn):   # both added before either is settled
-            return [gather.add_candidate(conn, self.gathering, who, "drop", held, digest, length, "photo", AT,
-                                         taken_at=TAKEN_AT)
-                    for who, held, digest, length in ((theo, name, sha256, size), (marisol, full_name, full_sha,
-                                                                                    full_size))]
-        small_id, full_id = gather.write(self.path, add)
-        pictures = self.picture_of({small_id: name, full_id: full_name})
-        later = duplicates.settle(self.path, full_id, pictures[full_id], None, self.picture_of)
-        earlier = duplicates.settle(self.path, small_id, pictures[small_id], None, self.picture_of)
-        self.assertEqual((full_id, (small_id,)), later[1][:2])
-        self.assertEqual(duplicates.SETTLED, earlier[0].kind, "the earlier one was settled by the later's arrival")
-        self.assertEqual(gather.PENDING, self.candidate(full_id)[0])
-        self.assertEqual((gather.DUPLICATE, full_id), self.candidate(small_id)[:2])
+                def add(conn):   # both added before either is settled
+                    return [gather.add_candidate(conn, self.gathering, who, "drop", held, digest, length, "photo", AT,
+                                                 taken_at=TAKEN_AT)
+                            for who, held, digest, length in ((theo, name, sha256, size),
+                                                              (marisol, full_name, full_sha, full_size))]
+                small_id, full_id = gather.write(self.path, add)
+                pictures = self.picture_of({small_id: name, full_id: full_name})
+                order = [full_id, small_id] if later_first else [small_id, full_id]
+                for candidate_id in order:
+                    duplicates.settle(self.path, candidate_id, pictures[candidate_id], None, self.picture_of)
+                for candidate_id in (small_id, full_id):
+                    self.assertEqual((gather.PENDING, full_id), self.candidate(candidate_id)[::5])
 
 
 class AStopBetweenArrivalAndSettle(Gathering):
@@ -302,8 +323,8 @@ class AStopBetweenArrivalAndSettle(Gathering):
             name = "small.jpg" if candidate_id == small_id else "full.jpg"
             its_picture = self.picture_of({candidate_id: name})[candidate_id]
             verdict, resolved = duplicates.settle(self.path, candidate_id, its_picture, None, self.picture_of)
-            self.assertEqual((), resolved.duplicates)
-        self.assertEqual(duplicates.NEW, verdict.kind, "the kept one has nothing before it of its own")
+            self.assertEqual(((), ()), (resolved.duplicates, resolved.stacked))
+        self.assertEqual(duplicates.NEAR, verdict.kind, "the later one is like the earlier, stacked already")
         self.assertEqual(before, [self.candidate(n) for n in (small_id, full_id)])
 
 
