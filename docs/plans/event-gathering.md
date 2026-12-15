@@ -1,6 +1,6 @@
 # Event gathering: the owner gathers an event's photos and videos from family, guests, Google and OneDrive into one review, and files the keepers into the event folder with where each came from
 
-Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Built: S3 (the door check, below). S1, S2 wait on the owner's Picker scope and Microsoft client.
+Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Built: S3 (the door check, below); F1 the gather file (claude/eg-f1 at e6382d5a, merged 2026-12-15). The owner's Google client has the Picker scope and a Microsoft client exists (2026-12-15); S1 and S2 run through G1's connect flow once G1 and G4 land, the owner signed in.
 Live count: none yet (a new feature over new tables; nothing to backfill). Count event folders with a date range per library in S3.
 Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout reader), Media (video in review), Views (review pages, drop page, clusters), Integration (routes, jobs, accounts, Google and OneDrive sources, drop link); integration reviews the seams.
 
@@ -31,7 +31,7 @@ Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout
 
 Steady-state writer: imported files are ordinary files in the event folder; the watcher, folder sync and index keep them right as any other. Provenance rows follow a moved file as the photo row does.
 One-offs: none.
-How it fails (each unit's brief names its own): a drop upload cut off half way (chunked, resumable, nothing in holding until whole); two uploads of the same file at once (hash claim); a Google session whose 60 minutes run out mid-download (the rest re-picked, said); a token revoked at the service (the account shows "sign in again"); the event folder renamed while its gathering is open (follows the folder's id); import while the sync job walks (waits its turn, said); the share away during import (nothing half written; retried).
+How it fails (each unit's brief names its own): a drop upload cut off half way (chunked, resumable, nothing in holding until whole); two uploads of the same file at once (hash claim); a Google session whose 60 minutes run out mid-download (the rest re-picked, said); a token revoked at the service (the account shows "sign in again"); the event folder renamed outside the app while its gathering is open (no folder id exists: the gathering keys the folder by library and row form, as a collection does; an import that finds it gone refuses with a sentence and the owner points the gathering at the folder again, F1 finding B-1); import while the sync job walks (waits its turn, said); the share away during import (nothing half written; retried).
 
 Cuts (one domain each, worker brief cites `Plan: docs/plans/event-gathering.md`, at most three items):
 

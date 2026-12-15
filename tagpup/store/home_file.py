@@ -8,7 +8,9 @@ is not there, or of one with no schema yet (a first write that raised leaves one
 one IMMEDIATE transaction under the write lock (as the accounts file's): by the first write, or by a read that finds it
 older, which writes that once and reads after; of two processes at once one upgrades and the other finds it done. A
 file of a newer version (an older app beside a newer one), or one that cannot be read or written,
-raises Unavailable with a sentence naming the file. Reads are read-only. Through tagpup.store.db alone, which owns the
+raises Unavailable with a sentence naming the file; a rule of the schema a write's work broke (a unique index, a
+CHECK) raises its sqlite3.IntegrityError, as the accounts file's write does: the file is whole, the write was wrong. Reads
+are read-only. Through tagpup.store.db alone, which owns the
 journal mode, the busy timeout and the per-file write lock.
 """
 import os
@@ -91,5 +93,7 @@ class HomeFile:
             return work(conn)
         try:
             return db.write_with_connection(path, run, label=self.what)
+        except sqlite3.IntegrityError:
+            raise
         except sqlite3.DatabaseError as error:
             raise self._unavailable("cannot be written (%s)" % type(error).__name__) from error
