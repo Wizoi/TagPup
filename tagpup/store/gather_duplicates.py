@@ -11,8 +11,8 @@ from tagpup.store import gather
 #: (the accounts file's people.id; None: a name typed at the drop page).
 Candidate = collections.namedtuple(
     "Candidate", "id gathering_id library contributor_id person_id source remote_id original_name held_name size width "
-                 "height taken_at status duplicate_of duplicate_of_photo_id stack tags caption import_copied "
-                 "imported_library imported_photo_id created_at")
+                 "height taken_at status duplicate_of duplicate_of_photo_id stack tags caption imported_library "
+                 "imported_photo_id created_at")
 #: One sender of a kept candidate or of its duplicate: a provenance row's own columns, and the sender's person.
 CopySender = collections.namedtuple("CopySender",
                                     "candidate_id gathering_id contributor_id source remote_id original_name received_at "
@@ -22,7 +22,7 @@ NO_PICTURE = b""
 
 _CANDIDATE = ("SELECT c.id, c.gathering_id, g.library, c.contributor_id, p.person_id, c.source, c.remote_id,"
               " c.original_name, c.held_name, c.size, c.width, c.height, c.taken_at, c.status, c.duplicate_of,"
-              " c.duplicate_of_photo_id, c.stack, c.tags, c.caption, c.import_copied, c.imported_library, c.imported_photo_id,"
+              " c.duplicate_of_photo_id, c.stack, c.tags, c.caption, c.imported_library, c.imported_photo_id,"
               " c.created_at FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
               " JOIN contributors p ON p.id = c.contributor_id")
 

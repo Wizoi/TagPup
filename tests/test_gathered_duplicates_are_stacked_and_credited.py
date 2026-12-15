@@ -19,6 +19,7 @@ import os
 import sqlite3
 import sys
 import unittest
+from unittest import mock
 
 from PIL import Image, ImageDraw
 
@@ -215,26 +216,6 @@ class TwoGuestsSendOnePhoto(Gathering):
                 self.assertEqual((gather.DUPLICATE, first_id), self.candidate(again_id)[:2])
 
 
-class ACopyOfOneBeingImported(Gathering):
-    def test_it_gives_no_review_to_the_one_whose_import_is_under_way(self):
-        scene = a_scene(23)
-        first_id, _, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "one.jpg"))
-        held_name, sha256, size = self.held(scene, "one.jpg")
-        theo = self.sender("Theo Brannock")
-
-        def copying_and_reviewed(conn):   # its import copied its file; the copy was tagged before its settle
-            gather.set_status(conn, first_id, gather.APPROVED)
-            conn.execute("UPDATE candidates SET import_name = 'one.jpg', import_copied = 1 WHERE id = ?", (first_id,))
-            again = gather.add_candidate(conn, self.gathering, theo, "drop", held_name, sha256, size, "photo", AT,
-                                         taken_at=TAKEN_AT)
-            conn.execute("UPDATE candidates SET tags = ? WHERE id = ?", ('["Events/Regatta"]', again))
-            return again
-        again_id = gather.write(self.path, copying_and_reviewed)
-        duplicates.settle(self.path, again_id, self.picture_of({again_id: held_name})[again_id], None, self.picture_of)
-        self.assertEqual((gather.APPROVED, None), (self.candidate(first_id)[0], self.candidate(first_id)[3]))
-        self.assertEqual((gather.DUPLICATE, first_id), self.candidate(again_id)[:2])
-
-
 class ABurstFromOneSender(Gathering):
     def test_two_frames_of_one_scene_both_wait_for_review_stacked(self):
         scene = a_scene(16)
@@ -360,6 +341,35 @@ class AStackImported(ImportedGathering):
             "SELECT status, stack FROM candidates WHERE id = ?", (copy_id,)).fetchone()), "the owner decides on it")
         self.assertEqual(credited, gather.read(self.gather_path, lambda conn: gather_imports.provenance_of(
             conn, self.vl.library.file_key, photo_id)), "nothing in the library replaced")
+
+
+class ACopyTaggedWhileItsKeptOneIsImported(ImportedGathering):
+    def test_the_approved_one_takes_no_review_its_import_did_not_read(self):
+        photo = make_jpeg(os.path.join(self.sources, "IMG_1701.jpg"), shade=(40, 90, 150), size=(64, 48))
+        kept_id, _ = self.send(self.sender, photo)
+        ines = gather.write(self.gather_path, lambda conn: gather.add_contributor(
+            conn, self.gathering, "Ines Okafor", "drop", AT))
+        with open(photo, "rb") as handle:   # the copy arrives, its settle cut off; the owner tags it while pending
+            copy_id = gather_import.take_in(self.gather_path, self.gathering, ines, "drop", io.BytesIO(handle.read()),
+                                            "copy.jpg", taken_at=TAKEN_AT, at=AT).details["candidate"]
+        gather.write(self.gather_path, lambda conn: conn.execute(
+            "UPDATE candidates SET tags = ? WHERE id = ?", ('["Events/Regatta"]', copy_id)))
+        self.approve(kept_id)   # approved untagged
+        gather.write(self.gather_path, lambda conn: conn.execute(
+            "UPDATE candidates SET tags = NULL WHERE id = ?", (kept_id,)))
+        held_name = gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT held_name FROM candidates WHERE id = ?", (copy_id,)).fetchone()[0])
+        place = gather_import._place
+
+        def settled_meanwhile(*args, **kwargs):   # the pending ones settled again while this import begins
+            duplicates.settle(self.gather_path, copy_id, self.picture_of({copy_id: held_name})[copy_id], None,
+                              self.picture_of)
+            return place(*args, **kwargs)
+        with mock.patch.object(gather_import, "_place", settled_meanwhile):
+            self.assertEqual(1, self.import_now().changed)
+        self.assertEqual((gather.IMPORTED, None), gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT status, tags FROM candidates WHERE id = ?", (kept_id,)).fetchone()),
+            "the row says what its import wrote into the file")
 
 
 class ACopyCreditedBeforeTheImportEnds(ImportedGathering):

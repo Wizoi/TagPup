@@ -30,7 +30,8 @@ exact match (the same remote id, the same bytes, the library's same pixels) is m
 The keep rule (`resolve`): an exact match is marked DUPLICATE and names what it duplicates, `duplicate_of` the kept
 candidate, never another duplicate, or `duplicate_of_photo_id` the library's photo. Of the same bytes the earlier is
 kept, in whatever status the owner left it (one imported or rejected stays so, as the library's photo does: nothing in
-the library is replaced); it keeps its own review (the tags and caption), or takes the duplicate's when it has none.
+the library is replaced); it keeps its own review (the tags and caption), or, while pending, takes the duplicate's
+when it has none (an approved one's import may be reading its review).
 A near match is stacked instead (candidates' `stack`): every member names the
 stack's larger original, so the larger is first, and stays pending (or as the owner left it) with its own review; the
 owner keeps one or more (F6). One that is like two stacks joins them, under the larger of all.
@@ -82,12 +83,6 @@ _TAKEN_AT = "%Y-%m-%dT%H:%M:%SZ"   # a candidate's taken_at, UTC (gather)
 _TAKEN = "%Y:%m:%d %H:%M:%S"       # a photo's taken, as the library holds it (dates.date_taken), its offset after
 _DECODED = (gather.PENDING, gather.APPROVED)   # whose held file is there: the import releases the others'
 
-
-def _fixed(candidate):
-    """Is `candidate` the owner's decision already, never given another's review: imported, rejected, or approved and
-    its import under way (its file copied or placed, gather.set_status)?"""
-    return candidate.status in (gather.IMPORTED, gather.REJECTED) or (
-        candidate.status == gather.APPROVED and (candidate.import_copied or candidate.imported_photo_id is not None))
 
 
 def picture(img):
@@ -210,7 +205,8 @@ def resolve(conn, candidate_id, verdict):
             store.restack(conn, restacked, top.id)
         return Resolved(None, (), 0, restacked)
     kept = store.candidate(conn, verdict.candidates[0])   # SAME_FILE: the earlier copy's kept one
-    if not _fixed(kept) and not (kept.tags or kept.caption) and (row.tags or row.caption):
+    # Only a pending one takes it: an approved one's import may be reading its review now (gather_import).
+    if kept.status == gather.PENDING and not (kept.tags or kept.caption) and (row.tags or row.caption):
         store.give_review(conn, kept.id, row.tags, row.caption)
     store.mark_duplicate(conn, candidate_id, kept.id)
     credited = 0
