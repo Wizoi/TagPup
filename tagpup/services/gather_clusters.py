@@ -5,8 +5,9 @@ people. Create folder?"); a backfill's (a gathering of no folder, a Takeout arch
 The owner's rules (2026-12-15):
 * **A cluster** is a run of candidates by time taken with no gap longer than GAP between one and the next (the gap read
   between UTC instants, so a clock change inside an evening splits nothing). It is offered when it holds at least
-  FEWEST_ITEMS or comes from at least FEWEST_PEOPLE contributors; a smaller one is offered nothing, its candidates left
-  where the queue has them.
+  FEWEST_ITEMS or comes from at least FEWEST_PEOPLE people; a smaller one is offered nothing, its candidates left where
+  the queue has them. A person is their accounts person however many ways they sent in (a drop and a Google pick are
+  two contributors, one person); a name typed at the drop page is a person of its own.
 * **An existing folder first**: a cluster whose days fall inside the days of a library folder is offered to that folder
   rather than a new one: of a folder of an event's shape alone, its Date Taken spanning at most EVENT_DAYS days (the
   plan's S3 count), the narrowest of them, then the first made. The folders and their dates are the view store's one
@@ -43,7 +44,7 @@ _TAKEN = "%Y:%m:%d %H:%M:%S"
 _DAY = "%Y:%m:%d"
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-_Cluster = collections.namedtuple("_Cluster", "ids contributors kinds first last")
+_Cluster = collections.namedtuple("_Cluster", "ids people kinds first last")
 
 
 def suggest(library, gather_path, gathering_id):
@@ -62,7 +63,7 @@ def suggest(library, gather_path, gathering_id):
     zone = _zone(zone_name)
     window = {_local(window_start, zone).year, _local(window_end, zone).year}
     clusters = [cluster for cluster in _clusters(candidates)
-                if len(cluster.ids) >= FEWEST_ITEMS or len(cluster.contributors) >= FEWEST_PEOPLE]
+                if len(cluster.ids) >= FEWEST_ITEMS or len(cluster.people) >= FEWEST_PEOPLE]
     spans = [(_local(cluster.first, zone), _local(cluster.last, zone)) for cluster in clusters]
     homes = _homes(library, spans)
     suggestions = []
@@ -72,10 +73,10 @@ def suggest(library, gather_path, gathering_id):
         offer = "Create folder?" if home is None else "Add to %s?" % home.name
         sentence = "%s: %s, from %s. %s" % (_when(first, last, len(window) > 1 or first.year not in window
                                                   or last.year != first.year),
-                                           _items(photos, videos), _count(len(cluster.contributors), "person", "people"),
+                                           _items(photos, videos), _count(len(cluster.people), "person", "people"),
                                            offer)
         suggestions.append({"first": cluster.first, "last": cluster.last, "candidates": cluster.ids, "photos": photos,
-                            "videos": videos, "people": len(cluster.contributors),
+                            "videos": videos, "people": len(cluster.people),
                             "folder": None if home is None else home.path,
                             "folder_name": None if home is None else home.name, "sentence": sentence})
     return {"gathering": gathering_id, "suggestions": suggestions}
@@ -96,16 +97,16 @@ def _local(instant, zone):
 
 
 def _clusters(candidates):
-    """The runs of `candidates` ([(id, contributor_id, kind, taken_at)] by taken_at) with no gap longer than GAP: one
-    pass."""
+    """The runs of `candidates` ([(id, contributor_id, person_id, kind, taken_at)] by taken_at) with no gap longer than
+    GAP, each with who sent it (a person by their person id, a typed name by its contributor id): one pass."""
     found, run, last = [], None, None
-    for candidate_id, contributor_id, kind, taken_at in candidates:
+    for candidate_id, contributor_id, person_id, kind, taken_at in candidates:
         at = datetime.datetime.fromisoformat(taken_at)
         if run is None or at - last > GAP:
             run = _Cluster([], set(), collections.Counter(), taken_at, taken_at)
             found.append(run)
         run.ids.append(candidate_id)
-        run.contributors.add(contributor_id)
+        run.people.add(("contributor", contributor_id) if person_id is None else ("person", person_id))
         run.kinds[kind] += 1
         found[-1] = run = run._replace(last=taken_at)
         last = at

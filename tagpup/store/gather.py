@@ -266,7 +266,8 @@ UNFILED = (PENDING, APPROVED)
 
 
 def to_cluster(conn, gathering_id):
-    """((library, folder, window_start, window_end, zone), [(id, contributor_id, kind, taken_at)]) of the gathering, or
+    """((library, folder, window_start, window_end, zone), [(id, contributor_id, person_id, kind, taken_at)]) of the
+    gathering, or
     None when there is none: its candidates still to be filed (UNFILED) that are dated and, for a gathering of a folder,
     out of its window as it is now; for a backfill's (folder NULL) every dated one. By time taken, then id."""
     gathering = conn.execute("SELECT library, folder, window_start, window_end, zone FROM gatherings WHERE id = ?",
@@ -274,7 +275,8 @@ def to_cluster(conn, gathering_id):
     if gathering is None:
         return None
     candidates = conn.execute(
-        "SELECT c.id, c.contributor_id, c.kind, c.taken_at FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
+        "SELECT c.id, c.contributor_id, k.person_id, c.kind, c.taken_at FROM candidates c"
+        " JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id = c.contributor_id"
         " WHERE c.gathering_id = ? AND c.status IN (?, ?) AND c.taken_at IS NOT NULL AND (g.folder IS NULL OR %s)"
         " ORDER BY c.taken_at, c.id" % _OUT_OF_WINDOW, (gathering_id,) + UNFILED).fetchall()
     return tuple(gathering), candidates

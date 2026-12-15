@@ -135,6 +135,14 @@ class AWedding(Gathering):
         self.sent(self.id, self.guests[0], *("2026-11-23 1%d:00" % n for n in range(5)))
         self.assertEqual([], self.suggestions(self.id))
 
+    def test_one_person_sending_by_drop_and_by_google_is_one_person_and_three_items_are_offered_nothing(self):
+        by_drop, by_google = gather.write(self.gather_path, lambda conn: [
+            gather.add_contributor(conn, self.id, "Wren Halloway", source, AT, person_id=7)
+            for source in ("drop", "google_picker")])
+        self.sent(self.id, by_drop, "2026-11-24 09:00", "2026-11-24 09:20")
+        self.sent(self.id, by_google, "2026-11-24 09:40")
+        self.assertEqual([], self.suggestions(self.id), "one person's two ways in were counted as two people")
+
     def test_two_people_make_a_cluster_of_a_few_and_a_long_pause_makes_two(self):
         self.sent(self.id, self.guests[0], "2026-11-24 09:00", "2026-11-24 09:20")
         self.sent(self.id, self.guests[1], "2026-11-24 09:40")
