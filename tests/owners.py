@@ -62,10 +62,10 @@ SCENARIOS = {
             "the hidden tag; a draft the owner's alone and 404 to family; another library's or person's album 404 as "
             "none; two publishes one album; the collection deleted takes the album while its page is open; a folder "
             "item live; a cover deleted falls back to the first; a role taken away refuses at the next request."),
-    "D16": ("data", "An event gathering's file: made whole by the first gathering, in a folder the library picker "
-            "never offers; a look before then, or at a file gone, unreadable or newer, refused, never empty; a first "
-            "write cut off leaves no schema; two makers at once make it once and both land; an older file brought up "
-            "keeping its rows."),
+    "D16": ("data", "An event gathering's file: made whole by its first write, in a folder the library picker "
+            "never offers; a look before then answers nothing gathered yet, one at a file unreadable or newer is "
+            "refused; a first write cut off leaves no schema and no row; two makers at once make it once and both land; "
+            "an older file brought up keeping its rows."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),

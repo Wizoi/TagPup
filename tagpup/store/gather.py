@@ -8,41 +8,51 @@ library to the picker (tagpup.core.library.picker_names), and one named `gather`
 migrated as a library.
 
 Its schema has a version of its own, opened, versioned and made whole through the home file's one owner
-(tagpup.store.home_file), in the first write's IMMEDIATE transaction: a crash before it commits leaves version 0 and
-no table, and two processes making it at once make it once. Unlike the usage and collections files, a gathering is
-never "nothing yet": only the write that makes a gathering asks `make=True`; a read, and any other write, of a file
-that is not there (or has no schema yet) raises Unavailable, as one that cannot be read or holds a newer version does,
-so no page takes a lost file for an empty queue. A file of an older version is brought up by its first read or write;
-each step in `_UPGRADES` only adds.
+(tagpup.store.home_file), as the usage and collections files are: the first write of any kind makes it whole in its
+IMMEDIATE transaction (a crash before it commits leaves version 0 and no table, which the next write makes whole; two
+processes making it at once make it once), and a read of a file not there or not made yet answers `nothing`: nothing
+gathered yet. It guards nothing, unlike the accounts file, so an empty answer lets nobody in. A file that cannot be
+read or written, or holds a newer version, raises Unavailable; one of an older version is brought up by its first read
+or write, each step in `_UPGRADES` only adding. A rule of the schema a write broke raises its sqlite3.IntegrityError.
 
 What each table holds (wave 2 adds functions over them, never tables):
-- `gatherings`: one event folder, named as the library holds the folder's row (`library` the library's file key,
-  Library.file_key; `folder` its row form, tagpup.store.roots.to_row, compared as the library compares paths). The
-  library keeps no folder id that outlives a rename (its `folders` rows are derived and renumbered), so a renamed folder
-  is not followed: an import finding the folder gone refuses with a sentence, and the owner points the gathering at
-  the folder again (main session, 2026-12-15). The window is two UTC
-  instants and the zone it was set in (an IANA name); the sources switched on are `gathering_sources`; the drop link's
-  token is kept only as its SHA-256, its passcode only as a hash. `created_by` is the accounts file's people.id.
+- `gatherings`: an event's gathering, of one library (`library`, its file key, Library.file_key). Its folder is named
+  as the library holds the folder's row (`folder`, its row form, tagpup.store.roots.to_row, compared as the library
+  compares paths); the library keeps no folder id that outlives a rename (its `folders` rows are derived and
+  renumbered), so a renamed folder is not followed: an import finding the folder gone refuses with a sentence, and the
+  owner points the gathering at the folder again (main session, 2026-12-15). A gathering of no folder (`folder` NULL)
+  is a backfill, a Takeout archive's: its window is the archive's span, and its keepers go to the suggested folders of
+  the time clusters (F4). The window is two UTC instants and the zone it was set in (an IANA name); the sources
+  switched on are `gathering_sources`; the drop link's token is kept only as its SHA-256, its passcode only as a hash.
+  `created_by` is the accounts file's people.id.
 - `contributors`: who sent into a gathering: an account's person (`person_id`), or a name typed at the drop page, by
   the source they sent through, and the connected account it came through, if any.
 - `candidates`: one file a source sent, in the holding area under `held_name`, by its content's SHA-256, until it is
-  approved, rejected, imported or found a duplicate of another (`duplicate_of`). A remote id (the service's id of the
-  item) is once per gathering, source and account (`account_id` 0: none); `taken_at` is a UTC instant and
-  `taken_from` what it was read from. An imported one names the library and the photo row it became.
+  approved, rejected, imported or found a duplicate: of another candidate (`duplicate_of`) or of a photo the library
+  has (`duplicate_of_photo_id`, of the gathering's library). A remote id (the service's id of the item) is once per
+  gathering, source and account (`account_id` 0: none); `taken_at` is a UTC instant and `taken_from` what it was read
+  from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
+  (a JSON list of full tag paths) and caption the owner gave it in review are held here until its import writes them
+  into the file. An imported one names the library and the photo row it became.
 - `connected_accounts`: an admin's (`owner_person_id`) connection to a service, whose account it is (a person of the
-  accounts file, or a typed name for a family member who has none), the name or address the service knows it by, its
-  token (encrypted by tagpup.services.connected_accounts; never read but to use it: `ACCOUNT_COLUMNS` leaves it out).
+  accounts file, or a typed name for a family member who has none), the account's stable id at the service
+  (`service_account_id`: once an owner and service among the connections not removed, so connecting one again finds
+  it) and the name or address it shows, its token (encrypted by tagpup.services.connected_accounts; never read but to
+  use it: `ACCOUNT_COLUMNS` leaves it out).
+- `source_cursors`: where a source goes on from, by source and gathering or account (0: none): a Picker session's id,
+  a delta link, as the service gave it, and when it was kept.
 - `provenance`: every sender of a file imported into a library, by the library and the photo's row id (`photos.id`,
   kept across a rename or move, as the photo's every other row is; never a path), with the DocumentID its row held at
   import; at most one of a photo's is its photographer, the kept file's sender.
 
 Instants are UTC text, `2026-12-15T09:30:00Z`, fixed width, as the accounts file's, so they compare as text in SQL. A
-person id is the accounts file's people.id, in another file: no foreign key reaches it.
+person id is the accounts file's people.id, in another file: no foreign key reaches it. The REFERENCES within the file
+say what a column names; SQLite does not enforce them on a home file's write (foreign keys are off on every connection
+but the indexer's, db.connect), so the services keep the rows whole, as the collections file's do.
 """
 import os
 
 from tagpup.core import paths
-from tagpup.core.result import Unavailable
 from tagpup.store import home_file
 
 #: The folder in the data folder that holds the gather file, and the file.
@@ -64,7 +74,7 @@ _TABLES = (
     """CREATE TABLE gatherings (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
            library TEXT NOT NULL,
-           folder TEXT NOT NULL COLLATE %s,
+           folder TEXT COLLATE %s,
            window_start TEXT NOT NULL,
            window_end TEXT NOT NULL,
            zone TEXT NOT NULL,
@@ -88,6 +98,7 @@ _TABLES = (
            for_person_id INTEGER,
            for_name TEXT,
            service TEXT NOT NULL,
+           service_account_id TEXT NOT NULL,
            account_name TEXT NOT NULL,
            token BLOB,
            status TEXT NOT NULL DEFAULT 'connected' CHECK (status IN ('connected', 'needs_sign_in', 'removed')),
@@ -95,6 +106,16 @@ _TABLES = (
            created_at TEXT NOT NULL,
            CHECK ((for_person_id IS NULL) != (for_name IS NULL)))""",
     "CREATE INDEX connected_accounts_by_owner ON connected_accounts(owner_person_id, service)",
+    """CREATE UNIQUE INDEX connected_accounts_once ON connected_accounts(owner_person_id, service, service_account_id)
+           WHERE status != 'removed'""",
+    """CREATE TABLE source_cursors (
+           source TEXT NOT NULL,
+           gathering_id INTEGER NOT NULL DEFAULT 0,
+           account_id INTEGER NOT NULL DEFAULT 0,
+           cursor TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           CHECK (gathering_id != 0 OR account_id != 0),
+           PRIMARY KEY (source, gathering_id, account_id)) WITHOUT ROWID""",
     """CREATE TABLE contributors (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
            gathering_id INTEGER NOT NULL REFERENCES gatherings(id),
@@ -123,8 +144,10 @@ _TABLES = (
            status TEXT NOT NULL DEFAULT 'pending'
                CHECK (status IN ('pending', 'approved', 'rejected', 'imported', 'duplicate')),
            duplicate_of INTEGER REFERENCES candidates(id),
-           out_of_window INTEGER NOT NULL DEFAULT 0,
-           compressed INTEGER NOT NULL DEFAULT 0,
+           duplicate_of_photo_id INTEGER,
+           compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1)),
+           tags TEXT,
+           caption TEXT,
            imported_library TEXT,
            imported_photo_id INTEGER,
            created_at TEXT NOT NULL)""",
@@ -134,6 +157,10 @@ _TABLES = (
     # gathering" is read from it too.
     """CREATE UNIQUE INDEX candidates_by_remote_id ON candidates(source, account_id, remote_id, gathering_id)
            WHERE remote_id IS NOT NULL""",
+    "CREATE INDEX candidates_by_contributor ON candidates(contributor_id)",
+    "CREATE INDEX candidates_by_duplicate ON candidates(duplicate_of) WHERE duplicate_of IS NOT NULL",
+    """CREATE INDEX candidates_by_import ON candidates(imported_library, imported_photo_id)
+           WHERE imported_photo_id IS NOT NULL""",
     """CREATE TABLE provenance (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
            library TEXT NOT NULL,
@@ -146,22 +173,21 @@ _TABLES = (
            remote_id TEXT,
            original_name TEXT,
            received_at TEXT NOT NULL,
-           photographer INTEGER NOT NULL DEFAULT 0)""",
+           photographer INTEGER NOT NULL DEFAULT 0 CHECK (photographer IN (0, 1)))""",
     "CREATE INDEX provenance_by_photo ON provenance(library, photo_id)",
     "CREATE UNIQUE INDEX provenance_photographer ON provenance(library, photo_id) WHERE photographer = 1",
+    "CREATE INDEX provenance_by_gathering ON provenance(gathering_id)",
+    "CREATE INDEX provenance_by_candidate ON provenance(candidate_id) WHERE candidate_id IS NOT NULL",
 )
 
 #: What each version adds to the one before it, by the version it makes: only additions (a table, a column, an index).
 _UPGRADES = {}
 
 #: A connected account's columns but its token: a list reads these, never the BLOB it does not use.
-ACCOUNT_COLUMNS = ("id, owner_person_id, for_person_id, for_name, service, account_name, status, last_used_at, "
-                   "created_at")
+ACCOUNT_COLUMNS = ("id, owner_person_id, for_person_id, for_name, service, service_account_id, account_name, status, "
+                   "last_used_at, created_at")
 
-_WHAT = "The gather file"
-_FILE = home_file.HomeFile(_WHAT, _TABLES, SCHEMA_VERSION, _UPGRADES)
-#: What the home file's read answers for a file not there or not made yet, which this file's read refuses.
-_NOT_MADE = object()
+_FILE = home_file.HomeFile("The gather file", _TABLES, SCHEMA_VERSION, _UPGRADES)
 
 
 def file_in(data_folder):
@@ -169,34 +195,22 @@ def file_in(data_folder):
     return os.path.join(data_folder, FOLDER, FILE)
 
 
-def _not_there():
-    return Unavailable("%s is not there" % _WHAT)
+def read(path, work, nothing=None):
+    """`work(cursor)` on the gather file, read-only; `nothing` when it is not there or not made yet (home_file)."""
+    return _FILE.read(path, work, nothing)
 
 
-def read(path, work):
-    """`work(cursor)` on the gather file, read-only. Unavailable when it is not there or not made yet, cannot be read, or
-    holds a newer version: never an empty answer for a file that is gone."""
-    found = _FILE.read(path, work, nothing=_NOT_MADE)
-    if found is _NOT_MADE:
-        raise _not_there()
-    return found
-
-
-def write(path, work, make=False):
-    """`work(conn)` in one IMMEDIATE transaction on the gather file, under its write lock, committed after. With `make`
-    (the write that makes a gathering), a file not there, or with no schema yet, is made whole first, in the same
-    transaction; without, a file not there raises Unavailable, as one that cannot be written does. A rule of the schema
-    that `work` broke (a remote id the gathering has, a second photographer) raises sqlite3.IntegrityError
-    (tagpup.store.home_file)."""
-    if not make and not os.path.isfile(path):   # unbounded: a home file, not a photo
-        raise _not_there()
+def write(path, work):
+    """`work(conn)` in one IMMEDIATE transaction on the gather file, under its write lock, committed after; the file made
+    whole first when it is not yet (home_file)."""
     return _FILE.write(path, work)
 
 
 # --- what the scenario tests prove the schema with; wave 2's services add the rest ---
 
 def add_gathering(conn, library, folder, window_start, window_end, zone, sources, created_by, at):
-    """A gathering of the folder `folder` (its row form) of `library` (its file key), with `sources` switched on. Its id."""
+    """A gathering of the folder `folder` (its row form; None: a backfill's, of no folder) of `library` (its file key),
+    with `sources` switched on. Its id."""
     gathering_id = conn.execute(
         "INSERT INTO gatherings (library, folder, window_start, window_end, zone, created_by, created_at, updated_at)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -220,16 +234,22 @@ def add_contributor(conn, gathering_id, display_name, source, at, person_id=None
 
 
 def add_candidate(conn, gathering_id, contributor_id, source, held_name, sha256, size, kind, at, remote_id=None,
-                  account_id=0):
+                  account_id=0, taken_at=None):
     """A file a source sent into `gathering_id`, pending. Its id; sqlite3.IntegrityError for a remote id the gathering
     has from that source and account already."""
     return conn.execute(
         "INSERT INTO candidates (gathering_id, source, account_id, remote_id, contributor_id, held_name, sha256, size,"
-        " kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (gathering_id, source, account_id, remote_id, contributor_id, held_name, sha256, size, kind, at)).lastrowid
+        " kind, taken_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (gathering_id, source, account_id, remote_id, contributor_id, held_name, sha256, size, kind, taken_at,
+         at)).lastrowid
 
 
 def queue(conn, gathering_id, status=PENDING):
-    """[(id, contributor_id, sha256, taken_at)] of the gathering's candidates in `status`, by time taken (none last)."""
-    return conn.execute("SELECT id, contributor_id, sha256, taken_at FROM candidates WHERE gathering_id = ? AND status = ?"
-                        " ORDER BY taken_at IS NULL, taken_at, id", (gathering_id, status)).fetchall()
+    """[(id, contributor_id, sha256, taken_at, out_of_window)] of the gathering's candidates in `status`, by time taken,
+    the undated first (in candidates_queue's order: no sort of its own). `out_of_window` (0 or 1) is read against the
+    gathering's window as it is now; an undated one is never out of it."""
+    return conn.execute(
+        "SELECT c.id, c.contributor_id, c.sha256, c.taken_at,"
+        " COALESCE(c.taken_at < g.window_start OR c.taken_at > g.window_end, 0)"
+        " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
+        " WHERE c.gathering_id = ? AND c.status = ? ORDER BY c.taken_at, c.id", (gathering_id, status)).fetchall()
