@@ -42,8 +42,7 @@ What each table holds (wave 2 adds functions over them, never tables):
 - `source_cursors`: where a source goes on from, by source and gathering or account (0: none): a Picker session's id,
   a delta link, as the service gave it, and when it was kept.
 - `provenance`: every sender of a file imported into a library, by the library and the photo's row id (`photos.id`,
-  kept across a rename or move, as the photo's every other row is; never a path), with the DocumentID its row held at
-  import; at most one of a photo's is its photographer, the kept file's sender.
+  kept across a rename or move, as the photo's every other row is; never a path); at most one of a photo's is its photographer, the kept file's sender.
 
 Instants are UTC text, `2026-12-15T09:30:00Z`, fixed width, as the accounts file's, so they compare as text in SQL. A
 person id is the accounts file's people.id, in another file: no foreign key reaches it. The REFERENCES within the file
@@ -166,7 +165,6 @@ _TABLES = (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
            library TEXT NOT NULL,
            photo_id INTEGER NOT NULL,
-           document_id TEXT,
            gathering_id INTEGER NOT NULL REFERENCES gatherings(id),
            contributor_id INTEGER NOT NULL REFERENCES contributors(id),
            candidate_id INTEGER REFERENCES candidates(id),

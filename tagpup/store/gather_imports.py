@@ -65,7 +65,7 @@ def unplaced(conn, candidate_id):
                  (candidate_id, gather.APPROVED))
 
 
-def imported(conn, candidate_id, document_id, at):
+def imported(conn, candidate_id, at):
     """Mark the placed candidate imported and write its provenance: its sender the photographer, and each candidate
     found a duplicate of it a sender beside. False, and nothing written, when it is not an approved one placed (another
     import ended it first)."""
@@ -81,9 +81,9 @@ def imported(conn, candidate_id, document_id, at):
         "SELECT contributor_id, id, source, remote_id, original_name, created_at FROM candidates"
         " WHERE duplicate_of = ? AND status = ?", (candidate_id, gather.DUPLICATE))]
     conn.executemany(
-        "INSERT INTO provenance (library, photo_id, document_id, gathering_id, contributor_id, candidate_id, source,"
-        " remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [(library, photo_id, document_id, gathering_id) + sender for sender in senders])
+        "INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, candidate_id, source,"
+        " remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(library, photo_id, gathering_id) + sender for sender in senders])
     return True
 
 

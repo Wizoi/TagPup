@@ -344,11 +344,6 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
     done = {paths.key(path) for path in written.details.get("written", {})}
     done |= {paths.key(path) for path, _why in written.skipped}
     failed = dict((paths.key(path), why) for path, why in written.errors)
-    conn = db.connect(db.readonly_uri(library.path), uri=True)
-    try:
-        documents = {key: row[2] for key, row in photos.rows_of(conn, [path for path, _c in group.values()]).items()}
-    finally:
-        conn.close()
     at = now()
     for key, (path, candidate) in group.items():
         if key not in done:
@@ -356,16 +351,16 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
             continue
         if candidate.id in unwritten:
             result.skip(candidate.label(), unwritten[candidate.id])
-        if _ended(gather_path, candidate, documents.get(key), at):
+        if _ended(gather_path, candidate, at):
             result.changed += 1
             result.details["imported"][candidate.id] = candidate.photo_id
 
 
-def _ended(gather_path, candidate, document_id, at):
+def _ended(gather_path, candidate, at):
     """Step 3: the placed `candidate` imported with its provenance, and its held file removed in that transaction when
     no other candidate wants it. False when another import ended it first."""
     def work(conn):
-        if not gather_imports.imported(conn, candidate.id, document_id, at):
+        if not gather_imports.imported(conn, candidate.id, at):
             return False
         for name in gather_imports.unwanted(conn, [candidate.held_name]):
             holding.remove(holding_folder(gather_path), name)
