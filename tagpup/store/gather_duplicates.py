@@ -15,6 +15,8 @@ Candidate = collections.namedtuple(
 #: One sender of a kept candidate or of its duplicate: a provenance row's own columns.
 CopySender = collections.namedtuple("CopySender",
                                     "candidate_id contributor_id source remote_id original_name received_at")
+#: The signature a settle keeps of a held file that did not decode: settled, no picture, never decoded again.
+NO_PICTURE = b""
 
 _CANDIDATE = ("SELECT c.id, c.gathering_id, g.library, c.contributor_id, c.source, c.remote_id, c.original_name,"
               " c.held_name, c.size, c.width, c.height, c.taken_at, c.status, c.duplicate_of, c.duplicate_of_photo_id,"
@@ -56,17 +58,18 @@ def first_of_same_bytes(cur, candidate_id, library):
 
 
 def taken_between(cur, gathering_id, start, end, before_id):
-    """[(id, held name, width, height, signature)] of the candidates of `gathering_id` added before `before_id` and taken
-    from `start` to `end` (UTC instants, as taken_at), in any status, as they came; the signature None when its settle
-    kept none (a clip, a file that did not decode)."""
-    return cur.execute("SELECT id, held_name, width, height, signature FROM candidates WHERE gathering_id = ? AND status IN (?, ?, ?, ?, ?)"
-                       " AND taken_at BETWEEN ? AND ? AND id < ? ORDER BY id",
+    """[(id, held name, width, height, signature)] of the photos of `gathering_id` added before `before_id` and taken
+    from `start` to `end` (UTC instants, as taken_at), in any status, as they came; the signature None when no settle
+    kept one yet, NO_PICTURE when its file did not decode. A clip is never a near match: none is read."""
+    return cur.execute("SELECT id, held_name, width, height, signature FROM candidates WHERE gathering_id = ?"
+                       " AND status IN (?, ?, ?, ?, ?) AND taken_at BETWEEN ? AND ? AND id < ? AND kind = 'photo'"
+                       " ORDER BY id",
                        (gathering_id,) + _STATUSES + (start, end, before_id)).fetchall()
 
 
 def keep_picture(conn, candidate_id, width, height, signature, fingerprint):
-    """Keep the candidate's decoded picture: its upright size, its signature and its fingerprint's hash, so a later
-    arrival reads them instead of decoding its held file again."""
+    """Keep the candidate's decoded picture: its upright size, its signature (NO_PICTURE: its file did not decode)
+    and its fingerprint's hash, so a later arrival reads them instead of decoding its held file again."""
     conn.execute("UPDATE candidates SET width = ?, height = ?, signature = ?, fingerprint = ? WHERE id = ?",
                  (width, height, signature, fingerprint, candidate_id))
 

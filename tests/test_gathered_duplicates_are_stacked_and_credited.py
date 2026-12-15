@@ -79,24 +79,45 @@ class Gathering(unittest.TestCase):
         return name, hashlib.sha256(data).hexdigest(), len(data)
 
     def picture_of(self, held):
-        """{candidate id: Picture} of held files, decoded as the holding area's are."""
+        """{candidate id: Picture, or None for a file that does not decode} of held files, decoded as the holding
+        area's are."""
         self.decoded.extend(held)
         found = {}
         for candidate_id, name in held.items():
-            img = images.opened(os.path.join(self.holding, name), upright=True)
+            try:
+                img = images.opened(os.path.join(self.holding, name), upright=True)
+            except OSError:   # Pillow's for a file cut short or not a picture
+                found[candidate_id] = None
+                continue
             found[candidate_id] = duplicates.picture(img)
         return found
 
     def arrive(self, sender, held, source="drop", remote_id=None, account_id=0, taken_at=TAKEN_AT, gathering=None,
-               library_photo=None):
+               library_photo=None, kind="photo"):
         """A file a source sent: added as a source adds it, then settled. (candidate id, Verdict, Resolved)."""
         name, sha256, size = held
         candidate_id = gather.write(self.path, lambda conn: gather.add_candidate(
-            conn, gathering or self.gathering, sender, source, name, sha256, size, "photo", AT, remote_id=remote_id,
+            conn, gathering or self.gathering, sender, source, name, sha256, size, kind, AT, remote_id=remote_id,
             account_id=account_id, taken_at=taken_at))
         its_picture = self.picture_of({candidate_id: name})[candidate_id]
         verdict, resolved = duplicates.settle(self.path, candidate_id, its_picture, library_photo, self.picture_of)
         return candidate_id, verdict, resolved
+
+    def cut_short(self, name, img):
+        """A held file a sender's upload cut short: the first 600 bytes of a JPEG of `img`."""
+        whole_name, _, _ = self.held(img, "whole_" + name)
+        with open(os.path.join(self.holding, whole_name), "rb") as handle:
+            data = handle.read(600)
+        with open(os.path.join(self.holding, name), "wb") as handle:
+            handle.write(data)
+        return name, hashlib.sha256(data).hexdigest(), len(data)
+
+    def a_clip(self, name):
+        """A held clip: bytes Pillow does not decode (a frame of it is Media's, F8)."""
+        data = b"\x00\x00\x00\x18ftypmp42" + name.encode() * 40
+        with open(os.path.join(self.holding, name), "wb") as handle:
+            handle.write(data)
+        return name, hashlib.sha256(data).hexdigest(), len(data)
 
     def candidate(self, candidate_id):
         return gather.read(self.path, lambda cur: cur.execute(
@@ -314,6 +335,19 @@ class AStopBetweenArrivalAndSettle(Gathering):
         self.assertEqual(duplicates.NEAR, verdict.kind)
         self.assertEqual([full_id], self.decoded, "the earlier one's picture read from its row")
 
+    def test_the_larger_is_told_by_pixels_when_the_earlier_was_never_settled(self):
+        scene = a_scene(19)
+        theo, marisol = self.sender("Theo Brannock"), self.sender("Marisol Venn")
+        full_name, full_sha, full_size = self.held(scene, "full.jpg", quality=10)
+        full_id = gather.write(self.path, lambda conn: gather.add_candidate(   # added; the process stopped there
+            conn, self.gathering, marisol, "drop", full_name, full_sha, full_size, "photo", AT, taken_at=TAKEN_AT))
+        small = self.held(scene, "small.jpg", (600, 450), quality=100, comment=b"x" * 60000)
+        self.assertGreater(small[2], full_size, "the smaller picture is the larger file")
+        small_id, verdict, resolved = self.arrive(theo, small)
+        self.assertEqual(duplicates.NEAR, verdict.kind)
+        self.assertEqual((full_id, full_id), (self.candidate(full_id)[5], self.candidate(small_id)[5]),
+                         "the full-size one first: its size kept when it was decoded")
+
     def test_settling_the_pending_ones_again_changes_nothing_settled(self):
         scene = a_scene(14)
         small_id, _, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50))
@@ -326,6 +360,20 @@ class AStopBetweenArrivalAndSettle(Gathering):
             self.assertEqual(((), ()), (resolved.duplicates, resolved.stacked))
         self.assertEqual(duplicates.NEAR, verdict.kind, "the later one is like the earlier, stacked already")
         self.assertEqual(before, [self.candidate(n) for n in (small_id, full_id)])
+
+
+class AClipAndAFileCutShortAmongThePhotos(Gathering):
+    def test_neither_is_decoded_again_by_a_later_arrival(self):
+        scene = a_scene(17)
+        marisol = self.sender("Marisol Venn")
+        cut_id, cut, _ = self.arrive(marisol, self.cut_short("IMG_0201.jpg", scene))
+        clip_id, clip, _ = self.arrive(marisol, self.a_clip("MOV_0202.mp4"), kind="video")
+        self.assertEqual((duplicates.NEW, duplicates.NEW), (cut.kind, clip.kind))
+        self.decoded.clear()
+        photo_id, verdict, _ = self.arrive(marisol, self.held(scene, "IMG_0203.jpg"))
+        self.assertEqual([photo_id], self.decoded, "the cut-short file was settled with no picture; a clip is never near")
+        self.assertEqual(duplicates.NEW, verdict.kind)
+        self.assertEqual([gather.PENDING] * 3, [self.candidate(n)[0] for n in (cut_id, clip_id, photo_id)])
 
 
 class TheMeasure(unittest.TestCase):

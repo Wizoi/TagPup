@@ -31,7 +31,8 @@ What each table holds (wave 2 adds functions over them, never tables):
   approved, rejected, imported or found a duplicate: of another candidate (`duplicate_of`) or of a photo the library
   has (`duplicate_of_photo_id`, of the gathering's library); a photo like others taken a moment apart is stacked
   with them (`stack`, the id of the stack's larger original; each member stays as it was, for the owner to keep one or
-  more). A remote id (the service's id of the item) is once per
+  more). Its settle keeps its upright size, its picture's signature (empty: a file that did not decode) and its
+  fingerprint's hash (tagpup.services.gather_duplicates). A remote id (the service's id of the item) is once per
   gathering, source and account (`account_id` 0: none); `taken_at` is a UTC instant and `taken_from` what it was read
   from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
   (a JSON list of full tag paths) and caption the owner gave it in review are held here until its import writes them
