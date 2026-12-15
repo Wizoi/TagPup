@@ -49,7 +49,7 @@ import time
 
 from tagpup.core import fields as core_fields, paths, renaming, validation, vocabulary
 from tagpup.core.result import Result, Unavailable
-from tagpup.files import holding, images, names, shares
+from tagpup.files import holding, images, in_place, names, shares
 from tagpup.services import file_changes, tagging
 from tagpup.store import db, folders, gather, gather_imports, photos
 from tagpup.store import roots as store_roots
@@ -86,6 +86,8 @@ ENDED_ELSEWHERE = "another import ended it first"
 NOT_LOOKED_AT = ("its file in the folder could not be looked at just now (%s); it stays approved, to import again: "
                  "nothing is taken as gone that could not be seen")
 NAME_HELD = "its name in the folder holds another file now; it stays approved, to import again"
+#: What a name in the event folder leaves room for: an in-place write's scratch name, and a number (`name (12345)`).
+NAME_ROOM = len(in_place.SCRATCH_SUFFIX) + len(" (12345)")
 
 
 def holding_folder(gather_path):
@@ -109,7 +111,7 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
     account already (SEEN). Raises the OSError of a write to the holding area that failed, and whatever the stream
     raised."""
     result = Result(attempted=1)
-    file_name = renaming.safe_file_name(os.path.basename(original_name or ""))
+    file_name = renaming.safe_file_name(os.path.basename(original_name or ""), spare=NAME_ROOM)
     if not file_name:
         result.refuse(NO_NAME)
         return result

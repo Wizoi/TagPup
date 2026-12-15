@@ -446,6 +446,14 @@ class AnIndexBeginsPartWay(AGathering):
 
 class ANameWindowsRefuses(AGathering):
 
+    def test_a_long_name_is_cut_to_leave_room_for_a_write_and_a_number(self):
+        sent = "Harbour day " * 30 + ".jpg"
+        photo = self.take_in(self.sent_photo("long.jpg"), sent)
+        name = gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT file_name FROM candidates WHERE id = ?", (photo,)).fetchone()[0])
+        self.assertTrue(name.endswith(".jpg") and name.startswith("Harbour day"), name)
+        self.assertLessEqual(len(name) + gather_import.NAME_ROOM, 255)
+
     def test_it_is_made_one_windows_takes_and_the_name_as_sent_is_kept(self):
         sent = {"Boats?.jpg": "Boats_.jpg", "Quay|West.jpg": "Quay_West.jpg", "IMG:1401.jpg": "IMG_1401.jpg",
                 "CON.jpg": "CON_.jpg", "IMG_1402.jpg.": "IMG_1402.jpg"}
