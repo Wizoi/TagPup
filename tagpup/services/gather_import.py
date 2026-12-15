@@ -41,7 +41,7 @@ import time
 from tagpup.core import fields as core_fields, paths, validation, vocabulary
 from tagpup.core.result import Result
 from tagpup.files import holding, images, names, shares
-from tagpup.services import file_changes, photo_writes, tagging
+from tagpup.services import file_changes, tagging
 from tagpup.store import db, folders, gather, gather_imports, photos
 from tagpup.store import roots as store_roots
 
@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 #: The holding area's folder, beside the gather file.
 HOLDING = "holding"
 #: The change the import's write of tags, caption and sent name is in the library's journal: a save's, undone as one.
-OPERATION = photo_writes.OPERATIONS[photo_writes.SET]
+OPERATION = "save photo"
 #: What the write reads of a photo, and of a clip (fields.asked_of_a_clip: a clip's write is of its tags and name).
 PHOTO_READ = tuple(dict.fromkeys(tagging.KEYWORD_READ + tuple(core_fields.title_fields(""))
                                  + core_fields.HELD_CAPTION_FIELDS + (core_fields.PRESERVED_NAME,)))
