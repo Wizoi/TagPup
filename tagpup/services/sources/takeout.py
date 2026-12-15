@@ -37,7 +37,9 @@ the zone `read` is given, else as this PC's local time; a clip's QuickTime heade
 short keeps what was read before the cut; a file whose bytes fail their CRC is named and left out; a JSON that does not
 parse is named and pairs nothing; an item whose copy fails is read from its next copy (an album's) when it has one. An export of 40,000 items is streamed: the first pass keeps one small entry an item
 and a JSON's few fields (never its bytes), the second copies one item at a time into the work folder, removed before
-the next is read. A file of a kind the library keeps no row of (a HEIC, a GIF) is not yielded: `not_kept` names it,
+the next is read, each copy named for its reading (two readings into one work folder never share a name); a copy
+Windows will not remove (the caller still holds it open) is tried again at the end, and named in `problems` if it
+stays. A file of a kind the library keeps no row of (a HEIC, a GIF) is not yielded: `not_kept` names it,
 and its JSON still dates its Live photo's video. Nor is what the export's `Trash` folder holds (photos deleted in
 Google Photos, kept there 60 days): `not_kept` names each; `Archive` is read as any album.
 """
@@ -49,6 +51,7 @@ import posixpath
 import pathlib
 import re
 import tarfile
+import uuid
 import zipfile
 import zlib
 
@@ -286,6 +289,10 @@ class _Part:
 
 
 class _Folder(_Part):
+    def __init__(self, path):
+        super().__init__(path)
+        self._paths = {}    # member: the listing's path of its file
+
     def listed(self, reading):
         folders = [("", self.path)]
         while folders:
@@ -309,10 +316,12 @@ class _Folder(_Part):
                     if data is None:
                         reading.lost("%s: %s was not read: %s" % (self.name, member, why))
                         continue
+                else:
+                    self._paths[member] = entry.path
                 yield member, entry.stat().st_size, None, data
 
     def crc(self, member):
-        path = os.path.join(self.path, *pathlib.PurePosixPath(member).parts)
+        path = self._paths[member]
         stamp = shares.stamp_of(path)
         why = shares.not_stamped(stamp)
         if why:
@@ -324,7 +333,7 @@ class _Folder(_Part):
 
     def copied(self, members, work, reading):
         for member in members:
-            yield member, os.path.join(self.path, *pathlib.PurePosixPath(member).parts)
+            yield member, self._paths[member]
 
 
 def _copy(source, target):
@@ -428,7 +437,7 @@ class Reading:
     def __init__(self, parts, work, zone=None):
         self._parts = [_part(path) for path in parts]
         self._work, self._zone = work, None if zone is None else dates.zone_named(zone)
-        self._scratch = None
+        self._scratch, self._named, self._made, self._held = None, "takeout-%s-" % uuid.uuid4().hex[:12], 0, []
         self.problems, self.unpaired_files, self.unpaired_sidecars, self.not_kept = [], [], [], []
         self.first_taken = self.last_taken = None
         self._short = False
@@ -444,7 +453,9 @@ class Reading:
 
     def scratch(self, member):
         self.forget(self._scratch)
-        self._scratch = os.path.join(self._work, "takeout-item" + os.path.splitext(member)[1].lower())
+        self._made += 1
+        self._scratch = os.path.join(self._work, "%s%d%s" % (self._named, self._made,
+                                                             os.path.splitext(member)[1].lower()))
         return self._scratch
 
     def forget(self, path):
@@ -453,8 +464,18 @@ class Reading:
                 os.remove(path)
             except FileNotFoundError:
                 pass
+            except PermissionError:
+                self._held.append(path)
         if path == self._scratch:
             self._scratch = None
+
+    def _forget_held(self):
+        """The copies Windows would not remove while they were open, tried once more; each still held named."""
+        held, self._held = self._held, []
+        for path in held:
+            self.forget(path)
+        for path in self._held:
+            self.problem("%s: the copy of an item could not be removed, something still holds it open" % path)
 
     def _listed(self):
         """The first pass: [_Entry] of every file and {folder: {JSON name: _Sidecar}}."""
@@ -565,6 +586,7 @@ class Reading:
                 by_part = again
         finally:
             self.forget(self._scratch)
+            self._forget_held()
 
     def _item(self, entry, path, reader):
         kind = images.kind_of(entry.name)

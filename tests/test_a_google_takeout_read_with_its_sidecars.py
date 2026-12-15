@@ -390,6 +390,39 @@ class ATakeoutExport(unittest.TestCase):
             self.assertIn("time zone", str(refused.exception))
         self.assertEqual([], os.listdir(self.work))
 
+    def test_a_copy_still_held_open_and_two_readings_into_one_work_folder(self):
+        archive = os.path.join(self.root, "takeout-001.zip")
+        write_zip(archive, export())
+        # The caller keeps each item's file open while it asks for the next: the reading goes on and says so.
+        held = []
+        try:
+            reading = takeout.read([archive], self.work)
+            for item in reading:
+                held.append(open(item.path, "rb"))
+            self.assertEqual(11, len(held))
+            stuck = [problem for problem in reading.problems if "still holds it open" in problem]
+            self.assertEqual(11, len(stuck), reading.problems)
+        finally:
+            for handle in held:
+                handle.close()
+        for name in os.listdir(self.work):
+            os.remove(os.path.join(self.work, name))
+        # Two readings at once into one work folder: each its own copies.
+        first, second = iter(takeout.read([archive], self.work)), iter(takeout.read([archive], self.work))
+        for one, two in zip(first, second):
+            self.assertNotEqual(one.path, two.path)
+            self.assertEqual(sorted([os.path.basename(one.path), os.path.basename(two.path)]),
+                             sorted(os.listdir(self.work)))
+        first.close()
+        second.close()
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_an_unpacked_item_is_read_where_the_listing_found_it_whatever_the_slashes(self):
+        folder = self.unpacked({YEAR + "IMG_0002.jpg": jpeg(3), YEAR + "IMG_0002.jpg.json": sidecar("IMG_0002.jpg", MAY_2019)})
+        _, items, _ = self.read([folder.replace(os.sep, "/") + "/"])
+        self.assertEqual(os.path.join(folder, "Takeout", "Google Photos", "Photos from 2019", "IMG_0002.jpg"),
+                         items["IMG_0002.jpg"].path)
+
     def test_a_json_cut_by_google_pairs_only_the_file_its_title_names_and_a_tie_pairs_neither(self):
         twin_a, twin_b = ("Our long summer holiday at the seaside with the cousins, part %s.jpg" % part for part in "AB")
         cut_a, cut_b = ((name + takeout.SUPPLEMENTAL)[:46] + ".json" for name in (twin_a, twin_b))
