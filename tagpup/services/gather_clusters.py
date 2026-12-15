@@ -1,0 +1,172 @@
+"""Time clusters to suggested folders (docs/plans/event-gathering.md, F4): a gathering's candidates taken outside its
+window, grouped by time into the folders the owner is offered ("Nov 22, 2:10 to 5:40 PM: 18 photos, 3 videos, from 3
+people. Create folder?"); a backfill's (a gathering of no folder, a Takeout archive's), every dated one.
+
+The owner's rules (2026-12-15):
+* **A cluster** is a run of candidates by time taken with no gap longer than GAP between one and the next (the gap read
+  between UTC instants, so a clock change inside an evening splits nothing). It is offered when it holds at least
+  FEWEST_ITEMS or comes from at least FEWEST_PEOPLE contributors; a smaller one is offered nothing, its candidates left
+  where the queue has them.
+* **An existing folder first**: a cluster whose days fall inside the days of a library folder is offered to that folder
+  rather than a new one: of a folder of an event's shape alone, its Date Taken spanning at most EVENT_DAYS days (the
+  plan's S3 count), the narrowest of them, then the first made. The folders and their dates are the view store's one
+  reading of a folder's dates (store.library_view.folders_taken_within, Recent's), read in one statement for every
+  cluster at once, however many years a backfill covers.
+* **The sentence** says the cluster's span in the gathering's zone (its IANA name, gatherings.zone), the year only
+  when the window does not say it, then how many photos and videos, from how many people, and what is offered.
+* **Undated candidates are never clustered** (gather.to_cluster reads the dated alone).
+
+Reads only: the gather file and the library, read-only, nothing kept. A candidate added afterwards is the next ask's.
+Not tagpup.core.clustering's: that groups face vectors by likeness in many dimensions; this is one dimension, time,
+cut at its gaps, a sort and one pass.
+"""
+import collections
+import datetime
+import zoneinfo
+
+from tagpup.core.result import NotFound, Refused
+from tagpup.services import library_view
+from tagpup.store import gather
+from tagpup.store import library_view as view_store
+
+#: The longest stretch with nothing taken inside one cluster: an afternoon's pauses stay in it, the next day's party
+#: starts another.
+GAP = datetime.timedelta(hours=2)
+#: A cluster is offered with at least this many candidates, or from at least this many contributors.
+FEWEST_ITEMS = 8
+FEWEST_PEOPLE = 2
+#: A folder a cluster may be offered to spans at most this many days by Date Taken: an event's shape.
+EVENT_DAYS = 3
+
+#: How the library spells a Date Taken (photos.taken), and its day alone.
+_TAKEN = "%Y:%m:%d %H:%M:%S"
+_DAY = "%Y:%m:%d"
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+_Cluster = collections.namedtuple("_Cluster", "ids contributors kinds first last")
+
+
+def suggest(library, gather_path, gathering_id):
+    """{"gathering", "suggestions": [{"first", "last", "candidates", "photos", "videos", "people", "folder",
+    "folder_name", "sentence"}]} of the gathering `gathering_id` in the gather file at `gather_path`, of `library` (a
+    Library): each cluster offered, oldest first: its first and last time taken (UTC instants), its candidates' ids in
+    time order, how many photos, videos and contributors, and the folder it is offered to (as the library holds its
+    path, and its name), None for a new folder. NotFound for a gathering that is not there; Refused for one of another
+    library, or whose zone this PC does not know."""
+    found = gather.read(gather_path, lambda cur: gather.to_cluster(cur, gathering_id))
+    if found is None:
+        raise NotFound("That gathering is not there any more.")
+    (of_library, _folder, window_start, window_end, zone_name), candidates = found
+    if of_library != library.file_key:
+        raise Refused("That gathering is another library's: open %s to see its suggestions." % of_library)
+    zone = _zone(zone_name)
+    window = {_local(window_start, zone).year, _local(window_end, zone).year}
+    clusters = [cluster for cluster in _clusters(candidates)
+                if len(cluster.ids) >= FEWEST_ITEMS or len(cluster.contributors) >= FEWEST_PEOPLE]
+    spans = [(_local(cluster.first, zone), _local(cluster.last, zone)) for cluster in clusters]
+    homes = _homes(library, spans)
+    suggestions = []
+    for cluster, (first, last), home in zip(clusters, spans, homes):
+        photos = cluster.kinds.get("photo", 0)
+        videos = cluster.kinds.get("video", 0)
+        offer = "Create folder?" if home is None else "Add to %s?" % home.name
+        sentence = "%s: %s, from %s. %s" % (_when(first, last, len(window) > 1 or first.year not in window
+                                                  or last.year != first.year),
+                                           _items(photos, videos), _count(len(cluster.contributors), "person", "people"),
+                                           offer)
+        suggestions.append({"first": cluster.first, "last": cluster.last, "candidates": cluster.ids, "photos": photos,
+                            "videos": videos, "people": len(cluster.contributors),
+                            "folder": None if home is None else home.path,
+                            "folder_name": None if home is None else home.name, "sentence": sentence})
+    return {"gathering": gathering_id, "suggestions": suggestions}
+
+
+def _zone(name):
+    """The gathering's zone; Refused when this PC has no zone of that name (a Python with no time zone data knows
+    none: zoneinfo reads the system's, and Windows keeps none it can read)."""
+    try:
+        return zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        raise Refused("The gathering's time zone, %s, is not one this PC knows." % name) from None
+
+
+def _local(instant, zone):
+    """A UTC instant as the gathering's files spell it ("2026-12-15T09:30:00Z") in `zone`."""
+    return datetime.datetime.fromisoformat(instant).astimezone(zone)
+
+
+def _clusters(candidates):
+    """The runs of `candidates` ([(id, contributor_id, kind, taken_at)] by taken_at) with no gap longer than GAP: one
+    pass."""
+    found, run, last = [], None, None
+    for candidate_id, contributor_id, kind, taken_at in candidates:
+        at = datetime.datetime.fromisoformat(taken_at)
+        if run is None or at - last > GAP:
+            run = _Cluster([], set(), collections.Counter(), taken_at, taken_at)
+            found.append(run)
+        run.ids.append(candidate_id)
+        run.contributors.add(contributor_id)
+        run.kinds[kind] += 1
+        found[-1] = run = run._replace(last=taken_at)
+        last = at
+    return found
+
+
+def _homes(library, spans):
+    """The existing folder each span ((first, last), local) is offered to, None for a new one: one read of the folders
+    taken within all of them, each folder of an event's shape filed under each of its days."""
+    if not spans:
+        return []
+    first = min(start for start, _end in spans).strftime(_DAY) + " 00:00:00"
+    before = (max(end for _start, end in spans).date() + datetime.timedelta(days=1)).strftime(_DAY) + " 00:00:00"
+    conn = library_view.opened(library)
+    try:
+        folders = view_store.folders_taken_within(conn, first, before)
+    finally:
+        conn.close()
+    by_day = collections.defaultdict(list)
+    for folder in folders:
+        oldest, newest = _day_of(folder.oldest), _day_of(folder.newest)
+        if (newest - oldest).days < EVENT_DAYS:
+            for offset in range((newest - oldest).days + 1):
+                by_day[oldest + datetime.timedelta(days=offset)].append((newest - oldest, folder.id, newest, folder))
+    homes = []
+    for start, end in spans:
+        inside = sorted(entry for entry in by_day.get(start.date(), ()) if entry[2] >= end.date())
+        homes.append(inside[0][3] if inside else None)
+    return homes
+
+
+def _day_of(taken):
+    """The day of a Date Taken as the library spells it ("2026:11:22 14:10:00", some with a zone after)."""
+    return datetime.datetime.strptime(taken[:10], _DAY).date()
+
+
+def _when(first, last, with_year):
+    """"Nov 22, 2:10 to 5:40 PM"; "Nov 22, 11:50 AM to 1:15 PM"; "Nov 22, 9:10 PM to Nov 23, 1:40 AM"; the year after
+    each day when `with_year`."""
+    def day(at):
+        return "%s %d%s" % (_MONTHS[at.month - 1], at.day, ", %d" % at.year if with_year else "")
+
+    def clock(at):
+        return "%d:%02d" % (at.hour % 12 or 12, at.minute)
+
+    def noon(at):
+        return "AM" if at.hour < 12 else "PM"
+    if first.date() != last.date():
+        return "%s, %s %s to %s, %s %s" % (day(first), clock(first), noon(first), day(last), clock(last), noon(last))
+    if (first.hour, first.minute) == (last.hour, last.minute):
+        return "%s, %s %s" % (day(first), clock(first), noon(first))
+    if noon(first) == noon(last):
+        return "%s, %s to %s %s" % (day(first), clock(first), clock(last), noon(last))
+    return "%s, %s %s to %s %s" % (day(first), clock(first), noon(first), clock(last), noon(last))
+
+
+def _count(n, one, many):
+    return "%d %s" % (n, one if n == 1 else many)
+
+
+def _items(photos, videos):
+    """"18 photos, 3 videos"; a kind there is none of left out."""
+    return ", ".join(_count(n, one, many) for n, one, many in ((photos, "photo", "photos"), (videos, "video", "videos"))
+                     if n)
