@@ -22,6 +22,8 @@ scikit-learn
 # The web layer (tagpup.web): the apps' routes, and the server that runs both.
 flask
 waitress
+# A gathering's time zone (tagpup.services.gather_clusters, zoneinfo): Windows has no IANA zone files of its own.
+tzdata
 # Passkeys at the remote door (tagpup.services.passkeys): every WebAuthn check is py_webauthn's (Duo Labs), never our
 # own CBOR or COSE; a major version is checked before it is taken.
 webauthn>=2.8,<3

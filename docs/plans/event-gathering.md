@@ -1,6 +1,6 @@
 # Event gathering: the owner gathers an event's photos and videos from family, guests, Google and OneDrive into one review, and files the keepers into the event folder with where each came from
 
-Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Built: S3 (the door check, below); F1 the gather file (claude/eg-f1 at e6382d5a, merged 2026-12-15). The owner's Google client has the Picker scope and a Microsoft client exists (2026-12-15); S1 and S2 run through G1's connect flow once G1 and G4 land, the owner signed in.
+Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Built: S3 (the door check, below); F1 the gather file (claude/eg-f1 at e6382d5a, merged 2026-12-15); F4 suggested folders (claude/eg-f4 at b9d11f29). The owner's Google client has the Picker scope and a Microsoft client exists (2026-12-15); S1 and S2 run through G1's connect flow once G1 and G4 land, the owner signed in.
 Live count: none yet (a new feature over new tables; nothing to backfill). Count event folders with a date range per library in S3.
 Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout reader), Media (video in review), Views (review pages, drop page, clusters), Integration (routes, jobs, accounts, Google and OneDrive sources, drop link); integration reviews the seams.
 

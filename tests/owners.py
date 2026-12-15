@@ -280,6 +280,12 @@ SCENARIOS = {
             "header in its style, its buttons, people and photos by day in three columns, a photo the slideshow, "
             "Download the ZIP; a viewer sees no drafts; a reply after another tab is not drawn; another library is "
             "another page."),
+    "V52": ("views", "The owner gathers a wedding and the guests' shots from outside its window are offered as folders: "
+            "an afternoon from three guests is one new folder said in the gathering's zone, five photos from one "
+            "person nothing (one person by drop and by Google is one), an afternoon inside a folder's days that "
+            "folder's, of an event's shape, of two the one taken nearest; a "
+            "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
+            "never; another library's gathering refused."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -607,6 +613,7 @@ _SCENARIO_FILES = {
     "V49": "scenario-publishing-an-album",
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
+    "V52": "test_out_of_window_shots_are_offered_a_folder",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -809,6 +816,7 @@ _SIZES = {
     ),
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
+        "test_out_of_window_shots_are_offered_a_folder "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
