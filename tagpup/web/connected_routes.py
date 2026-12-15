@@ -101,8 +101,7 @@ def start():
     try:
         return _begun(connected_accounts.begin(
             _data_folder(), _asker(), body.get("service"), lambda service: base + CALLBACK % service,
-            for_person_id=body.get("for_person_id"), for_name=for_name,
-            next_path=auth.same_site_path(body.get("next"))))
+            for_person_id=body.get("for_person_id"), for_name=for_name, next_path=body.get("next")))
     except Unavailable as e:
         return _unavailable(e)
 
@@ -119,7 +118,7 @@ def sign_in_again():
     try:
         return _begun(connected_accounts.begin(
             _data_folder(), _asker(), None, lambda service: base + CALLBACK % service, account_id=account_id,
-            next_path=auth.same_site_path(body.get("next"))))
+            next_path=body.get("next")))
     except Unavailable as e:
         return _unavailable(e)
 
@@ -136,6 +135,7 @@ def callback(service):
     except Unavailable as e:
         logger.warning("Connected accounts are unavailable: %s", e)
         code, next_path = "failed", "/"
+    # The one place `next` is held to a path of this site: what the page sent is kept as it came.
     target, hash_mark, fragment = auth.same_site_path(next_path).partition("#")
     query = urllib.parse.urlencode({"connected": code, "service": service
                                     if service in connected_accounts.SERVICES else ""})

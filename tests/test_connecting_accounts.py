@@ -363,6 +363,29 @@ class TheOwnerConnectsAccounts(Connecting):
         self.assertIn("connected=cancelled", reply.headers["Location"])
         self.assertEqual(1, len(self.listed()))
 
+    def test_a_hostile_next_comes_back_as_a_path_of_this_site(self):
+        for hostile in ("//elsewhere.example.org/", "https://elsewhere.example.org/", "/\\elsewhere.example.org"):
+            with self.subTest(next=hostile):
+                url = self.check(self.local.post("/api/connected/start", base_url=LOCAL, headers=SIGNED,
+                                                 json={"service": "google", "next": hostile}))["url"]
+                asked = {key: values[0] for key, values in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
+                code = self.services.grant(asked, "google", "g-1001", "ada.warden@example.org")
+                reply = self.local.get("/api/connected/google/callback", base_url=LOCAL,
+                                       query_string={"state": asked["state"], "code": code})
+                self.assertTrue(reply.headers["Location"].startswith("/?connected="), reply.headers["Location"])
+
+    def test_a_callback_finished_by_another_admins_session_stores_nothing(self):
+        other = accounts.add_person(self.accounts, "rook", "Rook Pemberly", is_admin=True).details["person_id"]
+        token = accounts.invite(self.accounts, other).details["token"]
+        accounts.accept_invite(self.accounts, token, PASSWORD, "test")
+        warden = self.signed_in_remote()
+        rook = self.client(security.REMOTE_DOOR)
+        self.check(rook.post("/api/signin", base_url=REMOTE, headers=SIGNED, json={"login": "rook", "password": PASSWORD}))
+        _url, asked = self.start(warden, base=REMOTE, service="google")
+        code = self.services.grant(asked, "google", "g-1001", "ada.warden@example.org")
+        self.assertEqual("failed", self.back(rook, "google", asked, code, base=REMOTE)[1])
+        self.assertEqual([], self.listed())
+
     def test_the_request_log_holds_no_state_or_code(self):
         records = []
         handler = logging.Handler(logging.DEBUG)
