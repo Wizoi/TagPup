@@ -194,7 +194,7 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
         """A Google pick: the same picture as the library's file, its bytes not (the service drops a field)."""
         held = self.held(self.scene, name, quality=90, comment=b"picked")
         img = images.opened(os.path.join(self.holding, name), upright=True)
-        found = duplicates.in_library(self.library_path, images.fingerprint(img), TAKEN)
+        found = duplicates.in_library(self.library_path, duplicates.picture(img).fingerprint, TAKEN)
         return self.arrive(sender, held, source="google_picker", remote_id=remote_id, account_id=account_id,
                            library_photo=found)
 
@@ -285,6 +285,14 @@ class TwoArrivalsAtOnce(Gathering):
 
 
 class AStopBetweenArrivalAndSettle(Gathering):
+    def test_a_later_arrival_decodes_nothing_but_itself(self):
+        scene = a_scene(15)
+        self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50))
+        self.decoded.clear()
+        full_id, verdict, _ = self.arrive(self.sender("Marisol Venn"), self.held(scene, "full.jpg"))
+        self.assertEqual(duplicates.NEAR, verdict.kind)
+        self.assertEqual([full_id], self.decoded, "the earlier one's picture read from its row")
+
     def test_settling_the_pending_ones_again_changes_nothing_settled(self):
         scene = a_scene(14)
         small_id, _, _ = self.arrive(self.sender("Theo Brannock"), self.held(scene, "small.jpg", (600, 450), 50))

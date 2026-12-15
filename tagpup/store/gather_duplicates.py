@@ -9,8 +9,9 @@ from tagpup.store import gather
 
 #: A candidate as the duplicate check reads it, with its gathering's library (its file key).
 Candidate = collections.namedtuple(
-    "Candidate", "id gathering_id library contributor_id source remote_id original_name held_name size taken_at status "
-                 "duplicate_of duplicate_of_photo_id tags caption imported_library imported_photo_id created_at")
+    "Candidate", "id gathering_id library contributor_id source remote_id original_name held_name size width height "
+                 "taken_at status duplicate_of duplicate_of_photo_id tags caption imported_library imported_photo_id "
+                 "created_at")
 #: One sender of a candidate's stack: a provenance row's own columns.
 StackSender = collections.namedtuple("StackSender",
                                      "candidate_id contributor_id source remote_id original_name received_at")
@@ -31,7 +32,7 @@ def candidate(cur, candidate_id):
     """The Candidate with id `candidate_id`, or None."""
     row = cur.execute(
         "SELECT c.id, c.gathering_id, g.library, c.contributor_id, c.source, c.remote_id, c.original_name, c.held_name,"
-        " c.size, c.taken_at, c.status, c.duplicate_of, c.duplicate_of_photo_id, c.tags, c.caption, c.imported_library,"
+        " c.size, c.width, c.height, c.taken_at, c.status, c.duplicate_of, c.duplicate_of_photo_id, c.tags, c.caption, c.imported_library,"
         " c.imported_photo_id, c.created_at FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
         " WHERE c.id = ?", (candidate_id,)).fetchone()
     return Candidate(*row) if row else None
@@ -46,11 +47,19 @@ def first_of_same_bytes(cur, candidate_id, library):
 
 
 def taken_between(cur, gathering_id, start, end, before_id):
-    """[(id, held name)] of the candidates of `gathering_id` added before `before_id` and taken from `start` to `end`
-    (UTC instants, as taken_at), in any status, as they came."""
-    return cur.execute("SELECT id, held_name FROM candidates WHERE gathering_id = ? AND status IN (?, ?, ?, ?, ?)"
+    """[(id, held name, width, height, signature)] of the candidates of `gathering_id` added before `before_id` and taken
+    from `start` to `end` (UTC instants, as taken_at), in any status, as they came; the signature None when its settle
+    kept none (a clip, a file that did not decode)."""
+    return cur.execute("SELECT id, held_name, width, height, signature FROM candidates WHERE gathering_id = ? AND status IN (?, ?, ?, ?, ?)"
                        " AND taken_at BETWEEN ? AND ? AND id < ? ORDER BY id",
                        (gathering_id,) + _STATUSES + (start, end, before_id)).fetchall()
+
+
+def keep_picture(conn, candidate_id, width, height, signature, fingerprint):
+    """Keep the candidate's decoded picture: its upright size, its signature and its fingerprint's hash, so a later
+    arrival reads them instead of decoding its held file again."""
+    conn.execute("UPDATE candidates SET width = ?, height = ?, signature = ?, fingerprint = ? WHERE id = ?",
+                 (width, height, signature, fingerprint, candidate_id))
 
 
 def document_credited(cur, candidate_id):

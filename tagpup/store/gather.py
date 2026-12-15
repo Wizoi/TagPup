@@ -141,6 +141,8 @@ _TABLES = (
            taken_from TEXT,
            width INTEGER,
            height INTEGER,
+           signature BLOB,
+           fingerprint BLOB,
            status TEXT NOT NULL DEFAULT 'pending'
                CHECK (status IN ('pending', 'approved', 'rejected', 'imported', 'duplicate')),
            duplicate_of INTEGER REFERENCES candidates(id),

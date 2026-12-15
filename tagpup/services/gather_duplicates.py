@@ -33,7 +33,9 @@ senders of a stack not yet imported are the import's to write (`senders`: the ke
 How it fails: two arrivals at once are settled one at a time (`settle`, one IMMEDIATE transaction of the gather file),
 each only against the candidates added before it, so two copies settled in either order make one stack; a candidate
 already settled is left, and one settled again changes nothing, so a process stopped between a candidate's arrival and
-its settle leaves it pending, and settling the gathering's pending ones again settles it. A held file that cannot be decoded is no picture (`picture_of` answers None): a clip, or a
+its settle leaves it pending, and settling the gathering's pending ones again settles it. Each settle keeps the candidate's picture in its row (size, signature, fingerprint), so a later arrival
+decodes nothing but itself; `picture_of` decodes only an earlier one added and never settled. A held file that cannot
+be decoded is no picture (`picture_of` answers None): a clip, or a
 file a sender cut short, is checked by its bytes alone. A library that cannot be read raises from `in_library`, before
 anything is written.
 """
@@ -53,8 +55,9 @@ SHAPE_SLACK = 0.02
 #: What check answers (a service's item seen before is `seen`'s, asked before it is fetched: no candidate to check).
 SAME_FILE, IN_LIBRARY, NEAR, NEW, SETTLED = "same file", "in library", "near", "new", "settled"
 
-#: A decoded picture's measure: its upright size and its signature (8 bytes).
-Picture = collections.namedtuple("Picture", "width height signature")
+#: A decoded picture's measure: its upright size, its signature (8 bytes) and its fingerprint's hash
+#: (images.fingerprint, under images.FINGERPRINT_KEY; None when not taken).
+Picture = collections.namedtuple("Picture", "width height signature fingerprint")
 #: A photo of the library: its id and the DocumentID its row holds (None: none).
 LibraryPhoto = collections.namedtuple("LibraryPhoto", "photo_id document_id")
 #: check's answer: `kind`, the stack's kept candidates it joins (SAME_FILE, NEAR), the library's photo (IN_LIBRARY).
@@ -73,14 +76,15 @@ _SWAPPED = (gather.PENDING, gather.APPROVED)
 
 
 def picture(img):
-    """The Picture of `img`, a photo's upright decode (images.opened(path, upright=True)): its size and a 64-bit
-    difference hash, each bit whether a pixel of its 9 by 8 grey reduction is brighter than the next to its right."""
+    """The Picture of `img`, a photo's upright decode (images.opened(path, upright=True)): its size, a 64-bit
+    difference hash, each bit whether a pixel of its 9 by 8 grey reduction is brighter than the next to its right, and
+    its fingerprint (what in_library is asked with)."""
     grey = img.convert("L").resize((9, 8)).tobytes()
     bits = 0
     for row in range(8):
         for col in range(8):
             bits = (bits << 1) | (grey[row * 9 + col] > grey[row * 9 + col + 1])
-    return Picture(img.size[0], img.size[1], bits.to_bytes(8, "big"))
+    return Picture(img.size[0], img.size[1], bits.to_bytes(8, "big"), images.fingerprint(img))
 
 
 def similar(one, other):
@@ -102,8 +106,8 @@ def seen(cur, library, source, account_id, remote_id):
 
 
 def in_library(library_path, fingerprint, taken):
-    """The LibraryPhoto of the library at `library_path` whose fingerprint row is `fingerprint` (images.fingerprint of
-    the file's upright decode) and that was taken within NEAR_SECONDS of `taken` (the file's Date Taken as the library
+    """The LibraryPhoto of the library at `library_path` whose fingerprint row is `fingerprint` (a Picture's: the hash
+    of the file's upright decode) and that was taken within NEAR_SECONDS of `taken` (the file's Date Taken as the library
     spells it, dates.date_taken), or None; None at once for no fingerprint (a clip) or no Date Taken. A library that
     cannot be read raises."""
     if fingerprint is None or taken is None:
@@ -148,9 +152,13 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
     slack = datetime.timedelta(seconds=NEAR_SECONDS)
     near = store.taken_between(cur, row.gathering_id, (at - slack).strftime(_TAKEN_AT),
                                (at + slack).strftime(_TAKEN_AT), candidate_id)
-    pictures = picture_of(dict(near)) if near else {}
+    pictures = {other_id: Picture(width, height, signature, None)
+                for other_id, _held, width, height, signature in near if signature is not None}
+    undecoded = {other_id: held for other_id, held, _w, _h, _s in near if other_id not in pictures}
+    if undecoded:   # added and not settled yet (a process stopped between): decoded from the holding area
+        pictures.update(picture_of(undecoded))
     roots = []
-    for other_id, _held in near:
+    for other_id, *_rest in near:
         if not similar(its_picture, pictures.get(other_id)):
             continue
         root = _root(cur, store.candidate(cur, other_id))
@@ -163,21 +171,18 @@ def check(cur, candidate_id, its_picture, library_photo, picture_of):
     return Verdict(NEW, (), None)
 
 
-def _larger(members, picture_of):
+def _larger(members):
     """The larger original of `members`: more pixels, then more bytes, then the first to arrive; by bytes alone when one
-    is no picture (a clip, a file that does not decode)."""
-    held = {member.id: member.held_name for member in members}
-    pictures = picture_of(held) if picture_of is not None else {}
-    if all(pictures.get(member.id) is not None for member in members):
-        return max(members, key=lambda member: (pictures[member.id].width * pictures[member.id].height, member.size,
-                                                -member.id))
+    has no size kept (a clip, a file that does not decode)."""
+    if all(member.width and member.height for member in members):
+        return max(members, key=lambda member: (member.width * member.height, member.size, -member.id))
     return max(members, key=lambda member: (member.size, -member.id))
 
 
-def resolve(conn, candidate_id, verdict, picture_of=None):
+def resolve(conn, candidate_id, verdict):
     """Settle the candidate `candidate_id` by `verdict` (check's), in the caller's transaction of the gather file: mark
     the stack's losers DUPLICATE, naming the kept candidate or the library's photo, and credit each loser's sender on the
-    library's photo when there is one. `picture_of`, as check's, tells the larger of a stack. A Resolved of what
+    library's photo when there is one. The larger of a stack is told by the sizes its settles kept. A Resolved of what
     changed."""
     row = store.candidate(conn, candidate_id)
     if verdict.kind in (NEW, SETTLED) or row.status != gather.PENDING:
@@ -189,7 +194,7 @@ def resolve(conn, candidate_id, verdict, picture_of=None):
         return Resolved(None, (candidate_id,), store.credit(conn, row.library, photo.photo_id, photo.document_id, row))
     members = [store.candidate(conn, kept_id) for kept_id in verdict.candidates] + [row]
     fixed = [member for member in members if member.status in _FIXED]
-    kept = fixed[0] if fixed else _larger(members, picture_of)
+    kept = fixed[0] if fixed else _larger(members)
     if kept.status in _SWAPPED:
         approved = any(member.status == gather.APPROVED for member in members)
         review = next((member for member in members if member.tags or member.caption), kept)
@@ -207,20 +212,14 @@ def resolve(conn, candidate_id, verdict, picture_of=None):
 
 
 def settle(gather_path, candidate_id, its_picture, library_photo, picture_of):
-    """Check the candidate `candidate_id` and resolve it, in one IMMEDIATE transaction of the gather file at
-    `gather_path`, so two arrivals settle one at a time (check's arguments; each held file decoded once).
-    (Verdict, Resolved)."""
-    known = {candidate_id: its_picture}
-
-    def once(held):
-        missing = {other: name for other, name in held.items() if other not in known}
-        if missing:
-            known.update(picture_of(missing))
-        return {other: known.get(other) for other in held}
-
+    """Keep the candidate `candidate_id`'s Picture, check it and resolve it, in one IMMEDIATE transaction of the gather
+    file at `gather_path`, so two arrivals settle one at a time (check's arguments). (Verdict, Resolved)."""
     def work(conn):
-        verdict = check(conn, candidate_id, its_picture, library_photo, once)
-        return verdict, resolve(conn, candidate_id, verdict, once)
+        if its_picture is not None:
+            store.keep_picture(conn, candidate_id, its_picture.width, its_picture.height, its_picture.signature,
+                               its_picture.fingerprint)
+        verdict = check(conn, candidate_id, its_picture, library_photo, picture_of)
+        return verdict, resolve(conn, candidate_id, verdict)
     return gather.write(gather_path, work)
 
 
