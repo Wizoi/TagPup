@@ -20,7 +20,7 @@ Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout
 |---|---|---|---|
 | Gatherings, candidates, connected accounts, provenance rows | a new home file beside accounts (`data/gather/gather.db`, its own folder so the library picker never offers it), opened only through `tagpup.store.db`; `tagpup/store/gather.py` | Data | new |
 | Holding area | one folder under `TAGPUP_HOME` outside every root; content hash on arrival | Files | new |
-| Import into the event folder, provenance written into the file | `tagpup/services/gather_import.py` through the one write path; name clash gets a suffix | Files | new over existing write path |
+| Import into the event folder; provenance in the gather file, the sent name in PreservedFileName | `tagpup/services/gather_import.py` through the one write path; name clash gets a suffix | Files | new over existing write path |
 | Duplicate check | remote id seen, same hash (candidate or library, via `photo_fingerprints`), near match by time within 2 s and similar picture | Files | new over existing fingerprints |
 | Time clusters to suggested folders | reuse `tagpup/core/clustering.py` where it fits | Views | new caller |
 | Connected accounts (OAuth, several per person, DPAPI tokens, remove = revoke) | `tagpup/services/connected_accounts.py` | Integration | new |
