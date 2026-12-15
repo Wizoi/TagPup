@@ -426,6 +426,16 @@ class TheReviewCannotTakeBackOneBeingImported(AGathering):
         self.assertEqual(1, again.changed, again)
         self.assertEqual((gather.IMPORTED, ["IMG_1501.jpg"]), (self.candidate(photo)[0], self.in_folder()))
 
+    def test_one_whose_copy_failed_is_set_aside_its_name_forgotten(self):
+        photo = self.take_in(self.sent_photo("IMG_1503.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        with mock.patch.object(holding, "copy_into", side_effect=OSError(13, "Access is denied")):
+            self.assertEqual(0, self.import_now().changed)
+        self.assertEqual([], self.in_folder())
+        self.assertTrue(gather.write(self.gather_path, lambda conn: gather.set_status(conn, photo, gather.REJECTED)))
+        self.assertEqual((gather.REJECTED, None), gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT status, import_name FROM candidates WHERE id = ?", (photo,)).fetchone()))
+
     def test_one_not_yet_placed_is_set_aside_as_before(self):
         photo = self.take_in(self.sent_photo("IMG_1502.jpg"))
         self.approve(photo)
@@ -472,6 +482,11 @@ class ANameWindowsRefuses(AGathering):
             "SELECT file_name FROM candidates WHERE id = ?", (photo,)).fetchone()[0])
         self.assertTrue(name.endswith(".jpg") and name.startswith("Harbour day"), name)
         self.assertLessEqual(len(name) + gather_import.NAME_ROOM, 255)
+
+    def test_a_name_the_cut_makes_a_devices_is_given_its_underscore(self):
+        photo = self.take_in(self.sent_photo("device.jpg"), "CON" + " " * 300 + ".jpg")
+        self.assertEqual("CON_.jpg", gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT file_name FROM candidates WHERE id = ?", (photo,)).fetchone()[0]))
 
     def test_it_is_made_one_windows_takes_and_the_name_as_sent_is_kept(self):
         sent = {"Boats?.jpg": "Boats_.jpg", "Quay|West.jpg": "Quay_West.jpg", "IMG:1401.jpg": "IMG_1401.jpg",

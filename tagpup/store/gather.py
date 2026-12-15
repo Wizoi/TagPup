@@ -38,8 +38,9 @@ What each table holds (wave 2 adds functions over them, never tables):
   in the event folder its import chose, recorded before its copy (placing), so an import cut off at any step carries it
   on at that name; `import_copied` says its import renamed its copy there, so a file at that name is its own whatever
   it holds now. An imported one names the library and the photo row it became. A candidate's status is changed
-  only through set_status, which refuses to move one out of APPROVED once its import has recorded a name, but for the
-  import itself: its file may be in the folder, and only the import ends it.
+  only through set_status, which refuses to move one out of APPROVED once its import has copied its file into the
+  folder or placed it (import_copied, imported_photo_id), but for the import itself: only the import ends it. One with
+  only its name recorded is moved, its name forgotten.
 - `connected_accounts`: an admin's (`owner_person_id`) connection to a service, whose account it is (a person of the
   accounts file, or a typed name for a family member who has none), the account's stable id at the service
   (`service_account_id`: once an owner and service among the connections not removed, so connecting one again finds
@@ -216,10 +217,15 @@ def write(path, work):
 
 def set_status(conn, candidate_id, new, *, by_import=False):
     """Move the candidate to the status `new`: the one change of a candidate's status (the review, the duplicate check,
-    the import). False, and nothing changed, when there is no such candidate, or it is APPROVED with a name recorded by
-    its import (import_name: its file may be in the event folder) and this is not the import (`by_import`)."""
-    return conn.execute("UPDATE candidates SET status = ? WHERE id = ? AND (? OR status != ? OR import_name IS NULL)",
-                        (new, candidate_id, 1 if by_import else 0, APPROVED)).rowcount == 1
+    the import). False, and nothing changed, when there is no such candidate, or it is APPROVED and its import has
+    copied its file into the event folder or placed it (import_copied, imported_photo_id) and this is not the import
+    (`by_import`). Moved by another writer, an approved one whose import only recorded its name forgets the name: that
+    import ends it SETTLED when it reads it again, and a copy it renamed into place meanwhile it removes itself (its
+    placed record refused)."""
+    return conn.execute(
+        "UPDATE candidates SET status = ?, import_name = CASE WHEN ? = 0 AND status = ? THEN NULL ELSE import_name END"
+        " WHERE id = ? AND (? OR status != ? OR (import_copied = 0 AND imported_photo_id IS NULL))",
+        (new, 1 if by_import else 0, APPROVED, candidate_id, 1 if by_import else 0, APPROVED)).rowcount == 1
 
 
 # --- what the scenario tests prove the schema with; wave 2's services add the rest ---
