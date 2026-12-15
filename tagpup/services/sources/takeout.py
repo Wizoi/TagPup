@@ -35,10 +35,11 @@ the zone `read` is given, else as this PC's local time; a clip's QuickTime heade
 
 **How it fails.** A part that is no whole archive (cut short, corrupt) is named in `problems` and the rest read; a tgz cut
 short keeps what was read before the cut; a file whose bytes fail their CRC is named and left out; a JSON that does not
-parse is named and pairs nothing. An export of 40,000 items is streamed: the first pass keeps one small entry an item
+parse is named and pairs nothing; an item whose copy fails is read from its next copy (an album's) when it has one. An export of 40,000 items is streamed: the first pass keeps one small entry an item
 and a JSON's few fields (never its bytes), the second copies one item at a time into the work folder, removed before
 the next is read. A file of a kind the library keeps no row of (a HEIC, a GIF) is not yielded: `not_kept` names it,
-and its JSON still dates its Live photo's video.
+and its JSON still dates its Live photo's video. Nor is what the export's `Trash` folder holds (photos deleted in
+Google Photos, kept there 60 days): `not_kept` names each; `Archive` is read as any album.
 """
 import dataclasses
 import datetime
@@ -62,6 +63,8 @@ SUPPLEMENTAL = ".supplemental-metadata"
 EDITED = "-edited"
 #: The folder of an export every item is under: a path is read from it on (_inside).
 GOOGLE_PHOTOS = "Google Photos"
+#: The folder of what was deleted in Google Photos: never read (`Reading.not_kept`).
+TRASH = "Trash"
 #: A year folder's name: every item is in one.
 YEAR_FOLDER = re.compile(r"^Photos from \d{4}$")
 #: Where an item's date, place and description were read from.
@@ -123,6 +126,7 @@ class _Entry:
     key: tuple = None       # the name it was paired by (_key, or its own name whole)
     copies: list = None     # the album copies it stands for, its own entry first
     copy: bool = False      # an album's copy of an item yielded from elsewhere
+    fallback: int = 0       # which of `copies` it is read from: the next when this one fails
 
 
 def _key(name):
@@ -418,7 +422,8 @@ def _part(path):
 class Reading:
     """The items of an export (`read`): iterate it once. What it found besides, complete once the items are all read:
     `problems` (a part or a file not read, a JSON that does not parse: each a sentence naming it), `unpaired_files` and
-    `unpaired_sidecars` (where each is), `not_kept` (where each file of a kind the library keeps no row of is), and
+    `unpaired_sidecars` (where each is), `not_kept` (where each file of a kind the library keeps no row of is, and each
+    in the Trash), and
     `first_taken`, `last_taken` (the span of the items yielded, UTC instants)."""
     def __init__(self, parts, work, zone=None):
         self._parts = [_part(path) for path in parts]
@@ -459,6 +464,10 @@ class Reading:
                 inside = _inside(member)
                 folder, name = posixpath.split(inside)
                 where = "%s: %s" % (part.name, member)
+                if pathlib.PurePosixPath(folder).parts[:1] == (TRASH,):
+                    if data is None:
+                        self.not_kept.append(where)
+                    continue
                 if data is None:
                     entries.append(_Entry(part, member, folder, name, size, crc))
                     continue
@@ -537,16 +546,23 @@ class Reading:
         del entries, sidecars
         reader = field_values.opened()
         try:
-            for part in self._parts:
-                wanted = by_part.pop(id(part), {})
-                if not wanted:
-                    continue
-                for member, path in part.copied(list(wanted), self._work, self):
-                    item = self._item(wanted[member], path, reader)
-                    if item.taken_at:
-                        self.first_taken = min(self.first_taken or item.taken_at, item.taken_at)
-                        self.last_taken = max(self.last_taken or item.taken_at, item.taken_at)
-                    yield item
+            while by_part:
+                again = {}
+                for part in self._parts:
+                    wanted = by_part.pop(id(part), {})
+                    if not wanted:
+                        continue
+                    for member, path in part.copied(list(wanted), self._work, self):
+                        item = self._item(wanted.pop(member), path, reader)
+                        if item.taken_at:
+                            self.first_taken = min(self.first_taken or item.taken_at, item.taken_at)
+                            self.last_taken = max(self.last_taken or item.taken_at, item.taken_at)
+                        yield item
+                    for entry in wanted.values():
+                        other = _next_copy(entry)
+                        if other is not None:
+                            again.setdefault(id(other.part), {})[other.member] = other
+                by_part = again
         finally:
             self.forget(self._scratch)
 
@@ -592,6 +608,16 @@ class Reading:
             edited_of=original if edited else None,
             motion_of=entry.shares_with if entry.borrowed and kind == "video" and not edited else None, sidecar=car.where if car is not None else None,
             file_unread=str(unread) if unread else None, **values)
+
+
+def _next_copy(entry):
+    """The item of `entry`, whose copy could not be read, as its next copy (an album's) holds it; None when it has no
+    other."""
+    copies = entry.copies or [entry]
+    at = entry.fallback + 1
+    if at >= len(copies):
+        return None
+    return dataclasses.replace(entry, part=copies[at].part, member=copies[at].member, fallback=at)
 
 
 def _degrees(value):

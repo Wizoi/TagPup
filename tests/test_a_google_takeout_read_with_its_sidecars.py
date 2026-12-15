@@ -295,6 +295,39 @@ class ATakeoutExport(unittest.TestCase):
         self.assertIn("IMG_0070.jpg could not be read", reading.problems[0])
         self.assertEqual([], os.listdir(self.work))
 
+    def test_a_year_folders_copy_damaged_is_read_from_the_albums(self):
+        archive = os.path.join(self.root, "takeout-001.zip")
+        whole = jpeg(70, taken="2019:09:01 12:00:00")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as written:
+            written.writestr(YEAR + "IMG_0070.jpg", whole)
+            written.writestr(ALBUM + "IMG_0070.jpg", whole)
+        with open(archive, "r+b") as handle:
+            held = handle.read()
+            at = held.index(whole) + len(whole) // 2
+            handle.seek(at)
+            handle.write(bytes([held[at] ^ 0xFF]))
+        reading, items, listed = self.read([archive])
+        self.assertEqual(1, len(listed))
+        self.assertEqual((ALBUM + "IMG_0070.jpg", ("Lake Weekend",), local_as_utc(2019, 9, 1, 12, 0, 0)),
+                         (items["IMG_0070.jpg"].member.split(": ", 1)[1], items["IMG_0070.jpg"].albums,
+                          items["IMG_0070.jpg"].taken_at))
+        self.assertEqual(1, len(reading.problems), reading.problems)
+        self.assertIn("Photos from 2019/IMG_0070.jpg could not be read", reading.problems[0])
+        self.assertEqual([], os.listdir(self.work))
+
+    def test_what_the_trash_holds_is_not_read_and_the_archive_is(self):
+        archive = os.path.join(self.root, "takeout-001.zip")
+        write_zip(archive, {"Takeout/Google Photos/Trash/IMG_0090.jpg": jpeg(90),
+                            "Takeout/Google Photos/Trash/IMG_0090.jpg.supplemental-metadata.json":
+                                sidecar("IMG_0090.jpg", MAY_2019),
+                            "Takeout/Google Photos/Archive/IMG_0091.jpg": jpeg(91),
+                            "Takeout/Google Photos/Archive/IMG_0091.jpg.supplemental-metadata.json":
+                                sidecar("IMG_0091.jpg", JUNE_2019)})
+        reading, items, _ = self.read([archive])
+        self.assertEqual({"IMG_0091.jpg": utc(JUNE_2019)}, {name: item.taken_at for name, item in items.items()})
+        self.assertEqual(["Trash/IMG_0090.jpg"], [where.split("Google Photos/")[1] for where in reading.not_kept])
+        self.assertEqual(([], []), (reading.unpaired_files, reading.unpaired_sidecars))
+
     def test_a_tgz_export_and_a_tgz_part_cut_short_keeps_what_came_before_the_cut(self):
         whole = os.path.join(self.root, "takeout-001.tgz")
         write_tgz(whole, export())
