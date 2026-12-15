@@ -1,0 +1,113 @@
+"""What the holding area and an import ask of the gather file (tagpup.store.gather; docs/plans/event-gathering.md, F2):
+a file taken in as a candidate once, the approved candidates of a gathering, an approved one placed in its folder, and
+one imported with its provenance. Each function is handed a connection of gather.read or gather.write, never opens one.
+
+A candidate's held file is named by its content's SHA-256 (tagpup.files.holding): `held_name` is its `sha256`, so "is the
+file still wanted" is asked of candidates_by_hash. A file is wanted while any candidate naming it is pending, approved or
+a duplicate (the owner may keep a duplicate after all); rejected and imported ones want it no more.
+
+An approved candidate with `imported_photo_id` set is one placed in its folder whose import has not ended: its file is
+in the folder under that photo row, its fields not yet written (or written, the end not yet recorded). The next import
+carries it on from there, never placing it twice (tagpup.services.gather_import). `status` stays APPROVED until the
+transaction that writes its provenance.
+"""
+from tagpup.store import gather
+
+#: The states in which a candidate still wants its held file.
+_WANTING = (gather.PENDING, gather.APPROVED, gather.DUPLICATE)
+
+#: An approved candidate as an import reads it (approved()).
+_APPROVED_COLUMNS = ("id, contributor_id, source, remote_id, held_name, original_name, sha256, size, kind, tags, caption, "
+                     "imported_library, imported_photo_id, created_at")
+
+
+def gathering(conn, gathering_id):
+    """(library, folder) of the gathering: its library's file key and its folder's row form (None for a backfill's);
+    None when there is no such gathering."""
+    return conn.execute("SELECT library, folder FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
+
+
+def taken_in(conn, gathering_id, contributor_id, sha256):
+    """The id of the candidate of `gathering_id` that `contributor_id` sent with these bytes already, or None: two
+    arrivals of one file from one sender are one candidate."""
+    found = conn.execute("SELECT id FROM candidates WHERE sha256 = ? AND gathering_id = ? AND contributor_id = ?"
+                         " ORDER BY id LIMIT 1", (sha256, gathering_id, contributor_id)).fetchone()
+    return found[0] if found else None
+
+
+def add_received(conn, gathering_id, contributor_id, source, held_name, sha256, size, kind, original_name, at,
+                 remote_id=None, account_id=0, taken_at=None):
+    """A candidate of a file taken in (gather.add_candidate) with the name it was sent under. Its id; the
+    sqlite3.IntegrityError of a remote id the gathering has from that source and account already."""
+    candidate_id = gather.add_candidate(conn, gathering_id, contributor_id, source, held_name, sha256, size, kind, at,
+                                        remote_id=remote_id, account_id=account_id, taken_at=taken_at)
+    conn.execute("UPDATE candidates SET original_name = ? WHERE id = ?", (original_name, candidate_id))
+    return candidate_id
+
+
+def approved(conn, gathering_id):
+    """The gathering's approved candidates, oldest first: tuples of _APPROVED_COLUMNS."""
+    return conn.execute("SELECT " + _APPROVED_COLUMNS + " FROM candidates WHERE gathering_id = ? AND status = ?"
+                        " ORDER BY id", (gathering_id, gather.APPROVED)).fetchall()
+
+
+def placed(conn, candidate_id, library, photo_id):
+    """Record that the approved candidate's file is in its folder as the photo `photo_id` of `library`. False when it
+    is not approved, or placed already."""
+    return conn.execute("UPDATE candidates SET imported_library = ?, imported_photo_id = ? WHERE id = ? AND status = ?"
+                        " AND imported_photo_id IS NULL",
+                        (library, photo_id, candidate_id, gather.APPROVED)).rowcount == 1
+
+
+def unplaced(conn, candidate_id):
+    """Forget where an approved candidate was placed: its photo row is gone, so its next import places it again."""
+    conn.execute("UPDATE candidates SET imported_library = NULL, imported_photo_id = NULL WHERE id = ? AND status = ?",
+                 (candidate_id, gather.APPROVED))
+
+
+def imported(conn, candidate_id, document_id, at):
+    """Mark the placed candidate imported and write its provenance: its sender the photographer, and each candidate
+    found a duplicate of it a sender beside. False, and nothing written, when it is not an approved one placed (another
+    import ended it first)."""
+    row = conn.execute("SELECT gathering_id, contributor_id, source, remote_id, original_name, created_at,"
+                       " imported_library, imported_photo_id FROM candidates WHERE id = ? AND status = ?"
+                       " AND imported_photo_id IS NOT NULL", (candidate_id, gather.APPROVED)).fetchone()
+    if row is None:
+        return False
+    gathering_id, contributor_id, source, remote_id, original_name, received_at, library, photo_id = row
+    conn.execute("UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, candidate_id))
+    senders = [(contributor_id, candidate_id, source, remote_id, original_name, received_at, 1)]
+    senders += [each + (0,) for each in conn.execute(
+        "SELECT contributor_id, id, source, remote_id, original_name, created_at FROM candidates"
+        " WHERE duplicate_of = ? AND status = ?", (candidate_id, gather.DUPLICATE))]
+    conn.executemany(
+        "INSERT INTO provenance (library, photo_id, document_id, gathering_id, contributor_id, candidate_id, source,"
+        " remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(library, photo_id, document_id, gathering_id) + sender for sender in senders])
+    return True
+
+
+def provenance_of(conn, library, photo_id):
+    """[(contributor_id, source, original_name, photographer)] of the photo, its photographer first."""
+    return conn.execute("SELECT contributor_id, source, original_name, photographer FROM provenance"
+                        " WHERE library = ? AND photo_id = ? ORDER BY photographer DESC, id", (library, photo_id)).fetchall()
+
+
+def unwanted(conn, held_names):
+    """The names among `held_names` that no candidate wants any more (_WANTING): the held files to remove."""
+    names = sorted(set(held_names))
+    if not names:
+        return []
+    wanted = {name for name, in conn.execute(
+        "SELECT DISTINCT sha256 FROM candidates WHERE sha256 IN (%s) AND status IN (?, ?, ?)" % ",".join("?" * len(names)),
+        names + list(_WANTING))}
+    return [name for name in names if name not in wanted]
+
+
+def held_names_of(conn, candidate_ids):
+    """The held names of the candidates `candidate_ids`."""
+    ids = list(candidate_ids)
+    if not ids:
+        return []
+    return [name for name, in conn.execute("SELECT held_name FROM candidates WHERE id IN (%s)"
+                                           % ",".join("?" * len(ids)), ids)]
