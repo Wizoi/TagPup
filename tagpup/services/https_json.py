@@ -2,7 +2,8 @@
 Google" (tagpup.web.identity.oidc) and the connected accounts (tagpup.services.connected_accounts) both ask through
 `ask`, and their tests fake it here.
 
-Only https is asked; an answer is read up to MOST_BYTES within a timeout; a 4xx answer's body is read too (a token
+Only https is asked, and a redirect is never followed (a token or a form is sent only where the caller named, a
+3xx answered as its status); an answer is read up to MOST_BYTES within a timeout; a 4xx answer's body is read too (a token
 endpoint says `invalid_grant` there); a service that does not answer, is cut mid-answer or answers 5xx is Unavailable,
 never a 500. What a status means is the caller's. Nothing here logs a form, a token or an answer.
 """
@@ -20,6 +21,16 @@ TIMEOUT = 15.0
 MOST_BYTES = 1 << 20
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect not followed: urllib answers its 3xx as an HTTPError, its status the caller's to read."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
 def ask(url, form=None, bearer=None, timeout=TIMEOUT):
     """(HTTP status, the JSON object answered, or None when the answer is not one or is past MOST_BYTES): `form`
     POSTed when given, `bearer` sent as the access token when given. Unavailable when `url` is not https, or the
@@ -32,7 +43,7 @@ def ask(url, form=None, bearer=None, timeout=TIMEOUT):
         headers["Authorization"] = "Bearer " + bearer
     data = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as reply:
+        with _OPENER.open(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as reply:
             status, body = reply.status, reply.read(MOST_BYTES + 1)
     except urllib.error.HTTPError as e:
         status = e.code

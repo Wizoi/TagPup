@@ -426,7 +426,7 @@ class GooglesAnswerIsReadWithCare(unittest.TestCase):
             if raises:
                 raise raises
             return reply
-        with mock.patch.object(urllib.request, "urlopen", urlopen):
+        with mock.patch.object(https_json._OPENER, "open", urlopen):
             return oidc._fetch(url, form)
 
     def test_each_answer_and_failure(self):
@@ -446,6 +446,17 @@ class GooglesAnswerIsReadWithCare(unittest.TestCase):
             self.fetch(_Reply(error=http.client.IncompleteRead(b"{")))
         with self.assertRaisesRegex(Unavailable, "did not answer"):
             self.fetch(raises=http.client.RemoteDisconnected("closed"))
+        moved = urllib.error.HTTPError("https://login.example.org/keys", 302, "Found", {}, None)
+        with self.assertRaisesRegex(Unavailable, "answered 302"):
+            self.fetch(raises=moved, url="https://login.example.org/keys")
+
+    def test_a_redirect_is_never_followed(self):
+        asked = urllib.request.Request("https://login.example.org/token", data=b"code=x")
+        for status in (301, 302, 303, 307, 308):
+            sent_on = https_json._NoRedirect().redirect_request(asked, None, status, "Moved", {},
+                                                                "https://elsewhere.example.org/")
+            self.assertIsNone(sent_on, status)
+        self.assertTrue(any(isinstance(handler, https_json._NoRedirect) for handler in https_json._OPENER.handlers))
 
 
 class WhatGoogleSaysMustCheckOut(GoogleDoor):
