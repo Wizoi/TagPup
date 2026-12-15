@@ -39,7 +39,6 @@ Instants are UTC text, `2026-12-15T09:30:00Z`, fixed width, as the accounts file
 person id is the accounts file's people.id, in another file: no foreign key reaches it.
 """
 import os
-import sqlite3
 
 from tagpup.core import paths
 from tagpup.core.result import Unavailable
@@ -186,25 +185,11 @@ def write(path, work, make=False):
     """`work(conn)` in one IMMEDIATE transaction on the gather file, under its write lock, committed after. With `make`
     (the write that makes a gathering), a file not there, or with no schema yet, is made whole first, in the same
     transaction; without, a file not there raises Unavailable, as one that cannot be written does. A rule of the schema
-    that `work` broke (a remote id the gathering has, a second photographer) raises sqlite3.IntegrityError, as the
-    accounts file's write does, never Unavailable: the home file's write takes every database error for a file it
-    cannot write."""
+    that `work` broke (a remote id the gathering has, a second photographer) raises sqlite3.IntegrityError
+    (tagpup.store.home_file)."""
     if not make and not os.path.isfile(path):   # unbounded: a home file, not a photo
         raise _not_there()
-    broke = []
-
-    def run(conn):
-        try:
-            return work(conn)
-        except sqlite3.IntegrityError as error:
-            broke.append(error)
-            raise
-    try:
-        return _FILE.write(path, run)
-    except Unavailable:
-        if broke:
-            raise broke[0] from None
-        raise
+    return _FILE.write(path, work)
 
 
 # --- what the scenario tests prove the schema with; wave 2's services add the rest ---
