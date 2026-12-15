@@ -108,7 +108,7 @@ SCENARIOS = {
             "under a caption, in the server's words, the two cleared together going; a caption or a title typed while a save "
             "that renames the photo is out is kept; moving off asks; a save refused as changed on disk keeps the text; a "
             "clip's box is inert; a refresh bringing a caption opens the box without taking the title being typed."),
-    "F17": ("files", "Guests and the owner's accounts send an event's photos in: one photo sent at full size and "
+    "F19": ("files", "Guests and the owner's accounts send an event's photos in: one photo sent at full size and "
             "compressed, in either order, is one, the larger kept with the review of the other and both senders "
             "credited, the kept one's the photographer; a pick of a photo the library has is never imported again and "
             "its sender credited on the photo once; two shots a second apart stay two; an item picked again later is "
@@ -490,7 +490,7 @@ _SCENARIO_FILES = {
     "F14": "test_a_daily_review_of_what_writes_changed",
     "F15": "test_a_library_read_by_grouped_names",
     "F16": "scenario-writing-a-caption-beside-the-title",
-    "F17": "test_gathered_duplicates_are_stacked_and_credited",
+    "F19": "test_gathered_duplicates_are_stacked_and_credited",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
         "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "
