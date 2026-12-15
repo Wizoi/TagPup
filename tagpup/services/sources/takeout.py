@@ -13,7 +13,8 @@ which a zip part keeps and the other forms read): it is yielded once, from the y
 - `IMG_1234.jpg.supplemental-metadata.json` (since 2024), `IMG_1234.jpg.json` (before);
 - the JSON's name cut at TRUNCATED_AT characters or more, its counter aside (`...supplemental-meta.json`): taken
   as the file's only when its `title` names the file (an apostrophe in the title is `_` in the file's name); a file of
-  no counter takes a cut name of another counter whose title names it when no other file wants it;
+  no counter takes a cut name of another counter whose title names it when no other file wants it and every part was
+  read whole (with a part cut short, the file that JSON is for may be in what was lost);
 - `name(1).jpg` paired with `name.jpg(1).json` (or `name.jpg.supplemental-metadata(1).json`): the counter is the pair's;
 - `name-edited.jpg` shares the JSON of `name.jpg` (`edited_of`), or takes it when no original is there;
 - a file whose own name holds a counter or `-edited` (`Screenshot (1).png`, uploaded so) is paired by that name first:
@@ -159,15 +160,15 @@ def _same_title(title, name):
     return title is not None and title.replace("'", "_") == name.replace("'", "_")
 
 
-def pair(files, sidecars, motion=True):
+def pair(files, sidecars, whole=True):
     """{a file's name: (its JSON's name, the file whose JSON it shares, or None for its own)} of the files of one folder
     (their names) and its JSON sidecars ({name: its title, or None}), by Google's names (the module's text). A file it
-    cannot pair, or can pair only by a guess between two, is left out. `motion` False: a video with no JSON never shares
-    its still's."""
-    return _pairing(files, sidecars, motion)[0]
+    cannot pair, or can pair only by a guess between two, is left out. `whole` False (a part was read short): a video
+    with no JSON never shares its still's, and a file never takes a cut name of another counter."""
+    return _pairing(files, sidecars, whole)[0]
 
 
-def _pairing(files, sidecars, motion=True):
+def _pairing(files, sidecars, whole=True):
     """(pair's answer, {a file's name: the key it was paired by: _key's, or (its own name, 0, False)})."""
     named, cut = {}, {}
     for name, title in sidecars.items():
@@ -183,14 +184,14 @@ def _pairing(files, sidecars, motion=True):
         original, counter, _ = key
         found = {json_name: 2 for said in (original, original + SUPPLEMENTAL)
                  for json_name in named.get((said, counter), ())}
-        whole = original + SUPPLEMENTAL
+        full = original + SUPPLEMENTAL
         for length in lengths:
-            if length >= len(whole) or whole[:length] == original:
+            if length >= len(full) or full[:length] == original:
                 continue
-            for json_name, title, its in cut.get(whole[:length], ()):
+            for json_name, title, its in cut.get(full[:length], ()):
                 if its == counter and (title is None or _same_title(title, original)):
                     found.setdefault(json_name, 1)
-                elif counter == 0 and _same_title(title, original):
+                elif whole and counter == 0 and _same_title(title, original):
                     found.setdefault(json_name, 0.5)
         return found
 
@@ -230,7 +231,7 @@ def _pairing(files, sidecars, motion=True):
     for name in paired:
         if images.kind_of(name) != "video" and paired[name][1] is None:
             stills.setdefault((os.path.splitext(keys[name][0])[0], keys[name][1]), []).append(name)
-    for name in files if motion else ():
+    for name in files if whole else ():
         if name not in paired and images.kind_of(name) == "video":
             still = stills.get((os.path.splitext(keys[name][0])[0], keys[name][1]), [])
             if len(still) == 1:
@@ -447,7 +448,7 @@ class Reading:
             self.problems.append(sentence)
 
     def lost(self, sentence):
-        """A part or a JSON not read whole: a problem, and a JSON may be missing (pair's `motion`)."""
+        """A part or a JSON not read whole: a problem, and a JSON may be missing (pair's `whole`)."""
         self._short = True
         self.problem(sentence)
 
@@ -509,7 +510,7 @@ class Reading:
         for folder, held in by_folder.items():
             known = sidecars.get(folder, {})
             found, keys = _pairing([entry.name for entry in held], {name: car.title for name, car in known.items()},
-                                   motion=not self._short)
+                                   whole=not self._short)
             for entry in held:
                 entry.key = keys[entry.name]
                 if entry.name in found:

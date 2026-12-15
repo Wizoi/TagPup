@@ -466,6 +466,18 @@ class ATakeoutExport(unittest.TestCase):
         cut_name = (on_disk + takeout.SUPPLEMENTAL)[:46] + ".json"
         self.assertEqual({on_disk: (cut_name, None)}, takeout.pair([on_disk], {cut_name: titled}))
 
+    def test_with_a_part_cut_short_a_long_name_never_takes_its_twins_cut_json(self):
+        long_cut = (LONG_46 + takeout.SUPPLEMENTAL)[:41]
+        one, three = (os.path.join(self.root, "takeout-00%d.zip" % n) for n in (1, 3))
+        # The second upload of the same name, LONG(1).jpg, and the first's JSON were in the part cut short.
+        write_zip(one, {YEAR + LONG_46: jpeg(30), YEAR + long_cut + "(1).json": sidecar(LONG_46, AUGUST_2019)})
+        write_zip(three, {YEAR + LONG_46[:-4] + "(1).jpg": jpeg(31), YEAR + long_cut + ".json": sidecar(LONG_46, MAY_2019)})
+        with open(three, "r+b") as handle:
+            handle.truncate(os.path.getsize(three) // 2)
+        reading, items, _ = self.read([one, three])
+        self.assertEqual((None, None), (items[LONG_46].taken_at, items[LONG_46].sidecar))
+        self.assertEqual([long_cut + "(1).json"], [where.rpartition("/")[2] for where in reading.unpaired_sidecars])
+
     def test_a_folder_of_forty_thousand_names_pairs_in_one_pass(self):
         files = ["PXL_2019%04d_%06d.jpg" % (n // 1000, n) for n in range(40000)]
         sidecars = {name + takeout.SUPPLEMENTAL + ".json": name for name in files}
