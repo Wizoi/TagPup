@@ -97,6 +97,8 @@ GRID = "grid"
 DOOR = "door"
 
 NOTHING_TO_SHARE = "This collection holds no photo to share"
+NO_IDENTITY = ("This collection's photos have no document id yet, so a link cannot hold them: TagPup gives "
+               "each one when it indexes their folder again")
 HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
@@ -156,6 +158,18 @@ def _file(data_folder):
     return collections_store.file_in(data_folder)
 
 
+def _frozen(library, owner, collection_id):
+    """[(photo id, document id)] a link of the collection holds now: its photos the hidden tag does not withhold, each
+    with the document id its row holds (a link's item is checked by it; a photo the index has given none yet is left
+    out). Refused(NOTHING_TO_SHARE) for none, Refused(NO_IDENTITY) when only photos of no document id are left."""
+    shared = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id,
+                                                                library_settings.family_withheld(library)))
+    frozen = [(photo_id, document) for photo_id, document in shared if document]
+    if not frozen:
+        raise Refused(NO_IDENTITY if shared else NOTHING_TO_SHARE)
+    return frozen
+
+
 def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None, show_name=False):
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
@@ -174,9 +188,7 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     # (docs/plans/shared-collections.md).
     collections.must_own(library, owner, collection_id)
     passcode_hash = accounts.hash_password(passcode) if passcode else None
-    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, library_settings.family_withheld(library)))
-    if not frozen:
-        raise Refused(NOTHING_TO_SHARE)
+    frozen = _frozen(library, owner, collection_id)
     now, place = _now(), collections.file_of(library)
     expires_at = link_tokens.text(now + datetime.timedelta(days=days)) if days else None
 
@@ -211,9 +223,7 @@ def update(library, share_id, asker):
     if link_tokens.ended(row, _now()):
         raise Refused(link_tokens.ENDED)
     owner, collection_id = row[5], row[1]
-    frozen = photos.shared_photos(library, collections.photo_ids(library, owner, collection_id, library_settings.family_withheld(library)))
-    if not frozen:
-        raise Refused(NOTHING_TO_SHARE)
+    frozen = _frozen(library, owner, collection_id)
     now = _now()
 
     def refrozen(conn):

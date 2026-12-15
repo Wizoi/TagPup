@@ -156,6 +156,21 @@ class TheAdminSharesACollection(PublicLinks):
         self.assertEqual((200, 0, 4, 1), (status, shrunk["added"], shrunk["removed"], shrunk["count"]))
         self.assertEqual(404, self.open("/s/%s/i/2" % token).status_code, "no item past its new end")
 
+    def test_a_photo_the_index_gave_no_document_id_is_left_out_and_a_collection_of_only_those_refused(self):
+        # A row of no DocumentID, as the indexer stores a photo whose file holds none and whose bake has not run.
+        bare = super(PublicLinks, self).add_photo("Shore/driftwood.jpg", {})
+        status, body = self.post(self.local, "/add", {"id": self.beach, "photos": [bare]}, base_url=LOCAL)
+        self.assertEqual(200, status, body)
+        status, made = self.make()
+        self.assertEqual((200, 3), (status, made.get("count")), made)
+        status, updated = self.update(made["id"])
+        self.assertEqual((200, 0, 0, 3), (status, updated.get("added"), updated.get("removed"), updated.get("count")))
+        only = self.made(self.local, "Driftwood", base_url=LOCAL)
+        status, body = self.post(self.local, "/add", {"id": only, "photos": [bare]}, base_url=LOCAL)
+        self.assertEqual(200, status, body)
+        status, said = self.make(collection=only)
+        self.assertEqual((400, share_links.NO_IDENTITY), (status, said.get("error")))
+
     def test_two_update_presses_at_once_are_one_after_the_other(self):
         _token, made = self.link(collection=self.shore_kept)
         self.add_photo("Shore/kite.jpg", {})
