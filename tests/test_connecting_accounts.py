@@ -8,7 +8,7 @@ removing one revokes it at Google and drops the token (Microsoft offers no revoc
 replayed with a used state stores nothing. The public door answers none of it, and the clients are this PC's alone.
 No reply ever carries a token, a code or a secret.
 
-Google and Microsoft are faked in-process at the service's one HTTP function (tagpup.services.connected_accounts._ask):
+Google and Microsoft are faked in-process at the one HTTPS function (tagpup.services.https_json.ask):
 their token endpoints check the code, the client, its secret, the redirect address and the PKCE verifier; their
 "who is this" endpoints answer for the token. No network. Tokens are sealed by the real DPAPI. Each test in a home of
 its own, through Flask's test client. Fictional names and example.org only.
@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, connected_accounts  # noqa: E402
+from tagpup.services import accounts, connected_accounts, https_json  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
@@ -80,7 +80,7 @@ class FakeServices:
             self.issued.append(answer["refresh_token"])
         return answer
 
-    def ask(self, url, form=None, bearer=None):
+    def ask(self, url, form=None, bearer=None, timeout=None):
         service = next(name for name, places in ENDPOINTS.items() if url in places.values())
         places = ENDPOINTS[service]
         client_id, secret = CLIENTS[service]
@@ -132,7 +132,7 @@ class Connecting(unittest.TestCase):
         connected_accounts.forget()
         self.addCleanup(connected_accounts.forget)
         self.services = FakeServices()
-        self.enterContext(mock.patch.object(connected_accounts, "_ask", self.services.ask))
+        self.enterContext(mock.patch.object(https_json, "ask", self.services.ask))
         self.accounts = accounts.file_in(self.home.data)
         self.admin = accounts.make_first_admin(self.accounts, "warden", "Ada Warden", PASSWORD,
                                                email="ada.warden@example.org").details["person_id"]
@@ -335,9 +335,9 @@ class TheOwnerConnectsAccounts(Connecting):
         self.connect(self.local, "google", "g-1001", "ada.warden@example.org")
         account_id = self.listed()[0]["id"]
 
-        def away(url, form=None, bearer=None):
+        def away(url, form=None, bearer=None, timeout=None):
             raise connected_accounts.Unavailable("oauth2.googleapis.com did not answer (TimeoutError)")
-        with mock.patch.object(connected_accounts, "_ask", away):
+        with mock.patch.object(https_json, "ask", away):
             reply = self.local.post("/api/connected/remove", base_url=LOCAL, headers=SIGNED, json={"id": account_id})
         self.assertEqual((400, connected_accounts.AWAY % "Google"), (reply.status_code, reply.get_json()["error"]))
         self.assertEqual("connected", self.listed()[0]["status"])

@@ -14,14 +14,13 @@ client offered as a sign-in (`configured`, `shown`, `save` and `remove` answer i
 the connected accounts only, its tokens carrying no email_verified. No environment value is read (owner, 2026-12-12: the
 environment does not reach an installed server reliably).
 
-A provider's discovery document and keys are fetched over HTTPS when first needed (`_fetch`, urllib, TIMEOUT) and kept
+A provider's discovery document and keys are fetched over HTTPS when first needed (`_fetch`, through
+tagpup.services.https_json, TIMEOUT) and kept
 a while; a provider that does not answer raises Unavailable, which the sign-in page says as a sentence, never a 500.
 """
 import base64
 import hashlib
 import hmac
-import http.client
-import json
 import secrets
 import threading
 import time
@@ -32,7 +31,7 @@ import urllib.request
 import jwt
 
 from tagpup.core.result import Unavailable
-from tagpup.services import oauth_clients
+from tagpup.services import https_json, oauth_clients
 
 #: The providers there are, by the name in their routes, and the issuer each is discovered at.
 ISSUERS = {"google": "https://accounts.google.com"}
@@ -51,8 +50,6 @@ DISCOVERY_KEPT = 3600.0
 AWAY_KEPT = 30.0
 #: The clock difference allowed between this PC and the provider, in seconds.
 LEEWAY = 60
-#: The most of a provider's answer read.
-_MOST_BYTES = 1 << 20
 
 NO_PROVIDER = "Only Google is offered."
 
@@ -96,29 +93,15 @@ def remove(folder, name):
 # --- the provider, over HTTPS ---
 
 def _fetch(url, form=None):
-    """The JSON object `url` answers, POSTing `form` when given. Unavailable when it does not answer, or answers
-    something else; Refused when it refuses a form (a code it will not exchange)."""
+    """The JSON object `url` answers, POSTing `form` when given (https_json.ask). Unavailable when it does not answer,
+    or answers something else; Refused when it refuses a form (a code it will not exchange)."""
+    status, answer = https_json.ask(url, form, timeout=TIMEOUT)
     host = urllib.parse.urlsplit(url).netloc
-    if not url.startswith("https://"):
-        raise Unavailable("%s is not asked: only https" % host)
-    data = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
-    asked = urllib.request.Request(url, data=data, headers={"Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(asked, timeout=TIMEOUT) as reply:
-            body = reply.read(_MOST_BYTES + 1)
-    except urllib.error.HTTPError as e:
-        status = e.code
-        e.close()
+    if status >= 300:
         if form is not None and 400 <= status < 500:
-            raise Refused("the provider refused the code (%d)" % status) from None
-        raise Unavailable("%s answered %d" % (host, status)) from None
-    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:   # HTTPException: cut mid-answer
-        raise Unavailable("%s did not answer (%s)" % (host, type(e).__name__)) from None
-    try:
-        answer = json.loads(body) if len(body) <= _MOST_BYTES else None
-    except ValueError:
-        answer = None
-    if not isinstance(answer, dict):
+            raise Refused("the provider refused the code (%d)" % status)
+        raise Unavailable("%s answered %d" % (host, status))
+    if answer is None:
         raise Unavailable("%s answered something that is not a JSON object" % host)
     return answer
 

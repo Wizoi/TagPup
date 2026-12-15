@@ -12,7 +12,7 @@ sentence, never a 500; the secret is in no reply and no log record; with no prov
 start route refuses.
 
 Google is faked in-process: its own RSA key, discovery document and keys served by patching the add-on's one fetch
-function (tagpup.web.identity.oidc._fetch), its token endpoint checking the code, the client's secret and the PKCE
+function (tagpup.services.https_json.ask), its token endpoint checking the code, the client's secret and the PKCE
 verifier. No network. Each test in a home of its own, through Flask's test client. Fictional names and example.org only.
 """
 import base64
@@ -43,7 +43,7 @@ from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
-from tagpup.services import oauth_clients  # noqa: E402
+from tagpup.services import https_json, oauth_clients  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
@@ -77,6 +77,13 @@ class FakeGoogle:
         self.away = False
         public = jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
         self.keys = {"keys": [dict(public, kid="k1", use="sig", alg="RS256")]}
+
+    def ask(self, url, form=None, bearer=None, timeout=None):
+        """https_json.ask's answer: (status, the JSON object)."""
+        try:
+            return 200, self.fetch(url, form)
+        except oidc.Refused:
+            return 400, {"error": "invalid_grant"}
 
     def fetch(self, url, form=None):
         if self.away:
@@ -120,7 +127,7 @@ class GoogleDoor(unittest.TestCase):
         oidc.forget()
         self.addCleanup(oidc.forget)
         self.google = FakeGoogle()
-        self.enterContext(mock.patch.object(oidc, "_fetch", self.google.fetch))
+        self.enterContext(mock.patch.object(https_json, "ask", self.google.ask))
         self.accounts = accounts.file_in(self.home.data)
         self.admin = accounts.make_first_admin(self.accounts, "warden", "Ada Warden", PASSWORD,
                                                email="ada.warden@example.org").details["person_id"]
@@ -392,6 +399,8 @@ class AVersionThreeAccountsFile(AnOlderAccountsFile):
 
 
 class _Reply:
+    status = 200
+
     def __init__(self, body=b"{}", error=None):
         self.body, self.error = body, error
 
@@ -408,7 +417,7 @@ class _Reply:
 
 
 class GooglesAnswerIsReadWithCare(unittest.TestCase):
-    """The one way to Google (oidc._fetch), urllib's urlopen faked: only https is asked, an answer past the cap or not
+    """The one way to Google (oidc._fetch over https_json.ask), urllib's urlopen faked: only https is asked, an answer past the cap or not
     a JSON object is Unavailable, a code refused is Refused, and a connection cut mid-answer is Unavailable, never a
     500."""
 
@@ -425,7 +434,7 @@ class GooglesAnswerIsReadWithCare(unittest.TestCase):
         with self.assertRaisesRegex(Unavailable, "only https"):
             self.fetch(_Reply(), url="http://login.example.org/token")
         with self.assertRaisesRegex(Unavailable, "not a JSON object"):
-            self.fetch(_Reply(b"[" * (oidc._MOST_BYTES + 2)))
+            self.fetch(_Reply(b"[" * (https_json.MOST_BYTES + 2)))
         with self.assertRaisesRegex(Unavailable, "not a JSON object"):
             self.fetch(_Reply(b"[1]"))
         refused = urllib.error.HTTPError("https://login.example.org/token", 400, "Bad Request", {}, None)
@@ -832,8 +841,9 @@ class TheProviderAndItsSecret(GoogleDoor):
 
     def test_google_away_is_asked_once_in_a_while_and_only_within_the_limits(self):
         asked = []
-        fetch = self.google.fetch
-        self.enterContext(mock.patch.object(oidc, "_fetch", lambda url, form=None: (asked.append(url), fetch(url, form))[1]))
+        ask = self.google.ask
+        self.enterContext(mock.patch.object(https_json, "ask", lambda url, form=None, bearer=None, timeout=None: (
+            asked.append(url), ask(url, form))[1]))
         self.google.away = True
         browser = self.app().test_client()
         for _ in range(3):

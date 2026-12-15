@@ -27,20 +27,17 @@ connection to sign in again. No reply, log line or error carries a token, a code
 import base64
 import datetime
 import hashlib
-import http.client
 import json
 import logging
 import os
 import secrets
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from tagpup.core import dpapi
 from tagpup.core.result import NotFound, Result, Unavailable
-from tagpup.services import accounts, oauth_clients
+from tagpup.services import accounts, https_json, oauth_clients
 from tagpup.store import connected_accounts as store
 from tagpup.store import gather
 
@@ -75,9 +72,6 @@ _ASKED = {GOOGLE: {"access_type": "offline", "prompt": "consent select_account"}
 CEREMONY_SECONDS = 600
 #: A token this close to its expiry is refreshed before it is given, in seconds.
 EARLY = 120
-#: The most a request to a service may take, in seconds, and the most of its answer read.
-TIMEOUT = 15.0
-_MOST_BYTES = 1 << 20
 #: The longest typed name of whose account it is.
 MOST_NAME = 100
 
@@ -149,34 +143,10 @@ def forget():
 # --- a service, over HTTPS ---
 
 def _ask(url, form=None, bearer=None):
-    """(HTTP status, the JSON object answered, {} for none) of a request to a service: a form POSTed when given, the
-    access token as a bearer when given. Unavailable when it does not answer, or answers 5xx."""
-    host = urllib.parse.urlsplit(url).netloc
-    if not url.startswith("https://"):
-        raise Unavailable("%s is not asked: only https" % host)
-    headers = {"Accept": "application/json"}
-    if bearer is not None:
-        headers["Authorization"] = "Bearer " + bearer
-    data = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=TIMEOUT) as reply:
-            status, body = reply.status, reply.read(_MOST_BYTES + 1)
-    except urllib.error.HTTPError as e:
-        status = e.code
-        try:
-            body = e.read(_MOST_BYTES + 1)
-        except (OSError, http.client.HTTPException):
-            body = b""
-        e.close()
-    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:   # HTTPException: cut mid-answer
-        raise Unavailable("%s did not answer (%s)" % (host, type(e).__name__)) from None
-    if status >= 500:
-        raise Unavailable("%s answered %d" % (host, status))
-    try:
-        answer = json.loads(body) if body and len(body) <= _MOST_BYTES else {}
-    except ValueError:
-        answer = {}
-    return status, answer if isinstance(answer, dict) else {}
+    """(HTTP status, the JSON object answered, {} for none) of a request to a service (https_json.ask). Unavailable
+    when it does not answer, or answers 5xx."""
+    status, answer = https_json.ask(url, form, bearer)
+    return status, answer or {}
 
 
 def _b64url(data):
