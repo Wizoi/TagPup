@@ -1,8 +1,11 @@
 """The owner approves what a gathering's senders sent and imports it into the event folder (scenario F17; docs/plans/
 event-gathering.md, F2): a photo and a video land in the folder with their approved tags, the photo's caption and the
 name each was sent under, each with its provenance; the same file arriving twice at once is held once and is one
-candidate; a share that stops answering part way leaves the rest approved and nothing half written; a folder renamed
-away is refused in one sentence; a name taken gets a suffix. A library in a home of its own, its folder held through
+candidate, and one sent again after its import is not held again; a share that stops answering part way leaves the
+rest approved and nothing half written; a folder renamed away is refused in one sentence; a name taken gets a suffix.
+An import cut off at any step, two imports at once, a placed file gone, a share that misses one look and an index that
+begins to cover the folder part way each end in one file at one name, never a second copy at `name (2)`; a name
+Windows refuses is made one it takes, the name as sent kept. A library in a home of its own, its folder held through
 tests/photo_rows.py; real files, read back through the library's own reader.
 """
 import io
@@ -72,9 +75,24 @@ class AGathering(unittest.TestCase):
             "UPDATE candidates SET status = ?, tags = ?, title = ?, caption = ? WHERE id = ?",
             (gather.APPROVED, json.dumps(list(tags)), title, caption, candidate_id)))
 
-    def import_now(self):
+    def import_now(self, indexing=None):
         with field_values.opened() as fields:
-            return gather_import.import_approved(self.vl.library, fields, self.gather_path, self.gathering)
+            return gather_import.import_approved(self.vl.library, fields, self.gather_path, self.gathering,
+                                                 indexing=indexing)
+
+    def cut_off(self, where, owner):
+        """An import cut off (a crash, the app closed) where `owner.where` is called."""
+        with mock.patch.object(owner, where, side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.import_now()
+
+    def rows(self):
+        """The rows of the event folder's photos, beside the row that holds it (photo_rows.hold)."""
+        return photos.count_under(self.vl.conn, self.folder) - 1
+
+    def provenance(self):
+        return gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT photo_id, candidate_id FROM provenance ORDER BY id").fetchall())
 
     def candidate(self, candidate_id):
         return gather.read(self.gather_path, lambda conn: conn.execute(
@@ -176,6 +194,18 @@ class TheSameFileArrivesTwiceAtOnce(AGathering):
         self.assertEqual(1, len(self.held()))
         self.assertEqual([], os.listdir(os.path.join(gather_import.holding_folder(self.gather_path), holding.PARTS)))
 
+    def test_one_sent_again_after_its_import_is_not_held_again(self):
+        path = self.sent_photo("IMG_0611.jpg")
+        photo = self.take_in(path)
+        self.approve(photo)
+        self.assertEqual(1, self.import_now().changed)
+        with open(path, "rb") as handle:
+            again = gather_import.take_in(self.gather_path, self.gathering, self.sender, "drop",
+                                          io.BytesIO(handle.read()), "IMG_0611.jpg", at=AT)
+        self.assertEqual((photo, False), (again.details["candidate"], again.details["new"]))
+        self.assertEqual([], self.held(), "the file sent again is not held: its candidate wants it no more")
+        self.assertEqual([], os.listdir(os.path.join(gather_import.holding_folder(self.gather_path), holding.PARTS)))
+
 
 class AShareStopsAnsweringPartWay(AGathering):
 
@@ -219,6 +249,176 @@ class AShareStopsAnsweringPartWay(AGathering):
         again = self.import_now()
         self.assertEqual(1, again.changed, again)
         self.assertEqual(["IMG_0801.jpg"], self.in_folder())
+
+
+class AnImportCutOffIsCarriedOnAtItsName(AGathering):
+    """A crash, or the app closed, at each step of placing; the next import ends it in one file at the sent name."""
+
+    def assert_one_file(self, photo, name):
+        self.assertEqual([name], self.in_folder())
+        self.assertEqual(1, self.rows(), "one row of the photo")
+        status, photo_id, _held = self.candidate(photo)
+        self.assertEqual(gather.IMPORTED, status)
+        self.assertEqual(os.path.join(self.folder, name), photos.path_and_kind(self.vl.conn, photo_id)[0])
+        self.assertEqual([(photo_id, photo)], self.provenance())
+
+    def test_a_crash_between_the_row_and_the_placed_record(self):
+        photo = self.take_in(self.sent_photo("IMG_1101.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("placed", gather_imports)
+        self.assertEqual((gather.APPROVED, None), self.candidate(photo)[:2])
+        again = self.import_now()
+        self.assertEqual(1, again.changed, again)
+        self.assert_one_file(photo, "IMG_1101.jpg")
+
+    def test_a_crash_after_the_rename_then_an_index_makes_the_row(self):
+        photo = self.take_in(self.sent_photo("IMG_1102.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("ensure_row", photos)
+        self.assertEqual(["IMG_1102.jpg"], self.in_folder())
+        photo_rows.add_read(self.vl.conn, os.path.join(self.folder, "IMG_1102.jpg"), {})   # the watcher's index
+        self.vl.conn.commit()
+        again = self.import_now()
+        self.assertEqual(1, again.changed, again)
+        self.assert_one_file(photo, "IMG_1102.jpg")
+        self.assertEqual(["Trips/Harbour"], photo_rows.read_whole([os.path.join(self.folder, "IMG_1102.jpg")])[0]["tags"])
+
+    def test_a_placed_file_gone_is_placed_again_at_its_name(self):
+        photo = self.take_in(self.sent_photo("IMG_1103.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("write_fields", gather_import.file_changes)
+        placed_as = self.candidate(photo)[1]
+        self.assertIsNotNone(placed_as)
+        os.remove(os.path.join(self.folder, "IMG_1103.jpg"))   # taken away outside TagPup before the import ended
+        again = self.import_now()
+        self.assertEqual({photo: placed_as}, again.details["imported"], again)
+        self.assert_one_file(photo, "IMG_1103.jpg")
+
+    def test_a_share_that_misses_one_look_is_never_taken_as_gone(self):
+        photo = self.take_in(self.sent_photo("IMG_1104.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("write_fields", gather_import.file_changes)
+        target, real_stamp, missed = os.path.join(self.folder, "IMG_1104.jpg"), shares.stamp_of, []
+
+        def misses_once(path):
+            if paths.key(path) == paths.key(target) and not missed:
+                missed.append(path)
+                return shares.UNANSWERED
+            return real_stamp(path)
+        with mock.patch.object(shares, "stamp_of", misses_once):
+            blinked = self.import_now()
+        self.assertEqual(0, blinked.changed, blinked)
+        self.assertEqual([("candidate %d" % photo, gather_import.NOT_LOOKED_AT % "its share did not answer")],
+                         blinked.errors)
+        self.assertEqual([photo], blinked.details["not_imported"])
+        self.assertEqual(gather.APPROVED, self.candidate(photo)[0])
+        self.assertEqual(["IMG_1104.jpg"], self.in_folder(), "nothing copied again")
+        again = self.import_now()
+        self.assertEqual(1, again.changed, again)
+        self.assert_one_file(photo, "IMG_1104.jpg")
+
+
+class TwoImportsAtOnce(AGathering):
+
+    def test_one_file_one_row_one_provenance(self):
+        photo = self.take_in(self.sent_photo("IMG_1201.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        both, real_approved, results = threading.Barrier(2), gather_imports.approved, []
+
+        def read_together(conn, gathering_id):
+            rows = real_approved(conn, gathering_id)
+            both.wait(10)   # each has read the candidate approved and unplaced before either places it
+            return rows
+
+        def run():
+            results.append(self.import_now())
+        with mock.patch.object(gather_imports, "approved", read_together):
+            imports = [threading.Thread(target=run) for _ in range(2)]
+            for each in imports:
+                each.start()
+            for each in imports:
+                each.join(60)
+        self.assertEqual(2, len(results))
+        self.assertEqual([0, 1], sorted(each.changed for each in results), [each.errors for each in results])
+        self.assertEqual([[], []], [each.errors for each in results])
+        self.assertEqual(["IMG_1201.jpg"], self.in_folder())
+        self.assertEqual(1, self.rows())
+        status, photo_id, _held = self.candidate(photo)
+        self.assertEqual((gather.IMPORTED, [(photo_id, photo)]), (status, self.provenance()))
+        self.assertEqual(["Trips/Harbour"], photo_rows.read_whole([os.path.join(self.folder, "IMG_1201.jpg")])[0]["tags"])
+
+
+    def test_one_set_aside_while_it_is_copied_leaves_no_copy(self):
+        photo = self.take_in(self.sent_photo("IMG_1202.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        real_copy = holding.copy_into
+
+        def set_aside_meanwhile(folder, name, target, tag):
+            real_copy(folder, name, target, tag)
+            gather.write(self.gather_path, lambda conn: conn.execute(   # the review, while the copy ran
+                "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, photo)))
+        with mock.patch.object(holding, "copy_into", set_aside_meanwhile):
+            result = self.import_now()
+        self.assertEqual((0, [("candidate %d" % photo, gather_import.SETTLED)]), (result.changed, result.skipped))
+        self.assertEqual([], result.details["not_imported"])
+        self.assertEqual([], self.in_folder(), "its own copy removed")
+        self.assertEqual(0, self.rows())
+        self.assertEqual((gather.REJECTED, None), self.candidate(photo)[:2])
+
+
+class AnIndexBeginsPartWay(AGathering):
+
+    class Queue:
+        """The library's index queue, as import_approved asks it: a job of the folder begins after `after` asks."""
+
+        def __init__(self, after):
+            self.after, self.asked = after, 0
+
+        def covering(self, folder):
+            self.asked += 1
+            return {"status": "running", "message": "", "folder": folder} if self.asked > self.after else None
+
+    def test_the_rest_stay_approved_and_nothing_is_written_under_it(self):
+        first = self.take_in(self.sent_photo("IMG_1301.jpg", shade=(10, 20, 30)))
+        second = self.take_in(self.sent_photo("IMG_1302.jpg", shade=(200, 20, 30)))
+        for each in (first, second):
+            self.approve(each, ["Trips/Harbour"])
+        result = self.import_now(indexing=self.Queue(after=2))   # the refusal's ask and the first's pass
+        self.assertEqual(0, result.changed, result)
+        self.assertEqual(sorted([first, second]), sorted(result.details["not_imported"]))
+        self.assertEqual({gather_import.INDEXED_NOW}, {why for _label, why in result.errors})
+        self.assertEqual([gather.APPROVED, gather.APPROVED], [self.candidate(each)[0] for each in (first, second)])
+        self.assertEqual([], photo_rows.read_whole([os.path.join(self.folder, "IMG_1301.jpg")])[0]["tags"],
+                         "no field written while the index covers the folder")
+        again = self.import_now(indexing=self.Queue(after=99))
+        self.assertEqual(2, again.changed, again)
+        self.assertEqual(["IMG_1301.jpg", "IMG_1302.jpg"], self.in_folder())
+
+
+class ANameWindowsRefuses(AGathering):
+
+    def test_it_is_made_one_windows_takes_and_the_name_as_sent_is_kept(self):
+        sent = {"Boats?.jpg": "Boats_.jpg", "Quay|West.jpg": "Quay_West.jpg", "IMG:1401.jpg": "IMG_1401.jpg",
+                "CON.jpg": "CON_.jpg", "IMG_1402.jpg.": "IMG_1402.jpg"}
+        ids = {}
+        for n, name in enumerate(sent):
+            ids[name] = self.take_in(self.sent_photo("source%d.jpg" % n, shade=(n * 40, 30, 60)), name)
+            self.approve(ids[name])
+        real_numbered, tried = names.numbered, []
+
+        def numbered(name, n):
+            tried.append(n)
+            if n > 50:   # an import that finds no free name would ask for ever, under the lock of every write
+                raise AssertionError("no free name after 50 numbers")
+            return real_numbered(name, n)
+        with mock.patch.object(gather_import.names, "numbered", numbered):
+            result = self.import_now()
+        self.assertEqual(len(sent), result.changed, result)
+        self.assertEqual(sorted(sent.values()), self.in_folder())
+        for name, safe in sent.items():
+            self.assertEqual(name, gather.read(self.gather_path, lambda conn, cid=ids[name]: conn.execute(
+                "SELECT original_name FROM candidates WHERE id = ?", (cid,)).fetchone()[0]))
+            self.assertEqual(name, preserved(os.path.join(self.folder, safe)), "the name as sent is kept in the file")
 
 
 class TheFolderRenamedAway(AGathering):

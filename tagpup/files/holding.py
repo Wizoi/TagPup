@@ -14,7 +14,8 @@ A held file is copied into a library folder by `copy_into`: to a part beside its
 photo), hashed as it is written and checked against the held name, flushed, then renamed to its target, which is never
 overwritten. A copy that fails part way -- a share that stops answering -- leaves no file at the target.
 
-Every look here is at the holding area, a folder of this PC's under the home, or at the import's own part file.
+Every look here is at the holding area, a folder of this PC's under the home, or at the import's own part file; the
+read of a file in a library folder (hash_of) is the shares owner's, bounded (tagpup.files.shares.file_pieces).
 """
 import hashlib
 import os
@@ -22,6 +23,8 @@ import re
 import time
 import uuid
 from typing import NamedTuple
+
+from tagpup.files import shares
 
 #: The subfolder of the holding area that arrivals are written in until they are whole.
 PARTS = "parts"
@@ -74,17 +77,22 @@ def receive(folder, stream):
 
 def claim(folder, part):
     """Hold `part` (receive's) under its hash in `folder`: renamed whole, or dropped when the same bytes are held
-    already. The held name."""
+    already. The held name. Safe to run twice (a write of the gather file run again): a part claimed already is held.
+    Raises FileNotFoundError when neither the part nor the held file is there."""
     target = path_of(folder, part.sha256)
     try:
         os.rename(part.path, target)
     except FileExistsError:
         drop(part.path)
+    except FileNotFoundError:
+        if not os.path.isfile(target):   # unbounded: the holding area, a folder of this PC's under the home
+            raise
     return part.sha256
 
 
 def drop(path):
-    """Remove a part file, if it is there."""
+    """Remove a file this module wrote -- a part, or an import's own copy another import placed first -- if it is
+    there."""
     try:
         os.remove(path)
     except FileNotFoundError:
@@ -146,11 +154,12 @@ def copy_into(folder, name, target, tag):
         raise
 
 
-def hash_of(path):
-    """The SHA-256 of the file at `path`, read whole: what tells the import's own copy, placed before a crash, from any
-    other file at its name."""
+def hash_of(path, stamp):
+    """The SHA-256 of the file at `path` in a library folder, stamped `stamp` (shares.stamp_of's), read whole a piece at
+    a time through the shares owner (shares.file_pieces: each piece bounded on a share): what tells the import's own
+    copy, placed before a crash, from any other file at its name. Raises what file_pieces raises: Unavailable for a
+    share that did not answer, FileChanged, the OSError of a read."""
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for piece in iter(lambda: handle.read(PIECE), b""):
-            digest.update(piece)
+    for piece in shares.file_pieces(path, stamp):
+        digest.update(piece)
     return digest.hexdigest()

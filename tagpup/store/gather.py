@@ -33,7 +33,10 @@ What each table holds (wave 2 adds functions over them, never tables):
   gathering, source and account (`account_id` 0: none); `taken_at` is a UTC instant and `taken_from` what it was read
   from. Whether it is out of the window is never stored: `queue` reads it against the window as it is now. The tags
   (a JSON list of full tag paths), title and caption the owner gave it in review are held here until its import writes them
-  into the file. An imported one names the library and the photo row it became.
+  into the file. `original_name` is the name it was sent under, `file_name` that name made one Windows takes (the
+  sent name's characters Windows refuses replaced, tagpup.services.gather_import.safe_name). `import_name` is the name
+  in the event folder its import chose, recorded before its copy (placing), so an import cut off at any step carries it
+  on at that name. An imported one names the library and the photo row it became.
 - `connected_accounts`: an admin's (`owner_person_id`) connection to a service, whose account it is (a person of the
   accounts file, or a typed name for a family member who has none), the account's stable id at the service
   (`service_account_id`: once an owner and service among the connections not removed, so connecting one again finds
@@ -133,6 +136,8 @@ _TABLES = (
            contributor_id INTEGER NOT NULL REFERENCES contributors(id),
            held_name TEXT NOT NULL,
            original_name TEXT,
+           file_name TEXT,
+           import_name TEXT,
            sha256 TEXT NOT NULL,
            size INTEGER NOT NULL,
            kind TEXT NOT NULL CHECK (kind IN ('photo', 'video')),

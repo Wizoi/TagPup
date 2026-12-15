@@ -6,17 +6,25 @@ from (docs/plans/event-gathering.md, F2; the holding area is tagpup.files.holdin
 
 **Taking in** (take_in): every source hands its bytes here. They are written to a part, hashed as written, and claimed
 under their hash in the transaction of the gather file that adds the candidate, so a release (release) cannot come
-between the file held and the candidate that wants it. One sender's two arrivals of one file are one candidate; another
-sender's same bytes are a candidate of their own, sharing the held file (the duplicate check, F3, stacks them).
+between the file held and the candidate that wants it. One sender's two arrivals of one file are one candidate -- found
+before the claim, so a file sent again after its candidate was imported or rejected is not held again; another
+sender's same bytes are a candidate of their own, sharing the held file (the duplicate check, F3, stacks them). The
+name it was sent under is made one Windows takes, once, here (safe_name): the name as sent is kept as the candidate's
+original name and written into the file as the name it had before (PreservedFileName).
 
 **Importing** (import_approved), each approved candidate in three steps, each resumed by the next import if one is cut
 off:
-1. Placed, under the lock of changes of photo files (file_changes.exclusively): a name in the folder that no file and no
-   row holds -- its sent name, else `name (2).jpg` and so on -- the held file copied to a part beside it and renamed
-   into place whole (holding.copy_into), its row made unread (store.photos.ensure_row: the index reads it whole, its
-   vectors and faces too), and the candidate recorded placed with that row's id (gather_imports.placed). A crash
-   between the rename and that record leaves a file of the held bytes at the name: the next import takes it as its own
-   (its hash) and places nothing again.
+1. Placed, under the lock of changes of photo files (file_changes.exclusively), the candidate read again under it (one
+   imported, or no longer approved, meanwhile is left alone): a name in the folder that no file and no row holds --
+   its safe name, else `name (2).jpg` and so on -- recorded in the gather file first (gather_imports.placing), then the
+   held file copied to a part beside it and renamed into place whole (holding.copy_into), its row made unread
+   (store.photos.ensure_row: the index reads it whole, its vectors and faces too), and the candidate recorded placed
+   with that row's id (gather_imports.placed). An import cut off at any step is carried on at the recorded name: a file
+   there holding the held bytes is its own, adopted with its row or without one (an index made one meanwhile), never
+   copied again to `name (2)`. A placed candidate whose file is gone (the shares owner says so) is placed again at its
+   recorded name; one whose file cannot be looked at (a share that does not answer, a file that cannot be read) is
+   never taken as gone: it stays approved, said. When another import recorded it placed first, its own copy is
+   removed.
 2. Its fields written, through the one write path (file_changes.write_fields, journaled as a save: undone as one): the
    approved tags added to those it holds, the approved title, the caption -- into a photo whose title, approved or its own, is not empty; a caption on a photo
    with none would be shown as its title (tagging.CAPTION_NEEDS_TITLE), and a clip's caption is not written
@@ -30,7 +38,8 @@ library does not hold; a folder not there (renamed or moved outside TagPup: the 
 the plan's decision); one on a share that does not answer; one the index queue covers (`indexing`, the library's
 IndexQueue: its index or bake writes the folder's files; the import is asked again once it ends). A share that stops
 answering part way stops the import at that candidate: those before it are imported, it and the rest stay approved,
-nothing half written at their names. Candidates are named by id in what is reported, never by path.
+nothing half written at their names; so does an index or bake that begins to cover the folder part way. Candidates
+are named by id in what is reported, never by path.
 """
 import json
 import logging
@@ -38,8 +47,8 @@ import os
 import sqlite3
 import time
 
-from tagpup.core import fields as core_fields, paths, validation, vocabulary
-from tagpup.core.result import Result
+from tagpup.core import fields as core_fields, paths, renaming, validation, vocabulary
+from tagpup.core.result import Result, Unavailable
 from tagpup.files import holding, images, names, shares
 from tagpup.services import file_changes, tagging
 from tagpup.store import db, folders, gather, gather_imports, photos
@@ -71,8 +80,15 @@ CAPTION_UNTITLED = "its caption was not written: a caption needs a title, and th
 CAPTION_OF_A_CLIP = "its caption was not written: TagPup does not write a video's caption"
 COPY_FAILED = "it could not be copied into the folder (%s); it stays approved, to import again"
 HELD_CHANGED = "its held file no longer holds what was received; it stays approved"
-ROW_GONE = "its photo was taken out of the library before its import ended; import again to place it again"
 NOT_WRITTEN = "its tags were not written (%s); it stays approved, to import again"
+SETTLED = "it was imported, or is no longer approved, by the time its turn came; nothing was done to it"
+ENDED_ELSEWHERE = "another import ended it first"
+NOT_LOOKED_AT = ("its file in the folder could not be looked at just now (%s); it stays approved, to import again: "
+                 "nothing is taken as gone that could not be seen")
+NAME_HELD = "its name in the folder holds another file now; it stays approved, to import again"
+#: The names Windows keeps for devices: a file's name may not be one, whatever its extension.
+RESERVED_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"] + ["COM%d" % n for n in range(1, 10)]
+                           + ["LPT%d" % n for n in range(1, 10)])
 
 
 def holding_folder(gather_path):
@@ -87,18 +103,31 @@ def now():
 
 # ---- taking in ----
 
+def safe_name(sent):
+    """`sent`, the name a file was sent under, as a name Windows takes in a folder: the characters it refuses replaced
+    (renaming.sanitize_filename, Smart Rename's rule of a name's characters), its trailing dots and spaces trimmed, and a
+    device's name (CON, NUL, COM1 and the rest, with any extension) given an underscore."""
+    name = renaming.sanitize_filename(os.path.basename(sent)).rstrip(" .")
+    stem, dot, rest = name.partition(".")
+    if stem.rstrip(" ").upper() in RESERVED_NAMES:
+        name = stem + "_" + dot + rest
+    return name
+
+
 def take_in(gather_path, gathering_id, contributor_id, source, stream, original_name, kind=None, remote_id=None,
             account_id=0, taken_at=None, at=None):
     """Take the bytes of `stream` into holding as a candidate of `gathering_id` sent by `contributor_id` through `source`
-    under `original_name` (its kind, 'photo' or 'video', by that name unless given). A Result: details `candidate` (its
-    id), `new` (False: this sender sent these bytes already), `sha256`, `size`. Refused, nothing held, for a name of
-    no photo or clip, and for a remote id the gathering has from that source and account already (SEEN). Raises the
-    OSError of a write to the holding area that failed, and whatever the stream raised."""
+    under `original_name` (its kind, 'photo' or 'video', by its safe name unless given). A Result: details `candidate`
+    (its id), `new` (False: this sender sent these bytes already, whatever became of that candidate), `sha256`, `size`.
+    Refused, nothing held, for a name of no photo or clip, and for a remote id the gathering has from that source and
+    account already (SEEN). Raises the OSError of a write to the holding area that failed, and whatever the stream
+    raised."""
     result = Result(attempted=1)
-    if not original_name:
+    file_name = safe_name(original_name or "")
+    if not file_name:
         result.refuse(NO_NAME)
         return result
-    kind = kind or images.kind_of(original_name)
+    kind = kind or images.kind_of(file_name)
     if kind is None:
         result.refuse(NOT_A_KIND)
         return result
@@ -107,15 +136,17 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
     at = at or now()
 
     def work(conn):
-        held_name = holding.claim(folder, part)
         found = gather_imports.taken_in(conn, gathering_id, contributor_id, part.sha256)
         if found is not None:
             return found, False
+        held_name = holding.claim(folder, part)
         return gather_imports.add_received(conn, gathering_id, contributor_id, source, held_name, part.sha256,
-                                           part.size, kind, os.path.basename(original_name), at, remote_id=remote_id,
-                                           account_id=account_id, taken_at=taken_at), True
+                                           part.size, kind, os.path.basename(original_name), file_name, at,
+                                           remote_id=remote_id, account_id=account_id, taken_at=taken_at), True
     try:
         candidate_id, new = gather.write(gather_path, work)
+        if not new:
+            holding.drop(part.path)
     except sqlite3.IntegrityError:
         holding.drop(part.path)
         release(gather_path, [], [part.sha256])
@@ -143,16 +174,25 @@ class _Candidate:
     """An approved candidate as the import reads it (gather_imports.approved)."""
 
     def __init__(self, row):
-        (self.id, self.contributor_id, self.source, self.remote_id, self.held_name, self.original_name, self.sha256,
-         self.size, self.kind, tags, self.title, self.caption, self.library, self.photo_id, self.created_at) = row
+        (self.id, self.contributor_id, self.source, self.remote_id, self.held_name, self.original_name, self.file_name,
+         self.sha256, self.size, self.kind, tags, self.title, self.caption, self.library, self.photo_id, self.import_name,
+         self.created_at) = row
         self.tags = json.loads(tags) if tags else []
 
     def label(self):
         return "candidate %d" % self.id
 
 
-class _ShareStopped(Exception):
-    """A share that stopped answering: the import stops at this candidate."""
+class _Stopped(Exception):
+    """A share that stopped answering, or an index that began to cover the folder: the import stops at this candidate."""
+
+
+class _NotNow(Exception):
+    """This candidate is not placed now, said in the sentence; it stays approved and the import goes on."""
+
+
+class _Settled(Exception):
+    """This candidate was imported, or is no longer approved, by another hand: nothing is done to it."""
 
 
 def import_approved(library, fields, gather_path, gathering_id, folder=None, indexing=None):
@@ -180,22 +220,32 @@ def import_approved(library, fields, gather_path, gathering_id, folder=None, ind
     candidates = [_Candidate(row) for row in rows]
     result.attempted = len(candidates)
     result.details.update(imported={}, folder=paths.stored(folder), files_written=0, not_imported=[])
-    placed = {}
+    placed, settled = {}, set()
     for at, candidate in enumerate(candidates):
         try:
-            path = _place(library, gather_path, folder, candidate, result)
-        except _ShareStopped as stopped:
+            path = _place(library, gather_path, folder, candidate, indexing)
+        except _Stopped as stopped:
             for left in candidates[at:]:
-                result.fail(left.label(), str(stopped) if left is candidate else COPY_FAILED % "the share stopped")
+                result.fail(left.label(), str(stopped) if left is candidate else COPY_FAILED % "the import stopped")
             break
-        if path is not None:
-            placed[paths.key(path)] = (path, candidate)
+        except _NotNow as why:
+            result.fail(candidate.label(), str(why))
+            continue
+        except _Settled as why:
+            result.skip(candidate.label(), str(why))
+            settled.add(candidate.id)
+            continue
+        placed[paths.key(path)] = (path, candidate)
+    if placed and indexing is not None and indexing.covering(folder):
+        for _path, candidate in placed.values():
+            result.fail(candidate.label(), INDEXED_NOW)
+        placed = {}
     for clips in (False, True):
         group = {key: each for key, each in placed.items() if images.is_clip(each[0]) == clips}
         if group:
-            _write_and_end(library, fields, gather_path, group, clips, result)
+            settled |= _write_and_end(library, fields, gather_path, group, clips, result)
     result.details["not_imported"] = [candidate.id for candidate in candidates
-                                      if candidate.id not in result.details["imported"]]
+                                      if candidate.id not in result.details["imported"] and candidate.id not in settled]
     return result
 
 
@@ -234,42 +284,28 @@ def _refusal(library, folder, indexing):
     return None
 
 
-def _place(library, gather_path, folder, candidate, result):
-    """Step 1 for `candidate`: the path its file is at in `folder`, placed now or by an import before; None when it
-    could not be (its error in `result`). Raises _ShareStopped when the folder's share stopped answering."""
-    if candidate.photo_id is not None:
-        path = _placed_at(library, gather_path, candidate)
-        if path is not None:
-            return path
+def _place(library, gather_path, folder, candidate, indexing):
+    """Step 1 for `candidate`: the path its file is at in `folder`, placed now or by an import before. Raises _Stopped
+    when the folder's share stopped answering or an index began to cover it, _NotNow (a sentence) when it is not placed
+    now, _Settled when another import ended it or it is no longer approved."""
     with file_changes.exclusively():
-        target = _free_name(library, folder, candidate)
-        if target is None:
-            raise _ShareStopped(COPY_FAILED % "the share did not answer")
-        if not isinstance(shares.stamp_of(target), tuple):
-            try:
-                holding.copy_into(holding_folder(gather_path), candidate.held_name, target, candidate.id)
-            except ValueError:
-                result.fail(candidate.label(), HELD_CHANGED)
-                return None
-            except FileExistsError:
-                result.fail(candidate.label(), COPY_FAILED % "a file came to its name meanwhile")
-                return None
-            except OSError as e:
-                if shares.stamp_of(os.path.dirname(target)) is shares.UNANSWERED:
-                    raise _ShareStopped(COPY_FAILED % (e.strerror or e)) from None
-                result.fail(candidate.label(), COPY_FAILED % (e.strerror or e))
-                return None
-        photo_id = db.write_with_connection(library.path, lambda conn: photos.ensure_row(
-            conn, target, kind=images.kind_of(target) or candidate.kind), label="an imported file's row")
-        gather.write(gather_path, lambda conn: gather_imports.placed(conn, candidate.id, library.file_key, photo_id))
-        candidate.photo_id = photo_id
-    return target
+        found = gather.read(gather_path, lambda conn: gather_imports.state(conn, candidate.id), None)
+        if found is None or found[0] != gather.APPROVED:
+            raise _Settled(SETTLED)
+        _status, candidate.import_name, candidate.photo_id = found
+        if indexing is not None and indexing.covering(folder):
+            raise _Stopped(INDEXED_NOW)
+        if candidate.photo_id is not None:
+            path = _placed_at(library, gather_path, candidate)
+            if path is not None:
+                return path
+        return _placed_now(library, gather_path, folder, candidate)
 
 
 def _placed_at(library, gather_path, candidate):
-    """The path of the photo an import before placed `candidate` as, when its file is still there; None, the
-    candidate made unplaced, when its row is gone. A row whose file is not there (taken away since) is placed again at
-    its own name by the caller."""
+    """The path of the photo an import before placed `candidate` as, when its file is there; None when it is to be
+    placed again: its row gone (the candidate made unplaced), or its file gone, as the shares owner sees it. A file that
+    could not be looked at is never gone: _Stopped (a share that does not answer), _NotNow (one that cannot be read)."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         found = photos.path_and_kind(conn, candidate.photo_id)
@@ -279,35 +315,115 @@ def _placed_at(library, gather_path, candidate):
         gather.write(gather_path, lambda conn: gather_imports.unplaced(conn, candidate.id))
         candidate.photo_id = None
         return None
-    return found[0] if isinstance(shares.stamp_of(found[0]), tuple) else None
+    stamp = shares.stamp_of(found[0])
+    if isinstance(stamp, tuple):
+        return found[0]
+    if stamp is shares.UNANSWERED:
+        raise _Stopped(NOT_LOOKED_AT % "its share did not answer")
+    if stamp is shares.CANNOT_READ:
+        raise _NotNow(NOT_LOOKED_AT % "it cannot be read")
+    return None
+
+
+def _placed_now(library, gather_path, folder, candidate):
+    """Place `candidate` at its recorded name, or at a free one recorded first (the module, step 1): its path."""
+    target, mine = None, False
+    if candidate.import_name:
+        target = os.path.join(paths.stored(folder), candidate.import_name)
+        mine = _at(target, candidate)
+        if mine is None and candidate.photo_id is None:
+            target = None   # another file came to a name nothing was placed at: a free name instead
+        elif mine is None:
+            raise _NotNow(NAME_HELD)
+    if target is None:
+        target, mine = _free_name(library, folder, candidate)
+        name = os.path.basename(target)
+        recorded = gather.write(gather_path, lambda conn: gather_imports.placing(conn, candidate.id, name,
+                                                                                 candidate.import_name))
+        if recorded is None:
+            raise _Settled(SETTLED)
+        if recorded != name:   # another import recorded its name first: that one
+            candidate.import_name = recorded
+            return _placed_now(library, gather_path, folder, candidate)
+        candidate.import_name = name
+    copied = False
+    if not mine:
+        copied = _copy(gather_path, target, candidate)
+    photo_id = db.write_with_connection(library.path, lambda conn: photos.ensure_row(
+        conn, target, kind=images.kind_of(target) or candidate.kind), label="an imported file's row")
+    if photo_id == candidate.photo_id or gather.write(gather_path, lambda conn: gather_imports.placed(
+            conn, candidate.id, library.file_key, photo_id, was=candidate.photo_id)):
+        candidate.photo_id = photo_id
+        return target
+    now = gather.read(gather_path, lambda conn: gather_imports.state(conn, candidate.id), None)
+    if now is not None and now[2] == photo_id:   # another import recorded this same file placed
+        candidate.photo_id = photo_id
+        return target
+    if copied:   # another import owns the candidate: this copy and its row are no one's
+        photos.forget_photo(library.path, target)
+        holding.drop(target)
+    raise _Settled(SETTLED)
+
+
+def _copy(gather_path, target, candidate):
+    """Copy the candidate's held file to `target` (holding.copy_into): True when this import copied it, False when
+    another copied the same bytes there meanwhile."""
+    try:
+        holding.copy_into(holding_folder(gather_path), candidate.held_name, target, candidate.id)
+    except ValueError:
+        raise _NotNow(HELD_CHANGED) from None
+    except FileExistsError:
+        if _at(target, candidate):
+            return False
+        raise _NotNow(COPY_FAILED % "a file came to its name meanwhile") from None
+    except OSError as e:
+        if shares.stamp_of(os.path.dirname(target)) is shares.UNANSWERED:
+            raise _Stopped(COPY_FAILED % (e.strerror or e)) from None
+        raise _NotNow(COPY_FAILED % (e.strerror or e)) from None
+    return True
+
+
+def _at(target, candidate):
+    """What is at `target`: False for nothing, True for a file of the candidate's held bytes, None for another file.
+    Raises _Stopped for a share that did not answer, _NotNow for a file that could not be read: neither is nothing."""
+    stamp = shares.stamp_of(target)
+    if stamp is None:
+        return False
+    if stamp is shares.UNANSWERED:
+        raise _Stopped(COPY_FAILED % "the share did not answer")
+    if stamp is shares.CANNOT_READ:
+        raise _NotNow(NOT_LOOKED_AT % "it cannot be read")
+    if stamp[1] != candidate.size:
+        return None
+    try:
+        return True if holding.hash_of(target, stamp) == candidate.sha256 else None
+    except Unavailable:
+        raise _Stopped(COPY_FAILED % "the share did not answer") from None
+    except OSError as e:
+        raise _NotNow(NOT_LOOKED_AT % (e.strerror or e)) from None
 
 
 def _free_name(library, folder, candidate):
-    """The path in `folder` the candidate's file goes to: its sent name, else `stem (2).ext` and on, the first that no
-    file and no row holds -- or the one holding the held bytes already (an import cut off after its copy was renamed
-    into place). None when the share did not answer."""
-    sent = os.path.basename(candidate.original_name)
+    """(path, mine): the path in `folder` the candidate's file goes to -- its safe name, else `stem (2).ext` and on, the
+    first that no file and no row holds, or one holding its held bytes and no row (mine: True) -- for an import that
+    has recorded no name. Raises _Stopped when the share did not answer."""
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         n = 1
         while True:
-            target = os.path.join(paths.stored(folder), names.numbered(sent, n))
-            stamp = shares.stamp_of(target)
-            if stamp is shares.UNANSWERED:
-                return None
-            if stamp is None:
-                if not photos.rows_of(conn, [target]):
-                    return target
-            elif isinstance(stamp, tuple) and stamp[1] == candidate.size and not photos.rows_of(conn, [target]) \
-                    and holding.hash_of(target) == candidate.sha256:
-                return target
+            target = os.path.join(paths.stored(folder), names.numbered(candidate.file_name, n))
+            if not photos.rows_of(conn, [target]):
+                mine = _at(target, candidate)
+                if mine is not None:
+                    return target, mine
             n += 1
     finally:
         conn.close()
 
 
 def _write_and_end(library, fields, gather_path, group, clips, result):
-    """Steps 2 and 3 for the placed candidates of `group` ({paths.key: (path, candidate)}), all photos or all clips."""
+    """Steps 2 and 3 for the placed candidates of `group` ({paths.key: (path, candidate)}), all photos or all clips.
+    The ids another import ended first."""
     unwritten = {}   # {candidate id: why its caption was not written}, said by the plan
 
     def plan_one(path, held):
@@ -336,7 +452,7 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
             result.fail(candidate.label(), problem)
             del group[key]
     if not group:
-        return
+        return set()
     paths_in = [path for path, _candidate in group.values()]
     written = file_changes.write_fields(library, OPERATION, fields, paths_in, list(CLIP_READ if clips else PHOTO_READ),
                                         plan_one, summary={"photos": len(paths_in)}, unreadable="fail")
@@ -345,6 +461,7 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
     done |= {paths.key(path) for path, _why in written.skipped}
     failed = dict((paths.key(path), why) for path, why in written.errors)
     at = now()
+    settled = set()
     for key, (path, candidate) in group.items():
         if key not in done:
             result.fail(candidate.label(), NOT_WRITTEN % failed.get(key, written.message() or "the write stopped"))
@@ -354,6 +471,10 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
         if _ended(gather_path, candidate, at):
             result.changed += 1
             result.details["imported"][candidate.id] = candidate.photo_id
+        else:
+            result.skip(candidate.label(), ENDED_ELSEWHERE)
+            settled.add(candidate.id)
+    return settled
 
 
 def _ended(gather_path, candidate, at):
