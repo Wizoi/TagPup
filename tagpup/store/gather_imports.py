@@ -96,7 +96,7 @@ def imported(conn, candidate_id, at):
     if row is None:
         return False
     gathering_id, contributor_id, source, remote_id, original_name, received_at, library, photo_id = row
-    conn.execute("UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, candidate_id))
+    gather.set_status(conn, candidate_id, gather.IMPORTED, by_import=True)
     senders = [(contributor_id, candidate_id, source, remote_id, original_name, received_at, 1)]
     senders += [each + (0,) for each in conn.execute(
         "SELECT contributor_id, id, source, remote_id, original_name, created_at FROM candidates"

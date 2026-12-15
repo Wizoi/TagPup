@@ -366,6 +366,29 @@ class TwoImportsAtOnce(AGathering):
         self.assertEqual((gather.REJECTED, None), self.candidate(photo)[:2])
 
 
+class TheReviewCannotTakeBackOneBeingImported(AGathering):
+
+    def test_a_placed_candidate_stays_approved_until_its_import_ends_it(self):
+        photo = self.take_in(self.sent_photo("IMG_1501.jpg"))
+        self.approve(photo, ["Trips/Harbour"])
+        self.cut_off("write_fields", gather_import.file_changes)
+        self.assertIsNotNone(self.candidate(photo)[1], "placed")
+        for status in (gather.REJECTED, gather.PENDING, gather.DUPLICATE):
+            self.assertFalse(gather.write(self.gather_path, lambda conn, status=status: gather.set_status(
+                conn, photo, status)), status)
+        self.assertEqual(gather.APPROVED, self.candidate(photo)[0])
+        again = self.import_now()
+        self.assertEqual(1, again.changed, again)
+        self.assertEqual((gather.IMPORTED, ["IMG_1501.jpg"]), (self.candidate(photo)[0], self.in_folder()))
+
+    def test_one_not_yet_placed_is_set_aside_as_before(self):
+        photo = self.take_in(self.sent_photo("IMG_1502.jpg"))
+        self.approve(photo)
+        self.assertTrue(gather.write(self.gather_path, lambda conn: gather.set_status(conn, photo, gather.REJECTED)))
+        self.assertEqual(0, self.import_now().changed)
+        self.assertEqual([], self.in_folder())
+
+
 class AnIndexBeginsPartWay(AGathering):
 
     class Queue:
