@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 routes = Blueprint("connected", __name__)
 
 CALLBACK = "/api/connected/%s/callback"
-NO_ADDRESS = "This address is not one a service can send the browser back to."
+NO_ADDRESS = ("This address is not one a service can send the browser back to: add or sign in an account from this PC's "
+              "own browser, or from the private address you sign in at.")
 
 
 def _body():
