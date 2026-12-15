@@ -244,15 +244,21 @@ def add_candidate(conn, gathering_id, contributor_id, source, held_name, sha256,
          at)).lastrowid
 
 
+#: A candidate `c` taken outside its gathering `g`'s window as it is now: the one reading of it, the queue's and the
+#: time clusters'. NULL for an undated one.
+_OUT_OF_WINDOW = "(c.taken_at < g.window_start OR c.taken_at > g.window_end)"
+
+
 def queue(conn, gathering_id, status=PENDING):
     """[(id, contributor_id, sha256, taken_at, out_of_window)] of the gathering's candidates in `status`, by time taken,
     the undated first (in candidates_queue's order: no sort of its own). `out_of_window` (0 or 1) is read against the
     gathering's window as it is now; an undated one is never out of it."""
     return conn.execute(
         "SELECT c.id, c.contributor_id, c.sha256, c.taken_at,"
-        " COALESCE(c.taken_at < g.window_start OR c.taken_at > g.window_end, 0)"
+        " COALESCE(%s, 0)"
         " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
-        " WHERE c.gathering_id = ? AND c.status = ? ORDER BY c.taken_at, c.id", (gathering_id, status)).fetchall()
+        " WHERE c.gathering_id = ? AND c.status = ? ORDER BY c.taken_at, c.id" % _OUT_OF_WINDOW,
+        (gathering_id, status)).fetchall()
 
 
 #: The states of a candidate still to be filed: what the time clusters group (tagpup.services.gather_clusters).
@@ -267,10 +273,8 @@ def to_cluster(conn, gathering_id):
                              (gathering_id,)).fetchone()
     if gathering is None:
         return None
-    _library, folder, start, end, _zone = gathering
-    outside = "" if folder is None else " AND (taken_at < ? OR taken_at > ?)"
     candidates = conn.execute(
-        "SELECT id, contributor_id, kind, taken_at FROM candidates WHERE gathering_id = ? AND status IN (?, ?)"
-        " AND taken_at IS NOT NULL%s ORDER BY taken_at, id" % outside,
-        (gathering_id,) + UNFILED + (() if folder is None else (start, end))).fetchall()
+        "SELECT c.id, c.contributor_id, c.kind, c.taken_at FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
+        " WHERE c.gathering_id = ? AND c.status IN (?, ?) AND c.taken_at IS NOT NULL AND (g.folder IS NULL OR %s)"
+        " ORDER BY c.taken_at, c.id" % _OUT_OF_WINDOW, (gathering_id,) + UNFILED).fetchall()
     return tuple(gathering), candidates
