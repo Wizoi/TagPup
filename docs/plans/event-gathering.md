@@ -1,6 +1,6 @@
 # Event gathering: the owner gathers an event's photos and videos from family, guests, Google and OneDrive into one review, and files the keepers into the event folder with where each came from
 
-Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Built: S3 (the door check, below); F1 the gather file (claude/eg-f1 at e6382d5a, merged 2026-12-15); F4 suggested folders (claude/eg-f4 at b9d11f29); G1 connected accounts (claude/eg-g1 at 8a60f779). The owner's Google client has the Picker scope and a Microsoft client exists (2026-12-15); S1 and S2 run through G1's connect flow once G1 and G4 land, the owner signed in.
+Status: approved by the owner 2026-12-15 (design walkthrough; all six questions answered). Built: S3 (the door check, below); F1 the gather file (claude/eg-f1 at e6382d5a, merged 2026-12-15); F4 suggested folders (claude/eg-f4 at b9d11f29); G1 connected accounts (claude/eg-g1 at 8a60f779); F2 holding and import (claude/eg-f2 at bbdf68c7). The owner's Google client has the Picker scope and a Microsoft client exists (2026-12-15); S1 and S2 run through G1's connect flow once G1 and G4 land, the owner signed in.
 Live count: none yet (a new feature over new tables; nothing to backfill). Count event folders with a date range per library in S3.
 Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout reader), Media (video in review), Views (review pages, drop page, clusters), Integration (routes, jobs, accounts, Google and OneDrive sources, drop link); integration reviews the seams.
 
@@ -20,7 +20,7 @@ Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout
 |---|---|---|---|
 | Gatherings, candidates, connected accounts, provenance rows | a new home file beside accounts (`data/gather/gather.db`, its own folder so the library picker never offers it), opened only through `tagpup.store.db`; `tagpup/store/gather.py` | Data | new |
 | Holding area | one folder under `TAGPUP_HOME` outside every root; content hash on arrival | Files | new |
-| Import into the event folder, provenance written into the file | `tagpup/services/gather_import.py` through the one write path; name clash gets a suffix | Files | new over existing write path |
+| Import into the event folder; provenance in the gather file, the sent name in PreservedFileName | `tagpup/services/gather_import.py` through the one write path; name clash gets a suffix | Files | new over existing write path |
 | Duplicate check | remote id seen, same hash (candidate or library, via `photo_fingerprints`), near match by time within 2 s and similar picture | Files | new over existing fingerprints |
 | Time clusters to suggested folders | reuse `tagpup/core/clustering.py` where it fits | Views | new caller |
 | Connected accounts (OAuth, several per person, DPAPI tokens, remove = revoke) | `tagpup/services/connected_accounts.py` | Integration | new |

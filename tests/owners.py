@@ -108,6 +108,18 @@ SCENARIOS = {
             "under a caption, in the server's words, the two cleared together going; a caption or a title typed while a save "
             "that renames the photo is out is kept; moving off asks; a save refused as changed on disk keeps the text; a "
             "clip's box is inert; a refresh bringing a caption opens the box without taking the title being typed."),
+    "F17": ("files", "The owner imports a gathering's approved photos and videos into the event folder: each lands with "
+            "its approved tags, the photo's caption (one with no title, or a video's, said and kept) and the name it was "
+            "sent under, its provenance written and its held file gone; the same file arriving twice at once is held "
+            "once and is one candidate; a share that stops answering part way leaves the rest approved and nothing half "
+            "written; an import cut off at any step (before the placed record, after the rename and an index making "
+            "the row, before its fields) carries on at its recorded name without a second copy; two imports at once "
+            "make one file, one row and one provenance; one set aside while it is copied leaves no copy; a placed file "
+            "gone is placed again at its name; a share that misses one look is never taken as gone, the candidate "
+            "approved and said; an index beginning to cover the folder part way leaves the rest approved and nothing "
+            "written; a name holding ? | : or a device's name is made one Windows takes, the name as sent kept; a file "
+            "sent again after its import is not held again; a folder renamed away is refused in one sentence; a name "
+            "taken gets a suffix."),
     "C1": ("media", "A clip in a folder is indexed as a row of kind video, dated by its XMP dates first, then its QuickTime ones, its vector made of its frames after the photos; the owed scan never queues it again, the folder view lists it beside its photos, and the photos beside it are indexed as before; sync follows a clip moved or renamed and reads again one whose copy went on; a clip cut short is a row never decoded, tried again by every index; an index stopped part-way makes the rest next time; two libraries holding one folder of clips keep their own rows."),
     "C2": ("media", "A clip's tags and title are written in place into its XMP, never by ExifTool's rewrite: a selection of photos and clips tagged writes both, a clip the patch cannot place is refused before anything is written, a cleared title frees its QuickTime title and its undo gives it back, a tag save undone from History puts its XMP back; a clip's Windows Tags moved into its XMP free its Windows Xtra in the same patch, a second move and a clip with no Windows Tags write nothing, and its undo gives the Xtra back; the one-time move over a library (a dry run reads and writes nothing, nor settles a change left half done; --apply refused while the app runs, --limit, Ctrl+C and a re-run continuing, a clip open in a player refused while the others go, a share away left for the next run, a tag not in the tree left as it is, the tags a clip holds kept); a write cut short is settled by its bytes at the next start (written again, cut back, recorded, or a conflict), two writes of one clip run one after the other, and the player streams it at its new size; a turn naming a clip, or a time shift over its folder, leaves its file as it was with a sentence, the photos beside it written."),
     "C3": ("media", "A clip of a folder the library holds is Smart Renamed with the photos (a day's selection, its button, a Save after its title), the name it had kept first in its XMP, undone from History; a clip the patch cannot place keeps its name with a sentence while the photos beside it are renamed, a rename stopped part-way and run again renames with the names kept, a second library finds it by the name it kept, and a clip of a folder the library does not hold keeps its name."),
@@ -496,6 +508,7 @@ _SCENARIO_FILES = {
     "F14": "test_a_daily_review_of_what_writes_changed",
     "F15": "test_a_library_read_by_grouped_names",
     "F16": "scenario-writing-a-caption-beside-the-title",
+    "F17": "test_gathered_files_imported_into_the_event_folder",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
         "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "
@@ -938,6 +951,7 @@ _SIZES = {
         "test_smart_rename_one_photo test_spec_accuracy test_stale_record_precondition "
         "test_suggest_then_apply_all test_suggest_thread_keeps_its_library test_switching_a_librarys_photo_model "
         "test_sync test_sync_entry_points test_a_tag_typed_into_a_bulk_edit_is_in_the_tree test_tag_a_photo_read_it_back_and_undo "
+        "test_gathered_files_imported_into_the_event_folder "
         "test_tag_tree_edits_are_batches "
         "test_tag_usage_from_photo_tags test_a_tag_merged_through_its_route test_tag_writes_keep_the_index_true test_tagpup_routes "
         "test_tags_are_checked_where_they_are_set test_tags_from_faces test_tags_from_faces_in_a_folder "

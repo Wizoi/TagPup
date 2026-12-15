@@ -197,7 +197,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        added_folders, faces_detected, photo_fingerprints, checks, roots_convert, face_tags,
                        removals, selection_folders, inspection, write_audit (not SQL: the
                        write audit's files in data/audit, one record a file written), accounts (the
-                       home's accounts file, not a library's), gather (the home's gather file)
+                       home's accounts file, not a library's), gather (the home's gather file), gather_imports (what the
+                       holding area and an import ask of it)
   files/               the photo files: metadata, field_values, identity, images,
                        thumbs, names, shares, lock_owners, recycle_bin, containers (a clip's boxes and a
                        JPEG's segments: where the XMP sits and the room beside it, read from an open file), video_frames,
@@ -205,7 +206,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        holds against it; the rewrite's scratch file and its rules), xmp_packet (an XMP packet's owned properties edited as text),
                        segment_edits (a write's values made into a header's three segments), exif_block and
                        iptc_block (its editors), convertible (what a clip needs before a browser plays it, from its
-                       codecs; pure), clip_fields, clip_patch, clip_convert (a clip's read, patch and conversion), bake
+                       codecs; pure), clip_fields, clip_patch, clip_convert (a clip's read, patch and conversion), bake, holding (an event
+                       gathering's held files, by their hash, and their copy into a folder)
   ml/                  models: clip, scrfd_adaface (the face model: SCRFD and AdaFace; MTCNN and FaceNet deleted 2026-10-28), vector_index, grouping, photo_models, and gpu (the card's turn)
   services/            one function per user action; the only code that writes: tagging, tags, people, faces,
                        identities, identify, indexing, sync, refresh_rows, relink_photos,
@@ -216,7 +218,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        rotation, convert, baking + bake_after_index + bake_reading, photo_reembed,
                        retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,
                        invites, passkeys, ceremonies, events, the sign-in limits), passkeys (WebAuthn's options
-                       and checks over py_webauthn, for accounts)
+                       and checks over py_webauthn, for accounts), gather_import (a gathering's files taken
+                       in, and its approved ones imported into the event folder with their provenance)
   jobs/                background work: indexing queue, suggestions,
                        naming_faces, identify, watching, recurring
   web/                 one Flask app per page from one factory (app.py), *_routes.py by concern, security,

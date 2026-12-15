@@ -24,6 +24,42 @@ def sanitize_filename(name):
     return name.strip()
 
 
+#: The names Windows keeps for devices: a file's name may not be one, whatever its extension.
+RESERVED_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"] + ["COM%d" % n for n in range(1, 10)]
+                           + ["LPT%d" % n for n in range(1, 10)])
+
+
+#: The longest name a folder holds on Windows, in UTF-16 code units.
+LONGEST_NAME = 255
+
+
+def _units(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def safe_file_name(name, spare=0):
+    """`name`, a whole file name with its extension, as one Windows takes in a folder: its characters by
+    sanitize_filename, its trailing dots and spaces trimmed, a device's name (CON, NUL, COM1 and the rest, with any
+    extension) given an underscore (`CON_.jpg`), and its stem cut so that the name and `spare` more characters (what a
+    caller adds to it: a write's scratch suffix, a number) fit in LONGEST_NAME. What a name sent from outside is made
+    into (an event gathering's take_in) and an album ZIP's name; a Smart Rename name ends in its extension, so
+    sanitize_filename is enough for it."""
+    name = sanitize_filename(name).rstrip(" .")
+    stem, extension = (name, "") if name.startswith(".") else _split(name)
+    while stem and _units(stem + extension) + spare + 1 > LONGEST_NAME:   # 1: room for a device name's underscore
+        stem = stem[:-1]
+    name = (stem.rstrip(" .") + extension) if stem else name[:max(LONGEST_NAME - spare - 1, 0)]
+    stem, dot, rest = name.partition(".")
+    if stem.rstrip(" ").upper() in RESERVED_NAMES:
+        name = stem + "_" + dot + rest
+    return name
+
+
+def _split(name):
+    stem, dot, extension = name.rpartition(".")
+    return (stem, dot + extension) if dot else (name, "")
+
+
 def file_base(fmt, grouping, index, caption):
     """The file name, without its extension, that the format `fmt` gives a photo.
 
