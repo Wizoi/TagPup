@@ -247,6 +247,7 @@ class TheOwnerConnectsAccounts(Connecting):
         _url, asked = self.start(browser, base=REMOTE, service="microsoft")
         self.assertEqual(REMOTE + "/api/connected/microsoft/callback", asked["redirect_uri"])
         self.assertEqual("Files.Read offline_access User.Read", asked["scope"])
+        self.assertTrue(_url.startswith("https://login.microsoftonline.com/consumers/"), "personal accounts only")
         # Whose it is must be someone there is, and one of the two.
         for body, sentence in (({"for_person_id": 999}, connected_accounts.NO_PERSON),
                                ({"for_person_id": True}, connected_accounts.NO_PERSON),

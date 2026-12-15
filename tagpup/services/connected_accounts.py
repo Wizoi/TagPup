@@ -52,14 +52,17 @@ PICKER_SCOPE = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly
 #: What each service is asked for: read-only, and a refresh token (Google's `access_type=offline`, Microsoft's
 #: `offline_access`).
 SCOPES = {GOOGLE: "openid email " + PICKER_SCOPE, MICROSOFT: "Files.Read offline_access User.Read"}
-#: Each service's addresses. Microsoft's `common` tenant takes a personal account and a work or school one.
+#: The Microsoft tenant a connection is asked at: the owner's Azure app is registered for personal accounts only
+#: (owner, 2026-12-15), which answers at `consumers` alone.
+MICROSOFT_TENANT = "consumers"
+#: Each service's addresses.
 ENDPOINTS = {
     GOOGLE: {"authorize": "https://accounts.google.com/o/oauth2/v2/auth",
              "token": "https://oauth2.googleapis.com/token",
              "me": "https://openidconnect.googleapis.com/v1/userinfo",
              "revoke": "https://oauth2.googleapis.com/revoke"},
-    MICROSOFT: {"authorize": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-                "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    MICROSOFT: {"authorize": "https://login.microsoftonline.com/%s/oauth2/v2.0/authorize" % MICROSOFT_TENANT,
+                "token": "https://login.microsoftonline.com/%s/oauth2/v2.0/token" % MICROSOFT_TENANT,
                 "me": "https://graph.microsoft.com/v1.0/me",
                 "revoke": None},
 }
