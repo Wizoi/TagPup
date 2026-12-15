@@ -50,7 +50,7 @@ import time
 from tagpup.core import fields as core_fields, paths, renaming, validation, vocabulary
 from tagpup.core.result import Result, Unavailable
 from tagpup.files import holding, images, in_place, names, shares
-from tagpup.services import file_changes, tagging
+from tagpup.services import file_changes, gather_duplicates, tagging
 from tagpup.store import db, folders, gather, gather_imports, photos
 from tagpup.store import roots as store_roots
 
@@ -474,8 +474,10 @@ def _ended(gather_path, candidate, at):
     stack) removed in that transaction when no other candidate wants them. False when another import ended it first."""
     def work(conn):
         stack = gather_imports.duplicates_of(conn, candidate.id)
-        if not gather_imports.imported(conn, candidate.id, at):
+        became = gather_imports.imported(conn, candidate.id, at)
+        if became is None:
             return False
+        gather_duplicates.credit_import(conn, candidate.id, *became)
         for name in gather_imports.unwanted(conn, [candidate.held_name] + [held for _id, held in stack],
                                             settled=[each for each, _held in stack]):
             holding.remove(holding_folder(gather_path), name)

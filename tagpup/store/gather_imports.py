@@ -95,25 +95,15 @@ def unplaced(conn, candidate_id):
 
 
 def imported(conn, candidate_id, at):
-    """Mark the placed candidate imported and write its provenance: its sender the photographer, and each candidate
-    found a duplicate of it a sender beside. False, and nothing written, when it is not an approved one placed (another
-    import ended it first)."""
-    row = conn.execute("SELECT gathering_id, contributor_id, source, remote_id, original_name, created_at,"
-                       " imported_library, imported_photo_id FROM candidates WHERE id = ? AND status = ?"
+    """Mark the placed candidate imported: (library, photo id) of the photo it became, whose provenance the caller
+    writes in this transaction (gather_duplicates.credit_import). None, and nothing changed, when it is not an approved
+    one placed (another import ended it first)."""
+    row = conn.execute("SELECT imported_library, imported_photo_id FROM candidates WHERE id = ? AND status = ?"
                        " AND imported_photo_id IS NOT NULL", (candidate_id, gather.APPROVED)).fetchone()
     if row is None:
-        return False
-    gathering_id, contributor_id, source, remote_id, original_name, received_at, library, photo_id = row
+        return None
     gather.set_status(conn, candidate_id, gather.IMPORTED, by_import=True)
-    senders = [(contributor_id, candidate_id, source, remote_id, original_name, received_at, 1)]
-    senders += [each + (0,) for each in conn.execute(
-        "SELECT contributor_id, id, source, remote_id, original_name, created_at FROM candidates"
-        " WHERE duplicate_of = ? AND status = ?", (candidate_id, gather.DUPLICATE))]
-    conn.executemany(
-        "INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, candidate_id, source,"
-        " remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [(library, photo_id, gathering_id) + sender for sender in senders])
-    return True
+    return tuple(row)
 
 
 def provenance_of(conn, library, photo_id):

@@ -75,8 +75,8 @@ Verdict = collections.namedtuple("Verdict", "kind candidates photo")
 #: DUPLICATE, the provenance rows it added, and the ids whose stack it set (a near match).
 Resolved = collections.namedtuple("Resolved", "kept duplicates credited stacked")
 #: One sender of a file the import writes into the library: a provenance row's own columns.
-Sender = collections.namedtuple("Sender", "candidate_id contributor_id source remote_id original_name received_at "
-                                          "photographer")
+Sender = collections.namedtuple("Sender", "candidate_id gathering_id contributor_id source remote_id original_name "
+                                          "received_at photographer")
 
 _TAKEN_AT = "%Y-%m-%dT%H:%M:%SZ"   # a candidate's taken_at, UTC (gather)
 _TAKEN = "%Y:%m:%d %H:%M:%S"       # a photo's taken, as the library holds it (dates.date_taken), its offset after
@@ -255,3 +255,11 @@ def senders(cur, kept_id):
             listed.add(who)
             found.append(Sender(*sender[:-1], photographer=int(sender.candidate_id == kept_id)))
     return found
+
+
+def credit_import(conn, kept_id, library, photo_id):
+    """Write the provenance of the photo `photo_id` of `library` that the candidate `kept_id` became, in the import's
+    transaction of the gather file (tagpup.services.gather_import): its `senders`. The rows written."""
+    found = senders(conn, kept_id)
+    store.add_senders(conn, library, photo_id, found)
+    return len(found)

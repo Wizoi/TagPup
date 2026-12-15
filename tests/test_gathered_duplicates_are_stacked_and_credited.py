@@ -14,6 +14,7 @@ library's photo is a row as a whole index leaves it (photo_rows.add_indexed: its
 runs in a home of its own. Fictional names only.
 """
 import hashlib
+import io
 import os
 import sqlite3
 import sys
@@ -26,11 +27,14 @@ sys.path.insert(0, WORKSPACE_DIR)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
+from test_gathered_files_imported_into_the_event_folder import AGathering  # noqa: E402
+from view_library import make_jpeg  # noqa: E402
 
 from tagpup.files import images  # noqa: E402
 from tagpup.services import gather_duplicates as duplicates  # noqa: E402
+from tagpup.services import gather_import  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
-from tagpup.store import db, gather  # noqa: E402
+from tagpup.store import db, gather, gather_imports  # noqa: E402
 
 AT = "2026-12-15T09:30:00Z"
 LIBRARY = "photo_index.db"
@@ -172,25 +176,6 @@ class TwoGuestsSendOnePhoto(Gathering):
                          self.candidate(small_id))
         self.assertEqual((gather.PENDING, None, None, None, None, full_id), self.candidate(full_id))
 
-    def test_a_copy_arriving_after_the_import_is_stacked_with_it(self):
-        scene = a_scene(6)
-        full_sender, small_sender = self.sender("Marisol Venn"), self.sender("Theo Brannock")
-        full_id, _, _ = self.arrive(full_sender, self.held(scene, "full.jpg"))
-
-        def imported(conn):   # what the import leaves (F2): the candidate's photo row, and its senders' provenance
-            conn.execute("UPDATE candidates SET status = ?, imported_library = ?, imported_photo_id = 41 WHERE id = ?",
-                         (gather.IMPORTED, LIBRARY, full_id))
-            for sender in duplicates.senders(conn, full_id):
-                conn.execute("INSERT INTO provenance (library, photo_id, gathering_id, contributor_id,"
-                             " candidate_id, source, received_at, photographer) VALUES (?, 41, ?, ?, ?,"
-                             " ?, ?, ?)", (LIBRARY, self.gathering, sender.contributor_id, sender.candidate_id,
-                                           sender.source, sender.received_at, sender.photographer))
-        gather.write(self.path, imported)
-        small_id, verdict, resolved = self.arrive(small_sender, self.held(scene, "small.jpg", (600, 450), 50))
-        self.assertEqual((duplicates.NEAR, None, (), 0), (verdict.kind,) + tuple(resolved[:3]))
-        self.assertEqual((gather.PENDING, full_id), self.candidate(small_id)[::5], "the owner decides on the copy")
-        self.assertEqual([(full_sender, 1)], self.provenance(41), "nothing in the library replaced")
-
     def test_the_same_file_sent_twice_is_one_candidate_each_person_listed_once(self):
         scene = a_scene(7)
         marisol = self.sender("Marisol Venn", person_id=7)
@@ -323,6 +308,56 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
         img = images.opened(os.path.join(self.holding, name), upright=True)
         with self.assertRaises(sqlite3.OperationalError):
             duplicates.in_library(self.home.library("gone.db"), images.fingerprint(img), TAKEN)
+
+
+class AStackImported(AGathering):
+    """The import of F2 (gather_import), in a library of its own: what it leaves is what the check meets next."""
+
+    def picture_of(self, held):
+        self.decoded = getattr(self, "decoded", []) + list(held)
+        folder = gather_import.holding_folder(self.gather_path)
+        return {candidate_id: duplicates.picture(images.opened(os.path.join(folder, name), upright=True))
+                for candidate_id, name in held.items()}
+
+    def send(self, contributor, path, source="drop", remote_id=None):
+        with open(path, "rb") as handle:
+            taken = gather_import.take_in(self.gather_path, self.gathering, contributor, source,
+                                          io.BytesIO(handle.read()), os.path.basename(path), remote_id=remote_id,
+                                          account_id=0, taken_at=TAKEN_AT, at=AT)
+        candidate_id = taken.details["candidate"]
+        held_name = gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT held_name FROM candidates WHERE id = ?", (candidate_id,)).fetchone()[0])
+        return candidate_id, duplicates.settle(self.gather_path, candidate_id,
+                                               self.picture_of({candidate_id: held_name})[candidate_id], None,
+                                               self.picture_of)
+
+    def test_each_person_is_credited_once_and_a_later_copy_is_stacked_with_it(self):
+        def contributor(name, source, person_id=None):
+            return gather.write(self.gather_path, lambda conn: gather.add_contributor(
+                conn, self.gathering, name, source, AT, person_id=person_id))
+        ida, ida_on_google = contributor("Ida Marsh", "drop", 9), contributor("Ida Marsh", "google_picker", 9)
+        photo = make_jpeg(os.path.join(self.sources, "IMG_1701.jpg"), shade=(40, 90, 150), size=(64, 48))
+        kept_id, _ = self.send(ida, photo)
+        _, (by_google, _) = self.send(ida_on_google, photo, "google_picker", "media-4")
+        _, (by_wren, _) = self.send(self.sender, photo)
+        self.assertEqual([duplicates.SAME_FILE] * 2, [by_google.kind, by_wren.kind])
+        self.approve(kept_id)
+        self.assertEqual(1, self.import_now().changed)
+        photo_id = self.candidate(kept_id)[1]
+        credited = gather.read(self.gather_path, lambda conn: gather_imports.provenance_of(
+            conn, self.vl.library.file_key, photo_id))
+        self.assertEqual([(ida, 1), (self.sender, 0)], [(who, photographer) for who, _s, _n, photographer in credited],
+                         "Ida by the drop link and from Google is one sender")
+
+        self.decoded = []
+        smaller = make_jpeg(os.path.join(self.sources, "IMG_1701 small.jpg"), shade=(40, 90, 150), size=(32, 24))
+        copy_id, (verdict, resolved) = self.send(contributor("Ines Okafor", "drop"), smaller)
+        self.assertEqual([copy_id], self.decoded, "no held file the import released is read")
+        self.assertEqual((duplicates.NEAR, (), 0), (verdict.kind, resolved.duplicates, resolved.credited))
+        self.assertEqual((gather.PENDING, kept_id), gather.read(self.gather_path, lambda conn: conn.execute(
+            "SELECT status, stack FROM candidates WHERE id = ?", (copy_id,)).fetchone()), "the owner decides on it")
+        self.assertEqual(credited, gather.read(self.gather_path, lambda conn: gather_imports.provenance_of(
+            conn, self.vl.library.file_key, photo_id)), "nothing in the library replaced")
 
 
 class TwoShotsASecondApart(Gathering):

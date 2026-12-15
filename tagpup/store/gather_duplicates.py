@@ -15,7 +15,8 @@ Candidate = collections.namedtuple(
                  "imported_library imported_photo_id created_at")
 #: One sender of a kept candidate or of its duplicate: a provenance row's own columns, and the sender's person.
 CopySender = collections.namedtuple("CopySender",
-                                    "candidate_id contributor_id source remote_id original_name received_at person_id")
+                                    "candidate_id gathering_id contributor_id source remote_id original_name received_at "
+                                    "person_id")
 #: The signature a settle keeps of a held file that did not decode: settled, no picture, never decoded again.
 NO_PICTURE = b""
 
@@ -102,6 +103,15 @@ def mark_duplicate(conn, candidate_id, kept_id):
     gather.set_status(conn, candidate_id, gather.DUPLICATE)
 
 
+def add_senders(conn, library, photo_id, senders):
+    """Add the senders `senders` (gather_duplicates.Sender) to the provenance of the photo `photo_id` of `library`."""
+    conn.executemany(
+        "INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, candidate_id, source, remote_id,"
+        " original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(library, photo_id, sender.gathering_id, sender.contributor_id, sender.candidate_id, sender.source,
+          sender.remote_id, sender.original_name, sender.received_at, sender.photographer) for sender in senders])
+
+
 def credit(conn, library, photo_id, sender):
     """Add the Candidate `sender`'s sender to the provenance of the photo `photo_id` of `library`, not as its
     photographer, once a person: by their person id, else (a name typed at the drop page) by the contributor. 1 when
@@ -119,7 +129,8 @@ def credit(conn, library, photo_id, sender):
 
 def copies(cur, kept_id):
     """[CopySender] of the candidate `kept_id`, then of each of its duplicates, as they came."""
-    columns = ("c.id, c.contributor_id, c.source, c.remote_id, c.original_name, c.created_at, p.person_id"
+    columns = ("c.id, c.gathering_id, c.contributor_id, c.source, c.remote_id, c.original_name, c.created_at,"
+               " p.person_id"
                " FROM candidates c JOIN contributors p ON p.id = c.contributor_id")
     rows = cur.execute("SELECT %s WHERE c.id = ? UNION ALL SELECT %s WHERE c.duplicate_of = ?" % (columns, columns),
                        (kept_id, kept_id)).fetchall()
