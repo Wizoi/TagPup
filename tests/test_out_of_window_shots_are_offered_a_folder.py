@@ -164,7 +164,8 @@ class AnExistingFolder(Gathering):
     def test_a_cluster_inside_a_folders_dates_is_offered_to_that_folder_the_narrowest_of_an_events_shape(self):
         self.folder("Phone 2026", "2026:01:03 10:00:00", "2026:12:01 10:00:00")          # a year: never offered
         self.folder("2026-11-22 Wedding weekend", "2026:11:22 12:00:00", "2026:11:23 20:00:00")
-        brunch = self.folder("2026-11-23 Brunch", "2026:11:23 10:00:00", "2026:11:23 11:00:00")
+        # Both overlap the cluster's times (none apart): the narrower is offered.
+        brunch = self.folder("2026-11-23 Brunch", "2026:11:23 10:00:00", "2026:11:23 14:00:00")
         wedding = self.folder("2026-11-22 Wedding", "2026:11:22 15:30:00")
         gathering_id = self.gathering(wedding, "2026-11-22 15:00", "2026-11-22 23:00")
         guest, = self.senders(gathering_id, "Marisol Venn")
@@ -196,6 +197,18 @@ class AnExistingFolder(Gathering):
         self.assertIn("idx_photo_folder_folder", plan)
         self.assertNotRegex(plan, r"SCAN (p|p2|photos)\b")
 
+
+    def test_of_two_folders_of_the_cluster_s_day_the_one_taken_nearest_its_times_is_offered(self):
+        self.folder("2026-11-28 Morning swim", "2026:11:28 08:00:00", "2026:11:28 10:00:00")       # made first
+        self.folder("2026-11-28 Evening party", "2026:11:28 18:00:00", "2026:11:28 22:00:00")
+        wedding = self.folder("2026-11-22 Wedding", "2026:11:22 15:30:00")
+        gathering_id = self.gathering(wedding, "2026-11-22 15:00", "2026-11-22 23:00")
+        guest, = self.senders(gathering_id, "Marisol Venn")
+        self.sent(gathering_id, guest, *("2026-11-28 %d:00" % hour for hour in range(16, 24)))   # 4 to 11 PM
+        self.sent(gathering_id, guest, *("2026-11-28 07:%02d" % (5 * n) for n in range(8)))      # 7:00 to 7:35 AM
+        self.assertEqual(["2026-11-28 Morning swim", "2026-11-28 Evening party"],
+                         [each["folder_name"] for each in self.suggestions(gathering_id)],
+                         "a cluster is not offered the folder of its day taken nearest its own times")
 
 class AYearLongBackfill(Gathering):
     def test_sixty_thousand_candidates_are_one_cluster_per_event_like_day_in_one_pass(self):

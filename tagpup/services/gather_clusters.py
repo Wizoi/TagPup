@@ -10,7 +10,9 @@ The owner's rules (2026-12-15):
   two contributors, one person); a name typed at the drop page is a person of its own.
 * **An existing folder first**: a cluster whose days fall inside the days of a library folder is offered to that folder
   rather than a new one: of a folder of an event's shape alone, its Date Taken spanning at most EVENT_DAYS days (the
-  plan's S3 count), the narrowest of them, then the first made. The folders and their dates are the view store's one
+  plan's S3 count); of two such, the one whose photos were taken nearest the cluster's times (the time between the
+  two spans, none when they overlap: a morning swim and an evening party of one day; main session, 2026-12-15), then
+  the narrowest, then the first made. The folders and their dates are the view store's one
   reading of a folder's dates (store.library_view.folders_taken_within, Recent's), read in one statement for every
   cluster at once, however many years a backfill covers.
 * **The sentence** says the cluster's span in the gathering's zone (its IANA name, gatherings.zone), the year only
@@ -115,7 +117,8 @@ def _clusters(candidates):
 
 def _homes(library, spans):
     """The existing folder each span ((first, last), local) is offered to, None for a new one: one read of the folders
-    taken within all of them, each folder of an event's shape filed under each of its days."""
+    taken within all of them, each folder of an event's shape filed under each of its days, then the folder of the
+    span's first day taken nearest its times."""
     if not spans:
         return []
     first = min(start for start, _end in spans).strftime(_DAY) + " 00:00:00"
@@ -130,12 +133,22 @@ def _homes(library, spans):
         oldest, newest = _day_of(folder.oldest), _day_of(folder.newest)
         if (newest - oldest).days < EVENT_DAYS:
             for offset in range((newest - oldest).days + 1):
-                by_day[oldest + datetime.timedelta(days=offset)].append((newest - oldest, folder.id, newest, folder))
+                by_day[oldest + datetime.timedelta(days=offset)].append(folder)
     homes = []
     for start, end in spans:
-        inside = sorted(entry for entry in by_day.get(start.date(), ()) if entry[2] >= end.date())
-        homes.append(inside[0][3] if inside else None)
+        start, end = start.replace(tzinfo=None), end.replace(tzinfo=None)
+        inside = [(_apart(folder, start, end), _day_of(folder.newest) - _day_of(folder.oldest), folder.id, folder)
+                  for folder in by_day.get(start.date(), ()) if _day_of(folder.newest) >= end.date()]
+        homes.append(min(inside)[3] if inside else None)
     return homes
+
+
+def _apart(folder, start, end):
+    """The time between a folder's photos (its oldest to newest Date Taken, as the library spells them) and a span (local,
+    naive), none when they overlap."""
+    oldest = datetime.datetime.strptime(folder.oldest[:19], _TAKEN)
+    newest = datetime.datetime.strptime(folder.newest[:19], _TAKEN)
+    return max(oldest - end, start - newest, datetime.timedelta(0))
 
 
 def _day_of(taken):
