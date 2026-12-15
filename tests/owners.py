@@ -285,6 +285,12 @@ SCENARIOS = {
             "header in its style, its buttons, people and photos by day in three columns, a photo the slideshow, "
             "Download the ZIP; a viewer sees no drafts; a reply after another tab is not drawn; another library is "
             "another page."),
+    "V52": ("views", "The owner gathers a wedding and the guests' shots from outside its window are offered as folders: "
+            "an afternoon from three guests is one new folder said in the gathering's zone, five photos from one "
+            "person nothing (one person by drop and by Google is one), an afternoon inside a folder's days that "
+            "folder's, of an event's shape, of two the one taken nearest; a "
+            "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
+            "never; another library's gathering refused."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -404,6 +410,11 @@ SCENARIOS = {
             "stranger then sees them; two Update presses at once are one after the other; a link revoked from the list "
             "or whose collection was deleted while its sheet is open is told ended; a viewer is told to ask the admin; "
             "the Public links list revokes a link and greys the ended."),
+    "I38": ("apps", "The owner sets the Google and Microsoft clients on this PC and connects their own two Google "
+            "accounts and a relative's OneDrive, picked at the service; signing one in again as another account is "
+            "refused and keeps it; a token revoked at the service makes it 'needs sign in'; removing one revokes it at "
+            "Google and drops its token; a replayed callback stores nothing; the public door answers none of it; no "
+            "reply carries a token, a code or a secret."),
     "I37": ("apps", "A stranger opens an album's link: published unlisted or with a passcode it has one live link; a "
             "photo hidden after publishing drops at once, a folder's new photo appears, an item past the end is 404; its "
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
@@ -544,6 +555,7 @@ _SCENARIO_FILES = {
             "scenario-opening-a-public-link"),
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "I37": "test_a_stranger_opens_an_albums_link",
+    "I38": "test_connecting_accounts",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -613,6 +625,7 @@ _SCENARIO_FILES = {
     "V49": "scenario-publishing-an-album",
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
+    "V52": "test_out_of_window_shots_are_offered_a_folder",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -816,6 +829,7 @@ _SIZES = {
     ),
     "sqlite": (
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
+        "test_out_of_window_shots_are_offered_a_folder "
         "test_a_clip_is_matched_on_its_best_frame "
         "test_a_file_of_no_format_the_library_reads_is_listed_and_refused test_a_machine_without_a_card "
         "test_a_person_count_reads_only_their_photos test_a_share_that_drops_mid_walk test_a_share_that_wakes "
@@ -941,7 +955,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

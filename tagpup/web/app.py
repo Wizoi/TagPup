@@ -30,7 +30,7 @@ from flask import Flask, Response, abort, g, request
 from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.logs import REQUESTS
-from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, face_routes, faces_page_routes, folder_routes, history_routes,
+from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, connected_routes, face_routes, faces_page_routes, folder_routes, history_routes,
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
                         roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
                         taxonomy_routes, usage_routes, workbench_routes,
@@ -171,6 +171,9 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(collections_routes.routes)
     app.register_blueprint(album_routes.routes)
     app.register_blueprint(share_routes.admin)
+    if not public:
+        # Connected accounts: this PC's and the private door's, never the public door's (docs/plans/event-gathering.md).
+        app.register_blueprint(connected_routes.routes)
     if door == security.LOCAL_DOOR or public:
         # A public link's page and pictures: at the public door, and at this PC to preview; never the private address.
         app.register_blueprint(share_routes.public)
@@ -296,9 +299,12 @@ def _gzip_big_json(response):
 
 def _as_sent():
     """The request as the browser sent it, library and all: the middleware has taken
-    the library off the path by now. A sign-in route's query is left off: a provider's
-    callback carries its one-use code and state there; a public link's token is <hidden> (share_routes.as_logged)."""
-    sent = request.path if request.path.startswith("/api/signin/") else request.full_path.rstrip("?")
+    the library off the path by now. A sign-in route's query is left off, and a connected account's callback's: a
+    provider's callback carries its one-use code and state there; a public link's token is <hidden>
+    (share_routes.as_logged)."""
+    path = request.path
+    no_query = path.startswith("/api/signin/") or (path.startswith("/api/connected/") and path.endswith("/callback"))
+    sent = path if no_query else request.full_path.rstrip("?")
     return "%s %s" % (request.method, request.script_root + share_routes.as_logged(sent))
 
 
