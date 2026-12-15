@@ -38,7 +38,6 @@ FOLDER = "@Pictures/2026/2026-11-22 Harbour picnic"
 ADMIN = 1
 TAKEN_AT = "2026-11-22T20:04:05Z"
 TAKEN = "2026:11:22 15:04:05"
-DID = "xmp.did:2201"
 
 
 def a_scene(seed, size=(1200, 900)):
@@ -135,7 +134,7 @@ class Gathering(unittest.TestCase):
 
     def provenance(self, photo_id):
         return gather.read(self.path, lambda cur: cur.execute(
-            "SELECT contributor_id, photographer, document_id FROM provenance WHERE library = ? AND photo_id = ?"
+            "SELECT contributor_id, photographer FROM provenance WHERE library = ? AND photo_id = ?"
             " ORDER BY id", (LIBRARY, photo_id)).fetchall())
 
 
@@ -182,15 +181,15 @@ class TwoGuestsSendOnePhoto(Gathering):
             conn.execute("UPDATE candidates SET status = ?, imported_library = ?, imported_photo_id = 41 WHERE id = ?",
                          (gather.IMPORTED, LIBRARY, full_id))
             for sender in duplicates.senders(conn, full_id):
-                conn.execute("INSERT INTO provenance (library, photo_id, document_id, gathering_id, contributor_id,"
-                             " candidate_id, source, received_at, photographer) VALUES (?, 41, 'xmp.did:41', ?, ?, ?,"
+                conn.execute("INSERT INTO provenance (library, photo_id, gathering_id, contributor_id,"
+                             " candidate_id, source, received_at, photographer) VALUES (?, 41, ?, ?, ?,"
                              " ?, ?, ?)", (LIBRARY, self.gathering, sender.contributor_id, sender.candidate_id,
                                            sender.source, sender.received_at, sender.photographer))
         gather.write(self.path, imported)
         small_id, verdict, resolved = self.arrive(small_sender, self.held(scene, "small.jpg", (600, 450), 50))
         self.assertEqual((duplicates.NEAR, None, (), 0), (verdict.kind,) + tuple(resolved[:3]))
         self.assertEqual((gather.PENDING, full_id), self.candidate(small_id)[::5], "the owner decides on the copy")
-        self.assertEqual([(full_sender, 1, "xmp.did:41")], self.provenance(41), "nothing in the library replaced")
+        self.assertEqual([(full_sender, 1)], self.provenance(41), "nothing in the library replaced")
 
     def test_the_same_file_sent_twice_is_one_candidate_each_person_listed_once(self):
         scene = a_scene(7)
@@ -261,8 +260,7 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
         self.scene.save(photo_path, "JPEG", quality=90)
         conn = db.connect(self.library_path)
         try:
-            self.photo_id = photo_rows.add_indexed(conn, photo_path, {"EXIF:DateTimeOriginal": TAKEN,
-                                                                      "XMP-xmpMM:DocumentID": "xmp.did:2201"})
+            self.photo_id = photo_rows.add_indexed(conn, photo_path, {"EXIF:DateTimeOriginal": TAKEN})
             conn.commit()
         finally:
             conn.close()
@@ -278,10 +276,10 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
     def test_it_is_never_imported_again_and_its_sender_is_credited_once(self):
         marisol = self.sender("Marisol Venn", "google_picker")
         candidate_id, verdict, resolved = self.pick(marisol, "pick.jpg", "media-1", 3)
-        self.assertEqual((duplicates.IN_LIBRARY, self.photo_id), (verdict.kind, verdict.photo.photo_id))
+        self.assertEqual((duplicates.IN_LIBRARY, self.photo_id), (verdict.kind, verdict.photo))
         self.assertEqual((None, (candidate_id,), 1, ()), tuple(resolved))
         self.assertEqual((gather.DUPLICATE, None, self.photo_id), self.candidate(candidate_id)[:3])
-        self.assertEqual([(marisol, 0, DID)], self.provenance(self.photo_id))
+        self.assertEqual([(marisol, 0)], self.provenance(self.photo_id))
         self.assertEqual([], gather.read(self.path, lambda cur: gather.queue(cur, self.gathering)),
                          "nothing of it waits for review")
 
@@ -297,8 +295,8 @@ class AGooglePickOfAPhotoInTheLibrary(Gathering):
                          "a person is credited once, by any source")
         ines = self.sender("Ines Okafor")
         _, _, by_ines = self.pick(ines, "drop_ines.jpg", None, 0, comment=b"again")
-        self.assertEqual([(marisol, 0, DID), (theo, 0, DID), (ines, 0, DID)], self.provenance(self.photo_id),
-                         "the DocumentID the library holds, whichever earlier copy these bytes match")
+        self.assertEqual([(marisol, 0), (theo, 0), (ines, 0)], self.provenance(self.photo_id),
+                         "the library's photo, whichever earlier copy these bytes match")
 
     def test_a_library_that_cannot_be_read_stops_the_check(self):
         name, _, _ = self.held(self.scene, "pick.jpg")

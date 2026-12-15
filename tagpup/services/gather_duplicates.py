@@ -36,10 +36,8 @@ stack's larger original, so the larger is first, and stays pending (or as the ow
 owner keeps one or more (F6). One that is like two stacks joins them, under the larger of all.
 
 A sender of a duplicate of a photo the library has (the library's own, or the one a kept candidate became) is added to
-that photo's provenance, never as its photographer, once a person (their person id, else the contributor), with the
-DocumentID in_library read of the photo (none when in_library did not find it: a copy of an imported candidate of no
-Date Taken); the senders of a candidate not yet imported are the import's to write (`senders`: the kept one's the
-photographer).
+that photo's provenance, never as its photographer, once a person (their person id, else the contributor); the
+senders of a candidate not yet imported are written by its import through `senders` (the kept one's the photographer).
 
 How it fails: two arrivals at once are settled one at a time (`settle`, one IMMEDIATE transaction of the gather file),
 each only against the candidates added before it, so two copies settled in either order make one stack; a candidate
@@ -71,9 +69,7 @@ SAME_FILE, IN_LIBRARY, NEAR, NEW, SETTLED = "same file", "in library", "near", "
 #: A decoded picture's measure: its upright size, its signature (8 bytes) and its fingerprint's hash
 #: (images.fingerprint, under images.FINGERPRINT_KEY; None when not taken).
 Picture = collections.namedtuple("Picture", "width height signature fingerprint")
-#: A photo of the library: its id and the DocumentID its row holds (None: none).
-LibraryPhoto = collections.namedtuple("LibraryPhoto", "photo_id document_id")
-#: check's answer: `kind`, the stack's kept candidates it joins (SAME_FILE, NEAR), the library's photo (IN_LIBRARY).
+#: check's answer: `kind`, the stack's kept candidates it joins (SAME_FILE, NEAR), the library's photo id (IN_LIBRARY).
 Verdict = collections.namedtuple("Verdict", "kind candidates photo")
 #: What resolve changed: the kept candidate (None: the library's photo is kept, or none), the ids it marked
 #: DUPLICATE, the provenance rows it added, and the ids whose stack it set (a near match).
@@ -118,7 +114,7 @@ def seen(cur, library, source, account_id, remote_id):
 
 
 def in_library(library_path, fingerprint, taken):
-    """The LibraryPhoto of the library at `library_path` whose fingerprint row is `fingerprint` (a Picture's: the hash
+    """The id of the photo of the library at `library_path` whose fingerprint row is `fingerprint` (a Picture's: the hash
     of the file's upright decode) and that was taken within NEAR_SECONDS of `taken` (the file's Date Taken as the library
     spells it, dates.date_taken), or None; None at once for no fingerprint (a clip) or no Date Taken. A library that
     cannot be read raises."""
@@ -127,9 +123,8 @@ def in_library(library_path, fingerprint, taken):
     at = datetime.datetime.strptime(taken[:19], _TAKEN)   # every live taken is so spelled (2026-12-15)
     start = (at - datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN)
     end = (at + datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN) + "~"   # its offset sorts before "~"
-    row = db.read_with_connection(library_path, lambda cur: photo_fingerprints.taken_with(
+    return db.read_with_connection(library_path, lambda cur: photo_fingerprints.taken_with(
         cur, (images.FINGERPRINT_KEY, fingerprint), start, end))
-    return LibraryPhoto(*row) if row else None
 
 
 def _root(cur, row):
@@ -141,7 +136,7 @@ def _root(cur, row):
 
 def check(cur, candidate_id, its_picture, library_photo, picture_of):
     """What the candidate `candidate_id` duplicates: a Verdict, read only, against the candidates added before it.
-    `its_picture` is its Picture (None: no picture, a clip); `library_photo` what in_library found of it (None: none);
+    `its_picture` is its Picture (None: no picture, a clip); `library_photo` the photo id in_library found of it (None: none);
     `picture_of({candidate id: held name})` gives {candidate id: Picture or None} of the earlier candidates taken near it,
     decoded from the holding area. A candidate not pending is SETTLED: another's arrival settled it. NEAR names the
     stacks it joins by a member each (a duplicate's kept one); a duplicate of the library's photo is in no stack."""
@@ -194,10 +189,10 @@ def resolve(conn, candidate_id, verdict):
     if verdict.kind in (NEW, SETTLED) or row.status != gather.PENDING:
         return Resolved(None, (), 0, ())
     if verdict.kind == IN_LIBRARY:
-        photo = verdict.photo
-        if not store.mark_in_library(conn, candidate_id, photo.photo_id):
+        photo_id = verdict.photo
+        if not store.mark_in_library(conn, candidate_id, photo_id):
             return Resolved(None, (), 0, ())
-        credited = store.credit(conn, row.library, photo.photo_id, photo.document_id, row)
+        credited = store.credit(conn, row.library, photo_id, row)
         return Resolved(None, (candidate_id,), credited, ())
     if verdict.kind == NEAR:
         members = store.stacked_with(conn, verdict.candidates + (candidate_id,))
@@ -211,8 +206,8 @@ def resolve(conn, candidate_id, verdict):
         store.give_review(conn, kept.id, row.tags, row.caption)
     store.mark_duplicate(conn, candidate_id, kept.id)
     credited = 0
-    if kept.status == gather.IMPORTED:   # in_library did not find its photo (no Date Taken): no DocumentID read
-        credited = store.credit(conn, kept.imported_library, kept.imported_photo_id, None, row)
+    if kept.status == gather.IMPORTED:   # in_library did not find its photo: one of no Date Taken
+        credited = store.credit(conn, kept.imported_library, kept.imported_photo_id, row)
     return Resolved(kept.id, (candidate_id,), credited, ())
 
 

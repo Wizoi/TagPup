@@ -102,7 +102,7 @@ def mark_duplicate(conn, candidate_id, kept_id):
                  (gather.DUPLICATE, kept_id, candidate_id))
 
 
-def credit(conn, library, photo_id, document_id, sender):
+def credit(conn, library, photo_id, sender):
     """Add the Candidate `sender`'s sender to the provenance of the photo `photo_id` of `library`, not as its
     photographer, once a person: by their person id, else (a name typed at the drop page) by the contributor. 1 when
     added, 0 when they were there."""
@@ -110,9 +110,9 @@ def credit(conn, library, photo_id, document_id, sender):
                     " WHERE v.library = ? AND v.photo_id = ? AND (v.contributor_id = ? OR p.person_id = ?)",
                     (library, photo_id, sender.contributor_id, sender.person_id)).fetchone():
         return 0
-    conn.execute("INSERT INTO provenance (library, photo_id, document_id, gathering_id, contributor_id, candidate_id,"
-                 " source, remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                 (library, photo_id, document_id, sender.gathering_id, sender.contributor_id, sender.id, sender.source,
+    conn.execute("INSERT INTO provenance (library, photo_id, gathering_id, contributor_id, candidate_id,"
+                 " source, remote_id, original_name, received_at, photographer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                 (library, photo_id, sender.gathering_id, sender.contributor_id, sender.id, sender.source,
                   sender.remote_id, sender.original_name, sender.created_at))
     return 1
 

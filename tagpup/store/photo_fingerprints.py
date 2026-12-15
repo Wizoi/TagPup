@@ -163,13 +163,14 @@ def of_path(conn, photo_path):
 
 
 def taken_with(cur, fingerprint, start, end):
-    """(id, DocumentID) of the first photo taken from `start` to before `end` (its taken, as the library spells it)
+    """The id of the first photo taken from `start` to before `end` (its taken, as the library spells it)
     whose row is `fingerprint` (key, hash), or None: what an event gathering's duplicate check asks of the library
     (tagpup.services.gather_duplicates). By idx_photos_taken, then each row by its photo's id: the table has no index
     by hash (a photo of no Date Taken is not found so: 74 on photo_index, 2026-12-15, decided)."""
-    return cur.execute("SELECT p.id, p.document_id FROM photos p JOIN photo_fingerprints f ON f.photo_id = p.id"
-                       " WHERE p.taken >= ? AND p.taken < ? AND f.key = ? AND f.hash = ? ORDER BY p.id LIMIT 1",
-                       (start, end, fingerprint[0], bytes(fingerprint[1]))).fetchone()
+    row = cur.execute("SELECT p.id FROM photos p JOIN photo_fingerprints f ON f.photo_id = p.id"
+                      " WHERE p.taken >= ? AND p.taken < ? AND f.key = ? AND f.hash = ? ORDER BY p.id LIMIT 1",
+                      (start, end, fingerprint[0], bytes(fingerprint[1]))).fetchone()
+    return row[0] if row else None
 
 
 def put(conn, photo_id, key, hash):
