@@ -30,6 +30,7 @@ Domains: Data (the new tables), Files (holding area, import, duplicates, Takeout
 | Video in review | poster frame, play on hover or tap, "compressed copy" label | Media | new over existing frames |
 
 Steady-state writer: imported files are ordinary files in the event folder; the watcher, folder sync and index keep them right as any other. Provenance rows follow a moved file as the photo row does.
+Gather schema: it freezes as version 1 at its first install; after that every change to it is an `_UPGRADES` step (tagpup/store/gather.py).
 One-offs: none.
 How it fails (each unit's brief names its own): a drop upload cut off half way (chunked, resumable, nothing in holding until whole); two uploads of the same file at once (hash claim); a Google session whose 60 minutes run out mid-download (the rest re-picked, said); a token revoked at the service (the account shows "sign in again"); the event folder renamed outside the app while its gathering is open (no folder id exists: the gathering keys the folder by library and row form, as a collection does; an import that finds it gone refuses with a sentence and the owner points the gathering at the folder again, F1 finding B-1); import while the sync job walks (waits its turn, said); the share away during import (nothing half written; retried).
 
@@ -47,7 +48,7 @@ Cuts (one domain each, worker brief cites `Plan: docs/plans/event-gathering.md`,
 | G1 | Connected accounts | Integration | ~300 | F1 | 2 |
 | T1 | Takeout reader (JSON pairing, Exif wins) | Files | ~400 | F1 | 2 |
 | G4 | Connected accounts page in Settings (list, add several per service, sign in again, remove) | Views | ~250 | G1 contract | 3 |
-| F5 | Routes and fetch job | Integration | ~350 | F2, F3 | 3 |
+| F5 | Routes and fetch job. Its brief states which sources give a compressed copy a taken_at matching the original's (F3 finds a near copy only within 2 s of it). | Integration | ~350 | F2, F3 | 3 |
 | F6 | Desktop review queue | Views | ~700 | F5 contract | 3 |
 | F7 | Phone review queue | Views | ~400 | F5 contract | 3 |
 | F8 | Video in review | Media | ~200 | F2 | 3 |
