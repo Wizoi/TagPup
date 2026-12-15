@@ -1,0 +1,12 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-15 event gathering F2 | low: the import writes no sender into the file: the library's own writer owns no creator, credit or source field (fields.PHOTO_WRITES: tags, title, date, rotate, name, caption), so a file's provenance is its gather-file rows and the name it was sent under (PreservedFileName) alone. user action: every import. Question for the owner: is a sender written into the file (a new owned XMP field, a change to the writer and its oracle check), or are the rows enough? | open: question |
+| B-2 | 2026-12-15 event gathering F2 | low: an approved caption on a photo holding no title of its own is not written (tagging.CAPTION_NEEDS_TITLE: it would be shown as the title), nor a video's (fields.CLIP_WRITES): each is said as a skip and kept in the candidate row; candidates have no title column, so the review (F6) cannot give one. user action: approve a received photo with a caption. Question: write such a caption as the title, add a title to review, or keep saying it? | open: question |
+| B-3 | 2026-12-15 event gathering F2 | low: the import's write of tags, caption and sent name is journaled as "save photo" (undone as a save): a change kind of its own needs a row in tagpup/services/journal.py UNDO_CHECKS and tests/undo_kinds.py, files outside this branch. user action: every import shows in History as a save. | open: main session's choice |
+| B-4 | 2026-12-15 event gathering F2 | low: a copy into a folder on a share that hangs without raising holds file_changes.exclusively until Windows gives up on the write (no deadline on a copy of many MB); a share that drops with an error is handled (the rest stay approved, the part removed). user action: the share drops mid-copy without an error. | open |
+| B-5 | 2026-12-15 event gathering F2 | low: decided: the import's SQL is a new store module, tagpup/store/gather_imports.py, not functions added to tagpup/store/gather.py, so the five wave-2 workers do not edit one file; a held file's name is its SHA-256, so "still wanted" is asked of candidates_by_hash and every source must take in through gather_import.take_in. live: 0 (new feature) | decided: one store module per concern over the gather file; take_in is the one entry point |
