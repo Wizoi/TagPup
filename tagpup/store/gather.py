@@ -19,7 +19,8 @@ What each table holds (wave 2 adds functions over them, never tables):
 - `gatherings`: one event folder, named as the library holds the folder's row (`library` the library's file key,
   Library.file_key; `folder` its row form, tagpup.store.roots.to_row, compared as the library compares paths). The
   library keeps no folder id that outlives a rename (its `folders` rows are derived and renumbered), so a renamed folder
-  is not followed by this row yet: a question the plan's "follows the folder's id" leaves open. The window is two UTC
+  is not followed: an import finding the folder gone refuses with a sentence, and the owner points the gathering at
+  the folder again (main session, 2026-12-15). The window is two UTC
   instants and the zone it was set in (an IANA name); the sources switched on are `gathering_sources`; the drop link's
   token is kept only as its SHA-256, its passcode only as a hash. `created_by` is the accounts file's people.id.
 - `contributors`: who sent into a gathering: an account's person (`person_id`), or a name typed at the drop page, by
