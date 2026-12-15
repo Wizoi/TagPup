@@ -35,6 +35,8 @@ import dataclasses
 import datetime
 import json
 import os
+import posixpath
+import pathlib
 import re
 import tarfile
 import zipfile
@@ -255,10 +257,10 @@ def _sidecar_of(folder, name, where, data):
 def _inside(member):
     """A path in a part (an archive's member names and _Folder's are spelled with "/"), the leading `Takeout/` left
     out: the parts and a folder unpacked from them agree."""
-    parts = [piece for piece in member.split("/") if piece]
+    parts = [piece for piece in pathlib.PurePosixPath(member).parts if piece != "/"]
     if parts and parts[0].lower() == "takeout":
         parts = parts[1:]
-    return "/".join(parts)
+    return posixpath.join(*parts) if parts else ""
 
 
 class _Part:
@@ -298,7 +300,7 @@ class _Folder(_Part):
                 yield member, entry.stat().st_size, None, data
 
     def crc(self, member):
-        path = os.path.join(self.path, *member.split("/"))
+        path = os.path.join(self.path, *pathlib.PurePosixPath(member).parts)
         stamp = shares.stamp_of(path)
         why = shares.not_stamped(stamp)
         if why:
@@ -310,7 +312,7 @@ class _Folder(_Part):
 
     def copied(self, members, work, reading):
         for member in members:
-            yield member, os.path.join(self.path, *member.split("/"))
+            yield member, os.path.join(self.path, *pathlib.PurePosixPath(member).parts)
 
 
 def _copy(source, target):
@@ -441,7 +443,7 @@ class Reading:
         for part in self._parts:
             for member, size, crc, data in part.listed(self):
                 inside = _inside(member)
-                folder, _, name = inside.rpartition("/")
+                folder, name = posixpath.split(inside)
                 where = "%s: %s" % (part.name, member)
                 if data is None:
                     entries.append(_Entry(part, member, folder, name, size, crc))
@@ -493,7 +495,7 @@ class Reading:
             for copies in by_crc.values():
                 if len(copies) < 2:
                     continue
-                copies.sort(key=lambda each: (not YEAR_FOLDER.match(each.folder.rpartition("/")[2]),
+                copies.sort(key=lambda each: (not YEAR_FOLDER.match(posixpath.basename(each.folder)),
                                               each.sidecar is None))
                 kept = copies[0]
                 kept.copies = copies
@@ -563,8 +565,8 @@ class Reading:
                 width = height = 0
             width, height = (width, height) if width and height else (None, None)
         copies = entry.copies or [entry]
-        albums = sorted({copy.folder.rpartition("/")[2] for copy in copies
-                         if not YEAR_FOLDER.match(copy.folder.rpartition("/")[2])})
+        albums = sorted({posixpath.basename(copy.folder) for copy in copies
+                         if not YEAR_FOLDER.match(posixpath.basename(copy.folder))})
         own = car is not None and not entry.borrowed
         original, _, edited = _key(entry.name)
         return Item(
