@@ -28,6 +28,7 @@ class DropServer {
         this.kept = new Map();   // what each file's name holds once taken
         this.mostOpen = 0;
         this.atOnce = 3;         // drop.OPEN_A_GUEST, told in /drop/data as at_once
+        this.dataStatus = null;  // /drop/data answered with this status instead (503 an update, 429 the guess limit)
         this.busyBegins = 0;     // begins answered 429 before one is let in
         this.loseAnswer = null;  // (name, offset): that part is kept, its answer lost to the network
         this.closeAfter = null;  // (name, offset): the link closes once that part is kept
@@ -48,6 +49,7 @@ class DropServer {
         const rest = where.pathname.replace(/^\/s\/Zx9_-token\/drop\/?/, '');
         this.asked.push(`${method} ${rest}${where.search}`);
         if (method === 'POST') assert.equal(options.headers['X-TagPup'], '1', 'a POST at the remote door says it is a page\'s');
+        if (rest === 'data' && this.dataStatus) return this.reply(this.dataStatus, { success: false, error: 'Not now.' });
         if (rest === 'data') return this.closed ? this.reply(410, { error: 'This link has ended.' })
             : this.reply(200, { success: true, passcode: true, closes_at: '2026-12-31T23:59:59Z', chunk: CHUNK, most_bytes: 2 ** 31, at_once: this.atOnce });
         if (this.closed) return this.reply(410, { success: false, error: 'This link has ended.' });
@@ -209,6 +211,21 @@ test('the page sends no more files at once than the server says one guest may', 
     assert.equal(server.mostOpen, 2);
     assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 3,
         'no begin asked for a place the server does not give');
+});
+
+test('a link opened while the server cannot answer says to open it again in a moment, not that it is gone', async (t) => {
+    for (const [status, title, said] of [
+        [503, 'This link cannot be reached right now', 'This link cannot be reached right now: open the link again in a moment.'],
+        [429, 'This link cannot be reached right now', 'This link cannot be reached right now: open the link again in a moment.'],
+        [404, 'This link no longer opens', 'This link no longer opens: ask the person who shared it for the new one.']]) {
+        const server = new DropServer();
+        server.dataStatus = status;
+        const window = await openedPage(t, server);
+        const $ = id => window.document.getElementById(id);
+        assert.deepEqual([$('drop-ended').hidden, $('drop-ended-title').textContent, $('drop-ended-said').textContent],
+            [false, title, said], String(status));
+        assert.deepEqual(server.asked, ['GET data']);
+    }
 });
 
 test('the link closing mid-upload stops the file under way and says so; the files sent stay sent', async (t) => {

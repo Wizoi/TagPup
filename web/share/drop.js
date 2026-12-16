@@ -39,6 +39,7 @@ export const SENT = 'Sent.';
 export const CLOSED = 'This link has closed: ask the person who shared it.';
 export const GONE = 'This link no longer opens: ask the person who shared it for the new one.';
 export const ENDED = 'This link has ended: ask the person who shared it for a new one.';
+export const UNREACHABLE = 'This link cannot be reached right now: open the link again in a moment.';
 export const NOT_SENT_CLOSED = 'Not sent: the link closed.';
 export const COULD_NOT = 'This file could not be sent. Try it again.';
 const PASS_AGAIN = 'Waiting for the passcode.';
@@ -454,6 +455,7 @@ function start() {
             return;
         }
         if (reply.status === 410) return ended('This link has ended', ENDED);   // the page itself answered 410
+        if (reply.status === 503 || reply.status === 429) return ended('This link cannot be reached right now', UNREACHABLE);
         if (reply.status !== 200) return close(GONE);
         chunkSize = reply.told.chunk;
         atOnce = reply.told.at_once;
