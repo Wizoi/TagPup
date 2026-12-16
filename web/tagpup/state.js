@@ -239,11 +239,13 @@ export const state = {
     },
 
     // Collections (collections-page.js): whether it is open, `asked` the number of the ask whose reply counts, `reply` the
-    // collection open and `shown` how many of its photos' cards were asked; the panel's (collections-add.js): `panel.asked`
+    // collection open and `shown` how many of its photos' cards were asked, `order` the order it is asked in ('taken-desc',
+    // newest first, or 'taken'; this browser's choice) and `among` the item of its cloud it is narrowed to ({source, named})
+    // or null; the panel's (collections-add.js): `panel.asked`
     // the same for its read, `panelTimer` the wait for the clicks to settle, `listed` the person's collections last read and
     // `listedIn` the library they are of (null once a collection changes: read again); `adding` while the open photo's Add to
     // collection is out (open-photo-menu.js).
-    collections: { open: false, asked: 0, reply: null, shown: 0, panel: { asked: 0 }, panelTimer: null, listed: [], listedIn: null, adding: false },
+    collections: { open: false, asked: 0, reply: null, shown: 0, order: 'taken-desc', among: null, panel: { asked: 0 }, panelTimer: null, listed: [], listedIn: null, adding: false },
 
     // Albums (albums-page.js, album-page.js): whether it is open, `at` the address it shows, `view` which of its views
     // ('home', 'album', 'editor'), `asked` the number of the ask whose reply counts, `list` the Albums page's reply and

@@ -5,7 +5,10 @@
  * those others share with them, with the owner's name. One opened by a member offers Remove only on what they added,
  * and says whose it is and what they may do; anything someone other than the owner added says "Added by". One opened
  * shows its folders (live, one entry each: its photos are not listed again; one gone marked, with Remove) and the photos
- * added on their own (`held`) PAGE at a time, with Remove; Slideshow shows all of it, folders' photos too, and,
+ * added on their own (`held`) PAGE at a time, with Remove, newest first or, with Oldest first, oldest (by Date Taken; the
+ * choice kept in this browser), under the cloud of the people and keywords on its photos (cloud-item.js), each the larger
+ * the more photos it is on: one pressed shows only the photos holding it, its folders' too and its folder tiles put away
+ * (the server's `among`), the slideshow theirs; pressed again, or Show all, shows it all again; Slideshow shows all of it, folders' photos too, and,
  * to the admin of a collection shared publicly that now holds photos its link does not, how many with Update link. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
  * Each photo, on its tile and in its slideshow, has its own small menu (web/common/photo-menu.js): Download original, Copy
@@ -34,9 +37,18 @@ import { forgetHearts } from './favorite.js';
 import { can } from './common/me.js';
 import { publishAsAlbum } from './album-editor.js';
 import { albumsShown } from './common/features.js';
+import { cloudItem, cloudName, sameItem } from './cloud-item.js';
 
 const byId = (id) => document.getElementById(id);
 export const COLLECTIONS_HASH = '#collections';
+/** Where this browser keeps the order a collection open is shown in: one of ORDERS (the server's spellings). */
+const ORDER_KEY = 'tagpup.collections.order';
+const ORDERS = ['taken-desc', 'taken'];
+
+/** The photos a collection open lists, and its slideshow shows: those holding the item it is narrowed to, else all. */
+const shownIds = (reply) => reply.among || reply.ids;
+/** The photos it lists as tiles: those holding the item, else the ones added on their own (a folder is its tile). */
+const listedIds = (reply) => reply.among || reply.held;
 
 /** POST `body` to /api/collections/<verb> (collections-calls.js): the panel's list, and which photos are hearted
  * (favorite.js: an add into Favorites, a rename or a delete of it, a photo taken out), are read again after. */
@@ -103,13 +115,58 @@ function heading(title, reply, meta = '') {
     byId('collections-meta').textContent = reply ? [heldSaid(reply), whoseSaid(reply)].filter(Boolean).join(' · ') : meta;
     byId('collections-back').hidden = !reply;
     byId('collections-share').hidden = !(reply && reply.role === 'owner');
-    byId('collections-slideshow').hidden = !(reply && reply.ids.length);
+    byId('collections-slideshow').hidden = !(reply && shownIds(reply).length);
+    byId('collections-order').hidden = !reply;
+    drawOrder();
+    drawCloud(reply);
     byId('collections-more').hidden = true;
     byId('collections-list').classList.toggle('collections-photos', Boolean(reply));
     // The server counts it from the photos it has just resolved (share_links.of_collection): no read of its own.
     const fresh = reply && reply.link && reply.link.new && maySharePublicly() ? reply.link.new : 0;
     byId('collections-shared').hidden = !fresh;
     byId('collections-shared-said').textContent = fresh ? `${fresh.toLocaleString()} new photos since you shared.` : '';
+}
+
+/** The order pressed: the one the collection open is asked in. */
+function drawOrder() {
+    document.querySelectorAll('#collections-order [data-order]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.order === state.collections.order));
+    });
+}
+
+/** The collection open asked again in `order`, as many photos shown as were, and the choice kept. */
+function reorder(order) {
+    if (!ORDERS.includes(order) || order === state.collections.order) return Promise.resolve();
+    state.collections.order = order;
+    window.localStorage.setItem(ORDER_KEY, order);
+    drawOrder();
+    const { reply, shown } = state.collections;
+    return reply ? openCollection(reply.id, Math.max(shown, PAGE)) : Promise.resolve();
+}
+
+/** The collection open narrowed to a cloud item (`among`, {source, named}), or all of it again (null). */
+function narrow(among) {
+    state.collections.among = among;
+    return openCollection(state.collections.reply.id);
+}
+
+/** The cloud of the collection open (none on the list): each item by how many of its photos it is on. */
+function drawCloud(reply) {
+    const items = reply && reply.cloud ? reply.cloud.items : [];
+    const among = reply ? state.collections.among : null;
+    byId('collections-cloud').hidden = !items.length && !among;
+    const all = byId('collections-cloud-all');
+    all.hidden = !among;
+    all.textContent = among ? `Only ${among.named} (${(reply.among || []).length.toLocaleString()}) · Show all` : '';
+    const top = Math.max(0, ...items.map(item => item.count));
+    replaceContent(byId('collections-cloud-items'), ...items.map(item => {
+        const pressed = sameItem(among, item.source);
+        return cloudItem(item, {
+            pressed, weight: top > 0 ? item.count / top : 0,
+            title: pressed ? 'Show every photo again' : `${item.tag}: ${item.count.toLocaleString()} of these photos; show only these`,
+            press: () => narrow(pressed ? null : { source: item.source, named: cloudName(item) }),
+        });
+    }));
 }
 
 /** Update link of the collection open, and the collection read again. */
@@ -192,8 +249,8 @@ function showInItsFolder(card) {
 /** What a photo's menu adds here, on its tile and in the slideshow. */
 const MORE = Object.freeze([{ words: 'Open its folder in TagPup', glyph: () => icon('folder'), act: showInItsFolder }]);
 
-/** Show the collection open from photo `at`. */
-const slideshowFrom = (reply, at) => openSlideshow(reply.ids, at, { label: reply.name, more: MORE });
+/** Show the collection open (its photos holding the item it is narrowed to) from photo `at`. */
+const slideshowFrom = (reply, at) => openSlideshow(shownIds(reply), at, { label: reply.name, more: MORE });
 
 /** "Added by Wren Holloway", for an item someone other than its owner added. */
 const addedBySaid = (name) => (name ? `Added by ${name}` : '');
@@ -209,7 +266,7 @@ function photoTile(card) {
     const { reply } = state.collections;
     return tile({
         name: card.title || '', count: addedBySaid(reply.added_by[card.id]), cover: watched(card, 4 / 3),
-        open: () => slideshowFrom(reply, Math.max(0, reply.ids.indexOf(card.id))),
+        open: () => slideshowFrom(reply, Math.max(0, shownIds(reply).indexOf(card.id))),
         // A photo there through a folder is not an item of its own: taking it out is the folder's Remove. A member takes
         // out only what they added (the server's `removable`).
         actions: [photoMenu(card, { more: MORE }), ...(reply.removable.includes(card.id)
@@ -217,12 +274,13 @@ function photoTile(card) {
     });
 }
 
-/** The next PAGE photos added on their own (`held`) of the collection open, appended: true when they were; a failure says
- * so and offers Show more again. A folder's photos are its tile's, not listed here. */
+/** The next PAGE photos added on their own (`held`) of the collection open, or of those holding the item it is narrowed
+ * to, appended: true when they were; a failure says so and offers Show more again. A folder's photos are its tile's, not
+ * listed here unless narrowed. */
 function showMore() {
     const { reply, shown } = state.collections;
     const wanted = stillNewest(state.collections);
-    const ids = reply.held.slice(shown, shown + PAGE);
+    const ids = listedIds(reply).slice(shown, shown + PAGE);
     const more = byId('collections-more');
     more.hidden = true;
     if (!ids.length) return Promise.resolve(false);
@@ -230,7 +288,7 @@ function showMore() {
             if (!wanted()) return false;
             state.collections.shown = shown + ids.length;
             byId('collections-list').append(...cards.map(photoTile));
-            more.hidden = state.collections.shown >= reply.held.length;
+            more.hidden = state.collections.shown >= listedIds(reply).length;
             return true;
         }, err => {
             if (!wanted()) return false;
@@ -243,14 +301,22 @@ function showMore() {
 /** Pages of photos until `wanted` are shown, or all, or a read fails or is overtaken. */
 const showUpTo = (wanted) => showMore().then(drawn => (drawn && state.collections.shown < wanted ? showUpTo(wanted) : null));
 
+/** What a collection open is asked: its id, the order chosen, and the cloud item it is narrowed to. */
+function openedAsked(id) {
+    const { order, among } = state.collections;
+    return `${openedPath(id)}&order=${order}${among ? `&among=${encodeURIComponent(JSON.stringify(among.source))}` : ''}`;
+}
+
 /** One collection open: its folders, then the photos added on their own a page at a time, `keep` of them at first (a page, or as many as were
- * shown before a Remove). */
+ * shown before a Remove); narrowed to a cloud item, the photos holding it alone. Another collection opened is not narrowed. */
 export function openCollection(id, keep = PAGE) {
-    return ask(openedPath(id), reply => {
+    if (!state.collections.reply || state.collections.reply.id !== id) state.collections.among = null;
+    return ask(openedAsked(id), reply => {
         heading(reply.name, reply);
         state.collections.shown = 0;
         if (!reply.ids.length && !reply.folders.length) say('Nothing in this collection yet.');
-        replaceContent(byId('collections-list'), ...reply.folders.map(folderTile));
+        else if (reply.among && !reply.among.length) say(`No photo in this collection has ${state.collections.among.named} now.`);
+        replaceContent(byId('collections-list'), ...(reply.among ? [] : reply.folders.map(folderTile)));
         return showUpTo(keep);
     });
 }
@@ -281,7 +347,13 @@ export function wireCollections() {
         if (asked && !state.collections.open) openCollections();
         else if (!asked && state.collections.open) closeCollections();
     };
+    const kept = window.localStorage.getItem(ORDER_KEY);
+    if (ORDERS.includes(kept)) state.collections.order = kept;
     byId('collections-back').addEventListener('click', askList);
+    document.querySelectorAll('#collections-order [data-order]').forEach(button => {
+        button.addEventListener('click', () => reorder(button.dataset.order));
+    });
+    byId('collections-cloud-all').addEventListener('click', () => narrow(null));
     byId('collections-more').addEventListener('click', () => showMore());
     byId('collections-update').addEventListener('click', updateOpen);
     byId('collections-share').addEventListener('click', () => share(state.collections.reply));
