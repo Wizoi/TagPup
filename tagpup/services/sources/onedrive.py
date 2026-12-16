@@ -140,7 +140,8 @@ def folders(data_folder, account_id, reference):
     are directly in it, more: whether it holds more than MOST_SHOWN children, only those counted}. Nothing is changed
     at Microsoft. Refused (a sentence) for a reference that is none or a connection not there or not Microsoft's; SignInAgain
     for one that needs signing in (a second 401 marks it so); NotFound for a folder not there or not this account's to see;
-    Unavailable when Microsoft does not answer or asks TagPup to wait."""
+    Unavailable when Microsoft does not answer or asks TagPup to wait (any other 4xx is NotFound: a refusal about the
+    folder)."""
     reference = checked(reference)
     connected_accounts.connection(data_folder, account_id, connected_accounts.MICROSOFT)
     asked = _Asker(data_folder, account_id)
@@ -210,10 +211,10 @@ class _Asker:
             marked = connected_accounts.connection(self.data_folder, self.account_id,
                                                    connected_accounts.MICROSOFT)["status"] == gather.NEEDS_SIGN_IN
             raise (SignInAgain if marked else Refused)(str(why)) from None
-        if status in (403, 404):
-            raise NotFound(NOT_THERE)
         if status == 429:
             raise Unavailable("Microsoft asked TagPup to wait")
+        if 400 <= status < 500:
+            raise NotFound(NOT_THERE)
         if status != 200 or answer is None:
             raise Unavailable("Microsoft answered %d" % status)
         return answer

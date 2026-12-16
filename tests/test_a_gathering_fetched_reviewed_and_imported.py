@@ -916,7 +916,8 @@ class TheOwnerTagsWhileReviewing(AGathering):
 class Drive(Services):
     """A OneDrive as Microsoft Graph answers it (tagpup.services.sources.onedrive): folders and files by id under a
     root and a Camera Roll, each folder's children a page of `$top` at a time; a download address only where `$select`
-    asks for none, as Graph gives one. `down` makes Graph not answer; `refusing` answers every token 401."""
+    asks for none, as Graph gives one. `down` makes Graph not answer; `refusing` answers every token 401; `answers`
+    {item id: status} answers an item that status instead."""
 
     ROOT, CAMERA = "AAAA!1", "AAAA!2"
 
@@ -925,7 +926,7 @@ class Drive(Services):
         self.nodes = {self.ROOT: {"name": "root", "parent": None, "folder": True},
                       self.CAMERA: {"name": "Camera Roll", "parent": "AAAA!3", "folder": True},
                       "AAAA!3": {"name": "Pictures", "parent": self.ROOT, "folder": True}}
-        self.asked, self.down, self.refusing, self.made = [], False, False, 10
+        self.asked, self.down, self.refusing, self.made, self.answers = [], False, False, 10, {}
 
     def folder_in(self, parent, name):
         self.made += 1
@@ -984,6 +985,8 @@ class Drive(Services):
         where = parts.path[len("/v1.0/me/drive/"):]
         node_id = (self.ROOT if where.startswith("root") else self.CAMERA if where.startswith("special/cameraroll")
                    else urllib.parse.unquote(where.split("/")[1]))
+        if node_id in self.answers:
+            return self.answers[node_id], {"error": {"code": "invalidRequest"}}
         if node_id not in self.nodes:
             return 404, {"error": {"code": "itemNotFound"}}
         if not where.endswith("/children"):
@@ -1092,6 +1095,15 @@ class TheOwnerChoosesAOneDriveFolder(AOneDrive):
         self.assertEqual(503, reply.status_code)
         self.assertIn("did not answer", reply.get_json()["error"])
 
+    def test_a_folder_microsoft_refuses_is_not_found_and_only_a_wait_is_a_503(self):
+        drive = self.services
+        party = drive.folder_in(drive.ROOT, "Harbour Day shared")
+        for status in (400, 403, 404, 405):
+            drive.answers[party] = status
+            self.assertEqual(onedrive.NOT_THERE, self.folders(404, folder=party)["error"], status)
+        drive.answers[party] = 429
+        self.assertIn("asked TagPup to wait", self.folders(503, folder=party)["error"])
+
     def test_a_chosen_folder_fetches_its_own_photos_and_videos_not_its_subfolders(self):
         drive = self.services
         party = drive.folder_in(drive.ROOT, "Harbour Day shared")
@@ -1179,3 +1191,38 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         self.assertEqual(4, len(drive.downloads), "nothing downloaded twice")
         again = [url for url in drive.asked[listed_before:] if "/children" in url]
         self.assertNotIn(onedrive.CAMERA_ROLL, again, "the Camera Roll is not listed again")
+
+    def stopped_after(self, items):
+        """The by-date source added, its fetch stopped after `items` came in."""
+        with mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        taken = []
+        original = gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= items)
+
+    def test_a_subfolder_deleted_after_a_stop_is_passed_over(self):
+        drive = self.services
+        first, second = drive.folder_in(drive.CAMERA, "A"), drive.folder_in(drive.CAMERA, "B")
+        for parent, name, shade in ((drive.CAMERA, "ONE.jpg", 40), (first, "TWO.jpg", 90), (second, "FOUR.jpg", 190)):
+            drive.file_in(parent, name, jpeg(self.sent, name, (shade, 60, 60)), "2026-11-22T10:00:00Z")
+        self.stopped_after(1)
+        for node in [each for each, node in drive.nodes.items() if each == first or node["parent"] == first]:
+            del drive.nodes[node]   # the owner deletes folder A in OneDrive
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(["FOUR.jpg", "ONE.jpg"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual("done", self.added()[0]["state"], "the folder gone, the walk went on to B and ended")
+
+    def test_an_account_with_no_camera_roll_is_told_to_choose_a_folder(self):
+        drive = self.services
+        del drive.nodes[drive.CAMERA]
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.NO_CAMERA_ROLL),
+                         (self.added()[0]["state"], self.added()[0]["said"]))
+        self.assertEqual("This OneDrive account has no Camera Roll: choose a folder instead.", gather_fetch.NO_CAMERA_ROLL)

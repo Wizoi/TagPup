@@ -69,6 +69,7 @@ AWAY = "%s: Fetch again later."
 LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
 REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
+NO_CAMERA_ROLL = "This OneDrive account has no Camera Roll: choose a folder instead."
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
 UNCHECKED = "candidates not yet checked for duplicates"
 
@@ -303,11 +304,15 @@ class _Run:
                 listed_again = True   # the next page's link ran out: the folder from its start, once
                 self.keep(page=None)
                 continue
-            self._no_item_of_its_own(status, lister)
-            if status != 200 or answer is None:
-                raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
+            if by_date and status == 404 and self.cursor.get("at") is None:
+                raise _SourceStopped(NO_CAMERA_ROLL)
+            gone = by_date and status == 404   # a folder under the Camera Roll deleted since it was listed: none to take
+            if not gone:
+                self._no_item_of_its_own(status, lister)
+                if status != 200 or answer is None:
+                    raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
             if by_date:
-                found, below, following = onedrive.dated(answer, *self.window)
+                found, below, following = ([], [], None) if gone else onedrive.dated(answer, *self.window)
                 walk = self.cursor.get("walk") or []
                 walk = walk + [folder for folder in below if folder not in walk]
             else:
