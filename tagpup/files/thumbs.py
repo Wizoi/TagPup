@@ -319,18 +319,26 @@ class TookTooLong(Unavailable):
     share), so nothing is remembered and it is tried again."""
 
 
-def poster(clip_path, tools, seconds=None):
+def poster(clip_path, tools, seconds=None, stop=None):
     """The thumbnail of the clip at `clip_path`: its poster frame (video_frames.poster), a JPEG no larger than SIZE on a
     side, upright. `tools` is what tagpup.config.locate_ffmpeg answered, with no problem. At most POSTER_RUNS at once
     in a process, within `seconds` (POSTER_SECONDS when None). Raises NoPoster for a file that gives no picture as it
     is, TookTooLong when the deadline passed, and Unavailable when it cannot be reached or read just now (a share
-    asleep, a file another program holds, ffmpeg that could not be started).
+    asleep, a file another program holds, ffmpeg that could not be started, or `stop` set: an Event that ends its wait
+    for its turn and its ffmpeg, a held clip let go).
 
     A process stopped while a poster is made (the server closed, Ctrl+C in the CLI) does not wait for its ffmpeg: the
     child is left to end by itself, which it does at once when it next writes to the pipe its parent no longer reads,
     or when a read of a share it is blocked in answers. Nothing is kept of it: an entry is written only after."""
-    with _poster_runs:
-        found = video_frames.poster(tools, clip_path, max_side=SIZE, seconds=POSTER_SECONDS if seconds is None else seconds)
+    while not _poster_runs.acquire(timeout=None if stop is None else video_frames.STOP_POLL):
+        if stop.is_set():
+            raise Unavailable("The video's picture could not be made just now (%s): try again in a moment."
+                              % video_frames.STOPPED.rstrip("."))
+    try:
+        found = video_frames.poster(tools, clip_path, max_side=SIZE, seconds=POSTER_SECONDS if seconds is None else seconds,
+                                    stop=stop)
+    finally:
+        _poster_runs.release()
     if found.pictures:
         return found.pictures[0]
     if found.whose == video_frames.THE_FILE:

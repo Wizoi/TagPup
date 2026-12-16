@@ -17,10 +17,12 @@ overwritten. A copy that fails part way -- a share that stops answering -- leave
 What is made of a held file for the review -- a clip's poster and the copy a browser plays (tagpup.services.held_clips)
 -- is the held file's: kept in `made/` under its name (made_path), never in a library folder, and removed with it. A
 read of a held file that runs a while (ffmpeg's, for that poster and copy) is made inside `reading`, which hands it a
-stop: `remove` stops every such read of the name, waits for it to end (Windows will not delete a file a program has
-open), refuses new ones meanwhile, then removes what was made of it and the file itself. So a clip released while it is
-converted ends its conversion, and nothing made of it is left. The reads of one process: a read in another process
-holding the file open makes `remove` raise the OSError Windows gives, and its caller's transaction is not committed.
+stop. `released` stops every such read of the names it is given, refuses new ones while it is held, and waits for them
+to end (Windows will not delete a file a program has open) for RELEASE_WAIT seconds at most: it is entered after the
+gather file's transaction that let the files go has committed, so nothing waits behind a read, and `remove` runs inside
+it, for the names whose reads ended. So a clip released while it is converted ends its conversion, and nothing made of it
+is left. A read that has not ended by then, or another program holding the file open (`remove` raises the OSError
+Windows gives), leaves the file in holding for its next release (tagpup.services.gather_import says it).
 
 Every look here is at the holding area, a folder of this PC's under the home, or at the import's own part file; the
 read of a file in a library folder (hash_of) is the shares owner's, bounded (tagpup.files.shares.file_pieces).
@@ -56,7 +58,11 @@ _HELD_NAME = re.compile(r"\A[0-9a-f]{64}\Z")
 
 _reads = threading.Condition()
 _reading = {}       # (paths.key of a holding area, held name): [the stop Event of each read of it under way]
-_removing = set()   # the same keys, while remove removes them
+_removing = {}      # the same keys: how many `released` hold them
+
+#: Seconds `released` waits, at most, for the reads it stopped to end: a conversion ends at its next progress line, a
+#: poster or ffprobe within a quarter of a second, a check of a converted copy's length within its own deadline.
+RELEASE_WAIT = 10
 
 
 class Part(NamedTuple):
@@ -126,31 +132,44 @@ def drop(path):
         pass
 
 
-def remove(folder, name):
-    """Remove the held file `name` from `folder`, and what was made of it (made_path), once every read of it under way
-    (reading) has been stopped and has ended: True when the held file was there. Raises the OSError of a removal that
-    failed (a program of another process holding it open), what was made of it removed first."""
-    key = (paths.key(folder), name)
+@contextlib.contextmanager
+def released(folder, names, wait=None):
+    """Stop every read under way (reading) of the held files `names` of `folder`, and refuse new ones while this is
+    held: it yields the names whose reads all ended within `wait` seconds (RELEASE_WAIT when None), which `remove` may
+    remove inside it; the others are still read (see the module). Entered outside any transaction: it waits."""
+    keys = {name: (paths.key(folder), name) for name in set(names)}
     with _reads:
-        _removing.add(key)
-        for stop in _reading.get(key, ()):
-            stop.set()
-        while _reading.get(key):
-            _reads.wait()
+        for key in keys.values():
+            _removing[key] = _removing.get(key, 0) + 1
+            for stop in _reading.get(key, ()):
+                stop.set()
+        _reads.wait_for(lambda: not any(_reading.get(key) for key in keys.values()),
+                        timeout=RELEASE_WAIT if wait is None else wait)
+        ended = sorted(name for name, key in keys.items() if not _reading.get(key))
     try:
-        made = made_path(folder, name, PLAYABLE)
-        for path in (made_path(folder, name, POSTER), made_path(folder, name, POSTER) + PART_SUFFIX, made,
-                     clip_convert.temp_of(made)):
-            drop(path)
-        try:
-            os.remove(path_of(folder, name))
-        except FileNotFoundError:
-            return False
-        return True
+        yield ended
     finally:
         with _reads:
-            _removing.discard(key)
+            for key in keys.values():
+                _removing[key] -= 1
+                if not _removing[key]:
+                    del _removing[key]
             _reads.notify_all()
+
+
+def remove(folder, name):
+    """Remove the held file `name` from `folder`, and what was made of it (made_path), inside `released` once it said
+    its reads ended: True when the held file was there. Raises the OSError of a removal that failed (a program of
+    another process holding it open), what was made of it removed first."""
+    made = made_path(folder, name, PLAYABLE)
+    for path in (made_path(folder, name, POSTER), made_path(folder, name, POSTER) + PART_SUFFIX, made,
+                 clip_convert.temp_of(made)):
+        drop(path)
+    try:
+        os.remove(path_of(folder, name))
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def made_path(folder, name, suffix):
@@ -167,8 +186,8 @@ def is_made(path):
 @contextlib.contextmanager
 def reading(folder, name):
     """A read of the held file `name` of `folder` that runs a while, made inside this: it yields a threading.Event that
-    `remove` sets to stop it (the read ends soon after; remove waits for it), or None when the file is not held, or is
-    being removed: then nothing is to be read. The `made/` folder is there for it to write in."""
+    `released` sets to stop it (the read ends soon after; released waits for it, a while), or None when the file is not
+    held, or is being released: then nothing is to be read. The `made/` folder is there for it to write in."""
     key = (paths.key(folder), name)
     stop = threading.Event()
     with _reads:

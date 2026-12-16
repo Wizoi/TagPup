@@ -163,11 +163,11 @@ class FramesOfAVideo(unittest.TestCase):
     def test_a_deadline_after_the_middle_keeps_the_middle(self):
         real, asked = video_frames._picture, []
 
-        def slow_after_one(ffmpeg, path, at, max_side, deadline, seconds):
+        def slow_after_one(ffmpeg, path, at, max_side, deadline, seconds, stop=None):
             asked.append(at)
             if len(asked) > 1:
                 return b"", (video_frames.TOO_LONG % seconds, video_frames.TOO_SLOW)
-            return real(ffmpeg, path, at, max_side, deadline, seconds)
+            return real(ffmpeg, path, at, max_side, deadline, seconds, stop)
 
         with mock.patch.object(video_frames, "_picture", slow_after_one):
             found = video_frames.poster(TOOLS, self.clip)

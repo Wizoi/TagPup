@@ -362,21 +362,24 @@ def length_of(tools, path):
     return max(ends) - start if ends else None
 
 
-def verified(tools, path, source, temp):
+def verified(tools, path, source, temp, stop=None):
     """None when the file at `temp` is the clip at `path` whose streams are `source` (video_frames.Streams of it), made
     whole: its picture H.264 and its sound AAC (or none, when the original has none), its length within DURATION_SLACK of
     the original's as its packets give it (length_of), and a picture of it decodes. Else why not, a sentence; the temp is
-    the caller's to remove."""
-    made = video_frames.streams(tools, temp, VERIFY_SECONDS)
+    the caller's to remove. `stop`, an Event: its ffprobe and its picture are ended by it (video_frames), and it is asked
+    before the read of the length, which only its own deadline bounds."""
+    made = video_frames.streams(tools, temp, VERIFY_SECONDS, stop=stop)
     if made.problem:
         return "its converted copy could not be read back (%s)" % made.problem
     if made.video != MADE_VIDEO or made.audio != (MADE_AUDIO if source.audio else None):
         return "its converted copy holds %s and %s, not %s and %s" % (made.video, made.audio, MADE_VIDEO,
                                                                        MADE_AUDIO if source.audio else "no sound")
+    if stop is not None and stop.is_set():
+        return STOPPED
     length = length_of(tools, path)
     if length is None or made.duration is None or abs(made.duration - length) > DURATION_SLACK:
         return "its converted copy is %s s long and the original %s s" % (_seconds(made.duration), _seconds(length))
-    shown = video_frames.frames(tools, temp, 1, seconds=VERIFY_SECONDS)
+    shown = video_frames.frames(tools, temp, 1, seconds=VERIFY_SECONDS, stop=stop)
     if not shown.pictures:
         return "no picture of its converted copy decodes (%s)" % shown.problem
     return None

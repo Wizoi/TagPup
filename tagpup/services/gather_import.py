@@ -31,7 +31,14 @@ off:
    (fields.CLIP_WRITES): either is said, kept in the candidate -- and its sent name as the name it had before
    (PreservedFileName), when it holds none.
 3. Ended: the candidate imported and its provenance written, in one transaction of the gather file, once its file
-   holds what it was to hold; the held file removed in that transaction when no other candidate wants it.
+   holds what it was to hold; the held file removed after it when no other candidate wants it (released).
+
+**Released** (release, and an import's end): the held files no candidate wants any more are removed after the gather
+file's transaction that let them go has committed, never inside it: their reads (a held clip's poster or conversion,
+tagpup.services.held_clips) are stopped and waited for a while (holding.released, bounded), and then each is removed in a
+write transaction of its own that asks again whether a candidate wants it -- an arrival of the same bytes meanwhile
+claims it in its own transaction, so it is kept. So an arrival never waits behind a read. A file still read past the
+bound, or held open by another program, is left in holding and said (STILL_READ); its next release removes it.
 
 Refused, nothing placed: a gathering of another library; a backfill (no folder) with no folder named; a folder the
 library does not hold; a folder not there (renamed or moved outside TagPup: the owner points the gathering at it again;
@@ -58,6 +65,9 @@ logger = logging.getLogger(__name__)
 
 #: The holding area's folder, beside the gather file.
 HOLDING = "holding"
+
+#: Logged when a held file no candidate wants could not be removed: still read past holding.RELEASE_WAIT, or held open.
+STILL_READ = "%d held file(s) let go are still being read or held open; they stay in holding until their next release."
 #: The change the import's write of tags, caption and sent name is in the library's journal: a save's, undone as one.
 OPERATION = "save photo"
 #: What the write reads of a photo, and of a clip (fields.asked_of_a_clip: a clip's write is of its tags and name).
@@ -156,14 +166,33 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
 
 
 def release(gather_path, candidate_ids, held_names=()):
-    """Remove the held files of `candidate_ids` (rejected or imported ones), and `held_names`, that no candidate wants
-    any more, in the gather file's write transaction: an arrival of the same bytes waits for it. The number removed."""
+    """Remove the held files of `candidate_ids` (rejected or imported ones, so recorded already), and `held_names`, that
+    no candidate wants any more (the module, Released). The number removed."""
+    names = gather.read(gather_path, lambda conn: gather_imports.held_names_of(conn, candidate_ids), []) + list(held_names)
+    return _released(gather_path, names)
+
+
+def _released(gather_path, names, settled=()):
+    """Remove the held files `names` that no candidate wants, `settled` aside (gather_imports.unwanted), once their reads
+    ended (holding.released), in a write transaction that asks it again (the module, Released). The number removed."""
+    if not names:
+        return 0
     folder = holding_folder(gather_path)
 
-    def work(conn):
-        unwanted = gather_imports.unwanted(conn, gather_imports.held_names_of(conn, candidate_ids) + list(held_names))
-        return sum(holding.remove(folder, name) for name in unwanted)
-    return gather.write(gather_path, work)
+    def work(conn, ended):
+        removed, left = 0, []
+        for name in gather_imports.unwanted(conn, ended, settled):
+            try:
+                removed += holding.remove(folder, name)
+            except OSError:
+                left.append(name)
+        return removed, left
+    with holding.released(folder, names) as ended:
+        removed, left = gather.write(gather_path, lambda conn: work(conn, ended)) if ended else (0, [])
+    still = len(set(names) - set(ended)) + len(left)
+    if still:
+        logger.warning(STILL_READ, still)
+    return removed
 
 
 # ---- importing ----
@@ -480,19 +509,20 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
 
 
 def _ended(gather_path, candidate, at):
-    """Step 3: the placed `candidate` imported with its provenance, and its held file and those of its duplicates (its
-    stack) removed in that transaction when no other candidate wants them. False when another import ended it first."""
+    """Step 3: the placed `candidate` imported with its provenance; then its held file and those of its duplicates (its
+    stack) released (_released). False when another import ended it first."""
     def work(conn):
         stack = gather_imports.duplicates_of(conn, candidate.id)
         became = gather_imports.imported(conn, candidate.id, at)
         if became is None:
-            return False
+            return None
         gather_duplicates.credit_import(conn, candidate.id, *became)
-        for name in gather_imports.unwanted(conn, [candidate.held_name] + [held for _id, held in stack],
-                                            settled=[each for each, _held in stack]):
-            holding.remove(holding_folder(gather_path), name)
-        return True
-    return gather.write(gather_path, work)
+        return stack
+    stack = gather.write(gather_path, work)
+    if stack is None:
+        return False
+    _released(gather_path, [candidate.held_name] + [held for _id, held in stack], settled=[each for each, _held in stack])
+    return True
 
 
 

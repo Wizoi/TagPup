@@ -4,7 +4,8 @@ into the holding area, never the event folder, and the import copies the origina
 not read again at every ask; a server stopped mid-conversion leaves no ffmpeg behind, and the next process converts
 the clip again; a moment's problem (no room, a temp another process holds, a file let go and sent again)
 is said once and made again at the next ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
-leaves nothing made of it. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
+leaves nothing made of it; a read that does not stop in time holds no arrival behind its release, the held file left
+until its next release. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
 the test's own (tests/test_gathered_files_imported_into_the_event_folder.AGathering).
 """
 import io
@@ -314,6 +315,77 @@ class AClipLetGoWhileItConverts(HeldClips):
                          (after.problem, after.poster, after.playable, after.under_way))
         self.assertEqual([], self.made())
         self.assertEqual([], [name for name in self.held() if name != holding.MADE])
+
+
+class AClipLetGoWhileItWaitsForAPoster(HeldClips):
+
+    def test_its_wait_ends_and_the_release_is_prompt(self):
+        candidate = self.take_in(self.sent_clip("VID_0106.mp4", MP4))
+        waiting = threading.Event()
+        turns = threading.Semaphore(0)   # every poster run taken: a grid of clips scrolled past
+        real = turns.acquire
+
+        def taking(*args, **kwargs):
+            waiting.set()
+            return real(*args, **kwargs)
+        turns.acquire = taking
+        with mock.patch.object(thumbs, "_poster_runs", turns):
+            self.ask(candidate, ".mp4", wait=None)
+            self.assertTrue(waiting.wait(WAIT))
+            gather.write(self.gather_path, lambda conn: conn.execute(
+                "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, candidate)))
+            began = time.monotonic()
+            removed = gather_import.release(self.gather_path, [candidate])
+            took = time.monotonic() - began
+
+        self.assertEqual(1, removed)
+        self.assertLess(took, 3)
+        self.assertEqual([], self.made())
+
+
+class AReadThatDoesNotStopInTime(HeldClips):
+
+    def test_its_release_holds_no_arrival_back_and_leaves_the_file_for_its_next_release(self):
+        candidate = self.take_in(self.sent_clip("VID_0104.mp4", MP4))
+        name = self.held_name(candidate)
+        reading, let_go = threading.Event(), threading.Event()
+        real = video_frames.streams
+
+        def deaf(*args, **kwargs):   # a read that does not hear its stop: an ffprobe blocked in a read
+            reading.set()
+            let_go.wait(WAIT)
+            return real(*args, **kwargs)
+        gather.write(self.gather_path, lambda conn: conn.execute(
+            "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, candidate)))
+        took = {}
+
+        def releasing():
+            began = time.monotonic()
+            took["removed"] = gather_import.release(self.gather_path, [candidate])
+            took["release"] = time.monotonic() - began
+        with mock.patch.object(video_frames, "streams", side_effect=deaf), \
+                mock.patch.object(holding, "RELEASE_WAIT", 1), \
+                self.assertLogs("tagpup.services.gather_import", "WARNING") as said:
+            self.ask(candidate, ".mp4", wait=None)
+            self.assertTrue(reading.wait(WAIT))
+            release = threading.Thread(target=releasing)
+            release.start()
+            began = time.monotonic()
+            self.take_in(self.sent_photo("IMG_0900.jpg"))
+            arrival = time.monotonic() - began
+            release.join(WAIT)
+            let_go.set()
+            self.ask(candidate, ".mp4")
+
+        self.assertLess(arrival, 0.9, "an arrival does not wait behind a read of a released file")
+        self.assertEqual(0, took["removed"])
+        self.assertLess(took["release"], 5)
+        self.assertEqual([gather_import.STILL_READ % 1], [record.getMessage() for record in said.records])
+        self.assertIn(name, self.held(), "left in holding")
+
+        self.assertEqual(1, gather_import.release(self.gather_path, [candidate]), "its next release removes it")
+        self.assertNotIn(name, self.held())
+        self.assertEqual([], self.made())
 
 
 if __name__ == "__main__":

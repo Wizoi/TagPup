@@ -33,8 +33,9 @@ index gives the poster of what is there and plays as it is, to where it stops. E
 said once and made again at the next ask: no room for the copy or its room unknown, the copy's temp held by another
 process or not begun, ffmpeg not started, stuck or past its deadline, a poster that took too long, the file no longer
 held (the same bytes may be sent again). A clip released while it is made has its ffmpeg stopped (holding.reading's stop:
-clip_convert kills its tree at its next progress line, a poster ends within its deadline), its release waiting for that,
-and nothing made of it kept. Interrupted part-way (the server closed, an update), what was made is whole or not there:
+clip_convert kills its tree at its next progress line, ffprobe and a poster's ffmpeg within a quarter of a second,
+video_frames), its release waiting for that a while (holding.released, after the gather file's transaction), and nothing
+made of it kept. Interrupted part-way (the server closed, an update), what was made is whole or not there:
 the poster renamed into place whole, the copy converted into a temp beside its name (clip_convert.temp_of) and renamed
 into place once verified; a temp a crash left is removed by the next making of that clip, or with the held file. After a
 restart the first ask finds the poster and the copy on the disk and makes only what is missing. Conversions run one at a
@@ -143,14 +144,14 @@ def _make(folder, name, extension, tools, making):
 
 def _made(folder, name, extension, tools, making, stop):
     source = holding.path_of(folder, name)
-    streams = video_frames.streams(tools, source)
+    streams = video_frames.streams(tools, source, stop=stop)
     if streams.problem:
         making.problem, making.again = streams.problem, streams.whose != video_frames.THE_FILE
         return
     poster = holding.made_path(folder, name, holding.POSTER)
     if not holding.is_made(poster):
         try:
-            picture = thumbs.poster(source, tools, seconds=thumbs.WARM_POSTER_SECONDS)
+            picture = thumbs.poster(source, tools, seconds=thumbs.WARM_POSTER_SECONDS, stop=stop)
         except thumbs.NoPoster as e:
             making.problem = NO_POSTER % e.problem
             return
@@ -202,7 +203,7 @@ def _converted(tools, source, copy, streams, stop):
                                        deadline=clip_convert.deadline_for(size))
         if problem:
             return _not_converted(problem), not clip_convert.the_files(problem)
-        problem = clip_convert.verified(tools, source, streams, temp)
+        problem = clip_convert.verified(tools, source, streams, temp, stop=stop)
         if problem:
             return _not_converted(problem + (clip_convert.removed(temp) or "")), True
         holding.keep_made_file(temp, copy)
