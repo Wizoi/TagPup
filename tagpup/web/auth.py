@@ -213,7 +213,7 @@ NEEDS = {
     # not registered at the public door. A Takeout's parts are this PC's paths (security.THIS_PC_ONLY).
     **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions"),
     **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/import /api/gather/sources/add "
-                   "/api/gather/sources/takeout /api/gather/sources/remove /api/gather/fetch", "POST"),
+                   "/api/gather/sources/remove /api/gather/fetch", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
     **_each(CONTRIBUTE, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
