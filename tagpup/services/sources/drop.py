@@ -55,7 +55,7 @@ from typing import NamedTuple
 
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.core import paths
-from tagpup.files import containers
+from tagpup.files import containers, images
 from tagpup.services import accounts, gather_import, link_tokens, share_links
 from tagpup.store import gather, gather_drop
 
@@ -87,9 +87,11 @@ CHUNKS_PER_LINK = accounts.Limit(200, 1.0, 0.0)
 #: An upload's files in its gathering's folder: what it was begun with, its bytes so far, and what became of it.
 META, PART, DONE = ".json", ".part", ".done"
 #: What a file is named by, for each kind its bytes tell (kind_of): the endings its sent name may keep, the first given to
-#: one whose name ends otherwise.
-ENDINGS = {"jpeg": (".jpg", ".jpeg"), "png": (".png",), "tiff": (".tif", ".tiff"), "mov": (".mov", ".mp4", ".m4v"),
-           "mp4": (".mp4", ".m4v", ".mov")}
+#: one whose name ends otherwise; the library's own (images.PHOTO_TYPES, VIDEO_TYPES), by the MIME type of each.
+_MP4, _MOV = ([ending for ending, mime in images.VIDEO_TYPES.items() if mime == wanted]
+              for wanted in ("video/mp4", "video/quicktime"))
+ENDINGS = dict({kind: tuple(ending for ending, mime in images.PHOTO_TYPES.items() if mime == containers.MIME_TYPES[kind])
+                for kind in ("jpeg", "png", "tiff")}, mov=tuple(_MOV + _MP4), mp4=tuple(_MP4 + _MOV))
 
 NO_GATHERING = "There is no such gathering."
 NO_LINK = "This gathering has no drop link: make one first."
@@ -435,8 +437,10 @@ def _done_again(data_folder, link, upload):
 
 
 def _append(part, held, data):
-    with open(part, "ab") as handle:   # unbounded: the home's own folder, not a photo's
+    """Write `data` at `held`, the end of the part (a new one at 0), cut back to `held` when the write fails."""
+    with open(part, "r+b" if held else "wb") as handle:   # unbounded: the home's own folder, not a photo's
         try:
+            handle.seek(held)
             handle.write(data)
             handle.flush()
         except BaseException:
