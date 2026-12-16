@@ -54,7 +54,7 @@ ALLOWED = {
     "/api/collections/remove": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/favorite": "a person's Favorites collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/members": "who a collection is shared with, in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
-    **{"/api/gather/" + name: "a gathering in the home's gather file and its holding area, never the library: no face, tag or photo" for name in ("create", "decide", "describe", "sources/add", "sources/takeout", "sources/remove",
+    **{"/api/gather/" + name: "a gathering in the home's gather file and its holding area, never the library: no face, tag or photo" for name in ("create", "decide", "describe", "finish", "sources/add", "sources/takeout", "sources/remove",
                                      "fetch")},
     "/api/albums/publish": "an album in the home's collections file (tagpup.services.albums), never the library: no face, tag or photo",
     "/api/albums/edit": "an album in the home's collections file (tagpup.services.albums), never the library: no face, tag or photo",

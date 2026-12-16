@@ -139,6 +139,9 @@ def fetch(library, data_folder, gathering_id, stopping):
     if row is None or row[1] != library.file_key:
         result.refuse("There is no such gathering in this library.")
         return result
+    if row[7] is not None:   # finished (tagpup.services.gatherings.finish): its held files let go, nothing fetched
+        result.refuse("This gathering is finished: nothing more is fetched into it.")
+        return result
     zone = row[5]
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:

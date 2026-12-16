@@ -15,7 +15,7 @@ from tagpup.store import gather
 #: A source's states (the contract's Source.state).
 WAITING, FETCHING, DONE, STOPPED = "waiting", "fetching", "done", "stopped"
 
-_GATHERING = "id, library, folder, window_start, window_end, zone, created_at"
+_GATHERING = "id, library, folder, window_start, window_end, zone, created_at, finished_at"
 _CANDIDATE = ("c.id, c.contributor_id, k.display_name, c.source, c.original_name, c.kind, c.size, c.width, c.height,"
               " c.taken_at, COALESCE(%s, 0), c.status, c.stack, c.duplicate_of, c.duplicate_of_photo_id, c.compressed,"
               " c.tags, c.title, c.caption, c.imported_photo_id" % gather._OUT_OF_WINDOW)
@@ -54,6 +54,19 @@ def counts(conn, gathering_id):
     found.update(conn.execute("SELECT status, COUNT(*) FROM candidates WHERE gathering_id = ? GROUP BY status",
                               (gathering_id,)).fetchall())
     return found
+
+
+def let_go(conn, gathering_id):
+    """The ids of the gathering's candidates its finish lets go of: rejected, duplicate and pending ones."""
+    return [row[0] for row in conn.execute(
+        "SELECT id FROM candidates WHERE gathering_id = ? AND status IN (?, ?, ?) ORDER BY id",
+        (gathering_id, gather.REJECTED, gather.DUPLICATE, gather.PENDING))]
+
+
+def finish(conn, gathering_id, at):
+    """Mark the gathering finished at `at`: True, or False when it was already."""
+    return conn.execute("UPDATE gatherings SET finished_at = ?, updated_at = ? WHERE id = ? AND finished_at IS NULL",
+                        (at, at, gathering_id)).rowcount == 1
 
 
 def contributors(conn, gathering_id):

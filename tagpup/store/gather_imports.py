@@ -134,6 +134,15 @@ def unwanted(conn, held_names, settled=()):
     return [name for name in names if name not in wanted]
 
 
+def sizes_of(conn, held_names):
+    """{held name: its size in bytes} of `held_names`."""
+    names = list(held_names)
+    if not names:
+        return {}
+    return dict(conn.execute("SELECT sha256, MAX(size) FROM candidates WHERE sha256 IN (%s) GROUP BY sha256"
+                             % ",".join("?" * len(names)), names).fetchall())
+
+
 def duplicates_of(conn, candidate_id):
     """[(id, held_name)] of the candidates found duplicates of `candidate_id` (its stack)."""
     return conn.execute("SELECT id, held_name FROM candidates WHERE duplicate_of = ? AND status = ?",

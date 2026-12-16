@@ -146,14 +146,21 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
 
 
 def release(gather_path, candidate_ids, held_names=()):
-    """Remove the held files of `candidate_ids` (rejected or imported ones), and `held_names`, that no candidate wants
-    any more, in the gather file's write transaction: an arrival of the same bytes waits for it. The number removed."""
+    """Remove the held files of `candidate_ids`, and `held_names`, that no candidate wants any more, in the gather file's
+    write transaction: an arrival of the same bytes waits for it. The number removed."""
     folder = holding_folder(gather_path)
+    return gather.write(gather_path, lambda conn: release_in(conn, folder, candidate_ids, held_names)[0])
 
-    def work(conn):
-        unwanted = gather_imports.unwanted(conn, gather_imports.held_names_of(conn, candidate_ids) + list(held_names))
-        return sum(holding.remove(folder, name) for name in unwanted)
-    return gather.write(gather_path, work)
+
+def release_in(conn, folder, candidate_ids, held_names=(), settled=()):
+    """release's work in the caller's write transaction of the gather file (a finished gathering's,
+    tagpup.services.gatherings.finish): the held files in `folder` of `candidate_ids`, and `held_names`, that no
+    candidate but those `settled` wants any more (gather_imports.unwanted), removed. (files removed, their bytes)."""
+    unwanted = gather_imports.unwanted(conn, gather_imports.held_names_of(conn, candidate_ids) + list(held_names),
+                                       settled)
+    sizes = gather_imports.sizes_of(conn, unwanted)
+    removed = [name for name in unwanted if holding.remove(folder, name)]
+    return len(removed), sum(sizes.get(name) or 0 for name in removed)
 
 
 # ---- importing ----

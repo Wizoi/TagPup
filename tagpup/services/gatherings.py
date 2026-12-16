@@ -40,6 +40,9 @@ NOT_PLAYABLE = "This video cannot be played."
 #: full view, as large as a public link's picture.
 VIEWS = {"thumb": thumbs.SIZE, "full": images.PUBLIC_SIDE}
 PICKS = {"google_picker": "session", "onedrive": "folder"}
+FINISHED = "This gathering is finished: its held files were let go."
+STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
+STILL_APPROVED = "%d approved ones are not imported yet: import them, or move them back, then finish the gathering."
 NOT_PENDING = ("This candidate's tags, title and caption no longer change: only a pending one, or an approved one "
                "not yet being imported, does.")
 #: The service of the connection each source reads through.
@@ -76,11 +79,11 @@ def _folder_row(library, folder):
 
 
 def _shown(library, gather_path, row, conn, rows_to_paths):
-    gathering_id, _library, folder, start, end, zone, created_at = row
+    gathering_id, _library, folder, start, end, zone, created_at, finished_at = row
     path = rows_to_paths(folder) if folder is not None else None
     return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(path) if path else None,
             "window_start": start, "window_end": end, "zone": zone, "sources": store.switched_on(conn, gathering_id),
-            "counts": store.counts(conn, gathering_id), "created_at": created_at}
+            "counts": store.counts(conn, gathering_id), "created_at": created_at, "finished_at": finished_at}
 
 
 def _paths_of(library):
@@ -141,6 +144,14 @@ def _owned(conn, library, gathering_id):
     row = store.gathering(conn, gathering_id) if isinstance(gathering_id, int) else None
     if row is None or row[1] != library.file_key:
         raise NotFound(NO_SUCH)
+    return row
+
+
+def _open(conn, library, gathering_id):
+    """_owned's row of a gathering not finished; Refused for a finished one (its held files are gone)."""
+    row = _owned(conn, library, gathering_id)
+    if row[7] is not None:
+        raise Refused(FINISHED)
     return row
 
 
@@ -261,8 +272,8 @@ def _clip_picture(folder, held_name, name, view, find_ffmpeg):
 
 def decide(library, data_folder, gathering_id, candidate_ids, status):
     """Move each of `candidate_ids` to `status` (approved, rejected, pending) through gather.set_status; an imported one,
-    or one whose import has begun, is left. A Result: `changed`, details `unchanged` [ids], `released` (0: a rejected
-    one keeps its held file, so moving it back to pending always finds it; main session, 2026-12-15)."""
+    or one whose import has begun, is left; a rejected one keeps its held file, so moving it back to pending always
+    finds it (finish lets it go). A Result: `changed`, details `unchanged` [ids]. Refused for a finished gathering."""
     if status not in (gather.APPROVED, gather.REJECTED, gather.PENDING):
         raise Refused(NO_STATUS)
     if not isinstance(candidate_ids, list) or not all(isinstance(each, int) for each in candidate_ids):
@@ -271,7 +282,7 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     result = Result(attempted=len(candidate_ids))
 
     def work(conn):
-        _owned(conn, library, gathering_id)
+        _open(conn, library, gathering_id)
         moved = []
         found = store.statuses(conn, gathering_id, candidate_ids) if candidate_ids else {}
         for candidate_id in candidate_ids:
@@ -283,7 +294,33 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
         return moved
     moved = gather.write(gather_path, work)
     result.changed = len(moved)
-    result.details.update(unchanged=[each for each in candidate_ids if each not in moved], released=0)
+    result.details.update(unchanged=[each for each in candidate_ids if each not in moved])
+    return result
+
+
+def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: False):
+    """The owner's "Finish this gathering": the held files of its rejected, duplicate and pending candidates let go
+    (gather_import.release_in) but those another gathering's candidate still wants, and the gathering marked finished,
+    in one write of the gather file. Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
+    write; a fetch asked after refuses a finished gathering); Refused while it holds approved candidates, or finished
+    already. A Result: `changed` the files removed, details `files` and `bytes` removed."""
+    gather_path = gather.file_in(data_folder)
+    folder = gather_import.holding_folder(gather_path)
+
+    def work(conn):
+        _open(conn, library, gathering_id)
+        if fetching(gathering_id):
+            raise Conflict(STILL_FETCHING)
+        approved = store.counts(conn, gathering_id)[gather.APPROVED]
+        if approved:
+            raise Refused(STILL_APPROVED % approved)
+        letting_go = store.let_go(conn, gathering_id)
+        removed = gather_import.release_in(conn, folder, letting_go, settled=letting_go)
+        store.finish(conn, gathering_id, _now())
+        return removed
+    files, size = gather.write(gather_path, work)
+    result = Result(attempted=1, changed=files)
+    result.details.update(files=files, bytes=size)
     return result
 
 
@@ -304,7 +341,7 @@ def describe(library, data_folder, gathering_id, candidate_id, tags, title, capt
     result = Result(attempted=1)
 
     def work(conn):
-        _owned(conn, library, gathering_id)
+        _open(conn, library, gathering_id)
         return store.describe(conn, gathering_id, candidate_id, json.dumps(tags) if tags else None, title or None,
                               caption or None)
     result.changed = gather.write(gather.file_in(data_folder), work)
@@ -342,7 +379,7 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
         raise Refused(NO_SOURCE)
 
     def work(conn):
-        _owned(conn, library, gathering_id)
+        _open(conn, library, gathering_id)
         now = store.source(conn, gathering_id, source, account_id)
         if now is not None and now.get("state") == store.FETCHING and fetching(gathering_id):
             raise Conflict(FETCHING_NOW)

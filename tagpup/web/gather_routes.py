@@ -108,6 +108,15 @@ def gather_decide():
     return _answered(decided)
 
 
+@routes.post("/api/gather/finish")
+def gather_finish():
+    def finished():
+        body = _body()
+        result = gatherings.finish(state.require(), _data(), _int(body.get("id")), fetching=fetch_job.FETCHER.fetching)
+        return {"changed": result.changed, **result.details}
+    return _answered(finished)
+
+
 @routes.post("/api/gather/describe")
 def gather_describe():
     def described():

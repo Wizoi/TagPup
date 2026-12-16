@@ -301,6 +301,34 @@ class TheOwnerApprovesThenImports(AGathering):
         self.post("decide", 404, id=self.gathering + 1, candidates=[first], status="pending")
 
 
+class TheOwnerFinishesAGathering(AGathering):
+
+    def test_its_unwanted_held_files_are_let_go_once_nothing_is_approved_or_fetched(self):
+        self.picks(3)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        kept, rejected, pending = [c["id"] for c in self.queue()]
+        gather_path = gather.file_in(self.home.data)
+        held = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, held_name FROM candidates").fetchall()))
+        sizes = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, size FROM candidates").fetchall()))
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        self.post("decide", id=self.gathering, candidates=[rejected], status="rejected")
+        self.assertIn("import them", self.post("finish", 400, id=self.gathering)["error"])
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
+        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
+            self.post("finish", 409, id=self.gathering)
+
+        finished = self.post("finish", id=self.gathering)
+        self.assertEqual((2, sizes[rejected] + sizes[pending]), (finished["files"], finished["bytes"]))
+        folder = gather_import.holding_folder(gather_path)
+        self.assertEqual([False, False], [os.path.isfile(holding.path_of(folder, held[each])) for each in (rejected, pending)])
+        self.assertIsNotNone(self.get("one", id=self.gathering)["gathering"]["finished_at"])
+        self.post("decide", 400, id=self.gathering, candidates=[rejected], status="pending")
+        self.post("finish", 400, id=self.gathering)
+        self.assertTrue(gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False).refused)
+
+
 def keywords(path):
     """The tags the file at `path` holds, as the library's own reader reads them."""
     with field_values.opened() as reader:
@@ -503,7 +531,7 @@ class TheOwnerTagsWhileReviewing(AGathering):
         self.assertEqual(0, self.describe(candidate=self.second, tags=["Events/Gone"])["changed"])
 
     def test_a_rejected_one_moved_back_to_pending_is_imported_whole(self):
-        self.assertEqual(0, self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")["released"])
+        self.assertNotIn("released", self.post("decide", id=self.gathering, candidates=[self.second], status="rejected"))
         self.post("decide", id=self.gathering, candidates=[self.second], status="pending")
         self.post("decide", id=self.gathering, candidates=[self.second], status="approved")
         self.import_approved(1)
