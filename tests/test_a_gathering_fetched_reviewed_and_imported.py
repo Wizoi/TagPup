@@ -32,7 +32,6 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.core.result import Conflict  # noqa: E402
 from tagpup.files import field_values, thumbs  # noqa: E402
 from tagpup.services import accounts, connected_accounts, gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
@@ -287,65 +286,6 @@ def keywords(path):
         raw = reader.whole([path])[0]["raw_metadata"]
     held = raw.get("XMP:Subject") or []
     return sorted({held} if isinstance(held, str) else set(held))
-
-
-class TheOwnerTagsWhileReviewing(AGathering):
-
-    def setUp(self):
-        super().setUp()
-        self.picks(2)
-        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
-        self.wait()
-        self.first, self.second = [c["id"] for c in self.queue()]
-
-    def review(self, expect=200, **body):
-        return self.post("review", expect, id=self.gathering, **body)
-
-    def import_approved(self, changed):
-        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
-            self.assertEqual(changed, self.post("import", id=self.gathering)["changed"])
-
-    def test_what_the_review_left_is_what_the_file_holds(self):
-        shown = self.review(candidate=self.first, tags=["People/Wren Ashby", " Events/Harbour Day ", "People/Wren Ashby"],
-                            title="On the quay")
-        self.assertEqual(1, shown["changed"])
-        self.assertEqual((["People/Wren Ashby", "Events/Harbour Day"], "On the quay", None),
-                         (shown["candidate"]["tags"], shown["candidate"]["title"], shown["candidate"]["caption"]))
-        self.assertEqual(0, self.review(candidate=self.first, title="On the quay")["changed"], "the same again: nothing")
-        self.review(candidate=self.first, caption="Boats coming in")
-        self.assertEqual(["People/Wren Ashby", "Events/Harbour Day"], self.queue()[0]["tags"], "a field left out is kept")
-        self.post("decide", id=self.gathering, candidates=[self.first], status="approved")
-        self.review(candidate=self.first, tags=["People/Wren Ashby"])   # approved, not yet imported: still the owner's
-        self.import_approved(1)
-        self.assertEqual(["People/Wren Ashby"], keywords(os.path.join(self.folder, "IMG_0000.jpg")))
-        self.review(409, candidate=self.first, tags=[])   # imported: no longer the review's
-
-    def test_a_tag_given_while_the_import_runs_is_written_until_the_candidate_is_placed(self):
-        self.post("decide", id=self.gathering, candidates=[self.first, self.second], status="approved")
-        real = gather_import._place
-        data, library = self.home.data, self.vl.library
-
-        def tagged_on_the_way(library_, gather_path, folder, candidate, indexing):
-            if candidate.id == self.second:   # the first is placed: refused; the second is not yet: taken
-                with self.assertRaises(Conflict):
-                    gatherings.review(library, data, self.gathering, self.first, {"tags": ["Events/Late"]})
-                gatherings.review(library, data, self.gathering, self.second, {"tags": ["People/Wren Ashby"]})
-            return real(library_, gather_path, folder, candidate, indexing)
-        with mock.patch.object(gather_import, "_place", tagged_on_the_way):
-            self.import_approved(2)
-        self.assertEqual([], keywords(os.path.join(self.folder, "IMG_0000.jpg")))
-        self.assertEqual(["People/Wren Ashby"], keywords(os.path.join(self.folder, "IMG_0001.jpg")))
-
-    def test_a_rejected_one_a_bad_tag_and_another_gatherings_candidate_are_refused(self):
-        self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")
-        self.review(409, candidate=self.second, title="Gone")
-        self.review(400, candidate=self.first, tags=["People//Wren"])
-        self.review(400, candidate=self.first, tags="People/Wren Ashby")
-        self.review(404, candidate=self.first + 100, title="Nobody")
-        other = self.post("create", folder=None, window_start="2026-11-22T00:00:00Z", window_end="2026-11-23T00:00:00Z",
-                          zone="Europe/London", sources=[])["gathering"]["id"]
-        self.post("review", 404, id=other, candidate=self.first, title="Not this one")
-        self.assertEqual((None, []), (self.queue()[0]["title"], self.queue()[0]["tags"]), "nothing changed")
 
 
 #: held_clips.HeldClip's shape (F8, tagpup.services.held_clips).
