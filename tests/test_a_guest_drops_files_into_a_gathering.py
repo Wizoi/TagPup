@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
-from tagpup.services import gather_import, share_links  # noqa: E402
+from tagpup.services import gather_import, link_tokens, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import security, share_routes  # noqa: E402
@@ -274,6 +274,15 @@ class AGuestDrops(RemoteDoor):
             status, told = self.ask("POST", token, "upload", json={"guest": from_token(contributor_id), "name": "x.jpg",
                                                                    "size": len(photo)})
             self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), contributor_id)
+        # The word's own message, under each key a guest holds: the token, its hash, their own word's MAC.
+        nell = int(self.guest(token, "Nell Ashgrove").split(".")[0])
+        said = b"drop guest %d %d %s" % (self.gathering, nell, link_tokens.hash_of(token).encode("ascii"))
+        for key in (token.encode("ascii"), link_tokens.hash_of(token).encode("ascii"), marta.split(".")[1].encode("ascii"),
+                    base64.urlsafe_b64decode(marta.split(".")[1] + "=")):
+            digest = hmac.new(key, said, hashlib.sha256).digest()
+            word = "%d.%s" % (nell, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii"))
+            status, told = self.ask("POST", token, "upload", json={"guest": word, "name": "x.jpg", "size": len(photo)})
+            self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), key)
         secret = share_links.home_secret(self.home.data)
         for contributor_id in (other_gathering, by_google, 999999):
             word = "%d.%s" % (contributor_id, drop._mac(secret, token, self.gathering, contributor_id))
@@ -282,6 +291,9 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual([], self.unfinished(), "nothing begun")
         self.send(token, marta, "IMG_8001.jpg", photo)
         self.assertEqual([("Marta Quillfeather", "IMG_8001.jpg")], [row[1::2] for row in self.candidates()])
+        again = self.link()
+        status, told = self.ask("POST", again, "upload", json={"guest": marta, "name": "x.jpg", "size": len(photo)})
+        self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), "a word dies with its link's token")
 
     def test_a_link_closed_mid_upload_refuses_the_next_chunk_and_keeps_nothing(self):
         token = self.link()
@@ -332,11 +344,15 @@ class AGuestDrops(RemoteDoor):
         guest = self.guest(token, "Marta Quillfeather")
         whole, signature, tiff_head = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
         ftyp = box(b"ftyp", b"isom\x00\x00\x00\x00isom")
+        frame = whole.index(b"\xff\xc0")
+        over_the_cap = whole[:frame + 5] + struct.pack(">HH", 15812, 15812) + whole[frame + 9:]   # 250,019,344 pixels
         refused = {
             "png signature only.png": signature,
             "png of 60000 by 60000.png": signature + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 8, 2, 0, 0, 0))
             + png_chunk(b"IDAT", zlib.compress(bytes(100000))) + png_chunk(b"IEND", b""),
             "png with no end.png": png()[:-12],
+            "png whose header's crc is wrong.png": png()[:29] + bytes([png()[29] ^ 1]) + png()[30:],
+            "jpeg of more than the pixel cap.jpg": over_the_cap,
             "soi only.jpg": b"\xff\xd8\xff\xe0" + bytes(20),
             "jpeg cut after its scan began.jpg": whole[:len(whole) // 2],
             "tiff with no ifd.tif": tiff_head + bytes(100),
