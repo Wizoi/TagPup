@@ -55,16 +55,26 @@ export function takeNewLibraryWelcome() {
  */
 export const VIEW_PARAMS = Object.freeze(['view', 'value', 'recursive', 'order', 'media']);
 
+/** The parameter an address naming no library carries to say the page it was asked as (tagpup/web/workbench_routes.py),
+ * and the pages it may name: the library chosen opens that page. */
+export const PAGE_PARAM = 'page';
+const CARRIED_PAGES = Object.freeze({ workbench: 'workbench/' });
+
 /**
  * The same page's address for another library: the desktop's, the phone's (/<name>/mobile.html) or the workbench's
  * (/<name>/workbench/), with its folder (?path) and the view its hash names (#settings); a view of this library's
- * photos (VIEW_PARAMS) does not go with it.
+ * photos (VIEW_PARAMS) does not go with it. From an address naming no library, the page its PAGE_PARAM names.
  */
 export function libraryAddress(name) {
     const params = new URLSearchParams(window.location.search);
     for (const own of VIEW_PARAMS) params.delete(own);
+    let page = pageIn(window.location.pathname);
+    if (!libraryIn(window.location.pathname) && params.has(PAGE_PARAM)) {
+        page = CARRIED_PAGES[params.get(PAGE_PARAM)] || page;
+        params.delete(PAGE_PARAM);
+    }
     const search = params.toString();
-    return '/' + name + '/' + pageIn(window.location.pathname) + (search ? '?' + search : '') + window.location.hash;
+    return '/' + name + '/' + page + (search ? '?' + search : '') + window.location.hash;
 }
 
 /** Go to the same page on another library: another library is another page, never this one reset. */

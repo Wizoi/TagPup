@@ -27,6 +27,7 @@ const SAID = {
   "already-connected": "That Google account was connected already: it is signed in again.",
   "signed-in-again": "The Google account is signed in again.",
   cancelled: "The Google sign-in was cancelled. Nothing was connected.",
+  expired: "That Google sign-in took too long, or the server restarted meanwhile. Add the account again.",
   gone: "That Google connection was removed meanwhile. Add the account again.",
 };
 const NO_ADDRESS = "This address is not one a service can send the browser back to: add or sign in an account from "
@@ -213,6 +214,17 @@ describe("a sign-in that does not connect", () => {
     const again = await connectedPage(t, server, ctx.window.location.href);
     assert.equal(again.status(), "");
     assert.ok(!server.urls().slice(-3).some((u) => u.includes("said=")), "the reload asked no sentence");
+  });
+
+  test("a callback with no page of its own: the library chosen at / opens Settings, which says what happened", async (t) => {
+    // The server sent /workbench/?connected=expired&service=google#settings on to / with page=workbench (workbench_routes).
+    const root = await loadApp("tagpup", { t, server: connectedServer([]),
+      url: "http://localhost:8090/?connected=expired&service=google&page=workbench#settings" });
+    const { libraryAddress } = pageExports(root.window, "web/common/library.js");
+    const address = libraryAddress(LIBRARY);
+    assert.equal(address, `${PAGE}?connected=expired&service=google#settings`);
+    const landed = await connectedPage(t, connectedServer([]), `http://localhost:8090${address}`);
+    assert.equal(landed.status(), SAID.expired);
   });
 
   test("a door no service can return to says so up front, and offers no sign-in to press", async (t) => {
