@@ -78,6 +78,19 @@ export const state = {
         /** The collapsed sections opened, by key. */
         open: {},
     },
+    /** Connected accounts (connected.js), a section of Settings while its view is shown. */
+    connected: {
+        /** The read last asked: a reply to an earlier one is dropped. */
+        reads: 0,
+        /** A request being sent: one at a time. */
+        busy: false,
+        /** A sign-in sent this tab to the service: nothing more is sent. */
+        going: false,
+        /** What the callback said in the page's address, `{ code, service }`, until the read that asks its sentence. */
+        back: null,
+        /** The section's parts: { section, status, services }; null where the routes are not. */
+        parts: null,
+    },
     /** Public links (links.js), while its view is shown. */
     links: {
         /** The read last asked: a reply to an earlier one is dropped. */

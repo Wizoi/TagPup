@@ -1,0 +1,236 @@
+/**
+ * Owner scenario (I38, the page's part): the owner connects accounts from Settings' Connected accounts
+ * (web/workbench/connected.js; docs/plans/event-gathering.md, G4), over G1's routes (tagpup/web/connected_routes.py).
+ * Add account and Sign in again send the tab to the service, a whole page's navigation; the service sends it back to
+ * Settings with `connected=<code>&service=<service>`, whose sentence the list's read says once. Two Google accounts
+ * added, one removed; one signed in again; a callback with an error, and a sign-in back after the connection was
+ * removed in another tab, each the server's sentence; a door no service returns to says the server's NO_ADDRESS;
+ * rapid clicks send one request; the public door shows nothing; at this PC a service with no client says so and
+ * takes one, elsewhere the clients are said to be set from this PC. Fictional names only.
+ */
+import { test, describe, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { loadApp, FakeServer, flush, click, closeAllApps, answerDialogs, answer } from "./harness.mjs";
+
+afterEach(() => closeAllApps());
+
+const LIBRARY = "ridge-track";
+const PAGE = `/${LIBRARY}/workbench/`;
+const AT = `http://localhost:8090${PAGE}#settings`;
+const REMOTE = `https://desktop-pc.example-tailnet.ts.net:8443${PAGE}#settings`;
+const SERVICE_AT = { google: "https://accounts.google.com/o/oauth2/v2/auth?state=s", microsoft: "https://login.microsoftonline.com/x" };
+/** The server's sentences, as connected_accounts.SAID and connected_routes.NO_ADDRESS say them. */
+const SAID = {
+  connected: "The Google account is connected.",
+  "already-connected": "That Google account was connected already: it is signed in again.",
+  "signed-in-again": "The Google account is signed in again.",
+  cancelled: "The Google sign-in was cancelled. Nothing was connected.",
+  gone: "That Google connection was removed meanwhile. Add the account again.",
+};
+const NO_ADDRESS = "This address is not one a service can send the browser back to: add or sign in an account from "
+  + "this PC's own browser, or from the private address you sign in at.";
+const NOT_REVOKED = "Removed. Microsoft offers no way for an app to revoke its access: to end it there too, remove "
+  + "TagPup from the account's app permissions.";
+const REMOTE_ME = { success: true, this_pc: false, display_name: "Wren Holloway", role: "admin", can: ["view", "contribute", "admin"] };
+
+/** A connection as GET /api/connected lists it (gather.ACCOUNT_COLUMNS). */
+function account(id, service, name, extra = {}) {
+  return { id, owner_person_id: 1, for_person_id: 1, for_name: null, service, service_account_id: `sub-${id}`,
+           account_name: name, status: "connected", last_used_at: null, created_at: "2026-12-15T09:00:00Z", ...extra };
+}
+
+/**
+ * The connected accounts' routes over `held` (the gather file's connections): the list (with `said` for a callback's
+ * code), start and sign-in again (the service's address), remove (dropping it), and the clients.
+ */
+function connectedServer(held, { clients = { google: { client_id: "g-id", secret_set: true } }, me = null, start = null,
+                                 removed = {} } = {}) {
+  const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] }).on("/api/settings", { library: LIBRARY, groups: [] })
+    .on("/api/server", { version: "test" });
+  if (me) server.on("/api/me", me);
+  return server
+    .on("/api/connected/clients", (url, body) => {
+      if (body) clients[body.service] = { client_id: body.client_id, secret_set: true };
+      return { success: true, clients, redirect_uris: { google: ["http://localhost:8090/api/connected/google/callback"],
+                                                         microsoft: ["http://localhost:8090/api/connected/microsoft/callback"] },
+               ...(body ? { changed: 1 } : {}) };
+    })
+    .on("/api/connected/start", (url, body) => (start ? start(body) : { success: true, url: SERVICE_AT[body.service] }))
+    .on("/api/connected/sign-in-again", (url, body) => ({ success: true, url: SERVICE_AT[held.find((a) => a.id === body.id).service] }))
+    .on("/api/connected/remove", (url, body) => {
+      const at = held.findIndex((a) => a.id === body.id);
+      const gone = at >= 0 ? held.splice(at, 1)[0] : null;
+      return { success: true, changed: gone ? 1 : 0, revoked: Boolean(gone && gone.service === "google"),
+               said: gone ? removed[gone.service] || null : null };
+    })
+    .on("/api/connected", (url) => {
+      const code = new URL(url, "http://localhost").searchParams.get("said");
+      return { success: true, accounts: held.map((a) => ({ ...a })), said: code ? SAID[code] || null : null };
+    });
+}
+
+async function connectedPage(t, server, url = AT) {
+  const ctx = await loadApp("workbench", { t, url, server });
+  await flush(ctx.window, 10);
+  const { document, window } = ctx;
+  ctx.section = () => document.querySelector(".settings-connected");
+  ctx.status = () => document.querySelector(".connected-status").textContent;
+  ctx.rows = (service) => [...document.querySelectorAll(`.connected-service[data-service="${service}"] .connected-account strong`)]
+    .map((s) => s.textContent);
+  ctx.press = async (service, text, accountId = null) => {
+    const box = document.querySelector(`.connected-service[data-service="${service}"]`);
+    const scope = accountId === null ? box : box.querySelector(`.connected-account[data-account="${accountId}"]`);
+    click(window, [...scope.querySelectorAll("button")].find((b) => b.textContent === text));
+    await flush(window, 10);
+  };
+  ctx.posted = (path) => server.calls.filter((c) => c.url.endsWith(path) && c.method === "POST");
+  ctx.navigations = () => ctx.consoleErrors.filter((e) => /navigation/i.test(e && e.message ? e.message : String(e))).length;
+  return ctx;
+}
+
+describe("the owner adds two Google accounts, then removes one", () => {
+  test("Add account sends the tab to the service with this page as its way back; each return says what it did", async (t) => {
+    const held = [];
+    const server = connectedServer(held);
+    const first = await connectedPage(t, server);
+    assert.match(first.section().textContent, /Add account opens the service's sign-in in this tab/);
+    assert.deepEqual(first.rows("google"), []);
+    await first.press("google", "Add account");
+    assert.deepEqual(first.posted("/api/connected/start").map((c) => c.body), [{ service: "google", next: `${PAGE}#settings` }]);
+    assert.equal(first.navigations(), 1, "the sign-in is a whole page's navigation");
+    assert.equal(first.status(), "Opening Google's sign-in...");
+    await first.press("google", "Add account");
+    assert.equal(first.posted("/api/connected/start").length, 1, "a press while the tab goes sends nothing");
+    assert.ok(!server.urls().some((u) => u.startsWith("https://")), "the service's address is never fetched");
+
+    held.push(account(11, "google", "wren.holloway@example.com"));
+    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=connected&service=google#settings`);
+    assert.ok(server.urls().some((u) => u.includes("/api/connected?said=connected&service=google")), server.urls().join(" "));
+    assert.equal(back.status(), SAID.connected);
+    assert.equal(back.window.location.search, "", "the callback's words are taken out of the address");
+    assert.equal(back.window.location.hash, "#settings");
+    assert.deepEqual(back.rows("google"), ["wren.holloway@example.com"]);
+
+    held.push(account(12, "google", "kestrel.ashby@example.org"));
+    const second = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=connected&service=google#settings`);
+    assert.deepEqual(second.rows("google"), ["wren.holloway@example.com", "kestrel.ashby@example.org"]);
+    assert.match(second.section().querySelector('.connected-account[data-account="12"]').textContent,
+                 /Connected 2026-12-15, not used yet.*Connected/);
+
+    const asked = answerDialogs(second, true);
+    await second.press("google", "Remove", 11);
+    assert.match(asked.asked[0].text, /Remove wren\.holloway@example\.com\? TagPup stops reading its photos/);
+    assert.deepEqual(second.posted("/api/connected/remove").map((c) => c.body), [{ id: 11 }]);
+    assert.equal(second.status(), "wren.holloway@example.com is removed.");
+    assert.deepEqual(second.rows("google"), ["kestrel.ashby@example.org"], "the list is read again after the write");
+  });
+
+  test("No at the question removes nothing; a OneDrive removed says the service could not revoke it", async (t) => {
+    const held = [account(21, "microsoft", "plover.dunn@example.net")];
+    const ctx = await connectedPage(t, connectedServer(held, { removed: { microsoft: NOT_REVOKED } }));
+    const answers = answerDialogs(ctx, false);
+    await ctx.press("microsoft", "Remove", 21);
+    assert.equal(ctx.posted("/api/connected/remove").length, 0);
+    answers.answer = true;
+    await ctx.press("microsoft", "Remove", 21);
+    assert.equal(ctx.status(), NOT_REVOKED);
+    assert.deepEqual(ctx.rows("microsoft"), []);
+  });
+});
+
+describe("signing an account in again", () => {
+  test("one that needs it says so; Sign in again sends the tab to the service once, however many presses", async (t) => {
+    const held = [account(31, "google", "wren.holloway@example.com", { status: "needs_sign_in", last_used_at: "2026-12-14T20:00:00Z" })];
+    const server = connectedServer(held);
+    const ctx = await connectedPage(t, server);
+    assert.match(ctx.section().textContent, /last used 2026-12-14Needs signing in again: press Sign in again/);
+    await ctx.press("google", "Sign in again", 31);
+    await ctx.press("google", "Sign in again", 31);
+    assert.deepEqual(ctx.posted("/api/connected/sign-in-again").map((c) => c.body), [{ id: 31, next: `${PAGE}#settings` }]);
+    assert.equal(ctx.navigations(), 1);
+
+    held[0].status = "connected";
+    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=signed-in-again&service=google#settings`);
+    assert.equal(back.status(), SAID["signed-in-again"]);
+    assert.doesNotMatch(back.section().textContent, /Needs signing in again/);
+  });
+
+  test("removed in another tab while this one signed it in: the return says so, and the list no longer holds it", async (t) => {
+    const ctx = await connectedPage(t, connectedServer([]), `http://localhost:8090${PAGE}?connected=gone&service=google#settings`);
+    assert.equal(ctx.status(), SAID.gone);
+    assert.deepEqual(ctx.rows("google"), []);
+  });
+
+  test("two tabs adding one account: both go, and the second return says it was connected already", async (t) => {
+    const held = [];
+    const server = connectedServer(held);
+    const one = await connectedPage(t, server);
+    const two = await connectedPage(t, server);
+    await one.press("google", "Add account");
+    await two.press("google", "Add account");
+    assert.equal(server.calls.filter((c) => c.url.endsWith("/api/connected/start")).length, 2, "each tab begins its own");
+    held.push(account(41, "google", "wren.holloway@example.com"));
+    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=already-connected&service=google#settings`);
+    assert.equal(back.status(), SAID["already-connected"]);
+    assert.deepEqual(back.rows("google"), ["wren.holloway@example.com"]);
+  });
+});
+
+describe("a sign-in that does not connect", () => {
+  test("the callback with an error says the server's sentence once, and a reload says nothing more", async (t) => {
+    const server = connectedServer([]);
+    const ctx = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=cancelled&service=google#settings`);
+    assert.equal(ctx.status(), SAID.cancelled);
+    const again = await connectedPage(t, server, ctx.window.location.href);
+    assert.equal(again.status(), "");
+    assert.ok(!server.urls().slice(-3).some((u) => u.includes("said=")), "the reload asked no sentence");
+  });
+
+  test("a door no service can return to: the start is refused with the server's sentence, and the tab stays", async (t) => {
+    const server = connectedServer([], { me: REMOTE_ME, start: () => answer(400, { success: false, error: NO_ADDRESS }) });
+    const ctx = await connectedPage(t, server, REMOTE);
+    await ctx.press("microsoft", "Add account");
+    assert.equal(ctx.status(), NO_ADDRESS);
+    assert.equal(ctx.document.querySelector(".connected-status").getAttribute("role"), "alert");
+    assert.equal(ctx.navigations(), 0);
+    await ctx.press("microsoft", "Add account");
+    assert.equal(ctx.posted("/api/connected/start").length, 2, "a refusal leaves the button to press again");
+  });
+});
+
+describe("where the section is, and each service's client", () => {
+  test("the public door, where the routes are not: no section at all", async (t) => {
+    const server = connectedServer([]).first("/api/connected", answer(404, { success: false, error: "Not found" }));
+    const ctx = await connectedPage(t, server);
+    assert.equal(ctx.section(), null);
+    assert.ok(ctx.document.querySelector(".settings-page"), "the rest of Settings is shown");
+  });
+
+  test("this PC: a service with no client says so, open, with its return addresses, and takes one", async (t) => {
+    const server = connectedServer([]);
+    const ctx = await connectedPage(t, server);
+    const box = () => ctx.document.querySelector('.connected-client[data-client="microsoft"]');
+    assert.ok(box().open);
+    assert.match(box().textContent, /No Microsoft client is set on this PC: add its client ID and secret here first/);
+    assert.match(box().textContent, /http:\/\/localhost:8090\/api\/connected\/microsoft\/callback/);
+    assert.ok(!ctx.document.querySelector('.connected-client[data-client="google"]').open, "Google's is set");
+    const [id, secret] = box().querySelectorAll("input");
+    id.value = "ms-client";
+    secret.value = "ms-secret";
+    click(ctx.window, [...box().querySelectorAll("button")].find((b) => b.textContent === "Save client"));
+    await flush(ctx.window, 10);
+    assert.deepEqual(ctx.posted("/api/connected/clients").map((c) => c.body),
+                     [{ service: "microsoft", client_id: "ms-client", client_secret: "ms-secret" }]);
+    assert.equal(ctx.status(), "The Microsoft client is set.");
+    assert.match(box().textContent, /The Microsoft client is set on this PC/);
+  });
+
+  test("the private remote door: the clients are not asked, and are said to be set from this PC", async (t) => {
+    const server = connectedServer([account(51, "google", "wren.holloway@example.com")], { me: REMOTE_ME });
+    const ctx = await connectedPage(t, server, REMOTE);
+    assert.ok(!server.urls().some((u) => u.includes("/api/connected/clients")));
+    assert.equal(ctx.document.querySelector(".connected-client"), null);
+    assert.match(ctx.section().textContent, /Each service's client is set from this PC's own browser/);
+    assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"]);
+  });
+});

@@ -1,8 +1,8 @@
 /**
  * Settings, a view of the workbench page (/<library>/workbench/#settings; docs/plans/workbench-cut-3-the-rail.md, cut 3c;
  * DECISIONS 2026-12-08, SETTINGS ARE ONE PAGE OF THE LIBRARY): every group of the library's settings, the same on
- * either door, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, and
- * which version of TagPup answers; Elsewhere, the library's other pages (History).
+ * either door, with "This browser" (the Light theme) at its top, the library's Roots and Manage folders, the home's
+ * Connected accounts (connected.js), and which version of TagPup answers; Elsewhere, the library's other pages (History).
  *
  * The groups are made from what the server says of each setting (/api/settings: its label, type, value, default, info
  * text, whether it is locked and what changing it does -- tagpup.core.validation.SETTINGS), so a setting declared there
@@ -23,6 +23,7 @@
 import { api } from './common/api.js';
 import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
+import { connectedSection } from './connected.js';
 import { openFolderManager } from './common/folder-manager.js';
 import { NEW_LIBRARY_LINE, takeNewLibraryWelcome } from './common/library.js';
 import { pageAddress } from './common/rail.js';
@@ -434,7 +435,7 @@ function aboutSection() {
     return buildElement('section', { className: 'settings-about' }, [buildElement('h3', { text: 'About' }), line]);
 }
 
-/** The view: This browser, the library's settings and Save, its folders, About. */
+/** The view: This browser, the library's settings and Save, its folders, Connected accounts, About. */
 function show(main) {
     const save = buildElement('button', { id: 'btn-settings-save', className: 'btn btn-primary', text: 'Save',
         attrs: { type: 'button', disabled: true } });
@@ -456,6 +457,7 @@ function show(main) {
             buildElement('div', { className: 'settings-footer' }, [status, discard, save]),
         ]),
         foldersSection(),
+        connectedSection(),
         elsewhereSection(),
         aboutSection(),
     ]));
