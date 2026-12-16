@@ -27,6 +27,7 @@ class DropServer {
         this.uploads = new Map();
         this.kept = new Map();   // what each file's name holds once taken
         this.mostOpen = 0;
+        this.atOnce = 3;         // drop.OPEN_A_GUEST, told in /drop/data as at_once
         this.busyBegins = 0;     // begins answered 429 before one is let in
         this.loseAnswer = null;  // (name, offset): that part is kept, its answer lost to the network
         this.closeAfter = null;  // (name, offset): the link closes once that part is kept
@@ -48,7 +49,7 @@ class DropServer {
         this.asked.push(`${method} ${rest}${where.search}`);
         if (method === 'POST') assert.equal(options.headers['X-TagPup'], '1', 'a POST at the remote door says it is a page\'s');
         if (rest === 'data') return this.closed ? this.reply(410, { error: 'This link has ended.' })
-            : this.reply(200, { success: true, passcode: true, closes_at: '2026-12-31T23:59:59Z', chunk: CHUNK, most_bytes: 2 ** 31 });
+            : this.reply(200, { success: true, passcode: true, closes_at: '2026-12-31T23:59:59Z', chunk: CHUNK, most_bytes: 2 ** 31, at_once: this.atOnce });
         if (this.closed) return this.reply(410, { success: false, error: 'This link has ended.' });
         const body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body;
         if (rest === 'passcode') {
@@ -64,7 +65,7 @@ class DropServer {
                 this.busyBegins -= 1;
                 return this.reply(429, { success: false, error: SENDING });
             }
-            if ([...this.uploads.values()].length >= 3) return this.reply(429, { success: false, error: SENDING });
+            if (this.uploads.size >= this.atOnce) return this.reply(429, { success: false, error: SENDING });
             const id = `u${String(this.next++).padStart(23, '0')}`;
             this.uploads.set(id, { name: body.name, size: body.size, bytes: [] });
             this.mostOpen = Math.max(this.mostOpen, this.uploads.size);
@@ -196,6 +197,18 @@ test('a guest gives the passcode, then their name, and sends three files: one to
     assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 4, 'the begin told to wait asked once more');
     assert.equal(server.behind, 1, 'the part whose answer was lost was sent again once, told to go on from the next');
     for (const bar of window.document.querySelectorAll('.drop-file progress')) assert.ok(bar.value <= bar.max);
+});
+
+test('the page sends no more files at once than the server says one guest may', async (t) => {
+    const server = new DropServer();
+    server.atOnce = 2;
+    const window = await openedPage(t, server);
+    await welcomed(window);
+    pick(window, [['IMG_5001.jpg', bytesOf(7, 9)], ['IMG_5002.jpg', bytesOf(8, 9)], ['IMG_5003.jpg', bytesOf(9, 9)]]);
+    await until(window, () => rows(window).every(row => row[1] === 'done'), 'the three were never sent');
+    assert.equal(server.mostOpen, 2);
+    assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 3,
+        'no begin asked for a place the server does not give');
 });
 
 test('the link closing mid-upload stops the file under way and says so; the files sent stay sent', async (t) => {

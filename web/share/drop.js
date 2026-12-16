@@ -1,15 +1,15 @@
 /**
  * A drop link's page (/s/<token>/drop; tagpup/web/drop_routes.py, docs/plans/event-gathering.md D2): a guest of an
  * event gives the link's passcode, then their name, then picks or drops photos and videos, several at once. Each file is
- * sent in parts (D1's chunk, under the remote door's body limit), at most AT_ONCE files at a time, D1's most for one
- * guest (drop.OPEN_A_GUEST); each shows its bar and where it stands, and the page says by name what was taken and what
+ * sent in parts (D1's chunk, under the remote door's body limit), at most `at_once` files at a time, D1's most for one
+ * guest (drop.OPEN_A_GUEST, told in /drop/data); each shows its bar and where it stands, and the page says by name what was taken and what
  * was not, and why. It shows nothing of the library and lists nothing back but the guest's own files' names.
  *
  * What each answer means (drop_routes' docstring), all in `exchange` and `send`:
  * - no answer (the connection dropped) or 503 (no room on the disk just now, a part not kept): the same request again
  *   after AGAIN_MS, twice as long each time up to MOST_WAIT_MS, and at once when the phone is back online. A part that
  *   did arrive is never written twice: the server answers 409 with the offset to go on from, and the page goes on there;
- * - 429: a begin waits TURN_MS for a place (SENDING: this guest has AT_ONCE open already, as after a reload; BUSY: the
+ * - 429: a begin waits TURN_MS for a place (SENDING: this guest has `at_once` open already, as after a reload; BUSY: the
  *   link has its most), a part for the rate's second, then asks again, the file saying the server's sentence meanwhile;
  * - 404 at a part: its upload was removed after 15 minutes idle (drop.PARTIAL_SECONDS): the file is begun again, at most
  *   MOST_BEGINS times; a begin answered 404 is a link that no longer opens (made again), said as closed;
@@ -25,8 +25,6 @@
  */
 import { buildElement } from '../common/dom.js';
 
-/** The most files sent at once: D1's most unfinished uploads for one guest (drop.OPEN_A_GUEST). */
-export const AT_ONCE = 3;
 /** The first wait before a request that was not answered (or answered 503) is made again, and the longest. */
 export const AGAIN_MS = 2000;
 export const MOST_WAIT_MS = 30000;
@@ -196,7 +194,7 @@ function start() {
     }
 
     function pump() {
-        while (!closed && running < AT_ONCE && waiting.length) {
+        while (!closed && running < atOnce && waiting.length) {
             const file = waiting.shift();
             running += 1;
             send(file).catch(() => stands(file, 'refused', COULD_NOT)).finally(() => {
@@ -446,6 +444,7 @@ function start() {
     // ---- opening ----
 
     let chunkSize = 0;
+    let atOnce = 0;   // the most files sent at once: D1's most unfinished uploads for one guest, as /drop/data tells it
     (async () => {
         let reply;
         try {
@@ -457,6 +456,7 @@ function start() {
         if (reply.status === 410) return ended('This link has ended', ENDED);   // the page itself answered 410
         if (reply.status !== 200) return close(GONE);
         chunkSize = reply.told.chunk;
+        atOnce = reply.told.at_once;
         const closes = new Date(reply.told.closes_at);
         if (!Number.isNaN(closes.getTime())) until = closes.toLocaleDateString('en', { day: 'numeric', month: 'long' });
         said();
