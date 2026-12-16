@@ -137,7 +137,7 @@ describe("starting a gathering", () => {
     await ctx.press("Pick in Google Photos");
     assert.deepEqual(ctx.sent("/api/gather/google/session")[0].body, { gathering: 7, account: 3 });
     assert.equal(ctx.tabs.length, 1);
-    assert.equal(ctx.tabs[0].location.href, "https://photos.google.com/picker/s-1");
+    assert.equal(ctx.tabs[0].location.href, "https://photos.google.com/picker/s-1/autoclose", "Google's tab does not close after the picks");
     assert.equal(ctx.tabs[0].opener, null, "the picker's tab can reach back into TagPup");
     assert.match(ctx.said(), /Pick your photos in the Google tab, then press Done there/);
     assert.deepEqual(ctx.sent("/api/gather/fetch").map((c) => c.body), [{ id: 7 }]);
@@ -239,5 +239,24 @@ describe("starting a gathering", () => {
     await ctx.press("OneDrive");
     assert.match(body().textContent, /No Microsoft account is connected/);
     assert.ok(body().querySelector('a[href="#settings"]'));
+  });
+
+  test("a connection the service turned away since the list was read: the sentence, the way to Settings, the accounts read again", async (t) => {
+    const why = "Google turned this connection away: sign it in again under Connected accounts.";
+    let turnedAway = false;
+    const fake = server({ made: { 4: gatheringOf(4) }, instead: (url) => {
+      if (!url.endsWith("/api/gather/google/session")) return null;
+      turnedAway = true;
+      return answer(409, { success: false, error: why, sign_in_again: true });
+    } });
+    const ctx = await page(t, fake, "?id=4");
+    const reads = ctx.sent("/api/connected").length;
+    await ctx.press("Pick in Google Photos");
+    assert.ok(turnedAway);
+    assert.equal(ctx.said(), why);
+    assert.ok(ctx.tabs[0].closed, "the blank tab opened for the picker stays open");
+    assert.equal(ctx.document.querySelector('.gather-add a[href="#settings"]').textContent, "Settings, Connected accounts");
+    assert.equal(ctx.sent("/api/gather/fetch").length, 0, "a fetch was started with nothing picked");
+    assert.equal(ctx.sent("/api/connected").length, reads + 1, "the accounts were not read again");
   });
 });

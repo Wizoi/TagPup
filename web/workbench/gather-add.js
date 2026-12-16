@@ -12,7 +12,10 @@
  * folder; POST /api/gather/sources/add, whose fetch the server begins.
  * Takeout: the parts' paths (or the folders they were unpacked into), one a line, and whose export it is.
  * A service with no connected account says so, with the way to Settings, Connected accounts; an account that needs
- * signing in again is offered no button, the same way pointed to.
+ * signing in again is offered no button, the same way pointed to. A connection the service turned away meanwhile is
+ * answered 409 with `sign_in_again` (never 401: that is TagPup's own sign-out, api.js): its sentence is said with the
+ * same way to Settings, and the accounts are read again. The picker opens at its address's `/autoclose`, so Google's tab
+ * closes once the picks are done.
  *
  * Drawn once a gathering is opened, not at each read of it (it is read every few seconds while fetched), so a folder
  * browsed or a link made stays. One request at a time; a press while one is out is told to wait. A reply for another
@@ -29,9 +32,22 @@ const CHOICES = Object.freeze([['google', 'Google Photos'], ['onedrive', 'OneDri
 const SERVICE_OF = Object.freeze({ google: 'google', onedrive: 'microsoft' });
 const SETTINGS = '#settings';
 
+/** api.answered, and a connection to sign in again (409 `sign_in_again`) marked `signIn` on the rejection. */
+function answered(res) {
+    const plain = () => api.answered(res, 'The server did not answer.');
+    if (res.status !== 409) return plain();
+    return res.clone().json().then(body => {
+        if (!body || !body.sign_in_again) return plain();
+        const failure = new Error(body.error || 'This account needs signing in again.');
+        failure.said = true;
+        failure.signIn = true;
+        throw failure;
+    }, plain);
+}
+
 function send(path, body) {
     return api.fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(res => api.answered(res, 'The server did not answer.'));
+        .then(answered);
 }
 
 function button(text, onClick, className = 'btn btn-secondary') {
@@ -70,6 +86,16 @@ export function daysSaid(gathering) {
 }
 
 const toSettings = () => buildElement('a', { text: 'Settings, Connected accounts', attrs: { href: SETTINGS } });
+
+/** A request of the panel refused: the server's sentence; one to sign in again also points to Settings and reads the accounts again. */
+function refused(panel, err, fallback) {
+    sayAdding(panel, failureSaid(err, fallback), true);
+    if (!err || !err.signIn || !current(panel)) return null;
+    replaceContent(panel.parts.after, buildElement('p', {}, ['Sign the account in again in ', toSettings(), '.']));
+    return readAccounts(panel).then(() => {
+        if (current(panel)) replaceContent(panel.parts.after, buildElement('p', {}, ['Sign the account in again in ', toSettings(), '.']));
+    });
+}
 
 /** A connected account as the owner reads it. */
 const accountSaid = each => `${each.account_name}${each.for_name ? ` (${each.for_name})` : ''}`
@@ -111,7 +137,8 @@ function pickFromGoogle(panel, account) {
     const tab = window.open('', '_blank');
     if (tab) tab.opener = null;
     oneAtATime(panel, () => send('/api/gather/google/session', { gathering: panel.gathering, account: account.id })
-        .then(({ picker_uri: uri }) => {
+        .then(({ picker_uri: picker }) => {
+            const uri = `${picker.replace(/\/$/, '')}/autoclose`;
             if (tab) tab.location.href = uri;
             if (!current(panel)) return null;
             replaceContent(panel.parts.after, tab ? null : buildElement('p', {}, ['The browser held the tab back: ',
@@ -121,8 +148,7 @@ function pickFromGoogle(panel, account) {
                 err => sayAdding(panel, failureSaid(err, 'The fetch did not start: press Fetch again once you have picked.'), true));
         }, err => {
             if (tab) tab.close();
-            sayAdding(panel, failureSaid(err, "The server did not answer: Google's picker was not opened."), true);
-            return readAccounts(panel);
+            return refused(panel, err, "The server did not answer: Google's picker was not opened.");
         }));
 }
 
@@ -141,7 +167,7 @@ function addOneDrive(panel, account, folder, said) {
         .then(() => {
             sayAdding(panel, `Fetching ${said} from OneDrive (${account.account_name}).`);
             panel.hooks.reread();
-        }, err => sayAdding(panel, failureSaid(err, 'The server did not answer: OneDrive was not added.'), true)));
+        }, err => refused(panel, err, 'The server did not answer: OneDrive was not added.')));
 }
 
 /** Read the OneDrive folder `folder` ('' the top) of the account, drawn when it is still the last asked. */
@@ -149,14 +175,14 @@ function browseTo(panel, account, folder) {
     const read = ++panel.browseReads;
     sayAdding(panel, 'Reading the folder...');
     return api.fetch(`/api/gather/onedrive/folders?account=${account.id}&folder=${encodeURIComponent(folder)}`)
-        .then(res => api.answered(res, 'The server did not answer.'))
+        .then(answered)
         .then(reply => {
             if (!current(panel) || read !== panel.browseReads) return;
             panel.browse = reply;
             sayAdding(panel, '');
             drawChoice(panel);
         }, err => {
-            if (current(panel) && read === panel.browseReads) sayAdding(panel, failureSaid(err, 'The folder could not be read.'), true);
+            if (current(panel) && read === panel.browseReads) refused(panel, err, 'The folder could not be read.');
         });
 }
 
