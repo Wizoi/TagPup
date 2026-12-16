@@ -48,6 +48,12 @@ def reopen(conn, gathering_id, closes_at, at):
                         (at, closes_at, at, gathering_id)).rowcount
 
 
+def is_guest(cursor, gathering_id, contributor_id):
+    """Is `contributor_id` a contributor of `gathering_id` through its drop link?"""
+    return cursor.execute("SELECT 1 FROM contributors WHERE id = ? AND gathering_id = ? AND source = ?",
+                          (contributor_id, gathering_id, SOURCE)).fetchone() is not None
+
+
 def links(cursor):
     """[(gathering id, library, folder, has a passcode, closes at, opened at, closed at, guests, files)] of every
     gathering with a drop link, the newest gathering first: its guests (contributors through the drop link) and the files

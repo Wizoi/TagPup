@@ -122,6 +122,17 @@ DOOR_SIDE = 16
 LINK_DOWNLOADS = 3
 
 
+def home_secret(data_folder, make=False):
+    """The home's link secret (store.secret_in, beside the collections file): the key every public link's token is made
+    under, and a drop link's guest words (tagpup.services.sources.drop). With `make`, made in a write of the collections
+    file when it is not there yet; None when it is not there and not made."""
+    place = collections_store.file_in(data_folder)
+    held = store.secret_in(place)
+    if held is None and make:
+        held = collections_store.write(place, lambda conn: store.secret_in(place, make=True))
+    return held
+
+
 class Ended(Exception):
     """A link that expired or was revoked: answered 410."""
 

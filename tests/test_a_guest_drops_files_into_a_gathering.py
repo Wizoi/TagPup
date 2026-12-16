@@ -6,7 +6,10 @@ refused, and a PNG named .jpg is taken as the PNG it is; a passcode guessed too 
 is sent without it; the admin's routes are not served at the public door. Each in a home of its own through Flask's test
 client; fictional names only.
 """
+import base64
 import datetime
+import hashlib
+import hmac
 import io
 import os
 import sys
@@ -204,6 +207,36 @@ class AGuestDrops(RemoteDoor):
                           "Jonah Brindlewood": ["PXL_3001.jpg", "PXL_3002.jpg"]},
                          {name: [row[3] for row in rows if row[1] == name] for name in {row[1] for row in rows}},
                          "each guest's same photo is a candidate of their own, for the duplicate check to stack")
+
+    def test_a_guest_cannot_make_another_contributors_word_from_the_link(self):
+        """Every guest holds the token: a guest word made from it (the reviewer's attack) begins nothing, for another
+        guest, a contributor of another gathering or of another source, or none; a word made under the home's own key
+        begins nothing either for a contributor who is not this gathering's drop guest."""
+        token = self.link()
+        marta = self.guest(token, "Marta Quillfeather")
+        elsewhere = gather.write(self.gather_path, lambda conn: gather.add_gathering(
+            conn, "library.db", "Events/Harbour fair", "2026-08-01T15:00:00Z", "2026-08-01T23:00:00Z",
+            "America/Chicago", ("drop",), self.admin, "2026-07-01T09:00:00Z"))
+        other_gathering, by_google = gather.write(self.gather_path, lambda conn: (
+            gather.add_contributor(conn, elsewhere, "Ida Marchbank", "drop", "2026-07-01T09:00:00Z"),
+            gather.add_contributor(conn, self.gathering, "Jonah Brindlewood", "google", "2026-07-01T09:00:00Z")))
+
+        def from_token(contributor_id):
+            digest = hmac.new(token.encode("ascii"), b"drop guest %d" % contributor_id, hashlib.sha256).digest()
+            return "%d.%s" % (contributor_id, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii"))
+        photo = jpeg(11)
+        for contributor_id in (int(marta.split(".")[0]), other_gathering, by_google, 999999):
+            status, told = self.ask("POST", token, "upload", json={"guest": from_token(contributor_id), "name": "x.jpg",
+                                                                   "size": len(photo)})
+            self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), contributor_id)
+        secret = share_links.home_secret(self.home.data)
+        for contributor_id in (other_gathering, by_google, 999999):
+            word = "%d.%s" % (contributor_id, drop._mac(secret, token, self.gathering, contributor_id))
+            status, told = self.ask("POST", token, "upload", json={"guest": word, "name": "x.jpg", "size": len(photo)})
+            self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), contributor_id)
+        self.assertEqual([], self.unfinished(), "nothing begun")
+        self.send(token, marta, "IMG_8001.jpg", photo)
+        self.assertEqual([("Marta Quillfeather", "IMG_8001.jpg")], [row[1::2] for row in self.candidates()])
 
     def test_a_link_closed_mid_upload_refuses_the_next_chunk_and_keeps_nothing(self):
         token = self.link()

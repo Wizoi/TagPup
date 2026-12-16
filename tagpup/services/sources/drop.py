@@ -15,8 +15,10 @@ closing instant, is Ended (410) before anything of the request is read.
 Every request but the link's `about` and its passcode is let in only by the pass.
 
 **A guest** (`welcome`) gives a name (accounts.display_name_refusal's rule): a contributor of the gathering, through the
-drop source. They are given a `guest` word, their contributor id and an HMAC of it keyed by the link's own token, so it
-is checked with nothing kept (a restart keeps it good) and dies with the token.
+drop source. They are given a `guest` word, their contributor id and an HMAC of it, of the gathering and of the
+link's token's hash, keyed by the home's link secret (share_links.home_secret), so no guest can make another's: it is
+checked with nothing kept (a restart keeps it good) and dies with the token; and an upload is begun only for a
+contributor the gathering has through its drop link.
 
 **A file** (`begin`, `receive`) is sent in chunks of at most MOST_CHUNK bytes, below the remote door's MOST_REMOTE_BODY,
 each at its offset: `begin` names its size (at most MOST_FILE) and is given an upload id (random, the upload's own
@@ -272,8 +274,9 @@ def _admit(data_folder, link, address, per_address, per_link, what):
         raise share_links.TooMany(share_links.TOO_MANY)
 
 
-def _mac(token, contributor_id):
-    digest = hmac.new(token.encode("ascii"), b"drop guest %d" % contributor_id, hashlib.sha256).digest()
+def _mac(secret, token, gathering_id, contributor_id):
+    said = ("drop guest %d %d %s" % (gathering_id, contributor_id, link_tokens.hash_of(token))).encode("ascii")
+    digest = hmac.new(secret, said, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
@@ -285,16 +288,25 @@ def welcome(data_folder, link, token, name, address):
     if refusal is not None:
         raise Refused(refusal)
     _admit(data_folder, link, address, GUESTS_PER_ADDRESS, GUESTS_PER_LINK, "drop guests")
+    secret = share_links.home_secret(data_folder, make=True)
     contributor_id = gather.write(_gather_path(data_folder), lambda conn: gather.add_contributor(
         conn, link.gathering_id, name.strip(), gather_drop.SOURCE, _now()))
-    return {"guest": "%d.%s" % (contributor_id, _mac(token, contributor_id))}
+    return {"guest": "%d.%s" % (contributor_id, _mac(secret, token, link.gathering_id, contributor_id))}
 
 
-def _guest(token, guest):
+def _guest(data_folder, link, token, guest):
+    """The contributor id of `guest`, a word welcome gave for this link, of a drop guest of its gathering; else
+    Refused(WHO_FIRST)."""
     found = _GUEST.match(guest) if isinstance(guest, str) else None
-    if found is None or not hmac.compare_digest(found.group(2), _mac(token, int(found.group(1)))):
+    secret = share_links.home_secret(data_folder) if found else None
+    if secret is None or not hmac.compare_digest(
+            found.group(2), _mac(secret, token, link.gathering_id, int(found.group(1)))):
         raise Refused(WHO_FIRST)
-    return int(found.group(1))
+    contributor_id = int(found.group(1))
+    if not gather.read(_gather_path(data_folder),
+                       lambda cursor: gather_drop.is_guest(cursor, link.gathering_id, contributor_id), False):
+        raise Refused(WHO_FIRST)
+    return contributor_id
 
 
 def _uploads(data_folder, gathering_id):
@@ -319,7 +331,7 @@ def begin(data_folder, link, token, guest, name, size, address):
     """An upload begun by `guest` (welcome's) of a file named `name` of `size` bytes: {upload, offset: 0, chunk}.
     Refused for a guest not given here, a size of none or past MOST_FILE, a name that is none, or no ROOM left on the
     disk; TooMany past UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, or MOST_OPEN unfinished uploads at the link."""
-    contributor_id = _guest(token, guest)
+    contributor_id = _guest(data_folder, link, token, guest)
     if not isinstance(size, int) or isinstance(size, bool) or size > MOST_FILE:
         raise Refused(TOO_BIG)
     if size <= 0:
