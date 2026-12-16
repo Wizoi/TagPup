@@ -187,6 +187,22 @@ describe("reviewing a gathering on the desktop", () => {
     assert.doesNotMatch(ctx.card(1).textContent, /saving/);
   });
 
+  test("the focus stays on the card and the button it was on while the queue is drawn again", async (t) => {
+    const rows = [candidate(1), candidate(2)];
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } });
+    const ctx = await gatherPage(t, server);
+    const approve = () => ctx.card(2).querySelector('button[data-act="approved"]');
+    approve().focus();
+    click(ctx.window, approve());
+    await flush(ctx.window, 16);
+    assert.equal(rows[1].status, "approved");
+    assert.equal(ctx.document.activeElement, approve(), "on the same card's Approve, drawn again");
+    ctx.card(1).focus();
+    ctx.press(2, "rejected");
+    await flush(ctx.window, 16);
+    assert.equal(ctx.document.activeElement, ctx.card(1), "on the card it was on");
+  });
+
   test("a reject the server refuses (placed in the event folder) is said by name, and the card stays approved", async (t) => {
     const rows = [candidate(1, { status: "approved" }), candidate(2)];
     const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } }, { placed: new Set([1]) });

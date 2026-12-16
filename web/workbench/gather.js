@@ -100,10 +100,21 @@ function selectOnly(ids) {
     sayGather(`${ids.length} selected.`);
 }
 
-/** Draw the cards from what was read, the selection and the decisions not answered yet. */
+/** The card focused in the grid, `{ id, act }` (its button's act, or ''), or null. */
+function focusedCard(grid) {
+    const active = grid.ownerDocument.activeElement;
+    const card = active && grid.contains(active) ? active.closest('.gather-card') : null;
+    return card ? { id: card.dataset.candidate, act: (active.dataset && active.dataset.act) || '' } : null;
+}
+
+/**
+ * Draw the cards from what was read, the selection and the decisions not answered yet; the focus kept on the card (and
+ * its button) it was on, when it is still drawn.
+ */
 function drawQueue() {
     const g = state.gather;
     if (!g.parts) return;
+    const focused = focusedCard(g.parts.grid);
     const groups = stacked(g.candidates);
     replaceContent(g.parts.grid, ...(!g.candidates.length
         ? [buildElement('p', { className: 'gather-muted', text: 'Nothing here.' })]
@@ -115,6 +126,11 @@ function drawQueue() {
                     [buildElement('div', { className: 'gather-stack-label', text: `Near matches: ${group.members.length}, the larger first` }), ...cards])
                 : cards[0];
         })));
+    if (focused) {
+        const card = g.parts.grid.querySelector(`.gather-card[data-candidate="${focused.id}"]`);
+        const button = card && focused.act ? card.querySelector(`button[data-act="${focused.act}"]`) : null;
+        if (button || card) (button || card).focus();
+    }
     g.parts.more.hidden = g.candidates.length >= g.total;
     const loaded = new Set(g.candidates.map(each => each.id));
     const unseen = [...g.selected].filter(id => !loaded.has(id)).length;
