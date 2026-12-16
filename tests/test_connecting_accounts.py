@@ -400,6 +400,10 @@ class TheOwnerConnectsAccounts(Connecting):
 
     def test_this_pcs_door_reached_by_another_name_begins_nothing(self):
         self.enterContext(mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": "pc.example-tailnet.ts.net"}))
+        # The list says so before anything is pressed, and the sentence the start would answer.
+        listed = self.check(self.local.get("/api/connected", base_url="http://pc.example-tailnet.ts.net:8090"))
+        self.assertEqual((False, connected_routes.NO_ADDRESS), (listed["can_return"], listed["no_address"]))
+        self.assertTrue(self.check(self.local.get("/api/connected", base_url=LOCAL))["can_return"])
         for route, body in (("/api/connected/start", {"service": "google"}), ("/api/connected/sign-in-again", {"id": 1})):
             reply = self.local.post(route, base_url="http://pc.example-tailnet.ts.net:8090", headers=SIGNED, json=body)
             self.assertEqual((400, connected_routes.NO_ADDRESS), (reply.status_code, reply.get_json()["error"]), route)
