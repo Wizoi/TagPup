@@ -434,6 +434,95 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual((429, drop.BUSY), (status, told.get("error")))
         self.assertEqual([True] * drop.MOST_OPEN, under_lock, "two begins at once never both take the last place")
 
+    def test_a_name_sent_keeps_no_unshown_character(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        for name in (chr(0x202E) + "gpj.exe", "IMG" + chr(13) + chr(10) + "_0001.jpg", chr(0x200B) + "IMG_0002.jpg"):
+            self.send(token, guest, name, jpeg(len(name)))
+        self.assertEqual(["gpj.jpg", "IMG_0001.jpg", "IMG_0002.jpg"], [row[3] for row in self.candidates()],
+                         "a right-to-left override, a line break or a zero-width space is not kept")
+        status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": chr(0x202E) + chr(7), "size": 10})
+        self.assertEqual((400, drop.NAME), (status, told["error"]), "a name of nothing shown is none")
+
+    def test_a_part_held_open_by_another_program_is_left_for_the_sweep(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(15)
+        upload = self.begin(token, guest, "IMG_1501.jpg", photo)
+        self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+        removed = os.remove
+
+        def held_open(path):
+            if path.endswith(drop.PART):
+                raise PermissionError(32, "The process cannot access the file", path)
+            return removed(path)
+        with mock.patch.object(drop.os, "remove", held_open), self.assertLogs(drop.logger, "WARNING") as logged:
+            status, closed = self.admin_post("/api/drop/close", {"gathering": self.gathering})
+        self.assertEqual((200, 1), (status, closed["changed"]), "a part held open does not fail the close")
+        self.assertIn("left for the sweep", logged.output[0])
+        self.assertNotIn(upload, " ".join(logged.output), "an upload's id is its capability: never logged")
+        self.assertEqual([upload + drop.PART], self.unfinished())
+        drop.sweep(self.home.data)
+        self.assertEqual([upload + drop.PART], self.unfinished(), "a part touched today is kept")
+        with mock.patch.object(drop, "PARTIAL_SECONDS", -1):
+            drop.sweep(self.home.data)
+        self.assertEqual([], self.unfinished(), "the sweep removes it once the program lets go")
+
+    def test_the_sweep_removes_an_upload_left_a_day(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(16)
+        left = self.begin(token, guest, "IMG_1601.jpg", photo)
+        self.assertEqual(200, self.chunk(token, left, 0, photo[:SMALL_CHUNK])[0])
+        self.send(token, guest, "IMG_1602.jpg", jpeg(17))
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        a_day_ago = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (a_day_ago, a_day_ago))
+        status, listed = self.local.get("/api/drop", base_url=LOCAL).status_code, \
+            self.local.get("/api/drop", base_url=LOCAL).get_json()
+        self.assertEqual((200, 0), (status, listed["links"][0]["uploading"]), "the list sweeps first")
+        self.assertEqual([], os.listdir(folder), "the unfinished upload and the finished one's note")
+        self.assertEqual(404, self.ask("GET", token, "chunk?upload=" + left)[0])
+
+    def test_a_guests_requests_of_every_shape_the_door_and_the_limits(self):
+        token = self.link()
+        private = self.app().test_client()
+        for method, rest in (("GET", "data"), ("POST", "guest")):
+            reply = private.open("/s/%s/drop/%s" % (token, rest), method=method, base_url=REMOTE, headers=PHONE,
+                                 json={"name": "Marta Quillfeather"})
+            self.assertEqual(404, reply.status_code, "the private door has no /s/, a real token's neither")
+        status, told = self.ask("POST", token, "guest", {"X-Forwarded-For": PHONE["X-Forwarded-For"]},
+                                json={"name": "Marta Quillfeather"})
+        self.assertEqual(403, status, "a POST at the public door without X-TagPup is no page's")
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(18)
+        upload = self.begin(token, guest, "IMG_1801.jpg", photo)
+        for offset in ("-1", "1e2", "0x10", chr(0x661), "9" * 13, ""):
+            reply = self.public.post("/s/%s/drop/chunk" % token, query_string={"upload": upload, "offset": offset},
+                                     base_url=REMOTE, headers=PHONE, data=b"zz")
+            self.assertEqual(400, reply.status_code, ascii(offset))
+        status, told = self.chunk(token, upload, 5, photo[5:10])
+        self.assertEqual((409, 0), (status, told["offset"]), "a part ahead of the file goes on from where it is")
+        for bad in ("../../x", "a" * 24 + "/..", "", "A" * 23):
+            self.assertEqual(404, self.ask("GET", token, "chunk", query_string={"upload": bad})[0], bad)
+        offset = 0
+        while len(photo) - offset > SMALL_CHUNK:
+            offset = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])[1]["offset"]
+        status, told = self.chunk(token, upload, offset, photo[offset:] + b"over")
+        self.assertEqual((400, drop.PAST_END), (status, told["error"]))
+        for size in (True, -1, 0, 1.5, "10", None, 10 ** 30):
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "a.jpg", "size": size})
+            self.assertEqual(400, status, repr(size))
+        with mock.patch.object(drop, "UPLOADS_PER_ADDRESS", drop.accounts.Limit(2, 3600.0, 0.0)):
+            self.begin(token, guest, "IMG_1802.jpg", photo)
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "b.jpg", "size": 10})
+            self.assertEqual((429, share_links.TOO_MANY), (status, told["error"]), "uploads begun from one address")
+        with mock.patch.object(drop, "CHUNKS_PER_ADDRESS", drop.accounts.Limit(2, 1.0, 0.0)):
+            self.ask("GET", token, "chunk?upload=" + upload)
+            codes = [self.chunk(token, upload, offset, b"")[0] for _ in range(3)]
+            self.assertEqual(429, codes[-1], "chunks sent from one address in a second")
+
     def test_a_passcode_guessed_too_often_locks_the_guesser_and_nothing_is_sent_without_it(self):
         token = self.link(unlocked=False)
         self.assertTrue(self.ask("GET", token, "data")[1]["passcode"])

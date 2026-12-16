@@ -51,6 +51,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -65,6 +66,8 @@ from tagpup.core import paths
 from tagpup.files import containers, images
 from tagpup.services import accounts, gather_import, link_tokens, share_links
 from tagpup.store import gather, gather_drop
+
+logger = logging.getLogger(__name__)
 
 #: A link's token: as many random bytes as a public link's, so one shape is looked up under /s/.
 TOKEN_BYTES = share_links.TOKEN_BYTES
@@ -385,7 +388,8 @@ _begin_guard = threading.Lock()   # an upload's place counted and claimed at onc
 
 
 def begin(data_folder, link, token, guest, name, size, address):
-    """An upload begun by `guest` (welcome's) of a file named `name` of `size` bytes: {upload, offset: 0, chunk}.
+    """An upload begun by `guest` (welcome's) of a file named `name` of `size` bytes: {upload, offset: 0, chunk}. The
+    name is kept without the characters a name may not hold (accounts.shown_only: control characters, bidi marks).
     Refused for a guest not given here, a size of none or past MOST_FILE, a name that is none, past MOST_HELD at the
     link (HELD_FULL), or no ROOM left on the disk once every upload open is whole and copied (NO_ROOM); TooMany past
     UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, or MOST_OPEN unfinished uploads at the link."""
@@ -394,7 +398,8 @@ def begin(data_folder, link, token, guest, name, size, address):
         raise Refused(TOO_BIG)
     if size <= 0:
         raise Refused(EMPTY)
-    if not isinstance(name, str) or not name.strip() or len(name) > MOST_NAME:
+    name = accounts.shown_only(name) if isinstance(name, str) else None
+    if name is None or not name.strip() or len(name) > MOST_NAME:
         raise Refused(NAME)
     _admit(data_folder, link, address, UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, "drop uploads")
     sweep(data_folder)
@@ -679,11 +684,15 @@ def _finish(data_folder, link, base, meta):
 
 
 def _remove(base, keep_done=False):
+    """Remove the upload's files at `base`. One another program holds open (an antivirus, a backup: PermissionError on
+    Windows) is left for the sweep, and the log says so."""
     for ending in (PART, META) + (() if keep_done else (DONE,)):
         try:
             os.remove(base + ending)
         except FileNotFoundError:
             pass
+        except PermissionError:
+            logger.warning("A drop upload's %s file is held open by another program: left for the sweep", ending)
 
 
 def _remove_unfinished(data_folder, gathering_id):
