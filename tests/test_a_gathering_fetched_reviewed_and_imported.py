@@ -49,7 +49,7 @@ class Services(FakeServices):
     def __init__(self):
         super().__init__()
         self.picked, self.folder, self.files, self.downloads = [], [], {}, []
-        self.listed_with = []
+        self.listed_with, self.sessions = [], []
 
     def add(self, where, remote_id, name, data, taken):
         url = "https://files.example.org/%s/%s" % (where, remote_id)
@@ -62,6 +62,7 @@ class Services(FakeServices):
             if self.tokens.get(bearer, ("",))[0] != "google":
                 return 401, {}
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            self.sessions.append(query["sessionId"][0])
             start = int(query.get("pageToken", ["0"])[0])
             page = self.picked[start:start + 2]
             answer = {"mediaItems": [{"id": remote_id, "type": "PHOTO", "createTime": taken,
@@ -253,6 +254,26 @@ class ASourceRemovedWhileFetched(AGathering):
             self.wait()
         self.assertEqual(1, len(self.queue()), "the item under way kept, no other fetched")
         self.assertEqual([], self.added())
+
+    def test_removed_and_added_again_mid_item_the_new_session_is_not_written_over(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(3)
+        original, data = gather_fetch._Run._take, self.home.data
+
+        def started_over(run, *args):
+            original(run, *args)
+            if run.cursor.get("session") == "sess-1":
+                gatherings.remove_source(self.vl.library, data, self.gathering, "google_picker", account)
+                gatherings.add_source(self.vl.library, data, self.gathering, "google_picker", account, where="sess-2")
+        with mock.patch.object(gather_fetch._Run, "_take", started_over):
+            self.add_picker(account)
+            self.wait()
+        self.assertEqual([("waiting", 0)], [(s["state"], s["fetched"]) for s in self.added()],
+                         "the new start, as it was added: the first session's fetch wrote nothing over it")
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual("sess-2", self.services.sessions[-1], "the new session is the one fetched")
+        self.assertEqual(3, len(self.queue()), "each picked once")
 
 
 class TheOwnerApprovesThenImports(AGathering):

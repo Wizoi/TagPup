@@ -8,6 +8,7 @@ OneDrive folder and its next link, a Takeout's parts), its sender (`contributor`
 source deletes the row; the fetch reads the row before each item, so one removed stops there.
 """
 import json
+import secrets
 
 from tagpup.store import gather
 
@@ -135,6 +136,9 @@ def arrived(conn, candidate_id, taken_at, taken_from, compressed):
 
 # ---- sources ----
 
+#: The cursor's stamp of the start it belongs to (put_source): a fetch of an earlier start writes nothing over a later.
+STARTED = "started"
+
 def sources(conn, gathering_id):
     """{(source, account_id): the cursor's dict, with `updated_at`} of the gathering's sources."""
     return {(source, account_id): dict(json.loads(cursor), updated_at=updated_at)
@@ -151,13 +155,27 @@ def source(conn, gathering_id, source_name, account_id):
 
 
 def put_source(conn, gathering_id, source_name, account_id, cursor, at):
-    """Add the source, or start it over, with `cursor` (a dict)."""
+    """Add the source, or start it over, with `cursor` (a dict) and a STARTED stamp of this start's own: the cursor
+    kept."""
+    cursor = dict(cursor, **{STARTED: secrets.token_hex(8)})
     conn.execute("INSERT OR REPLACE INTO source_cursors (source, gathering_id, account_id, cursor, updated_at)"
                  " VALUES (?, ?, ?, ?, ?)", (source_name, gathering_id, account_id, json.dumps(cursor), at))
+    return cursor
+
+
+def same_start(conn, gathering_id, source_name, account_id, cursor):
+    """Is the source there still, as the start `cursor` was read from (its STARTED stamp)? A source removed, or removed
+    and added again, is not."""
+    now = source(conn, gathering_id, source_name, account_id)
+    return now is not None and now.get(STARTED) == cursor.get(STARTED)
 
 
 def move_source(conn, gathering_id, source_name, account_id, cursor, at):
-    """Keep where the source goes on from: True; False when it was removed meanwhile (nothing written)."""
+    """Keep where the source goes on from: True; False, nothing written, when it was removed meanwhile or started over
+    (same_start): a fetch never writes over a newer start. Asked in the caller's write transaction, so a start between
+    the two never comes."""
+    if not same_start(conn, gathering_id, source_name, account_id, cursor):
+        return False
     return conn.execute("UPDATE source_cursors SET cursor = ?, updated_at = ? WHERE source = ? AND gathering_id = ?"
                         " AND account_id = ?", (json.dumps(cursor), at, source_name, gathering_id,
                                                 account_id)).rowcount == 1

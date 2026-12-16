@@ -20,7 +20,9 @@ source_cursors) keeps the page under way, so Fetch again lists that page again a
 Takeout is read again from its start, every item taken in before skipped by `seen` or, with no remote id, by its bytes
 (take_in: one sender's same file is one candidate). Killed between an arrival and its settle: the candidate is pending
 with no signature, and the next fetch of the gathering settles it first (`settle_unsettled`). A source removed
-meanwhile: its row is read before each item, and gone it stops; what it took in stays. A connection's token is asked
+meanwhile, or removed and added again (a new session): its row is read before each item, and gone or started
+over it stops; what it took in stays, and no write of its cursor lands over the new start (its STARTED stamp,
+gather_review.move_source). A connection's token is asked
 for before each request (connected_accounts.access_token refreshes one about to expire); a connection that needs signing
 in, or Google's links run out (60 minutes), stops the source with a sentence. A service that does not answer stops the
 source, said, for Fetch again. Nothing is changed at Google or Microsoft.
@@ -179,11 +181,11 @@ class _Run:
         return True
 
     def _still(self):
-        """Before each item: stopped, or the source removed?"""
+        """Before each item: stopped, or the source removed (or removed and added again: another start)?"""
         if self.stopping():
             raise _SourceStopped(STOPPED_HERE)
-        if gather.read(self.gather_path, lambda conn: store.source(conn, self.gathering_id, self.source,
-                                                                   self.account_id)) is None:
+        if not gather.read(self.gather_path, lambda conn: store.same_start(conn, self.gathering_id, self.source,
+                                                                           self.account_id, self.cursor)):
             raise _SourceStopped(GONE)
 
     def _token(self):
