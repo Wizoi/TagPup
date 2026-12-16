@@ -13,7 +13,7 @@ IMMEDIATE transaction (a crash before it commits leaves version 0 and no table, 
 processes making it at once make it once), and a read of a file not there or not made yet answers `nothing`: nothing
 gathered yet. It guards nothing, unlike the accounts file, so an empty answer lets nobody in. A file that cannot be
 read or written, or holds a newer version, raises Unavailable; one of an older version is brought up by its first read
-or write, each step in `_UPGRADES` only adding. A rule of the schema a write broke raises its sqlite3.IntegrityError.
+or write, each step in `_UPGRADES` in one transaction (a step may remake a table). A rule of the schema a write broke raises its sqlite3.IntegrityError.
 
 What each table holds (wave 2 adds functions over them, never tables):
 - `gatherings`: an event's gathering, of one library (`library`, its file key, Library.file_key). Its folder is named
