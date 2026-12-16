@@ -3,13 +3,10 @@
  * its picture, who sent it and from where, when it was taken, and its marks (out of the window, a duplicate, a service's
  * compressed copy, its status). The queue's near-match stacks are drawn together, the larger original first.
  *
- * The picture is the address the server gives in the candidate's `poster` (a photo's picture, a video's poster frame;
- * F5's Candidate has none yet: the plan's F8 fills it, and playback with it); with none the tile shows the kind of file
- * and its name.
+ * The picture is gather-picture.js's, the one module that asks for it.
  */
-import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
-import { icon } from './common/icons.js';
+import { candidatePicture } from './gather-picture.js';
 
 /** Each source as the owner reads it. */
 export const SOURCE_NAMES = Object.freeze({
@@ -61,13 +58,6 @@ export function stacked(candidates) {
     return [...groups.values()];
 }
 
-function cardPicture(candidate) {
-    if (candidate.poster) {
-        return buildElement('img', { className: 'gather-picture', attrs: { src: api.image(candidate.poster), alt: '', loading: 'lazy' } });
-    }
-    return buildElement('div', { className: 'gather-picture gather-no-picture' }, [candidate.kind === 'video' ? icon('play') : icon('photo')]);
-}
-
 /** A card's button: both Approve and Reject are always drawn, the status shown pressed, so a double click lands twice
  * on the same button and never on the one that moved into its place. */
 function cardAct(word, name, candidate, status) {
@@ -89,7 +79,7 @@ export function candidateCard(candidate, { selected = false, wanted = '', inStac
             'aria-label': `${candidate.original_name}, ${STATUS_WORDS[status] || status}` },
         data: { candidate: candidate.id },
     }, [
-        cardPicture(candidate),
+        candidatePicture(candidate),
         buildElement('div', { className: 'gather-name', text: candidate.original_name }),
         buildElement('div', { className: 'gather-from', text: sentBy(candidate) }),
         buildElement('div', { className: 'gather-when', text: takenWhen(candidate) }),

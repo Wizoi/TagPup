@@ -173,8 +173,8 @@ describe("reviewing a gathering on the desktop", () => {
     assert.deepEqual(rows.map((row) => row.status), ["approved", "pending", "rejected", "rejected"]);
   });
 
-  test("tags, a title and a caption are given while pending; an approved one says to move it back first", async (t) => {
-    const rows = [candidate(1), candidate(2, { status: "approved" })];
+  test("tags, a title and a caption are given while pending; one the server refuses is said as it says it", async (t) => {
+    const rows = [candidate(1), candidate(2, { status: "approved" }), candidate(3, { status: "rejected" })];
     const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } });
     const ctx = await gatherPage(t, server);
     click(ctx.window, ctx.card(1));
@@ -190,8 +190,12 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(ctx.said(), /Saved the tags, title and caption of IMG_1\.jpg/);
     click(ctx.window, ctx.card(2));
     await flush(ctx.window, 2);
-    assert.equal(ctx.document.querySelector(".gather-details .gather-save"), null);
-    assert.match(ctx.document.querySelector(".gather-details").textContent, /move it back to pending first/);
+    click(ctx.window, ctx.document.querySelector(".gather-details .gather-save"));
+    await flush(ctx.window, 10);
+    assert.match(ctx.said(), /Only a pending candidate's tags/, "the server's refusal, as it says it");
+    click(ctx.window, ctx.card(3));
+    await flush(ctx.window, 2);
+    assert.equal(ctx.document.querySelector(".gather-details .gather-save"), null, "a rejected one offers no editor");
   });
 
   test("an import cut off half way says what happened to each photo, and that Import again carries on", async (t) => {

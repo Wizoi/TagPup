@@ -1,7 +1,9 @@
 /**
  * The details of the candidate open in the Gather view (gather.js): who sent it, from which source, when it was taken,
- * its size and marks, and the tags, title and caption its import writes into its file, given over POST
- * /api/gather/describe while it is pending (an approved one's import reads them when it begins: docs/SPEC_TAGPUP_GUI.md).
+ * its size and marks, and the tags, title and caption its import writes into its file. This module is the one that
+ * sets them (POST /api/gather/describe; F5 is adding its own route for it, and when its contract lands only `saveReview`
+ * changes). The editor is offered while the candidate is pending or approved; the server decides which it takes (one
+ * whose import has copied it is refused, said as the server says it).
  *
  * Tags are full tag paths, one a line (Events/Harbour Day). One save at a time; what the server says is shown, and
  * the queue read again. Fields typed and not saved are kept while the queue is drawn again, and the view asks before it
@@ -54,12 +56,12 @@ export function drawDetails(container, candidate, hooks) {
         candidate.width ? buildElement('p', { text: `${candidate.width} × ${candidate.height}, ${Math.round((candidate.size || 0) / 1024).toLocaleString()} KB` }) : null,
         ...marksOf(candidate).map(text => buildElement('p', { className: 'gather-mark', text })),
     ];
-    if (candidate.status !== 'pending') {
+    if (candidate.status !== 'pending' && candidate.status !== 'approved') {
         const kept = [candidate.tags.length ? `Tags: ${candidate.tags.join(', ')}` : '', candidate.title ? `Title: ${candidate.title}` : '',
             candidate.caption ? `Caption: ${candidate.caption}` : ''].filter(Boolean);
         replaceContent(container, ...facts, ...kept.map(text => buildElement('p', { text })),
             candidate.status === 'imported' ? null
-                : buildElement('p', { className: 'gather-muted', text: 'Its tags, title and caption change while it is pending: move it back to pending first.' }));
+                : buildElement('p', { className: 'gather-muted', text: 'Its tags, title and caption change while it is pending or approved.' }));
         return;
     }
     const inputs = {
