@@ -418,21 +418,47 @@ class AGuestDrops(RemoteDoor):
             status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_1403.jpg", "size": 20})
             self.assertEqual((400, drop.HELD_FULL), (status, told.get("error")), "taken in, open and asked for")
 
-    def test_a_link_holds_most_open_uploads_counted_and_claimed_under_one_lock(self):
+    def test_idle_begins_hold_a_link_a_quarter_hour_and_one_guest_never_all_of_it(self):
+        """The reviewer's lockout: begins with no chunk sent. One guest holds at most OPEN_A_GUEST uploads open, one
+        address OPEN_AN_ADDRESS, the link MOST_OPEN, each place counted and claimed under one lock; an upload no chunk
+        has reached for a quarter of an hour is freed, so another guest begins."""
+        self.assertEqual((10, 3, 3, 15 * 60), (drop.MOST_OPEN, drop.OPEN_A_GUEST, drop.OPEN_AN_ADDRESS,
+                                               drop.PARTIAL_SECONDS))
         token = self.link()
-        guest = self.guest(token, "Marta Quillfeather")
+        phones = [{"X-Forwarded-For": "203.0.113.%d" % number, "X-TagPup": "1"} for number in range(50, 55)]
+        guests = [self.guest(token, name, phone) for name, phone in zip(
+            ("Ilse Brandwick", "Oskar Fennimore", "Pia Lattimer", "Rufus Hollin", "Sabine Orrell"), phones)]
         written = drop._write_whole
         under_lock = []
 
         def write(path, value):
             under_lock.append(drop._begin_guard.locked())
             return written(path, value)
+
+        def begun(guest, phone, number):
+            status, told = self.ask("POST", token, "upload", phone, json={"guest": guest, "name": "IMG_%d.jpg" % number,
+                                                                          "size": 1})
+            return status, told.get("error")
         with mock.patch.object(drop, "_write_whole", write):
-            for number in range(drop.MOST_OPEN):
-                self.begin(token, guest, "IMG_%d.jpg" % number, jpeg(number))
-            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_99.jpg", "size": 100})
-        self.assertEqual((429, drop.BUSY), (status, told.get("error")))
+            for number in range(drop.OPEN_A_GUEST):
+                self.assertEqual((200, None), begun(guests[0], phones[0], number))
+            self.assertEqual((429, drop.SENDING), begun(guests[0], phones[0], 3), "a fourth from one guest")
+            self.assertEqual((429, drop.SENDING), begun(guests[0], phones[1], 4), "nor from another address")
+            other = self.guest(token, "Tobias Wrenfield", phones[0])
+            self.assertEqual((429, drop.SENDING), begun(other, phones[0], 5), "nor another guest at the same address")
+            for at in (1, 2, 3):
+                for number in range(drop.OPEN_A_GUEST if at < 3 else 1):
+                    self.assertEqual((200, None), begun(guests[at], phones[at], 10 * at + number))
+            self.assertEqual(drop.MOST_OPEN, len([name for name in self.unfinished() if name.endswith(drop.META)]))
+            self.assertEqual((429, drop.BUSY), begun(guests[4], phones[4], 50), "the link's places are all held")
         self.assertEqual([True] * drop.MOST_OPEN, under_lock, "two begins at once never both take the last place")
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (idle, idle))
+        self.assertEqual((200, None), begun(guests[4], phones[4], 51), "a quarter of an hour later the places are free")
+        self.assertEqual(1, len(self.unfinished()), "the idle uploads were removed, their claims with them")
+        self.assertEqual((200, None), begun(guests[0], phones[0], 52), "and the guest who held them may send again")
 
     def test_a_name_sent_keeps_no_unshown_character(self):
         token = self.link()
@@ -468,7 +494,7 @@ class AGuestDrops(RemoteDoor):
             drop.sweep(self.home.data)
         self.assertEqual([], self.unfinished(), "the sweep removes it once the program lets go")
 
-    def test_the_sweep_removes_an_upload_left_a_day(self):
+    def test_the_sweep_removes_an_upload_left_idle(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
         photo = jpeg(16)
@@ -476,9 +502,9 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual(200, self.chunk(token, left, 0, photo[:SMALL_CHUNK])[0])
         self.send(token, guest, "IMG_1602.jpg", jpeg(17))
         folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
-        a_day_ago = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
         for name in os.listdir(folder):
-            os.utime(os.path.join(folder, name), (a_day_ago, a_day_ago))
+            os.utime(os.path.join(folder, name), (idle, idle))
         status, listed = self.local.get("/api/drop", base_url=LOCAL).status_code, \
             self.local.get("/api/drop", base_url=LOCAL).get_json()
         self.assertEqual((200, 0), (status, listed["links"][0]["uploading"]), "the list sweeps first")

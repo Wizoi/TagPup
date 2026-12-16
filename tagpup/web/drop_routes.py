@@ -7,7 +7,7 @@ keeps a drop link's: registered where share_routes.public is (the public door an
 Every answer is JSON, `success` beside it; a refusal `{success: false, error}`, its status the service's: 404 a token
 no link has (UNKNOWN_LIMIT's count) or no such upload, 410 a link closed or past its date (or found with no passcode),
 401 a request without the link's pass (every link has a passcode) or a wrong passcode, 429 past a limit (MOST_OPEN
-uploads open a link: drop.BUSY), 400 a request that cannot be made (a guest word not given here, a file past
+uploads open a link: drop.BUSY; OPEN_A_GUEST a guest or OPEN_AN_ADDRESS an address: drop.SENDING), 400 a request that cannot be made (a guest word not given here, a file past
 drop.MOST_FILE, past drop.MOST_HELD at the link: HELD_FULL, no room on the disk for every upload open: NO_ROOM, a whole
 file whose header does not decode: NOT_TAKEN), 409 a chunk not at the upload's offset (`offset` beside it, to go on
 from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept or read just now (sent again).

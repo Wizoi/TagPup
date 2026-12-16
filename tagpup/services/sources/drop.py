@@ -34,12 +34,14 @@ kept, so a finish cut off and asked again is taken in once (take_in finds the se
 the library takes is refused and removed.
 
 **Limits**: per address and per link, guests (GUESTS_*), uploads begun (UPLOADS_*) and chunks (CHUNKS_*), by the sign-in
-limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_OPEN unfinished uploads a link, and
-MOST_HELD bytes a link holds (taken in and not yet imported or rejected, and open); the disk is never filled: each
+limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_OPEN unfinished uploads a link, of which
+OPEN_A_GUEST a guest and OPEN_AN_ADDRESS an address (the address's limit key, kept in the upload's note), so no one guest
+holds the link's every place, and MOST_HELD bytes a link holds (taken in and not yet imported or rejected, and open); the disk is never filled: each
 unfinished upload of the home claims the rest of its part and the copy take_in makes of it, and none is begun, nor a
 chunk kept, while the claims would leave less than ROOM free. An upload's place is counted and claimed under one lock
-(_begin_guard), so two begun at once never both take the last. An unfinished upload untouched for PARTIAL_SECONDS is removed
-(`sweep`, at each upload begun and each list); a link closed, or made again, removes its unfinished uploads at once, and
+(_begin_guard), so two begun at once never both take the last. An unfinished upload no chunk has reached for
+PARTIAL_SECONDS is removed, its claim with it (`sweep`, at each list, and at each upload begun before its places are
+counted); a link closed, or made again, removes its unfinished uploads at once, and
 a chunk of an upload whose link closed while it was written removes it.
 
 Two at once: the server process serves every door, so the one-writer-an-upload rule is this process's (_busy); two
@@ -80,14 +82,17 @@ _GB = 1024 * 1024 * 1024
 MOST_FILE = 2 * _GB
 #: The longest name a file is sent under.
 MOST_NAME = 255
-#: The most unfinished uploads a link holds at once.
+#: The most unfinished uploads a link holds at once; of them, the most one guest, and one address, holds.
 MOST_OPEN = 10
+OPEN_A_GUEST = 3
+OPEN_AN_ADDRESS = 3
 #: The most bytes a link holds: its guests' files in holding, not yet imported or rejected, and its uploads open.
 MOST_HELD = 40 * _GB
 #: What the home's disk keeps free whatever every upload open claims.
 ROOM = 2 * _GB
-#: An unfinished upload untouched this long, in seconds, is removed; a finished one's note too.
-PARTIAL_SECONDS = 24 * 60 * 60
+#: An unfinished upload no chunk has reached this long, in seconds, is removed and its place freed; a finished one's
+#: note too (a finish asked again after it is taken in once all the same: take_in finds the sender's same bytes).
+PARTIAL_SECONDS = 15 * 60
 #: The longest a link may stay open, in days from now.
 MOST_DAYS = 30
 #: The shortest and longest passcode a link is made with: longer than a public link's least, since the passcode's lock
@@ -140,6 +145,7 @@ NAME = "A file is sent with its name, at most %d characters." % MOST_NAME
 CHUNK = "A part of a file is at most %d bytes." % MOST_CHUNK
 PAST_END = "That part runs past the end of the file."
 BUSY = "Too many files are being sent to this link just now. Try again in a while."
+SENDING = "%d files are being sent from here already: wait for one to finish." % OPEN_A_GUEST
 NO_ROOM = "There is no room for this file just now. Ask the person who shared the link."
 HELD_FULL = "This link has taken all it can hold for now. Ask the person who shared it."
 NOT_TAKEN = "Only photos (JPEG, PNG, TIFF) and videos (MOV, MP4) can be sent here; this file is neither."
@@ -149,6 +155,16 @@ NOT_KEPT = "This part could not be kept just now. Send it again in a moment."
 _UPLOAD = re.compile(r"\A[A-Za-z0-9_-]{24}\Z")
 _GUEST = re.compile(r"\A([1-9][0-9]{0,17})\.([A-Za-z0-9_-]{43})\Z")
 _INSTANT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class _Open(NamedTuple):
+    """An unfinished upload of the home, as its note and part say: its gathering, its guest, the address it was begun
+    from (accounts.address_key), its size and the bytes its part holds."""
+    gathering: int
+    contributor: int
+    address: object
+    size: int
+    held: int
 
 
 class DropLink(NamedTuple):
@@ -357,14 +373,15 @@ def _write_whole(path, value):
 
 
 def _unfinished(data_folder):
-    """[(gathering id, size, bytes held)] of every unfinished upload of the home."""
+    """[_Open] of every unfinished upload of the home."""
     found = []
     for gathering in _gatherings(data_folder):
         folder = _folder(data_folder, gathering)
         for upload in _uploads(data_folder, gathering):
             meta = _read_meta(os.path.join(folder, upload + META))
             if meta is not None:   # finished or removed since it was listed
-                found.append((gathering, meta["size"], _held(os.path.join(folder, upload + PART))))
+                found.append(_Open(gathering, meta["contributor"], meta["address"], meta["size"],
+                                   _held(os.path.join(folder, upload + PART))))
     return found
 
 
@@ -379,12 +396,12 @@ def _gatherings(data_folder):
 def _room_for(data_folder, folder, unfinished, size=0):
     """Refused(NO_ROOM) unless the disk holding `folder` keeps ROOM free once every upload of `unfinished` (_unfinished's)
     and one more of `size` have written the rest of their parts and take_in its copy of each."""
-    claimed = sum(2 * whole - held for _gathering, whole, held in unfinished) + 2 * size
+    claimed = sum(2 * upload.size - upload.held for upload in unfinished) + 2 * size
     if shutil.disk_usage(folder).free < claimed + ROOM:   # unbounded: the home's own folder, not a photo's
         raise Refused(NO_ROOM)
 
 
-_begin_guard = threading.Lock()   # an upload's place counted and claimed at once (MOST_OPEN, MOST_HELD, ROOM)
+_begin_guard = threading.Lock()   # an upload's place counted and claimed at once (MOST_OPEN, OPEN_*, MOST_HELD, ROOM)
 
 
 def begin(data_folder, link, token, guest, name, size, address):
@@ -392,7 +409,8 @@ def begin(data_folder, link, token, guest, name, size, address):
     name is kept without the characters a name may not hold (accounts.shown_only: control characters, bidi marks).
     Refused for a guest not given here, a size of none or past MOST_FILE, a name that is none, past MOST_HELD at the
     link (HELD_FULL), or no ROOM left on the disk once every upload open is whole and copied (NO_ROOM); TooMany past
-    UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, or MOST_OPEN unfinished uploads at the link."""
+    UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, OPEN_A_GUEST unfinished uploads of the guest or OPEN_AN_ADDRESS of the address
+    (SENDING), or MOST_OPEN at the link (BUSY). Uploads no chunk reached for PARTIAL_SECONDS are freed first."""
     contributor_id = _guest(data_folder, link, token, guest)
     if not isinstance(size, int) or isinstance(size, bool) or size > MOST_FILE:
         raise Refused(TOO_BIG)
@@ -402,12 +420,17 @@ def begin(data_folder, link, token, guest, name, size, address):
     if name is None or not name.strip() or len(name) > MOST_NAME:
         raise Refused(NAME)
     _admit(data_folder, link, address, UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, "drop uploads")
-    sweep(data_folder)
     folder = _folder(data_folder, link.gathering_id)
     os.makedirs(folder, exist_ok=True)
+    asker = accounts.address_key(address)
     with _begin_guard:
+        sweep(data_folder)
         unfinished = _unfinished(data_folder)
-        open_here = [whole for gathering, whole, _held_now in unfinished if gathering == link.gathering_id]
+        here = [upload for upload in unfinished if upload.gathering == link.gathering_id]
+        open_here = [upload.size for upload in here]
+        if (sum(upload.contributor == contributor_id for upload in here) >= OPEN_A_GUEST
+                or sum(upload.address == asker for upload in here) >= OPEN_AN_ADDRESS):
+            raise share_links.TooMany(SENDING)
         if len(open_here) >= MOST_OPEN:
             raise share_links.TooMany(BUSY)
         held = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.held_bytes(cursor, link.gathering_id), 0)
@@ -416,7 +439,7 @@ def begin(data_folder, link, token, guest, name, size, address):
         _room_for(data_folder, folder, unfinished, size)
         upload = secrets.token_urlsafe(18)
         _write_whole(os.path.join(folder, upload + META), {"gathering": link.gathering_id, "contributor": contributor_id,
-                                                           "size": size, "name": name})
+                                                           "address": asker, "size": size, "name": name})
     return {"upload": upload, "offset": 0, "chunk": MOST_CHUNK}
 
 
@@ -710,8 +733,8 @@ def _remove_unfinished(data_folder, gathering_id):
 
 
 def sweep(data_folder):
-    """Remove every upload, finished or not, untouched for PARTIAL_SECONDS and no request is writing. The number of
-    unfinished ones removed."""
+    """Remove every upload, finished or not, no chunk has reached for PARTIAL_SECONDS (its note's and its part's last
+    write) and no request is writing, and so free its place and its claim. The number of unfinished ones removed."""
     incoming, removed = _folder(data_folder), 0
     try:
         gatherings = os.listdir(incoming)   # unbounded: the home's own folder, not a photo's
