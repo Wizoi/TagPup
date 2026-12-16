@@ -3,6 +3,7 @@
 import { api } from './common/api.js';
 import { usage } from './common/usage.js';
 import { paintPhotoHeart } from './favorite.js';
+import { paintOpenPhotoMenu } from './open-photo-menu.js';
 import { showLastChange } from './last-change.js';
 import { can } from './common/me.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
@@ -414,9 +415,11 @@ export function showPhoto(path) {
         inputAddPerson.value = '';
     }
     state.activePhotoPath = path;
-    const openId = (state.folderPhotos.find(p => p.path === path) || {}).id;
+    const record = state.folderPhotos.find(p => p.path === path) || null;
+    const openId = (record || {}).id;
     usage.opened(openId);   // every open passes here; one with an id counts
     paintPhotoHeart(openId);   // and its heart, for one with an id (favorite.js)
+    paintOpenPhotoMenu(record || { path });   // Add to collection and its own menu (open-photo-menu.js)
 
     // Highlight sidebar element: it takes the list's Tab
     markOpenRow(photoList.querySelector(`li[data-path="${CSS.escape(path)}"]`));

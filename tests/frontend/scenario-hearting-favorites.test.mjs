@@ -8,7 +8,7 @@
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { click, closeAllApps, testClock } from "./harness.mjs";
+import { answerDialogs, click, closeAllApps, testClock } from "./harness.mjs";
 import { loadViewPage, pageErrors } from "./view-page.mjs";
 
 beforeEach((t) => testClock(t));
@@ -124,6 +124,31 @@ describe("Favorites, the desktop's heart", () => {
     await ctx.settle(60);
     assert.deepEqual(ctx.writes().at(-1), { ids: [12], on: false });
     assert.equal(button.getAttribute("aria-pressed"), "false");
+  });
+
+  test("beside the open photo's heart: Add to collection, once however fast the clicks, and the photo's own menu", async (t) => {
+    const ctx = await view(t);
+    ctx.server.first(/\/api\/collections\?photos=/, { collections: [{ id: 4, name: "Holiday card", holding: 0 }], shared: [] });
+    ctx.server.first("/api/collections/add", { added: 1 });
+    const asked = answerDialogs(ctx, "4");
+    await ctx.module("photo.js").openLibraryPhoto(12);
+    await ctx.settle(60);
+    const add = ctx.document.getElementById("btn-photo-collect");
+    assert.equal(add.hidden, false, "a photo of the library offers Add to collection");
+    click(ctx.window, add);
+    click(ctx.window, add);
+    await ctx.settle(60);
+    assert.equal(asked.asked.length, 1, "two clicks asked twice");
+    assert.deepEqual(ctx.server.calls.filter((call) => call.url.includes("/api/collections/add")).map((call) => call.body), [{ id: 4, photos: [12] }]);
+    assert.equal(ctx.status(), "Added 1 to Holiday card.");
+    const menu = ctx.document.querySelector("#photo-menu-slot .photo-menu-button");
+    assert.ok(menu, "the open photo has no menu of its own");
+    click(ctx.window, menu);
+    await ctx.settle(10);
+    const download = ctx.document.querySelector("#photo-menu-slot .photo-menu-item");
+    assert.equal(download.textContent, "Download original");
+    assert.match(download.getAttribute("href"), /\/api\/photo-file\?id=12&v=/);
+    asked.stop();
   });
 
   test("the panel's Favorite and Unfavorite send the selection at once and say the server's count", async (t) => {

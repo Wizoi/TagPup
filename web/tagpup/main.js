@@ -80,6 +80,7 @@ import { wireRecent } from './recent-page.js';
 import { wireCollections } from './collections-page.js';
 import { wireAlbums } from './albums-page.js';
 import { wireFavorites } from './favorite.js';
+import { wireOpenPhotoMenu } from './open-photo-menu.js';
 import { wireZoom } from './photo-zoom.js';
 import { wireCollectionsPanel } from './collections-add.js';
 
@@ -210,6 +211,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Albums, the published ones and one open (albums-page.js, `#albums`, `#album=<id>`).
     wireAlbums();
     wireFavorites();
+    wireOpenPhotoMenu();
     // "Back to On This Day" on what was opened from it; after the library view's and Today's own Back and Forward.
     wireCrumb();
 
