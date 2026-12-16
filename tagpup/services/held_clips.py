@@ -30,7 +30,8 @@ never its converted copy: the original is what the library keeps.
 
 How it fails. Only a file's own problem is remembered in this process, so that it is not tried again at every ask: a
 clip ffmpeg cannot read as a video (not one, or cut short before its index, as a phone clip whose upload stopped part
-way is), one of which no frame decodes, and one ffmpeg cannot convert (clip_convert.the_files). One cut short after its
+way is), one of which no frame decodes, one ffmpeg cannot convert (clip_convert.the_files), and one whose converted
+copy its check refuses (its length, its codecs, no picture of it decodes: clip_convert.verified). One cut short after its
 index gives the poster of what is there and plays as it is, to where it stops. Every other problem is the moment's,
 said once and made again at the next ask: no room for the copy or its room unknown, the copy's temp held by another
 process or not begun, ffmpeg not started, stuck or past its deadline, a poster that took too long, the file no longer
@@ -233,7 +234,8 @@ def _made(folder, name, extension, tools, making, stop):
 
 def _converted(tools, source, copy, streams, stop):
     """None once the clip at `source` is converted into `copy` and verified, else (the sentence said, is it the
-    moment's: every problem but ffmpeg's refusal of the file, clip_convert.the_files), stopped by `stop`."""
+    moment's: every problem but ffmpeg's refusal of the file, clip_convert.the_files, and a copy its verify refuses, as
+    every conversion of the file would make it, unless the verify was stopped), stopped by `stop`."""
     if stop.is_set():
         return _not_converted(clip_convert.STOPPED), True
     size = os.path.getsize(source)   # unbounded: the holding area, a folder of this PC's under the home
@@ -256,6 +258,6 @@ def _converted(tools, source, copy, streams, stop):
         return _not_converted(problem), not clip_convert.the_files(problem)
     problem = clip_convert.verified(tools, source, streams, temp, stop=stop)
     if problem:
-        return _not_converted(problem + (clip_convert.removed(temp) or "")), True
+        return _not_converted(problem + (clip_convert.removed(temp) or "")), problem == clip_convert.STOPPED
     holding.keep_made_file(temp, copy)
     return None

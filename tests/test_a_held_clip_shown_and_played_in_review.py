@@ -1,7 +1,7 @@
 """The owner reviews the videos a gathering's senders sent (scenario C12; docs/plans/event-gathering.md, F8): a phone's
 HEVC .MOV and an .MP4 show a poster and play as they are; a camera's .MOV whose picture no browser plays is converted
-into the holding area, never the event folder, and the import copies the original; a clip cut short is said once and
-not read again at every ask; a server stopped mid-conversion leaves no ffmpeg behind, and the next process converts
+into the holding area, never the event folder, and the import copies the original; a clip cut short, and one whose
+converted copy does not check out, is said once and not read or converted again at every ask; a server stopped mid-conversion leaves no ffmpeg behind, and the next process converts
 the clip again, and an update's drain stops a making and waits for it; a moment's problem (no room, a temp another process holds, a file let go and sent again)
 is said once and made again at the next ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
 leaves nothing made of it; a read that does not stop in time holds no arrival behind its release, the held file left
@@ -269,6 +269,23 @@ class AnUpdateWhileAHeldClipConverts(HeldClips):
         again = self.ask(candidate, ".MOV")
         self.assertIsNone(again.problem)
         self.assertTrue(again.converted)
+
+
+class ACopyThatDoesNotCheckOut(HeldClips):
+
+    def test_it_is_said_once_and_not_converted_again_at_every_ask(self):
+        # The file's own problem, found again by every conversion of it: a copy of another length than its original's.
+        candidate = self.take_in(self.sent_clip("MVI_0110.MOV", camera(2)))
+        short = "its converted copy is 1.00 s long and the original 2.00 s"
+        with mock.patch.object(clip_convert, "verified", return_value=short), \
+                mock.patch.object(clip_convert, "convert", wraps=clip_convert.convert) as converting:
+            first = self.ask(candidate, ".MOV")
+            again = self.ask(candidate, ".MOV")
+
+        self.assertEqual((held_clips.NOT_CONVERTED % short, None, False), (first.problem, first.playable, first.under_way))
+        self.assertEqual(first, again)
+        self.assertEqual(1, converting.call_count, "a file's problem is not converted again at every ask")
+        self.assertEqual([self.held_name(candidate) + holding.POSTER], self.made(), "its poster kept, no temp left")
 
 
 class ManyClipsAskedAtOnce(HeldClips):
