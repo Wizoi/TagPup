@@ -271,11 +271,18 @@
                 <button type="button" id="collections-share" class="today-chip">Share</button>
                 <button type="button" id="collections-edit" class="today-chip" aria-pressed="false">Edit</button>
                 <button type="button" id="collections-delete" class="today-chip collections-delete hidden">Delete</button>
+                <span id="collections-order" class="collections-order" role="group" aria-label="Order by Date Taken">
+                    <button type="button" class="today-chip" data-order="taken-desc" aria-pressed="true">Newest first</button>
+                    <button type="button" class="today-chip" data-order="taken" aria-pressed="false">Oldest first</button>
+                </span>
             </div>
             <div class="today-status">
                 <p id="collections-said" class="today-said" role="status"></p>
                 <button type="button" id="collections-retry" class="problem-retry hidden">Try again</button>
             </div>
+            <!-- The cloud of the collection open: its people and keywords, a chip each; one pressed lists only its photos. -->
+            <div id="collections-chips" class="recent-chips hidden" aria-label="People and keywords of this collection"></div>
+            <button type="button" id="collections-all" class="today-chip today-all hidden" aria-pressed="true">Show all</button>
             <div id="collections-list" class="today-years collections-list"></div>
             <div id="collections-photos" class="collections-photos"></div>
             <button type="button" id="collections-more" class="browse-show hidden">Show more</button>

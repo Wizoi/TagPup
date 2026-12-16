@@ -1993,6 +1993,12 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
 
 /* A collection open: Slideshow (the accent), Share and Edit on a row of their own under its name. Each folder and photo
    sits in a .collections-item, so Edit can put a Remove over its corner without a button inside a button. */
+.collections-order {
+    display: flex;
+    flex-basis: 100%;
+    gap: 0.5rem;
+}
+
 .collections-actions {
     display: flex;
     flex-wrap: wrap;

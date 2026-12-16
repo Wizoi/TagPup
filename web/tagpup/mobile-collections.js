@@ -3,7 +3,9 @@
  * (GET /api/collections), a tile each with its cover, name and count. A tile opens the collection as a place of the screen
  * (`{id}`), a step of history, so Back returns to the list: its folders as tiles that open the live folder, with its
  * subfolders, in the Grid (a folder renamed or gone is marked Missing and does not open; its photos are not listed again:
- * the folder is one live entry), then the photos added on their own (`held`), PAGE at a time with Show more; a photo
+ * the folder is one live entry), then the photos added on their own (`held`), PAGE at a time with Show more, newest
+ * first or oldest (the choice this browser keeps, the desktop's too), under the chips of its people and keywords: one
+ * pressed lists only the photos holding it, its folders' too, and Show all lists it all again; a photo
  * opens the slideshow there (web/common/slideshow.js), and Slideshow shows all of it, folders' photos too, from the first.
  * Share, the owner's, opens the desktop's sheets (web/common/collection-members.js: family members, and from there the
  * public link, share-sheet.js; Favorites' is the public link alone); Edit puts a Remove on each folder and each photo the
@@ -42,7 +44,9 @@ import { openScreen, replacePlace, stillShown } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
 import { photoShown } from './mobile-photo.js';
 import { toast } from './mobile-edit.js';
-import { PAGE, checklistSaid, collectionsAsked, favoriteSaid, heartedPath, listPath, openedPath, readCards, readCollections, sendCollections } from './common/collections-calls.js';
+import { ORDERS, PAGE, checklistSaid, collectionsAsked, favoriteSaid, heartedPath, keepOrder, listPath, listedIds, orderKept,
+    readCards, readCollections, sendCollections, shownIds, shownPath } from './common/collections-calls.js';
+import { cloudName, sameItem } from './cloud-item.js';
 import { shareCollection } from './common/share-sheet.js';
 import { shareWithFamily } from './common/collection-members.js';
 
@@ -84,12 +88,50 @@ function heading(title, reply) {
     byId('collections-more').classList.add('hidden');
     replaceContent(byId('collections-photos'));
     if (reply) heldChanged(reply);
+    drawChips(reply);
+}
+
+/** The order pressed, and the chips of the collection open (none on the list), the one it is narrowed to pressed. */
+function drawChips(reply) {
+    byId('collections-order').querySelectorAll('[data-order]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.order === state.collections.order));
+    });
+    const items = reply && reply.cloud ? reply.cloud.items : [];
+    const among = reply ? state.collections.among : null;
+    byId('collections-chips').classList.toggle('hidden', !items.length);
+    replaceContent(byId('collections-chips'), ...items.map((item, at) => buildElement('button', {
+        className: 'today-chip', text: cloudName(item), data: { at },
+        attrs: { type: 'button', 'aria-pressed': String(sameItem(among, item.source)) },
+    })));
+    byId('collections-all').classList.toggle('hidden', !among);
+    byId('collections-all').textContent = among ? `Only ${among.named} (${(reply.among || []).length.toLocaleString()}) · Show all` : '';
+}
+
+/** The collection open asked again, `among` (a cloud item, or null) its narrowing once drawn, `keep` photos shown. */
+function askOpened(id, among, keep = PAGE) {
+    return ask(shownPath(id, state.collections.order, among), (reply) => drawOpened(reply, keep, among));
+}
+
+/** The collection open narrowed to a cloud item (`among`), or all of it again (null). */
+function narrow(among) {
+    const { reply } = state.collections;
+    return reply ? askOpened(reply.id, among) : null;
+}
+
+/** The collection open asked again in `order`, as many photos shown as were, and the choice kept. */
+function reorder(order) {
+    const { reply, shown } = state.collections;
+    if (!ORDERS.includes(order) || order === state.collections.order) return null;
+    state.collections.order = order;
+    keepOrder(order);
+    drawChips(reply);
+    return reply ? askOpened(reply.id, state.collections.among, Math.max(shown, PAGE)) : null;
 }
 
 /** What the actions say of what the collection open holds: Slideshow with a photo, Edit with an item the person put there
  * (a folder, or a photo of its own; one there through a folder is the folder's to take out). */
 function heldChanged(reply) {
-    byId('collections-slideshow').classList.toggle('hidden', !reply.ids.length);
+    byId('collections-slideshow').classList.toggle('hidden', !shownIds(reply).length);
     const removable = reply.removable.length > 0 || reply.folders.some(item => item.removable);
     if (!removable) state.collections.editing = false;
     byId('collections-edit').classList.toggle('hidden', !removable);
@@ -118,7 +160,7 @@ function removeItem(body) {
     const { reply, shown } = state.collections;
     if (!reply) return null;
     return sendCollections('remove', { id: reply.id, ...body })
-        .then(() => ask(openedPath(reply.id), (fresh) => drawOpened(fresh, Math.max(shown, PAGE))),
+        .then(() => askOpened(reply.id, state.collections.among, Math.max(shown, PAGE)),
             err => toast(failureSaid(err, 'It could not be taken out: the server did not answer.')));
 }
 
@@ -151,7 +193,7 @@ function photoTile(card) {
     const made = buildElement('button', { className: 'collections-photo', attrs: { type: 'button', 'aria-label': card.title || 'A photo' } });
     made.append(buildElement('img', { attrs: { alt: '', loading: 'lazy', decoding: 'async', src: api.image(card.thumb) } }));
     usage.watch(made, card.id);
-    made.addEventListener('click', () => openSlideshow(reply.ids, Math.max(0, reply.ids.indexOf(card.id)), { label: reply.name }));
+    made.addEventListener('click', () => openSlideshow(shownIds(reply), Math.max(0, shownIds(reply).indexOf(card.id)), { label: reply.name }));
     const adder = reply.added_by[card.id];
     if (adder) made.title = withAdder('', adder);
     return reply.removable.includes(card.id) ? removable(made, { photos: [card.id] }, card.title || 'this photo')
@@ -172,11 +214,13 @@ function deleteOpen() {
         }, err => toast(failureSaid(err, 'The collection could not be deleted: the server did not answer.'))));
 }
 
-/** The next PAGE photos of the collection open, appended while its ask is still current: true when they were. */
+/** The next PAGE photos of the collection open, appended while its ask is still current and its reply the one drawn (a
+ * narrowing or an order asked before the tap takes nothing of it): true when they were. */
 function showMore() {
     const { reply, shown } = state.collections;
-    const wanted = stillNewest(state.collections, stillShown());
-    const ids = reply ? reply.held.slice(shown, shown + PAGE) : [];
+    const newest = stillNewest(state.collections, stillShown());
+    const wanted = () => newest() && state.collections.reply === reply;
+    const ids = reply ? listedIds(reply).slice(shown, shown + PAGE) : [];
     const more = byId('collections-more');
     more.classList.add('hidden');
     if (!ids.length) return Promise.resolve(false);
@@ -185,7 +229,7 @@ function showMore() {
         say(openedSaid(reply));   // a failed Show more before this one said so, with Try again
         state.collections.shown = shown + ids.length;
         byId('collections-photos').append(...cards.map(photoTile));
-        more.classList.toggle('hidden', state.collections.shown >= reply.held.length);
+        more.classList.toggle('hidden', state.collections.shown >= listedIds(reply).length);
         return true;
     }, err => {
         if (!wanted()) return false;
@@ -205,11 +249,12 @@ function openedSaid(reply) {
 }
 
 /** One collection open: its folders, then its photos, `keep` of them at first (a page, or as many as were shown before a
- * Remove). */
-function drawOpened(reply, keep = PAGE) {
+ * Remove); narrowed to `among`, the photos holding it alone, its folders' too, and no folder tile. */
+function drawOpened(reply, keep = PAGE, among = null) {
+    state.collections.among = among;
     heading(reply.name, reply);
-    say(openedSaid(reply));
-    replaceContent(byId('collections-list'), ...reply.folders.map(folderTile));
+    say(reply.among && !reply.among.length ? `No photo in this collection has ${among.named} now.` : openedSaid(reply));
+    replaceContent(byId('collections-list'), ...(reply.among ? [] : reply.folders.map(folderTile)));
     return showUpTo(keep);
 }
 
@@ -222,7 +267,7 @@ export function showCollections() {
     heading(state.place ? '' : 'Collections', null);
     replaceContent(byId('collections-list'));
     const place = state.place;
-    return place ? ask(openedPath(place.id), (reply) => drawOpened(reply)) : ask(listPath(), drawList);
+    return place ? askOpened(place.id, null) : ask(listPath(), drawList);
 }
 
 /** Another screen shown: nothing asked here is drawn after it (stillShown), and the slideshow is put away. */
@@ -291,7 +336,7 @@ export function wireCollections() {
     byId('collections-retry').addEventListener('click', showCollections);
     byId('collections-slideshow').addEventListener('click', () => {
         const { reply } = state.collections;
-        if (reply) openSlideshow(reply.ids, 0, { label: reply.name });
+        if (reply) openSlideshow(shownIds(reply), 0, { label: reply.name });
     });
     byId('collections-share').addEventListener('click', () => {
         const { reply } = state.collections;
@@ -300,6 +345,18 @@ export function wireCollections() {
         return reply.favorites ? shareCollection(kept) : shareWithFamily(kept);
     });
     byId('collections-delete').addEventListener('click', (event) => holdWhileAsked(event.currentTarget, deleteOpen));
+    state.collections.order = orderKept();
+    byId('collections-order').addEventListener('click', (event) => {
+        const button = event.target.closest('[data-order]');
+        if (button) reorder(button.dataset.order);
+    });
+    byId('collections-chips').addEventListener('click', (event) => {
+        const chip = event.target.closest('.today-chip');
+        const { reply, among } = state.collections;
+        const item = chip && reply && reply.cloud && reply.cloud.items[Number(chip.dataset.at)];
+        if (item) narrow(sameItem(among, item.source) ? null : { source: item.source, named: cloudName(item) });
+    });
+    byId('collections-all').addEventListener('click', () => narrow(null));
     byId('collections-edit').addEventListener('click', () => {
         state.collections.editing = !state.collections.editing;
         editingShown();
