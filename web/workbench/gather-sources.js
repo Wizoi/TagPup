@@ -86,7 +86,8 @@ function finish(hooks) {
             const act = hooks.act();
             g.asking = true;
             return send('/api/gather/finish', { id: gathering.id })
-                .then(answer => hooks.said(`Finished. ${answer.files.toLocaleString()} held files let go, ${sizeSaid(answer.bytes)}.`, { act }),
+                .then(answer => hooks.said(`Finished. ${answer.files.toLocaleString()} held files let go, ${sizeSaid(answer.bytes)}.`
+                    + `${answer.link_closed ? ' Its drop link is closed.' : ''}`, { act }),
                     err => hooks.said(failureSaid(err, 'The server did not answer: the gathering may not be finished. It is read again.'), { problem: true }))
                 .finally(() => {
                     g.asking = false;
