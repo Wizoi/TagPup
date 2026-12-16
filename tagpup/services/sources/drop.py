@@ -395,12 +395,12 @@ def _gatherings(data_folder):
     return [int(name) for name in names if name.isascii() and name.isdigit()]
 
 
-def _room_for(data_folder, folder, unfinished, size=0):
-    """Refused(NO_ROOM) unless the disk holding `folder` keeps ROOM free once every upload of `unfinished` (_unfinished's)
-    and one more of `size` have written the rest of their parts and take_in its copy of each."""
+def _room_for(data_folder, folder, unfinished, size=0, refusal=Refused):
+    """`refusal`(NO_ROOM) unless the disk holding `folder` keeps ROOM free once every upload of `unfinished`
+    (_unfinished's) and one more of `size` have written the rest of their parts and take_in its copy of each."""
     claimed = sum(2 * upload.size - upload.held for upload in unfinished) + 2 * size
     if shutil.disk_usage(folder).free < claimed + ROOM:   # unbounded: the home's own folder, not a photo's
-        raise Refused(NO_ROOM)
+        raise refusal(NO_ROOM)
 
 
 _begin_guard = threading.Lock()   # an upload's place counted and claimed at once (MOST_OPEN, OPEN_*, MOST_HELD, ROOM)
@@ -503,9 +503,9 @@ def _still_open(data_folder, gathering_id):
 def receive(data_folder, link, upload, offset, data, address):
     """`data`, the part of `upload` at `offset`, appended to it: {offset, size, done}, and `new` once it is whole and
     taken in (False: this guest sent these bytes already). Behind (409) for another offset than the part holds, or
-    while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, for no ROOM
-    left on the disk once every upload open is whole and copied (NO_ROOM: the part kept, to go on from), or a whole
-    file of no kind the library takes (removed); NotFound for no such upload; Ended for a link closed meanwhile (the upload
+    while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, or a whole
+    file of no kind the library takes (removed); Unavailable (503: sent again) for no ROOM left on the disk once every
+    upload open is whole and copied (NO_ROOM: the part kept, to go on from); NotFound for no such upload; Ended for a link closed meanwhile (the upload
     removed); TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK."""
     base = _base(data_folder, link, upload)
     if len(data) > MOST_CHUNK:
@@ -527,7 +527,7 @@ def receive(data_folder, link, upload, offset, data, address):
         if held + len(data) > size:
             raise Refused(PAST_END)
         if data:
-            _room_for(data_folder, os.path.dirname(part), _unfinished(data_folder))
+            _room_for(data_folder, os.path.dirname(part), _unfinished(data_folder), refusal=Unavailable)
             try:
                 _append(part, held, data)
             except OSError as problem:

@@ -433,7 +433,8 @@ class AGuestDrops(RemoteDoor):
             self.assertEqual(200, self.chunk(token, first, 0, b"\x00" * 100)[0])
             free[0] = int(3.5 * GB)
             status, told = self.chunk(token, first, 100, b"\x00" * 100)
-            self.assertEqual((400, drop.NO_ROOM), (status, told.get("error")), "something else filled the disk")
+            self.assertEqual((503, drop.NO_ROOM), (status, told.get("error")),
+                             "something else filled the disk: Unavailable, the chunk to be sent again")
             free[0] = 5 * GB
             self.assertEqual((200, 200), (self.chunk(token, first, 100, b"\x00" * 100)[0],
                                           self.ask("GET", token, "chunk?upload=" + first)[0]), "its part was kept")
