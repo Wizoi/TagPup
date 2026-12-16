@@ -35,6 +35,7 @@ from free_port import free_port  # noqa: E402
 from shipped_sources import ROOT, python_sources  # noqa: E402
 
 from tagpup import logs as tagpup_logs  # noqa: E402
+from tagpup import config as tagpup_config  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 
 #: The one module that makes a log handler writing a file.
@@ -173,8 +174,8 @@ class AServerLogsToItsFile(unittest.TestCase):
         cls.process = processes.start(
             [sys.executable, os.path.join(WORKSPACE_DIR, "tagpup_web.py"), "--db", "test_logs",
              "--tagpup-port", str(cls.tagpup_port)],
-            env=dict(os.environ, TAGPUP_HOME=cls.home, TAGPUP_WEB_NO_WARMUP="1", TAGPUP_NO_MODEL_WEIGHTS="1",
-                     TAGPUP_NO_JOBS="1", TAGPUP_SERVERS=os.path.join(cls.home, "servers")),
+            env=dict(os.environ, **tagpup_config.own_home_environment(cls.home), TAGPUP_WEB_NO_WARMUP="1",
+                     TAGPUP_NO_MODEL_WEIGHTS="1", TAGPUP_NO_JOBS="1"),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         def answers():
             try:
