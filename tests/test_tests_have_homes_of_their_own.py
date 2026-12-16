@@ -239,7 +239,8 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
             for name in tagpup_config.own_home_environment(home.root):
                 os.environ.pop(name, None)
             # ...and their doors' names, saved in their user environment: a sandbox binds none of the owner's doors.
-            os.environ.update(TAGPUP_REMOTE_HOSTS="pup.example.ts.net", TAGPUP_PUBLIC_HOST="pup.example.ts.net")
+            os.environ.update(TAGPUP_REMOTE_HOSTS="photoserver.example-tailnet.ts.net",
+                              TAGPUP_PUBLIC_HOST="photoserver.example-tailnet.ts.net")
             env = sandbox.environment(home.root, TAGPUP_NO_JOBS="1", TAGPUP_NO_MODEL_WEIGHTS="1",
                                       TAGPUP_WEB_NO_WARMUP="1", TAGPUP_WEB_RELOADED="1")
         env["PATH"] = os.path.dirname(tools.ffmpeg) + os.pathsep + env.get("PATH", "")

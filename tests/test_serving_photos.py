@@ -139,10 +139,12 @@ class ServingAPhoto(unittest.TestCase):
 
     def test_the_phone_asks_by_id_and_is_refused_any_path(self):
         # The phone through `tailscale serve`: this PC's address, the tailnet name as its Host. A path names any image
-        # this PC opens, so it is refused (#4293); the library's photo by its id is served.
-        with mock.patch.dict(os.environ, {"TAGPUP_ALLOWED_HOSTS": PHONE_HOST}):
+        # this PC opens, so it is refused (#4293); the library's photo by its id is served. The name set after each home is
+        # made: a home of its own names no door (tagpup.config.own_home_environment).
+        with mock.patch.dict(os.environ):
             for kind in ("tagpup", "faces"):
                 photo_id = self.recorded(kind)
+                os.environ["TAGPUP_ALLOWED_HOSTS"] = PHONE_HOST
                 refused = self.get(kind, self.photo, "100", Host=PHONE_HOST)
                 self.assertEqual(refused.status_code, 403, kind)
                 self.assertIn(b"asked for by its id", refused.data, kind)
