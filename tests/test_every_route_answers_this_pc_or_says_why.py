@@ -44,9 +44,9 @@ OPEN = {
     "a public link's page, data and pictures: anyone holding its token, whatever their address":
         "/s/ /s/<path:rest> /s/<token> /s/share.js /s/share.css /s/<token>/data /s/<token>/i/<int:n> /s/<token>/t/<int:n> "
         "/s/<token>/passcode /s/<token>/door /s/<token>/download",
-    "a drop link's data, passcode, guest's name and chunked upload: anyone holding its token sends files into its "
+    "a drop link's page, data, passcode, guest's name and chunked upload: anyone holding its token sends files into its "
     "gathering, whatever their address, and is shown nothing (tagpup.web.drop_routes)":
-        "/s/<token>/drop/data /s/<token>/drop/passcode /s/<token>/drop/guest /s/<token>/drop/upload "
+        "/s/<token>/drop /s/drop.js /s/drop.css /s/<token>/drop/data /s/<token>/drop/passcode /s/<token>/drop/guest /s/<token>/drop/upload "
         "/s/<token>/drop/chunk",
     A_LIBRARYS_PAGES: (
         "/api/databases /api/face-crop /api/face-matches "

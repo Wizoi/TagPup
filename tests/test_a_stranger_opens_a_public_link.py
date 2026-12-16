@@ -30,6 +30,7 @@ from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import link_tokens, photos, share_links  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
+from tagpup.web import auth  # noqa: E402
 
 STRANGER = {"X-Forwarded-For": "203.0.113.7"}
 ANOTHER = {"X-Forwarded-For": "198.51.100.9"}
@@ -108,6 +109,15 @@ class PublicLinks(Collections):
 
     def open(self, path, headers=STRANGER, client=None):
         return (client or self.public).get(path, base_url=REMOTE, headers=headers)
+
+
+class TheOwnersPreviewAtThisPC(PublicLinks):
+    def test_the_viewer_at_this_pcs_door_wears_the_public_doors_policy(self):
+        token, _made = self.link()
+        for path in ("/s/" + token, "/s/share.js", "/s/%s/data" % token, "/s/" + "A" * 43):
+            reply = self.local.get(path, base_url=LOCAL)
+            for header, value in auth.HARDENING:
+                self.assertEqual(value, reply.headers.get(header), (path, header))
 
 
 class AStrangerOpensAPublicLink(PublicLinks):

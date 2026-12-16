@@ -13,7 +13,11 @@ NO_ROOM, a whole file whose header does not decode: NOT_TAKEN), 409 a chunk not 
 it, to go on from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept or read just now, or a chunk with no room on
 the disk (NO_ROOM, its part kept): sent again.
 
-- GET /s/<token>/drop/data: {passcode: true, closes_at, chunk, most_bytes}, no pass asked.
+- GET /s/<token>/drop: the guest's page (web/share/drop.html, drop.js; docs/plans/event-gathering.md, D2), the same
+  for every link: 200 for a live link, 410 for one closed or past its date (the page says it ended, as the viewer's
+  does); a token no link has is the plain 404 (share_routes.plain_refusal), past the unknown tokens' limit 429.
+- GET /s/<token>/drop/data: {passcode: true, closes_at, chunk, most_bytes, at_once}, no pass asked; `at_once`
+  the most files one guest sends at once (drop.OPEN_A_GUEST).
 - POST /s/<token>/drop/passcode {passcode}: its pass added to the browser's (share_routes.PASS_COOKIE).
 - POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
 - POST /s/<token>/drop/upload {guest, name, size}: {upload, offset, chunk}; the name kept without unshown characters.
@@ -41,6 +45,8 @@ admin = Blueprint("drop_admin", __name__)
 #: What a guest's request may raise, and the status of each kind the pages' JSON error does not name.
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 _LINK_STATUS = ((share_links.Closed, 401), (share_links.TooMany, 429), (share_links.Ended, 410))
+#: The guest's page, in share_routes.PAGE's folder.
+PAGE = "drop.html"
 #: Said for a chunk past drop.MOST_CHUNK, before its body is read.
 TOO_LARGE = drop.CHUNK
 
@@ -76,6 +82,19 @@ def _link(token, unlocked=True):
 def _body():
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
+
+
+@public.get("/s/<token>/drop")
+def drop_page(token):
+    """The guest's page: 200 for a live link, 410 for one closed or past its date (the page, asking its data, says the
+    link ended: ask for a new one), as share_routes.shared answers the viewer's."""
+    try:
+        _link(token, unlocked=False)
+    except share_links.Ended:
+        return share_routes.page(PAGE, 410)
+    except _REFUSED as why:
+        return share_routes.plain_refusal(why)
+    return share_routes.page(PAGE)
 
 
 @public.get("/s/<token>/drop/data")
