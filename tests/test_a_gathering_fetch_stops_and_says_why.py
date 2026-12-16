@@ -272,6 +272,11 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
         self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
 
+    def test_a_finished_gathering_is_fetched_no_more_and_said_as_the_pages_say_it(self):
+        self.post("finish", id=self.gathering)
+        said = gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+        self.assertEqual(gatherings.FINISHED, said.refused)
+
     def test_googles_links_run_out(self):
         first = self.pick(0)
         self.far.script[first] = [403]

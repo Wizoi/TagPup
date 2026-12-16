@@ -39,7 +39,7 @@ import os
 from tagpup.core import dates
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.files import field_values, holding, images
-from tagpup.services import connected_accounts, gather_duplicates, gather_import, https_json
+from tagpup.services import connected_accounts, gather_duplicates, gather_import, gatherings, https_json
 from tagpup.services.sources import google_picker, onedrive, takeout
 from tagpup.store import gather
 from tagpup.store import gather_review as store
@@ -135,12 +135,13 @@ def fetch(library, data_folder, gathering_id, stopping):
     `changed` the files taken in, details `seen` (skipped, sent before) and `sources` {"source/account": its state}."""
     gather_path = gather_path_of(data_folder)
     result = Result()
-    row = gather.read(gather_path, lambda conn: store.gathering(conn, gathering_id))
-    if row is None or row[1] != library.file_key:
-        result.refuse("There is no such gathering in this library.")
+    try:   # the one question "is this gathering there, and not finished" (gatherings.open_row), said once
+        row = gather.read(gather_path, lambda conn: gatherings.open_row(conn, library, gathering_id))
+    except (NotFound, Refused) as e:
+        result.refuse(str(e))
         return result
-    if row[7] is not None:   # finished (tagpup.services.gatherings.finish): its held files let go, nothing fetched
-        result.refuse("This gathering is finished: nothing more is fetched into it.")
+    if row is None:   # no gather file yet: nothing gathered
+        result.refuse(gatherings.NO_SUCH)
         return result
     zone = row[5]
     result.details.update(seen=0, sources={})

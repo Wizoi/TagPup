@@ -147,8 +147,9 @@ def _owned(conn, library, gathering_id):
     return row
 
 
-def _open(conn, library, gathering_id):
-    """_owned's row of a gathering not finished; Refused for a finished one (its held files are gone)."""
+def open_row(conn, library, gathering_id):
+    """_owned's row of a gathering not finished; Refused for a finished one (its held files are gone). The one place that says
+    whether a gathering is finished: the fetch asks it too (tagpup.services.gather_fetch.fetch)."""
     row = _owned(conn, library, gathering_id)
     if row[7] is not None:
         raise Refused(FINISHED)
@@ -282,7 +283,7 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     result = Result(attempted=len(candidate_ids))
 
     def work(conn):
-        _open(conn, library, gathering_id)
+        open_row(conn, library, gathering_id)
         moved = []
         found = store.statuses(conn, gathering_id, candidate_ids) if candidate_ids else {}
         for candidate_id in candidate_ids:
@@ -308,7 +309,7 @@ def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: Fal
     folder = gather_import.holding_folder(gather_path)
 
     def work(conn):
-        _open(conn, library, gathering_id)
+        open_row(conn, library, gathering_id)
         if fetching(gathering_id):
             raise Conflict(STILL_FETCHING)
         approved = store.counts(conn, gathering_id)[gather.APPROVED]
@@ -341,7 +342,7 @@ def describe(library, data_folder, gathering_id, candidate_id, tags, title, capt
     result = Result(attempted=1)
 
     def work(conn):
-        _open(conn, library, gathering_id)
+        open_row(conn, library, gathering_id)
         return store.describe(conn, gathering_id, candidate_id, json.dumps(tags) if tags else None, title or None,
                               caption or None)
     result.changed = gather.write(gather.file_in(data_folder), work)
@@ -379,7 +380,7 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
         raise Refused(NO_SOURCE)
 
     def work(conn):
-        _open(conn, library, gathering_id)
+        open_row(conn, library, gathering_id)
         now = store.source(conn, gathering_id, source, account_id)
         if now is not None and now.get("state") == store.FETCHING and fetching(gathering_id):
             raise Conflict(FETCHING_NOW)
