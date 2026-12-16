@@ -2,7 +2,11 @@
 docs/plans/event-gathering.md, F5): a download cut off part way through a file stops its source for Fetch again while
 the next source is fetched; a photo whose Date Taken is no date ("0000:00:00 00:00:00") is dated by the service; the
 library away while a cut-off fetch's candidates are checked is said and the sources go on; a source removed while its
-service is away is not written over; an error no one foresaw stops its own source alone.
+service is away is not written over; an error no one foresaw stops its own source alone. What a service answers is
+said for what it means: a 429 or a 5xx is later, a 401 is sign in again, Google's 403 is its links run out, an item gone
+at the service is tried again by Fetch again (never "done" without it); Google's 400 is "not finished picking" only as
+Google says so; a OneDrive folder is fetched over its second page, and a next page's link that ran out lists the folder
+again from its start.
 
 The downloads go through the real https_json.download, the far end faked at its opener (FakeService): each file
 answered 200, or what a test scripts for one URL (a status, a redirect, a cut mid-file, the network gone). The listings
@@ -28,6 +32,7 @@ from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_duplicates, gather_fetch, gather_import, gatherings, https_json  # noqa: E402
+from tagpup.services.sources import google_picker  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
 REAL_DOWNLOAD = https_json.download
@@ -230,6 +235,106 @@ class AnErrorNoOneForesaw(RealDownloads):
         with mock.patch.object(gather_fetch, "arrive", broken), self.assertLogs(gather_fetch.logger, "ERROR"):
             self.add_both()
         self.assertEqual({"google_picker": ("stopped", gather_fetch.BROKE), "onedrive": ("done", None)}, self.states())
+
+
+class TheServiceAnswersOtherThanTheFile(RealDownloads):
+
+    def test_a_429_or_a_5xx_is_later_and_fetch_again_takes_the_rest(self):
+        for status in (429, 503):
+            with self.subTest(status=status):
+                first = self.pick(len(self.services.picked))
+                self.far.script[first] = [status]
+                self.add_picker(self.google)
+                self.wait()
+                state, said = self.states()["google_picker"]
+                self.assertEqual("stopped", state)
+                self.assertIn("Fetch again later", said)
+                self.post("fetch", id=self.gathering)
+                self.wait()
+                self.assertEqual(("done", None), self.states()["google_picker"])
+                self.assertEqual(len(self.services.picked), len(self.queue()))
+
+    def test_a_401_says_sign_in_again(self):
+        first = self.pick(0)
+        self.far.script[first] = [401]
+        self.add_picker(self.google)
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+
+    def test_googles_links_run_out(self):
+        first = self.pick(0)
+        self.far.script[first] = [403]
+        self.add_picker(self.google)
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.EXPIRED), self.states()["google_picker"])
+
+    def test_an_item_gone_at_the_service_is_tried_again_and_the_rest_come_in(self):
+        gone = self.file(0)
+        self.file(1)
+        self.far.script[gone] = [404]
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.NOT_FETCHED % 1), self.states()["onedrive"])
+        self.assertEqual(["IMG_0101.jpg"], self.names())
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(("done", None), self.states()["onedrive"])
+        self.assertEqual(["IMG_0100.jpg", "IMG_0101.jpg"], self.names())
+
+
+class AListingTheServiceAnswersOtherwise(RealDownloads):
+
+    def listing(self, answers):
+        """https_json.ask answering the listings from `answers(url)` first (None: the fake services' own)."""
+        own = https_json.ask
+
+        def ask(url, form=None, bearer=None, timeout=None, **rest):
+            return answers(url) or own(url, form, bearer, timeout, **rest)
+        self.enterContext(mock.patch.object(https_json, "ask", ask))
+
+    def test_googles_400_is_not_finished_picking_only_when_google_says_so(self):
+        said = {"status": "FAILED_PRECONDITION"}
+        self.listing(lambda url: (400, {"error": said}) if url.startswith(google_picker.MEDIA_ITEMS) else None)
+        self.add_picker(self.google)
+        self.wait()
+        self.assertEqual(("waiting", gather_fetch.NOT_READY), self.states()["google_picker"])
+        said["status"] = "INVALID_ARGUMENT"
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.REFUSED_SESSION), self.states()["google_picker"])
+
+    def test_a_listing_answered_401_says_sign_in_again(self):
+        self.listing(lambda url: (401, {}) if url.startswith(google_picker.MEDIA_ITEMS) else None)
+        self.add_picker(self.google)
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+
+    def test_a_onedrive_folder_over_two_pages_and_a_next_link_that_ran_out(self):
+        first, second = self.file(0), self.file(1)
+        next_link = "https://graph.microsoft.com/v1.0/me/drive/items/folder-1/children?$skiptoken=2"
+        answered = []
+
+        def pages(url):
+            if not url.startswith("https://graph.microsoft.com/"):
+                return None
+            answered.append(url)
+            if url == next_link:
+                if answered.count(next_link) == 1:
+                    return 410, {}   # the link ran out: the folder is listed again
+                return 200, {"value": [self.child(1, second)]}
+            return 200, {"value": [self.child(0, first)], "@odata.nextLink": next_link}
+        self.listing(pages)
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.wait()
+        self.assertEqual(("done", None), self.states()["onedrive"])
+        self.assertEqual(["IMG_0100.jpg", "IMG_0101.jpg"], self.names())
+        self.assertEqual(4, len(answered), "the folder, its next page (ran out), the folder again, its next page")
+        self.assertEqual(2, sum(1 for host, _token in self.far.asked if host == "harbour.files.1drv.com"),
+                         "each file downloaded once: the first seen when the folder was listed again")
+
+    def child(self, n, url):
+        return {"id": "od-%d" % n, "name": "IMG_01%02d.jpg" % n, "file": {}, "photo": {},
+                "@microsoft.graph.downloadUrl": url}
 
 
 if __name__ == "__main__":

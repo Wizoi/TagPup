@@ -24,8 +24,13 @@ meanwhile, or removed and added again (a new session): its row is read before ea
 over it stops; what it took in stays, and no write of its cursor lands over the new start (its STARTED stamp,
 gather_review.move_source). A connection's token is asked
 for before each request (connected_accounts.access_token refreshes one about to expire); a connection that needs signing
-in, or Google's links run out (60 minutes), stops the source with a sentence. A service that does not answer stops the
-source, said, for Fetch again. Nothing is changed at Google or Microsoft.
+in, or a 401 (sign in again), or Google's links run out (60 minutes), stops the source with a sentence. A service that
+does not answer, answers 5xx or 429, or is cut off part way through a file, stops the source, said, for Fetch again.
+An item answered otherwise (a 404: gone at the service) is counted, the rest taken in, and the source ends stopped:
+Fetch again lists it from the start and tries the missed ones again. Google's 400 is "not finished picking" only as its
+FAILED_PRECONDITION; another is a session Google refuses. A OneDrive next page's link that ran out lists the folder from
+its start again, once a run. Whatever else stops a source stops it alone (_stopped_by). Nothing is changed at Google or
+Microsoft.
 """
 import contextlib
 import logging
@@ -53,6 +58,9 @@ GONE = "This source was removed."
 EXPIRED = "Google's download links ran out (they last an hour): pick the rest again in Google Photos."
 NOT_READY = "Google has not finished the picks yet: Fetch again in a moment."
 AWAY = "%s: Fetch again later."
+SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then Fetch again."
+REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
+NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
 UNCHECKED = "candidates not yet checked for duplicates"
 
@@ -185,9 +193,10 @@ class _Run:
         try:
             if self.source == "takeout":
                 self._takeout()
+                state, said = store.DONE, None
             else:
-                self._pages()
-            state, said = store.DONE, None
+                missed = self._pages()
+                state, said = (store.STOPPED, NOT_FETCHED % missed) if missed else (store.DONE, None)
         except Exception as e:
             state, said = _stopped_by(e)
         self.cursor.update(state=state, said=said)
@@ -231,16 +240,36 @@ class _Run:
         self.cursor["fetched"] = self.cursor.get("fetched", 0) + 1
         self.result.changed += 1
 
+    def _no_item_of_its_own(self, status, lister):
+        """Stop the source for an answer that is about the connection or the service, not an item: a 401 (sign in
+        again), a 429 (too many asked: later). 5xx is https_json's Unavailable already."""
+        if status == 401:
+            raise _SourceStopped(SIGN_IN % lister.NAME)
+        if status == 429:
+            raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))
+
     def _pages(self):
+        """Each page of the source's listing from where the cursor says, each item taken in: how many items could not
+        be (an answer of their own, a 404 say), so the source ends stopped and Fetch again lists them again from the
+        start, what came in skipped as seen."""
         lister = LISTERS[self.source]
         where = self.cursor.get("session") or self.cursor.get("folder")
+        missed, listed_again = 0, False
         while True:
             self._still()
             status, answer = https_json.ask(lister.page_url(where, self.cursor.get("page")), bearer=self._token())
             if status == 400 and self.source == "google_picker":
-                raise _SourceStopped(NOT_READY, store.WAITING)
+                if google_picker.not_picked_yet(answer):
+                    raise _SourceStopped(NOT_READY, store.WAITING)
+                raise _SourceStopped(REFUSED_SESSION)
+            if (self.source == "onedrive" and status in onedrive.STALE_PAGE and self.cursor.get("page")
+                    and not listed_again):
+                listed_again = True   # the next page's link ran out: the folder from its start, once
+                self.keep(page=None)
+                continue
+            self._no_item_of_its_own(status, lister)
             if status != 200 or answer is None:
-                raise Unavailable("the service answered %d to the listing" % status)
+                raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
             found, following = lister.items(answer)
             for remote_id, name, kind, taken, url, compressed in found:
                 self._still()
@@ -254,11 +283,15 @@ class _Run:
                 if status in (403, 404) and self.source == "google_picker":
                     raise _SourceStopped(EXPIRED)
                 if status != 200:
+                    self._no_item_of_its_own(status, lister)
+                    missed += 1
                     self.cursor["failed"] = self.cursor.get("failed", 0) + 1
-                    self.result.fail("%s item" % self.source, "the service answered %d" % status)
+                    self.result.fail("%s item" % self.source, "%s answered %d" % (lister.NAME, status))
                 self.keep()
             if following is None:
-                return
+                if missed:
+                    self.cursor["page"] = None   # Fetch again lists from the start: the missed ones again
+                return missed
             self.keep(page=following)
 
     def _takeout(self):

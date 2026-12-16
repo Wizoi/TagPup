@@ -9,6 +9,11 @@ a copy a person made smaller before uploading keeps it only if their tool kept t
 import urllib.parse
 
 CHILDREN = "https://graph.microsoft.com/v1.0/me/drive/items/%s/children?$top=200"
+#: The service, as a sentence names it.
+NAME = "Microsoft"
+#: What a next page's link is answered once it has run out (its skip token expired, the folder changed): the folder is
+#: listed again from its start, what came in skipped as seen.
+STALE_PAGE = (400, 404, 410)
 
 
 def page_url(folder, next_link=None):

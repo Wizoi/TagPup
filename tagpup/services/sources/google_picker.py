@@ -17,6 +17,10 @@ import urllib.parse
 
 MEDIA_ITEMS = "https://photospicker.googleapis.com/v1/mediaItems"
 PAGE = 100
+#: The service, as a sentence names it.
+NAME = "Google"
+#: A listing's 400 while the person has not finished picking: Google's `error.status` then.
+NOT_PICKED_YET = "FAILED_PRECONDITION"
 
 
 def page_url(session, token=None):
@@ -38,6 +42,13 @@ def items(answer):
         found.append((item["id"], media.get("filename") or item["id"], "video" if video else "photo",
                       _instant(item.get("createTime")), media["baseUrl"] + ("=dv" if video else "=d"), video))
     return found, answer.get("nextPageToken") or None
+
+
+def not_picked_yet(answer):
+    """Is a listing's 400 answer Google saying the person has not finished picking (NOT_PICKED_YET), rather than
+    refusing the session (an unknown or expired one)?"""
+    error = (answer or {}).get("error")
+    return isinstance(error, dict) and error.get("status") == NOT_PICKED_YET
 
 
 def _instant(value):
