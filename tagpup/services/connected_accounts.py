@@ -399,6 +399,16 @@ def _needs_sign_in(path, account_id, service, account_name, why):
     raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], account_name))
 
 
+def refused_by_service(data_folder, account_id):
+    """The connection `account_id` marked needs_sign_in because the service answered 401 to a token that looked good
+    (a listing or a download): Connected accounts then offers Sign in again. Changed 1, or 0 for one not connected (a
+    Takeout's account 0, removed, already marked)."""
+    changed = gather.write(_gather_file(data_folder), lambda conn: store.needs_sign_in(conn, account_id))
+    if changed:
+        logger.warning("A connection (%d) was refused by its service: it needs signing in again.", account_id)
+    return changed
+
+
 # --- removing ---
 
 def remove(data_folder, account_id):

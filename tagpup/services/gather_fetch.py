@@ -247,6 +247,7 @@ class _Run:
         """Stop the source for an answer that is about the connection or the service, not an item: a 401 (sign in
         again), a 429 (too many asked: later). 5xx is https_json's Unavailable already."""
         if status == 401:
+            connected_accounts.refused_by_service(self.data_folder, self.account_id)
             raise _SourceStopped(SIGN_IN % lister.NAME)
         if status == 429:
             raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))

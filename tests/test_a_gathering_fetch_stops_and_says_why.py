@@ -45,6 +45,11 @@ GOOGLE_FILES = "https://lh3.googleusercontent.com/"
 ONEDRIVE_FILES = "https://harbour.files.1drv.com/"
 
 
+def statuses_of_connections(case):
+    """The status of the case's Google connection, as Connected accounts lists it."""
+    return [row["status"] for row in connected_accounts.listed(case.home.data) if row["id"] == case.google]
+
+
 class Cut:
     """An answer of 200 whose body stops half way with `error`."""
 
@@ -265,6 +270,7 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         self.add_picker(self.google)
         self.wait()
         self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+        self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
 
     def test_googles_links_run_out(self):
         first = self.pick(0)
@@ -339,6 +345,7 @@ class AListingTheServiceAnswersOtherwise(RealDownloads):
         self.add_picker(self.google)
         self.wait()
         self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+        self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
 
     def test_a_onedrive_folder_over_two_pages_and_a_next_link_that_ran_out(self):
         first, second = self.file(0), self.file(1)
