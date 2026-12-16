@@ -5,7 +5,9 @@ candidate, and one sent again after its import is not held again; a share that s
 rest approved and nothing half written; a folder renamed away is refused in one sentence; a name taken gets a suffix.
 An import cut off at any step, two imports at once, a placed file gone, a share that misses one look and an index that
 begins to cover the folder part way each end in one file at one name, never a second copy at `name (2)`; a name
-Windows refuses is made one it takes, the name as sent kept. A library in a home of its own, its folder held through
+Windows refuses is made one it takes, the name as sent kept. A held file a release left behind (held open by another
+program, or a crash between the release's commit and its removal) is swept by the next release or the server's start,
+with what was made of it; a file a candidate wants is never swept. A library in a home of its own, its folder held through
 tests/photo_rows.py; real files, read back through the library's own reader.
 """
 import io
@@ -23,6 +25,7 @@ from test_a_clip_patched_in_place import TOOLS  # noqa: E402
 from test_file_journal import write_outside  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
+from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import fields as core_fields, paths  # noqa: E402
 from tagpup.files import field_values, holding, names, shares  # noqa: E402
 from tagpup.services import gather_import  # noqa: E402
@@ -512,6 +515,45 @@ class ANameWindowsRefuses(AGathering):
             self.assertEqual(name, gather.read(self.gather_path, lambda conn, cid=ids[name]: conn.execute(
                 "SELECT original_name FROM candidates WHERE id = ?", (cid,)).fetchone()[0]))
             self.assertEqual(name, preserved(os.path.join(self.folder, safe)), "the name as sent is kept in the file")
+
+
+class AHeldFileAReleaseLeftBehind(AGathering):
+
+    def reject(self, candidate_id):
+        gather.write(self.gather_path, lambda conn: gather.set_status(conn, candidate_id, gather.REJECTED))
+
+    def test_one_held_open_at_its_release_is_removed_by_the_next_release(self):
+        first = self.take_in(self.sent_photo("IMG_0910.jpg", shade=(10, 20, 30)))
+        second = self.take_in(self.sent_photo("IMG_0911.jpg", shade=(200, 20, 30)))
+        kept = self.take_in(self.sent_photo("IMG_0912.jpg", shade=(10, 200, 30)))
+        folder = gather_import.holding_folder(self.gather_path)
+        self.reject(first)
+        with open(holding.path_of(folder, self.candidate(first)[2]), "rb"), \
+                self.assertLogs("tagpup.services.gather_import", "WARNING") as said:
+            # Held open by another program (a scanner, a preview): Windows removes no file a program has open.
+            self.assertEqual(0, gather_import.release(self.gather_path, [first]))
+        self.assertEqual([gather_import.STILL_READ % 1], [record.getMessage() for record in said.records])
+        self.assertEqual(3, len(self.held()))
+
+        self.reject(second)
+        self.assertEqual(2, gather_import.release(self.gather_path, [second]), "its own and the one left before")
+        self.assertEqual([self.candidate(kept)[2]], self.held())
+
+    def test_one_left_by_a_crash_between_the_commit_and_its_removal_is_swept_as_the_server_starts(self):
+        left = self.take_in(self.sent_photo("IMG_0913.jpg", shade=(10, 20, 30)))
+        wanted = self.take_in(self.sent_photo("IMG_0914.jpg", shade=(200, 20, 30)))
+        folder = gather_import.holding_folder(self.gather_path)
+        name = self.candidate(left)[2]
+        os.makedirs(os.path.join(folder, holding.MADE))
+        holding.keep_made(holding.made_path(folder, name, holding.POSTER), b"a poster")
+        self.reject(left)   # committed; the process ended before its release removed the file
+
+        sweep = runtimes.sweep_holding()
+        sweep.join(30)
+
+        self.assertFalse(sweep.is_alive())
+        self.assertEqual([self.candidate(wanted)[2]], [name for name in self.held() if name != holding.MADE])
+        self.assertEqual([], os.listdir(os.path.join(folder, holding.MADE)), "what was made of it goes with it")
 
 
 class TheFolderRenamedAway(AGathering):

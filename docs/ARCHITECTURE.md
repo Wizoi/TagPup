@@ -219,7 +219,8 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,
                        invites, passkeys, ceremonies, events, the sign-in limits), passkeys (WebAuthn's options
                        and checks over py_webauthn, for accounts), gather_import (a gathering's files taken
-                       in, and its approved ones imported into the event folder with their provenance)
+                       in, and its approved ones imported into the event folder with their provenance), held_clips
+                       (a held clip's poster and what a browser plays of it, for the review)
     sources/           an event gathering's sources, one module each: takeout (a Google Takeout export read, each
                        item paired with its JSON sidecar, the file's own date, place and description first)
   jobs/                background work: indexing queue, suggestions,
