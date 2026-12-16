@@ -121,6 +121,8 @@ _SCAN = 1024 * 1024
 _JPEG_END = b"\xff\xd9"
 _PNG_HEADER = b"\x00\x00\x00\x0dIHDR"
 _PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+#: A TIFF's ImageWidth and ImageLength tags.
+_TIFF_SIDES = (256, 257)
 #: A JPEG's frame headers, which carry its height and width: every SOFn but DHT (C4), JPG (C8) and DAC (CC).
 _FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 #: An upload's files in its gathering's folder: what it was begun with, its bytes so far, and what became of it.
@@ -562,8 +564,8 @@ def kind_of(path, sent_name):
     alone: its format by containers.format_of, then its header read whole, a bounded number of reads whatever the file
     holds (never a walk of each box or segment of a file a stranger sent). Photos: a JPEG whose markers reach its first
     scan within MOST_SEGMENTS, its frame within MOST_PIXELS, its end (EOI) after the scan; a PNG whose IHDR is whole
-    and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file, sent as a .tif or
-    .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
+    and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its width and
+    length (ImageWidth, ImageLength) within MOST_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
     MOV or MP4 whose ftyp names no HEIF brand (HEIF_BRANDS) and whose movie box, among its first MOST_BOXES boxes, holds
     a track among its first MOST_BOXES. The sent name keeps its ending when it is one of the kind's (ENDINGS), else is
     given the kind's. None for any other file: a HEIC or HEIF sequence, a file of any other format, one cut short, a
@@ -642,11 +644,20 @@ def _png_whole(handle, size):
 
 
 def _tiff_whole(handle, size, start):
-    """Does the TIFF open in `handle` hold its first IFD: one entry or more, the IFD whole within the file?"""
+    """Does the TIFF open in `handle` hold its first IFD whole within the file, saying its ImageWidth and ImageLength
+    (one SHORT or LONG each) of at most MOST_PIXELS? The IFD is read in one read (at most 65535 entries of 12 bytes)."""
     order, first = containers.tiff_head(start)
+    big = "little" if order == "<" else "big"
     count = _at(handle, first, 2) if first >= 8 else b""
-    entries = int.from_bytes(count, "little" if order == "<" else "big") if len(count) == 2 else 0
-    return entries > 0 and first + 2 + 12 * entries + 4 <= size
+    entries = int.from_bytes(count, big) if len(count) == 2 else 0
+    table = _at(handle, first + 2, 12 * entries) if entries else b""
+    sides = {}
+    for at in range(0, len(table) - 11, 12):
+        tag, kind = int.from_bytes(table[at:at + 2], big), int.from_bytes(table[at + 2:at + 4], big)
+        if tag in _TIFF_SIDES and kind in (3, 4) and int.from_bytes(table[at + 4:at + 8], big) == 1:
+            sides[tag] = int.from_bytes(table[at + 8:at + (10 if kind == 3 else 12)], big)
+    pixels = sides[256] * sides[257] if len(sides) == 2 else 0
+    return 0 < pixels <= MOST_PIXELS and first + 2 + 12 * entries + 4 <= size
 
 
 def _box(handle, offset, end, wanted):

@@ -89,6 +89,17 @@ class CountedReads:
         return self.handle.read(*count)
 
 
+def tiff(width, length):
+    """A TIFF as a scanner writes one, little-endian: its first IFD's entries, ImageWidth (256) and ImageLength (257)
+    among them unless given as None, then its strip."""
+    entries = [(256, 4, width), (257, 4, length), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 0), (277, 3, 1),
+               (278, 4, length or 1), (279, 4, 16)]
+    entries = [entry for entry in entries if entry[2] is not None]
+    strip = 8 + 2 + 12 * len(entries) + 4
+    table = b"".join(struct.pack("<HHII", tag, kind, 1, strip if tag == 273 else value) for tag, kind, value in entries)
+    return b"II*\x00\x08\x00\x00\x00" + struct.pack("<H", len(entries)) + table + bytes(4) + bytes(16)
+
+
 def heic():
     """A box file with no movie: an iPhone's photo, which the library does not take."""
     return box(b"ftyp", b"heic\x00\x00\x00\x00mif1heic") + box(b"meta", b"\x00" * 40) + box(b"mdat", b"\x00" * 200)
@@ -319,7 +330,7 @@ class AGuestDrops(RemoteDoor):
         and an MP4 whole are taken."""
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
-        whole, signature, tiff = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
+        whole, signature, tiff_head = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
         ftyp = box(b"ftyp", b"isom\x00\x00\x00\x00isom")
         refused = {
             "png signature only.png": signature,
@@ -328,8 +339,11 @@ class AGuestDrops(RemoteDoor):
             "png with no end.png": png()[:-12],
             "soi only.jpg": b"\xff\xd8\xff\xe0" + bytes(20),
             "jpeg cut after its scan began.jpg": whole[:len(whole) // 2],
-            "tiff with no ifd.tif": tiff + bytes(100),
-            "raw over a tiff.cr2": tiff + bytes(100),
+            "tiff with no ifd.tif": tiff_head + bytes(100),
+            "raw over a tiff.cr2": tiff_head + bytes(100),
+            "tiff of 60000 by 60000.tif": tiff(60000, 60000),
+            "tiff with no width.tif": tiff(None, 20),
+            "tiff with no length.tif": tiff(30, None),
             "clip of size 0 boxes.mp4": ftyp + bytes(4) + b"moov",
             "clip of a box past the end.mp4": ftyp + b"\x00\x00\x00\x01moov" + struct.pack(">Q", 2 ** 62) + bytes(64),
             "clip of 4-byte boxes.mp4": ftyp + b"\x00\x00\x00\x04moov" * 50,
@@ -357,9 +371,10 @@ class AGuestDrops(RemoteDoor):
         out = io.BytesIO()
         Image.new("RGB", (30, 20), (40, 50, 60)).save(out, format="TIFF")
         for name, data in (("IMG_9001.jpg", whole), ("IMG_9002.png", png()), ("scan.tif", out.getvalue()),
+                           ("scan of 250 MP.tiff", tiff(25000, 10000)),
                            ("MVI_9003.mp4", mp4()), ("IMG_9004.mov", mp4(b"qt  \x00\x00\x00\x00qt  "))):
             self.assertTrue(self.send(token, guest, name, data)["done"], name)
-        self.assertEqual(["photo", "photo", "photo", "video", "video"], [row[2] for row in self.candidates()])
+        self.assertEqual(["photo", "photo", "photo", "photo", "video", "video"], [row[2] for row in self.candidates()])
 
     def test_a_file_of_a_million_tiny_boxes_is_told_in_a_few_reads(self):
         """A stranger's file is never walked box by box or segment by segment: its check reads it a bounded number
