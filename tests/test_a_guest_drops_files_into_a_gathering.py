@@ -27,6 +27,8 @@ from tagpup.web import security, share_routes  # noqa: E402
 PHONE = {"X-Forwarded-For": "203.0.113.40", "X-TagPup": "1"}
 OTHER_PHONE = {"X-Forwarded-For": "198.51.100.23", "X-TagPup": "1"}
 SMALL_CHUNK = 4096
+#: Every drop link has a passcode (the owner's decision, 2026-12-15).
+PASSCODE = "lantern-glow"
 
 
 def jpeg(colour, side=200):
@@ -81,10 +83,18 @@ class AGuestDrops(RemoteDoor):
         reply = (client or self.local).post(path, base_url=base_url, headers=SIGNED, json=body)
         return reply.status_code, reply.get_json()
 
-    def link(self, **body):
-        status, made = self.admin_post("/api/drop/make", dict({"gathering": self.gathering, "closes_at": soon()}, **body))
+    def link(self, unlocked=True, **body):
+        """A new link's token, behind PASSCODE unless another is given; `unlocked`, its pass held by the first phone."""
+        status, made = self.admin_post("/api/drop/make", dict({"gathering": self.gathering, "closes_at": soon(),
+                                                               "passcode": PASSCODE}, **body))
         self.assertEqual(200, status, made)
+        if unlocked:
+            self.unlock(made["token"], body.get("passcode", PASSCODE))
         return made["token"]
+
+    def unlock(self, token, passcode=PASSCODE, headers=PHONE, client=None):
+        status, told = self.ask("POST", token, "passcode", headers, client, json={"passcode": passcode})
+        self.assertEqual(200, status, told)
 
     # ---- the guest's ----
 
@@ -131,7 +141,7 @@ class AGuestDrops(RemoteDoor):
     def test_a_guest_sends_three_photos_and_a_clip_one_cut_off_and_resumed(self):
         token = self.link()
         status, told = self.ask("GET", token, "data")
-        self.assertEqual((200, False, SMALL_CHUNK), (status, told["passcode"], told["chunk"]), told)
+        self.assertEqual((200, True, SMALL_CHUNK), (status, told["passcode"], told["chunk"]), told)
         self.assertEqual({"success", "passcode", "closes_at", "chunk", "most_bytes"}, set(told),
                          "nothing of the gathering, its folder or its library")
         guest = self.guest(token, "Marta Quillfeather")
@@ -171,6 +181,7 @@ class AGuestDrops(RemoteDoor):
     def test_two_guests_send_at_once_each_credited_with_their_own(self):
         token = self.link()
         other = self.app(public=True).test_client()
+        self.unlock(token, headers=OTHER_PHONE, client=other)
         marta = self.guest(token, "Marta Quillfeather")
         jonah = self.guest(token, "Jonah Brindlewood", OTHER_PHONE, other)
         shared, hers, his = jpeg(7, 300), jpeg(8), jpeg(9)
@@ -215,6 +226,7 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual((200, False, 1), (status, listed["links"][0]["live"], listed["links"][0]["guests"]))
         self.assertEqual(200, self.admin_post("/api/drop/reopen", {"gathering": self.gathering})[0])
         self.assertEqual(200, self.ask("GET", token, "data")[0], "reopened under the same address")
+        self.unlock(token)
         self.assertEqual(404, self.chunk(token, upload, SMALL_CHUNK, photo[SMALL_CHUNK:2 * SMALL_CHUNK])[0],
                          "the upload cut off by the close begins again")
         later = self.link()
@@ -236,7 +248,7 @@ class AGuestDrops(RemoteDoor):
                          "its kind and name are its bytes', never its name's or its Content-Type's")
 
     def test_a_passcode_guessed_too_often_locks_the_guesser_and_nothing_is_sent_without_it(self):
-        token = self.link(passcode="lantern-glow")
+        token = self.link(unlocked=False)
         self.assertTrue(self.ask("GET", token, "data")[1]["passcode"])
         status, told = self.ask("POST", token, "guest", json={"name": "Marta Quillfeather"})
         self.assertEqual((401, share_links.NEEDS_PASSCODE), (status, told["error"]))
@@ -253,6 +265,23 @@ class AGuestDrops(RemoteDoor):
         status, _told = self.chunk(token, upload, 0, b"\xff\xd8\xff" * 10, OTHER_PHONE, guesser)
         self.assertEqual(401, status, "a chunk without the pass is refused before a byte is kept")
         self.assertEqual([upload + drop.META], self.unfinished(), "no byte of it kept")
+
+    def test_every_link_has_a_passcode_of_eight_characters_and_a_month_at_most(self):
+        for body, why in (({}, "no passcode"), ({"passcode": ""}, "an empty one"), ({"passcode": "seven77"}, "seven"),
+                          ({"passcode": 12345678}, "a number"),
+                          ({"passcode": PASSCODE, "closes_at": soon(drop.MOST_DAYS + 1)}, "past a month")):
+            asked = dict({"gathering": self.gathering, "closes_at": soon()}, **body)
+            asked = {key: value for key, value in asked.items() if key != "passcode" or "passcode" in body}
+            status, told = self.admin_post("/api/drop/make", asked)
+            self.assertEqual(400, status, why)
+        self.assertEqual(30, drop.MOST_DAYS)
+        self.link(passcode="eight888", closes_at=soon(drop.MOST_DAYS - 1))
+        # A link written with no passcode (as no make writes now) opens nothing: it fails closed.
+        token = self.link()
+        gather.write(self.gather_path, lambda conn: conn.execute(
+            "UPDATE gatherings SET drop_passcode_hash = NULL WHERE id = ?", (self.gathering,)))
+        for method, rest in (("GET", "data"), ("POST", "guest")):
+            self.assertEqual(410, self.ask(method, token, rest, json={"name": "Marta Quillfeather"})[0], rest)
 
     def test_the_admins_routes_are_not_served_at_the_public_door(self):
         self.link()
