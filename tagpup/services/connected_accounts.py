@@ -36,7 +36,7 @@ import time
 import urllib.parse
 
 from tagpup.core import dpapi
-from tagpup.core.result import NotFound, Result, Unavailable
+from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.services import accounts, https_json, oauth_clients
 from tagpup.store import connected_accounts as store
 from tagpup.store import gather
@@ -110,6 +110,8 @@ NOT_CONFIRMED = ("Removed here, but %s did not confirm its access was revoked: t
                  "the account's app permissions.")
 NEEDS_SIGN_IN = "The %s account %s needs to be signed in again."
 NOT_SET = "The %s client is not set on this PC."
+NOT_CONNECTED = "That connection is not there: add the account again under Connected accounts."
+WRONG_SERVICE = "That connection is not one of %s."
 
 
 class NotUsable(Exception):
@@ -346,6 +348,18 @@ def listed(data_folder):
     """Every connection not removed, as dicts of gather.ACCOUNT_COLUMNS (never the token); [] when the gather file is
     not there yet. Unavailable when it cannot be read."""
     return gather.read(_gather_file(data_folder), store.listed, nothing=[])
+
+
+def connection(data_folder, account_id, service):
+    """The connection `account_id` as `listed` shows it, for a source of `service` to read through: Refused with a
+    sentence when it is not there, is removed, or is another service's. Unavailable when the gather file cannot be
+    read."""
+    shown = next((row for row in listed(data_folder) if row["id"] == account_id), None)
+    if shown is None or shown["status"] == gather.REMOVED:
+        raise Refused(NOT_CONNECTED)
+    if shown["service"] != service:
+        raise Refused(WRONG_SERVICE % LABELS[service])
+    return shown
 
 
 def _lock_of(account_id):

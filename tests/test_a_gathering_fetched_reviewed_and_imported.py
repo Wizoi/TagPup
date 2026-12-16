@@ -6,7 +6,10 @@ imports through the routes, and the photo lands in the event folder with its pro
 candidate's picture by its id; the tags, title and caption given in review, while pending or approved and up to the
 moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
 duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
-is taken, the one being fetched refused. The replies the Gather page reads of each write are held to its page test's
+is taken, the one being fetched refused. The owner chooses a OneDrive folder (the root, a subfolder and its parent,
+hundreds of children read page after page, a connection not there, refused by Microsoft or Microsoft away), and it
+fetches the photos and videos directly in it; by default a OneDrive source is the Camera Roll and its folders, only those
+taken in the window, a stop going on in the folder it stopped in. The replies the Gather page reads of each write are held to its page test's
 fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs).
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
@@ -39,7 +42,8 @@ from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.files import field_values, holding, thumbs  # noqa: E402
 from tagpup.services import accounts, connected_accounts, gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
-from tagpup.services.sources import google_picker  # noqa: E402
+from tagpup.core.result import Unavailable  # noqa: E402
+from tagpup.services.sources import google_picker, onedrive  # noqa: E402
 from tagpup.store import gather, gather_review  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -671,3 +675,241 @@ class TheOwnerTagsWhileReviewing(AGathering):
         gather.write(gather_path, lambda conn: gather.set_status(conn, other, gather.PENDING))   # the reject undone
         self.assertTrue(os.path.isfile(holding.path_of(gather_import.holding_folder(gather_path), held)),
                         "the other library's candidate, rejected then pending again, still finds its file")
+
+
+class Drive(Services):
+    """A OneDrive as Microsoft Graph answers it (tagpup.services.sources.onedrive): folders and files by id under a
+    root and a Camera Roll, each folder's children a page of `$top` at a time; a download address only where `$select`
+    asks for none, as Graph gives one. `down` makes Graph not answer; `refusing` answers every token 401."""
+
+    ROOT, CAMERA = "AAAA!1", "AAAA!2"
+
+    def __init__(self):
+        super().__init__()
+        self.nodes = {self.ROOT: {"name": "root", "parent": None, "folder": True},
+                      self.CAMERA: {"name": "Camera Roll", "parent": "AAAA!3", "folder": True},
+                      "AAAA!3": {"name": "Pictures", "parent": self.ROOT, "folder": True}}
+        self.asked, self.down, self.refusing, self.made = [], False, False, 10
+
+    def folder_in(self, parent, name):
+        self.made += 1
+        node_id = "AAAA!%d" % self.made
+        self.nodes[node_id] = {"name": name, "parent": parent, "folder": True}
+        return node_id
+
+    def file_in(self, parent, name, data=b"", taken=None, created="2020-01-01T00:00:00Z", kind="photo"):
+        self.made += 1
+        node_id = "AAAA!%d" % self.made
+        url = "https://files.example.org/onedrive/%s" % node_id
+        self.files[url] = data
+        self.nodes[node_id] = {"name": name, "parent": parent, "kind": kind, "taken": taken, "created": created,
+                               "url": url}
+        return node_id
+
+    def _path(self, node_id):
+        names = []
+        while node_id != self.ROOT:
+            names.append(self.nodes[node_id]["name"])
+            node_id = self.nodes[node_id]["parent"]
+        return "/drive/root:" + "".join("/" + urllib.parse.quote(name) for name in reversed(names))
+
+    def _shown(self, node_id, selected):
+        node = self.nodes[node_id]
+        shown = {"id": node_id, "name": node["name"], "fileSystemInfo": {"createdDateTime": node.get("created")}}
+        if node_id == self.ROOT:
+            shown["root"] = {}
+        else:
+            parent = node["parent"]
+            shown["parentReference"] = {"id": parent, "path": self._path(parent)}
+        if node.get("folder"):
+            shown["folder"] = {"childCount": sum(1 for each in self.nodes.values() if each["parent"] == node_id)}
+            return shown
+        shown["file"] = {"mimeType": "application/octet-stream"}
+        if node["kind"] == "photo":
+            shown["image"] = {}
+            if node["taken"]:
+                shown["photo"] = {"takenDateTime": node["taken"]}
+        elif node["kind"] == "video":
+            shown["video"] = {}
+        if not selected:
+            shown["@microsoft.graph.downloadUrl"] = node["url"]
+        return shown
+
+    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None):
+        if not url.startswith(onedrive.GRAPH + "/me/drive"):
+            return super().ask(url, form, bearer, timeout)
+        self.asked.append(url)
+        if self.down:
+            raise Unavailable("graph.microsoft.com did not answer (TimeoutError)")
+        if self.refusing or self.tokens.get(bearer, ("",))[0] != "microsoft":
+            return 401, {}
+        parts = urllib.parse.urlsplit(url)
+        query = {key: values[0] for key, values in urllib.parse.parse_qs(parts.query).items()}
+        where = parts.path[len("/v1.0/me/drive/"):]
+        node_id = (self.ROOT if where.startswith("root") else self.CAMERA if where.startswith("special/cameraroll")
+                   else urllib.parse.unquote(where.split("/")[1]))
+        if node_id not in self.nodes:
+            return 404, {"error": {"code": "itemNotFound"}}
+        if not where.endswith("/children"):
+            return 200, self._shown(node_id, True)
+        children = [each for each, node in self.nodes.items() if node["parent"] == node_id]
+        start, top = int(query.get("$skiptoken", 0)), int(query.get("$top", 200))
+        answer = {"value": [self._shown(each, "$select" in query) for each in children[start:start + top]]}
+        if start + top < len(children):
+            answer["@odata.nextLink"] = ("https://" + onedrive.GRAPH_HOST + parts.path + "?" +
+                                         urllib.parse.urlencode(dict(query, **{"$skiptoken": start + top})))
+        return 200, answer
+
+
+class AOneDrive(AGathering):
+    """A gathering with a Microsoft account connected, its drive the fake Graph above."""
+
+    def setUp(self):
+        super().setUp()
+        self.services = Drive()
+        self.enterContext(mock.patch.object(https_json, "ask", self.services.ask))
+        self.enterContext(mock.patch.object(https_json, "download", self.services.download))
+        self.account = self.connect("microsoft", "m-1", "wren@example.org")
+
+    def folders(self, expect=200, **query):
+        reply = self.client.get("/harbour/api/gather/onedrive/folders", base_url=LOCAL,
+                                query_string=dict({"account": self.account}, **query))
+        return self.check(reply, expect)
+
+
+class TheOwnerChoosesAOneDriveFolder(AOneDrive):
+    """The folder chooser (/api/gather/onedrive/folders), and what a chosen folder fetches."""
+
+    def test_the_root_is_listed_with_its_folders_and_photos(self):
+        drive = self.services
+        drive.folder_in(drive.ROOT, "Documents")
+        drive.file_in(drive.ROOT, "IMG_0001.jpg")
+        drive.file_in(drive.ROOT, "notes.txt", kind="other")
+        answer = self.folders(folder="")
+        self.assertEqual({"id": drive.ROOT, "name": "root", "path": "/"}, answer["folder"])
+        self.assertIsNone(answer["parent"])
+        self.assertEqual([("Documents", 0), ("Pictures", 1)],
+                         [(each["name"], each["child_count"]) for each in answer["folders"]])
+        self.assertEqual((1, False), (answer["photos"], answer["more"]), "the photo counted, the text file not")
+        self.assertTrue(all("$select=" in url for url in drive.asked), "only what is shown is asked for")
+
+    def test_a_subfolder_is_listed_with_its_parent(self):
+        drive = self.services
+        drive.folder_in(drive.CAMERA, "2026")
+        drive.file_in(drive.CAMERA, "IMG_0002.jpg")
+        drive.file_in(drive.CAMERA, "VID_0003.mp4", kind="video")
+        answer = self.folders(folder=drive.CAMERA)
+        self.assertEqual({"id": drive.CAMERA, "name": "Camera Roll", "path": "/Pictures/Camera Roll"},
+                         answer["folder"])
+        self.assertEqual("AAAA!3", answer["parent"])
+        self.assertEqual(["2026"], [each["name"] for each in answer["folders"]])
+        self.assertEqual(2, answer["photos"], "a photo and a video")
+        self.assertEqual(drive.ROOT, self.folders(folder=answer["parent"])["parent"], "up again: the root")
+
+    def test_a_folder_of_hundreds_is_read_page_after_page_up_to_a_thousand(self):
+        drive = self.services
+        busy = drive.folder_in(drive.ROOT, "Busy")
+        for n in range(20):
+            drive.folder_in(busy, "Day %02d" % n)
+        for n in range(430):
+            drive.file_in(busy, "IMG_%04d.jpg" % n)
+        answer = self.folders(folder=busy)
+        self.assertEqual((20, 430, False), (len(answer["folders"]), answer["photos"], answer["more"]))
+        self.assertEqual(3, sum(1 for url in drive.asked if "/children" in url), "450 children: three pages of 200")
+        for n in range(430, 1100):
+            drive.file_in(busy, "IMG_%04d.jpg" % n)
+        answer = self.folders(folder=busy)
+        self.assertEqual((980, True), (answer["photos"], answer["more"]), "a thousand read, more said")
+
+    def test_not_connected_or_another_service_is_a_sentence(self):
+        reply = self.folders(400, account=999)
+        self.assertEqual(connected_accounts.NOT_CONNECTED, reply["error"])
+        google = self.connect("google", "g-1", "wren@example.org")
+        self.assertEqual(connected_accounts.WRONG_SERVICE % "Microsoft", self.folders(400, account=google)["error"])
+        self.assertIn("not a OneDrive folder", self.folders(400, folder="C:\\Pictures\\Harbour Day")["error"])
+        self.assertIn("not a OneDrive folder", self.folders(400, folder="../AAAA!2")["error"])
+
+    def test_a_connection_microsoft_refuses_is_marked_to_sign_in_again(self):
+        self.services.refusing = True
+        self.assertEqual(onedrive.SIGN_IN, self.folders(400, folder="")["error"])
+        shown = next(row for row in connected_accounts.listed(self.home.data) if row["id"] == self.account)
+        self.assertEqual("needs_sign_in", shown["status"])
+        self.assertIn("needs to be signed in again", self.folders(400, folder="")["error"])
+
+    def test_microsoft_not_answering_is_a_503(self):
+        self.services.down = True
+        reply = self.client.get("/harbour/api/gather/onedrive/folders", base_url=LOCAL,
+                                query_string={"account": self.account, "folder": ""})
+        self.assertEqual(503, reply.status_code)
+        self.assertIn("did not answer", reply.get_json()["error"])
+
+    def test_a_chosen_folder_fetches_its_own_photos_and_videos_not_its_subfolders(self):
+        drive = self.services
+        party = drive.folder_in(drive.ROOT, "Harbour Day shared")
+        inner = drive.folder_in(party, "More")
+        drive.file_in(party, "IMG_0010.jpg", jpeg(self.sent, "a.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
+        drive.file_in(party, "IMG_0011.jpg", jpeg(self.sent, "b.jpg", (40, 200, 40)), "2025-06-01T10:00:00Z")
+        drive.file_in(party, "notes.txt", b"words", kind="other")
+        drive.file_in(inner, "IMG_0012.jpg", jpeg(self.sent, "c.jpg", (40, 40, 200)), "2026-11-22T11:00:00Z")
+        chosen = self.folders(folder=party)["folder"]["id"]
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=chosen)
+        self.wait()
+        self.assertEqual(["IMG_0010.jpg", "IMG_0011.jpg"], sorted(c["original_name"] for c in self.queue()),
+                         "every photo directly in it, whatever its time; no subfolder, no text file")
+        self.assertEqual("done", self.added()[0]["state"])
+        self.post("sources/add", 400, id=self.gathering, source="onedrive", account=self.account,
+                  folder="C:\\Pictures")
+
+
+class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
+    """The default OneDrive source (`folder` ""): the Camera Roll and every folder under it, by the window."""
+
+    def test_those_taken_in_the_window_are_fetched_from_the_camera_roll_and_its_folders(self):
+        drive = self.services
+        year = drive.folder_in(drive.CAMERA, "2026")
+        month = drive.folder_in(year, "11")
+        shade = iter(range(30, 250, 20))
+
+        def photo(parent, name, taken=None, created="2020-01-01T00:00:00Z", kind="photo"):
+            return drive.file_in(parent, name, jpeg(self.sent, name, (next(shade), 90, 90)), taken, created, kind)
+        photo(drive.CAMERA, "IN_WINDOW.jpg", "2026-11-22T10:00:00Z")
+        photo(drive.CAMERA, "LAST_YEAR.jpg", "2025-11-22T10:00:00Z")
+        photo(drive.CAMERA, "NO_EXIF.jpg", None, created="2026-11-22T15:30:00.250Z")
+        photo(drive.CAMERA, "NO_EXIF_OLD.jpg", None, created="2026-10-01T15:30:00Z")
+        photo(month, "IN_A_SUBFOLDER.jpg", "2026-11-22T18:00:00Z")
+        photo(month, "THE_EVE.jpg", "2026-11-21T20:00:00Z")
+        photo(drive.ROOT, "NOT_UNDER_THE_CAMERA_ROLL.jpg", "2026-11-22T10:00:00Z")
+        drive.file_in(month, "notes.txt", b"words", created="2026-11-22T10:00:00Z", kind="other")
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.wait()
+        queue = {c["original_name"]: c for c in self.queue()}
+        self.assertEqual(["IN_A_SUBFOLDER.jpg", "IN_WINDOW.jpg", "NO_EXIF.jpg", "THE_EVE.jpg"], sorted(queue),
+                         "in the window, the file time where no takenDateTime, under the Camera Roll only")
+        self.assertTrue(queue["THE_EVE.jpg"]["out_of_window"], "let in by the margin, shown out of the window")
+        self.assertFalse(queue["IN_WINDOW.jpg"]["out_of_window"])
+        self.assertEqual("done", self.added()[0]["state"])
+        self.assertEqual(4, len(drive.downloads), "nothing out of the window downloaded")
+
+    def test_a_walk_stopped_in_a_subfolder_goes_on_there(self):
+        drive = self.services
+        first, second = drive.folder_in(drive.CAMERA, "A"), drive.folder_in(drive.CAMERA, "B")
+        for parent, name, shade in ((drive.CAMERA, "ONE.jpg", 40), (first, "TWO.jpg", 90), (first, "THREE.jpg", 140),
+                                    (second, "FOUR.jpg", 190)):
+            drive.file_in(parent, name, jpeg(self.sent, name, (shade, 60, 60)), "2026-11-22T10:00:00Z")
+        with mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        taken = []
+        original = gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+        listed_before = len(drive.asked)
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(["FOUR.jpg", "ONE.jpg", "THREE.jpg", "TWO.jpg"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual(4, len(drive.downloads), "nothing downloaded twice")
+        again = [url for url in drive.asked[listed_before:] if "/children" in url]
+        self.assertNotIn(onedrive.CAMERA_ROLL, again, "the Camera Roll is not listed again")

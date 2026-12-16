@@ -215,7 +215,8 @@ NEEDS = {
     **_each(ADMIN, "/api/connected/start /api/connected/sign-in-again /api/connected/remove", "POST"),
     # Event gatherings (tagpup.web.gather_routes; F5): the admin's at the private door, in the library the URL names;
     # not registered at the public door. A Takeout's parts are this PC's paths (security.THIS_PC_ONLY).
-    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/picture"),
+    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/picture "
+                   "/api/gather/onedrive/folders"),
     **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/finish /api/gather/import /api/gather/sources/add "
                    "/api/gather/sources/remove /api/gather/fetch", "POST"),
     # Drop links (tagpup.web.drop_routes; docs/plans/event-gathering.md, D1): the admin's at the private door, never the

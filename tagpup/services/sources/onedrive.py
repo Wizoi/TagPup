@@ -1,14 +1,48 @@
-"""A OneDrive folder as a source of an event gathering (docs/plans/event-gathering.md): the photos and videos directly in
-one folder of the account's drive (its children; a subfolder is not walked), a page at a time, and each one's download.
+"""A OneDrive account as a source of an event gathering (docs/plans/event-gathering.md, O1), two ways:
 
-Microsoft Graph lists a folder's children (CHILDREN, `@odata.nextLink` the next page) with a pre-authenticated
+- By date, the default (the source's `folder` ""): the photos and videos of the account's Camera Roll (Graph's special
+  folder `cameraroll`, where OneDrive's phone apps upload) and of every folder under it, those taken within the
+  gathering's window (`dated`). The walk lists one folder at a time, a page at a time (`walk_url`), the folders still
+  to list kept in the source's cursor (tagpup.services.gather_fetch), so a stop goes on from the page it stopped in.
+- A chosen folder (its reference, as `folders` lists it): the photos and videos directly in it (its children; a
+  subfolder is not walked, F5), whatever their time: a folder a family shared for the event.
+
+A folder's reference is its item id on the account's own drive, or `<drive id>:<item id>` for a folder another account
+shared and this one added to its drive (Graph's `remoteItem`: listed at the drive that holds it); `folders` takes ""
+for the drive's root. A reference is never a path (`checked`).
+
+Microsoft Graph lists a folder's children (`@odata.nextLink` the next page) with a pre-authenticated
 `@microsoft.graph.downloadUrl` each, asked without the token (a redirect is followed only to FILE_HOSTS: tagpup.services.https_json).
 OneDrive keeps the file as it was uploaded, so its Date Taken is the file's own (`photo.takenDateTime` is read from it);
 a copy a person made smaller before uploading keeps it only if their tool kept the Exif.
+
+The window: Graph's `photo.takenDateTime` is the camera's clock as the Exif holds it, with no zone, sent as if it were
+UTC; a file with none is timed by `fileSystemInfo.createdDateTime`, the phone's file time. So an item is kept when its
+time is within the window widened by MARGIN, the most a zone is from UTC, either side: none taken in the window is
+missed, and what the margin lets in is dated by the file itself on arrival and shown out of the window
+(gather_fetch.arrive).
 """
+import datetime
+import re
 import urllib.parse
 
-CHILDREN = "https://graph.microsoft.com/v1.0/me/drive/items/%s/children?$top=200"
+from tagpup.core.result import NotFound, Refused, Unavailable
+from tagpup.services import connected_accounts, https_json
+
+GRAPH = "https://graph.microsoft.com/v1.0"
+#: Children asked a page: Graph's own default.
+TOP = 200
+#: The Camera Roll's children: the by-date walk's first folder.
+CAMERA_ROLL = GRAPH + "/me/drive/special/cameraroll/children?$top=%d" % TOP
+#: What `folders` asks of each child: what the folder chooser shows, never a download address.
+SHOWN = "id,name,folder,file,image,photo,video,remoteItem"
+#: The most children `folders` reads of one folder.
+MOST_SHOWN = 1000
+#: How far the by-date window is widened either side: the most a zone is from UTC (module).
+MARGIN = datetime.timedelta(hours=14)
+#: A folder's reference: an item id, or a drive id and an item id (module). Graph's ids are letters, digits, `!`, `-`
+#: and `_`; never a slash, a backslash or a dot.
+REFERENCE = re.compile(r"[A-Za-z0-9!_-]{1,200}(:[A-Za-z0-9!_-]{1,200})?")
 #: The service, as a sentence names it.
 NAME = "Microsoft"
 #: Graph's host: the one the account's token is sent to, a next page's link too.
@@ -19,10 +53,43 @@ FILE_HOSTS = (".1drv.com", ".sharepoint.com", ".livefilestore.com", ".microsoftp
 #: What a next page's link is answered once it has run out (its skip token expired, the folder changed): the folder is
 #: listed again from its start, what came in skipped as seen.
 STALE_PAGE = (400, 404, 410)
+NOT_A_FOLDER = "That is not a OneDrive folder."
+NOT_THERE = "That OneDrive folder is not there, or this account cannot see it."
+SIGN_IN = "Microsoft refused this account's sign-in: sign it in again under Connected accounts."
+INSTANT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def checked(reference):
+    """`reference` when it is one (the module), "" too; Refused otherwise, a path above all."""
+    if reference == "" or (isinstance(reference, str) and REFERENCE.fullmatch(reference)):
+        return reference
+    raise Refused(NOT_A_FOLDER)
+
+
+def _item(reference):
+    """The Graph address of the folder `reference` ("" the drive's root)."""
+    if not reference:
+        return GRAPH + "/me/drive/root"
+    drive, _, item = reference.rpartition(":")
+    if drive:
+        return GRAPH + "/drives/%s/items/%s" % (urllib.parse.quote(drive, safe=""), urllib.parse.quote(item, safe=""))
+    return GRAPH + "/me/drive/items/" + urllib.parse.quote(item, safe="")
 
 
 def page_url(folder, next_link=None):
-    return next_link or CHILDREN % urllib.parse.quote(folder, safe="")
+    return next_link or _item(folder) + "/children?$top=%d" % TOP
+
+
+def walk_url(at, next_link=None):
+    """A page of the by-date walk: the Camera Roll's (`at` None), or a folder's under it."""
+    return next_link or (CAMERA_ROLL if at is None else page_url(at))
+
+
+def _kind(item):
+    """"photo", "video", or None for a child that is no file, or neither."""
+    if "file" not in item:
+        return None
+    return "video" if "video" in item else "photo" if "photo" in item or "image" in item else None
 
 
 def items(answer):
@@ -31,13 +98,126 @@ def items(answer):
     found = []
     for item in answer.get("value") or ():
         url = item.get("@microsoft.graph.downloadUrl")
-        kind = "video" if "video" in item else "photo" if "photo" in item or "image" in item else None
-        if not item.get("id") or not url or "file" not in item or kind is None:
+        kind = _kind(item)
+        if not item.get("id") or not url or kind is None:
             continue
         taken = (item.get("photo") or {}).get("takenDateTime")
-        found.append((item["id"], item.get("name") or item["id"], kind,
-                      taken[:19] + "Z" if isinstance(taken, str) and len(taken) >= 19 else None, url, False))
+        found.append((item["id"], item.get("name") or item["id"], kind, _instant(taken), url, False))
     return found, answer.get("@odata.nextLink") or None
+
+
+def dated(answer, start, end):
+    """A by-date walk's page: `items` of those whose time (the module) is within the window `start`..`end` (the
+    gathering's UTC instants) widened by MARGIN, the references of its subfolders, and the next page's link."""
+    low, high = _shifted(start, -MARGIN), _shifted(end, MARGIN)
+    listed = answer.get("value") or ()
+    inside = {item.get("id") for item in listed if low <= (_when(item) or "") <= high}
+    found, following = items(answer)
+    below = [item["id"] for item in listed if "folder" in item and item.get("id")]
+    return [each for each in found if each[0] in inside], below, following
+
+
+def _when(item):
+    return _instant((item.get("photo") or {}).get("takenDateTime")) or _instant(
+        (item.get("fileSystemInfo") or {}).get("createdDateTime"))
+
+
+def _instant(value):
+    """Graph's time ("2026-11-22T10:00:00.123Z") as the gather file keeps an instant, or None."""
+    return value[:19] + "Z" if isinstance(value, str) and len(value) >= 19 else None
+
+
+def _shifted(instant, by):
+    return (datetime.datetime.strptime(instant, INSTANT) + by).strftime(INSTANT)
+
+
+def folders(data_folder, account_id, reference):
+    """The folder chooser's look at the OneDrive folder `reference` ("" the drive's root) of the connection
+    `account_id`: {folder: {id, name, path}, parent: its parent's reference or None (the root; a shared folder whose
+    parent this account cannot see), folders: [{id, name, child_count}] by name, photos: how many photos and videos
+    are directly in it, more: whether it holds more than MOST_SHOWN children, only those counted}. Nothing is changed
+    at Microsoft. Refused (a sentence) for a reference that is none, a connection not there or not Microsoft's, or one
+    that needs signing in (a second 401 marks it so); NotFound for a folder not there or not this account's to see;
+    Unavailable when Microsoft does not answer or asks TagPup to wait."""
+    reference = checked(reference)
+    connected_accounts.connection(data_folder, account_id, connected_accounts.MICROSOFT)
+    asked = _Asker(data_folder, account_id)
+    shown = asked(_item(reference) + "?$select=id,name,root,parentReference")
+    children, url = [], _item(reference) + "/children?$top=%d&$select=%s" % (TOP, SHOWN)
+    while url and len(children) < MOST_SHOWN:
+        answer = asked(url)
+        children += answer.get("value") or ()
+        url = answer.get("@odata.nextLink")
+    children = children[:MOST_SHOWN]
+    drive = reference.rpartition(":")[0]
+    below = sorted(filter(None, (_folder_of(child, drive) for child in children)), key=lambda f: f["name"].casefold())
+    return {"folder": {"id": reference if drive else shown.get("id"), "name": shown.get("name") or "",
+                       "path": _path_of(shown)},
+            "parent": _parent_of(shown, drive), "folders": below,
+            "photos": sum(1 for child in children if _kind(child)), "more": url is not None}
+
+
+def _folder_of(child, drive):
+    """A child as the chooser lists a folder, or None: one of this drive's folders, or a shared one added to it."""
+    remote = child.get("remoteItem") or {}
+    if isinstance(remote.get("folder"), dict) and remote.get("id"):
+        drive_id = (remote.get("parentReference") or {}).get("driveId")
+        if not drive_id:
+            return None
+        return {"id": "%s:%s" % (drive_id, remote["id"]), "name": child.get("name") or remote.get("name") or "",
+                "child_count": remote["folder"].get("childCount")}
+    if isinstance(child.get("folder"), dict) and child.get("id"):
+        return {"id": "%s:%s" % (drive, child["id"]) if drive else child["id"], "name": child.get("name") or "",
+                "child_count": child["folder"].get("childCount")}
+    return None
+
+
+def _parent_of(shown, drive):
+    parent = shown.get("parentReference") or {}
+    if "root" in shown or not parent.get("id") or (drive and not parent.get("path")):
+        return None
+    return "%s:%s" % (drive, parent["id"]) if drive else parent["id"]
+
+
+def _path_of(shown):
+    """Where the folder is on its drive, as OneDrive shows it ("/Pictures/Camera Roll"); "/" the root."""
+    if "root" in shown:
+        return "/"
+    above = (shown.get("parentReference") or {}).get("path") or ""
+    above = urllib.parse.unquote(above.partition("root:")[2]) if "root:" in above else ""
+    return above.rstrip("/") + "/" + (shown.get("name") or "")
+
+
+class _Asker:
+    """Graph asked with the connection's token: a 401 asked once more with it refreshed, a second marks the connection
+    (sign in again), as a fetch does (gather_fetch._Run._asked)."""
+
+    def __init__(self, data_folder, account_id):
+        self.data_folder, self.account_id = data_folder, account_id
+
+    def _token(self, refused=None):
+        try:
+            return connected_accounts.access_token(self.data_folder, self.account_id, refused=refused)
+        except NotFound:
+            raise Refused(connected_accounts.NOT_CONNECTED) from None
+        except connected_accounts.NotUsable as e:
+            raise Refused(str(e)) from None
+
+    def __call__(self, url):
+        token = self._token()
+        status, answer = https_json.ask(url, bearer=token, hosts=takes_token)
+        if status == 401:
+            status, answer = https_json.ask(url, bearer=self._token(refused=token), hosts=takes_token)
+            if status == 401:
+                connected_accounts.refused_by_service(self.data_folder, self.account_id)
+                raise Refused(SIGN_IN)
+        if status in (403, 404):
+            raise NotFound(NOT_THERE)
+        if status == 429:
+            raise Unavailable("Microsoft asked TagPup to wait")
+        if status != 200 or answer is None:
+            raise Unavailable("Microsoft answered %d" % status)
+        return answer
 
 
 def takes_token(host):

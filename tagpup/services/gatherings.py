@@ -16,6 +16,7 @@ from tagpup.core import dates, paths, validation
 from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, photos
+from tagpup.services.sources import onedrive
 from tagpup.store import db, folders, gather, gather_imports
 from tagpup.store import gather_review as store
 from tagpup.store import roots as store_roots
@@ -26,8 +27,6 @@ NO_WINDOW = "A gathering's window is two times, its start before its end."
 NO_ZONE = "That time zone is not one this PC knows."
 NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
 NO_STATUS = "A candidate is approved, rejected or pending."
-NO_CONNECTION = "That connection is not there: add the account again under Connected accounts."
-WRONG_SERVICE = "That connection is not one of %s."
 NAME_IT = "Say whose Takeout this is: their name is its sender's."
 NO_PART = "A Takeout part is not there: %s"
 FETCHING_NOW = "This source is being fetched now: remove it or wait for it to finish first."
@@ -363,19 +362,18 @@ def describe(library, data_folder, gathering_id, candidate_id, tags, title, capt
 
 def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, parts=None, name=None,
                fetching=lambda gathering_id: False):
-    """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`), or a
+    """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`; "" its
+    Camera Roll by date, tagpup.services.sources.onedrive), or a
     Takeout's `parts` sent by `name`. Its sender made; the Source shown. Conflict while that source is being fetched:
     its row says it is fetching and `fetching(gathering_id)` that the job runs the gathering, asked in the write that
     starts it over (the job marks a source fetching in one write too, gather_fetch._Run.go: the two never cross)."""
     gather_path = gather.file_in(data_folder)
     if source in PICKS:
-        if not isinstance(where, str) or not where:
-            raise Refused("Name the %s to fetch." % ("Picker session" if source == "google_picker" else "folder"))
-        shown = next((row for row in connected_accounts.listed(data_folder) if row["id"] == account_id), None)
-        if shown is None or shown["status"] == gather.REMOVED:
-            raise Refused(NO_CONNECTION)
-        if shown["service"] != SERVICE_OF[source]:
-            raise Refused(WRONG_SERVICE % connected_accounts.LABELS[SERVICE_OF[source]])
+        if source == "onedrive":
+            where = onedrive.checked(where)   # "": by date (tagpup.services.sources.onedrive)
+        elif not isinstance(where, str) or not where:
+            raise Refused("Name the Picker session to fetch.")
+        shown = connected_accounts.connection(data_folder, account_id, SERVICE_OF[source])
         who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where}
     elif source == "takeout":
         if not isinstance(parts, list) or not parts or not all(isinstance(part, str) for part in parts):

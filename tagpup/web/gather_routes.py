@@ -1,6 +1,7 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
 a library's gatherings made, listed and read, the review queue, approve and reject, a candidate's tags, title and
-caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture.
+caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture;
+a OneDrive connection's folders, for the owner to choose one (tagpup.services.sources.onedrive.folders).
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN), in the library the URL
 names: never the public door, which this blueprint is not registered on (tagpup.web.app). A Takeout's parts are paths of
@@ -16,6 +17,7 @@ from tagpup.core.result import Refused
 from tagpup.jobs import gather_fetch as fetch_job
 from tagpup.services import gather_clusters, gather_import, gatherings
 from tagpup.services import photos as photo_actions
+from tagpup.services.sources import onedrive
 from tagpup.web import auth, responses, state
 
 routes = Blueprint("gather", __name__)
@@ -174,6 +176,14 @@ def gather_import_approved():
 def gather_suggestions():
     return _answered(lambda: gather_clusters.suggest(state.require(), gatherings.gather_path(_data()),
                                                      _int(request.args.get("id"))))
+
+
+@routes.get("/api/gather/onedrive/folders")
+def gather_onedrive_folders():
+    """A OneDrive folder's own folders and how many photos and videos it holds; `folder` is an item's reference, never
+    a path ("" the drive's root)."""
+    return _answered(lambda: onedrive.folders(_data(), _int(request.args.get("account")),
+                                              request.args.get("folder", "")))
 
 
 @routes.post("/api/gather/sources/add")

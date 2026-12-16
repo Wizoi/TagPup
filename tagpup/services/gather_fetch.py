@@ -1,5 +1,5 @@
 """A gathering's sources fetched into the holding area (docs/plans/event-gathering.md, F5): a Picker session's media
-items, a OneDrive folder's children, a Takeout read one item at a time. Run by the fetch job (tagpup.jobs.gather_fetch),
+items, a OneDrive folder's children or its Camera Roll's taken in the window, a Takeout read one item at a time. Run by the fetch job (tagpup.jobs.gather_fetch),
 never on a request's thread.
 
 Each item: asked `seen` first (its remote id sent to the library before: not downloaded), else taken in
@@ -32,7 +32,9 @@ does not answer, answers 5xx or 429, or is cut off part way through a file, stop
 An item answered otherwise (a 404: gone at the service) is counted, the rest taken in, and the source ends stopped:
 Fetch again lists it from the start and tries the missed ones again. Google's 400 is "not finished picking" only as its
 FAILED_PRECONDITION; another is a session Google refuses. A OneDrive next page's link that ran out lists the folder from
-its start again, once a run. Whatever else stops a source stops it alone (_stopped_by). Nothing is changed at Google or
+its start again, once a run. A OneDrive walk by date keeps the folders still to list in its cursor beside the page
+(`at`, `walk`): a stop goes on in the folder it stopped in; one that ended with items missed walks again from the Camera
+Roll. Whatever else stops a source stops it alone (_stopped_by). Nothing is changed at Google or
 Microsoft.
 """
 import contextlib
@@ -147,7 +149,7 @@ def fetch(library, data_folder, gathering_id, stopping):
     if row is None:   # no gather file yet: nothing gathered
         result.refuse(gatherings.NO_SUCH)
         return result
-    zone = row[5]
+    window, zone = (row[3], row[4]), row[5]
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
         try:
@@ -158,8 +160,8 @@ def fetch(library, data_folder, gathering_id, stopping):
         for source, account_id in added:
             if stopping():
                 break
-            run = _Run(library, data_folder, gather_path, gathering_id, source, account_id, zone, reader, stopping,
-                       result)
+            run = _Run(library, data_folder, gather_path, gathering_id, source, account_id, zone, window, reader,
+                       stopping, result)
             if run.go():
                 result.details["sources"]["%s/%d" % (source, account_id)] = run.cursor.get("state")
     return result
@@ -168,10 +170,11 @@ def fetch(library, data_folder, gathering_id, stopping):
 class _Run:
     """One source fetched: its cursor kept after each page and each item."""
 
-    def __init__(self, library, data_folder, gather_path, gathering_id, source, account_id, zone, reader, stopping,
-                 result):
+    def __init__(self, library, data_folder, gather_path, gathering_id, source, account_id, zone, window, reader,
+                 stopping, result):
         self.library, self.data_folder, self.gather_path = library, data_folder, gather_path
         self.gathering_id, self.source, self.account_id, self.zone = gathering_id, source, account_id, zone
+        self.window = window
         self.reader, self.stopping, self.result, self.cursor = reader, stopping, result, {}
 
     def keep(self, **changes):
@@ -275,10 +278,15 @@ class _Run:
         start, what came in skipped as seen."""
         lister = LISTERS[self.source]
         where = self.cursor.get("session") or self.cursor.get("folder")
+        by_date = self.source == "onedrive" and where == ""
         missed, listed_again = 0, False
         while True:
             self._still()
-            url, bearer = lister.page_url(where, self.cursor.get("page")), self._token()
+            if by_date:
+                url = onedrive.walk_url(self.cursor.get("at"), self.cursor.get("page"))
+            else:
+                url = lister.page_url(where, self.cursor.get("page"))
+            bearer = self._token()
             status, answer = self._asked(lambda token: https_json.ask(url, bearer=token, hosts=lister.takes_token), bearer)
             if status == 400 and self.source == "google_picker":
                 if google_picker.not_picked_yet(answer):
@@ -292,7 +300,12 @@ class _Run:
             self._no_item_of_its_own(status, lister, bearer)
             if status != 200 or answer is None:
                 raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
-            found, following = lister.items(answer)
+            if by_date:
+                found, below, following = onedrive.dated(answer, *self.window)
+                walk = self.cursor.get("walk") or []
+                walk = walk + [folder for folder in below if folder not in walk]
+            else:
+                (found, following), walk = lister.items(answer), None
             for remote_id, name, kind, taken, url, compressed in found:
                 self._still()
                 if self._seen(remote_id):
@@ -311,11 +324,14 @@ class _Run:
                     self.cursor["failed"] = self.cursor.get("failed", 0) + 1
                     self.result.fail("%s item" % self.source, "%s answered %d" % (lister.NAME, status))
                 self.keep()
+            if following is None and walk:   # this folder done: the next under the Camera Roll
+                self.keep(at=walk[0], walk=walk[1:], page=None)
+                continue
             if following is None:
-                if missed:
-                    self.cursor["page"] = None   # Fetch again lists from the start: the missed ones again
+                if missed:   # Fetch again lists from the start: the missed ones again
+                    self.cursor.update(page=None, **({"at": None, "walk": []} if by_date else {}))
                 return missed
-            self.keep(page=following)
+            self.keep(page=following, **({"walk": walk} if by_date else {}))
 
     def _takeout(self):
         work = os.path.join(os.path.dirname(self.gather_path), READING)
