@@ -43,24 +43,25 @@ function drawResults(answer) {
 function importApproved(hooks) {
     const g = state.gather;
     if (g.importing) {
-        hooks.said('An import is under way: wait for it to finish.');
+        hooks.said('An import is under way: wait for it to finish.', { problem: true });
         return;
     }
     const gathering = g.gathering;
     if (!gathering.folder && !g.folder) {
-        hooks.said('Pick the folder this backfill is imported into, from the suggested folders below.');
+        hooks.said('Pick the folder this backfill is imported into, from the suggested folders below.', { problem: true });
         return;
     }
+    const act = hooks.act();
     g.importing = true;
     drawImport(hooks);
-    hooks.said('Importing...');
+    hooks.said('Importing...', { act });
     const body = gathering.folder ? { id: gathering.id } : { id: gathering.id, folder: g.folder };
     api.fetch('/api/gather/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         .then(res => api.answered(res, 'The server did not answer.'))
         .then(answer => {
-            hooks.said('');
+            hooks.said('', { act });
             if (g.parts && g.id === gathering.id) drawResults(answer);
-        }, err => hooks.said(failureSaid(err, 'The server did not answer: some may have been imported. The queue is read again.')))
+        }, err => hooks.said(failureSaid(err, 'The server did not answer: some may have been imported. The queue is read again.'), { problem: true }))
         .finally(() => {
             g.importing = false;
             hooks.reread();

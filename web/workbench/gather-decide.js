@@ -10,8 +10,10 @@
  * by name. A decision keeps the gathering it was pressed in: one sent after another gathering is opened still goes to
  * its own.
  *
- * Keep this one asks the stack's members, then rejects the others before it approves the one kept: cut off between the
- * two, nothing of the stack is left approved twice.
+ * Keep this one asks the stack's members, then approves the one kept and, only once the server has taken it, rejects
+ * the others: a refused approve leaves the stack as it was. A part refused, or not answered, stops the parts of its act
+ * still to go, and what the server said stays shown: a decision's sentence of success, of a press made before it was
+ * shown, is not said over it (gather.js sayGather).
  */
 import { api, failureSaid } from './common/api.js';
 import { state } from './state.js';
@@ -41,7 +43,7 @@ function sayUnmoved(hooks) {
     g.unmoved = [];
     if (left.length) {
         hooks.said(`Not moved: ${left.map(each => (shownCandidate(each.id) || { original_name: `candidate ${each.id}` }).original_name).join(', ')}.`
-            + ' An imported one, or one whose import has begun, keeps its place.');
+            + ' An imported one, or one whose import has begun, keeps its place.', { problem: true });
     }
 }
 
@@ -52,9 +54,12 @@ function sendNext(hooks) {
     g.sending.push(next);
     postDecision('/api/gather/decide', { id: next.gathering, candidates: next.ids, status: next.status })
         .then(answer => {
-            (answer.unchanged || []).forEach(id => g.unmoved.push({ gathering: next.gathering, id, status: next.status }));
-            if (answer.changed && next.gathering === g.id) hooks.said(`${answer.changed} ${DECIDED_WORDS[next.status]}.`);
-        }, err => hooks.said(failureSaid(err, 'The server did not answer: the decision was not saved.')))
+            const unchanged = answer.unchanged || [];
+            unchanged.forEach(id => g.unmoved.push({ gathering: next.gathering, id, status: next.status }));
+            if (answer.changed && next.gathering === g.id) hooks.said(`${answer.changed} ${DECIDED_WORDS[next.status]}.`, { act: next.act });
+            // the act's next part goes next, before later presses, and only once the server took this one whole
+            if (next.then && !next.ids.some(id => unchanged.includes(id))) g.decisions.unshift(next.then);
+        }, err => hooks.said(failureSaid(err, 'The server did not answer: the decision was not saved.'), { problem: true }))
         .finally(() => {
             g.sending = [];
             wantedNow();
@@ -68,32 +73,36 @@ function sendNext(hooks) {
 }
 
 /**
- * Move the candidates `ids` of the gathering `gathering` (the one shown when left out) to `status`. `hooks`:
- * `said(text)`, `drawn()` (draw the cards again) and `reread()` (read the gathering and its queue again: a promise).
+ * Move the candidates `ids` of the gathering `gathering` (the one shown when left out) to `status`, for the owner's press
+ * `act` (gather.js hooks.act; the last when left out). `then`, a decision { gathering, ids, status, act }, is the act's
+ * next part: sent once this one is taken, never when it is refused. `hooks`: `said(text, { problem, act })`, `drawn()`
+ * (draw the cards again) and `reread()` (read the gathering and its queue again: a promise).
  */
-export function decide(ids, status, hooks, gathering = state.gather.id) {
+export function decide(ids, status, hooks, { gathering = state.gather.id, act = state.gather.acts, then = null } = {}) {
     const g = state.gather;
-    const asked = ids.filter(id => gathering !== g.id || (g.wanted.get(id) || (shownCandidate(id) || {}).status) !== status);
     if (!ids.length) {
-        hooks.said('Select the photos first.');
+        hooks.said('Select the photos first.', { problem: true });
         return;
     }
-    if (!asked.length) return;
-    g.decisions.push({ gathering, ids: asked, status });
+    const asked = ids.filter(id => gathering !== g.id || (g.wanted.get(id) || (shownCandidate(id) || {}).status) !== status);
+    const decision = asked.length ? { gathering, ids: asked, status, act, then } : then;
+    if (!decision) return;
+    g.decisions.push(decision);
     wantedNow();
     hooks.drawn();
     sendNext(hooks);
 }
 
-/** Keep `candidate` of its near-match stack: the stack's other members rejected, then it approved. */
+/** Keep `candidate` of its near-match stack: it approved, then the stack's other pending or approved members rejected. */
 export function keepOne(candidate, hooks) {
     const gathering = state.gather.id;
+    const act = state.gather.acts;
     const query = new URLSearchParams({ id: gathering, stack: candidate.stack, limit: 1000 });
     return api.fetch(`/api/gather/candidates?${query}`).then(res => api.answered(res, 'The server did not answer.'))
         .then(({ candidates }) => {
             const others = candidates.filter(each => each.id !== candidate.id
                 && (each.status === 'pending' || each.status === 'approved')).map(each => each.id);
-            if (others.length) decide(others, 'rejected', hooks, gathering);
-            decide([candidate.id], 'approved', hooks, gathering);
-        }, err => hooks.said(failureSaid(err, 'Could not read the stack: nothing was changed.')));
+            const rejects = others.length ? { gathering, ids: others, status: 'rejected', act, then: null } : null;
+            decide([candidate.id], 'approved', hooks, { gathering, act, then: rejects });
+        }, err => hooks.said(failureSaid(err, 'Could not read the stack: nothing was changed.'), { problem: true }));
 }

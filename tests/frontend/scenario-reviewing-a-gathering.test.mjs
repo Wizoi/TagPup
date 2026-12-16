@@ -63,8 +63,11 @@ function candidatesRead(rows, asked) {
   return { success: true, candidates: structuredClone(found.slice(offset, offset + limit)), total: found.length, offset };
 }
 
-/** A gather file of `gatherings` {id: {folder_name, rows}} answered as the routes answer; `placed` ids are not moved. */
-function gatherServer(gatherings, { placed = new Set(), hold = null } = {}) {
+/**
+ * A gather file of `gatherings` {id: {folder_name, rows}} answered as the routes answer; `placed` ids are not moved;
+ * `refuse(body)`, a decision's refusal (`answer`) or null to decide it.
+ */
+function gatherServer(gatherings, { placed = new Set(), hold = null, refuse = () => null } = {}) {
   const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] });
   const idOf = (url) => Number(new URL(url, "http://x").searchParams.get("id"));
   const shown = (id) => gatheringOf(id, gatherings[id]);
@@ -77,6 +80,8 @@ function gatherServer(gatherings, { placed = new Set(), hold = null } = {}) {
     .on(/\/api\/gather\/candidates\?/, (url) => later(url, () => candidatesRead(gatherings[idOf(url)].rows, new URL(url, "http://x").searchParams)))
     .on(/\/api\/gather\/suggestions\?/, (url) => ({ success: true, gathering: idOf(url), suggestions: gatherings[idOf(url)].suggestions || [] }))
     .on(/\/api\/gather\/decide$/, (url, body) => later(url, () => {
+      const refused = refuse(body);
+      if (refused) return refused;
       const moved = [];
       for (const id of body.candidates) {
         const row = gatherings[body.id].rows.find((each) => each.id === id);
@@ -195,7 +200,7 @@ describe("reviewing a gathering on the desktop", () => {
     assert.match(ctx.card(2).querySelector(".gather-status").textContent, /^Rejected$/);
   });
 
-  test("a near-match stack is drawn together, the larger first, and kept to one: the others rejected before it is approved", async (t) => {
+  test("a near-match stack is drawn together, the larger first, and kept to one: it approved, then the others rejected", async (t) => {
     const rows = [candidate(1, { stack: 3, width: 200, height: 150 }), candidate(2), candidate(3, { stack: 3, width: 4000, height: 3000 }),
       candidate(4, { stack: 3, status: "approved", width: 800, height: 600 })];
     const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } });
@@ -206,8 +211,45 @@ describe("reviewing a gathering on the desktop", () => {
     assert.equal(ctx.card(2).querySelector('[data-act="keep"]'), null, "a photo in no stack offers no Keep");
     ctx.press(1, "keep");
     await flush(ctx.window, 16);
-    assert.deepEqual(decisions(server), [[[3, 4], "rejected"], [[1], "approved"]]);
+    assert.deepEqual(decisions(server), [[[1], "approved"], [[3, 4], "rejected"]]);
     assert.deepEqual(rows.map((row) => row.status), ["approved", "pending", "rejected", "rejected"]);
+  });
+
+  test("Keep this one refused half way: a refused approve sends no reject; a refused reject stops the act and is left said", async (t) => {
+    const rows = [candidate(1, { stack: 1, status: "approved", width: 800, height: 600 }), candidate(2, { stack: 1 })];
+    const BUSY = "The gather file was busy.";
+    let refuse = "approved";
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } },
+      { refuse: (body) => (body.status === refuse ? ((refuse = null), answer(500, { success: false, error: BUSY })) : null) });
+    const ctx = await gatherPage(t, server);
+    ctx.press(2, "keep");
+    await flush(ctx.window, 30);
+    assert.deepEqual(decisions(server), [[[2], "approved"]], "the approve refused: the others are not rejected");
+    assert.deepEqual(rows.map((row) => row.status), ["approved", "pending"]);
+    assert.equal(ctx.said(), BUSY);
+    refuse = "rejected";
+    ctx.press(2, "keep");
+    await flush(ctx.window, 30);
+    assert.deepEqual(decisions(server).slice(1), [[[2], "approved"], [[1], "rejected"]], "the kept one first, the reject once it was taken");
+    assert.deepEqual(rows.map((row) => row.status), ["approved", "approved"]);
+    assert.equal(ctx.said(), BUSY, "the refused part is said, and stays said once the queue is read again");
+  });
+
+  test("a refused decision stays said over the success of a press made before it was shown; a press after it says its own", async (t) => {
+    const rows = [candidate(1), candidate(2)];
+    const BUSY = "The gather file was busy.";
+    let refuse = true;
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } },
+      { refuse: () => (refuse ? ((refuse = false), answer(500, { success: false, error: BUSY })) : null) });
+    const ctx = await gatherPage(t, server);
+    ctx.press(1, "approved");
+    ctx.press(2, "rejected");
+    await flush(ctx.window, 30);
+    assert.deepEqual(decisions(server), [[[1], "approved"], [[2], "rejected"]]);
+    assert.equal(ctx.said(), BUSY, "the reject pressed before the refusal was shown does not say over it");
+    ctx.press(1, "approved");
+    await flush(ctx.window, 30);
+    assert.equal(ctx.said(), "1 approved.");
   });
 
   test("tags, a title and a caption are given while pending; one the server refuses is said as it says it", async (t) => {

@@ -51,13 +51,14 @@ function send(path, body) {
 function fetchAgain(hooks) {
     const g = state.gather;
     if (g.asking) {
-        hooks.said('Wait for the last request to be answered.');
+        hooks.said('Wait for the last request to be answered.', { problem: true });
         return;
     }
+    const act = hooks.act();
     g.asking = true;
     send('/api/gather/fetch', { id: g.gathering.id })
-        .then(() => hooks.said('Fetching again: each source goes on from where it stopped.'),
-            err => hooks.said(failureSaid(err, 'The server did not answer: nothing was fetched.')))
+        .then(() => hooks.said('Fetching again: each source goes on from where it stopped.', { act }),
+            err => hooks.said(failureSaid(err, 'The server did not answer: nothing was fetched.'), { problem: true }))
         .finally(() => {
             g.asking = false;
             hooks.reread();
@@ -67,7 +68,7 @@ function fetchAgain(hooks) {
 function finish(hooks) {
     const g = state.gather;
     if (g.asking) {
-        hooks.said('Wait for the last request to be answered.');
+        hooks.said('Wait for the last request to be answered.', { problem: true });
         return;
     }
     const gathering = g.gathering;
@@ -75,10 +76,11 @@ function finish(hooks) {
         + 'more is fetched into it or decided in it. Its imported photos stay in the folder.', { title: 'Finish this gathering', yes: 'Finish' })
         .then(yes => {
             if (!yes || g.asking) return null;
+            const act = hooks.act();
             g.asking = true;
             return send('/api/gather/finish', { id: gathering.id })
-                .then(answer => hooks.said(`Finished. ${answer.files.toLocaleString()} held files let go, ${sizeSaid(answer.bytes)}.`),
-                    err => hooks.said(failureSaid(err, 'The server did not answer: the gathering may not be finished. It is read again.')))
+                .then(answer => hooks.said(`Finished. ${answer.files.toLocaleString()} held files let go, ${sizeSaid(answer.bytes)}.`, { act }),
+                    err => hooks.said(failureSaid(err, 'The server did not answer: the gathering may not be finished. It is read again.'), { problem: true }))
                 .finally(() => {
                     g.asking = false;
                     hooks.reread();

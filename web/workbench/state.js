@@ -84,6 +84,10 @@ export const state = {
         id: 0,
         /** The read last asked: a reply to an earlier one, or of a gathering no longer shown, is dropped. */
         reads: 0,
+        /** The owner's presses so far, and the first press after the problem shown in the status line (0: none shown): a
+         * sentence of success of an earlier press is not said over it (gather.js sayGather). */
+        acts: 0,
+        problemBefore: 0,
         /** What /api/gather/one answered of the gathering shown, or null. */
         gathering: null,
         /** The queue's filters: `status` a name of gather.js SHOWN ('' everything), `contributor` an id or ''. */

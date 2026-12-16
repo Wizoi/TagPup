@@ -24,9 +24,10 @@ function detailField(label, control) {
 function saveReview(candidate, inputs, hooks) {
     const g = state.gather;
     if (g.describing) {
-        hooks.said('Wait for the last save to be answered.');
+        hooks.said('Wait for the last save to be answered.', { problem: true });
         return;
     }
+    const act = hooks.act();
     g.describing = true;
     const body = { id: g.id, candidate: candidate.id, tags: inputs.tags.value.split('\n').map(each => each.trim()).filter(Boolean),
         title: inputs.title.value, caption: inputs.caption.value };
@@ -35,11 +36,11 @@ function saveReview(candidate, inputs, hooks) {
         .then(answer => {
             if (answer.changed) {
                 g.dirty = false;
-                hooks.said(`Saved the tags, title and caption of ${candidate.original_name}.`);
+                hooks.said(`Saved the tags, title and caption of ${candidate.original_name}.`, { act });
             } else {
-                hooks.said((answer.skipped && answer.skipped[0] && answer.skipped[0][1]) || 'Nothing was changed.');
+                hooks.said((answer.skipped && answer.skipped[0] && answer.skipped[0][1]) || 'Nothing was changed.', { problem: true });
             }
-        }, err => hooks.said(failureSaid(err, 'The server did not answer: nothing was saved.')))
+        }, err => hooks.said(failureSaid(err, 'The server did not answer: nothing was saved.'), { problem: true }))
         .finally(() => {
             g.describing = false;
             hooks.reread();

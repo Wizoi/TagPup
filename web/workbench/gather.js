@@ -40,12 +40,25 @@ const QUEUE_MOST = 1000;
 /** How often a gathering being fetched is read again. */
 export const FETCHING_READ_MS = 5000;
 
-function sayGather(text) {
-    const parts = state.gather.parts;
-    if (parts) parts.status.textContent = text || '';
+/**
+ * Say `text` in the status line. A `problem` (a refusal, a failure) stays until the owner acts after it was shown: a
+ * sentence of success of the press `act` (hooks.act's number; the last when left out) made before it is not said over it.
+ */
+function sayGather(text, { problem = false, act = state.gather.acts } = {}) {
+    const g = state.gather;
+    if (!g.parts) return;
+    if (!problem && act < g.problemBefore) return;
+    g.problemBefore = problem ? g.acts + 1 : 0;
+    g.parts.status.textContent = text || '';
 }
 
-const hooks = Object.freeze({ said: sayGather, drawn: () => drawQueue(), reread: () => readGathering(), select: ids => selectOnly(ids) });
+/** A press of the owner's that starts something: its number, its sentences said over a problem shown before it. */
+function pressed() {
+    state.gather.acts += 1;
+    return state.gather.acts;
+}
+
+const hooks = Object.freeze({ said: sayGather, act: pressed, drawn: () => drawQueue(), reread: () => readGathering(), select: ids => selectOnly(ids) });
 
 function askGather(path) {
     return api.fetch(path).then(res => api.answered(res, 'The server did not answer.'));
@@ -76,6 +89,7 @@ function countsOf(counts = {}) {
 
 function selectOnly(ids) {
     const g = state.gather;
+    pressed();
     g.selected = new Set(ids);
     drawQueue();
     sayGather(`${ids.length} selected.`);
@@ -119,7 +133,7 @@ function readQueue(more = false) {
         drawQueue();
     }, err => {
         if (read !== g.reads || gathering !== g.id || !g.parts) return;
-        sayGather(failureSaid(err, 'Could not read the queue.'));
+        sayGather(failureSaid(err, 'Could not read the queue.'), { problem: true });
     });
 }
 
@@ -162,14 +176,15 @@ function toolButton(text, onClick, className = 'btn btn-secondary') {
 /** A click in the grid: a card's own button, else the card selected or not, and its details opened. */
 function onGridClick(event) {
     const g = state.gather;
-    const pressed = event.target.closest('button[data-act]');
+    const button = event.target.closest('button[data-act]');
     const card = event.target.closest('.gather-card');
     if (!card) return;
     const candidate = g.candidates.find(each => each.id === Number(card.dataset.candidate));
     if (!candidate) return;
-    if (pressed) {
-        if (pressed.dataset.act === 'keep') keepOne(candidate, hooks);
-        else decide([candidate.id], pressed.dataset.act, hooks);
+    if (button) {
+        pressed();
+        if (button.dataset.act === 'keep') keepOne(candidate, hooks);
+        else decide([candidate.id], button.dataset.act, hooks);
         return;
     }
     if (g.selected.has(candidate.id)) g.selected.delete(candidate.id);
@@ -212,9 +227,12 @@ function showOne(main) {
         details: buildElement('aside', { className: 'gather-details' }),
         from,
     };
-    parts.deciding.append(toolButton('Approve', () => decide([...g.selected], 'approved', hooks)),
-        toolButton('Reject', () => decide([...g.selected], 'rejected', hooks)),
-        toolButton('Back to pending', () => decide([...g.selected], 'pending', hooks)));
+    const deciding = status => () => {
+        pressed();
+        decide([...g.selected], status, hooks);
+    };
+    parts.deciding.append(toolButton('Approve', deciding('approved')), toolButton('Reject', deciding('rejected')),
+        toolButton('Back to pending', deciding('pending')));
     parts.grid.addEventListener('click', onGridClick);
     parts.grid.addEventListener('keydown', event => {
         if ((event.key === ' ' || event.key === 'Enter') && event.target.classList.contains('gather-card')) {
