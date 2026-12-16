@@ -38,7 +38,10 @@ file's transaction that let them go has committed, never inside it: their reads 
 tagpup.services.held_clips) are stopped and waited for a while (holding.released, bounded), and then each is removed in a
 write transaction of its own that asks again whether a candidate wants it -- an arrival of the same bytes meanwhile
 claims it in its own transaction, so it is kept. So an arrival never waits behind a read. A file still read past the
-bound, or held open by another program, is left in holding and said (STILL_READ); its next release removes it.
+bound, held open by another program, or left by a crash between that commit and its removal, is left in holding and
+said (STILL_READ). **Swept** (swept): every held file no candidate wants, asked by the same rule (gather_imports.unwanted)
+and removed the same way, at the end of every release and once as the server starts, on a thread of its own
+(tagpup.runtime.sweep_holding); a sweep does not wait for a read it stops: the next sweep removes that file.
 
 Refused, nothing placed: a gathering of another library; a backfill (no folder) with no folder named; a folder the
 library does not hold; a folder not there (renamed or moved outside TagPup: the owner points the gathering at it again;
@@ -67,7 +70,8 @@ logger = logging.getLogger(__name__)
 HOLDING = "holding"
 
 #: Logged when a held file no candidate wants could not be removed: still read past holding.RELEASE_WAIT, or held open.
-STILL_READ = "%d held file(s) let go are still being read or held open; they stay in holding until their next release."
+STILL_READ = ("%d held file(s) let go are still being read or held open; they stay in holding until a later release or "
+              "the next start sweeps them.")
 #: The change the import's write of tags, caption and sent name is in the library's journal: a save's, undone as one.
 OPERATION = "save photo"
 #: What the write reads of a photo, and of a clip (fields.asked_of_a_clip: a clip's write is of its tags and name).
@@ -172,11 +176,30 @@ def release(gather_path, candidate_ids, held_names=()):
     return _released(gather_path, names)
 
 
-def _released(gather_path, names, settled=()):
-    """Remove the held files `names` that no candidate wants, `settled` aside (gather_imports.unwanted), once their reads
-    ended (holding.released), in a write transaction that asks it again (the module, Released). The number removed."""
+def swept(gather_path, but=()):
+    """Remove every held file of the home whose gather file is `gather_path` that no candidate wants (the module, Swept),
+    `but` the names a release just left. Its reads stopped, not waited for. The number removed."""
+    left = set(but)
+    names = [name for name in holding.held_names(holding_folder(gather_path)) if name not in left]
     if not names:
         return 0
+    unwanted = gather.read(gather_path, lambda cursor: gather_imports.unwanted(cursor, names), [])
+    return _removed(gather_path, unwanted, wait=0)[0]
+
+
+def _released(gather_path, names, settled=()):
+    """Remove the held files `names` that no candidate wants, `settled` aside (gather_imports.unwanted), once their reads
+    ended (holding.released), in a write transaction that asks it again (the module, Released); then the sweep (swept).
+    The number removed."""
+    removed, left = _removed(gather_path, names, settled)
+    return removed + swept(gather_path, but=left)
+
+
+def _removed(gather_path, names, settled=(), wait=None):
+    """_released's removal of `names`, their reads waited for `wait` seconds (holding.released): (how many were
+    removed, the names left in holding, said)."""
+    if not names:
+        return 0, []
     folder = holding_folder(gather_path)
 
     def work(conn, ended):
@@ -187,12 +210,12 @@ def _released(gather_path, names, settled=()):
             except OSError:
                 left.append(name)
         return removed, left
-    with holding.released(folder, names) as ended:
+    with holding.released(folder, names, wait) as ended:
         removed, left = gather.write(gather_path, lambda conn: work(conn, ended)) if ended else (0, [])
-    still = len(set(names) - set(ended)) + len(left)
-    if still:
-        logger.warning(STILL_READ, still)
-    return removed
+    left = sorted(set(names) - set(ended)) + left
+    if left:
+        logger.warning(STILL_READ, len(left))
+    return removed, left
 
 
 # ---- importing ----

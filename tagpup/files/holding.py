@@ -21,8 +21,9 @@ stop. `released` stops every such read of the names it is given, refuses new one
 to end (Windows will not delete a file a program has open) for RELEASE_WAIT seconds at most: it is entered after the
 gather file's transaction that let the files go has committed, so nothing waits behind a read, and `remove` runs inside
 it, for the names whose reads ended. So a clip released while it is converted ends its conversion, and nothing made of it
-is left. A read that has not ended by then, or another program holding the file open (`remove` raises the OSError
-Windows gives), leaves the file in holding for its next release (tagpup.services.gather_import says it).
+is left. A read that has not ended by then, another program holding the file open (`remove` raises the OSError Windows
+gives), or a crash between that commit and `remove` leaves the file in holding: the sweep of the held files no candidate
+wants (held_names, tagpup.services.gather_import.swept) removes it, at the end of every release and as the server starts.
 
 Every look here is at the holding area, a folder of this PC's under the home, or at the import's own part file; the
 read of a file in a library folder (hash_of) is the shares owner's, bounded (tagpup.files.shares.file_pieces).
@@ -155,6 +156,16 @@ def released(folder, names, wait=None):
                 if not _removing[key]:
                     del _removing[key]
             _reads.notify_all()
+
+
+def held_names(folder):
+    """The names of the files held in the holding area `folder`, sorted: neither its parts nor what is made of them. None
+    when nothing was ever held there (no folder)."""
+    try:
+        entries = list(os.scandir(folder))   # unbounded: the holding area, a folder of this PC's under the home
+    except FileNotFoundError:
+        return []
+    return sorted(entry.name for entry in entries if _HELD_NAME.match(entry.name) and entry.is_file())
 
 
 def remove(folder, name):

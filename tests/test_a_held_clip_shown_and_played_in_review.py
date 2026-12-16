@@ -5,7 +5,7 @@ converted copy does not check out, is said once and not read or converted again 
 the clip again, and an update's drain stops a making and waits for it, one asked while it drains making nothing; a moment's problem (no room, a temp another process holds, a file let go and sent again)
 is said once and made again at the next ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
 leaves nothing made of it; a read that does not stop in time holds no arrival behind its release, the held file left
-until its next release. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
+until a sweep removes it once the read ended. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
 the test's own (tests/test_gathered_files_imported_into_the_event_folder.AGathering).
 """
 import io
@@ -506,7 +506,7 @@ class AClipLetGoWhileItWaitsForAPoster(HeldClips):
 
 class AReadThatDoesNotStopInTime(HeldClips):
 
-    def test_its_release_holds_no_arrival_back_and_leaves_the_file_for_its_next_release(self):
+    def test_its_release_holds_no_arrival_back_and_the_sweep_removes_the_file_once_the_read_ended(self):
         candidate = self.take_in(self.sent_clip("VID_0104.mp4", MP4))
         name = self.held_name(candidate)
         reading, let_go = threading.Event(), threading.Event()
@@ -544,7 +544,7 @@ class AReadThatDoesNotStopInTime(HeldClips):
         self.assertEqual([gather_import.STILL_READ % 1], [record.getMessage() for record in said.records])
         self.assertIn(name, self.held(), "left in holding")
 
-        self.assertEqual(1, gather_import.release(self.gather_path, [candidate]), "its next release removes it")
+        self.assertEqual(1, gather_import.swept(self.gather_path), "the sweep removes it")
         self.assertNotIn(name, self.held())
         self.assertEqual([], self.made())
 

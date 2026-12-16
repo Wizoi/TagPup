@@ -57,7 +57,7 @@ from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import indexing as indexing_jobs
 from tagpup.jobs import naming_faces
 from tagpup.jobs import recurring, watching
-from tagpup.services import activity, file_changes, indexing, search
+from tagpup.services import activity, file_changes, gather_import, indexing, search
 from tagpup.services import job_runs as recorded_runs
 from tagpup.services import libraries as library_actions
 from tagpup.services import roots as roots_service
@@ -65,6 +65,7 @@ from tagpup.services import settings as library_settings_service
 from tagpup.services import suggester
 from tagpup.services import sync as sync_service
 from tagpup.store import embeddings as store_embeddings
+from tagpup.store import gather
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +112,29 @@ def settle_on_a_thread():
     daemon thread would die at its exit."""
     global _settle_on_a_thread
     _settle_on_a_thread = True
+
+
+#: The name of the thread that sweeps the holding area as the web server starts (sweep_holding).
+HOLDING_SWEEP = "holding sweep"
+
+
+def sweep_holding():
+    """As the web server starts: the held files of the home that no candidate wants (a crash between a release's commit
+    and its removal left them) removed on a thread of its own (tagpup.services.gather_import.swept), so the start does not
+    wait for it. Not waited for by a drain: cut off, each file is removed whole or left for the next sweep. The thread."""
+    path = gather.file_in(tagpup_config.data_dir())
+
+    def sweep():
+        try:
+            removed = gather_import.swept(path)
+        except Exception:
+            logger.exception("The sweep of the holding area failed; the next start sweeps it again.")
+            return
+        if removed:
+            logger.info("Removed %d held file(s) no candidate wants.", removed)
+    thread = threading.Thread(target=sweep, name=HOLDING_SWEEP, daemon=True)
+    thread.start()
+    return thread
 
 
 def peek_settings(library):
