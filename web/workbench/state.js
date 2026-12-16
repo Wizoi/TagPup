@@ -95,7 +95,17 @@ export const state = {
         /** The candidates read, in the queue's order, and how many match the filters. */
         candidates: [],
         total: 0,
-        /** The candidates selected, by id. */
+        /** The last Show more asked (a number of its own: a read from the start does not drop it), and whether it is out. */
+        moreReads: 0,
+        moreOut: false,
+        /** The last read of the gathering asked (GET /api/gather/one): a reply to an earlier one is dropped. */
+        oneReads: 0,
+        /** Whether the gathering was being fetched at its last read; the wait before the next read while it is; why the
+         * last read failed, said until a read comes back ('' none). */
+        fetching: false,
+        readWait: 5000,
+        readProblem: '',
+        /** The candidates selected, by id, loaded or not (Select these of a suggested folder): each action sends them all. */
         selected: new Set(),
         /** The candidate whose details are open, by id, or 0; `dirty` while fields typed there are not saved. */
         open: 0,

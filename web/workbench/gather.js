@@ -9,15 +9,18 @@
  * (gather-details.js: who sent it, its tags, title and caption); Approve, Reject and Back to pending act on those
  * selected, and each card has its own Approve, Reject and, in a stack, Keep this one (gather-decide.js). Import and the
  * suggested folders are gather-import.js's; each source's state, Fetch again and Finish this gathering
- * gather-sources.js's. While the gathering is fetched it is read again every few seconds, while it is shown.
+ * gather-sources.js's. While the gathering is fetched it is read again every few seconds, while it is shown; a read that
+ * fails keeps the cards, says the problem and is tried again later, each wait longer, up to half a minute.
  *
  * A finished gathering is listed apart and opened read-only: no Approve, Reject, editor, Import or Fetch again, and a
  * line saying it is finished. One finished in another tab mid-review is shown so at the next read: the refusal of a
  * decision, a save or a fetch reads the gathering again.
  *
  * Every read keeps its number and gathering: a reply to a read asked before the last, or of a gathering no longer
- * shown (another opened while it loaded), is dropped. Another tab's writes are seen at the next read; what the server
- * refuses is said.
+ * shown (another opened while it loaded), is dropped; Show more and a read of the queue from its start keep numbers of
+ * their own, and a read from the start asks as many as are loaded. The selection is kept as ids, whether loaded or not
+ * (Select these of a suggested folder), and each action sends them all. Another tab's writes are seen at the next read;
+ * what the server refuses is said.
  */
 import { api, failureSaid } from './common/api.js';
 import { askYes } from './common/dialog.js';
@@ -36,9 +39,11 @@ const QUEUE_FILTERS = Object.freeze([
     ['out', 'Out of the window', { out_of_window: 1 }], ['imported', 'Imported', { status: 'imported' }],
 ]);
 const QUEUE_PAGE = 200;
+/** The most a read of the queue gives (gather_routes.MOST). */
 const QUEUE_MOST = 1000;
-/** How often a gathering being fetched is read again. */
+/** How often a gathering being fetched is read again, and the longest wait between reads that fail. */
 export const FETCHING_READ_MS = 5000;
+export const FETCHING_READ_MOST_MS = 30000;
 
 /**
  * Say `text` in the status line. A `problem` (a refusal, a failure) stays until the owner acts after it was shown: a
@@ -111,25 +116,39 @@ function drawQueue() {
                 : cards[0];
         })));
     g.parts.more.hidden = g.candidates.length >= g.total;
-    g.parts.picked.textContent = g.selected.size ? `${g.selected.size} selected` : '';
+    const loaded = new Set(g.candidates.map(each => each.id));
+    const unseen = [...g.selected].filter(id => !loaded.has(id)).length;
+    g.parts.picked.textContent = g.selected.size ? `${g.selected.size} selected${unseen ? `, ${unseen} of them not shown` : ''}` : '';
     if (!g.dirty) drawDetails(g.parts.details, g.candidates.find(each => each.id === g.open), hooks, g.gathering);
 }
 
-/** Read the queue as filtered: from its start (as many as are shown, at least a page), or the next page (`more`). */
-function readQueue(more = false) {
+/** A read of the queue as filtered: `limit` candidates from `offset`. */
+function askQueue(offset, limit) {
+    const g = state.gather;
+    const [, , asks] = QUEUE_FILTERS.find(([name]) => name === g.filter.status) || QUEUE_FILTERS[0];
+    const query = new URLSearchParams({ id: g.id, ...asks, offset, limit });
+    if (g.filter.contributor) query.set('contributor', g.filter.contributor);
+    return askGather(`/api/gather/candidates?${query}`);
+}
+
+/**
+ * Read the queue as filtered from its start: as many as are loaded (with a Show more still out), at least a page, in
+ * reads of the most the route gives. A Show more answered meanwhile keeps what it added beyond them.
+ */
+function readQueue() {
     const g = state.gather;
     const gathering = g.id;
     const read = ++g.reads;
-    const [, , asks] = QUEUE_FILTERS.find(([name]) => name === g.filter.status) || QUEUE_FILTERS[0];
-    const query = new URLSearchParams({ id: gathering, ...asks, offset: more ? g.candidates.length : 0,
-        limit: more ? QUEUE_PAGE : Math.min(QUEUE_MOST, Math.max(QUEUE_PAGE, g.candidates.length)) });
-    if (g.filter.contributor) query.set('contributor', g.filter.contributor);
-    return askGather(`/api/gather/candidates?${query}`).then(answer => {
+    const wanted = Math.max(QUEUE_PAGE, g.candidates.length + (g.moreOut ? QUEUE_PAGE : 0));
+    const step = got => askQueue(got.length, Math.min(QUEUE_MOST, wanted - got.length)).then(answer => {
+        const all = [...got, ...answer.candidates];
+        return all.length < Math.min(wanted, answer.total) && answer.candidates.length ? step(all) : { all, total: answer.total };
+    });
+    return step([]).then(({ all, total }) => {
         if (read !== g.reads || gathering !== g.id || !g.parts) return;
-        g.candidates = more ? [...g.candidates, ...answer.candidates] : answer.candidates;
-        g.total = answer.total;
-        const ids = new Set(g.candidates.map(each => each.id));
-        g.selected = new Set([...g.selected].filter(id => ids.has(id)));
+        const ids = new Set(all.map(each => each.id));
+        g.candidates = [...all, ...g.candidates.slice(wanted).filter(each => !ids.has(each.id))];
+        g.total = total;
         drawQueue();
     }, err => {
         if (read !== g.reads || gathering !== g.id || !g.parts) return;
@@ -137,23 +156,72 @@ function readQueue(more = false) {
     });
 }
 
-/** Read the gathering (its counts, senders) and then its queue; a reply of a gathering no longer shown is dropped. */
-function readGathering() {
+/** Show more: the next page of the queue, added to what is loaded. */
+function readMore() {
     const g = state.gather;
     const gathering = g.id;
+    const read = ++g.moreReads;
+    g.moreOut = true;
+    return askQueue(g.candidates.length, QUEUE_PAGE).then(answer => {
+        if (read !== g.moreReads || gathering !== g.id || !g.parts) return;
+        const loaded = new Set(g.candidates.map(each => each.id));
+        g.candidates = [...g.candidates, ...answer.candidates.filter(each => !loaded.has(each.id))];
+        g.total = answer.total;
+        drawQueue();
+    }, err => {
+        if (read !== g.moreReads || gathering !== g.id || !g.parts) return;
+        sayGather(failureSaid(err, 'Could not read more of the queue.'), { problem: true });
+    }).finally(() => {
+        if (read === g.moreReads) g.moreOut = false;
+    });
+}
+
+/** Read the queue again from its start, as the filters now say: a Show more of the last filters dropped. */
+function refilter() {
+    const g = state.gather;
+    g.moreReads += 1;
+    g.moreOut = false;
+    g.candidates = [];
+    readQueue();
+}
+
+/** Read the gathering shown again after `wait` ms. */
+function readIn(wait) {
+    const g = state.gather;
+    const gathering = g.id;
+    clearTimeout(g.poll);
+    g.poll = setTimeout(() => {
+        if (gathering === g.id && g.parts) readGathering();
+    }, wait);
+}
+
+/**
+ * Read the gathering (its counts, senders) and then its queue; a reply to an earlier read, or of a gathering no longer
+ * shown, is dropped. On the list of gatherings there is nothing to read again. While it is fetched it is read again
+ * every FETCHING_READ_MS; a read that fails keeps what is shown, says why, and is tried again after a wait twice the
+ * last, up to FETCHING_READ_MOST_MS, back to FETCHING_READ_MS after a read that came back.
+ */
+function readGathering() {
+    const g = state.gather;
+    if (!g.id || !g.parts || !g.parts.grid) return Promise.resolve(null);
+    const gathering = g.id;
+    const read = ++g.oneReads;
+    clearTimeout(g.poll);
     return askGather(`/api/gather/one?id=${gathering}`).then(({ gathering: shown, fetching }) => {
-        if (gathering !== g.id || !g.parts) return null;
+        if (read !== g.oneReads || gathering !== g.id || !g.parts) return null;
+        if (g.readProblem && g.parts.status.textContent === g.readProblem) {   // read again: the problem is over
+            g.parts.status.textContent = '';
+            g.problemBefore = 0;
+        }
+        g.readProblem = '';
+        g.readWait = FETCHING_READ_MS;
+        g.fetching = Boolean(fetching);
         g.gathering = shown;
         g.parts.title.textContent = shown.folder_name || 'A backfill';
         g.parts.deciding.hidden = Boolean(shown.finished_at);
         g.parts.facts.textContent = `${windowOf(shown)}. ${countsOf(shown.counts)}.${fetching ? ' Fetching now.' : ''}`;
         drawSources(g.parts.sources, fetching, hooks);
-        clearTimeout(g.poll);
-        if (fetching) {
-            g.poll = setTimeout(() => {
-                if (gathering === g.id && g.parts) readGathering();
-            }, FETCHING_READ_MS);
-        }
+        if (fetching) readIn(g.readWait);
         const from = g.parts.from;
         const chosen = g.filter.contributor;
         replaceContent(from, buildElement('option', { text: 'Everyone', attrs: { value: '' } }),
@@ -162,8 +230,18 @@ function readGathering() {
         drawImport(hooks);
         return readQueue();
     }, err => {
-        if (gathering !== g.id || !g.parts) return;
-        replaceContent(g.parts.grid, buildElement('p', { className: 'gather-problem', text: failureSaid(err, 'Could not read the gathering.') }));
+        if (read !== g.oneReads || gathering !== g.id || !g.parts) return;
+        const said = failureSaid(err, 'Could not read the gathering.');
+        if (!g.gathering) {   // never read: nothing to keep
+            replaceContent(g.parts.grid, buildElement('p', { className: 'gather-problem', text: said }));
+            return;
+        }
+        g.readProblem = said;
+        sayGather(said, { problem: true });
+        if (g.fetching) {
+            g.readWait = Math.min(FETCHING_READ_MOST_MS, g.readWait * 2);
+            readIn(g.readWait);
+        }
     });
 }
 
@@ -204,13 +282,11 @@ function showOne(main) {
     };
     const show = select(QUEUE_FILTERS, g.filter.status, value => {
         g.filter.status = value;
-        g.candidates = [];
-        readQueue();
+        refilter();
     });
     const from = select([], '', value => {
         g.filter.contributor = value;
-        g.candidates = [];
-        readQueue();
+        refilter();
     });
     const parts = {
         title: buildElement('h2', { text: 'Gathering' }),
@@ -221,7 +297,7 @@ function showOne(main) {
         results: buildElement('div', { className: 'gather-results' }),
         grid: buildElement('div', { className: 'gather-grid', attrs: { role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Candidates' } },
             [buildElement('p', { text: 'Reading the gathering...' })]),
-        more: toolButton('Show more', () => readQueue(true)),
+        more: toolButton('Show more', () => readMore()),
         picked: buildElement('span', { className: 'gather-muted' }),
         deciding: buildElement('span', { className: 'gather-deciding' }),
         details: buildElement('aside', { className: 'gather-details' }),
@@ -286,7 +362,8 @@ function showGather(main) {
     const id = askedId();
     if (id !== g.id) {
         Object.assign(g, { id, gathering: null, candidates: [], total: 0, selected: new Set(), open: 0, folder: '',
-            suggestions: [], suggestionsProblem: '', filter: { status: '', contributor: '' } });
+            suggestions: [], suggestionsProblem: '', filter: { status: '', contributor: '' }, moreOut: false, fetching: false,
+            readWait: FETCHING_READ_MS, readProblem: '' });
     }
     g.dirty = false;
     if (id) showOne(main);

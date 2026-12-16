@@ -65,13 +65,16 @@ function candidatesRead(rows, asked) {
 
 /**
  * A gather file of `gatherings` {id: {folder_name, rows}} answered as the routes answer; `placed` ids are not moved;
- * `refuse(body)`, a decision's refusal (`answer`) or null to decide it.
+ * `hold(url)`, a promise the reply waits for (made when it is let go); `instead(url, body)`, a reply (or a promise of
+ * one) given instead of the route's, or null for the route's.
  */
-function gatherServer(gatherings, { placed = new Set(), hold = null, refuse = () => null } = {}) {
+function gatherServer(gatherings, { placed = new Set(), hold = null, instead = () => null } = {}) {
   const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] });
   const idOf = (url) => Number(new URL(url, "http://x").searchParams.get("id"));
   const shown = (id) => gatheringOf(id, gatherings[id]);
-  const later = (url, reply) => {
+  const later = (url, reply, body = null) => {
+    const other = instead(url, body);
+    if (other) return other;
     const waiting = hold && hold(url);
     return waiting ? waiting.then(() => reply()) : reply();
   };
@@ -80,8 +83,6 @@ function gatherServer(gatherings, { placed = new Set(), hold = null, refuse = ()
     .on(/\/api\/gather\/candidates\?/, (url) => later(url, () => candidatesRead(gatherings[idOf(url)].rows, new URL(url, "http://x").searchParams)))
     .on(/\/api\/gather\/suggestions\?/, (url) => ({ success: true, gathering: idOf(url), suggestions: gatherings[idOf(url)].suggestions || [] }))
     .on(/\/api\/gather\/decide$/, (url, body) => later(url, () => {
-      const refused = refuse(body);
-      if (refused) return refused;
       const moved = [];
       for (const id of body.candidates) {
         const row = gatherings[body.id].rows.find((each) => each.id === id);
@@ -90,7 +91,7 @@ function gatherServer(gatherings, { placed = new Set(), hold = null, refuse = ()
         moved.push(id);
       }
       return { success: true, changed: moved.length, unchanged: body.candidates.filter((id) => !moved.includes(id)) };
-    }))
+    }, body))
     .on(/\/api\/gather\/describe$/, (url, body) => {
       const row = gatherings[body.id].rows.find((each) => each.id === body.candidate);
       if (!(row.status === "pending" || (row.status === "approved" && !placed.has(row.id)))) {
@@ -220,7 +221,7 @@ describe("reviewing a gathering on the desktop", () => {
     const BUSY = "The gather file was busy.";
     let refuse = "approved";
     const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } },
-      { refuse: (body) => (body.status === refuse ? ((refuse = null), answer(500, { success: false, error: BUSY })) : null) });
+      { instead: (url, body) => (body && body.status === refuse ? ((refuse = null), answer(500, { success: false, error: BUSY })) : null) });
     const ctx = await gatherPage(t, server);
     ctx.press(2, "keep");
     await flush(ctx.window, 30);
@@ -240,7 +241,7 @@ describe("reviewing a gathering on the desktop", () => {
     const BUSY = "The gather file was busy.";
     let refuse = true;
     const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } },
-      { refuse: () => (refuse ? ((refuse = false), answer(500, { success: false, error: BUSY })) : null) });
+      { instead: (url) => (url.endsWith("/decide") && refuse ? ((refuse = false), answer(500, { success: false, error: BUSY })) : null) });
     const ctx = await gatherPage(t, server);
     ctx.press(1, "approved");
     ctx.press(2, "rejected");
@@ -449,9 +450,8 @@ describe("reviewing a gathering on the desktop", () => {
     const FINISHED = "This gathering is finished: its held files were let go.";
     const g = { folder_name: "Harbour Day", rows: [candidate(1), candidate(2, { status: "approved" })] };
     const done = { folder_name: "Orchard Party", rows: [candidate(9)], finished_at: "2026-11-25T10:00:00Z" };
-    const server = gatherServer({ 1: g, 2: done });
-    server.first(/\/api\/gather\/decide$/, (url, body) => (body.id === 2 || g.finished_at
-      ? answer(400, { success: false, error: FINISHED }) : undefined));
+    const server = gatherServer({ 1: g, 2: done }, { instead: (url, body) => (body && url.endsWith("/decide") && (body.id === 2 || g.finished_at)
+      ? answer(400, { success: false, error: FINISHED }) : null) });
     const list = await loadApp("workbench", { t, url: at(0), server });
     await flush(list.window, 8);
     assert.deepEqual([...list.document.querySelectorAll(".gather-list:not(.gather-list-finished) a")].map((a) => a.textContent), ["Harbour Day"]);
@@ -477,6 +477,118 @@ describe("reviewing a gathering on the desktop", () => {
     await flush(one.window, 16);
     assert.equal(one.said(), FINISHED, "the refusal, as the server says it");
     readOnly(one, 1);
+  });
+
+  test("a read of a gathering being fetched that fails keeps the cards, says why, and is tried again, each wait longer, up to 30 s", async (t) => {
+    testClock(t);
+    const g = { folder_name: "Harbour Day", rows: [candidate(1), candidate(2)], fetching: true, added: [source({ state: "fetching", fetched: 1 })] };
+    let down = false;
+    const server = gatherServer({ 1: g }, { instead: (url) => (down && /\/api\/gather\/one\?/.test(url) ? answer(503, { success: false, error: "The server is starting." }) : null) });
+    const ctx = await gatherPage(t, server);
+    const reads = () => server.calls.filter((c) => /\/api\/gather\/one\?/.test(c.url)).length;
+    const tick = async (ms) => { await advance(ctx.window, ms); await flush(ctx.window, 10); };
+    const first = reads();
+    down = true;
+    await tick(5000);
+    assert.equal(reads(), first + 1);
+    assert.deepEqual(ctx.names(), ["IMG_1.jpg", "IMG_2.jpg"], "the cards are kept");
+    assert.equal(ctx.said(), "The server is starting.");
+    await tick(5000);
+    assert.equal(reads(), first + 1, "the next read waits twice as long");
+    await tick(5000);
+    assert.equal(reads(), first + 2);
+    await tick(20000);
+    assert.equal(reads(), first + 3, "then 20 s");
+    await tick(29000);
+    assert.equal(reads(), first + 3);
+    await tick(1000);
+    assert.equal(reads(), first + 4, "then no more than 30 s");
+    down = false;
+    await tick(30000);
+    assert.equal(reads(), first + 5);
+    assert.equal(ctx.said(), "", "read again: the problem is no longer said");
+    await tick(5000);
+    assert.equal(reads(), first + 6, "every 5 s again after a read that came back");
+  });
+
+  test("Select these keeps every id selected when some are not loaded; a read keeps them, and Approve sends them all", async (t) => {
+    testClock(t);
+    const rows = [...Array.from({ length: 200 }, (_, i) => candidate(i + 1)), candidate(301, { out_of_window: true }), candidate(302, { out_of_window: true })];
+    const suggestions = [{ first: "2026-11-20T15:00:00Z", last: "2026-11-20T16:00:00Z", candidates: [301, 302], photos: 2, videos: 0, people: 1,
+      folder: null, folder_name: null, sentence: "20 November: 2 photos, from Wren Ashby. Create folder?" }];
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows, suggestions, fetching: true } });
+    const ctx = await gatherPage(t, server);
+    assert.equal(ctx.names().length, 200, "a page loaded");
+    click(ctx.window, [...ctx.document.querySelectorAll(".gather-suggestion button")].find((b) => b.textContent === "Select these 2"));
+    await flush(ctx.window, 3);
+    const picked = () => ctx.document.querySelector(".gather-toolbar span.gather-muted").textContent;
+    assert.equal(picked(), "2 selected, 2 of them not shown");
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 10);
+    assert.equal(picked(), "2 selected, 2 of them not shown", "the read of the gathering being fetched keeps them");
+    ctx.tool("Approve");
+    await flush(ctx.window, 12);
+    assert.deepEqual(decisions(server), [[[301, 302], "approved"]]);
+  });
+
+  test("a decision answered after All gatherings is pressed reads nothing again on the list", async (t) => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows: [candidate(1)] } }, { hold: (url) => (url.endsWith("/decide") ? gate : null) });
+    const ctx = await gatherPage(t, server);
+    ctx.press(1, "approved");
+    await flush(ctx.window, 3);
+    ctx.window.location.hash = "#gather";
+    await flush(ctx.window, 10);
+    release();
+    await flush(ctx.window, 20);
+    assert.deepEqual(server.calls.filter((c) => /\/api\/gather\/one\?/.test(c.url)).map((c) => c.url.split("?")[1]), ["id=1"], "no read of a gathering 0");
+    assert.deepEqual([...ctx.document.querySelectorAll(".gather-list a")].map((a) => a.textContent), ["Harbour Day"]);
+  });
+
+  test("Show more and a read of the queue from its start do not cancel each other; the read asks as many as are loaded", async (t) => {
+    const rows = Array.from({ length: 450 }, (_, i) => candidate(i + 1));
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } }, { hold: (url) => (/candidates\?.*offset=200/.test(url) ? gate : null) });
+    const ctx = await gatherPage(t, server);
+    assert.equal(ctx.names().length, 200);
+    click(ctx.window, [...ctx.document.querySelectorAll(".gather-page button")].find((b) => b.textContent === "Show more"));
+    await flush(ctx.window, 3);
+    ctx.press(1, "approved");
+    await flush(ctx.window, 16);
+    release();
+    await flush(ctx.window, 16);
+    assert.equal(ctx.names().length, 400, "the page Show more asked, and the read from the start, both kept");
+    assert.equal(new Set(ctx.names()).size, 400, "none twice");
+    ctx.press(2, "approved");
+    await flush(ctx.window, 16);
+    assert.equal(ctx.names().length, 400, "a read from the start asks as many as are loaded");
+  });
+
+  test("a read of the gathering answered after a later one is dropped: the counts shown are the later read's", async (t) => {
+    testClock(t);
+    const g = { folder_name: "Harbour Day", rows: [candidate(1), candidate(2)], fetching: true, added: [source({ state: "fetching" })] };
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let holding = false;
+    const server = gatherServer({ 1: g }, { instead: (url) => {
+      if (!holding || !/\/api\/gather\/one\?/.test(url)) return null;
+      holding = false;
+      const then = { success: true, gathering: gatheringOf(1, g), fetching: true };   // the file as it is now, answered late
+      return gate.then(() => then);
+    } });
+    const ctx = await gatherPage(t, server);
+    holding = true;
+    await advance(ctx.window, 5000);
+    await flush(ctx.window, 4);
+    ctx.press(1, "approved");
+    await flush(ctx.window, 16);
+    const facts = () => ctx.document.querySelector(".gather-page > p.gather-muted").textContent;
+    assert.match(facts(), /1 pending, 1 approved/);
+    release();
+    await flush(ctx.window, 16);
+    assert.match(facts(), /1 pending, 1 approved/, "the poll's read, asked before the decision's, is dropped");
   });
 
   test("#gather lists the library's gatherings, each opening its queue", async (t) => {
