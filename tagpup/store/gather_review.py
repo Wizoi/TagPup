@@ -154,6 +154,13 @@ def arrived(conn, candidate_id, taken_at, taken_from, compressed):
 #: The cursor's stamp of the start it belongs to (put_source): a fetch of an earlier start writes nothing over a later.
 STARTED = "started"
 
+def open_of_folder(conn, library, folder):
+    """The id of the library's unfinished gathering of `folder` (its row form), or None."""
+    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND folder = ? AND finished_at IS NULL"
+                       " ORDER BY id LIMIT 1", (library, folder)).fetchone()
+    return row[0] if row else None
+
+
 def sources(conn, gathering_id):
     """{(source, account_id, place): the cursor's dict, with `updated_at`} of the gathering's sources."""
     return {(source, account_id, place): dict(json.loads(cursor), updated_at=updated_at)

@@ -25,6 +25,7 @@ from tagpup.store import roots as store_roots
 logger = logging.getLogger(__name__)
 
 NO_SUCH = "That gathering is not there any more."
+ONE_OPEN = "This folder is being gathered already: that gathering is opened instead."
 MOST_FOLDER_NAME = 255
 NO_FOLDER_NAME = "Send the OneDrive folder's name as the folder chooser showed it, up to 255 characters."
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
@@ -57,6 +58,14 @@ NO_SESSION = "Google answered with no picker to open"
 
 
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
+
+
+class AlreadyGathering(Conflict):
+    """The folder has an unfinished gathering already: 409 with its id (`gathering`), so the page opens that one."""
+
+    def __init__(self, gathering_id):
+        super().__init__(ONE_OPEN)
+        self.said = {"gathering": gathering_id}
 
 
 def gather_path(data_folder):
@@ -120,6 +129,10 @@ def create(library, data_folder, folder, window_start, window_end, zone, sources
     to_paths = _paths_of(library)
 
     def work(conn):
+        if row_folder is not None:   # asked in the write that adds one: two creates at once make one
+            already = store.open_of_folder(conn, library.file_key, row_folder)
+            if already is not None:
+                raise AlreadyGathering(already)
         gathering_id = gather.add_gathering(conn, library.file_key, row_folder, window_start, window_end, zone,
                                             sorted(set(sources)), created_by or 0, _now())
         return _shown(library, gather_path, store.gathering(conn, gathering_id), conn, to_paths)

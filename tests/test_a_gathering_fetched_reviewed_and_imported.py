@@ -156,6 +156,14 @@ class AGathering(unittest.TestCase):
         self.sent = os.path.join(self.home.root, "sent")
         self.addCleanup(fetch_job.FETCHER.wait)
 
+    def held_folder(self, name):
+        """Another folder the library holds: a second gathering's, since a folder has one unfinished at a time."""
+        folder = os.path.join(self.vl.pictures, name)
+        os.makedirs(folder)
+        photo_rows.hold(self.vl.conn, folder)
+        self.vl.conn.commit()
+        return folder
+
     def check(self, reply, status=200):
         self.assertEqual(status, reply.status_code, reply.get_data(as_text=True))
         return reply.get_json()
@@ -1003,6 +1011,15 @@ class AOneDrive(AGathering):
         reply = self.client.get("/harbour/api/gather/onedrive/folders", base_url=LOCAL,
                                 query_string=dict({"account": self.account}, **query))
         return self.check(reply, expect)
+
+
+class TheOwnerGathersAFolderTwice(AGathering):
+
+    def test_the_second_create_is_refused_with_the_open_one(self):
+        refused = self.post("create", 409, folder=self.folder, window_start="2026-11-22T00:00:00Z",
+                            window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])
+        self.assertEqual((gatherings.ONE_OPEN, self.gathering), (refused["error"], refused["gathering"]))
+        self.assertEqual(1, len(gatherings.listed(self.vl.library, self.home.data)), "one gathering of the folder")
 
 
 class TheOwnerChoosesAOneDriveFolder(AOneDrive):
