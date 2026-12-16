@@ -4,9 +4,10 @@
  * Add account and Sign in again send the tab to the service, a whole page's navigation; the service sends it back to
  * Settings with `connected=<code>&service=<service>`, whose sentence the list's read says once. Two Google accounts
  * added, one removed; one signed in again; a callback with an error, and a sign-in back after the connection was
- * removed in another tab, each the server's sentence; a door no service returns to says the server's NO_ADDRESS;
- * rapid clicks send one request; the public door shows nothing; at this PC a service with no client says so and
- * takes one, elsewhere the clients are said to be set from this PC. Fictional names only.
+ * removed in another tab, each the server's sentence; a door no service returns to says the server's NO_ADDRESS up
+ * front and offers no sign-in; rapid clicks send one request; the public door shows nothing; at this PC Google's
+ * client is said with a link to Users' Sign-in settings, and Microsoft's, not set, says so and takes one; elsewhere
+ * the clients are said to be set from this PC. Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -44,7 +45,7 @@ function account(id, service, name, extra = {}) {
  * code), start and sign-in again (the service's address), remove (dropping it), and the clients.
  */
 function connectedServer(held, { clients = { google: { client_id: "g-id", secret_set: true } }, me = null, start = null,
-                                 removed = {} } = {}) {
+                                 removed = {}, canReturn = true } = {}) {
   const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] }).on("/api/settings", { library: LIBRARY, groups: [] })
     .on("/api/server", { version: "test" });
   if (me) server.on("/api/me", me);
@@ -65,7 +66,8 @@ function connectedServer(held, { clients = { google: { client_id: "g-id", secret
     })
     .on("/api/connected", (url) => {
       const code = new URL(url, "http://localhost").searchParams.get("said");
-      return { success: true, accounts: held.map((a) => ({ ...a })), said: code ? SAID[code] || null : null };
+      return { success: true, accounts: held.map((a) => ({ ...a })), said: code ? SAID[code] || null : null,
+               can_return: canReturn, no_address: NO_ADDRESS };
     });
 }
 
@@ -186,11 +188,22 @@ describe("a sign-in that does not connect", () => {
     assert.ok(!server.urls().slice(-3).some((u) => u.includes("said=")), "the reload asked no sentence");
   });
 
-  test("a door no service can return to: the start is refused with the server's sentence, and the tab stays", async (t) => {
-    const server = connectedServer([], { me: REMOTE_ME, start: () => answer(400, { success: false, error: NO_ADDRESS }) });
+  test("a door no service can return to says so up front, and offers no sign-in to press", async (t) => {
+    const held = [account(61, "google", "wren.holloway@example.com")];
+    const ctx = await connectedPage(t, connectedServer(held, { canReturn: false }));
+    assert.equal(ctx.document.querySelector(".connected-no-address").textContent, NO_ADDRESS);
+    const offered = [...ctx.section().querySelectorAll("button")].filter((b) => ["Add account", "Sign in again"].includes(b.textContent));
+    assert.equal(offered.length, 3);
+    assert.ok(offered.every((b) => b.disabled));
+    assert.ok([...ctx.section().querySelectorAll("button")].some((b) => b.textContent === "Remove" && !b.disabled), "Remove still works");
+  });
+
+  test("a start the server refuses says its sentence as an alert, and the tab stays", async (t) => {
+    const refusal = "Set the Microsoft client on this PC first.";
+    const server = connectedServer([], { me: REMOTE_ME, start: () => answer(400, { success: false, error: refusal }) });
     const ctx = await connectedPage(t, server, REMOTE);
     await ctx.press("microsoft", "Add account");
-    assert.equal(ctx.status(), NO_ADDRESS);
+    assert.equal(ctx.status(), refusal);
     assert.equal(ctx.document.querySelector(".connected-status").getAttribute("role"), "alert");
     assert.equal(ctx.navigations(), 0);
     await ctx.press("microsoft", "Add account");
@@ -213,7 +226,10 @@ describe("where the section is, and each service's client", () => {
     assert.ok(box().open);
     assert.match(box().textContent, /No Microsoft client is set on this PC: add its client ID and secret here first/);
     assert.match(box().textContent, /http:\/\/localhost:8090\/api\/connected\/microsoft\/callback/);
-    assert.ok(!ctx.document.querySelector('.connected-client[data-client="google"]').open, "Google's is set");
+    const google = ctx.document.querySelector('.connected-client[data-client="google"]');
+    assert.equal(google.textContent, "The Google client is set on this PC, in Users, Sign-in settings (Sign in with Google uses it too).");
+    assert.equal(google.querySelector("a").getAttribute("href"), "#users");
+    assert.equal(google.querySelector("input"), null, "one form a client: Google's is Users'");
     const [id, secret] = box().querySelectorAll("input");
     id.value = "ms-client";
     secret.value = "ms-secret";
@@ -230,7 +246,7 @@ describe("where the section is, and each service's client", () => {
     const ctx = await connectedPage(t, server, REMOTE);
     assert.ok(!server.urls().some((u) => u.includes("/api/connected/clients")));
     assert.equal(ctx.document.querySelector(".connected-client"), null);
-    assert.match(ctx.section().textContent, /Each service's client is set from this PC's own browser/);
+    assert.match(ctx.section().textContent, /Each service's client is set from this PC's own browser: Google's in Users/);
     assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"]);
   });
 });

@@ -15,9 +15,12 @@
  * Where the routes are not (the public door, where they are not registered: tagpup.web.app), the read is 404 and the
  * section is taken off the page: nothing is shown. A door no service can send the browser back to is told by the
  * server's own sentence when Add account or Sign in again is pressed (connected_routes.NO_ADDRESS), as is any other
- * refusal (no client set, no admin yet). At this PC's own door each service's client is read (GET
- * /api/connected/clients, this PC's only) and set here (POST /api/connected/clients); one not set says so, open, with
- * the addresses to register at the service. Elsewhere the section says the clients are set from this PC.
+ * refusal (no client set, no admin yet); the list says it up front (`can_return` false: its `no_address`), and Add
+ * account and Sign in again are not offered there. At this PC's own door each service's client is read (GET
+ * /api/connected/clients, this PC's only): Google's is Sign in with Google's, set in Users' Sign-in settings (one form
+ * a client), so it is said here with a link there; Microsoft's is set here (POST /api/connected/clients), one not set
+ * said so, open, with the addresses to register at the service. Elsewhere the section says the clients are set from
+ * this PC.
  *
  * One request at a time: a press while one is sent is told to wait, so rapid clicks send one, and once a sign-in sends
  * the tab away nothing more is sent. After each write the list is read again, so what is shown is what the gather file
@@ -33,7 +36,7 @@ import { state } from './state.js';
 
 /** The services, by their name in the routes (connected_accounts.SERVICES): the section's title and the company's. */
 const SERVICES = Object.freeze([
-    { id: 'google', title: 'Google Photos', at: 'Google' },
+    { id: 'google', title: 'Google Photos', at: 'Google', setIn: { hash: '#users', where: 'Users, Sign-in settings' } },
     { id: 'microsoft', title: 'OneDrive', at: 'Microsoft' },
 ]);
 
@@ -111,15 +114,15 @@ function remove(account, service) {
         });
 }
 
-function button(text, title, act, className = 'btn-secondary') {
-    const made = buildElement('button', { className: `btn ${className}`, text, title, attrs: { type: 'button' } });
+function button(text, title, act, className = 'btn-secondary', disabled = false) {
+    const made = buildElement('button', { className: `btn ${className}`, text, title, attrs: { type: 'button', disabled } });
     made.addEventListener('click', () => act());
     return made;
 }
 
 const day = (instant) => (instant ? String(instant).slice(0, 10) : '');
 
-function accountRow(account, service) {
+function accountRow(account, service, all) {
     const named = account.account_name || 'An account with no name given';
     const whose = account.for_name ? ` (${account.for_name}'s)` : '';
     return buildElement('li', { className: 'connected-account', data: { account: account.id } }, [
@@ -132,15 +135,27 @@ function accountRow(account, service) {
             text: STATUS[account.status] || account.status }),
         buildElement('div', { className: 'settings-buttons' }, [
             button('Sign in again', `Opens ${service.at}'s sign-in in this tab for ${named}: sign in as that same account, `
-                + 'and you come back here', () => signIn('/api/connected/sign-in-again', { id: account.id }, service.at)),
+                + 'and you come back here', () => signIn('/api/connected/sign-in-again', { id: account.id }, service.at),
+                'btn-secondary', !all.canReturn),
             button('Remove', `TagPup forgets ${named} and ends its access at ${service.at} where it can`,
                 () => remove(account, service)),
         ]),
     ]);
 }
 
+/** A client set in another view (Google's, Sign in with Google's): whether it is set, and a link there. */
+function clientElsewhere(service, all) {
+    const set = all.clients[service.id];
+    return buildElement('p', { className: 'connected-client settings-info', data: { client: service.id } }, [
+        set ? `The ${service.at} client is set on this PC, in ` : `No ${service.at} client is set on this PC: set it in `,
+        buildElement('a', { className: 'settings-elsewhere-link', text: service.setIn.where, attrs: { href: service.setIn.hash } }),
+        ' (Sign in with Google uses it too).',
+    ]);
+}
+
 /** The service's client on this PC: set, or to be set, with the addresses to register at the service. */
 function clientBox(service, all) {
+    if (service.setIn) return clientElsewhere(service, all);
     const set = all.clients[service.id];
     const id = buildElement('input', { attrs: { type: 'text', autocomplete: 'off', 'aria-label': `${service.at} client ID` } });
     id.value = set ? set.client_id : '';
@@ -154,7 +169,7 @@ function clientBox(service, all) {
         buildElement('summary', { text: set ? `The ${service.at} client is set on this PC`
             : `No ${service.at} client is set on this PC: add its client ID and secret here first` }),
         buildElement('p', { className: 'settings-info', text: `Register these return addresses with the ${service.at} `
-            + `client: ${addresses.join(', ')}.${service.id === 'google' ? ' It is the client Sign in with Google uses too.' : ''}` }),
+            + `client: ${addresses.join(', ')}.` }),
         buildElement('label', { className: 'connected-field' }, ['Client ID', id]),
         buildElement('label', { className: 'connected-field' }, ['Client secret', secret]),
         buildElement('div', { className: 'settings-buttons' }, [save]),
@@ -165,11 +180,12 @@ function serviceBox(service, all) {
     const accounts = all.accounts.filter(account => account.service === service.id);
     return buildElement('div', { className: 'connected-service', data: { service: service.id } }, [
         buildElement('h4', { text: service.title }),
-        accounts.length ? buildElement('ul', { className: 'connected-list' }, accounts.map(a => accountRow(a, service)))
+        accounts.length ? buildElement('ul', { className: 'connected-list' }, accounts.map(a => accountRow(a, service, all)))
             : buildElement('p', { className: 'settings-info', text: `No ${service.title} account yet.` }),
         buildElement('div', { className: 'settings-buttons' }, [
             button('Add account', `Opens ${service.at}'s sign-in in this tab to add another ${service.title} account; `
-                + 'you come back here', () => signIn('/api/connected/start', { service: service.id }, service.at), 'btn-primary'),
+                + 'you come back here', () => signIn('/api/connected/start', { service: service.id }, service.at), 'btn-primary',
+                !all.canReturn),
         ]),
         all.clients ? clientBox(service, all) : null,
     ]);
@@ -196,10 +212,14 @@ export function readConnected() {
         }
         if (!Array.isArray(list.accounts)) throw new Error('Could not read the connected accounts.');
         if (back) say(list.said || '');
-        const all = { accounts: list.accounts, clients: set && set.clients, redirect_uris: set && set.redirect_uris };
-        replaceContent(c.parts.services, ...SERVICES.map(service => serviceBox(service, all)),
+        const all = { accounts: list.accounts, clients: set && set.clients, redirect_uris: set && set.redirect_uris,
+            canReturn: list.can_return === true };
+        replaceContent(c.parts.services,
+            all.canReturn ? null : buildElement('p', { className: 'connected-problem connected-no-address', text: list.no_address }),
+            ...SERVICES.map(service => serviceBox(service, all)),
             all.clients ? null : buildElement('p', { className: 'settings-info',
-                text: 'Each service\'s client is set from this PC\'s own browser, here in Settings.' }));
+                text: 'Each service\'s client is set from this PC\'s own browser: Google\'s in Users, Sign-in settings; '
+                    + 'Microsoft\'s here in Settings.' }));
     }).catch(err => {
         if (!shown(read)) return;
         replaceContent(c.parts.services, buildElement('p', { className: 'connected-problem', attrs: { role: 'alert' },
