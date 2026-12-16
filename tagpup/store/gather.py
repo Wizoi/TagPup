@@ -223,7 +223,7 @@ def write(path, work):
 
 
 #: A candidate its import has not yet copied into its folder nor placed there: the review may still change it (set_status,
-#: set_review); once copied or placed only its import ends it.
+#: gather_review.describe); once copied or placed only its import ends it.
 _NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
 
 
@@ -238,15 +238,6 @@ def set_status(conn, candidate_id, new, *, by_import=False):
         "UPDATE candidates SET status = ?, import_name = CASE WHEN ? = 0 AND status = ? THEN NULL ELSE import_name END"
         " WHERE id = ? AND (? OR status != ? OR " + _NOT_COPIED + ")",
         (new, 1 if by_import else 0, APPROVED, candidate_id, 1 if by_import else 0, APPROVED)).rowcount == 1
-
-
-def set_review(conn, candidate_id, tags, title, caption):
-    """Keep what the owner gave the candidate in review: its `tags` (a JSON list of full tag paths, or None), `title` and
-    `caption` (None: none), which its import writes into the file. Only while it is pending or approved and its import
-    has not copied or placed it (_NOT_COPIED, set_status's rule): True when so, else False and nothing changed."""
-    return conn.execute(
-        "UPDATE candidates SET tags = ?, title = ?, caption = ? WHERE id = ? AND status IN (?, ?) AND " + _NOT_COPIED,
-        (tags, title, caption, candidate_id, PENDING, APPROVED)).rowcount == 1
 
 
 # --- what the scenario tests prove the schema with; wave 2's services add the rest ---

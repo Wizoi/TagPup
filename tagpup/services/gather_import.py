@@ -168,7 +168,7 @@ class _Candidate:
         self.tags = json.loads(tags) if tags else []
 
     def review(self, tags, title, caption):
-        """Take the tags, title and caption as the review left them (gather.set_review)."""
+        """Take the tags, title and caption as the review left them (gather_review.describe)."""
         self.tags, self.title, self.caption = json.loads(tags) if tags else [], title, caption
 
     def label(self):
@@ -420,7 +420,7 @@ def _free_name(library, folder, candidate):
 def _write_and_end(library, fields, gather_path, gathering_id, group, clips, result):
     """Steps 2 and 3 for the placed candidates of `group` ({paths.key: (path, candidate)}), all photos or all clips.
     The ids another import ended first. Their tags, title and caption are read again first: the review may change a
-    candidate until it is placed (gather.set_review), and each of `group` is placed by now, so what is written is what
+    candidate until it is placed (gather_review.describe), and each of `group` is placed by now, so what is written is what
     the review left."""
     unwritten = {}   # {candidate id: why its caption was not written}, said by the plan
     left = gather.read(gather_path, lambda conn: gather_imports.reviewed(conn, gathering_id), {})

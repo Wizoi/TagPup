@@ -95,6 +95,16 @@ def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, 
     return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
 
 
+def describe(conn, gathering_id, candidate_id, tags, title, caption):
+    """The candidate `candidate_id` of the gathering takes the owner's `tags` (a JSON list, or None), `title` and
+    `caption`, while it is pending, or approved and its import has not copied or placed it (gather._NOT_COPIED, the
+    rule set_status keeps): the import reads them again once it has placed it (gather_import._write_and_end). Rows
+    changed."""
+    return conn.execute("UPDATE candidates SET tags = ?, title = ?, caption = ? WHERE id = ? AND gathering_id = ?"
+                        " AND status IN (?, ?) AND " + gather._NOT_COPIED,
+                        (tags, title, caption, candidate_id, gathering_id, gather.PENDING, gather.APPROVED)).rowcount
+
+
 def held_of(conn, candidate_id):
     """(library, held_name, kind, file_name) of the candidate: its gathering's library's file key, its held file's name,
     photo or video, and the name it is imported under; None when there is no such candidate."""

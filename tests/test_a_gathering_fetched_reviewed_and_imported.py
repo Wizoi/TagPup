@@ -3,10 +3,10 @@ docs/plans/event-gathering.md, F5): a Picker session fetched, stopped half way a
 a token that expires mid-fetch is refreshed and the fetch goes on; two sources sending one photo make one candidate and
 a duplicate; a source removed while it is fetched stops after its item, what it took in kept; the owner approves and
 imports through the routes, and the photo lands in the event folder with its provenance; the owner sees each
-candidate's picture by its id and tags, titles and captions it while it waits, up to the moment its import places it,
-and the file holds what the review left. A Takeout holding photos the library has already makes them duplicates of
-the library's photos, never imported again; a source added while another of the gathering is fetched is taken, the
-one being fetched refused.
+candidate's picture by its id; the tags, title and caption given in review, while pending or approved and up to the
+moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
+duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
+is taken, the one being fetched refused.
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
@@ -424,3 +424,59 @@ class ASourceAddedWhileAnotherIsFetched(AGathering):
             self.wait()
         self.assertEqual(["IMG_0000.jpg", "IMG_0100.jpg"], sorted(c["original_name"] for c in self.queue()))
         self.assertEqual({"done"}, {source["state"] for source in self.added()})
+
+
+class TheOwnerTagsWhileReviewing(AGathering):
+
+    def setUp(self):
+        super().setUp()
+        self.picks(2)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        self.first, self.second = [c["id"] for c in self.queue()]
+
+    def describe(self, expect=200, **body):
+        return self.post("describe", expect, id=self.gathering, **body)
+
+    def import_approved(self, changed):
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(changed, self.post("import", id=self.gathering)["changed"])
+
+    def test_its_review_pending_or_approved_lands_with_it(self):
+        said = self.describe(candidate=self.first, tags=["Events/Harbour Day", " "], title="The boats",
+                             caption="Out past the wall")
+        self.assertEqual((1, []), (said["changed"], said["skipped"]))
+        self.describe(400, candidate=self.first, tags=["Events/Harbour Day"], title="The boats" + chr(1))
+        self.post("decide", id=self.gathering, candidates=[self.first, self.second], status="approved")
+        approved = self.describe(candidate=self.second, tags=["People/Wren Ashby"], title="", caption="")
+        self.assertEqual(1, approved["changed"], "approved, not yet imported: still the owner's to change")
+        shown = {c["id"]: c for c in self.queue()}
+        self.assertEqual((["Events/Harbour Day"], "The boats", "Out past the wall"),
+                         (shown[self.first]["tags"], shown[self.first]["title"], shown[self.first]["caption"]))
+        self.import_approved(2)
+        self.assertEqual(["Events/Harbour Day"], keywords(os.path.join(self.folder, "IMG_0000.jpg")))
+        self.assertEqual(["People/Wren Ashby"], keywords(os.path.join(self.folder, "IMG_0001.jpg")))
+        late = self.describe(candidate=self.second, tags=[])
+        self.assertEqual(0, late["changed"], "imported: no longer the review's")
+        self.assertIn("pending", late["skipped"][0][1])
+        self.post("describe", 404, id=self.gathering + 1, candidate=self.first, tags=[])
+
+    def test_a_tag_given_while_the_import_runs_is_written_until_the_candidate_is_placed(self):
+        self.post("decide", id=self.gathering, candidates=[self.first, self.second], status="approved")
+        real = gather_import._place
+        data, library = self.home.data, self.vl.library
+
+        def tagged_on_the_way(library_, gather_path, folder, candidate, indexing):
+            if candidate.id == self.second:   # the first is placed: left; the second is not yet: taken
+                left = gatherings.describe(library, data, self.gathering, self.first, ["Events/Late"], "", "")
+                taken = gatherings.describe(library, data, self.gathering, self.second, ["People/Wren Ashby"], "", "")
+                self.assertEqual((0, 1), (left.changed, taken.changed))
+            return real(library_, gather_path, folder, candidate, indexing)
+        with mock.patch.object(gather_import, "_place", tagged_on_the_way):
+            self.import_approved(2)
+        self.assertEqual([], keywords(os.path.join(self.folder, "IMG_0000.jpg")))
+        self.assertEqual(["People/Wren Ashby"], keywords(os.path.join(self.folder, "IMG_0001.jpg")))
+
+    def test_a_rejected_one_is_left(self):
+        self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")
+        self.assertEqual(0, self.describe(candidate=self.second, tags=["Events/Gone"])["changed"])
