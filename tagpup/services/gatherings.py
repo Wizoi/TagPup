@@ -165,7 +165,7 @@ def one(library, data_folder, gathering_id):
         shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row))
                                  for row in store.contributors(conn, gathering_id)]
         shown["added"] = [_source_shown(source, account_id, cursor)
-                          for (source, account_id), cursor in store.sources(conn, gathering_id).items()]
+                          for (source, account_id, _place), cursor in store.sources(conn, gathering_id).items()]
         return shown
     found = gather.read(gather_path, work)
     if found is None:
@@ -176,7 +176,8 @@ def one(library, data_folder, gathering_id):
 def _source_shown(source, account_id, cursor):
     return {"source": source, "account_id": account_id, "state": cursor.get("state", store.WAITING),
             "said": cursor.get("said"), "fetched": cursor.get("fetched", 0), "seen": cursor.get("seen", 0),
-            "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at")}
+            "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at"),
+            "folder": cursor.get("folder") if source == "onedrive" else None}
 
 
 def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
@@ -389,20 +390,24 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
 
     def work(conn):
         open_row(conn, library, gathering_id)
-        now = store.source(conn, gathering_id, source, account_id)
+        place = where if source == "onedrive" else ""   # a Camera Roll and a shared folder side by side
+        now = store.source(conn, gathering_id, source, account_id, place)
         if now is not None and now.get("state") == store.FETCHING and fetching(gathering_id):
             raise Conflict(FETCHING_NOW)
         contributor = store.contributor_of(conn, gathering_id, source, account_id or None, who, person_id, _now())
         store.switch_on(conn, gathering_id, source)
         kept = dict(cursor, contributor=contributor, state=store.WAITING, fetched=0, seen=0, failed=0)
-        store.put_source(conn, gathering_id, source, account_id, kept, _now())
+        store.put_source(conn, gathering_id, source, account_id, kept, _now(), place)
         return _source_shown(source, account_id, dict(kept, updated_at=_now()))
     return gather.write(gather_path, work)
 
 
-def remove_source(library, data_folder, gathering_id, source, account_id):
-    """The source taken off the gathering (its fetch stops after its item): how many were (0 or 1)."""
+def remove_source(library, data_folder, gathering_id, source, account_id, folder=""):
+    """The source taken off the gathering (its fetch stops after its item): how many were (0 or 1). A OneDrive source
+    is named by its `folder` too ("" its Camera Roll by date)."""
+    place = onedrive.checked(folder if folder is not None else "") if source == "onedrive" else ""
+
     def work(conn):
         _owned(conn, library, gathering_id)
-        return store.remove_source(conn, gathering_id, source, account_id)
+        return store.remove_source(conn, gathering_id, source, account_id, place)
     return gather.write(gather.file_in(data_folder), work)

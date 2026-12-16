@@ -157,40 +157,41 @@ def fetch(library, data_folder, gathering_id, stopping):
         except Exception as e:   # the library away: each is checked by the next fetch; the sources go on
             result.fail(UNCHECKED, _stopped_by(e)[1])
         added = gather.read(gather_path, lambda conn: list(store.sources(conn, gathering_id)), [])
-        for source, account_id in added:
+        for source, account_id, place in added:
             if stopping():
                 break
-            run = _Run(library, data_folder, gather_path, gathering_id, source, account_id, zone, window, reader,
-                       stopping, result)
+            run = _Run(library, data_folder, gather_path, gathering_id, (source, account_id, place), zone, window,
+                       reader, stopping, result)
             if run.go():
-                result.details["sources"]["%s/%d" % (source, account_id)] = run.cursor.get("state")
+                named = "%s/%d" % (source, account_id) + ("/" + place if place else "")
+                result.details["sources"][named] = run.cursor.get("state")
     return result
 
 
 class _Run:
     """One source fetched: its cursor kept after each page and each item."""
 
-    def __init__(self, library, data_folder, gather_path, gathering_id, source, account_id, zone, window, reader,
-                 stopping, result):
+    def __init__(self, library, data_folder, gather_path, gathering_id, keyed, zone, window, reader, stopping, result):
         self.library, self.data_folder, self.gather_path = library, data_folder, gather_path
-        self.gathering_id, self.source, self.account_id, self.zone = gathering_id, source, account_id, zone
+        (self.source, self.account_id, self.place), self.gathering_id, self.zone = keyed, gathering_id, zone
         self.window = window
         self.reader, self.stopping, self.result, self.cursor = reader, stopping, result, {}
 
     def keep(self, **changes):
         self.cursor.update(changes)
         if not gather.write(self.gather_path, lambda conn: store.move_source(
-                conn, self.gathering_id, self.source, self.account_id, self.cursor, gather_import.now())):
+                conn, self.gathering_id, self.source, self.account_id, self.cursor, gather_import.now(), self.place)):
             raise _SourceStopped(GONE)
 
     def _begin(self, conn):
         """The source's cursor as it is now, marked fetching in this one write; None when it is done or gone. Read here,
         not when the run began: a source started over meanwhile (gatherings.add_source) is fetched from its new start."""
-        cursor = store.source(conn, self.gathering_id, self.source, self.account_id)
+        cursor = store.source(conn, self.gathering_id, self.source, self.account_id, self.place)
         if cursor is None or cursor.get("state") == store.DONE:
             return None
         cursor.update(state=store.FETCHING, said=None)
-        store.move_source(conn, self.gathering_id, self.source, self.account_id, cursor, gather_import.now())
+        store.move_source(conn, self.gathering_id, self.source, self.account_id, cursor, gather_import.now(),
+                          self.place)
         return cursor
 
     def go(self):
@@ -220,7 +221,7 @@ class _Run:
         if self.stopping():
             raise _SourceStopped(STOPPED_HERE)
         if not gather.read(self.gather_path, lambda conn: store.same_start(conn, self.gathering_id, self.source,
-                                                                           self.account_id, self.cursor)):
+                                                                           self.account_id, self.cursor, self.place)):
             raise _SourceStopped(GONE)
 
     def _token(self, refused=None):

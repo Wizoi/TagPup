@@ -221,7 +221,7 @@ def gather_source_remove():
     def removed():
         body = _body()
         return {"changed": gatherings.remove_source(state.require(), _data(), _int(body.get("id")), body.get("source"),
-                                                    _int(body.get("account"), 0))}
+                                                    _int(body.get("account"), 0), body.get("folder", ""))}
     return _answered(removed)
 
 

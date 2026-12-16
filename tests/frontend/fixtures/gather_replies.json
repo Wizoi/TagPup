@@ -162,6 +162,7 @@
    "account_id",
    "failed",
    "fetched",
+   "folder",
    "said",
    "seen",
    "source",

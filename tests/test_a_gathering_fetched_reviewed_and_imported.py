@@ -893,6 +893,21 @@ class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
         self.assertEqual("done", self.added()[0]["state"])
         self.assertEqual(4, len(drive.downloads), "nothing out of the window downloaded")
 
+    def test_a_shared_folder_of_the_same_account_is_a_source_beside_it(self):
+        drive = self.services
+        shared = drive.folder_in(drive.ROOT, "Harbour Day shared")
+        drive.file_in(drive.CAMERA, "MINE.jpg", jpeg(self.sent, "m.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
+        drive.file_in(shared, "THEIRS.jpg", jpeg(self.sent, "t.jpg", (40, 40, 200)), "2025-01-01T10:00:00Z")
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.wait()
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=shared)
+        self.wait()
+        self.assertEqual(["MINE.jpg", "THEIRS.jpg"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual([("", "done"), (shared, "done")], sorted((s["folder"], s["state"]) for s in self.added()))
+        self.assertEqual(1, self.post("sources/remove", id=self.gathering, source="onedrive", account=self.account,
+                                      folder=shared)["changed"])
+        self.assertEqual([""], [s["folder"] for s in self.added()], "the one named removed, the Camera Roll kept")
+
     def test_a_walk_stopped_in_a_subfolder_goes_on_there(self):
         drive = self.services
         first, second = drive.folder_in(drive.CAMERA, "A"), drive.folder_in(drive.CAMERA, "B")
