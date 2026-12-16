@@ -512,7 +512,8 @@ same transaction (`store/derived.py`, `people.tree_edit`).
   shows one photo large, swiped through with `web/common/swipe.js`, the swipe the desktop page uses too, and zoomed with
   `web/common/image-zoom.js`. `mobile-tabs.js` is its bar of tabs at the foot of the screen (Albums, Today, Recent, Library,
   Collections): a tab is a screen of `mobile-screens.js` and a press is `openScreen`, so Back goes to the screen it was
-  pressed on. `mobile-albums.js` is Albums, read and worded by the desktop's `album-page.js`; the person's account is
+  pressed on; Review, an admin's tab, is `mobile-review.js` (a gathering's candidates one at a time) and
+  `mobile-review-sends.js` (its decisions sent in order, refused, waiting for the network, undone; docs/plans/event-gathering.md, F7). `mobile-albums.js` is Albums, read and worded by the desktop's `album-page.js`; the person's account is
   their picture at its top (`mobile-account.js`). Browse rows and the People strip at its top show covers from `GET /api/library/covers`
   (`tagpup.services.library_view.covers`: each row's first photo by the views' order and its thumbnail's URL, read from the
   index alone, nothing stored), asked by `mobile-browse.js` for the rows near the screen, at most 24 at a time.
