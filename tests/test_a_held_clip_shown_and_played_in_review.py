@@ -1,7 +1,8 @@
 """The owner reviews the videos a gathering's senders sent (scenario C12; docs/plans/event-gathering.md, F8): a phone's
 HEVC .MOV and an .MP4 show a poster and play as they are; a camera's .MOV whose picture no browser plays is converted
 into the holding area, never the event folder, and the import copies the original; a clip cut short is said once and
-not read again at every ask; a moment's problem (no room, a temp another process holds, a file let go and sent again)
+not read again at every ask; a server stopped mid-conversion leaves no ffmpeg behind, and the next process converts
+the clip again; a moment's problem (no room, a temp another process holds, a file let go and sent again)
 is said once and made again at the next ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
 leaves nothing made of it. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
 the test's own (tests/test_gathered_files_imported_into_the_event_folder.AGathering).
@@ -10,6 +11,7 @@ import io
 import os
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -20,12 +22,32 @@ import corpus  # noqa: E402
 import test_gathered_files_imported_into_the_event_folder as gathered  # noqa: E402
 from test_a_clip_patched_in_place import TOOLS  # noqa: E402
 
+from tagpup.core import processes  # noqa: E402
 from tagpup.files import clip_convert, holding, thumbs, video_frames  # noqa: E402
 from tagpup.services import gather_import, held_clips  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
 #: Seconds a test waits for a making, at most.
 WAIT = 120
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+#: A server asked for a held clip, ended hard (os._exit: no finally runs) once its conversion wrote into its temp. Its
+#: arguments: the checkout, the holding area, the held name; it says the temp's size when it ended.
+SERVER_ENDED_MID_CONVERSION = """
+import os, sys, time
+sys.path.insert(0, sys.argv[1])
+from tagpup import config
+from tagpup.files import clip_convert, holding
+from tagpup.services import held_clips
+folder, name = sys.argv[2], sys.argv[3]
+held_clips.ask(folder, name, ".mov", config.locate_ffmpeg)
+temp = clip_convert.temp_of(holding.made_path(folder, name, holding.PLAYABLE))
+end = time.monotonic() + 120
+while time.monotonic() < end and not (os.path.isfile(temp) and os.path.getsize(temp) > 0):
+    time.sleep(0.1)
+print(os.path.getsize(temp) if os.path.isfile(temp) else 0, flush=True)
+os._exit(0)
+"""
 
 #: A phone's clip: HEVC tagged hvc1 with AAC sound in a .MOV, its index at the end, as a phone writes it.
 PHONE = ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2",
@@ -169,6 +191,29 @@ class AClipCutShort(HeldClips):
         self.assertEqual(held, again)
         self.assertEqual(1, read.call_count, "a file's problem is not read again at every ask")
         self.assertEqual([], self.made())
+
+
+class AServerStoppedMidConversion(HeldClips):
+
+    def test_its_ffmpeg_ends_with_it_and_the_next_process_converts_the_clip_again(self):
+        candidate = self.take_in(self.sent_clip("MVI_0105.MOV", camera(120, "1280x720")))
+        name = self.held_name(candidate)
+
+        ended = processes.run([sys.executable, "-c", SERVER_ENDED_MID_CONVERSION, ROOT, self.holding, name],
+                              capture_output=True, text=True, timeout=WAIT)
+        self.assertGreater(int((ended.stdout.split() or ["0"])[-1]), 0, "it ended mid-conversion: " + ended.stderr[-500:])
+
+        # The next process (this one) asks: its ffmpeg ended with it, so its temp is removed and claimed again. Asked
+        # again while Windows ends that ffmpeg (a moment), as the review page asks again.
+        until = time.monotonic() + 2
+        held = self.ask(candidate, ".MOV")
+        while held.problem == held_clips.CONVERTED_ELSEWHERE and time.monotonic() < until:
+            time.sleep(0.25)
+            held = self.ask(candidate, ".MOV")
+
+        self.assertIsNone(held.problem)
+        self.assertTrue(held.converted)
+        self.assertEqual(sorted(name + suffix for suffix in (holding.PLAYABLE, holding.POSTER)), self.made())
 
 
 class AMomentsProblem(HeldClips):
