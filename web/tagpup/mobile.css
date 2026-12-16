@@ -2582,6 +2582,13 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     user-select: none;
 }
 
+.review-picture {
+    width: 100%;
+    max-height: 60dvh;
+    object-fit: contain;
+    pointer-events: none;
+}
+
 .review-card.review-outside {
     opacity: 0.6;
 }

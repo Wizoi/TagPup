@@ -14,8 +14,7 @@
  * screen still shows the gathering it was asked for (stillShown): one opened, Back, and another opened draws the second.
  * A swipe the phone breaks off (locked, a call) is a pointercancel and decides nothing (web/common/swipe.js).
  *
- * No picture yet: no route serves a candidate's held file (F5's contract has none); the card says what the server says
- * of it.
+ * The card's picture is asked through mobile-review-picture.js alone (F5's picture route, being added to its contract).
  */
 import { api, failureSaid } from './common/api.js';
 import { askNewest } from './common/newest-ask.js';
@@ -24,6 +23,7 @@ import { enableSwipeNavigation } from './common/swipe.js';
 import { fileSizeSaid, several } from './format.js';
 import { state } from './mobile-state.js';
 import { openScreen, stillShown } from './mobile-screens.js';
+import { candidatePicture } from './mobile-review-picture.js';
 import { REVIEW_CHANGED, decide, decidedIds, lastAct, sendingSaid, undoLast, wireReviewSends } from './mobile-review-sends.js';
 
 /** How many candidates one read of the queue asks for, and how few left to show asks for more. */
@@ -118,6 +118,7 @@ function cardOf(candidate) {
         candidate.compressed ? 'A compressed copy' : '',
     ].filter(Boolean).map(text => buildElement('span', { className: 'review-mark', text }));
     return [
+        candidatePicture(candidate),
         buildElement('b', { className: 'review-name', text: candidate.original_name }),
         buildElement('span', { className: 'review-who', text: `Sent by ${candidate.contributor}, from ${FROM[candidate.source] || candidate.source}` }),
         buildElement('span', { text: takenSaid(candidate) }),

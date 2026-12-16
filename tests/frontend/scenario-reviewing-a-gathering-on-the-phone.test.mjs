@@ -108,6 +108,8 @@ describe("reviewing a gathering on the phone", () => {
     assert.equal(el(ctx, "review-heading").textContent, "Harbour Day");
     assert.equal(ctx.name(), "IMG_0000.jpg");
     assert.match(el(ctx, "review-card").textContent, /Sent by Wren Ashby, from Google Photos/);
+    assert.equal(el(ctx, "review-card").querySelector("img").getAttribute("src"), "/alpha/api/gather/picture?id=1&size=full",
+      "the picture asked of the library open, by the candidate's id");
     assert.match(el(ctx, "review-card").textContent, /Nov 22, 2026, 10:00 AM/, "taken in the gathering's zone");
     assert.equal(ctx.count(), "6 to review");
     for (let i = 0; i < 5; i++) {
