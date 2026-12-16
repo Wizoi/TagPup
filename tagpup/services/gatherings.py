@@ -1,6 +1,7 @@
 """A library's event gatherings as the routes ask for them (docs/plans/event-gathering.md, F5; docs/SPEC_TAGPUP_GUI.md,
 `/api/gather`): made, listed, read, their review queue, the owner's approve and reject (through gather.set_status, the
-one status writer), and their sources added and removed (tagpup.store.gather_review). The fetch is
+one status writer), a pending candidate's tags, title and caption, and their sources added and removed
+(tagpup.store.gather_review). The fetch is
 tagpup.services.gather_fetch's, run by the job; the import gather_import's; the suggested folders gather_clusters'.
 
 Reads raise NotFound for a gathering not there or of another library (the same answer); a request not one that is made
@@ -10,7 +11,7 @@ import datetime
 import json
 import os
 
-from tagpup.core import dates, paths
+from tagpup.core import dates, paths, validation
 from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import shares
 from tagpup.services import connected_accounts, gather_import
@@ -30,6 +31,7 @@ NAME_IT = "Say whose Takeout this is: their name is its sender's."
 NO_PART = "A Takeout part is not there: %s"
 FETCHING_NOW = "This source is being fetched now: remove it or wait for it to finish first."
 PICKS = {"google_picker": "session", "onedrive": "folder"}
+NOT_PENDING = "Only a pending candidate's tags, title and caption change: move it back to pending first."
 #: The service of the connection each source reads through.
 SERVICE_OF = {"google_picker": connected_accounts.GOOGLE, "onedrive": connected_accounts.MICROSOFT}
 
@@ -204,6 +206,31 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
     result.changed = len(moved)
     released = gather_import.release(gather_path, moved) if status == gather.REJECTED and moved else 0
     result.details.update(unchanged=[each for each in candidate_ids if each not in moved], released=released)
+    return result
+
+
+def describe(library, data_folder, gathering_id, candidate_id, tags, title, caption):
+    """Give the pending candidate `candidate_id` the owner's `tags` (full tag paths), `title` and `caption`, each checked
+    as the import checks them (validation). A Result: `changed` 0 or 1; nothing changed, said, for one not pending."""
+    if not isinstance(candidate_id, int) or isinstance(candidate_id, bool):
+        raise Refused("Name the candidate by its id.")
+    if not isinstance(tags, list) or not all(isinstance(each, str) for each in tags):
+        raise Refused("A candidate's tags are a list of full tag paths.")
+    tags = list(dict.fromkeys(each.strip() for each in tags if each.strip()))
+    title, caption = (validation.trim(each) if isinstance(each, str) else "" for each in (title, caption))
+    problem = (validation.first_problem("tag", tags) or (validation.problem("title", title) if title else None)
+               or (validation.problem("caption", caption) if caption else None))
+    if problem:
+        raise Refused(problem)
+    result = Result(attempted=1)
+
+    def work(conn):
+        _owned(conn, library, gathering_id)
+        return store.describe(conn, gathering_id, candidate_id, json.dumps(tags) if tags else None, title or None,
+                              caption or None)
+    result.changed = gather.write(gather.file_in(data_folder), work)
+    if not result.changed:
+        result.skip("candidate %d" % candidate_id, NOT_PENDING)
     return result
 
 

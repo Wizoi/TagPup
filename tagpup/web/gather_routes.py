@@ -1,6 +1,6 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
-a library's gatherings made, listed and read, the review queue, approve and reject, the import, the suggested folders,
-and the sources added, removed and fetched again.
+a library's gatherings made, listed and read, the review queue, approve and reject, a pending candidate's tags, title
+and caption, the import, the suggested folders, and the sources added, removed and fetched again.
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN), in the library the URL
 names: never the public door, which this blueprint is not registered on (tagpup.web.app). A Takeout's parts are paths of
@@ -103,6 +103,16 @@ def gather_decide():
                                    body.get("status"))
         return {"changed": result.changed, **result.details}
     return _answered(decided)
+
+
+@routes.post("/api/gather/describe")
+def gather_describe():
+    def described():
+        body = _body()
+        result = gatherings.describe(state.require(), _data(), _int(body.get("id")), _int(body.get("candidate")),
+                                     body.get("tags"), body.get("title"), body.get("caption"))
+        return {"changed": result.changed, "skipped": result.skipped}
+    return _answered(described)
 
 
 @routes.post("/api/gather/import")

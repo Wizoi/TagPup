@@ -2,7 +2,8 @@
 docs/plans/event-gathering.md, F5): a Picker session fetched, stopped half way and fetched again takes nothing in twice;
 a token that expires mid-fetch is refreshed and the fetch goes on; two sources sending one photo make one candidate and
 a duplicate; a source removed while it is fetched stops after its item, what it took in kept; the owner approves and
-imports through the routes, and the photo lands in the event folder with its provenance.
+imports through the routes, and the photo lands in the event folder with its provenance; the tags, title and caption
+given a pending one in review are what it lands with, and an approved one's are not changed under its import.
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
@@ -262,3 +263,26 @@ class TheOwnerApprovesThenImports(AGathering):
         self.assertEqual(0, self.post("decide", id=self.gathering, candidates=[first], status="pending")["changed"],
                          "an imported one is not moved")
         self.post("decide", 404, id=self.gathering + 1, candidates=[first], status="pending")
+
+
+class TheOwnerTagsAPendingOneBeforeImport(AGathering):
+
+    def test_its_review_lands_with_it_and_an_approved_ones_is_left(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(2)
+        self.add_picker(account)
+        self.wait()
+        first, second = [c["id"] for c in self.queue()]
+        said = self.post("describe", id=self.gathering, candidate=first, tags=["Events/Harbour Day", " "],
+                         title="The boats", caption="Out past the wall")
+        self.assertEqual((1, []), (said["changed"], said["skipped"]))
+        self.post("describe", 400, id=self.gathering, candidate=first, tags=["Events/Harbour Day"], title="The boats" + chr(1))
+        self.post("decide", id=self.gathering, candidates=[first, second], status="approved")
+        late = self.post("describe", id=self.gathering, candidate=second, tags=["Events/Late"], title="", caption="")
+        self.assertEqual(0, late["changed"], "an approved one's import reads its review when it begins")
+        self.assertIn("pending", late["skipped"][0][1])
+        shown = {c["id"]: c for c in self.queue()}
+        self.assertEqual((["Events/Harbour Day"], "The boats", "Out past the wall"),
+                         (shown[first]["tags"], shown[first]["title"], shown[first]["caption"]))
+        self.assertEqual(([], None), (shown[second]["tags"], shown[second]["title"]))
+        self.post("describe", 404, id=self.gathering + 1, candidate=first, tags=[])

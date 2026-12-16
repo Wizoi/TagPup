@@ -95,6 +95,14 @@ def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, 
     return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
 
 
+def describe(conn, gathering_id, candidate_id, tags, title, caption):
+    """The pending candidate `candidate_id` of the gathering takes the owner's `tags` (a JSON list, or None), `title` and
+    `caption`. Only a pending one: an approved one's import reads its review when it begins (gather_imports.approved).
+    Rows changed."""
+    return conn.execute("UPDATE candidates SET tags = ?, title = ?, caption = ? WHERE id = ? AND gathering_id = ?"
+                        " AND status = ?", (tags, title, caption, candidate_id, gathering_id, gather.PENDING)).rowcount
+
+
 def statuses(conn, gathering_id, candidate_ids):
     """{candidate id: (status, import_name, imported_photo_id)} of those of `candidate_ids` that are the gathering's."""
     marks = ",".join("?" * len(candidate_ids))
