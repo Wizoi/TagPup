@@ -20,6 +20,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corpus  # noqa: E402
+from waiting import wait_until  # noqa: E402
 import test_gathered_files_imported_into_the_event_folder as gathered  # noqa: E402
 from test_a_clip_patched_in_place import TOOLS  # noqa: E402
 
@@ -231,11 +232,13 @@ class AServerStoppedMidConversion(HeldClips):
 
         # The next process (this one) asks: its ffmpeg ended with it, so its temp is removed and claimed again. Asked
         # again while Windows ends that ffmpeg (a moment), as the review page asks again.
-        until = time.monotonic() + 2
-        held = self.ask(candidate, ".MOV")
-        while held.problem == held_clips.CONVERTED_ELSEWHERE and time.monotonic() < until:
-            time.sleep(0.25)
-            held = self.ask(candidate, ".MOV")
+        answers = []
+
+        def not_held_elsewhere():
+            answers.append(self.ask(candidate, ".MOV"))
+            return answers[-1].problem != held_clips.CONVERTED_ELSEWHERE
+        wait_until(not_held_elsewhere, 2, 0.25, "the ended server's ffmpeg to let its temp go")
+        held = answers[-1]
 
         self.assertIsNone(held.problem)
         self.assertTrue(held.converted)
