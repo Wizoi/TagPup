@@ -27,6 +27,7 @@
 import { api } from './api.js';
 import { ACCOUNT_ADDRESS, openingAccountFrom, whoIsSignedIn } from './me.js';
 import { buildElement } from './dom.js';
+import { albumsShown } from './features.js';
 import { icon } from './icons.js';
 import { libraryOfThePage, rememberedLibrary } from './library.js';
 
@@ -137,9 +138,11 @@ function wireWho(leave) {
 /** The rail of `page` ('tagpup', 'faces', 'workbench' or 'status'); `leave(go)` is the page's one way out (chrome.js). */
 export function wireRail(page, leave) {
     const nav = buildElement('nav', { className: 'rail', attrs: { 'aria-label': 'Pages' } });
-    const links = RAIL_ENTRIES.map((entry, at) => {
+    // Albums hidden (web/common/features.js): its entry is not drawn.
+    const entries = RAIL_ENTRIES.filter(entry => entry.id !== 'albums' || albumsShown());
+    const links = entries.map((entry, at) => {
         // The foot's entries gathered at the bottom, whichever of them the role shows (#4085): a spacer takes the free height.
-        if (entry.foot && !(at && RAIL_ENTRIES[at - 1].foot)) nav.append(buildElement('div', { className: 'rail-spacer' }));
+        if (entry.foot && !(at && entries[at - 1].foot)) nav.append(buildElement('div', { className: 'rail-spacer' }));
         const link = buildElement('a', { className: entry.foot ? 'rail-entry rail-foot' : 'rail-entry' }, [
             ICONS[entry.id](), buildElement('span', { className: 'rail-label', text: entry.label }),
         ]);
