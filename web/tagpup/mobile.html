@@ -260,7 +260,8 @@
         </section>
 
         <!-- Collections (mobile-collections.js; docs/plans/collections.md, cut 3): the person's own in this library, a tile
-             each; one opened shows its folders and its photos, with Slideshow, Share, and Edit (a Remove on each item). -->
+             each; one opened shows its folders and its photos, with Slideshow, Share, Edit (a Remove on each item) and,
+             to its owner, Delete. -->
         <section class="screen collections-screen hidden" data-screen="collections">
             <div class="today-top">
                 <h2 id="collections-heading" class="today-heading">Collections</h2>
@@ -269,6 +270,7 @@
                 <button type="button" id="collections-slideshow" class="today-chip collections-primary hidden">Slideshow</button>
                 <button type="button" id="collections-share" class="today-chip">Share</button>
                 <button type="button" id="collections-edit" class="today-chip" aria-pressed="false">Edit</button>
+                <button type="button" id="collections-delete" class="today-chip collections-delete hidden">Delete</button>
             </div>
             <div class="today-status">
                 <p id="collections-said" class="today-said" role="status"></p>

@@ -2009,6 +2009,10 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     background-color: var(--accent);
 }
 
+.collections-actions .collections-delete {
+    color: var(--danger);
+}
+
 .collections-actions .today-chip[aria-pressed="true"] {
     color: var(--on-accent);
     background-color: var(--accent);

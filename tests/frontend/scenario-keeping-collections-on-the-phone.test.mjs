@@ -8,7 +8,9 @@
  * or after Back, is not drawn. On a photo, Add to... lists the collections with New collection and adds the photo once
  * however fast the taps, saying the server's count. The photo's heart (docs/plans/favorites.md, cut 3) is read for each
  * photo shown, hearts it once however fast the taps, draws the server's `hearted` and says it with Undo; Library's
- * Favorites opens the person's Favorites, or says how to make it.
+ * Favorites opens the person's Favorites, or says how to make it. The owner deletes a collection open, asked first: Cancel
+ * sends nothing, Delete sends it once however fast the taps and shows the list without it; one shared with them offers no
+ * Delete.
  *
  * Every name is made up; the real library is photographs of real people, many of them minors.
  */
@@ -34,7 +36,10 @@ const OPENED = {
 const param = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 const cardsOf = (url) => ({ cards: param(url, "ids").split(",").map(Number).map((id) => phoneCard(id, { title: `Photo ${id}` })) });
 
+let KEPT_NOW = [];
+
 async function phone(t) {
+  KEPT_NOW = [...KEPT];
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
     .on("/api/collections/photos", (url) => OPENED[param(url, "id")])
@@ -42,8 +47,9 @@ async function phone(t) {
     .on("/api/collections/add", () => ({ added: 0 }))   // not the 1 sent: the page says the server's count
     .on("/api/collections/create", (url, body) => ({ id: 3, name: body.name, changed: 1 }))
     .on("/api/collections/remove", { removed: 1 })
+    .on("/api/collections/delete", (url, body) => { KEPT_NOW.splice(KEPT_NOW.findIndex((kept) => kept.id === body.id), 1); return { changed: 1 }; })
     .on(LIST, (url) => ({ shared: [], collections: url.includes("photos=")
-      ? KEPT.map((kept) => ({ id: kept.id, name: kept.name, holding: kept.id === 1 ? 1 : 0 })) : KEPT }))
+      ? KEPT.map((kept) => ({ id: kept.id, name: kept.name, holding: kept.id === 1 ? 1 : 0 })) : [...KEPT_NOW] }))
     .on("/api/library/ids", () => ({ ids: [1, 2, 3], total: 3, of: 3, videos: [] }))
     .on("/api/library/cards", cardsOf)
     .on("/api/library/photo", (url) => ({ photo: { ...phoneCard(Number(param(url, "id"))), tags: [], title: "", caption: "" } }))
@@ -146,6 +152,39 @@ describe("Collections on the phone", () => {
     await ctx.press(el(ctx, "bar-back"));
     await ctx.press(ctx.tile("Kite days"));
     assert.ok(!screen.classList.contains("editing"), "Edit stayed on into another collection");
+  });
+
+  test("the owner deletes a collection open, asked first, once however fast the taps; the list shows without it", async (t) => {
+    const ctx = await phone(t);
+    await ctx.press(tab(ctx, "collections"));
+    await ctx.press(ctx.tile("Harbour summer"));
+    const remove = el(ctx, "collections-delete");
+    assert.ok(!remove.classList.contains("hidden"), "the owner is not offered Delete");
+
+    ctx.dialogs.answer = false;
+    await ctx.press(remove);
+    assert.equal(ctx.dialogs.asked.at(-1).title, "Delete collection");
+    assert.match(ctx.dialogs.asked.at(-1).text, /photos in it stay where they are/);
+    assert.equal(ctx.server.urls().filter((u) => u.includes("/api/collections/delete")).length, 0, "Cancel deleted it");
+    assert.equal(el(ctx, "collections-heading").textContent, "Harbour summer");
+
+    ctx.dialogs.answer = true;
+    click(ctx.window, remove);
+    click(ctx.window, remove);
+    await settle(ctx);
+    assert.equal(ctx.server.urls().filter((u) => u.includes("/api/collections/delete")).length, 1, "rapid taps deleted twice");
+    assert.deepEqual(ctx.server.lastBody("/api/collections/delete"), { id: 1 });
+    assert.equal(el(ctx, "collections-heading").textContent, "Collections");
+    assert.deepEqual(ctx.names(), ["Kite days"]);
+    assert.ok(remove.classList.contains("hidden"), "Delete still offered over the list");
+  });
+
+  test("a collection shared with the person offers no Delete", async (t) => {
+    const ctx = await phone(t);
+    ctx.server.first("/api/collections/photos", () => ({ ...OPENED[2], role: "add", owner: "Wren Ashby" }));
+    await ctx.press(tab(ctx, "collections"));
+    await ctx.press(ctx.tile("Kite days"));
+    assert.ok(el(ctx, "collections-delete").classList.contains("hidden"), "a member is offered Delete");
   });
 
   test("a folder of a collection opens live in the Grid, with its subfolders", async (t) => {

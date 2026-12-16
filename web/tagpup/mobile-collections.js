@@ -8,8 +8,9 @@
  * Share, the owner's, opens the desktop's sheets (web/common/collection-members.js: family members, and from there the
  * public link, share-sheet.js; Favorites' is the public link alone); Edit puts a Remove on each folder and each photo the
  * person may take out (the server's `removable`: the owner's every item of its own, a member's what they added; one there
- * through a folder is the folder's), and a Remove reads the collection again, as many photos shown. Renaming and deleting
- * a collection are the desktop's. Shared with me (docs/plans/shared-collections.md) lists after the person's own those
+ * through a folder is the folder's), and a Remove reads the collection again, as many photos shown. Delete, the owner's,
+ * asks first, then deletes the collection (its photos stay where they are; Favorites' are no longer favorites) and shows
+ * the list in its place, in the same step of history. Renaming a collection is the desktop's. Shared with me (docs/plans/shared-collections.md) lists after the person's own those
  * others share with them, with the owner's name; one opened says whose it is, and anything someone other than the owner
  * added says "Added by".
  *
@@ -29,14 +30,14 @@
  */
 import { api, failureSaid } from './common/api.js';
 import { askNewest, stillNewest } from './common/newest-ask.js';
-import { holdWhileAsked } from './common/dialog.js';
+import { askYes, holdWhileAsked } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { icon } from './common/icons.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { usage } from './common/usage.js';
 import { countSaid } from './format.js';
 import { state } from './mobile-state.js';
-import { openScreen, stillShown } from './mobile-screens.js';
+import { openScreen, replacePlace, stillShown } from './mobile-screens.js';
 import { viewOf } from './mobile-browse.js';
 import { photoShown } from './mobile-photo.js';
 import { toast } from './mobile-edit.js';
@@ -78,6 +79,7 @@ function heading(title, reply) {
     byId('collections-heading').textContent = title;
     byId('collections-actions').classList.toggle('hidden', !reply);
     byId('collections-share').classList.toggle('hidden', !reply || reply.role !== 'owner');
+    byId('collections-delete').classList.toggle('hidden', !reply || reply.role !== 'owner');
     byId('collections-more').classList.add('hidden');
     replaceContent(byId('collections-photos'));
     if (reply) heldChanged(reply);
@@ -153,6 +155,20 @@ function photoTile(card) {
     if (adder) made.title = withAdder('', adder);
     return reply.removable.includes(card.id) ? removable(made, { photos: [card.id] }, card.title || 'this photo')
         : buildElement('div', { className: 'collections-item' }, [made]);
+}
+
+/** Delete the collection open, asked first: the list shown in its place when the server has deleted it, while the
+ * collection is still the one shown (a reply landing after another screen was opened moves nothing). */
+function deleteOpen() {
+    const { reply } = state.collections;
+    if (!reply || reply.role !== 'owner') return null;
+    const still = stillShown();
+    const unhearted = reply.favorites ? ' Every photo in it is no longer a favorite.' : '';
+    return askYes(`Delete ${reply.name}? The photos in it stay where they are.${unhearted}`, { title: 'Delete collection', yes: 'Delete' })
+        .then(yes => yes && still() && sendCollections('delete', { id: reply.id }).then(() => {
+            toast(`Deleted ${reply.name}.`);
+            if (still()) replacePlace(null);
+        }, err => toast(failureSaid(err, 'The collection could not be deleted: the server did not answer.'))));
 }
 
 /** The next PAGE photos of the collection open, appended while its ask is still current: true when they were. */
@@ -277,6 +293,7 @@ export function wireCollections() {
         const kept = { id: reply.id, name: reply.name };
         return reply.favorites ? shareCollection(kept) : shareWithFamily(kept);
     });
+    byId('collections-delete').addEventListener('click', (event) => holdWhileAsked(event.currentTarget, deleteOpen));
     byId('collections-edit').addEventListener('click', () => {
         state.collections.editing = !state.collections.editing;
         editingShown();
