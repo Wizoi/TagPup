@@ -162,6 +162,11 @@ class ACameraMovNoBrowserPlays(HeldClips):
         self.assertEqual(("h264", "aac"), (made.video, made.audio))
         self.assert_a_poster(held.poster)
         self.assertEqual([], self.in_folder())
+        name = self.held_name(candidate)
+        with open(held.playable, "rb") as handle:
+            copy = handle.read()
+        streamed = b"".join(held_clips.span(self.holding, name, True, at, 65536) for at in range(0, len(copy), 65536))
+        self.assertEqual(copy, streamed, "a route streams the copy a piece at a time, holding no handle between")
 
         self.approve(candidate)
         result = self.import_now()
@@ -173,6 +178,7 @@ class ACameraMovNoBrowserPlays(HeldClips):
         # Released with the held file: nothing made of it is left.
         self.assertEqual([], self.made())
         self.assertEqual(held_clips.NOT_HELD, self.ask(candidate, ".MOV").problem)
+        self.assertIsNone(held_clips.span(self.holding, name, True, 0, 65536))
 
 
 class AnOlderFormatClip(HeldClips):

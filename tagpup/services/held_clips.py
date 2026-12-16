@@ -17,7 +17,9 @@ file is named by its hash alone, and what a browser opens is told by the contain
 - `playable`: the path a browser plays, once known: the held file itself when a browser plays it as it is
   (tagpup.files.convertible says, from its codecs: an HEVC phone .MOV plays as it is), else a copy converted to H.264
   and AAC (tagpup.files.clip_convert, the one writer of a clip by ffmpeg); `media_type` the type to send it as;
-  `converted` True for the copy. None while it is worked out or converted, and when the clip cannot be played.
+  `converted` True for the copy. None while it is worked out or converted, and when the clip cannot be played. A route
+  streams it through `span`, a piece at a time, each read inside holding.reading and closed in that call: never a
+  handle of its own, which would hold a release (Windows deletes no file a program has open) until the player let go.
 - `under_way`: the making runs; ask again for more.
 - `problem`: a sentence when something could not be made (it names no file); with `under_way` False and no poster or
   playable, nothing more will come of this file as it is.
@@ -134,6 +136,20 @@ def ask(folder, name, extension, find_ffmpeg, wait=None):
     if wait:
         making.thread.join(wait)
     return making.answer()
+
+
+def span(folder, name, converted, start, length):
+    """`length` bytes from `start` of what a browser plays of the held clip `name` of the holding area `folder` (ask's
+    `playable`: its converted copy when `converted`, else the held file itself), fewer at its end; None when it is no
+    longer held (released meanwhile). Opened, read and closed inside holding.reading in this one call, so a release waits
+    for one read at most. Raises the OSError of the open or the read (FileNotFoundError: no copy made)."""
+    with holding.reading(folder, name) as stop:
+        if stop is None:
+            return None
+        path = holding.made_path(folder, name, holding.PLAYABLE) if converted else holding.path_of(folder, name)
+        with open(path, "rb") as handle:
+            handle.seek(start)
+            return handle.read(length)
 
 
 def running():
