@@ -34,7 +34,7 @@ from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, 
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
                         roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
                         taxonomy_routes, usage_routes, workbench_routes,
-                        album_routes, collections_routes, share_routes)
+                        album_routes, collections_routes, drop_routes, share_routes)
 
 logger = logging.getLogger(__name__)
 requests_log = logging.getLogger(REQUESTS)
@@ -46,12 +46,14 @@ COMMON = "common"
 #: The largest request body the remote door's apps read, in bytes; a larger one is answered 413 by Flask before any
 #: route reads it (#4463), once Waitress has taken it in (MOST_BODY bounds that). The largest a page sends there is a
 #: bulk edit of 5,000 photos named by path: 733 KB of the 5,000 longest paths in the largest library, counted
-#: 2026-12-12 (its 60,403 ids are 412 KB). Nothing is uploaded. This PC's own door reads up to MOST_BODY.
+#: 2026-12-12 (its 60,403 ids are 412 KB). The one upload, a drop link's (tagpup.web.drop_routes), comes in chunks
+#: of at most drop.MOST_CHUNK (1 MiB), below it: a phone's video is many requests, never one larger body. This PC's own
+#: door reads up to MOST_BODY.
 MOST_REMOTE_BODY = 2 * 1024 * 1024
 #: The largest request body the server takes in at all, on either door, in bytes: Waitress answers a larger one 413
 #: before it is spooled (its own default is 1 GiB, spooled to disk before any app runs). Every body a page, the
-#: launcher's hand-over or a provider's sign-in sends is JSON or a form; nothing is uploaded, and the CLI and MCP server
-#: send none. The largest is a bulk edit of 5,000 photos by path, 733 KB in the largest library (counted 2026-12-12);
+#: launcher's hand-over or a provider's sign-in sends is JSON or a form, but a drop link's chunk (at most 1 MiB of a
+#: guest's file, tagpup.services.sources.drop.MOST_CHUNK), and the CLI and MCP server send none. The largest is a bulk edit of 5,000 photos by path, 733 KB in the largest library (counted 2026-12-12);
 #: a whole library of 60,403 photos named by its longest path (224 characters) would be 14 MB. 64 MB is margin above it.
 MOST_BODY = 64 * 1024 * 1024
 #: The remote door's sign-in and welcome pages, beside the apps' pages (web/signin/), served at /signin and /welcome,
@@ -172,11 +174,14 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.register_blueprint(album_routes.routes)
     app.register_blueprint(share_routes.admin)
     if not public:
-        # Connected accounts: this PC's and the private door's, never the public door's (docs/plans/event-gathering.md).
+        # Connected accounts and drop links: this PC's and the private door's, never the public door's
+        # (docs/plans/event-gathering.md).
         app.register_blueprint(connected_routes.routes)
+        app.register_blueprint(drop_routes.admin)
     if door == security.LOCAL_DOOR or public:
         # A public link's page and pictures: at the public door, and at this PC to preview; never the private address.
         app.register_blueprint(share_routes.public)
+        app.register_blueprint(drop_routes.public)
     if public:
         app.register_blueprint(share_routes.robots)
     app.register_blueprint(auth.asking)

@@ -1,0 +1,169 @@
+"""Drop links (docs/plans/event-gathering.md, D1; tagpup.services.sources.drop).
+
+`public`: a guest's, under the public links' path (/s/<token>/drop/...), so what keeps a public link's requests -- the
+token never logged nor its query (share_routes.as_logged), every answer kept by nothing and out of search engines
+(share_routes._dressed), the private door answering /s/ 404 (auth.Door), the passes' cookie (share_routes.give_pass) --
+keeps a drop link's: registered where share_routes.public is (the public door and this PC's), `public` in auth.NEEDS.
+Every answer is JSON, `success` beside it; a refusal `{success: false, error}`, its status the service's: 404 a token
+no link has (UNKNOWN_LIMIT's count) or no such upload, 410 a link closed or past its date, 401 a passcode link without
+its pass (or a wrong passcode), 429 past a limit, 400 a request that cannot be made, 409 a chunk not at the upload's
+offset (`offset` beside it, to go on from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept just now (sent again).
+
+- GET /s/<token>/drop/data: {passcode, closes_at, chunk, most_bytes}, no pass asked.
+- POST /s/<token>/drop/passcode {passcode}: its pass added to the browser's (share_routes.PASS_COOKIE).
+- POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
+- POST /s/<token>/drop/upload {guest, name, size}: {upload, offset, chunk}.
+- POST /s/<token>/drop/chunk?upload=&offset=: the body, raw, the file's bytes at `offset` (its Content-Type ignored):
+  {offset, size, done}, and `new` once whole and taken in.
+- GET /s/<token>/drop/chunk?upload=: {offset, size, done}, where an upload stands.
+A POST at a remote door carries X-TagPup: 1, as every page's does (auth.Door).
+
+`admin`: the admin's JSON, at this PC's door and the private door, never the public one (not registered there; the
+admin is capped there): GET /api/drop (every drop link), POST /api/drop/make {gathering, closes_at, passcode},
+/api/drop/close {gathering}, /api/drop/reopen {gathering, closes_at}.
+"""
+from flask import Blueprint, jsonify, request
+
+from tagpup import config as tagpup_config
+from tagpup.core.result import Refused
+from tagpup.services import share_links
+from tagpup.services.sources import drop
+from tagpup.web import responses, share_routes
+
+public = Blueprint("drop_links", __name__)
+admin = Blueprint("drop_admin", __name__)
+
+#: What a guest's request may raise, and the status of each kind the pages' JSON error does not name.
+_REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
+_LINK_STATUS = ((share_links.Closed, 401), (share_links.TooMany, 429), (share_links.Ended, 410))
+#: Said for a chunk past drop.MOST_CHUNK, before its body is read.
+TOO_LARGE = drop.CHUNK
+
+
+def _refusal(why):
+    for kind, status in _LINK_STATUS:
+        if isinstance(why, kind):
+            return responses.error(status, str(why))
+    return responses.of(why)
+
+
+def _answered(work):
+    try:
+        return jsonify(dict(work(), success=True))
+    except drop.Behind as why:   # a chunk not at the upload's offset: the offset to go on from beside its 409
+        return responses.of(why, offset=why.offset)
+    except _REFUSED as why:
+        return _refusal(why)
+
+
+def _data_folder():
+    return tagpup_config.data_dir()
+
+
+def _link(token, unlocked=True):
+    """The live DropLink `token` opens; with `unlocked`, a passcode link only to a browser holding its pass."""
+    link = drop.lookup(_data_folder(), token, share_routes.asker())
+    if unlocked:
+        share_links.let_in(_data_folder(), link, share_routes.held_passes())
+    return link
+
+
+def _body():
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+@public.get("/s/<token>/drop/data")
+def drop_data(token):
+    """What the guest's page is told: whether a passcode is asked, when the link closes, how files are sent."""
+    return _answered(lambda: drop.about(_link(token, unlocked=False)))
+
+
+@public.post("/s/<token>/drop/passcode")
+def drop_passcode(token):
+    """The link's passcode: right, its pass is added to the browser's; wrong 401, past the tries 429."""
+    try:
+        link = _link(token, unlocked=False)
+        given = share_links.unlock(_data_folder(), link, _body().get("passcode"), share_routes.asker())
+    except _REFUSED as why:
+        return _refusal(why)
+    return share_routes.give_pass(jsonify({"success": True}), given)
+
+
+@public.post("/s/<token>/drop/guest")
+def drop_guest(token):
+    """A guest gives their name: {guest}."""
+    def welcomed():
+        link = _link(token)
+        return drop.welcome(_data_folder(), link, token, _body().get("name"), share_routes.asker())
+    return _answered(welcomed)
+
+
+@public.post("/s/<token>/drop/upload")
+def drop_upload(token):
+    """A file begun: {upload, offset, chunk}."""
+    def begun():
+        link = _link(token)
+        body = _body()
+        return drop.begin(_data_folder(), link, token, body.get("guest"), body.get("name"), body.get("size"),
+                          share_routes.asker())
+    return _answered(begun)
+
+
+def _offset():
+    asked = request.args.get("offset", "")
+    if not (asked.isascii() and asked.isdigit() and len(asked) <= 12):
+        raise Refused(drop.BEHIND)
+    return int(asked)
+
+
+@public.post("/s/<token>/drop/chunk")
+def drop_chunk(token):
+    """The upload's bytes at `offset`, the body raw, read only once the link, its pass and the offset's shape are
+    good: {offset, size, done[, new]}. A body whose length says more than drop.MOST_CHUNK is 413, unread; one sent with
+    no length is read to one byte past it, and refused by the service when longer."""
+    if (request.content_length or 0) > drop.MOST_CHUNK:
+        return responses.error(413, TOO_LARGE)
+
+    def received():
+        link = _link(token)
+        offset = _offset()
+        data = request.stream.read(drop.MOST_CHUNK + 1)
+        return drop.receive(_data_folder(), link, request.args.get("upload"), offset, data, share_routes.asker())
+    return _answered(received)
+
+
+@public.get("/s/<token>/drop/chunk")
+def drop_progress(token):
+    """Where an upload stands: {offset, size, done}."""
+    return _answered(lambda: drop.progress(_data_folder(), _link(token), request.args.get("upload")))
+
+
+@admin.get("/api/drop")
+def drop_links():
+    return _answered(lambda: drop.listed(_data_folder()))
+
+
+@admin.post("/api/drop/make")
+def drop_make():
+    def made():
+        body = _body()
+        return share_routes.addressed(drop.make(_data_folder(), body.get("gathering"), body.get("closes_at"),
+                                                body.get("passcode")))
+    return _answered(made)
+
+
+@admin.post("/api/drop/close")
+def drop_close():
+    def closed():
+        body = _body()
+        return drop.close(_data_folder(), body.get("gathering"))
+    return _answered(closed)
+
+
+@admin.post("/api/drop/reopen")
+def drop_reopen():
+    def reopened():
+        body = _body()
+        return drop.reopen(_data_folder(), body.get("gathering"), body.get("closes_at"))
+    return _answered(reopened)
