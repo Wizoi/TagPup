@@ -23,6 +23,7 @@ import { askNewest, stillNewest } from './common/newest-ask.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { holdWhileAsked } from './common/dialog.js';
 import { icon } from './common/icons.js';
+import { albumsShown } from './common/features.js';
 import { closeSlideshow, openSlideshow } from './common/slideshow.js';
 import { usage } from './common/usage.js';
 import { folderPicture } from './common/recent-folders.js';
@@ -183,6 +184,12 @@ export function leaveAlbums() {
 }
 
 export function wireAlbums() {
+    if (!albumsShown()) {
+        // Hidden (web/common/features.js): no tab, and no screen, so a history entry that names it opens the first one.
+        byId('albums-screen').remove();
+        document.querySelector('#tabs [data-tab="albums"]').remove();
+        return;
+    }
     byId('albums-more').addEventListener('click', (event) => holdWhileAsked(event.currentTarget, showMoreAlbum));
     byId('albums-retry').addEventListener('click', showAlbums);
 }

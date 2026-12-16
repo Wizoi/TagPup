@@ -279,17 +279,38 @@ def zone_named(name):
         raise ValueError("The time zone %r is not one this PC knows." % (name,)) from None
 
 
-def instant_of(value, zone=None):
-    """An EXIF date and time a file holds ("2019:07:14 10:22:31", a fraction and a zone after it or none) as a UTC
-    instant (instant); one holding no zone is read in `zone` (a tzinfo: zone_named's, or a fixed offset), None: this
-    PC's local time. None for a value that is not a date and time."""
+def _parsed(value):
+    """(the naive datetime of an EXIF date and time's wall clock, what follows its seconds and fraction), or None for a
+    value that is not a date and time: none, a date alone, a date of zeros, a day or an hour that does not exist."""
     found = _EXIF_TIME.match(str(value or "").strip())
     if not found:
         return None
     rest = found.group(7).strip()
     rest = rest[rest.index(".") + 1:].lstrip("0123456789") if rest.startswith(".") else rest
     try:
-        when = datetime.datetime(*(int(part) for part in found.groups()[:6]))
+        return datetime.datetime(*(int(part) for part in found.groups()[:6])), rest
+    except (ValueError, OverflowError):
+        return None
+
+
+def wall_clock(value):
+    """An EXIF date and time ("2019:07:14 10:22:31", a fraction and a zone after it or none; date_taken's) as the naive
+    datetime of the wall clock it names, its zone set aside; None for one that is not a date and time
+    ("0000:00:00 00:00:00", "2026:02:30 10:00:00"): such a Date Taken is no date. The one reading of a Date Taken as a
+    time: no caller parses one itself."""
+    parsed = _parsed(value)
+    return parsed[0] if parsed else None
+
+
+def instant_of(value, zone=None):
+    """An EXIF date and time a file holds ("2019:07:14 10:22:31", a fraction and a zone after it or none) as a UTC
+    instant (instant); one holding no zone is read in `zone` (a tzinfo: zone_named's, or a fixed offset), None: this
+    PC's local time. None for a value that is not a date and time."""
+    parsed = _parsed(value)
+    if parsed is None:
+        return None
+    when, rest = parsed
+    try:
         if rest in ("Z", "z"):
             when = when.replace(tzinfo=datetime.timezone.utc)
         elif rest[:1] in ("+", "-") and re.fullmatch(r"[+-]\d\d:?\d\d", rest):

@@ -81,8 +81,9 @@ def as_logged(path):
     return _TOKEN_IN_PATH.sub(r"\1<hidden>", path.split("?", 1)[0])
 
 
-def _address():
-    """The asker's address as the sign-in limits read it (auth.client_address), else the socket's."""
+def asker():
+    """The asker's address as the sign-in limits read it (auth.client_address), else the socket's: a public link's and
+    a drop link's (tagpup.web.drop_routes)."""
     return auth.client_address(request.environ) or request.remote_addr
 
 
@@ -103,8 +104,8 @@ def _refusal(why):
     return reply
 
 
-def _held():
-    """The passes this browser holds, newest first."""
+def held_passes():
+    """The passes this browser holds, newest first: to public links and drop links alike, each good for its own."""
     return [held for held in request.cookies.get(PASS_COOKIE, "").split(".") if held][:MOST_HELD]
 
 
@@ -113,9 +114,9 @@ def _link(token, unlocked=True):
     holding its pass; an album's 401 says it has a door picture (DOOR_HEADER)."""
     link = None
     try:
-        link = share_links.lookup(tagpup_config.data_dir(), token, _address())
+        link = share_links.lookup(tagpup_config.data_dir(), token, asker())
         if unlocked:
-            share_links.let_in(tagpup_config.data_dir(), link, _held())
+            share_links.let_in(tagpup_config.data_dir(), link, held_passes())
         return link, None
     except _REFUSED as why:
         refusal = _refusal(why)
@@ -183,12 +184,16 @@ def shared_passcode(token):
     body = request.get_json(silent=True)
     try:
         given = share_links.unlock(tagpup_config.data_dir(), link, body.get("passcode") if isinstance(body, dict) else None,
-                                   _address())
+                                   asker())
     except _REFUSED as why:
         return _refusal(why)
-    reply = jsonify({"success": True})
+    return give_pass(jsonify({"success": True}), given)
+
+
+def give_pass(reply, given):
+    """`reply` with the pass `given` (share_links.unlock's; None: none) put first among those the browser holds."""
     if given is not None:
-        reply.set_cookie(PASS_COOKIE, ".".join(([given] + _held())[:MOST_HELD]), max_age=share_links.PASS_SECONDS,
+        reply.set_cookie(PASS_COOKIE, ".".join(([given] + held_passes())[:MOST_HELD]), max_age=share_links.PASS_SECONDS,
                          path="/", secure=True, httponly=True, samesite="Lax")
     return reply
 
@@ -198,7 +203,7 @@ def _picture(token, n, small):
     if refusal is not None:
         return refusal
     try:
-        data = share_links.picture(tagpup_config.data_dir(), link, n, _address(), small, request.args.get("v"))
+        data = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"))
     except _REFUSED as why:   # 404 gone, withheld or out of the collection; 409 an album changed; 429; 503 its share asleep
         return _refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
@@ -223,7 +228,7 @@ def shared_door(token):
     if refusal is not None:
         return refusal
     try:
-        data = share_links.door(tagpup_config.data_dir(), link, _address())
+        data = share_links.door(tagpup_config.data_dir(), link, asker())
     except _REFUSED as why:
         return _refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
@@ -237,7 +242,7 @@ def shared_download(token):
     if refusal is not None:
         return refusal
     try:
-        made = share_links.download(tagpup_config.data_dir(), link, _address())
+        made = share_links.download(tagpup_config.data_dir(), link, asker())
     except _REFUSED as why:
         return _refusal(why)
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"

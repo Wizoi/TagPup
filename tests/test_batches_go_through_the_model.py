@@ -41,6 +41,9 @@ BATCHES = {
                              "refused over the cap saying so",
     "/api/faces/unmatch-bulk": "face_assignment.run: one batch (faces with no name to take off touch no photo)",
     "/api/folder/automatch": "face_assignment.run: Re-examine's guesses are one batch",
+    "/api/gather/import": "gather_import.import_approved: one gathering's approved candidates, its photos and its clips each one "
+                          "write_fields (claimed, refused over batches.MAX_BATCH, chunked, stopped by a hand-over); one "
+                          "not written stays approved, said, and Import again carries it on",
     "/api/faces/exclude": "bulk (Exclude selected, Ignore cluster): face_assignment.run, one batch; one face's photo otherwise "
                           "(face_people.write_tags)",
 }

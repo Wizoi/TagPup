@@ -143,6 +143,12 @@ SCENARIOS = {
     "C9": ("media", "A clip in the grid shows its poster frame, its middle frame, kept as a photo's thumbnail is: made once (two cards at once one ffmpeg run, a folder scrolled fast at most three at once), found again by its stamp, made again once renamed or changed, its last poster shown once its file is gone; a clip cut short or a machine with no ffmpeg answered the placeholder and nothing kept, a share asleep one bounded look and no ffmpeg; `thumbs warm` making the posters ahead."),
     "C10": ("media", "A clip's fields are read by the library from its boxes as ExifTool reads them: the shapes live clips hold (a packet with no wrapper, two item lists, headers of zeros, Apple's eng-US keys beside a udta copy) and a title in udta's (c)nam, a clip cut short or holding a box that does not fit read up to it with a sentence, a share that stops answering deciding nothing, a clip over 4 GB read by its headers alone; the camera's make, model and EXIF of each census class and each camera box (CNTH, Canon's uuid, MVTG); nothing written."),
     "C11": ("media", "A folder of clips indexed and a clip's save read take every field the clip reader reads from its boxes, ExifTool reading no clip: a file whose first bytes tell a clip and whose name tells none (a HEIC saved as .jpg) is refused alone, an older format refused with one sentence; each class of the libraries' clips indexed as ExifTool's read recorded it, a save's read sending ExifTool nothing; a share that stops answering mid-index leaves that clip and every later one unread after one wait; a clip the reader cannot read whole, or whose XMP is in RDF's old form, fails alone, saying why, the clips beside it read."),
+    "C12": ("media", "The owner reviews the videos a gathering's senders sent: a phone's HEVC .MOV and an .MP4 show a "
+            "poster and play as they are, the first ask answered at once; a camera's .MOV no browser plays is "
+            "converted into the holding area, never the event folder, and the import copies the original, what was "
+            "made of it removed with it; a clip cut short is said once and not read again at every ask; two asks at "
+            "once make one conversion; a clip let go while it converts has its ffmpeg stopped and nothing made of it "
+            "left."),
     "V1": ("views", "A view lists each photo once, in the owner's order, with its count; a clip by its XMP date first, then its QuickTime one, a date of zeros no date; under the Photos / Videos filter its photos or its clips alone, the source's whole count beside."),
     "V2": ("views", "A typed search ANDs its words and ranks nothing."),
     "V3": ("views", "Suggest, and the analyse-only run, from start to end: a folder's photos and its clips, a clip offered tags alone (its frames read when it has no vector, why it could not be said on its entry and tried again), Apply All patching a held clip's XMP in place and Undo taking it off, a clip only looked at kept nowhere and left unwritten beside the photos written."),
@@ -445,6 +451,15 @@ SCENARIOS = {
             "fetched again takes nothing in twice; a token expiring mid-fetch is refreshed; two sources sending one photo "
             "make a duplicate; a source removed while fetched stops after its item; approve, then import, lands the "
             "photo in the event folder with its sender."),
+    "I40": ("apps", "A gathering's fetch meets a service that fails and each source stops alone, said: a download cut "
+            "off part way stops its source for Fetch again while the next is fetched; a photo whose Date Taken is no "
+            "date is dated by the service; the library away while a cut-off fetch is checked is said and the sources "
+            "go on; a source removed while its service is away is not written over; an error no one foresaw stops "
+            "its own source alone."),
+    "I41": ("apps", "The owner makes a drop link for an event's gathering; guests at the public door give their names "
+            "and send photos and a video in chunks, one cut off and resumed from where it stopped, two at once; a "
+            "link closed mid-upload keeps none of it; a file named .jpg that is no photo is refused; a passcode "
+            "guessed too often locks the guesser; the admin's routes are not served at the public door."),
     "I37": ("apps", "A stranger opens an album's link: published unlisted or with a passcode it has one live link; a "
             "photo hidden after publishing drops at once, a folder's new photo appears, an item past the end is 404; its "
             "page is the album's words and item numbers, never a person, a name, a path or an id; unpublished or back to "
@@ -549,6 +564,7 @@ _SCENARIO_FILES = {
     "C9": "test_a_clip_shows_its_poster",
     "C10": "test_a_clips_fields_read_from_its_boxes",
     "C11": "test_an_index_reads_a_clips_fields_from_its_boxes",
+    "C12": "test_a_held_clip_shown_and_played_in_review",
     "I1": "scenario-switching-library-mid-folder",
     "I2": "scenario-write-through-a-server-update test_server_drain",
     "I3": "test_install_app test_install_hands_over test_launcher_hands_over",
@@ -587,8 +603,10 @@ _SCENARIO_FILES = {
             "scenario-opening-a-public-link"),
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "I37": "test_a_stranger_opens_an_albums_link",
-    "I38": "test_connecting_accounts",
+    "I38": "test_connecting_accounts scenario-connecting-accounts",
     "I39": "test_a_gathering_fetched_reviewed_and_imported",
+    "I40": "test_a_gathering_fetch_stops_and_says_why",
+    "I41": "test_a_guest_drops_files_into_a_gathering",
     "P1": "test_people_by_id_at_once",
     "P2": (
         "test_a_cropped_picture_gets_new_faces test_bulk_faces_and_tags test_cluster_faces_on_a_crowded_library test_clustering_meets_naming "
@@ -898,6 +916,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_a_held_clip_shown_and_played_in_review "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
@@ -990,7 +1009,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_the_phone_review_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_the_phone_review_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

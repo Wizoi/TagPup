@@ -32,7 +32,7 @@ const VIEWER = { success: true, this_pc: false, display_name: "Wren Holloway", r
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 
 let opened = null;
-async function open(t, { library = "birch-lane", hash = "#albums", me = null, listed = LISTED } = {}) {
+async function open(t, { library = "birch-lane", hash = "#albums", me = null, listed = LISTED, albums = true } = {}) {
   opened = null;
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane", "rowan-st"] })
@@ -42,7 +42,10 @@ async function open(t, { library = "birch-lane", hash = "#albums", me = null, li
     .on(/\/api\/albums(\?|$)/, listed)
     .on("/api/library/cards", (url) => ({ cards: asked(url, "ids").split(",").map(Number).map(card) }));
   if (me) server.on(/\/api\/me(\?|$)/, me);
-  const before = (window) => window.localStorage.setItem("tagpup.library", library);
+  const before = (window) => {
+    window.localStorage.setItem("tagpup.library", library);
+    if (albums) window.localStorage.setItem("tagpup.albums", "shown");
+  };
   const ctx = await loadApp("tagpup", { t, url: `http://localhost:8090/${library}/${hash}`, server, before });
   await flush(ctx.window, 10);
   const page = ctx.document.getElementById("albums-page");
@@ -53,6 +56,13 @@ async function open(t, { library = "birch-lane", hash = "#albums", me = null, li
 }
 
 describe("Albums, the page", () => {
+  test("hidden in a browser that has not turned them on: no rail entry, and #albums opens nothing and asks nothing", async (t) => {
+    const ctx = await open(t, { albums: false });
+    assert.equal(ctx.page.hidden, true);
+    assert.equal(ctx.document.querySelector('.rail [data-rail="albums"]'), null);
+    assert.deepEqual(ctx.server.urls().filter((u) => /\/api\/albums/.test(u)), []);
+  });
+
   test("the band names the library; the newest album is the feature; drafts, then the shelves in order", async (t) => {
     const ctx = await open(t);
     assert.equal(ctx.page.hidden, false);

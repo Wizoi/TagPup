@@ -2290,6 +2290,12 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     border: 1px solid var(--border-color);
 }
 
+/* At Today's top while Albums are hidden (mobile-account.js): after its menu, in the row. */
+.today-top .albums-account {
+    position: static;
+    flex: none;
+}
+
 .albums-account.hidden,
 .albums-screen.album-open .albums-account,
 .albums-screen.album-open > #albums-home {

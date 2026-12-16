@@ -14,17 +14,31 @@ A held file is copied into a library folder by `copy_into`: to a part beside its
 photo), hashed as it is written and checked against the held name, flushed, then renamed to its target, which is never
 overwritten. A copy that fails part way -- a share that stops answering -- leaves no file at the target.
 
+What is made of a held file for the review -- a clip's poster and the copy a browser plays (tagpup.services.held_clips)
+-- is the held file's: kept in `made/` under its name (made_path), never in a library folder, and removed with it. A
+read of a held file that runs a while (ffmpeg's, for that poster and copy) is made inside `reading`, which hands it a
+stop. `released` stops every such read of the names it is given, refuses new ones while it is held, and waits for them
+to end (Windows will not delete a file a program has open) for RELEASE_WAIT seconds at most: it is entered after the
+gather file's transaction that let the files go has committed, so nothing waits behind a read, and `remove` runs inside
+it, for the names whose reads ended. So a clip released while it is converted ends its conversion, and nothing made of it
+is left. A read that has not ended by then, another program holding the file open (`remove` raises the OSError Windows
+gives), or a crash between that commit and `remove` leaves the file in holding: the sweep of the held files no candidate
+wants (held_names, tagpup.services.gather_import.swept) removes it, at the end of every release and as the server starts.
+
 Every look here is at the holding area, a folder of this PC's under the home, or at the import's own part file; the
 read of a file in a library folder (hash_of) is the shares owner's, bounded (tagpup.files.shares.file_pieces).
 """
+import contextlib
 import hashlib
 import os
 import re
+import threading
 import time
 import uuid
 from typing import NamedTuple
 
-from tagpup.files import shares
+from tagpup.core import paths
+from tagpup.files import clip_convert, shares
 
 #: The subfolder of the holding area that arrivals are written in until they are whole.
 PARTS = "parts"
@@ -35,7 +49,21 @@ PART_STALE = 24 * 60 * 60
 #: How much is read and written at once.
 PIECE = 1 << 20
 
+#: The subfolder of the holding area that what is made of a held file is kept in (made_path).
+MADE = "made"
+#: What a held clip's poster and its playable copy are named with, after the held file's name.
+POSTER = ".jpg"
+PLAYABLE = ".mp4"
+
 _HELD_NAME = re.compile(r"\A[0-9a-f]{64}\Z")
+
+_reads = threading.Condition()
+_reading = {}       # (paths.key of a holding area, held name): [the stop Event of each read of it under way]
+_removing = {}      # the same keys: how many `released` hold them
+
+#: Seconds `released` waits, at most, for the reads it stopped to end: a conversion ends at its next progress line, a
+#: poster or ffprobe within a quarter of a second, a check of a converted copy's length within its own deadline.
+RELEASE_WAIT = 10
 
 
 class Part(NamedTuple):
@@ -75,6 +103,12 @@ def receive(folder, stream):
     return Part(part, digest.hexdigest(), size)
 
 
+def start_of(part, size):
+    """The first `size` bytes of `part` (receive's), fewer for a smaller file: what tells its format by its bytes."""
+    with open(part.path, "rb") as handle:
+        return handle.read(size)
+
+
 def claim(folder, part):
     """Hold `part` (receive's) under its hash in `folder`: renamed whole, or dropped when the same bytes are held
     already. The held name. Safe to run twice (a write of the gather file run again): a part claimed already is held.
@@ -99,13 +133,109 @@ def drop(path):
         pass
 
 
+@contextlib.contextmanager
+def released(folder, names, wait=None):
+    """Stop every read under way (reading) of the held files `names` of `folder`, and refuse new ones while this is
+    held: it yields the names whose reads all ended within `wait` seconds (RELEASE_WAIT when None), which `remove` may
+    remove inside it; the others are still read (see the module). Entered outside any transaction: it waits."""
+    keys = {name: (paths.key(folder), name) for name in set(names)}
+    with _reads:
+        for key in keys.values():
+            _removing[key] = _removing.get(key, 0) + 1
+            for stop in _reading.get(key, ()):
+                stop.set()
+        _reads.wait_for(lambda: not any(_reading.get(key) for key in keys.values()),
+                        timeout=RELEASE_WAIT if wait is None else wait)
+        ended = sorted(name for name, key in keys.items() if not _reading.get(key))
+    try:
+        yield ended
+    finally:
+        with _reads:
+            for key in keys.values():
+                _removing[key] -= 1
+                if not _removing[key]:
+                    del _removing[key]
+            _reads.notify_all()
+
+
+def held_names(folder):
+    """The names of the files held in the holding area `folder`, sorted: neither its parts nor what is made of them. None
+    when nothing was ever held there (no folder)."""
+    try:
+        entries = list(os.scandir(folder))   # unbounded: the holding area, a folder of this PC's under the home
+    except FileNotFoundError:
+        return []
+    return sorted(entry.name for entry in entries if _HELD_NAME.match(entry.name) and entry.is_file())
+
+
 def remove(folder, name):
-    """Remove the held file `name` from `folder`: True when it was there."""
+    """Remove the held file `name` from `folder`, and what was made of it (made_path), inside `released` once it said
+    its reads ended: True when the held file was there. Raises the OSError of a removal that failed (a program of
+    another process holding it open), what was made of it removed first."""
+    made = made_path(folder, name, PLAYABLE)
+    for path in (made_path(folder, name, POSTER), made_path(folder, name, POSTER) + PART_SUFFIX, made,
+                 clip_convert.temp_of(made)):
+        drop(path)
     try:
         os.remove(path_of(folder, name))
     except FileNotFoundError:
         return False
     return True
+
+
+def made_path(folder, name, suffix):
+    """Where what is made of the held file `name` of `folder` is kept: `made/<name><suffix>` (POSTER, PLAYABLE). Raises
+    ValueError for a name that is not a held file's."""
+    return os.path.join(folder, MADE, os.path.basename(path_of(folder, name)) + suffix)
+
+
+def is_made(path):
+    """Is the file made_path named there?"""
+    return os.path.isfile(path)   # unbounded: the holding area, a folder of this PC's under the home
+
+
+@contextlib.contextmanager
+def reading(folder, name):
+    """A read of the held file `name` of `folder` that runs a while, made inside this: it yields a threading.Event that
+    `released` sets to stop it (the read ends soon after; released waits for it, a while), or None when the file is not
+    held, or is being released: then nothing is to be read. The `made/` folder is there for it to write in."""
+    key = (paths.key(folder), name)
+    stop = threading.Event()
+    with _reads:
+        held = key not in _removing and os.path.isfile(path_of(folder, name))   # unbounded: the holding area
+        if held:
+            _reading.setdefault(key, []).append(stop)
+    if not held:
+        yield None
+        return
+    try:
+        os.makedirs(os.path.join(folder, MADE), exist_ok=True)
+        yield stop
+    finally:
+        with _reads:
+            _reading[key].remove(stop)
+            if not _reading[key]:
+                del _reading[key]
+            _reads.notify_all()
+
+
+def keep_made(path, data):
+    """Keep `data` (bytes) at `path` (made_path's) whole: written to a part beside it, flushed, renamed over it."""
+    part = path + PART_SUFFIX
+    try:
+        with open(part, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(part, path)
+    except BaseException:
+        drop(part)
+        raise
+
+
+def keep_made_file(source, path):
+    """Put the file at `source`, a temp made beside `path` (made_path's) and flushed by its maker, in place at `path`."""
+    os.replace(source, path)
 
 
 def _clear_stale(parts):

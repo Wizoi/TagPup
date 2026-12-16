@@ -454,8 +454,8 @@ describe("Publish as album on a folder", () => {
   afterEach(() => assert.deepEqual(pageErrors(), [], "the page raised an error"));
   const FOLDER = "D:\\Pictures\\2024\\Christmas";
 
-  async function publishView(t, names) {
-    const ctx = await loadViewPage(t, { search: `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1` });
+  async function publishView(t, names, shown = true) {
+    const ctx = await loadViewPage(t, { search: `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1`, before: shown ? (window) => window.localStorage.setItem("tagpup.albums", "shown") : undefined });
     ctx.server.first(LIST, () => ({ shared: [], collections: names.map((name, at) => ({ id: at + 1, name, holding: 0 })) }));
     ctx.server.first("/api/collections/create", (url, body) => ({ id: 9, name: body.name, changed: 1 }));
     ctx.server.first("/api/collections/delete", { id: 9, changed: 1 });
@@ -490,5 +490,10 @@ describe("Publish as album on a folder", () => {
     second.item.click();
     await second.settle(200);
     assert.deepEqual(calls(second, "create").map((call) => call.body), [{ name: "Christmas (2024) 2" }]);
+  });
+
+  test("not offered in a browser that has not turned Albums on", async (t) => {
+    const ctx = await publishView(t, ["Kite days"], false);
+    assert.equal(ctx.item.classList.contains("hidden"), true);
   });
 });

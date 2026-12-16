@@ -3,7 +3,7 @@
    halves of the screen let clicks through only where its actions are. */
 .photo-menu { position: relative; display: inline-flex; pointer-events: auto; }
 .photo-menu-button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
-    border: 1px solid var(--border-color); border-radius: 50%; background: var(--bg-tertiary); color: var(--text-primary);
+    border: 1px solid var(--border-color); border-radius: var(--radius-pill); background: var(--bg-tertiary); color: var(--text-primary);
     cursor: pointer; }
 .photo-menu-button:hover, .photo-menu-button[aria-expanded="true"] { border-color: var(--accent); }
 .photo-menu-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; min-width: 220px; padding: 4px;
