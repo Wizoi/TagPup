@@ -100,8 +100,10 @@ class _Making:
         return all(holding.is_made(path) for path in (self.poster, self.playable) if path)
 
     def answer(self):
-        return HeldClip(self.poster, self.playable, self.media_type, self.converted,
-                        self.thread is not None and self.thread.is_alive(), self.problem)
+        """What it made so far. Whether it runs is read first: an answer read as it ends says what it ended with, never
+        the fields from before its end beside "not under way"."""
+        under_way = self.thread is not None and self.thread.is_alive()
+        return HeldClip(self.poster, self.playable, self.media_type, self.converted, under_way, self.problem)
 
 
 _lock = threading.Lock()

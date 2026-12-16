@@ -130,6 +130,23 @@ class APhoneMovAndAnMp4(HeldClips):
         self.assertIsNotNone(later.playable)
 
 
+class AnAskAsItsMakingEnds(unittest.TestCase):
+
+    def test_it_answers_what_the_making_ended_with(self):
+        making = held_clips._Making()
+
+        class Ending:   # the making ends between the answer's reads
+            def is_alive(self):
+                making.playable, making.media_type = "made.mp4", "video/mp4"
+                return False
+        making.thread = Ending()
+
+        answered = making.answer()
+
+        self.assertEqual(("made.mp4", False), (answered.playable, answered.under_way),
+                         "never 'nothing more will come' with nothing made")
+
+
 class ACameraMovNoBrowserPlays(HeldClips):
 
     def test_it_is_converted_into_the_holding_area_and_the_import_copies_the_original(self):
