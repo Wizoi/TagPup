@@ -1,0 +1,675 @@
+"""A guest drops files into a gathering (Integration, I41; docs/plans/event-gathering.md, D1): the owner makes a drop link
+for an event's gathering at this PC, and guests open it at the public door on their phones, give their names and send
+photos and a video in chunks. A file cut off part way goes on from where it stopped; two guests send at once; a link
+closed while a file is under way refuses its next chunk and keeps none of it; a file named .jpg that is no photo is
+refused, and a PNG named .jpg is taken as the PNG it is; a passcode guessed too often locks the guesser out, and nothing
+is sent without it; the admin's routes are not served at the public door. Each in a home of its own through Flask's test
+client; fictional names only.
+"""
+import base64
+import collections
+import datetime
+import hashlib
+import hmac
+import io
+import os
+import struct
+import sys
+import unittest
+import zlib
+from unittest import mock
+
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
+from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
+
+from tagpup.services import gather_import, link_tokens, share_links  # noqa: E402
+from tagpup.services.sources import drop  # noqa: E402
+from tagpup.store import gather  # noqa: E402
+from tagpup.web import security, share_routes  # noqa: E402
+
+PHONE = {"X-Forwarded-For": "203.0.113.40", "X-TagPup": "1"}
+OTHER_PHONE = {"X-Forwarded-For": "198.51.100.23", "X-TagPup": "1"}
+SMALL_CHUNK = 4096
+GB = 1024 ** 3
+Usage = collections.namedtuple("Usage", "total used free")
+#: What an admin might type as a link's passcode: make takes none, it makes one (the main session's decision, 2026-12-15).
+TYPED = "lantern-glow"
+
+
+def jpeg(colour, side=200):
+    out = io.BytesIO()
+    Image.effect_noise((side, side), 60).convert("RGB").save(out, format="JPEG", quality=95)
+    return out.getvalue()[:2] + bytes([0xFF, 0xFE, 0, 5]) + bytes([colour, 1, 2]) + out.getvalue()[2:]
+
+
+def png():
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), (10, 200, 30)).save(out, format="PNG")
+    return out.getvalue()
+
+
+def box(kind, body=b""):
+    return (8 + len(body)).to_bytes(4, "big") + kind + body
+
+
+def mp4(brand=b"isom\x00\x00\x02\x00isomiso2mp41"):
+    """A clip as a phone writes one: its brand, its movie box with its header and a track, its media."""
+    return (box(b"ftyp", brand) + box(b"moov", box(b"mvhd", bytes(100)) + box(b"trak", box(b"tkhd", bytes(84))))
+            + box(b"mdat", bytes(3000)))
+
+
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+class CountedReads:
+    """A file opened by drop.kind_of, its reads counted: a whole file's check reads a bounded number of times."""
+    reads = 0
+
+    def __init__(self, path, mode):
+        self.handle = open(path, mode)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *problem):
+        self.handle.close()
+
+    def seek(self, *where):
+        return self.handle.seek(*where)
+
+    def tell(self):
+        return self.handle.tell()
+
+    def read(self, *count):
+        CountedReads.reads += 1
+        return self.handle.read(*count)
+
+
+def tiff(width, length):
+    """A TIFF as a scanner writes one, little-endian: its first IFD's entries, ImageWidth (256) and ImageLength (257)
+    among them unless given as None, then its strip."""
+    entries = [(256, 4, width), (257, 4, length), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 0), (277, 3, 1),
+               (278, 4, length or 1), (279, 4, 16)]
+    entries = [entry for entry in entries if entry[2] is not None]
+    strip = 8 + 2 + 12 * len(entries) + 4
+    table = b"".join(struct.pack("<HHII", tag, kind, 1, strip if tag == 273 else value) for tag, kind, value in entries)
+    return b"II*\x00\x08\x00\x00\x00" + struct.pack("<H", len(entries)) + table + bytes(4) + bytes(16)
+
+
+def heic():
+    """A box file with no movie: an iPhone's photo, which the library does not take."""
+    return box(b"ftyp", b"heic\x00\x00\x00\x00mif1heic") + box(b"meta", b"\x00" * 40) + box(b"mdat", b"\x00" * 200)
+
+
+def soon(days=7):
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class AGuestDrops(RemoteDoor):
+    def setUp(self):
+        super().setUp()
+        self.public = self.app(public=True).test_client()
+        self.local = self.app(door=security.LOCAL_DOOR).test_client()
+        self.gather_path = gather.file_in(self.home.data)
+        self.gathering = gather.write(self.gather_path, lambda conn: gather.add_gathering(
+            conn, "library.db", "Events/Lakeside picnic", "2026-07-04T15:00:00Z", "2026-07-04T23:00:00Z",
+            "America/Chicago", ("drop",), self.admin, "2026-07-01T09:00:00Z"))
+        # Small chunks, so a photo is many; and as many a second as the test sends (the limit is a test of its own).
+        for name, value in (("MOST_CHUNK", SMALL_CHUNK), ("CHUNKS_PER_ADDRESS", drop.accounts.Limit(10 ** 6, 1.0, 0.0)),
+                            ("CHUNKS_PER_LINK", drop.accounts.Limit(10 ** 6, 1.0, 0.0))):
+            patched = mock.patch.object(drop, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    # ---- the admin's ----
+
+    def admin_post(self, path, body, client=None, base_url=LOCAL):
+        reply = (client or self.local).post(path, base_url=base_url, headers=SIGNED, json=body)
+        return reply.status_code, reply.get_json()
+
+    def link(self, unlocked=True, **body):
+        """A new link's token, its passcode the one make gave (kept in self.passcodes); `unlocked`, its pass held by the
+        first phone."""
+        status, made = self.admin_post("/api/drop/make", dict({"gathering": self.gathering, "closes_at": soon()}, **body))
+        self.assertEqual(200, status, made)
+        self.passcodes = dict(getattr(self, "passcodes", {}), **{made["token"]: made["passcode"]})
+        if unlocked:
+            self.unlock(made["token"])
+        return made["token"]
+
+    def unlock(self, token, passcode=None, headers=PHONE, client=None):
+        passcode = self.passcodes[token] if passcode is None else passcode
+        status, told = self.ask("POST", token, "passcode", headers, client, json={"passcode": passcode})
+        self.assertEqual(200, status, told)
+
+    # ---- the guest's ----
+
+    def ask(self, method, token, rest, headers=PHONE, client=None, **kwargs):
+        reply = (client or self.public).open("/s/%s/drop/%s" % (token, rest), method=method, base_url=REMOTE,
+                                             headers=headers, **kwargs)
+        return reply.status_code, reply.get_json()
+
+    def guest(self, token, name, headers=PHONE, client=None):
+        status, told = self.ask("POST", token, "guest", headers, client, json={"name": name})
+        self.assertEqual(200, status, told)
+        return told["guest"]
+
+    def begin(self, token, guest, name, data, headers=PHONE, client=None):
+        status, told = self.ask("POST", token, "upload", headers, client,
+                                json={"guest": guest, "name": name, "size": len(data)})
+        self.assertEqual((200, 0), (status, told.get("offset")), told)
+        return told["upload"]
+
+    def chunk(self, token, upload, offset, data, headers=PHONE, client=None):
+        return self.ask("POST", token, "chunk?upload=%s&offset=%d" % (upload, offset), headers, client, data=data,
+                        content_type="text/plain")
+
+    def send(self, token, guest, name, data, headers=PHONE, client=None):
+        upload = self.begin(token, guest, name, data, headers, client)
+        offset, told = 0, None
+        while offset < len(data):
+            status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK], headers, client)
+            self.assertEqual(200, status, told)
+            offset = told["offset"]
+        return told
+
+    def candidates(self):
+        return gather.read(self.gather_path, lambda cursor: cursor.execute(
+            "SELECT c.contributor_id, k.display_name, c.kind, c.original_name, c.size FROM candidates c"
+            " JOIN contributors k ON k.id = c.contributor_id WHERE c.gathering_id = ? ORDER BY c.id",
+            (self.gathering,)).fetchall(), [])
+
+    def unfinished(self):
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        return sorted(name for name in os.listdir(folder) if name.endswith((drop.PART, drop.META))) \
+            if os.path.isdir(folder) else []
+
+    def test_a_guest_sends_three_photos_and_a_clip_one_cut_off_and_resumed(self):
+        token = self.link()
+        status, told = self.ask("GET", token, "data")
+        self.assertEqual((200, True, SMALL_CHUNK), (status, told["passcode"], told["chunk"]), told)
+        self.assertEqual({"success", "passcode", "closes_at", "chunk", "most_bytes"}, set(told),
+                         "nothing of the gathering, its folder or its library")
+        guest = self.guest(token, "Marta Quillfeather")
+        first, second, third, clip = jpeg(1), jpeg(2, 400), jpeg(3), mp4()
+        self.assertGreater(len(second), 3 * SMALL_CHUNK, "the cut-off photo is many chunks")
+        self.assertTrue(self.send(token, guest, "IMG_0101.JPG", first)["done"])
+        upload = self.begin(token, guest, "IMG_0102.jpg", second)
+        self.assertEqual(200, self.chunk(token, upload, 0, second[:SMALL_CHUNK])[0])
+        self.assertEqual(200, self.chunk(token, upload, SMALL_CHUNK, second[SMALL_CHUNK:2 * SMALL_CHUNK])[0])
+        self.assertEqual([], self.candidates()[1:], "nothing of a file is taken in before it is whole")
+        # The phone lost its signal after sending the third part; the page asks where it stands and resends from there.
+        status, told = self.chunk(token, upload, SMALL_CHUNK, second[SMALL_CHUNK:2 * SMALL_CHUNK])
+        self.assertEqual((409, 2 * SMALL_CHUNK), (status, told["offset"]), "a part sent again is never written twice")
+        status, told = self.ask("GET", token, "chunk?upload=" + upload)
+        self.assertEqual((200, 2 * SMALL_CHUNK, len(second), False), (status, told["offset"], told["size"], told["done"]))
+        offset = told["offset"]
+        while offset < len(second):
+            status, told = self.chunk(token, upload, offset, second[offset:offset + SMALL_CHUNK])
+            self.assertEqual(200, status, told)
+            offset = told["offset"]
+        self.assertEqual((True, True), (told["done"], told["new"]))
+        status, again = self.chunk(token, upload, len(second), b"")
+        self.assertEqual((200, True, False), (status, again["done"], again["new"]), "a finish asked again is taken once")
+        self.send(token, guest, "IMG_0103.jpeg", third)
+        self.send(token, guest, "clip", clip)
+        self.assertEqual([("photo", "IMG_0101.JPG", len(first)), ("photo", "IMG_0102.jpg", len(second)),
+                          ("photo", "IMG_0103.jpeg", len(third)), ("video", "clip.mp4", len(clip))],
+                         [row[2:] for row in self.candidates()], "a clip sent with no ending is named for what its bytes are")
+        self.assertEqual({"Marta Quillfeather"}, {row[1] for row in self.candidates()})
+        self.assertEqual([], self.unfinished(), "no part is left behind")
+        held = os.listdir(gather_import.holding_folder(self.gather_path))
+        self.assertEqual(4, len([name for name in held if len(name) == 64]))
+        logged = share_routes.as_logged("/s/%s/drop/chunk?upload=%s&offset=0" % (token, upload))
+        self.assertNotIn(token, logged)
+        self.assertNotIn(upload, logged)
+
+    def test_two_guests_send_at_once_each_credited_with_their_own(self):
+        token = self.link()
+        other = self.app(public=True).test_client()
+        self.unlock(token, headers=OTHER_PHONE, client=other)
+        marta = self.guest(token, "Marta Quillfeather")
+        jonah = self.guest(token, "Jonah Brindlewood", OTHER_PHONE, other)
+        shared, hers, his = jpeg(7, 300), jpeg(8), jpeg(9)
+        hers_up = self.begin(token, marta, "IMG_2001.jpg", shared)
+        his_up = self.begin(token, jonah, "PXL_3001.jpg", shared, OTHER_PHONE, other)
+        offset = 0
+        while offset < len(shared):
+            piece = shared[offset:offset + SMALL_CHUNK]
+            self.assertEqual(200, self.chunk(token, hers_up, offset, piece)[0])
+            self.assertEqual(200, self.chunk(token, his_up, offset, piece, OTHER_PHONE, other)[0])
+            offset += len(piece)
+        self.send(token, marta, "IMG_2002.jpg", hers)
+        self.send(token, jonah, "PXL_3002.jpg", his, OTHER_PHONE, other)
+        status, stolen = self.ask("POST", token, "upload", json={"guest": jonah[:-1] + ("A" if jonah[-1] != "A" else "B"),
+                                                                 "name": "x.jpg", "size": 10})
+        self.assertEqual((400, drop.WHO_FIRST), (status, stolen["error"]), "a guest word not given here begins nothing")
+        rows = self.candidates()
+        self.assertEqual(2, len({row[0] for row in rows}))
+        self.assertEqual({"Marta Quillfeather": ["IMG_2001.jpg", "IMG_2002.jpg"],
+                          "Jonah Brindlewood": ["PXL_3001.jpg", "PXL_3002.jpg"]},
+                         {name: [row[3] for row in rows if row[1] == name] for name in {row[1] for row in rows}},
+                         "each guest's same photo is a candidate of their own, for the duplicate check to stack")
+
+    def test_a_guest_cannot_make_another_contributors_word_from_the_link(self):
+        """Every guest holds the token: a guest word made from it (the reviewer's attack) begins nothing, for another
+        guest, a contributor of another gathering or of another source, or none; a word made under the home's own key
+        begins nothing either for a contributor who is not this gathering's drop guest."""
+        token = self.link()
+        marta = self.guest(token, "Marta Quillfeather")
+        elsewhere = gather.write(self.gather_path, lambda conn: gather.add_gathering(
+            conn, "library.db", "Events/Harbour fair", "2026-08-01T15:00:00Z", "2026-08-01T23:00:00Z",
+            "America/Chicago", ("drop",), self.admin, "2026-07-01T09:00:00Z"))
+        other_gathering, by_google = gather.write(self.gather_path, lambda conn: (
+            gather.add_contributor(conn, elsewhere, "Ida Marchbank", "drop", "2026-07-01T09:00:00Z"),
+            gather.add_contributor(conn, self.gathering, "Jonah Brindlewood", "google", "2026-07-01T09:00:00Z")))
+
+        def from_token(contributor_id):
+            digest = hmac.new(token.encode("ascii"), b"drop guest %d" % contributor_id, hashlib.sha256).digest()
+            return "%d.%s" % (contributor_id, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii"))
+        photo = jpeg(11)
+        for contributor_id in (int(marta.split(".")[0]), other_gathering, by_google, 999999):
+            status, told = self.ask("POST", token, "upload", json={"guest": from_token(contributor_id), "name": "x.jpg",
+                                                                   "size": len(photo)})
+            self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), contributor_id)
+        # The word's own message, under each key a guest holds: the token, its hash, their own word's MAC.
+        nell = int(self.guest(token, "Nell Ashgrove").split(".")[0])
+        said = b"drop guest %d %d %s" % (self.gathering, nell, link_tokens.hash_of(token).encode("ascii"))
+        for key in (token.encode("ascii"), link_tokens.hash_of(token).encode("ascii"), marta.split(".")[1].encode("ascii"),
+                    base64.urlsafe_b64decode(marta.split(".")[1] + "=")):
+            digest = hmac.new(key, said, hashlib.sha256).digest()
+            word = "%d.%s" % (nell, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii"))
+            status, told = self.ask("POST", token, "upload", json={"guest": word, "name": "x.jpg", "size": len(photo)})
+            self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), key)
+        secret = share_links.home_secret(self.home.data)
+        for contributor_id in (other_gathering, by_google, 999999):
+            word = "%d.%s" % (contributor_id, drop._mac(secret, token, self.gathering, contributor_id))
+            status, told = self.ask("POST", token, "upload", json={"guest": word, "name": "x.jpg", "size": len(photo)})
+            self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), contributor_id)
+        self.assertEqual([], self.unfinished(), "nothing begun")
+        self.send(token, marta, "IMG_8001.jpg", photo)
+        self.assertEqual([("Marta Quillfeather", "IMG_8001.jpg")], [row[1::2] for row in self.candidates()])
+        again = self.link()
+        status, told = self.ask("POST", again, "upload", json={"guest": marta, "name": "x.jpg", "size": len(photo)})
+        self.assertEqual((400, drop.WHO_FIRST), (status, told["error"]), "a word dies with its link's token")
+
+    def test_a_link_closed_mid_upload_refuses_the_next_chunk_and_keeps_nothing(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(4, 300)
+        upload = self.begin(token, guest, "IMG_4001.jpg", photo)
+        self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+        self.assertEqual(2, len(self.unfinished()))
+        status, closed = self.admin_post("/api/drop/close", {"gathering": self.gathering})
+        self.assertEqual((200, 1, 1), (status, closed["changed"], closed["removed"]), closed)
+        self.assertEqual([], self.unfinished(), "closing removes what was under way")
+        status, told = self.chunk(token, upload, SMALL_CHUNK, photo[SMALL_CHUNK:2 * SMALL_CHUNK])
+        self.assertEqual(410, status, told)
+        for rest, method in (("data", "GET"), ("guest", "POST"), ("upload", "POST")):
+            self.assertEqual(410, self.ask(method, token, rest, json={"name": "Jonah Brindlewood"})[0], rest)
+        self.assertEqual([], self.candidates())
+        self.assertEqual([], self.unfinished())
+        status, listed = self.local.get("/api/drop", base_url=LOCAL).status_code, \
+            self.local.get("/api/drop", base_url=LOCAL).get_json()
+        self.assertEqual((200, False, 1), (status, listed["links"][0]["live"], listed["links"][0]["guests"]))
+        self.assertEqual(200, self.admin_post("/api/drop/reopen", {"gathering": self.gathering})[0])
+        self.assertEqual(200, self.ask("GET", token, "data")[0], "reopened under the same address")
+        self.unlock(token)
+        self.assertEqual(404, self.chunk(token, upload, SMALL_CHUNK, photo[SMALL_CHUNK:2 * SMALL_CHUNK])[0],
+                         "the upload cut off by the close begins again")
+        later = self.link()
+        self.assertEqual(404, self.ask("GET", token, "data")[0], "a link made again: the old address opens nothing")
+        self.assertEqual(200, self.ask("GET", later, "data")[0])
+
+    def test_a_file_named_jpg_that_is_no_photo_is_refused_and_a_png_named_jpg_is_taken_as_a_png(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        for name, data in (("beach.jpg", b"MZ\x90\x00 this is a program " * 50), ("IMG_5001.HEIC", heic()),
+                           ("IMG_5002.jpg", jpeg(5)[:200])):
+            upload = self.begin(token, guest, name, data)
+            status, told = self.chunk(token, upload, 0, data)
+            self.assertEqual((400, drop.NOT_TAKEN), (status, told["error"]), name)
+            self.assertEqual([], self.unfinished(), "a refused file is removed")
+        self.assertEqual([], self.candidates())
+        self.send(token, guest, "sunset.jpg", png())
+        self.assertEqual([("photo", "sunset.png")], [row[2:4] for row in self.candidates()],
+                         "its kind and name are its bytes', never its name's or its Content-Type's")
+
+    def test_a_file_is_taken_by_a_header_that_decodes_and_refused_by_one_that_does_not(self):
+        """The reviewer's files: each is refused with NOT_TAKEN and removed; a photo, a PNG, a TIFF sent as .tif, a MOV
+        and an MP4 whole are taken."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        whole, signature, tiff_head = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
+        ftyp = box(b"ftyp", b"isom\x00\x00\x00\x00isom")
+        frame = whole.index(b"\xff\xc0")
+        over_the_cap = whole[:frame + 5] + struct.pack(">HH", 15812, 15812) + whole[frame + 9:]   # 250,019,344 pixels
+        refused = {
+            "png signature only.png": signature,
+            "png of 60000 by 60000.png": signature + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 8, 2, 0, 0, 0))
+            + png_chunk(b"IDAT", zlib.compress(bytes(100000))) + png_chunk(b"IEND", b""),
+            "png with no end.png": png()[:-12],
+            "png whose header's crc is wrong.png": png()[:29] + bytes([png()[29] ^ 1]) + png()[30:],
+            "jpeg of more than the pixel cap.jpg": over_the_cap,
+            "soi only.jpg": b"\xff\xd8\xff\xe0" + bytes(20),
+            "jpeg cut after its scan began.jpg": whole[:len(whole) // 2],
+            "tiff with no ifd.tif": tiff_head + bytes(100),
+            "raw over a tiff.cr2": tiff_head + bytes(100),
+            "tiff of 60000 by 60000.tif": tiff(60000, 60000),
+            "tiff with no width.tif": tiff(None, 20),
+            "tiff with no length.tif": tiff(30, None),
+            "clip of size 0 boxes.mp4": ftyp + bytes(4) + b"moov",
+            "clip of a box past the end.mp4": ftyp + b"\x00\x00\x00\x01moov" + struct.pack(">Q", 2 ** 62) + bytes(64),
+            "clip of 4-byte boxes.mp4": ftyp + b"\x00\x00\x00\x04moov" * 50,
+            "clip whose movie runs past its end.mp4": ftyp + struct.pack(">I", 10 ** 6) + b"moov" + bytes(64),
+            "clip whose movie is garbage.mp4": ftyp + box(b"moov", b"\xff" * 300),
+            "clip with no track.mp4": ftyp + box(b"moov", box(b"udta")) + box(b"free") * 2000,
+            "heic.heic": heic(),
+            "heic with a movie.heic": box(b"ftyp", b"heic\x00\x00\x00\x00mif1heic") + box(b"moov", box(b"trak"))
+            + box(b"mdat", bytes(100)),
+            "heif sequence.mp4": mp4(b"msf1\x00\x00\x00\x00msf1hevc"),
+            "program.jpg": b"MZ" + bytes(200),
+            "zip.mp4": b"PK\x03\x04" + bytes(200),
+            "one byte.jpg": b"\xff",
+        }
+        for name, data in refused.items():
+            upload = self.begin(token, guest, name, data)
+            status, told = self.chunk(token, upload, 0, data[:SMALL_CHUNK])
+            offset = told.get("offset", 0) if status == 200 else None
+            while status == 200 and offset < len(data):
+                status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK])
+                offset = told.get("offset")
+            self.assertEqual((400, drop.NOT_TAKEN), (status, told.get("error")), name)
+        self.assertEqual([], self.unfinished(), "a refused file is removed")
+        self.assertEqual([], self.candidates())
+        out = io.BytesIO()
+        Image.new("RGB", (30, 20), (40, 50, 60)).save(out, format="TIFF")
+        for name, data in (("IMG_9001.jpg", whole), ("IMG_9002.png", png()), ("scan.tif", out.getvalue()),
+                           ("scan of 250 MP.tiff", tiff(25000, 10000)),
+                           ("MVI_9003.mp4", mp4()), ("IMG_9004.mov", mp4(b"qt  \x00\x00\x00\x00qt  "))):
+            self.assertTrue(self.send(token, guest, name, data)["done"], name)
+        self.assertEqual(["photo", "photo", "photo", "photo", "video", "video"], [row[2] for row in self.candidates()])
+
+    def test_a_file_of_a_million_tiny_boxes_is_told_in_a_few_reads(self):
+        """A stranger's file is never walked box by box or segment by segment: its check reads it a bounded number
+        of times, whatever it holds (the reviewer's boxes.py took minutes and gigabytes)."""
+        ftyp, track = box(b"ftyp", b"isom\x00\x00\x00\x00isom"), box(b"trak", box(b"tkhd", bytes(84)))
+        tiny = 1024 * 1024 // 8
+        files = {
+            "boxes after its movie.mp4": (ftyp + box(b"moov", track) + box(b"free") * tiny, "video"),
+            "boxes before its movie.mp4": (ftyp + box(b"free") * tiny + box(b"moov", track), None),
+            "boxes inside its movie.mp4": (ftyp + box(b"moov", box(b"free") * tiny + track), None),
+            "segments before its scan.jpg": (b"\xff\xd8" + b"\xff\xfe\x00\x02" * (tiny * 2) + jpeg(13)[2:], None),
+        }
+        folder = os.path.join(self.home.data, "checked")
+        os.makedirs(folder)
+        for name, (data, kind) in files.items():
+            path = os.path.join(folder, name)
+            with open(path, "wb") as out:
+                out.write(data)
+            CountedReads.reads = 0
+            with mock.patch.object(drop, "open", CountedReads, create=True):
+                found = drop.kind_of(path, name)
+            self.assertEqual(kind, found and found[0], name)
+            self.assertLess(CountedReads.reads, drop.MOST_SEGMENTS + 4 * drop.MOST_BOXES + 50, name)
+
+    def test_the_disk_is_never_filled_by_the_uploads_open_or_a_links_total(self):
+        """Every open upload claims the rest of its part and the copy taken into holding: begins past the free space
+        (less ROOM) are refused, and so is a chunk once something else filled the disk (its part kept, to go on from);
+        a link holds at most MOST_HELD; a file is at most 2 GB."""
+        self.assertEqual((2 * GB, 10, 40 * GB, 2 * GB), (drop.MOST_FILE, drop.MOST_OPEN, drop.MOST_HELD, drop.ROOM))
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        free = [5 * GB]
+        with mock.patch.object(drop.shutil, "disk_usage", lambda folder: Usage(10 * GB, 0, free[0])):
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "MVI_1.mp4", "size": GB})
+            self.assertEqual(200, status, told)
+            first = told["upload"]
+            for size in (GB, int(0.6 * GB)):
+                status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "MVI_2.mp4", "size": size})
+                self.assertEqual((400, drop.NO_ROOM), (status, told.get("error")), "two claims and ROOM are past 5 GB")
+            self.assertEqual(200, self.chunk(token, first, 0, b"\x00" * 100)[0])
+            free[0] = int(3.5 * GB)
+            status, told = self.chunk(token, first, 100, b"\x00" * 100)
+            self.assertEqual((503, drop.NO_ROOM), (status, told.get("error")),
+                             "something else filled the disk: Unavailable, the chunk to be sent again")
+            free[0] = 5 * GB
+            self.assertEqual((200, 200), (self.chunk(token, first, 100, b"\x00" * 100)[0],
+                                          self.ask("GET", token, "chunk?upload=" + first)[0]), "its part was kept")
+        status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "huge.mov", "size": 2 * GB + 1})
+        self.assertEqual((400, drop.TOO_BIG), (status, told["error"]))
+        self.assertEqual(200, self.admin_post("/api/drop/close", {"gathering": self.gathering})[0])
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(14)
+        with mock.patch.object(drop, "MOST_HELD", 2 * len(photo) + 10):
+            self.send(token, guest, "IMG_1401.jpg", photo)
+            self.begin(token, guest, "IMG_1402.jpg", photo)
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_1403.jpg", "size": 20})
+            self.assertEqual((400, drop.HELD_FULL), (status, told.get("error")), "taken in, open and asked for")
+
+    def test_idle_begins_hold_a_link_a_quarter_hour_and_one_guest_never_all_of_it(self):
+        """The reviewer's lockout: begins with no chunk sent. One guest holds at most OPEN_A_GUEST uploads open, one
+        address OPEN_AN_ADDRESS, the link MOST_OPEN, each place counted and claimed under one lock; an upload no chunk
+        has reached for a quarter of an hour is freed, so another guest begins."""
+        self.assertEqual((10, 3, 3, 15 * 60), (drop.MOST_OPEN, drop.OPEN_A_GUEST, drop.OPEN_AN_ADDRESS,
+                                               drop.PARTIAL_SECONDS))
+        token = self.link()
+        phones = [{"X-Forwarded-For": "203.0.113.%d" % number, "X-TagPup": "1"} for number in range(50, 55)]
+        guests = [self.guest(token, name, phone) for name, phone in zip(
+            ("Ilse Brandwick", "Oskar Fennimore", "Pia Lattimer", "Rufus Hollin", "Sabine Orrell"), phones)]
+        written = drop._write_whole
+        under_lock = []
+
+        def write(path, value):
+            under_lock.append(drop._begin_guard.locked())
+            return written(path, value)
+
+        def begun(guest, phone, number):
+            status, told = self.ask("POST", token, "upload", phone, json={"guest": guest, "name": "IMG_%d.jpg" % number,
+                                                                          "size": 1})
+            return status, told.get("error")
+        with mock.patch.object(drop, "_write_whole", write):
+            for number in range(drop.OPEN_A_GUEST):
+                self.assertEqual((200, None), begun(guests[0], phones[0], number))
+            self.assertEqual((429, drop.SENDING), begun(guests[0], phones[0], 3), "a fourth from one guest")
+            self.assertEqual((429, drop.SENDING), begun(guests[0], phones[1], 4), "nor from another address")
+            other = self.guest(token, "Tobias Wrenfield", phones[0])
+            self.assertEqual((429, drop.SENDING), begun(other, phones[0], 5), "nor another guest at the same address")
+            for at in (1, 2, 3):
+                for number in range(drop.OPEN_A_GUEST if at < 3 else 1):
+                    self.assertEqual((200, None), begun(guests[at], phones[at], 10 * at + number))
+            self.assertEqual(drop.MOST_OPEN, len([name for name in self.unfinished() if name.endswith(drop.META)]))
+            self.assertEqual((429, drop.BUSY), begun(guests[4], phones[4], 50), "the link's places are all held")
+        self.assertEqual([True] * drop.MOST_OPEN, under_lock, "two begins at once never both take the last place")
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (idle, idle))
+        self.assertEqual((200, None), begun(guests[4], phones[4], 51), "a quarter of an hour later the places are free")
+        self.assertEqual(1, len(self.unfinished()), "the idle uploads were removed, their claims with them")
+        self.assertEqual((200, None), begun(guests[0], phones[0], 52), "and the guest who held them may send again")
+
+    def test_a_name_sent_keeps_no_unshown_character(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        for name in (chr(0x202E) + "gpj.exe", "IMG" + chr(13) + chr(10) + "_0001.jpg", chr(0x200B) + "IMG_0002.jpg"):
+            self.send(token, guest, name, jpeg(len(name)))
+        self.assertEqual(["gpj.jpg", "IMG_0001.jpg", "IMG_0002.jpg"], [row[3] for row in self.candidates()],
+                         "a right-to-left override, a line break or a zero-width space is not kept")
+        status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": chr(0x202E) + chr(7), "size": 10})
+        self.assertEqual((400, drop.NAME), (status, told["error"]), "a name of nothing shown is none")
+
+    def test_a_part_held_open_by_another_program_is_left_for_the_sweep(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(15)
+        upload = self.begin(token, guest, "IMG_1501.jpg", photo)
+        self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
+        removed = os.remove
+
+        def held_open(path):
+            if path.endswith(drop.PART):
+                raise PermissionError(32, "The process cannot access the file", path)
+            return removed(path)
+        with mock.patch.object(drop.os, "remove", held_open), self.assertLogs(drop.logger, "WARNING") as logged:
+            status, closed = self.admin_post("/api/drop/close", {"gathering": self.gathering})
+        self.assertEqual((200, 1), (status, closed["changed"]), "a part held open does not fail the close")
+        self.assertIn("left for the sweep", logged.output[0])
+        self.assertNotIn(upload, " ".join(logged.output), "an upload's id is its capability: never logged")
+        self.assertEqual([upload + drop.PART], self.unfinished())
+        drop.sweep(self.home.data)
+        self.assertEqual([upload + drop.PART], self.unfinished(), "a part touched today is kept")
+        with mock.patch.object(drop, "PARTIAL_SECONDS", -1):
+            drop.sweep(self.home.data)
+        self.assertEqual([], self.unfinished(), "the sweep removes it once the program lets go")
+
+    def test_the_sweep_removes_an_upload_left_idle(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(16)
+        left = self.begin(token, guest, "IMG_1601.jpg", photo)
+        self.assertEqual(200, self.chunk(token, left, 0, photo[:SMALL_CHUNK])[0])
+        self.send(token, guest, "IMG_1602.jpg", jpeg(17))
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (idle, idle))
+        status, listed = self.local.get("/api/drop", base_url=LOCAL).status_code, \
+            self.local.get("/api/drop", base_url=LOCAL).get_json()
+        self.assertEqual((200, 0), (status, listed["links"][0]["uploading"]), "the list sweeps first")
+        self.assertEqual([], os.listdir(folder), "the unfinished upload and the finished one's note")
+        self.assertEqual(404, self.ask("GET", token, "chunk?upload=" + left)[0])
+
+    def test_a_guests_requests_of_every_shape_the_door_and_the_limits(self):
+        token = self.link()
+        private = self.app().test_client()
+        for method, rest in (("GET", "data"), ("POST", "guest")):
+            reply = private.open("/s/%s/drop/%s" % (token, rest), method=method, base_url=REMOTE, headers=PHONE,
+                                 json={"name": "Marta Quillfeather"})
+            self.assertEqual(404, reply.status_code, "the private door has no /s/, a real token's neither")
+        status, told = self.ask("POST", token, "guest", {"X-Forwarded-For": PHONE["X-Forwarded-For"]},
+                                json={"name": "Marta Quillfeather"})
+        self.assertEqual(403, status, "a POST at the public door without X-TagPup is no page's")
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(18)
+        upload = self.begin(token, guest, "IMG_1801.jpg", photo)
+        for offset in ("-1", "1e2", "0x10", chr(0x661), "9" * 13, ""):
+            reply = self.public.post("/s/%s/drop/chunk" % token, query_string={"upload": upload, "offset": offset},
+                                     base_url=REMOTE, headers=PHONE, data=b"zz")
+            self.assertEqual(400, reply.status_code, ascii(offset))
+        status, told = self.chunk(token, upload, 5, photo[5:10])
+        self.assertEqual((409, 0), (status, told["offset"]), "a part ahead of the file goes on from where it is")
+        for bad in ("../../x", "a" * 24 + "/..", "", "A" * 23):
+            self.assertEqual(404, self.ask("GET", token, "chunk", query_string={"upload": bad})[0], bad)
+        offset = 0
+        while len(photo) - offset > SMALL_CHUNK:
+            offset = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])[1]["offset"]
+        status, told = self.chunk(token, upload, offset, photo[offset:] + b"over")
+        self.assertEqual((400, drop.PAST_END), (status, told["error"]))
+        for size in (True, -1, 0, 1.5, "10", None, 10 ** 30):
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "a.jpg", "size": size})
+            self.assertEqual(400, status, repr(size))
+        with mock.patch.object(drop, "UPLOADS_PER_ADDRESS", drop.accounts.Limit(2, 3600.0, 0.0)):
+            self.begin(token, guest, "IMG_1802.jpg", photo)
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "b.jpg", "size": 10})
+            self.assertEqual((429, share_links.TOO_MANY), (status, told["error"]), "uploads begun from one address")
+        with mock.patch.object(drop, "CHUNKS_PER_ADDRESS", drop.accounts.Limit(2, 1.0, 0.0)):
+            self.ask("GET", token, "chunk?upload=" + upload)
+            codes = [self.chunk(token, upload, offset, b"")[0] for _ in range(3)]
+            self.assertEqual(429, codes[-1], "chunks sent from one address in a second")
+
+    def test_a_passcode_guessed_too_often_locks_the_guesser_and_nothing_is_sent_without_it(self):
+        token = self.link(unlocked=False)
+        self.assertTrue(self.ask("GET", token, "data")[1]["passcode"])
+        status, told = self.ask("POST", token, "guest", json={"name": "Marta Quillfeather"})
+        self.assertEqual((401, share_links.NEEDS_PASSCODE), (status, told["error"]))
+        guesser = self.app(public=True).test_client()
+        for _ in range(share_links.PASSCODE_LIMIT.failures):
+            status, told = self.ask("POST", token, "passcode", OTHER_PHONE, guesser,
+                                    json={"passcode": self.passcodes[token][:-1]})
+            self.assertEqual((401, share_links.WRONG_PASSCODE), (status, told["error"]))
+        status, told = self.ask("POST", token, "passcode", OTHER_PHONE, guesser,
+                                json={"passcode": self.passcodes[token]})
+        self.assertEqual((429, share_links.TOO_MANY), (status, told["error"]), "locked, even the right one")
+        self.assertEqual(200, self.ask("POST", token, "passcode", json={"passcode": self.passcodes[token]})[0],
+                         "a relative at another address is not locked out by a stranger's guesses")
+        guest = self.guest(token, "Marta Quillfeather")
+        upload = self.begin(token, guest, "IMG_6001.jpg", jpeg(6))
+        status, _told = self.chunk(token, upload, 0, b"\xff\xd8\xff" * 10, OTHER_PHONE, guesser)
+        self.assertEqual(401, status, "a chunk without the pass is refused before a byte is kept")
+        self.assertEqual([upload + drop.META], self.unfinished(), "no byte of it kept")
+
+    def test_every_link_has_a_passcode_made_for_it_and_lives_a_month_at_most(self):
+        """The admin types no passcode: make makes one of 12 characters none of which reads as another, given once for
+        the admin to copy; one typed is no passcode of the link."""
+        self.assertFalse(set(drop.PASSCODE_ALPHABET) & set("0Oo1lI"), "no character that reads as another")
+        status, made = self.admin_post("/api/drop/make", {"gathering": self.gathering, "closes_at": soon(),
+                                                          "passcode": TYPED})
+        self.assertEqual(200, status, made)
+        code = made["passcode"]
+        self.assertEqual(12, len(code))
+        self.assertLessEqual(set(code), set(drop.PASSCODE_ALPHABET))
+        self.assertEqual(401, self.ask("POST", made["token"], "passcode", json={"passcode": TYPED})[0],
+                         "a passcode typed is not the link's")
+        self.unlock(made["token"], code)
+        again = self.admin_post("/api/drop/make", {"gathering": self.gathering, "closes_at": soon()})[1]
+        self.assertNotEqual(code, again["passcode"], "a link made again has a passcode of its own")
+        status, listed = self.local.get("/api/drop", base_url=LOCAL).status_code, \
+            self.local.get("/api/drop", base_url=LOCAL).get_json()
+        self.assertNotIn(again["passcode"], str(listed), "the passcode is given once, never listed")
+        status, told = self.admin_post("/api/drop/make", {"gathering": self.gathering,
+                                                          "closes_at": soon(drop.MOST_DAYS + 1)})
+        self.assertEqual(400, status, "past a month")
+        self.assertEqual(30, drop.MOST_DAYS)
+        self.link(closes_at=soon(drop.MOST_DAYS - 1))
+        # A link written with no passcode (as no make writes now) opens nothing: it fails closed.
+        token = self.link()
+        gather.write(self.gather_path, lambda conn: conn.execute(
+            "UPDATE gatherings SET drop_passcode_hash = NULL WHERE id = ?", (self.gathering,)))
+        for method, rest in (("GET", "data"), ("POST", "guest")):
+            self.assertEqual(410, self.ask(method, token, rest, json={"name": "Marta Quillfeather"})[0], rest)
+
+    def test_the_admins_routes_are_not_served_at_the_public_door(self):
+        self.link()
+        stranger = self.public
+        self.assertNotEqual(200, stranger.get("/api/drop", base_url=REMOTE).status_code)
+        self.assertNotEqual(200, stranger.post("/api/drop/make", base_url=REMOTE, headers=SIGNED,
+                                               json={"gathering": self.gathering, "closes_at": soon()}).status_code)
+        admin_there, _reply = self.signed_in("warden", app=self.app(public=True))
+        for method, path in (("GET", "/api/drop"), ("POST", "/api/drop/make"), ("POST", "/api/drop/close"),
+                             ("POST", "/api/drop/reopen")):
+            reply = admin_there.open(path, method=method, base_url=REMOTE, headers=SIGNED,
+                                     json={"gathering": self.gathering, "closes_at": soon()})
+            self.assertIn(reply.status_code, (403, 404), path)
+        private, _reply = self.signed_in("warden")
+        self.assertEqual(200, private.get("/api/drop", base_url=REMOTE).status_code, "the private door's admin lists them")
+        viewer, _reply = self.signed_in("wren")
+        self.assertEqual(403, viewer.get("/api/drop", base_url=REMOTE).status_code)
+        self.assertEqual(404, self.public.get("/s/%s/drop/data" % ("A" * 43), base_url=REMOTE,
+                                              headers=PHONE).status_code)
+        self.assertNotEqual(200, self.app().test_client().get("/s/%s/drop/data" % ("A" * 43), base_url=REMOTE,
+                                                              headers=PHONE).status_code, "the private door has no /s/")
+
+    def test_limits_a_chunk_too_large_and_a_file_past_the_cap(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "huge.mov",
+                                                               "size": drop.MOST_FILE + 1})
+        self.assertEqual((400, drop.TOO_BIG), (status, told["error"]))
+        upload = self.begin(token, guest, "IMG_7001.jpg", jpeg(7))
+        self.assertEqual(413, self.chunk(token, upload, 0, b"x" * (SMALL_CHUNK + 1))[0])
+        self.assertEqual([], [name for name in self.unfinished() if name.endswith(drop.PART)])
+        with mock.patch.object(drop, "GUESTS_PER_ADDRESS", drop.accounts.Limit(3, 3600.0, 0.0)):
+            for name in ("Ana Pell", "Ben Corrow"):
+                self.guest(token, name)
+            status, _told = self.ask("POST", token, "guest", json={"name": "Cal Fenwick"})
+            self.assertEqual(429, status)
+
+
+if __name__ == "__main__":
+    unittest.main()
