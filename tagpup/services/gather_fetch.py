@@ -33,7 +33,8 @@ An item answered otherwise (a 404: gone at the service) is counted, the rest tak
 Fetch again lists it from the start and tries the missed ones again. Google's 400 is "not finished picking" only as its
 FAILED_PRECONDITION; another is a session Google refuses. A OneDrive next page's link that ran out lists the folder from
 its start again, once a run. Whatever else stops a source stops it alone (_stopped_by). Nothing is changed at Google or
-Microsoft.
+Microsoft, but a Picker session fetched whole, its done kept in its row, is deleted at Google (gatherings.end_session),
+best effort and said in the log only: one killed before that runs out at Google by itself.
 """
 import contextlib
 import logging
@@ -210,6 +211,8 @@ class _Run:
         self.cursor.update(state=state, said=said)
         with contextlib.suppress(_SourceStopped):   # removed, or started over: its row is not this run's to write
             self.keep()
+            if state == store.DONE and self.source == "google_picker":
+                gatherings.end_session(self.data_folder, self.account_id, self.cursor["session"])
         return True
 
     def _still(self):

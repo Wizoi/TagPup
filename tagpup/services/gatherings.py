@@ -9,6 +9,7 @@ raises Refused with its sentence. A folder is named by its path and kept in its 
 """
 import datetime
 import json
+import logging
 import os
 from typing import NamedTuple, Optional
 
@@ -16,9 +17,12 @@ from tagpup.core import dates, paths, validation
 from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import holding, images, shares, thumbs
 from tagpup.services import connected_accounts, gather_import, held_clips, photos
+from tagpup.services.sources import google_picker
 from tagpup.store import db, folders, gather, gather_imports
 from tagpup.store import gather_review as store
 from tagpup.store import roots as store_roots
+
+logger = logging.getLogger(__name__)
 
 NO_SUCH = "That gathering is not there any more."
 NOT_HELD = "The folder is not one of the library's: add it to the library first."
@@ -47,6 +51,13 @@ NOT_PENDING = ("This candidate's tags, title and caption no longer change: only 
                "not yet being imported, does.")
 #: The service of the connection each source reads through.
 SERVICE_OF = {"google_picker": connected_accounts.GOOGLE, "onedrive": connected_accounts.MICROSOFT}
+SIGN_IN_AGAIN = "Google refused this account's sign-in: sign it in again under Connected accounts, then pick again."
+NO_PICKER = "Google would not open its picker for this account (it answered %d): sign it in again under Connected accounts."
+NO_SESSION = "Google answered with no picker to open"
+
+
+class SignInAgain(Exception):
+    """The connection needs signing in again before Google is asked: its sentence (never a token)."""
 
 
 def gather_path(data_folder):
@@ -371,11 +382,7 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
     if source in PICKS:
         if not isinstance(where, str) or not where:
             raise Refused("Name the %s to fetch." % ("Picker session" if source == "google_picker" else "folder"))
-        shown = next((row for row in connected_accounts.listed(data_folder) if row["id"] == account_id), None)
-        if shown is None or shown["status"] == gather.REMOVED:
-            raise Refused(NO_CONNECTION)
-        if shown["service"] != SERVICE_OF[source]:
-            raise Refused(WRONG_SERVICE % connected_accounts.LABELS[SERVICE_OF[source]])
+        shown = _connection(data_folder, source, account_id)
         who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where}
     elif source == "takeout":
         if not isinstance(parts, list) or not parts or not all(isinstance(part, str) for part in parts):
@@ -400,6 +407,79 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
         store.put_source(conn, gathering_id, source, account_id, kept, _now())
         return _source_shown(source, account_id, dict(kept, updated_at=_now()))
     return gather.write(gather_path, work)
+
+
+def _connection(data_folder, source, account_id):
+    """The shown row of the connection `account_id` a `source` reads through; Refused for one not there, removed, or
+    of the other service."""
+    shown = next((row for row in connected_accounts.listed(data_folder) if row["id"] == account_id), None)
+    if shown is None or shown["status"] == gather.REMOVED:
+        raise Refused(NO_CONNECTION)
+    if shown["service"] != SERVICE_OF[source]:
+        raise Refused(WRONG_SERVICE % connected_accounts.LABELS[SERVICE_OF[source]])
+    return shown
+
+
+def picker_session(library, data_folder, gathering_id, account_id, fetching=lambda gathering_id: False):
+    """A new Google Picker session asked for with the connection `account_id`'s token and added as the gathering's
+    google_picker source in the same call (add_source: a second press starts that source over with the new session):
+    {"session", "picker_uri", "poll_after"} for the page, which opens the picker in a new tab. Its fetch is Fetch's,
+    once the person has picked. Refused (nothing asked of Google) for a gathering finished, a connection not there or
+    of the other service; SignInAgain when the connection needs signing in again, or Google refuses its token twice
+    (then marked so); Unavailable when Google does not answer. A session made and then not added (the gathering
+    finished, or that source being fetched meanwhile) is deleted at Google, best effort."""
+    _connection(data_folder, "google_picker", account_id)
+    if gather.read(gather.file_in(data_folder), lambda conn: open_row(conn, library, gathering_id)) is None:
+        raise NotFound(NO_SUCH)
+    token = _token(data_folder, account_id)
+    status, answer = google_picker.open_session(token)
+    if status == 401:
+        token = _token(data_folder, account_id, refused=token)
+        status, answer = google_picker.open_session(token)
+        if status == 401:
+            connected_accounts.refused_by_service(data_folder, account_id)
+            raise SignInAgain(SIGN_IN_AGAIN)
+    if status == 429:
+        raise Unavailable("Google asked TagPup to wait")
+    if status != 200:
+        raise Refused(NO_PICKER % status)
+    made = google_picker.session_of(answer)
+    if made is None:
+        raise Unavailable(NO_SESSION)
+    session, picker_uri, poll_after = made
+    try:
+        add_source(library, data_folder, gathering_id, "google_picker", account_id, where=session, fetching=fetching)
+    except Exception:   # not added: the session made for it is not left at Google
+        end_session(data_folder, account_id, session)
+        raise
+    return {"session": session, "picker_uri": picker_uri, "poll_after": poll_after}
+
+
+def _token(data_folder, account_id, refused=None):
+    """The connection's token to ask Google with; SignInAgain when it needs signing in again (marked so), Refused when
+    it gives none otherwise (its client not set here) or is gone."""
+    try:
+        return connected_accounts.access_token(data_folder, account_id, refused=refused)
+    except NotFound:
+        raise Refused(NO_CONNECTION) from None
+    except connected_accounts.NotUsable as why:
+        shown = next((row for row in connected_accounts.listed(data_folder) if row["id"] == account_id), None)
+        if shown is not None and shown["status"] == gather.NEEDS_SIGN_IN:
+            raise SignInAgain(str(why)) from None
+        raise Refused(str(why)) from None
+
+
+def end_session(data_folder, account_id, session):
+    """The Picker session `session` deleted at Google, best effort: what happened is said in the log only (one left
+    there runs out by itself). True when Google said it was deleted."""
+    try:
+        status, _answer = google_picker.end_session(session, connected_accounts.access_token(data_folder, account_id))
+    except Exception as e:   # best effort: whatever stops it is the log's, never the caller's
+        logger.info("A Picker session was not deleted at Google: %s", type(e).__name__)
+        return False
+    if status not in (200, 204):
+        logger.info("A Picker session was not deleted at Google: it answered %d", status)
+    return status in (200, 204)
 
 
 def remove_source(library, data_folder, gathering_id, source, account_id):
