@@ -4,8 +4,8 @@
 Its schema has a version (PRAGMA user_version), made whole by the first write that finds the file without one, in that
 write's IMMEDIATE transaction: two processes making it make it once; the folder is made then too. A read of a file that
 is not there, or of one with no schema yet (a first write that raised leaves one, rolled back), answers `nothing`
-(nothing kept yet). A file of an older version is brought up to this one by its `upgrades`, each step's additions in
-one IMMEDIATE transaction under the write lock (as the accounts file's): by the first write, or by a read that finds it
+(nothing kept yet). A file of an older version is brought up to this one by its `upgrades`, each step (it may add
+tables and columns, or remake a table) in one IMMEDIATE transaction under the write lock (as the accounts file's): by the first write, or by a read that finds it
 older, which writes that once and reads after; of two processes at once one upgrades and the other finds it done. A
 file of a newer version (an older app beside a newer one), or one that cannot be read or written,
 raises Unavailable with a sentence naming the file; a rule of the schema a write's work broke (a unique index, a

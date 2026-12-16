@@ -1,7 +1,8 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
 a library's gatherings made, listed and read, the review queue, approve and reject, a candidate's tags, title and
 caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture;
-a Google Picker session made for a gathering (G2).
+a OneDrive connection's folders, for the owner to choose one (tagpup.services.sources.onedrive.folders); a Google
+Picker session made for a gathering (G2).
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN), in the library the URL
 names: never the public door, which this blueprint is not registered on (tagpup.web.app). A Takeout's parts are paths of
@@ -17,6 +18,7 @@ from tagpup.core.result import Refused
 from tagpup.jobs import gather_fetch as fetch_job
 from tagpup.services import gather_clusters, gather_import, gatherings
 from tagpup.services import photos as photo_actions
+from tagpup.services.sources import onedrive
 from tagpup.web import auth, responses, state
 
 routes = Blueprint("gather", __name__)
@@ -29,6 +31,8 @@ HELD_SECONDS = 86400
 def _answered(work):
     try:
         return jsonify(dict(work(), success=True))
+    except gatherings.AlreadyGathering as why:   # the folder's open gathering beside its 409, so the page opens it
+        return responses.of(why, gathering=why.gathering)
     except responses.ANSWERED as why:
         return responses.of(why)
 
@@ -177,6 +181,14 @@ def gather_suggestions():
                                                      _int(request.args.get("id"))))
 
 
+@routes.get("/api/gather/onedrive/folders")
+def gather_onedrive_folders():
+    """A OneDrive folder's own folders and how many photos and videos it holds; `folder` is an item's reference, never
+    a path ("" the drive's root)."""
+    return _answered(lambda: onedrive.folders(_data(), _int(request.args.get("account")),
+                                              request.args.get("folder", "")))
+
+
 @routes.post("/api/gather/sources/add")
 def gather_source_add():
     def added():
@@ -186,7 +198,7 @@ def gather_source_add():
         shown = gatherings.add_source(
             library, _data(), gathering_id, source, account_id=_int(body.get("account"), 0),
             where=body.get("session") if source == "google_picker" else body.get("folder"),
-            fetching=fetch_job.FETCHER.fetching)
+            fetching=fetch_job.FETCHER.fetching, folder_name=body.get("folder_name", ""))
         return dict(_fetch(library, gathering_id), source=shown)
     return _answered(added)
 
@@ -200,10 +212,7 @@ def gather_google_session():
         body = _body()
         return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
                                          _int(body.get("account"), 0), fetching=fetch_job.FETCHER.fetching)
-    try:
-        return _answered(made)
-    except gatherings.SignInAgain as why:
-        return responses.error(409, str(why), sign_in_again=True)
+    return _answered(made)
 
 
 @routes.post("/api/gather/sources/takeout")
@@ -222,7 +231,7 @@ def gather_source_remove():
     def removed():
         body = _body()
         return {"changed": gatherings.remove_source(state.require(), _data(), _int(body.get("id")), body.get("source"),
-                                                    _int(body.get("account"), 0))}
+                                                    _int(body.get("account"), 0), body.get("folder", ""))}
     return _answered(removed)
 
 

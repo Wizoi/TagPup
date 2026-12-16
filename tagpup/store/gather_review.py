@@ -2,8 +2,8 @@
 F5): the gatherings of a library, one with its senders and sources, its review queue by filter, and each source's
 cursor. Each function is handed a connection of gather.read or gather.write, never opens one.
 
-A source added to a gathering is its row of `source_cursors`, by source and gathering and the connection it reads
-through (0: a Takeout): its `cursor` a JSON object of where it goes on from (a Picker session and the page under way, a
+A source added to a gathering is its row of `source_cursors`, by source and gathering, the connection it reads
+through (0: a Takeout) and its place (a OneDrive folder's reference; "" its Camera Roll by date and every other's): its `cursor` a JSON object of where it goes on from (a Picker session and the page under way, a
 OneDrive folder and its next link, a Takeout's parts), its sender (`contributor`), its state and counts. Removing the
 source deletes the row; the fetch reads the row before each item, so one removed stops there.
 """
@@ -154,48 +154,55 @@ def arrived(conn, candidate_id, taken_at, taken_from, compressed):
 #: The cursor's stamp of the start it belongs to (put_source): a fetch of an earlier start writes nothing over a later.
 STARTED = "started"
 
+def open_of_folder(conn, library, folder):
+    """The id of the library's unfinished gathering of `folder` (its row form), or None."""
+    row = conn.execute("SELECT id FROM gatherings WHERE library = ? AND folder = ? AND finished_at IS NULL"
+                       " ORDER BY id LIMIT 1", (library, folder)).fetchone()
+    return row[0] if row else None
+
+
 def sources(conn, gathering_id):
-    """{(source, account_id): the cursor's dict, with `updated_at`} of the gathering's sources."""
-    return {(source, account_id): dict(json.loads(cursor), updated_at=updated_at)
-            for source, account_id, cursor, updated_at in conn.execute(
-                "SELECT source, account_id, cursor, updated_at FROM source_cursors WHERE gathering_id = ?"
-                " ORDER BY source, account_id", (gathering_id,))}
+    """{(source, account_id, place): the cursor's dict, with `updated_at`} of the gathering's sources."""
+    return {(source, account_id, place): dict(json.loads(cursor), updated_at=updated_at)
+            for source, account_id, place, cursor, updated_at in conn.execute(
+                "SELECT source, account_id, place, cursor, updated_at FROM source_cursors WHERE gathering_id = ?"
+                " ORDER BY source, account_id, place", (gathering_id,))}
 
 
-def source(conn, gathering_id, source_name, account_id):
+def source(conn, gathering_id, source_name, account_id, place=""):
     """The source's cursor dict, or None: not added, or removed."""
-    row = conn.execute("SELECT cursor FROM source_cursors WHERE source = ? AND gathering_id = ? AND account_id = ?",
-                       (source_name, gathering_id, account_id)).fetchone()
+    row = conn.execute("SELECT cursor FROM source_cursors WHERE source = ? AND gathering_id = ? AND account_id = ?"
+                       " AND place = ?", (source_name, gathering_id, account_id, place)).fetchone()
     return json.loads(row[0]) if row else None
 
 
-def put_source(conn, gathering_id, source_name, account_id, cursor, at):
+def put_source(conn, gathering_id, source_name, account_id, cursor, at, place=""):
     """Add the source, or start it over, with `cursor` (a dict) and a STARTED stamp of this start's own: the cursor
     kept."""
     cursor = dict(cursor, **{STARTED: secrets.token_hex(8)})
-    conn.execute("INSERT OR REPLACE INTO source_cursors (source, gathering_id, account_id, cursor, updated_at)"
-                 " VALUES (?, ?, ?, ?, ?)", (source_name, gathering_id, account_id, json.dumps(cursor), at))
+    conn.execute("INSERT OR REPLACE INTO source_cursors (source, gathering_id, account_id, place, cursor, updated_at)"
+                 " VALUES (?, ?, ?, ?, ?, ?)", (source_name, gathering_id, account_id, place, json.dumps(cursor), at))
     return cursor
 
 
-def same_start(conn, gathering_id, source_name, account_id, cursor):
+def same_start(conn, gathering_id, source_name, account_id, cursor, place=""):
     """Is the source there still, as the start `cursor` was read from (its STARTED stamp)? A source removed, or removed
     and added again, is not."""
-    now = source(conn, gathering_id, source_name, account_id)
+    now = source(conn, gathering_id, source_name, account_id, place)
     return now is not None and now.get(STARTED) == cursor.get(STARTED)
 
 
-def move_source(conn, gathering_id, source_name, account_id, cursor, at):
+def move_source(conn, gathering_id, source_name, account_id, cursor, at, place=""):
     """Keep where the source goes on from: True; False, nothing written, when it was removed meanwhile or started over
     (same_start): a fetch never writes over a newer start. Asked in the caller's write transaction, so a start between
     the two never comes."""
-    if not same_start(conn, gathering_id, source_name, account_id, cursor):
+    if not same_start(conn, gathering_id, source_name, account_id, cursor, place):
         return False
     return conn.execute("UPDATE source_cursors SET cursor = ?, updated_at = ? WHERE source = ? AND gathering_id = ?"
-                        " AND account_id = ?", (json.dumps(cursor), at, source_name, gathering_id,
-                                                account_id)).rowcount == 1
+                        " AND account_id = ? AND place = ?", (json.dumps(cursor), at, source_name, gathering_id,
+                                                              account_id, place)).rowcount == 1
 
 
-def remove_source(conn, gathering_id, source_name, account_id):
-    return conn.execute("DELETE FROM source_cursors WHERE source = ? AND gathering_id = ? AND account_id = ?",
-                        (source_name, gathering_id, account_id)).rowcount
+def remove_source(conn, gathering_id, source_name, account_id, place=""):
+    return conn.execute("DELETE FROM source_cursors WHERE source = ? AND gathering_id = ? AND account_id = ?"
+                        " AND place = ?", (source_name, gathering_id, account_id, place)).rowcount

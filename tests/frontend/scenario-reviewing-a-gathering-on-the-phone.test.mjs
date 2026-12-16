@@ -128,7 +128,7 @@ describe("reviewing a gathering on the phone", () => {
     await ctx.press(tab(ctx, "review"));
     assert.deepEqual(shown(ctx), ["review"]);
     const tiles = [...el(ctx, "review-list").querySelectorAll(".review-gathering")].map((b) => b.textContent);
-    assert.deepEqual(tiles, ["Harbour Day0 to review", "Harbour Day1 to review"], "newest first, each with its pending");
+    assert.deepEqual(tiles, ["Harbour Night0 to review", "Harbour Day1 to review"], "newest first, each with its pending");
     assert.ok(ctx.server.urls().every((u) => !u.includes("/api/gather") || u.startsWith("/alpha/")), "another library asked");
 
     await ctx.press(el(ctx, "review-list").querySelectorAll(".review-gathering")[1]);

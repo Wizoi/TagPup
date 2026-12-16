@@ -65,7 +65,7 @@ class ThePhoneReviewReplies(AGathering):
         replies["reread"] = self.get("candidates", id=self.gathering, stack=first)
         self.assertEqual("imported", replies["reread"]["candidates"][0]["status"])
         replies["one"] = self.get("one", id=self.gathering)
-        empty = self.post("create", folder=self.folder, window_start="2026-12-01T00:00:00Z",
+        empty = self.post("create", folder=self.held_folder("Harbour Night"), window_start="2026-12-01T00:00:00Z",
                           window_end="2026-12-02T00:00:00Z", zone="Europe/London", sources=["drop"])["gathering"]["id"]
         replies["empty"] = self.get("candidates", id=empty, status="pending")
         replies["listed"] = self.check(self.client.get("/harbour/api/gather", base_url="http://localhost:8090"))

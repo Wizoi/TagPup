@@ -425,7 +425,7 @@ class AnUpdateStopsAFetch(RealDownloads):
     def test_the_source_stops_where_it_was_and_nothing_asked_waits_on(self):
         self.pick(0)
         self.pick(1)
-        other = self.post("create", folder=self.folder, window_start="2026-11-22T00:00:00Z",
+        other = self.post("create", folder=self.held_folder("Harbour Night"), window_start="2026-11-22T00:00:00Z",
                           window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
         self.addCleanup(fetch_job.FETCHER.start)
         original, drain = gather_fetch._Run._take, []

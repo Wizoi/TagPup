@@ -464,7 +464,10 @@ SCENARIOS = {
     "I39": ("apps", "The owner gathers an event's photos from connected accounts: a Picker session stopped half way and "
             "fetched again takes nothing in twice; a token expiring mid-fetch is refreshed; two sources sending one photo "
             "make a duplicate; a source removed while fetched stops after its item; approve, then import, lands the "
-            "photo in the event folder with its sender; each write's reply held for the Gather page's test."),
+            "photo in the event folder with its sender; each write's reply held for the Gather page's test; the owner "
+            "chooses a OneDrive folder (root, subfolder and parent, past 200 children, not connected, sign in again, "
+            "Microsoft away) and it fetches only what is directly in it; by default a OneDrive source is the Camera "
+            "Roll and its folders by the window, a stop going on in the folder it stopped in."),
     "I40": ("apps", "A gathering's fetch meets a service that fails and each source stops alone, said: a download cut "
             "off part way stops its source for Fetch again while the next is fetched; a photo whose Date Taken is no "
             "date is dated by the service; the library away while a cut-off fetch is checked is said and the sources "

@@ -10,6 +10,7 @@ from flask import Response, abort, jsonify, make_response
 from werkzeug.datastructures import Range
 
 from tagpup.core import paths
+from tagpup.core.result import SignInAgain
 from tagpup.core.result import (
     CHANGED_ON_DISK, CONFLICT, NOT_APPLIED, REFUSED, SHARE_AWAY, Conflict, NotFound, Refused, Unavailable)
 from tagpup.services import photos as photo_actions
@@ -41,7 +42,8 @@ STATUS = {REFUSED: (400, {}), CHANGED_ON_DISK: (409, {"changed_on_disk": True}),
 #: does not place, tagpup.core.paths), and how: (status, what the reply says beside the error). NotFound 404; Conflict 409
 #: (too many batches wait ahead, a face that cannot be named as things stand, a video being deleted); Refused as a
 #: refused Result is (STATUS, 400); a root not placed 409 with `roots_problem`, which raises the pages' banner
-#: (web/common/api.js); Unavailable as a share away is, 503, with Retry-After. The one mapping (of): a route catches
+#: (web/common/api.js); Unavailable as a share away is, 503, with Retry-After; a connected account to sign in again
+#: 409 with `sign_in_again`, never 401 (the pages' own sign-out). The one mapping (of): a route catches
 #: ANSWERED and answers of(it); anything else it raised is its own 500 with a sentence, never swallowed here.
 class NotYours(Exception):
     """Raised by a route for a request it does not answer to whoever made it (a file by its path, asked by anything
@@ -50,7 +52,7 @@ class NotYours(Exception):
 
 ANSWERS = ((NotFound, (404, {})), (Conflict, (409, {})), (Refused, STATUS[REFUSED]),
            (paths.RootsError, (409, {"roots_problem": True})), (Unavailable, STATUS[SHARE_AWAY]),
-           (NotYours, (403, {})))
+           (NotYours, (403, {})), (SignInAgain, (409, {"sign_in_again": True})))
 ANSWERED = tuple(kind for kind, _answer in ANSWERS)
 
 #: Seconds a 503 tells the page to wait before it asks again (Retry-After): a file that cannot be reached just now

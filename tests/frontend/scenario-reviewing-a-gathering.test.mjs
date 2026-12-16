@@ -37,7 +37,7 @@ function candidate(id, own = {}) {
 /** A source of a gathering (the contract's Source), as GET /api/gather/one's `added` holds it. */
 function source(own = {}) {
   return { source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
-    updated_at: "2026-11-24T00:00:00Z", ...own };
+    updated_at: "2026-11-24T00:00:00Z", folder: null, folder_name: null, ...own };
 }
 
 /** The gathering `id` of the gather file's `g` as GET /api/gather/one answers it. */
