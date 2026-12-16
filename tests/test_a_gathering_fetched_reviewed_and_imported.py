@@ -7,7 +7,10 @@ candidate's picture by its id; the tags, title and caption given in review, whil
 moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
 duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
 is taken, the one being fetched refused. The replies the Gather page reads of each write are held to its page test's
-fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs).
+fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs). The owner presses Pick from
+Google (G2): a Picker session is made with the connection's token and added as the source, fetched once picked, and
+deleted at Google once fetched whole; a second press starts the source over with a new session; a connection not
+there, one to sign in again, a finished gathering and Google not answering are each said, and nothing is added.
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
@@ -54,19 +57,27 @@ class Services(FakeServices):
         super().__init__()
         self.picked, self.folder, self.files, self.downloads = [], [], {}, []
         self.listed_with, self.sessions = [], []
+        self.made, self.ended, self.unpicked = [], [], set()   # Picker sessions made, deleted, and not yet picked
+        self.made_with = []   # (bearer, JSON body, whether the Picker's host was the one allowed) of each session asked
+        self.picker_down = self.sessions_refused = False
+        self.session_status, self.session_left_out = 200, ()   # Google's answer to a create, and keys it leaves out
 
     def add(self, where, remote_id, name, data, taken):
         url = "https://files.example.org/%s/%s" % (where, remote_id)
         self.files[url] = data
         (self.picked if where == "picker" else self.folder).append((remote_id, name, url, taken))
 
-    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None):
+    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None, body=None, method=None):
+        if url == google_picker.SESSIONS or url.startswith(google_picker.SESSIONS + "/"):
+            return self._session(url, bearer, hosts, body, method)
         if url.startswith(google_picker.MEDIA_ITEMS):
             self.listed_with.append(bearer)
             if self.tokens.get(bearer, ("",))[0] != "google":
                 return 401, {}
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
             self.sessions.append(query["sessionId"][0])
+            if query["sessionId"][0] in self.unpicked:
+                return 400, {"error": {"code": 400, "status": google_picker.NOT_PICKED_YET}}
             start = int(query.get("pageToken", ["0"])[0])
             page = self.picked[start:start + 2]
             answer = {"mediaItems": [{"id": remote_id, "type": "PHOTO", "createTime": taken,
@@ -79,6 +90,28 @@ class Services(FakeServices):
             return 200, {"value": [{"id": remote_id, "name": name, "file": {}, "photo": {"takenDateTime": taken},
                                     "@microsoft.graph.downloadUrl": url} for remote_id, name, url, taken in self.folder]}
         return super().ask(url, form, bearer, timeout)
+
+    def _session(self, url, bearer, hosts, body, method):
+        """Google's sessions: one made by a POST (not yet picked: its listing answers NOT_PICKED_YET), deleted by a
+        DELETE, as Google's PickingSession is shaped."""
+        if self.picker_down:
+            raise https_json.Unavailable("photospicker.googleapis.com did not answer (TimeoutError)")
+        if self.tokens.get(bearer, ("",))[0] != "google" or self.sessions_refused:
+            return 401, {}
+        if method == "DELETE":
+            self.ended.append(urllib.parse.unquote(url.rsplit("/", 1)[1]))
+            return 200, {}
+        self.made_with.append((bearer, body, hosts(urllib.parse.urlsplit(url).hostname)))
+        if self.session_status != 200:
+            return self.session_status, {"error": {"code": self.session_status, "status": "PERMISSION_DENIED"}}
+        session = "picker-%d" % (len(self.made) + 1)
+        self.made.append(session)
+        self.unpicked.add(session)
+        # the keys and shapes of a real session's answer (one made and deleted 2026-12-16), values invented
+        answer = {"id": session, "mediaItemsSet": False, "pickerUri": "https://photos.example.org/picker/" + session,
+                  "pollingConfig": {"pollInterval": "5s", "timeoutIn": "1799.512345678s"},
+                  "expireTime": "2026-11-23T10:00:00.123456Z"}
+        return 200, {key: value for key, value in answer.items() if key not in self.session_left_out}
 
     def download(self, url, take, bearer=None, timeout=None, hosts=None):
         base = url[:-2] if url.endswith("=d") else url
@@ -385,6 +418,200 @@ class TheOwnerKeepsADuplicateAfterAll(AGathering):
         self.assertFalse(os.path.isfile(holding.path_of(folder, held[other])))
         self.post("decide", id=self.gathering, candidates=[other], status="approved")
         self.assertEqual("duplicate", self.queue(status="duplicate")[0]["status"], "nor approved later")
+
+
+class TheOwnerPicksFromGoogle(AGathering):
+    """Pick from Google: the session made and added in one press, picked in Google's tab, fetched, deleted at Google."""
+
+    def session(self, account, expect=200):
+        return self.post("google/session", expect, gathering=self.gathering, account=account)
+
+    def test_the_session_is_made_and_added_then_fetched_once_picked_and_deleted_at_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(2)
+        with mock.patch.object(fetch_job.Fetcher, "ask") as asked:
+            made = self.session(account)
+        self.assertFalse(asked.called, "the fetch waits for the picks: the page's Fetch begins it")
+        self.assertEqual({"success": True, "session": "picker-1", "picker_uri": "https://photos.example.org/picker/picker-1",
+                          "poll_after": 5.0}, made)
+        (bearer, body, own_host), = self.services.made_with
+        self.assertEqual(("google", {}, True), (self.services.tokens[bearer][0], body, own_host),
+                         "asked with the connection's token, as JSON, at the Picker's own host")
+        added = self.added()
+        self.assertEqual([("google_picker", account, "waiting", 0)],
+                         [(s["source"], s["account_id"], s["state"], s["fetched"]) for s in added])
+        self.assertEqual("Wren Ashby", self.get("one", id=self.gathering)["gathering"]["contributors"][0]["display_name"])
+
+        self.post("fetch", id=self.gathering)   # pressed before the person has finished picking
+        self.wait()
+        self.assertEqual(("waiting", gather_fetch.NOT_READY), (self.added()[0]["state"], self.added()[0]["said"]))
+        self.assertEqual([], self.services.ended, "a session not yet fetched is kept")
+
+        self.services.unpicked.clear()   # picked in Google's tab
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(("done", 2), (self.added()[0]["state"], len(self.queue())))
+        self.assertEqual(["picker-1"], self.services.ended, "fetched whole, it is deleted at Google")
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(["picker-1"], self.services.ended, "a done source is not fetched, nor deleted, again")
+
+    def test_a_session_fetched_part_way_is_not_deleted(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(3)
+        self.session(account)
+        self.services.unpicked.clear()
+        taken, original = [], gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+        self.assertEqual(("stopped", []), (self.added()[0]["state"], self.services.ended))
+
+    def test_a_fetch_told_to_stop_as_it_ends_leaves_the_delete_to_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(2)
+        self.session(account)
+        self.services.unpicked.clear()
+        taken, original = [], gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):   # the drain's stop asked as the last item lands
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+        self.assertEqual(("done", []), (self.added()[0]["state"], self.services.ended),
+                         "fetched whole, but the drain waits for no delete: the session runs out at Google")
+
+    def test_a_second_press_before_picking_ends_the_first_session_at_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.session(account)
+        self.assertEqual("picker-2", self.session(account)["session"])
+        self.assertEqual(["picker-1"], self.services.ended, "the first tab then says its session ended")
+
+    def test_a_second_press_makes_a_new_session_and_starts_the_source_over(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(2)
+        self.session(account)
+        self.services.unpicked.clear()
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(2, self.added()[0]["fetched"])
+        again = self.session(account)
+        self.assertEqual("picker-2", again["session"])
+        self.assertEqual([("waiting", 0)], [(s["state"], s["fetched"]) for s in self.added()], "started over, one source")
+        self.services.unpicked.clear()
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual("picker-2", self.services.sessions[-1], "the new session is the one fetched")
+        self.assertEqual(2, len(self.queue()), "what the first session took in is not taken in twice")
+        self.assertEqual("picker-2", self.services.ended[-1], "the second fetched whole, deleted")
+        self.assertEqual("picker-1", self.services.ended[0], "the first, fetched whole, deleted")
+
+    def test_a_press_while_that_source_is_fetched_leaves_no_session_at_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.session(account)
+        gather.write(gather.file_in(self.home.data), lambda conn: gather_review.move_source(
+            conn, self.gathering, "google_picker", account,
+            dict(gather_review.source(conn, self.gathering, "google_picker", account), state=gather_review.FETCHING),
+            "2026-11-22T10:00:00Z"))
+        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
+            self.session(account, 409)
+        self.assertEqual((["picker-1", "picker-2"], ["picker-2"]), (self.services.made, self.services.ended))
+
+    def test_an_account_not_connected_or_of_microsoft_is_said_and_google_not_asked(self):
+        onedrive = self.connect("microsoft", "m-1", "wren@example.org")
+        self.assertEqual(gatherings.NO_CONNECTION, self.session(999, 400)["error"])
+        self.assertIn("Google", self.session(onedrive, 400)["error"])
+        self.assertEqual(([], []), (self.services.made, self.added()))
+
+    def test_a_connection_to_sign_in_again_is_said_without_signing_the_owner_out(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        connected_accounts.refused_by_service(self.home.data, account)
+        refused = self.session(account, 409)
+        self.assertEqual((True, connected_accounts.REFUSED_SIGN_IN % "Google"), (refused["sign_in_again"], refused["error"]))
+        self.assertEqual(([], []), (self.services.made, self.added()))
+
+    def test_a_token_google_refuses_twice_marks_the_connection_to_sign_in_again(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.sessions_refused = True   # Google answers 401 to the token, and to the one refreshed
+        refused = self.session(account, 409)
+        self.assertEqual((True, connected_accounts.REFUSED_SIGN_IN % "Google"), (refused["sign_in_again"], refused["error"]),
+                         "one sentence, as the fetch says it")
+        status = next(row["status"] for row in connected_accounts.listed(self.home.data) if row["id"] == account)
+        self.assertEqual((gather.NEEDS_SIGN_IN, []), (status, self.added()))
+
+    def test_a_finished_gathering_is_said_and_google_not_asked(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.post("finish", id=self.gathering)
+        self.assertEqual(gatherings.FINISHED, self.session(account, 400)["error"])
+        self.assertEqual([], self.services.made)
+        self.post("google/session", 404, gathering=self.gathering + 1, account=account)
+
+    def test_a_client_without_the_picker_api_is_said_as_that_not_as_sign_in_again(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.session_status = 403
+        refused = self.session(account, 400)
+        self.assertEqual(gatherings.NO_PICKER_API, refused["error"])
+        self.assertNotIn("sign_in_again", refused)
+        self.assertEqual([], self.added())
+
+    def test_a_session_made_but_not_one_to_offer_is_deleted_before_the_503(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.session_left_out = ("pickerUri",)
+        self.assertIn(gatherings.NO_SESSION, self.session(account, 503)["error"])
+        self.assertEqual((["picker-1"], ["picker-1"], []), (self.services.made, self.services.ended, self.added()))
+
+    def test_google_not_answering_is_a_503_and_nothing_is_added(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.picker_down = True
+        reply = self.client.post("/harbour/api/gather/google/session", base_url=LOCAL, headers=SIGNED,
+                                 json={"gathering": self.gathering, "account": account})
+        self.assertEqual(503, reply.status_code)
+        self.assertIn("did not answer", reply.get_json()["error"])
+        self.assertEqual([], self.added())
+
+
+class _Reply:
+    status = 200
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, most):
+        return self.body[:most]
+
+
+class ThePickerIsAskedOverTheWire(unittest.TestCase):
+    """The real https_json.ask, its opener faked (as tests/test_signing_in_with_google.py fakes it): a session made by a
+    JSON POST and deleted by a DELETE, each with the token, at the Picker's own host, the delete within its short wait."""
+
+    def test_a_json_post_makes_it_and_a_delete_ends_it(self):
+        sent = []
+
+        def urlopen(asked, timeout):
+            sent.append((asked.get_method(), asked.full_url, asked.data, asked.get_header("Content-type"),
+                         asked.get_header("Authorization"), timeout))
+            return _Reply(b'{"id": "s/1", "mediaItemsSet": false, "pickerUri": "https://photos.example.org/picker/s1", '
+                          b'"pollingConfig": {"pollInterval": "5s", "timeoutIn": "1799.5s"}, '
+                          b'"expireTime": "2026-11-23T10:00:00.1Z"}' if not sent[1:] else b"{}")
+        with mock.patch.object(https_json._OPENER, "open", urlopen):
+            status, answer = google_picker.open_session("at-token")
+            self.assertEqual((200, ("s/1", "https://photos.example.org/picker/s1", 5.0)),
+                             (status, google_picker.session_of(answer)))
+            self.assertEqual(200, google_picker.end_session("s/1", "at-token")[0])
+        self.assertEqual([("POST", google_picker.SESSIONS, b"{}", "application/json", "Bearer at-token",
+                           https_json.TIMEOUT),
+                          ("DELETE", google_picker.SESSIONS + "/s%2F1", None, None, "Bearer at-token",
+                           google_picker.END_SECONDS)], sent)
 
 
 class TheReviewPageReadsTheseReplies(AGathering):
