@@ -24,6 +24,7 @@ from tagpup.services import accounts  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.services.sources import google_picker  # noqa: E402
 from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
@@ -280,6 +281,18 @@ class ThePagesAskWhatTheRoleMayDo(RemoteDoor):
         refused = client.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED, json={})
         self.assertEqual((403, auth.NOT_YOUR_ROLE), (refused.status_code, refused.get_json()["error"]))
         self.assertEqual(auth.CONTRIBUTE, auth.NEEDS[("/api/photos/write", "POST")])
+
+    def test_a_contributor_cannot_open_a_google_picker_and_google_is_not_asked(self):
+        """Pick from Google is the admin's (auth.NEEDS): a contributor's signed press at the private door is refused
+        before the route runs, so no Picker session is made with the admin's connection."""
+        self.person("robin", {"library.db": accounts.CONTRIBUTOR})
+        client, _ = self.signed_in("robin")
+        with mock.patch.object(google_picker, "open_session") as opened:
+            refused = client.post("/library/api/gather/google/session", base_url=REMOTE, headers=SIGNED,
+                                  json={"gathering": 1, "account": 1})
+        self.assertEqual((403, auth.NOT_YOUR_ROLE), (refused.status_code, refused.get_json()["error"]))
+        opened.assert_not_called()
+        self.assertEqual(auth.ADMIN, auth.NEEDS[("/api/gather/google/session", "POST")])
 
     def test_this_pc_may_do_everything_with_no_sign_in_under_a_library_or_none(self):
         client = self.app(security.LOCAL_DOOR).test_client()

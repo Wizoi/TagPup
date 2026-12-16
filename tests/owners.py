@@ -337,6 +337,12 @@ SCENARIOS = {
             "said; Add source shown: Google's days to search for, the picker in its own tab and the fetch started; "
             "OneDrive by the gathering's dates or a folder browsed; the drop link with its passcode and QR code; another "
             "gathering opened mid-browse; an account that needs signing in again; a backfill from an empty library."),
+    "V56": ("views", "A guest drops photos and videos into an event's gathering from a phone: the drop link's page asks the "
+            "passcode (a wrong one said), then the name; files picked at once are sent in parts, at most three open, "
+            "each with its bar; a begin told to wait (429) asks again, a part whose answer a dropped connection lost "
+            "goes on from the server's offset, an upload removed after an idle quarter hour is begun again, a pass "
+            "a day old asks the passcode again; a file refused is said by name with the server's sentence; a link "
+            "closed mid-upload stops it, said; an unknown or closed link's page is the plain 404."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -464,7 +470,10 @@ SCENARIOS = {
     "I39": ("apps", "The owner gathers an event's photos from connected accounts: a Picker session stopped half way and "
             "fetched again takes nothing in twice; a token expiring mid-fetch is refreshed; two sources sending one photo "
             "make a duplicate; a source removed while fetched stops after its item; approve, then import, lands the "
-            "photo in the event folder with its sender; each write's reply held for the Gather page's test."),
+            "photo in the event folder with its sender; each write's reply held for the Gather page's test; the owner "
+            "chooses a OneDrive folder (root, subfolder and parent, past 200 children, not connected, sign in again, "
+            "Microsoft away) and it fetches only what is directly in it; by default a OneDrive source is the Camera "
+            "Roll and its folders by the window, a stop going on in the folder it stopped in."),
     "I40": ("apps", "A gathering's fetch meets a service that fails and each source stops alone, said: a download cut "
             "off part way stops its source for Fetch again while the next is fetched; a photo whose Date Taken is no "
             "date is dated by the service; the library away while a cut-off fetch is checked is said and the sources "
@@ -694,6 +703,7 @@ _SCENARIO_FILES = {
     "V53": "scenario-reviewing-a-gathering",
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
     "V55": "scenario-starting-a-gathering",
+    "V56": "scenario-a-guest-drops-files test_a_guest_opens_the_drop_page",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1025,7 +1035,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_the_phone_review_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_fetch_stops_and_says_why test_a_guest_drops_files_into_a_gathering test_a_guest_opens_the_drop_page test_the_phone_review_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "

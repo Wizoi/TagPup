@@ -36,7 +36,7 @@ import time
 import urllib.parse
 
 from tagpup.core import dpapi
-from tagpup.core.result import NotFound, Result, Unavailable
+from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.services import accounts, https_json, oauth_clients
 from tagpup.store import connected_accounts as store
 from tagpup.store import gather
@@ -109,12 +109,21 @@ NOT_REVOKED = ("Removed. %s offers no way for an app to revoke its access: to en
 NOT_CONFIRMED = ("Removed here, but %s did not confirm its access was revoked: to end it there too, remove TagPup from "
                  "the account's app permissions.")
 NEEDS_SIGN_IN = "The %s account %s needs to be signed in again."
+#: What a reader of a service says of a connection to sign in again (a Picker session asked for, a gathering's fetch).
+REFUSED_SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then try again."
 NOT_SET = "The %s client is not set on this PC."
+NOT_CONNECTED = "That connection is not there: add the account again under Connected accounts."
+WRONG_SERVICE = "That connection is not one of %s."
 
 
 class NotUsable(Exception):
     """A connection that gives no token: it needs signing in again, or its client is not set. The sentence says which;
     never a token."""
+
+
+class RefusedTwice(NotUsable):
+    """The service answered 401 to the connection's token and again to it refreshed (`asked`): now marked to sign in
+    again. No sentence of its own: the reader says REFUSED_SIGN_IN with its service's name."""
 
 
 _ceremonies = {}   # state -> what the callback needs; used once
@@ -348,6 +357,18 @@ def listed(data_folder):
     return gather.read(_gather_file(data_folder), store.listed, nothing=[])
 
 
+def connection(data_folder, account_id, service):
+    """The connection `account_id` as `listed` shows it, for a source of `service` to read through: Refused with a
+    sentence when it is not there, is removed, or is another service's. Unavailable when the gather file cannot be
+    read."""
+    shown = next((row for row in listed(data_folder) if row["id"] == account_id), None)
+    if shown is None or shown["status"] == gather.REMOVED:
+        raise Refused(NOT_CONNECTED)
+    if shown["service"] != service:
+        raise Refused(WRONG_SERVICE % LABELS[service])
+    return shown
+
+
 def _lock_of(account_id):
     with _refresh_locks_lock:
         return _refresh_locks.setdefault(account_id, threading.Lock())
@@ -403,6 +424,22 @@ def _needs_sign_in(path, account_id, service, account_name, why):
     gather.write(path, lambda conn: store.needs_sign_in(conn, account_id))
     logger.warning("A %s connection (%d) needs signing in again: %s.", LABELS[service], account_id, why)
     raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], account_name))
+
+
+def asked(data_folder, account_id, call, bearer):
+    """`call(token)`'s (status, answer), asked with the connection's token `bearer`: the one rule of a 401 to a token,
+    for every reader of a service (a gathering's fetch, a Picker session). A 401 is asked once more with the token
+    refreshed (it may have run out at the service first); a second marks the connection (refused_by_service) and raises
+    RefusedTwice. A call sent no token (`bearer` None: an address that carries its own) is asked once, its 401 the
+    caller's. NotFound and NotUsable as access_token's, for the refresh."""
+    status, answer = call(bearer)
+    if status != 401 or not bearer:
+        return status, answer
+    status, answer = call(access_token(data_folder, account_id, refused=bearer))
+    if status == 401:
+        refused_by_service(data_folder, account_id)
+        raise RefusedTwice()
+    return status, answer
 
 
 def refused_by_service(data_folder, account_id):

@@ -59,10 +59,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect())
 
 
-def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None):
+def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None, body=None, method=None):
     """(HTTP status, the JSON object answered, or None when the answer is not one or is past MOST_BYTES): `form`
-    POSTed when given, `bearer` sent as the access token when given. Unavailable when `url` is not https, or the
-    service does not answer, is cut mid-answer, or answers 5xx; Refused, nothing sent, for a host not of `hosts`."""
+    POSTed when given, or `body` POSTed as JSON, `bearer` sent as the access token when given, `method` (DELETE) in
+    place of GET or POST. Unavailable when `url` is not https, or the service does not answer, is cut mid-answer, or
+    answers 5xx; Refused, nothing sent, for a host not of `hosts`."""
     host = urllib.parse.urlsplit(url).netloc
     if not url.startswith("https://"):
         raise Unavailable("%s is not asked: only https" % host)
@@ -71,8 +72,11 @@ def ask(url, form=None, bearer=None, timeout=TIMEOUT, hosts=None):
     if bearer is not None:
         headers["Authorization"] = "Bearer " + bearer
     data = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
+    if body is not None:
+        data, headers["Content-Type"] = json.dumps(body).encode("utf-8"), "application/json"
     try:
-        with _OPENER.open(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as reply:
+        with _OPENER.open(urllib.request.Request(url, data=data, headers=headers, method=method),
+                          timeout=timeout) as reply:
             status, body = reply.status, reply.read(MOST_BYTES + 1)
     except urllib.error.HTTPError as e:
         status = e.code

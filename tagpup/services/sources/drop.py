@@ -306,9 +306,10 @@ def lookup(data_folder, token, address):
 
 def about(link):
     """What the guest's page is told of the live `link`: that it asks a passcode (every link does), when it closes, and
-    how files are sent. Nothing of the gathering, its folder or its library."""
+    how files are sent: in parts of `chunk`, at most `at_once` at a time (OPEN_A_GUEST). Nothing of the gathering, its
+    folder or its library."""
     return {"passcode": True, "closes_at": link.closes_at, "chunk": MOST_CHUNK,
-            "most_bytes": MOST_FILE}
+            "most_bytes": MOST_FILE, "at_once": OPEN_A_GUEST}
 
 
 def _home(data_folder):

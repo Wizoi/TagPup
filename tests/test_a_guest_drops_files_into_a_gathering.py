@@ -192,8 +192,9 @@ class AGuestDrops(RemoteDoor):
         token = self.link()
         status, told = self.ask("GET", token, "data")
         self.assertEqual((200, True, SMALL_CHUNK), (status, told["passcode"], told["chunk"]), told)
-        self.assertEqual({"success", "passcode", "closes_at", "chunk", "most_bytes"}, set(told),
+        self.assertEqual({"success", "passcode", "closes_at", "chunk", "most_bytes", "at_once"}, set(told),
                          "nothing of the gathering, its folder or its library")
+        self.assertEqual(drop.OPEN_A_GUEST, told["at_once"], "the page sends no more at once than a guest may open")
         guest = self.guest(token, "Marta Quillfeather")
         first, second, third, clip = jpeg(1), jpeg(2, 400), jpeg(3), mp4()
         self.assertGreater(len(second), 3 * SMALL_CHUNK, "the cut-off photo is many chunks")

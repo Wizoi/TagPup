@@ -13,7 +13,7 @@ IMMEDIATE transaction (a crash before it commits leaves version 0 and no table, 
 processes making it at once make it once), and a read of a file not there or not made yet answers `nothing`: nothing
 gathered yet. It guards nothing, unlike the accounts file, so an empty answer lets nobody in. A file that cannot be
 read or written, or holds a newer version, raises Unavailable; one of an older version is brought up by its first read
-or write, each step in `_UPGRADES` only adding. A rule of the schema a write broke raises its sqlite3.IntegrityError.
+or write, each step in `_UPGRADES` in one transaction (a step may remake a table). A rule of the schema a write broke raises its sqlite3.IntegrityError.
 
 What each table holds (wave 2 adds functions over them, never tables):
 - `gatherings`: an event's gathering, of one library (`library`, its file key, Library.file_key). Its folder is named
@@ -49,8 +49,10 @@ What each table holds (wave 2 adds functions over them, never tables):
   (`service_account_id`: once an owner and service among the connections not removed, so connecting one again finds
   it) and the name or address it shows, its token (encrypted by tagpup.services.connected_accounts; never read but to
   use it: `ACCOUNT_COLUMNS` leaves it out).
-- `source_cursors`: where a source goes on from, by source and gathering or account (0: none): a Picker session's id,
-  a delta link, as the service gave it, and when it was kept.
+- `source_cursors`: where a source goes on from, by source and gathering or account (0: none) and its place (`place`:
+  a OneDrive folder's reference, "" its Camera Roll by date and every other source's): a Picker session's id, a delta
+  link, as the service gave it, and when it was kept. One account's Camera Roll and a folder shared with it are two
+  sources side by side.
 - `provenance`: every sender of a file imported into a library, by the library and the photo's row id (`photos.id`,
   kept across a rename or move, as the photo's every other row is; never a path); at most one of a photo's is its photographer, the kept file's sender.
 
@@ -69,7 +71,7 @@ FOLDER = "gather"
 FILE = "gather.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 #: The sources a gathering may switch on, and a candidate may come from. Not a CHECK in the schema: a CHECK cannot be
 #: changed by a step that only adds, and a later source is one more name here.
@@ -200,9 +202,32 @@ _TABLES = (
 _FINISHED = ("ALTER TABLE gatherings ADD COLUMN finished_at TEXT",)
 _TABLES += _FINISHED
 
-#: What each version adds to the one before it, by the version it makes: only additions (a table, a column, an index).
-#: 1 to 2: a gathering's finished_at, NULL for every gathering kept before (none finished).
-_UPGRADES = {2: _FINISHED}
+#: A source keyed by its place too (O1): SQLite widens a primary key only by making the table again, its rows copied, a
+#: OneDrive source's place its cursor's folder.
+_PLACES = (
+    """CREATE TABLE source_cursors_by_place (
+           source TEXT NOT NULL,
+           gathering_id INTEGER NOT NULL DEFAULT 0,
+           account_id INTEGER NOT NULL DEFAULT 0,
+           place TEXT NOT NULL DEFAULT '',
+           cursor TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           CHECK (gathering_id != 0 OR account_id != 0),
+           PRIMARY KEY (source, gathering_id, account_id, place)) WITHOUT ROWID""",
+    """INSERT INTO source_cursors_by_place (source, gathering_id, account_id, place, cursor, updated_at)
+           SELECT source, gathering_id, account_id,
+                  CASE WHEN source = 'onedrive' AND json_valid(cursor)
+                       THEN COALESCE(json_extract(cursor, '$.folder'), '') ELSE '' END,
+                  cursor, updated_at FROM source_cursors""",
+    "DROP TABLE source_cursors",
+    "ALTER TABLE source_cursors_by_place RENAME TO source_cursors",
+)
+_TABLES += _PLACES
+
+#: What each version adds to the one before it, by the version it makes: additions (a table, a column, an index), and
+#: a key widened by making its table again with every row (3).
+#: 1 to 2: a gathering's finished_at, NULL for every gathering kept before (none finished). 2 to 3: a source's place.
+_UPGRADES = {2: _FINISHED, 3: _PLACES}
 
 #: A connected account's columns but its token: a list reads these, never the BLOB it does not use.
 ACCOUNT_COLUMNS = ("id, owner_person_id, for_person_id, for_name, service, service_account_id, account_name, status, "

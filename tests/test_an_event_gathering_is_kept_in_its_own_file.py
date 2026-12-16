@@ -27,6 +27,7 @@ import own_home  # noqa: E402
 from tagpup.core import library  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.store import db, gather, home_file  # noqa: E402
+from tagpup.store import gather_review as review  # noqa: E402
 
 AT = "2026-12-15T09:30:00Z"
 LIBRARY = "photo_index.db"
@@ -245,11 +246,45 @@ class TheRulesTheSchemaHolds(GatherFileCase):
         self.assertEqual(4, len(listed))
         self.assertNotIn("token", gather.ACCOUNT_COLUMNS)
 
+    def test_the_version_two_file_the_owner_has_reaches_version_three_with_its_sources_kept_by_place(self):
+        """The live file is at version 2 (holding connected accounts, no source yet, counted read-only 2026-12-16): made
+        here as the v2 code made it, with an account, a gathering and a Picker and a OneDrive source, never the real
+        file. Version 3 keys a source by its place too: the OneDrive one's is its cursor's folder."""
+        v2 = gather._TABLES[:gather._TABLES.index(gather._PLACES[0])]
+        older = home_file.HomeFile("The gather file", v2, 2, {})
+        self.path = os.path.join(os.path.dirname(self.path), "older", gather.FILE)   # this case's own, made at v2
+
+        def rows(conn):
+            conn.execute(
+                "INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service, service_account_id,"
+                " account_name, token, status, created_at) VALUES (?, NULL, 'Rowan Thackeray', 'microsoft', 'm-1001',"
+                " 'rowan.example@outlook.example', ?, 'connected', ?)", (ADMIN, b"sealed", AT))
+            gathering_id = a_gathering(conn)
+            for source, cursor in (("google_picker", '{"session": "s-1"}'), ("onedrive", '{"folder": "AAAA!7"}')):
+                conn.execute("INSERT INTO source_cursors (source, gathering_id, account_id, cursor, updated_at)"
+                             " VALUES (?, ?, 1, ?, ?)", (source, gathering_id, cursor, AT))
+            return gathering_id
+        with mock.patch.object(gather, "_FILE", older):
+            gathering_id = gather.write(self.path, rows)
+        self.assertEqual(2, self.version())
+        kept = gather.read(self.path, lambda cur: (
+            cur.execute("SELECT source, gathering_id, account_id, place, cursor FROM source_cursors"
+                        " ORDER BY source").fetchall(),
+            cur.execute("SELECT service_account_id, token FROM connected_accounts").fetchall()))
+        self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
+        self.assertEqual(([("google_picker", gathering_id, 1, "", '{"session": "s-1"}'),
+                           ("onedrive", gathering_id, 1, "AAAA!7", '{"folder": "AAAA!7"}')],
+                          [("m-1001", b"sealed")]), kept)
+        gather.write(self.path, lambda conn: review.put_source(conn, gathering_id, "onedrive", 1, {"folder": ""}, AT))
+        self.assertEqual({("google_picker", 1, ""), ("onedrive", 1, ""), ("onedrive", 1, "AAAA!7")},
+                         set(gather.read(self.path, lambda cur: review.sources(cur, gathering_id))),
+                         "a Camera Roll by date beside the shared folder")
+
     def test_a_source_goes_on_from_one_cursor_a_gathering_or_an_account(self):
         def kept(gathering_id, account_id, cursor):
             return lambda conn: conn.execute(
                 "INSERT INTO source_cursors (source, gathering_id, account_id, cursor, updated_at) VALUES (?, ?, ?, ?, ?)"
-                " ON CONFLICT (source, gathering_id, account_id) DO UPDATE SET cursor = excluded.cursor",
+                " ON CONFLICT (source, gathering_id, account_id, place) DO UPDATE SET cursor = excluded.cursor",
                 ("google_picker", gathering_id, account_id, cursor, AT))
         gather.write(self.path, kept(self.gathering_id, 3, "session-a"))
         gather.write(self.path, kept(self.gathering_id, 3, "session-b"))

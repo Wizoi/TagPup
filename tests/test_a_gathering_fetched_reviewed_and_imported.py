@@ -7,7 +7,14 @@ candidate's picture by its id; the tags, title and caption given in review, whil
 moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
 duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
 is taken, the one being fetched refused. The replies the Gather page reads of each write are held to its page test's
-fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs).
+fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs). The owner presses Pick from
+Google (G2): a Picker session is made with the connection's token and added as the source, fetched once picked, and
+deleted at Google once fetched whole; a second press starts the source over with a new session; a connection not
+there, one to sign in again, a finished gathering and Google not answering are each said, and nothing is added. The owner chooses a OneDrive folder (the root, a
+subfolder and its parent, hundreds of children read page after page, a connection not there, refused by Microsoft
+or Microsoft away), and it fetches the photos and videos directly in it; by default a OneDrive source is the Camera
+Roll and its folders, only those taken in the window, a stop going on in the folder it stopped in, and a folder
+shared with the same account is a source beside it.
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
@@ -39,7 +46,8 @@ from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.files import field_values, holding, thumbs  # noqa: E402
 from tagpup.services import accounts, connected_accounts, gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
-from tagpup.services.sources import google_picker  # noqa: E402
+from tagpup.core.result import Unavailable  # noqa: E402
+from tagpup.services.sources import google_picker, onedrive  # noqa: E402
 from tagpup.store import gather, gather_review  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -54,19 +62,27 @@ class Services(FakeServices):
         super().__init__()
         self.picked, self.folder, self.files, self.downloads = [], [], {}, []
         self.listed_with, self.sessions = [], []
+        self.made, self.ended, self.unpicked = [], [], set()   # Picker sessions made, deleted, and not yet picked
+        self.made_with = []   # (bearer, JSON body, whether the Picker's host was the one allowed) of each session asked
+        self.picker_down = self.sessions_refused = False
+        self.session_status, self.session_left_out = 200, ()   # Google's answer to a create, and keys it leaves out
 
     def add(self, where, remote_id, name, data, taken):
         url = "https://files.example.org/%s/%s" % (where, remote_id)
         self.files[url] = data
         (self.picked if where == "picker" else self.folder).append((remote_id, name, url, taken))
 
-    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None):
+    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None, body=None, method=None):
+        if url == google_picker.SESSIONS or url.startswith(google_picker.SESSIONS + "/"):
+            return self._session(url, bearer, hosts, body, method)
         if url.startswith(google_picker.MEDIA_ITEMS):
             self.listed_with.append(bearer)
             if self.tokens.get(bearer, ("",))[0] != "google":
                 return 401, {}
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
             self.sessions.append(query["sessionId"][0])
+            if query["sessionId"][0] in self.unpicked:
+                return 400, {"error": {"code": 400, "status": google_picker.NOT_PICKED_YET}}
             start = int(query.get("pageToken", ["0"])[0])
             page = self.picked[start:start + 2]
             answer = {"mediaItems": [{"id": remote_id, "type": "PHOTO", "createTime": taken,
@@ -79,6 +95,28 @@ class Services(FakeServices):
             return 200, {"value": [{"id": remote_id, "name": name, "file": {}, "photo": {"takenDateTime": taken},
                                     "@microsoft.graph.downloadUrl": url} for remote_id, name, url, taken in self.folder]}
         return super().ask(url, form, bearer, timeout)
+
+    def _session(self, url, bearer, hosts, body, method):
+        """Google's sessions: one made by a POST (not yet picked: its listing answers NOT_PICKED_YET), deleted by a
+        DELETE, as Google's PickingSession is shaped."""
+        if self.picker_down:
+            raise https_json.Unavailable("photospicker.googleapis.com did not answer (TimeoutError)")
+        if self.tokens.get(bearer, ("",))[0] != "google" or self.sessions_refused:
+            return 401, {}
+        if method == "DELETE":
+            self.ended.append(urllib.parse.unquote(url.rsplit("/", 1)[1]))
+            return 200, {}
+        self.made_with.append((bearer, body, hosts(urllib.parse.urlsplit(url).hostname)))
+        if self.session_status != 200:
+            return self.session_status, {"error": {"code": self.session_status, "status": "PERMISSION_DENIED"}}
+        session = "picker-%d" % (len(self.made) + 1)
+        self.made.append(session)
+        self.unpicked.add(session)
+        # the keys and shapes of a real session's answer (one made and deleted 2026-12-16), values invented
+        answer = {"id": session, "mediaItemsSet": False, "pickerUri": "https://photos.example.org/picker/" + session,
+                  "pollingConfig": {"pollInterval": "5s", "timeoutIn": "1799.512345678s"},
+                  "expireTime": "2026-11-23T10:00:00.123456Z"}
+        return 200, {key: value for key, value in answer.items() if key not in self.session_left_out}
 
     def download(self, url, take, bearer=None, timeout=None, hosts=None):
         base = url[:-2] if url.endswith("=d") else url
@@ -117,6 +155,14 @@ class AGathering(unittest.TestCase):
                                    window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
         self.sent = os.path.join(self.home.root, "sent")
         self.addCleanup(fetch_job.FETCHER.wait)
+
+    def held_folder(self, name):
+        """Another folder the library holds: a second gathering's, since a folder has one unfinished at a time."""
+        folder = os.path.join(self.vl.pictures, name)
+        os.makedirs(folder)
+        photo_rows.hold(self.vl.conn, folder)
+        self.vl.conn.commit()
+        return folder
 
     def check(self, reply, status=200):
         self.assertEqual(status, reply.status_code, reply.get_data(as_text=True))
@@ -385,6 +431,212 @@ class TheOwnerKeepsADuplicateAfterAll(AGathering):
         self.assertFalse(os.path.isfile(holding.path_of(folder, held[other])))
         self.post("decide", id=self.gathering, candidates=[other], status="approved")
         self.assertEqual("duplicate", self.queue(status="duplicate")[0]["status"], "nor approved later")
+
+
+class TheOwnerPicksFromGoogle(AGathering):
+    """Pick from Google: the session made and added in one press, picked in Google's tab, fetched, deleted at Google."""
+
+    def session(self, account, expect=200):
+        return self.post("google/session", expect, gathering=self.gathering, account=account)
+
+    def test_the_session_is_made_and_added_then_fetched_once_picked_and_deleted_at_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(2)
+        with mock.patch.object(fetch_job.Fetcher, "ask") as asked:
+            made = self.session(account)
+        self.assertFalse(asked.called, "the fetch waits for the picks: the page's Fetch begins it")
+        self.assertEqual({"success": True, "session": "picker-1", "picker_uri": "https://photos.example.org/picker/picker-1",
+                          "poll_after": 5.0}, made)
+        (bearer, body, own_host), = self.services.made_with
+        self.assertEqual(("google", {}, True), (self.services.tokens[bearer][0], body, own_host),
+                         "asked with the connection's token, as JSON, at the Picker's own host")
+        added = self.added()
+        self.assertEqual([("google_picker", account, "waiting", 0)],
+                         [(s["source"], s["account_id"], s["state"], s["fetched"]) for s in added])
+        self.assertEqual("Wren Ashby", self.get("one", id=self.gathering)["gathering"]["contributors"][0]["display_name"])
+
+        self.post("fetch", id=self.gathering)   # pressed before the person has finished picking
+        self.wait()
+        self.assertEqual(("waiting", gather_fetch.NOT_READY), (self.added()[0]["state"], self.added()[0]["said"]))
+        self.assertEqual([], self.services.ended, "a session not yet fetched is kept")
+
+        self.services.unpicked.clear()   # picked in Google's tab
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(("done", 2), (self.added()[0]["state"], len(self.queue())))
+        self.assertEqual(["picker-1"], self.services.ended, "fetched whole, it is deleted at Google")
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(["picker-1"], self.services.ended, "a done source is not fetched, nor deleted, again")
+
+    def test_a_session_fetched_part_way_is_not_deleted(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(3)
+        self.session(account)
+        self.services.unpicked.clear()
+        taken, original = [], gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+        self.assertEqual(("stopped", []), (self.added()[0]["state"], self.services.ended))
+
+    def test_a_fetch_told_to_stop_as_it_ends_leaves_the_delete_to_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(2)
+        self.session(account)
+        self.services.unpicked.clear()
+        taken, original = [], gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):   # the drain's stop asked as the last item lands
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+        self.assertEqual(("done", []), (self.added()[0]["state"], self.services.ended),
+                         "fetched whole, but the drain waits for no delete: the session runs out at Google")
+
+    def test_a_second_press_before_picking_ends_the_first_session_at_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.session(account)
+        self.assertEqual("picker-2", self.session(account)["session"])
+        self.assertEqual(["picker-1"], self.services.ended, "the first tab then says its session ended")
+
+    def test_a_second_press_makes_a_new_session_and_starts_the_source_over(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(2)
+        self.session(account)
+        self.services.unpicked.clear()
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(2, self.added()[0]["fetched"])
+        again = self.session(account)
+        self.assertEqual("picker-2", again["session"])
+        self.assertEqual([("waiting", 0)], [(s["state"], s["fetched"]) for s in self.added()], "started over, one source")
+        self.services.unpicked.clear()
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual("picker-2", self.services.sessions[-1], "the new session is the one fetched")
+        self.assertEqual(2, len(self.queue()), "what the first session took in is not taken in twice")
+        self.assertEqual("picker-2", self.services.ended[-1], "the second fetched whole, deleted")
+        self.assertEqual("picker-1", self.services.ended[0], "the first, fetched whole, deleted")
+
+    def test_a_press_while_that_source_is_fetched_leaves_no_session_at_google(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.session(account)
+        gather.write(gather.file_in(self.home.data), lambda conn: gather_review.move_source(
+            conn, self.gathering, "google_picker", account,
+            dict(gather_review.source(conn, self.gathering, "google_picker", account), state=gather_review.FETCHING),
+            "2026-11-22T10:00:00Z"))
+        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
+            self.session(account, 409)
+        self.assertEqual((["picker-1", "picker-2"], ["picker-2"]), (self.services.made, self.services.ended))
+
+    def test_a_session_named_by_hand_that_is_not_a_sessions_shape_is_refused_and_nothing_added(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        for where in ("../sessions/x", "picker-1?pageSize=1", "picker 1", "picker-1/mediaItems", "picker%2F1",
+                      "a" * (google_picker.MOST_SESSION + 1)):
+            with self.subTest(where=where):
+                refused = self.post("sources/add", 400, id=self.gathering, source="google_picker", account=account,
+                                    session=where)
+                self.assertEqual(gatherings.NOT_A_SESSION, refused["error"])
+        self.assertEqual(([], []), (self.services.made, self.added()))
+        self.post("sources/add", id=self.gathering, source="google_picker", account=account, session="Ab-9_z")
+        self.assertEqual(["google_picker"], [s["source"] for s in self.added()], "letters, digits, - and _ are taken")
+
+    def test_an_account_not_connected_or_of_microsoft_is_said_and_google_not_asked(self):
+        onedrive = self.connect("microsoft", "m-1", "wren@example.org")
+        self.assertEqual(connected_accounts.NOT_CONNECTED, self.session(999, 400)["error"])
+        self.assertIn("Google", self.session(onedrive, 400)["error"])
+        self.assertEqual(([], []), (self.services.made, self.added()))
+
+    def test_a_connection_to_sign_in_again_is_said_without_signing_the_owner_out(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        connected_accounts.refused_by_service(self.home.data, account)
+        refused = self.session(account, 409)
+        self.assertEqual((True, connected_accounts.REFUSED_SIGN_IN % "Google"), (refused["sign_in_again"], refused["error"]))
+        self.assertEqual(([], []), (self.services.made, self.added()))
+
+    def test_a_token_google_refuses_twice_marks_the_connection_to_sign_in_again(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.sessions_refused = True   # Google answers 401 to the token, and to the one refreshed
+        refused = self.session(account, 409)
+        self.assertEqual((True, connected_accounts.REFUSED_SIGN_IN % "Google"), (refused["sign_in_again"], refused["error"]),
+                         "one sentence, as the fetch says it")
+        status = next(row["status"] for row in connected_accounts.listed(self.home.data) if row["id"] == account)
+        self.assertEqual((gather.NEEDS_SIGN_IN, []), (status, self.added()))
+
+    def test_a_finished_gathering_is_said_and_google_not_asked(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.post("finish", id=self.gathering)
+        self.assertEqual(gatherings.FINISHED, self.session(account, 400)["error"])
+        self.assertEqual([], self.services.made)
+        self.post("google/session", 404, gathering=self.gathering + 1, account=account)
+
+    def test_a_client_without_the_picker_api_is_said_as_that_not_as_sign_in_again(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.session_status = 403
+        refused = self.session(account, 400)
+        self.assertEqual(gatherings.NO_PICKER_API, refused["error"])
+        self.assertNotIn("sign_in_again", refused)
+        self.assertEqual([], self.added())
+
+    def test_a_session_made_but_not_one_to_offer_is_deleted_before_the_503(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.session_left_out = ("pickerUri",)
+        self.assertIn(gatherings.NO_SESSION, self.session(account, 503)["error"])
+        self.assertEqual((["picker-1"], ["picker-1"], []), (self.services.made, self.services.ended, self.added()))
+
+    def test_google_not_answering_is_a_503_and_nothing_is_added(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.services.picker_down = True
+        reply = self.client.post("/harbour/api/gather/google/session", base_url=LOCAL, headers=SIGNED,
+                                 json={"gathering": self.gathering, "account": account})
+        self.assertEqual(503, reply.status_code)
+        self.assertIn("did not answer", reply.get_json()["error"])
+        self.assertEqual([], self.added())
+
+
+class _Reply:
+    status = 200
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, most):
+        return self.body[:most]
+
+
+class ThePickerIsAskedOverTheWire(unittest.TestCase):
+    """The real https_json.ask, its opener faked (as tests/test_signing_in_with_google.py fakes it): a session made by a
+    JSON POST and deleted by a DELETE, each with the token, at the Picker's own host, the delete within its short wait."""
+
+    def test_a_json_post_makes_it_and_a_delete_ends_it(self):
+        sent = []
+
+        def urlopen(asked, timeout):
+            sent.append((asked.get_method(), asked.full_url, asked.data, asked.get_header("Content-type"),
+                         asked.get_header("Authorization"), timeout))
+            return _Reply(b'{"id": "s/1", "mediaItemsSet": false, "pickerUri": "https://photos.example.org/picker/s1", '
+                          b'"pollingConfig": {"pollInterval": "5s", "timeoutIn": "1799.5s"}, '
+                          b'"expireTime": "2026-11-23T10:00:00.1Z"}' if not sent[1:] else b"{}")
+        with mock.patch.object(https_json._OPENER, "open", urlopen):
+            status, answer = google_picker.open_session("at-token")
+            self.assertEqual((200, ("s/1", "https://photos.example.org/picker/s1", 5.0)),
+                             (status, google_picker.session_of(answer)))
+            self.assertEqual(200, google_picker.end_session("s/1", "at-token")[0])
+        self.assertEqual([("POST", google_picker.SESSIONS, b"{}", "application/json", "Bearer at-token",
+                           https_json.TIMEOUT),
+                          ("DELETE", google_picker.SESSIONS + "/s%2F1", None, None, "Bearer at-token",
+                           google_picker.END_SECONDS)], sent)
 
 
 class TheReviewPageReadsTheseReplies(AGathering):
@@ -671,3 +923,318 @@ class TheOwnerTagsWhileReviewing(AGathering):
         gather.write(gather_path, lambda conn: gather.set_status(conn, other, gather.PENDING))   # the reject undone
         self.assertTrue(os.path.isfile(holding.path_of(gather_import.holding_folder(gather_path), held)),
                         "the other library's candidate, rejected then pending again, still finds its file")
+
+
+class Drive(Services):
+    """A OneDrive as Microsoft Graph answers it (tagpup.services.sources.onedrive): folders and files by id under a
+    root and a Camera Roll, each folder's children a page of `$top` at a time; a download address only where `$select`
+    asks for none, as Graph gives one. `down` makes Graph not answer; `refusing` answers every token 401; `answers`
+    {item id: status} answers an item that status instead."""
+
+    ROOT, CAMERA = "AAAA!1", "AAAA!2"
+
+    def __init__(self):
+        super().__init__()
+        self.nodes = {self.ROOT: {"name": "root", "parent": None, "folder": True},
+                      self.CAMERA: {"name": "Camera Roll", "parent": "AAAA!3", "folder": True},
+                      "AAAA!3": {"name": "Pictures", "parent": self.ROOT, "folder": True}}
+        self.asked, self.down, self.refusing, self.made, self.answers = [], False, False, 10, {}
+
+    def folder_in(self, parent, name):
+        self.made += 1
+        node_id = "AAAA!%d" % self.made
+        self.nodes[node_id] = {"name": name, "parent": parent, "folder": True}
+        return node_id
+
+    def file_in(self, parent, name, data=b"", taken=None, created="2020-01-01T00:00:00Z", kind="photo"):
+        self.made += 1
+        node_id = "AAAA!%d" % self.made
+        url = "https://files.example.org/onedrive/%s" % node_id
+        self.files[url] = data
+        self.nodes[node_id] = {"name": name, "parent": parent, "kind": kind, "taken": taken, "created": created,
+                               "url": url}
+        return node_id
+
+    def _path(self, node_id):
+        names = []
+        while node_id != self.ROOT:
+            names.append(self.nodes[node_id]["name"])
+            node_id = self.nodes[node_id]["parent"]
+        return "/drive/root:" + "".join("/" + urllib.parse.quote(name) for name in reversed(names))
+
+    def _shown(self, node_id, selected):
+        node = self.nodes[node_id]
+        shown = {"id": node_id, "name": node["name"], "fileSystemInfo": {"createdDateTime": node.get("created")}}
+        if node_id == self.ROOT:
+            shown["root"] = {}
+        else:
+            parent = node["parent"]
+            shown["parentReference"] = {"id": parent, "path": self._path(parent)}
+        if node.get("folder"):
+            shown["folder"] = {"childCount": sum(1 for each in self.nodes.values() if each["parent"] == node_id)}
+            return shown
+        shown["file"] = {"mimeType": "application/octet-stream"}
+        if node["kind"] == "photo":
+            shown["image"] = {}
+            if node["taken"]:
+                shown["photo"] = {"takenDateTime": node["taken"]}
+        elif node["kind"] == "video":
+            shown["video"] = {}
+        if not selected:
+            shown["@microsoft.graph.downloadUrl"] = node["url"]
+        return shown
+
+    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None):
+        if not url.startswith(onedrive.GRAPH + "/me/drive"):
+            return super().ask(url, form, bearer, timeout)
+        self.asked.append(url)
+        if self.down:
+            raise Unavailable("graph.microsoft.com did not answer (TimeoutError)")
+        if self.refusing or self.tokens.get(bearer, ("",))[0] != "microsoft":
+            return 401, {}
+        parts = urllib.parse.urlsplit(url)
+        query = {key: values[0] for key, values in urllib.parse.parse_qs(parts.query).items()}
+        where = parts.path[len("/v1.0/me/drive/"):]
+        node_id = (self.ROOT if where.startswith("root") else self.CAMERA if where.startswith("special/cameraroll")
+                   else urllib.parse.unquote(where.split("/")[1]))
+        if node_id in self.answers:
+            return self.answers[node_id], {"error": {"code": "invalidRequest"}}
+        if node_id not in self.nodes:
+            return 404, {"error": {"code": "itemNotFound"}}
+        if not where.endswith("/children"):
+            return 200, self._shown(node_id, True)
+        children = [each for each, node in self.nodes.items() if node["parent"] == node_id]
+        start, top = int(query.get("$skiptoken", 0)), int(query.get("$top", 200))
+        answer = {"value": [self._shown(each, "$select" in query) for each in children[start:start + top]]}
+        if start + top < len(children):
+            answer["@odata.nextLink"] = ("https://" + onedrive.GRAPH_HOST + parts.path + "?" +
+                                         urllib.parse.urlencode(dict(query, **{"$skiptoken": start + top})))
+        return 200, answer
+
+
+class AOneDrive(AGathering):
+    """A gathering with a Microsoft account connected, its drive the fake Graph above."""
+
+    def setUp(self):
+        super().setUp()
+        self.services = Drive()
+        self.enterContext(mock.patch.object(https_json, "ask", self.services.ask))
+        self.enterContext(mock.patch.object(https_json, "download", self.services.download))
+        self.account = self.connect("microsoft", "m-1", "wren@example.org")
+
+    def folders(self, expect=200, **query):
+        reply = self.client.get("/harbour/api/gather/onedrive/folders", base_url=LOCAL,
+                                query_string=dict({"account": self.account}, **query))
+        return self.check(reply, expect)
+
+
+class TheOwnerGathersAFolderTwice(AGathering):
+
+    def test_the_second_create_is_refused_with_the_open_one(self):
+        refused = self.post("create", 409, folder=self.folder, window_start="2026-11-22T00:00:00Z",
+                            window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])
+        self.assertEqual((gatherings.ONE_OPEN, self.gathering), (refused["error"], refused["gathering"]))
+        self.assertEqual(1, len(gatherings.listed(self.vl.library, self.home.data)), "one gathering of the folder")
+
+
+class TheOwnerChoosesAOneDriveFolder(AOneDrive):
+    """The folder chooser (/api/gather/onedrive/folders), and what a chosen folder fetches."""
+
+    def test_the_root_is_listed_with_its_folders_and_photos(self):
+        drive = self.services
+        drive.folder_in(drive.ROOT, "Documents")
+        drive.file_in(drive.ROOT, "IMG_0001.jpg")
+        drive.file_in(drive.ROOT, "notes.txt", kind="other")
+        answer = self.folders(folder="")
+        self.assertEqual({"id": drive.ROOT, "name": "root", "path": "/"}, answer["folder"])
+        self.assertIsNone(answer["parent"])
+        self.assertEqual([("Documents", 0), ("Pictures", 1)],
+                         [(each["name"], each["child_count"]) for each in answer["folders"]])
+        self.assertEqual((1, False), (answer["photos"], answer["more"]), "the photo counted, the text file not")
+        self.assertTrue(all("$select=" in url for url in drive.asked), "only what is shown is asked for")
+
+    def test_a_subfolder_is_listed_with_its_parent(self):
+        drive = self.services
+        drive.folder_in(drive.CAMERA, "2026")
+        drive.file_in(drive.CAMERA, "IMG_0002.jpg")
+        drive.file_in(drive.CAMERA, "VID_0003.mp4", kind="video")
+        answer = self.folders(folder=drive.CAMERA)
+        self.assertEqual({"id": drive.CAMERA, "name": "Camera Roll", "path": "/Pictures/Camera Roll"},
+                         answer["folder"])
+        self.assertEqual("AAAA!3", answer["parent"])
+        self.assertEqual(["2026"], [each["name"] for each in answer["folders"]])
+        self.assertEqual(2, answer["photos"], "a photo and a video")
+        self.assertEqual(drive.ROOT, self.folders(folder=answer["parent"])["parent"], "up again: the root")
+
+    def test_a_folder_of_hundreds_is_read_page_after_page_up_to_a_thousand(self):
+        drive = self.services
+        busy = drive.folder_in(drive.ROOT, "Busy")
+        for n in range(20):
+            drive.folder_in(busy, "Day %02d" % n)
+        for n in range(430):
+            drive.file_in(busy, "IMG_%04d.jpg" % n)
+        answer = self.folders(folder=busy)
+        self.assertEqual((20, 430, False), (len(answer["folders"]), answer["photos"], answer["more"]))
+        self.assertEqual(3, sum(1 for url in drive.asked if "/children" in url), "450 children: three pages of 200")
+        for n in range(430, 1100):
+            drive.file_in(busy, "IMG_%04d.jpg" % n)
+        answer = self.folders(folder=busy)
+        self.assertEqual((980, True), (answer["photos"], answer["more"]), "a thousand read, more said")
+
+    def test_not_connected_or_another_service_is_a_sentence(self):
+        reply = self.folders(400, account=999)
+        self.assertEqual(connected_accounts.NOT_CONNECTED, reply["error"])
+        google = self.connect("google", "g-1", "wren@example.org")
+        self.assertEqual(connected_accounts.WRONG_SERVICE % "Microsoft", self.folders(400, account=google)["error"])
+        self.assertIn("not a OneDrive folder", self.folders(400, folder="C:\\Pictures\\Harbour Day")["error"])
+        self.assertIn("not a OneDrive folder", self.folders(400, folder="../AAAA!2")["error"])
+
+    def test_a_connection_microsoft_refuses_is_marked_to_sign_in_again(self):
+        self.services.refusing = True
+        reply = self.folders(409, folder="")
+        self.assertEqual((connected_accounts.REFUSED_SIGN_IN % "Microsoft", True),
+                         (reply["error"], reply["sign_in_again"]), "409, never a 401")
+        shown = next(row for row in connected_accounts.listed(self.home.data) if row["id"] == self.account)
+        self.assertEqual("needs_sign_in", shown["status"])
+        reply = self.folders(409, folder="")
+        self.assertIn("needs to be signed in again", reply["error"])
+        self.assertTrue(reply["sign_in_again"])
+
+    def test_microsoft_not_answering_is_a_503(self):
+        self.services.down = True
+        reply = self.client.get("/harbour/api/gather/onedrive/folders", base_url=LOCAL,
+                                query_string={"account": self.account, "folder": ""})
+        self.assertEqual(503, reply.status_code)
+        self.assertIn("did not answer", reply.get_json()["error"])
+
+    def test_a_folder_microsoft_refuses_is_not_found_and_only_a_wait_is_a_503(self):
+        drive = self.services
+        party = drive.folder_in(drive.ROOT, "Harbour Day shared")
+        for status in (400, 403, 404, 405):
+            drive.answers[party] = status
+            self.assertEqual(onedrive.NOT_THERE, self.folders(404, folder=party)["error"], status)
+        drive.answers[party] = 429
+        self.assertIn("asked TagPup to wait", self.folders(503, folder=party)["error"])
+
+    def test_a_chosen_folder_fetches_its_own_photos_and_videos_not_its_subfolders(self):
+        drive = self.services
+        party = drive.folder_in(drive.ROOT, "Harbour Day shared")
+        inner = drive.folder_in(party, "More")
+        drive.file_in(party, "IMG_0010.jpg", jpeg(self.sent, "a.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
+        drive.file_in(party, "IMG_0011.jpg", jpeg(self.sent, "b.jpg", (40, 200, 40)), "2025-06-01T10:00:00Z")
+        drive.file_in(party, "notes.txt", b"words", kind="other")
+        drive.file_in(inner, "IMG_0012.jpg", jpeg(self.sent, "c.jpg", (40, 40, 200)), "2026-11-22T11:00:00Z")
+        chosen = self.folders(folder=party)["folder"]["id"]
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=chosen)
+        self.wait()
+        self.assertEqual(["IMG_0010.jpg", "IMG_0011.jpg"], sorted(c["original_name"] for c in self.queue()),
+                         "every photo directly in it, whatever its time; no subfolder, no text file")
+        self.assertEqual("done", self.added()[0]["state"])
+        self.post("sources/add", 400, id=self.gathering, source="onedrive", account=self.account,
+                  folder="C:\\Pictures")
+
+
+class TheOwnerGathersTheirOwnOneDriveByDate(AOneDrive):
+    """The default OneDrive source (`folder` ""): the Camera Roll and every folder under it, by the window."""
+
+    def test_those_taken_in_the_window_are_fetched_from_the_camera_roll_and_its_folders(self):
+        drive = self.services
+        year = drive.folder_in(drive.CAMERA, "2026")
+        month = drive.folder_in(year, "11")
+        shade = iter(range(30, 250, 20))
+
+        def photo(parent, name, taken=None, created="2020-01-01T00:00:00Z", kind="photo"):
+            return drive.file_in(parent, name, jpeg(self.sent, name, (next(shade), 90, 90)), taken, created, kind)
+        photo(drive.CAMERA, "IN_WINDOW.jpg", "2026-11-22T10:00:00Z")
+        photo(drive.CAMERA, "LAST_YEAR.jpg", "2025-11-22T10:00:00Z")
+        photo(drive.CAMERA, "NO_EXIF.jpg", None, created="2026-11-22T15:30:00.250Z")
+        photo(drive.CAMERA, "NO_EXIF_OLD.jpg", None, created="2026-10-01T15:30:00Z")
+        photo(month, "IN_A_SUBFOLDER.jpg", "2026-11-22T18:00:00Z")
+        photo(month, "THE_EVE.jpg", "2026-11-21T20:00:00Z")
+        photo(drive.ROOT, "NOT_UNDER_THE_CAMERA_ROLL.jpg", "2026-11-22T10:00:00Z")
+        drive.file_in(month, "notes.txt", b"words", created="2026-11-22T10:00:00Z", kind="other")
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.wait()
+        queue = {c["original_name"]: c for c in self.queue()}
+        self.assertEqual(["IN_A_SUBFOLDER.jpg", "IN_WINDOW.jpg", "NO_EXIF.jpg", "THE_EVE.jpg"], sorted(queue),
+                         "in the window, the file time where no takenDateTime, under the Camera Roll only")
+        self.assertTrue(queue["THE_EVE.jpg"]["out_of_window"], "let in by the margin, shown out of the window")
+        self.assertFalse(queue["IN_WINDOW.jpg"]["out_of_window"])
+        self.assertEqual("done", self.added()[0]["state"])
+        self.assertEqual(4, len(drive.downloads), "nothing out of the window downloaded")
+
+    def test_a_shared_folder_of_the_same_account_is_a_source_beside_it(self):
+        drive = self.services
+        shared = drive.folder_in(drive.ROOT, "Harbour Day shared")
+        drive.file_in(drive.CAMERA, "MINE.jpg", jpeg(self.sent, "m.jpg", (200, 40, 40)), "2026-11-22T10:00:00Z")
+        drive.file_in(shared, "THEIRS.jpg", jpeg(self.sent, "t.jpg", (40, 40, 200)), "2025-01-01T10:00:00Z")
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.wait()
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder=shared,
+                  folder_name=self.folders(folder=shared)["folder"]["name"])
+        self.wait()
+        self.assertEqual(["MINE.jpg", "THEIRS.jpg"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual([("", "", "done"), (shared, "Harbour Day shared", "done")],
+                         sorted((s["folder"], s["folder_name"], s["state"]) for s in self.added()))
+        self.assertEqual(1, self.post("sources/remove", id=self.gathering, source="onedrive", account=self.account,
+                                      folder=shared)["changed"])
+        self.assertEqual([""], [s["folder"] for s in self.added()], "the one named removed, the Camera Roll kept")
+
+    def test_a_walk_stopped_in_a_subfolder_goes_on_there(self):
+        drive = self.services
+        first, second = drive.folder_in(drive.CAMERA, "A"), drive.folder_in(drive.CAMERA, "B")
+        for parent, name, shade in ((drive.CAMERA, "ONE.jpg", 40), (first, "TWO.jpg", 90), (first, "THREE.jpg", 140),
+                                    (second, "FOUR.jpg", 190)):
+            drive.file_in(parent, name, jpeg(self.sent, name, (shade, 60, 60)), "2026-11-22T10:00:00Z")
+        with mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        taken = []
+        original = gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= 2)
+        listed_before = len(drive.asked)
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(["FOUR.jpg", "ONE.jpg", "THREE.jpg", "TWO.jpg"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual(4, len(drive.downloads), "nothing downloaded twice")
+        again = [url for url in drive.asked[listed_before:] if "/children" in url]
+        self.assertNotIn(onedrive.CAMERA_ROLL, again, "the Camera Roll is not listed again")
+
+    def stopped_after(self, items):
+        """The by-date source added, its fetch stopped after `items` came in."""
+        with mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        taken = []
+        original = gather_fetch._Run._take
+
+        def counted(run, *args):
+            original(run, *args)
+            taken.append(1)
+        with mock.patch.object(gather_fetch._Run, "_take", counted):
+            gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: len(taken) >= items)
+
+    def test_a_subfolder_deleted_after_a_stop_is_passed_over(self):
+        drive = self.services
+        first, second = drive.folder_in(drive.CAMERA, "A"), drive.folder_in(drive.CAMERA, "B")
+        for parent, name, shade in ((drive.CAMERA, "ONE.jpg", 40), (first, "TWO.jpg", 90), (second, "FOUR.jpg", 190)):
+            drive.file_in(parent, name, jpeg(self.sent, name, (shade, 60, 60)), "2026-11-22T10:00:00Z")
+        self.stopped_after(1)
+        for node in [each for each, node in drive.nodes.items() if each == first or node["parent"] == first]:
+            del drive.nodes[node]   # the owner deletes folder A in OneDrive
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(["FOUR.jpg", "ONE.jpg"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual("done", self.added()[0]["state"], "the folder gone, the walk went on to B and ended")
+
+    def test_an_account_with_no_camera_roll_is_told_to_choose_a_folder(self):
+        drive = self.services
+        del drive.nodes[drive.CAMERA]
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.account, folder="")
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.NO_CAMERA_ROLL),
+                         (self.added()[0]["state"], self.added()[0]["said"]))
+        self.assertEqual("This OneDrive account has no Camera Roll: choose a folder instead.", gather_fetch.NO_CAMERA_ROLL)

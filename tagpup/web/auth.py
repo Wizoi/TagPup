@@ -130,7 +130,7 @@ NEEDS = {
                     "/s/<token>/t/<int:n> /s/<token>/door /s/<token>/download /robots.txt"),
     **_each(PUBLIC, "/s/<token>/passcode", "POST"),
     # A drop link's: a guest sends files into a gathering, under /s/ as a public link is (tagpup.web.drop_routes).
-    **_each(PUBLIC, "/s/<token>/drop/data /s/<token>/drop/chunk"),
+    **_each(PUBLIC, "/s/<token>/drop /s/drop.js /s/drop.css /s/<token>/drop/data /s/<token>/drop/chunk"),
     **_each(PUBLIC, "/s/<token>/drop/passcode /s/<token>/drop/guest /s/<token>/drop/upload /s/<token>/drop/chunk",
             "POST"),
     **_each(VIEW, _PAGE_FILES),
@@ -215,9 +215,10 @@ NEEDS = {
     **_each(ADMIN, "/api/connected/start /api/connected/sign-in-again /api/connected/remove", "POST"),
     # Event gatherings (tagpup.web.gather_routes; F5): the admin's at the private door, in the library the URL names;
     # not registered at the public door. A Takeout's parts are this PC's paths (security.THIS_PC_ONLY).
-    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/picture"),
+    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/picture "
+                   "/api/gather/onedrive/folders"),
     **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/finish /api/gather/import /api/gather/sources/add "
-                   "/api/gather/sources/remove /api/gather/fetch", "POST"),
+                   "/api/gather/sources/remove /api/gather/fetch /api/gather/google/session", "POST"),
     # Drop links (tagpup.web.drop_routes; docs/plans/event-gathering.md, D1): the admin's at the private door, never the
     # public one (not registered there, and the admin is capped there).
     **_each(ADMIN, "/api/drop"),

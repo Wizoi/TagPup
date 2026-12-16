@@ -85,6 +85,12 @@ class Conflict(Exception):
     been excluded, say. A web route answers it with 409."""
 
 
+class SignInAgain(Exception):
+    """A connected account a service needs signed in again before it is asked (tagpup.services.connected_accounts): its
+    sentence, never a token. A web route answers it 409 with `sign_in_again`, never 401, which the pages read as
+    TagPup's own sign-out."""
+
+
 class NotHeld(Conflict):
     """A row asked for in a folder the library does not hold, and was not asked to add
     (tagpup.store.photos.ensure_row). `folder` is the folder, as stored."""

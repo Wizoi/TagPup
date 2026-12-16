@@ -270,7 +270,7 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         self.far.script[first] = [401, 401]
         self.add_picker(self.google)
         self.wait()
-        self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+        self.assertEqual(("stopped", connected_accounts.REFUSED_SIGN_IN % "Google"), self.states()["google_picker"])
         self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
         self.assertEqual(2, sum(1 for host, _token in self.far.asked if host == "lh3.googleusercontent.com"),
                          "asked again once, with the token refreshed")
@@ -389,7 +389,7 @@ class AListingTheServiceAnswersOtherwise(RealDownloads):
         self.listing(lambda url: (401, {}) if url.startswith(google_picker.MEDIA_ITEMS) else None)
         self.add_picker(self.google)
         self.wait()
-        self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+        self.assertEqual(("stopped", connected_accounts.REFUSED_SIGN_IN % "Google"), self.states()["google_picker"])
         self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
 
     def test_a_onedrive_folder_over_two_pages_and_a_next_link_that_ran_out(self):
@@ -425,7 +425,7 @@ class AnUpdateStopsAFetch(RealDownloads):
     def test_the_source_stops_where_it_was_and_nothing_asked_waits_on(self):
         self.pick(0)
         self.pick(1)
-        other = self.post("create", folder=self.folder, window_start="2026-11-22T00:00:00Z",
+        other = self.post("create", folder=self.held_folder("Harbour Night"), window_start="2026-11-22T00:00:00Z",
                           window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
         self.addCleanup(fetch_job.FETCHER.start)
         original, drain = gather_fetch._Run._take, []
