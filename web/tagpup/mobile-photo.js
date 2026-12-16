@@ -29,6 +29,7 @@ import { folderOf } from './common/paths.js';
 import { SWIPE_MIN_PX, enableSwipeNavigation } from './common/swipe.js';
 import { PeopleDirectory, leafOf, rootOf, sortedTags } from './common/vocabulary.js';
 import { fileSizeSaid, whenSaid } from './format.js';
+import { locationOf, locationSaid, mapLink } from './common/photo-location.js';
 import { keepCards } from './library-source.js';
 import { state } from './mobile-state.js';
 import { replacePlace, samePlace, sheetShown } from './mobile-screens.js';
@@ -225,7 +226,18 @@ function drawFacts() {
         byId(each).textContent = text || '';
         byId(each).parentElement.classList.toggle('hidden', !text);
     }
+    drawLocation(record);
     measureTitle();
+}
+
+/** The Location row of the photo shown: its GPS position, a link to it in Google Maps; no row for none (common/photo-location.js). */
+function drawLocation(record) {
+    const place = record ? locationOf(record) : null;
+    const link = byId('photo-location-link');
+    link.textContent = place ? locationSaid(place) : '';
+    if (place) link.href = mapLink(place);
+    else link.removeAttribute('href');
+    byId('photo-location').parentElement.classList.toggle('hidden', !place);
 }
 
 /**

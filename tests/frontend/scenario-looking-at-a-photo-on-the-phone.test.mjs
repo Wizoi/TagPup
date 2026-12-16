@@ -347,8 +347,9 @@ describe("the facts under a photo on the phone", () => {
     const ctx = await phone(t, {
       count: 5,
       card: (id) => phoneCard(id, { taken: "2019:06:15 15:42:00" }),
-      record: () => ({ title: "Beach day with the cousins", tags: ["Trips/Coast", WREN, "Events/Harvest", "Places/Harvest"],
-        camera: "Pixel 8", size: 2411724 }),
+      record: (id) => ({ title: "Beach day with the cousins", tags: ["Trips/Coast", WREN, "Events/Harvest", "Places/Harvest"],
+        camera: "Pixel 8", size: 2411724,
+        raw_metadata: id === 2 ? { "Composite:GPSLatitude": 47.6062095, "Composite:GPSLongitude": -122.3320708 } : {} }),
     });
     await openPhoto(ctx, 2);
     assert.equal(el(ctx, "photo-when").textContent, "Sat, June 15, 2019, 3:42 PM");
@@ -369,6 +370,10 @@ describe("the facts under a photo on the phone", () => {
     assert.equal(factSaid(ctx, "photo-camera"), "Pixel 8");
     assert.equal(factSaid(ctx, "photo-lens"), "", "a fact the photo does not hold is no row");
     assert.equal(factSaid(ctx, "photo-kind"), "", "a photo says no kind; a clip does");
+    assert.equal(factSaid(ctx, "photo-location"), "47.60621, -122.33207", "where it was taken, as the desktop says it");
+    assert.equal(el(ctx, "photo-location-link").getAttribute("href"),
+      "https://www.google.com/maps/search/?api=1&query=47.6062095,-122.3320708");
+    assert.equal(el(ctx, "photo-location-link").target, "_blank");
 
     pull(ctx, 120);                                                  // pulled down: the click after the pull does not undo it
     assert.ok(!factsUp(ctx));
