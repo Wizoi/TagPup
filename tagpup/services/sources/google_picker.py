@@ -12,9 +12,18 @@ file holds no Date Taken of its own (tagpup.services.gather_fetch: the file's wi
 "storage saver" photo is Google's re-encode of the original with its Exif, so its Date Taken is the original's to the
 second; its video's QuickTime date too. Both are near matches of the original the owner or a guest sends otherwise
 (gather_duplicates, within NEAR_SECONDS).
+
+The session: the admin presses Pick from Google, a session is asked for with the connection's token (`open_session`,
+tagpup.services.gatherings.picker_session) and its `pickerUri` opened in a new tab, where the person picks; Google then
+marks it `mediaItemsSet`, and its listing answers. A session fetched whole is deleted at Google (`end_session`,
+tagpup.services.gather_fetch), best effort: one left there runs out by itself (its `expireTime`).
 """
+import http
 import urllib.parse
 
+from tagpup.services import https_json
+
+SESSIONS = "https://photospicker.googleapis.com/v1/sessions"
 MEDIA_ITEMS = "https://photospicker.googleapis.com/v1/mediaItems"
 PAGE = 100
 #: The service, as a sentence names it.
@@ -25,6 +34,35 @@ PICKER_HOST = "photospicker.googleapis.com"
 FILE_HOSTS = ".googleusercontent.com"
 #: A listing's 400 while the person has not finished picking: Google's `error.status` then.
 NOT_PICKED_YET = "FAILED_PRECONDITION"
+#: The most a session's delete waits for Google, in seconds: best effort, never what holds a fetch or a press up.
+END_SECONDS = 5.0
+
+
+def open_session(bearer):
+    """(status, answer) of asking Google for a new Picker session with the account's token `bearer` (https_json.ask:
+    Unavailable when Google does not answer)."""
+    return https_json.ask(SESSIONS, bearer=bearer, hosts=takes_token, body={})
+
+
+def end_session(session, bearer):
+    """(status, answer) of deleting the Picker session `session` at Google."""
+    return https_json.ask(SESSIONS + "/" + urllib.parse.quote(session, safe=""), bearer=bearer, hosts=takes_token,
+                          method=http.HTTPMethod.DELETE, timeout=END_SECONDS)
+
+
+def session_of(answer):
+    """(session id, picker uri, seconds to wait between polls: its pollingConfig's pollInterval, "5s") of a new
+    session's answer; None when it is not one of these (no session, no https picker address, no interval)."""
+    answer = answer or {}
+    session, uri = answer.get("id"), answer.get("pickerUri")
+    interval = (answer.get("pollingConfig") or {}).get("pollInterval")
+    if not isinstance(session, str) or not session or not isinstance(uri, str) or not uri.startswith("https://"):
+        return None
+    try:
+        seconds = float(interval[:-1]) if interval.endswith("s") else None
+    except (AttributeError, ValueError):
+        seconds = None
+    return None if seconds is None else (session, uri, seconds)
 
 
 def page_url(session, token=None):

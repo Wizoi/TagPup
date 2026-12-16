@@ -28,6 +28,7 @@ import urllib.parse
 
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.services import connected_accounts, https_json
+from tagpup.store import gather
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 #: Children asked a page: Graph's own default.
@@ -55,7 +56,6 @@ FILE_HOSTS = (".1drv.com", ".sharepoint.com", ".livefilestore.com", ".microsoftp
 STALE_PAGE = (400, 404, 410)
 NOT_A_FOLDER = "That is not a OneDrive folder."
 NOT_THERE = "That OneDrive folder is not there, or this account cannot see it."
-SIGN_IN = "Microsoft refused this account's sign-in: sign it in again under Connected accounts."
 INSTANT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -194,28 +194,25 @@ def _path_of(shown):
 
 
 class _Asker:
-    """Graph asked with the connection's token: a 401 asked once more with it refreshed, a second marks the connection
-    (sign in again), as a fetch does (gather_fetch._Run._asked)."""
+    """Graph asked with the connection's token, by the one rule of a 401 (connected_accounts.asked): one it refused
+    twice, or already marked so, is SignInAgain; one that gives no token otherwise (its client not set) Refused."""
 
     def __init__(self, data_folder, account_id):
         self.data_folder, self.account_id = data_folder, account_id
 
-    def _token(self, refused=None):
+    def __call__(self, url):
         try:
-            return connected_accounts.access_token(self.data_folder, self.account_id, refused=refused)
+            status, answer = connected_accounts.asked(
+                self.data_folder, self.account_id, lambda token: https_json.ask(url, bearer=token, hosts=takes_token),
+                connected_accounts.access_token(self.data_folder, self.account_id))
+        except connected_accounts.RefusedTwice:
+            raise SignInAgain(connected_accounts.REFUSED_SIGN_IN % NAME) from None
         except NotFound:
             raise Refused(connected_accounts.NOT_CONNECTED) from None
-        except connected_accounts.NotUsable as e:
-            raise SignInAgain(str(e)) from None
-
-    def __call__(self, url):
-        token = self._token()
-        status, answer = https_json.ask(url, bearer=token, hosts=takes_token)
-        if status == 401:
-            status, answer = https_json.ask(url, bearer=self._token(refused=token), hosts=takes_token)
-            if status == 401:
-                connected_accounts.refused_by_service(self.data_folder, self.account_id)
-                raise SignInAgain(SIGN_IN)
+        except connected_accounts.NotUsable as why:
+            marked = connected_accounts.connection(self.data_folder, self.account_id,
+                                                   connected_accounts.MICROSOFT)["status"] == gather.NEEDS_SIGN_IN
+            raise (SignInAgain if marked else Refused)(str(why)) from None
         if status in (403, 404):
             raise NotFound(NOT_THERE)
         if status == 429:
