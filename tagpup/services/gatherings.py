@@ -332,10 +332,11 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
 
 
 def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, parts=None, name=None,
-               fetching=lambda key: False):
+               fetching=lambda gathering_id: False):
     """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`), or a
-    Takeout's `parts` sent by `name`. Its sender made; the Source shown. `fetching((gathering, source, account))` says
-    whether the job is fetching it now (Conflict)."""
+    Takeout's `parts` sent by `name`. Its sender made; the Source shown. Conflict while that source is being fetched:
+    its row says it is fetching and `fetching(gathering_id)` that the job runs the gathering, asked in the write that
+    starts it over (the job marks a source fetching in one write too, gather_fetch._Run.go: the two never cross)."""
     gather_path = gather.file_in(data_folder)
     if source in PICKS:
         if not isinstance(where, str) or not where:
@@ -357,11 +358,12 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
         account_id, who, person_id, cursor = 0, name.strip(), None, {"parts": parts}
     else:
         raise Refused(NO_SOURCE)
-    if fetching((gathering_id, source, account_id)):
-        raise Conflict(FETCHING_NOW)
 
     def work(conn):
         _owned(conn, library, gathering_id)
+        now = store.source(conn, gathering_id, source, account_id)
+        if now is not None and now.get("state") == store.FETCHING and fetching(gathering_id):
+            raise Conflict(FETCHING_NOW)
         contributor = store.contributor_of(conn, gathering_id, source, account_id or None, who, person_id, _now())
         store.switch_on(conn, gathering_id, source)
         kept = dict(cursor, contributor=contributor, state=store.WAITING, fetched=0, seen=0, failed=0)

@@ -86,7 +86,7 @@ def arrive(library, gather_path, candidate_id, held_name, kind, service_taken, z
     path = holding.path_of(gather_import.holding_folder(gather_path), held_name)
     record = reader.whole([path])[0]
     raw = {} if record.get("read_error") or record.get("unread") else record.get("raw_metadata") or {}
-    own = dates.instant_taken(raw, kind, zone)
+    own = dates.instant_taken(raw, kind, dates.zone_named(zone))   # the gathering's zone is kept by its IANA name
     gather.write(gather_path, lambda conn: store.arrived(
         conn, candidate_id, own or service_taken, FROM_FILE if own else FROM_SERVICE if service_taken else None,
         compressed))
@@ -117,16 +117,14 @@ def fetch(library, data_folder, gathering_id, stopping):
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
         settle_unsettled(library, gather_path, gathering_id, zone, reader)
-        added = gather.read(gather_path, lambda conn: store.sources(conn, gathering_id), {})
-        for (source, account_id), cursor in added.items():
+        added = gather.read(gather_path, lambda conn: list(store.sources(conn, gathering_id)), [])
+        for source, account_id in added:
             if stopping():
                 break
-            if cursor.get("state") == store.DONE:
-                continue
             run = _Run(library, data_folder, gather_path, gathering_id, source, account_id, zone, reader, stopping,
                        result)
-            run.go(cursor)
-            result.details["sources"]["%s/%d" % (source, account_id)] = run.cursor.get("state")
+            if run.go():
+                result.details["sources"]["%s/%d" % (source, account_id)] = run.cursor.get("state")
     return result
 
 
@@ -145,10 +143,23 @@ class _Run:
                 conn, self.gathering_id, self.source, self.account_id, self.cursor, gather_import.now())):
             raise _SourceStopped(GONE)
 
-    def go(self, cursor):
-        self.cursor = dict(cursor)
+    def _begin(self, conn):
+        """The source's cursor as it is now, marked fetching in this one write; None when it is done or gone. Read here,
+        not when the run began: a source started over meanwhile (gatherings.add_source) is fetched from its new start."""
+        cursor = store.source(conn, self.gathering_id, self.source, self.account_id)
+        if cursor is None or cursor.get("state") == store.DONE:
+            return None
+        cursor.update(state=store.FETCHING, said=None)
+        store.move_source(conn, self.gathering_id, self.source, self.account_id, cursor, gather_import.now())
+        return cursor
+
+    def go(self):
+        """Fetch the source from where its cursor says: False when it is done or gone, nothing fetched."""
+        cursor = gather.write(self.gather_path, self._begin)
+        if cursor is None:
+            return False
+        self.cursor = cursor
         try:
-            self.keep(state=store.FETCHING, said=None)
             if self.source == "takeout":
                 self._takeout()
             else:
@@ -165,6 +176,7 @@ class _Run:
         except connected_accounts.NotUsable as e:
             self.cursor.update(state=store.STOPPED, said=str(e))
             self.keep()
+        return True
 
     def _still(self):
         """Before each item: stopped, or the source removed?"""

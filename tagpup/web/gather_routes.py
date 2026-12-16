@@ -177,7 +177,7 @@ def gather_source_add():
         shown = gatherings.add_source(
             library, _data(), gathering_id, source, account_id=_int(body.get("account"), 0),
             where=body.get("session") if source == "google_picker" else body.get("folder"),
-            fetching=lambda key: fetch_job.FETCHER.fetching(key[0]))
+            fetching=fetch_job.FETCHER.fetching)
         return dict(_fetch(library, gathering_id), source=shown)
     return _answered(added)
 
@@ -188,7 +188,7 @@ def gather_source_takeout():
         body, library = _body(), state.require()
         gathering_id = _int(body.get("id"))
         shown = gatherings.add_source(library, _data(), gathering_id, "takeout", parts=body.get("parts"),
-                                      name=body.get("name"), fetching=lambda key: fetch_job.FETCHER.fetching(key[0]))
+                                      name=body.get("name"), fetching=fetch_job.FETCHER.fetching)
         return dict(_fetch(library, gathering_id), source=shown)
     return _answered(added)
 
