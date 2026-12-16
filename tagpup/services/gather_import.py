@@ -167,6 +167,10 @@ class _Candidate:
          self.created_at) = row
         self.tags = json.loads(tags) if tags else []
 
+    def review(self, tags, title, caption):
+        """Take the tags, title and caption as the review left them (gather.set_review)."""
+        self.tags, self.title, self.caption = json.loads(tags) if tags else [], title, caption
+
     def label(self):
         return "candidate %d" % self.id
 
@@ -231,7 +235,7 @@ def import_approved(library, fields, gather_path, gathering_id, folder=None, ind
     for clips in (False, True):
         group = {key: each for key, each in placed.items() if images.is_clip(each[0]) == clips}
         if group:
-            settled |= _write_and_end(library, fields, gather_path, group, clips, result)
+            settled |= _write_and_end(library, fields, gather_path, gathering_id, group, clips, result)
     result.details["not_imported"] = [candidate.id for candidate in candidates
                                       if candidate.id not in result.details["imported"] and candidate.id not in settled]
     return result
@@ -413,10 +417,16 @@ def _free_name(library, folder, candidate):
         conn.close()
 
 
-def _write_and_end(library, fields, gather_path, group, clips, result):
+def _write_and_end(library, fields, gather_path, gathering_id, group, clips, result):
     """Steps 2 and 3 for the placed candidates of `group` ({paths.key: (path, candidate)}), all photos or all clips.
-    The ids another import ended first."""
+    The ids another import ended first. Their tags, title and caption are read again first: the review may change a
+    candidate until it is placed (gather.set_review), and each of `group` is placed by now, so what is written is what
+    the review left."""
     unwritten = {}   # {candidate id: why its caption was not written}, said by the plan
+    left = gather.read(gather_path, lambda conn: gather_imports.reviewed(conn, gathering_id), {})
+    for _path, candidate in group.values():
+        if candidate.id in left:
+            candidate.review(*left[candidate.id])
 
     def plan_one(path, held):
         candidate = group[paths.key(path)][1]

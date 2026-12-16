@@ -53,6 +53,13 @@ def approved(conn, gathering_id):
                         " ORDER BY id", (gathering_id, gather.APPROVED)).fetchall()
 
 
+def reviewed(conn, gathering_id):
+    """{candidate id: (tags, title, caption)} of the gathering's approved candidates as the review left them now."""
+    return {row[0]: row[1:] for row in conn.execute(
+        "SELECT id, tags, title, caption FROM candidates WHERE gathering_id = ? AND status = ?",
+        (gathering_id, gather.APPROVED))}
+
+
 def state(conn, candidate_id):
     """(status, import_name, imported_photo_id, import_copied) of the candidate as it is now; None when there is no
     such candidate."""

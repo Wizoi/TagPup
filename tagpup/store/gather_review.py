@@ -95,6 +95,20 @@ def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, 
     return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
 
 
+def one_candidate(conn, gathering_id, candidate_id):
+    """The tuple of CANDIDATE_KEYS of the gathering's candidate `candidate_id`, or None."""
+    return conn.execute("SELECT " + _CANDIDATE + " FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
+                        " JOIN contributors k ON k.id = c.contributor_id WHERE c.id = ? AND c.gathering_id = ?",
+                        (candidate_id, gathering_id)).fetchone()
+
+
+def held_of(conn, candidate_id):
+    """(library, held_name, kind, file_name) of the candidate: its gathering's library's file key, its held file's name,
+    photo or video, and the name it is imported under; None when there is no such candidate."""
+    return conn.execute("SELECT g.library, c.held_name, c.kind, c.file_name FROM candidates c JOIN gatherings g"
+                        " ON g.id = c.gathering_id WHERE c.id = ?", (candidate_id,)).fetchone()
+
+
 def statuses(conn, gathering_id, candidate_ids):
     """{candidate id: (status, import_name, imported_photo_id)} of those of `candidate_ids` that are the gathering's."""
     marks = ",".join("?" * len(candidate_ids))

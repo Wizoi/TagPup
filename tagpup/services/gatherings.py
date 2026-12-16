@@ -9,11 +9,12 @@ raises Refused with its sentence. A folder is named by its path and kept in its 
 import datetime
 import json
 import os
+from typing import NamedTuple, Optional
 
-from tagpup.core import dates, paths
+from tagpup.core import dates, paths, validation
 from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
-from tagpup.files import shares
-from tagpup.services import connected_accounts, gather_import
+from tagpup.files import holding, images, shares, thumbs
+from tagpup.services import connected_accounts, gather_import, photos
 from tagpup.store import db, folders, gather
 from tagpup.store import gather_review as store
 from tagpup.store import roots as store_roots
@@ -29,6 +30,18 @@ WRONG_SERVICE = "That connection is not one of %s."
 NAME_IT = "Say whose Takeout this is: their name is its sender's."
 NO_PART = "A Takeout part is not there: %s"
 FETCHING_NOW = "This source is being fetched now: remove it or wait for it to finish first."
+NO_CANDIDATE = "That candidate is not there any more."
+NOT_HELD_NOW = "This candidate's file is no longer held: it was imported or let go."
+UNREADABLE = "This candidate's file cannot be read just now: try again in a moment."
+NO_VIEW = "A candidate's picture is its thumb or its full view."
+NOT_PLAYABLE = "This video cannot be played."
+NOT_REVIEWABLE = ("This candidate can no longer be changed: only one pending or approved, and not yet being imported, "
+                  "is.")
+NO_TAGS = "A candidate's tags are a list of full tag paths."
+NO_TEXT = "A candidate's %s is a text."
+#: A candidate's pictures (the contract's `view`) and their longest side: its thumbnail, as the library's are, and the
+#: full view, as large as a public link's picture.
+VIEWS = {"thumb": thumbs.SIZE, "full": images.PUBLIC_SIDE}
 PICKS = {"google_picker": "session", "onedrive": "folder"}
 #: The service of the connection each source reads through.
 SERVICE_OF = {"google_picker": connected_accounts.GOOGLE, "onedrive": connected_accounts.MICROSOFT}
@@ -170,13 +183,124 @@ def candidates(library, data_folder, gathering_id, status=None, stack=None, out_
     if found is None:
         raise NotFound(NO_SUCH)
     total, rows = found
-    shown = []
-    for row in rows:
-        each = dict(zip(store.CANDIDATE_KEYS, row))
-        each.update(out_of_window=bool(each["out_of_window"]), compressed=bool(each["compressed"]),
-                    tags=json.loads(each["tags"]) if each["tags"] else [])
-        shown.append(each)
-    return total, shown
+    return total, [_candidate_shown(row) for row in rows]
+
+
+def _candidate_shown(row):
+    """The contract's Candidate of a tuple of store.CANDIDATE_KEYS."""
+    each = dict(zip(store.CANDIDATE_KEYS, row))
+    each.update(out_of_window=bool(each["out_of_window"]), compressed=bool(each["compressed"]),
+                tags=json.loads(each["tags"]) if each["tags"] else [])
+    return each
+
+
+def review(library, data_folder, gathering_id, candidate_id, changes):
+    """Set the candidate's tags, title and caption to those of `changes` (a dict with any of `tags`, `title`, `caption`;
+    the rest kept; [] or "" clears one), through gather.set_review: only while it is pending or approved and its import
+    has not copied or placed it (Conflict otherwise). Each is trimmed and checked as the photo's field is
+    (validation), here and again by the import. (changed: 0 or 1, the Candidate as it is now)."""
+    wanted = {}
+    if "tags" in changes:
+        tags = changes["tags"]
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            raise Refused(NO_TAGS)
+        tags = list(dict.fromkeys(validation.trim(tag) for tag in tags))
+        problem = validation.first_problem("tag", tags)
+        if problem:
+            raise Refused(problem)
+        wanted["tags"] = tags
+    for what in ("title", "caption"):
+        if what in changes:
+            text = changes[what] if changes[what] is not None else ""
+            if not isinstance(text, str):
+                raise Refused(NO_TEXT % what)
+            text = validation.trim(text)
+            problem = validation.problem(what, text) if text else None
+            if problem:
+                raise Refused(problem)
+            wanted[what] = text
+
+    def work(conn):
+        _owned(conn, library, gathering_id)
+        row = store.one_candidate(conn, gathering_id, candidate_id) if isinstance(candidate_id, int) else None
+        if row is None:
+            raise NotFound(NO_CANDIDATE)
+        shown = _candidate_shown(row)
+        before = {"tags": shown["tags"], "title": shown["title"] or "", "caption": shown["caption"] or ""}
+        after = dict(before, **wanted)
+        if after == before:
+            return 0, shown
+        if not gather.set_review(conn, candidate_id, json.dumps(after["tags"]) if after["tags"] else None,
+                                 after["title"] or None, after["caption"] or None):
+            raise Conflict(NOT_REVIEWABLE)
+        return 1, _candidate_shown(store.one_candidate(conn, gathering_id, candidate_id))
+    return gather.write(gather.file_in(data_folder), work)
+
+
+class Picture(NamedTuple):
+    """What /api/gather/picture answers: a JPEG (`content`); a video's bytes, sent a range at a time (`video`, a
+    photos.Video); or neither, its poster or playable copy still being made (`under_way`)."""
+    content: Optional[bytes] = None
+    video: Optional[photos.Video] = None
+    under_way: bool = False
+
+
+def picture(library, data_folder, candidate_id, view, find_ffmpeg):
+    """The candidate's picture from the holding area, by its id alone (the contract's /api/gather/picture): a photo's
+    JPEG at the size of `view` (VIEWS), upright, made from its pixels alone (images.smaller_copy); a video's poster or
+    what a browser plays of it (held_clips, F8). A photo that does not decode is the placeholder. NotFound for a
+    candidate not there or of another library's gathering, or whose file is no longer held; Unavailable when it cannot
+    be read just now. `find_ffmpeg` is tagpup.config.locate_ffmpeg."""
+    if view not in VIEWS:
+        raise Refused(NO_VIEW)
+    gather_path = gather.file_in(data_folder)
+    found = gather.read(gather_path, lambda conn: store.held_of(conn, candidate_id)) \
+        if isinstance(candidate_id, int) else None
+    if found is None or found[0] != library.file_key:
+        raise NotFound(NO_CANDIDATE)
+    _library, held_name, kind, name = found
+    folder = gather_import.holding_folder(gather_path)
+    if kind == "video":
+        return _clip_picture(folder, held_name, name, view, find_ffmpeg)
+    try:
+        return Picture(images.smaller_copy(holding.path_of(folder, held_name), VIEWS[view], True))
+    except FileNotFoundError:
+        raise NotFound(NOT_HELD_NOW) from None
+    except Exception as error:
+        if images.is_damage(error):
+            return Picture(thumbs.placeholder())
+        if isinstance(error, OSError):
+            raise Unavailable(UNREADABLE) from error
+        raise
+
+
+def _held_clips():
+    """tagpup.services.held_clips (F8, docs/plans/event-gathering.md), imported where a video's picture is asked for:
+    it is built beside this on its own branch. Its merge moves this import to the top of the module."""
+    from tagpup.services import held_clips
+    return held_clips
+
+
+def _clip_picture(folder, held_name, name, view, find_ffmpeg):
+    """A held clip's Picture: its poster (`thumb`) or what a browser plays (`full`), as held_clips.ask has them now."""
+    clip = _held_clips().ask(folder, held_name, os.path.splitext(name or "")[1], find_ffmpeg)
+    made = clip.poster if view == "thumb" else clip.playable
+    if made is None:
+        if clip.under_way:
+            return Picture(under_way=True)
+        if view == "thumb":
+            return Picture(thumbs.placeholder())
+        raise Refused(clip.problem or NOT_PLAYABLE)
+    if view == "thumb":
+        try:
+            with open(made, "rb") as handle:
+                return Picture(handle.read())
+        except FileNotFoundError:
+            raise NotFound(NOT_HELD_NOW) from None
+    stamp = shares.reachable_stamp(made, "video")
+    if stamp is None:
+        raise NotFound(NOT_HELD_NOW)
+    return Picture(video=photos.Video(made, stamp[1], stamp[0], clip.media_type))
 
 
 def decide(library, data_folder, gathering_id, candidate_ids, status):

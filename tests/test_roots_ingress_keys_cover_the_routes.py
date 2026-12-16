@@ -48,8 +48,8 @@ NOT_A_PATH = frozenset({
     "description", "cover", "header", "header_y", "header_style", "visibility", "slideshow", "download", "shelves",
     "shelf",
     # a gathering's review queue (tagpup.web.gather_routes): a candidate's status, its stack and its contributor (ids),
-    # and in or out of the window (a flag)
-    "status", "stack", "contributor", "out_of_window",
+    # and in or out of the window (a flag); a candidate's id and which of its pictures
+    "status", "stack", "contributor", "out_of_window", "candidate", "view",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",

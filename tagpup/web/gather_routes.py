@@ -1,6 +1,6 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
-a library's gatherings made, listed and read, the review queue, approve and reject, the import, the suggested folders,
-and the sources added, removed and fetched again.
+a library's gatherings made, listed and read, the review queue, a candidate's picture, approve and reject, its tags,
+title and caption, the import, the suggested folders, and the sources added, removed and fetched again.
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN), in the library the URL
 names: never the public door, which this blueprint is not registered on (tagpup.web.app). A Takeout's parts are paths of
@@ -15,11 +15,14 @@ from tagpup import runtime as runtimes
 from tagpup.core.result import Refused
 from tagpup.jobs import gather_fetch as fetch_job
 from tagpup.services import gather_clusters, gather_import, gatherings
+from tagpup.services import photos as photo_actions
 from tagpup.web import auth, responses, state
 
 routes = Blueprint("gather", __name__)
 
 MOST = 1000
+#: Seconds the browser may keep a candidate's picture: its held file never changes under its id.
+HELD_SECONDS = 86400
 
 
 def _answered(work):
@@ -103,6 +106,36 @@ def gather_decide():
                                    body.get("status"))
         return {"changed": result.changed, **result.details}
     return _answered(decided)
+
+
+@routes.post("/api/gather/review")
+def gather_review():
+    def reviewed():
+        body = _body()
+        given = {"tags": body.get("tags"), "title": body.get("title"), "caption": body.get("caption")}
+        changed, shown = gatherings.review(state.require(), _data(), _int(body.get("id")), _int(body.get("candidate")),
+                                           {key: value for key, value in given.items() if key in body})
+        return {"changed": changed, "candidate": shown}
+    return _answered(reviewed)
+
+
+@routes.get("/api/gather/picture")
+def gather_picture():
+    try:
+        shown = gatherings.picture(state.require(), _data(), _int(request.args.get("candidate")),
+                                   request.args.get("view"), tagpup_config.locate_ffmpeg)
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    if shown.under_way:
+        return jsonify({"success": True, "under_way": True}), 202
+    if shown.video is None:
+        return responses.image(shown.content, "image/jpeg", HELD_SECONDS)
+    reply = responses.ranged(request.range, shown.video.size, shown.video.content_type,
+                             lambda start, length: photo_actions.video_bytes(shown.video, start, length),
+                             photo_actions.VIDEO_SPAN)
+    if reply.status_code != 416:
+        reply.headers["Cache-Control"] = responses.KEPT_BY_THE_BROWSER % HELD_SECONDS
+    return reply
 
 
 @routes.post("/api/gather/import")

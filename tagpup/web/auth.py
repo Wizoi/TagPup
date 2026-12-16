@@ -211,8 +211,8 @@ NEEDS = {
     **_each(ADMIN, "/api/connected/start /api/connected/sign-in-again /api/connected/remove", "POST"),
     # Event gatherings (tagpup.web.gather_routes; F5): the admin's at the private door, in the library the URL names;
     # not registered at the public door. A Takeout's parts are this PC's paths (security.THIS_PC_ONLY).
-    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions"),
-    **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/import /api/gather/sources/add "
+    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/picture"),
+    **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/review /api/gather/import /api/gather/sources/add "
                    "/api/gather/sources/remove /api/gather/fetch", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
