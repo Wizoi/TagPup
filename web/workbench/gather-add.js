@@ -21,6 +21,10 @@
  * PICKING_MOST_MS has passed (Google's session lasts no longer). A gathering left before the session is answered closes
  * the tab opened for it.
  *
+ * The line said of a source started here ("Fetching the photos of ... from OneDrive", "Reading the Takeout", Google's
+ * "Pick your photos") goes once a read of the gathering shows that source done or stopped (its own line under Sources
+ * then says how it ended), unless something else was said since.
+ *
  * Drawn once a gathering is opened, not at each read of it (it is read every few seconds while fetched), so a folder
  * browsed or a link made stays. One request at a time; a press while one is out is told to wait. A reply for another
  * gathering (one opened meanwhile) or a browse read asked before the last is dropped: each read keeps its panel.
@@ -70,6 +74,27 @@ function sayAdding(panel, text, problem = false) {
     if (!current(panel)) return;
     panel.parts.said.textContent = text;
     panel.parts.said.classList.toggle('gather-problem', problem);
+}
+
+/**
+ * Say `text` of the source the panel just started: `source`, `account` its account id, `folder` OneDrive's place ('' its
+ * dates), `since` the instant its start was written (the reply's `source.updated_at`; '' when the reply has none), so a
+ * read of the source as it ended before this start does not end the line.
+ */
+function sayStarted(panel, text, source, account, folder = null, since = '') {
+    sayAdding(panel, text);
+    panel.started = { text, source, account, folder, since: since || '' };
+}
+
+/** The started source's line goes once `gathering` shows it done or stopped, unless the line says something else now. */
+function settleStarted(panel, gathering) {
+    const started = panel.started;
+    if (!started || !current(panel) || !gathering) return;
+    const now = (gathering.added || []).find(each => each.source === started.source && each.account_id === started.account
+        && (started.folder === null || (each.folder || '') === started.folder));
+    if (!now || (now.state !== 'done' && now.state !== 'stopped') || (now.updated_at || '') < started.since) return;
+    panel.started = null;
+    if (panel.parts.said.textContent === started.text) sayAdding(panel, '');
 }
 
 /** Run `work` (a promise maker) as the panel's one request: a press while one is out is told to wait. */
@@ -152,7 +177,7 @@ function pickFromGoogle(panel, account) {
             if (tab) tab.location.href = uri;
             replaceContent(panel.parts.after, tab ? null : buildElement('p', {}, ['The browser held the tab back: ',
                 buildElement('a', { text: "open Google's picker", attrs: { href: uri, target: '_blank', rel: 'noopener' } }), '.']));
-            sayAdding(panel, "Pick your photos in Google's tab and press Done. They come in here by themselves.");
+            sayStarted(panel, "Pick your photos in Google's tab and press Done. They come in here by themselves.", 'google_picker', account.id);
             return askForPicks(panel, Date.now() + PICKING_MOST_MS, Math.max(1, every || 5) * 1000);
         }, err => {
             if (tab) tab.close();
@@ -211,8 +236,9 @@ function googlePart(panel, account) {
 function addOneDrive(panel, account, folder, said, folderName = '') {
     oneAtATime(panel, () => send('/api/gather/sources/add', { id: panel.gathering, source: 'onedrive', account: account.id, folder,
         folder_name: folderName.slice(0, 255) })
-        .then(() => {
-            sayAdding(panel, `Fetching ${said} from OneDrive (${account.account_name}).`);
+        .then(reply => {
+            sayStarted(panel, `Fetching ${said} from OneDrive (${account.account_name}).`, 'onedrive', account.id, folder,
+                reply && reply.source && reply.source.updated_at);
             panel.hooks.reread();
         }, err => refused(panel, err, 'The server did not answer: OneDrive was not added.')));
 }
@@ -289,8 +315,9 @@ function takeoutPart(panel) {
             return;
         }
         oneAtATime(panel, () => send('/api/gather/sources/takeout', { id: panel.gathering, parts: paths, name: name.value.trim() })
-            .then(() => {
-                sayAdding(panel, `Reading the Takeout: ${paths.length.toLocaleString()} parts.`);
+            .then(reply => {
+                sayStarted(panel, `Reading the Takeout: ${paths.length.toLocaleString()} parts.`, 'takeout', 0, null,
+                    reply && reply.source && reply.source.updated_at);
                 panel.hooks.reread();
             }, err => sayAdding(panel, failureSaid(err, 'The server did not answer: the Takeout was not added.'), true)));
     }, 'btn btn-primary');
@@ -335,9 +362,12 @@ export function drawAdding(container, hooks) {
         replaceContent(container);
         return;
     }
-    if (g.adding && g.adding.gathering === g.id && container.firstChild) return;
+    if (g.adding && g.adding.gathering === g.id && container.firstChild) {
+        settleStarted(g.adding, g.gathering);
+        return;
+    }
     const panel = { gathering: g.id, hooks, choice: 'google', accounts: null, account: {}, busy: false, picking: null, pickUntil: 0, pickWait: 5000, asking: false, again: false, browsing: false,
-        browse: null, browseReads: 0, drop: { asked: false, read: false, link: null, made: null, problem: '', body: null }, parts: null };
+        browse: null, browseReads: 0, started: null, drop: { asked: false, read: false, link: null, made: null, problem: '', body: null }, parts: null };
     g.adding = panel;
     const tabs = CHOICES.map(([choice, text]) => {
         const tab = button(text, () => {
