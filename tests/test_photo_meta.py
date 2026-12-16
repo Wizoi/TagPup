@@ -95,6 +95,9 @@ class TheCameraAsItIsCalled(unittest.TestCase):
         self.assertEqual("Tidewater Skiff 8", gear_of(**{"XMP:Make": "Tidewater", "XMP:Model": "Skiff 8"}).camera)
         self.assertEqual("Tidewater Skiff 8", gear_of(**{"QuickTime:Make": "Tidewater", "QuickTime:Model": "Skiff 8"}).camera,
                          "a clip's, in QuickTime")
+        self.assertEqual("Kestrel Fold 3", gear_of(**{"QuickTime:AndroidMake": "Kestrel",
+                                                      "QuickTime:AndroidModel": "Fold 3"}).camera,
+                         "an Android phone's clip names its camera in its Android keys alone")
 
     def test_a_scan_or_a_screenshot_has_no_camera_and_no_lens(self):
         self.assertEqual(photo_meta.NO_GEAR, gear_of(**{"XMP:Subject": ["Trips/Coast"]}))

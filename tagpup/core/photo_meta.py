@@ -14,7 +14,8 @@ bare copies ("Make"), which nothing here reads. What the libraries hold, counted
   that does not say it. Not Composite:LensID (DECISIONS 2026-11-26, Q4): a number for Canon and Tamron, hex pairs for
   Nikon, text for Google; the lens of 6 photo_index photos came from MakerNotes:LensModel, copied to a bare LensModel (counted
   2026-11-29), and is lost at their next read.
-* A clip's camera is in QuickTime (QuickTime:Make, QuickTime:Model: 746 clips, 13 of them naming it nowhere else).
+* A clip's camera is in QuickTime (QuickTime:Make, QuickTime:Model: 746 clips, 13 of them naming it nowhere else); an
+  Android phone's clip names it in its Android keys alone (QuickTime:AndroidMake, AndroidModel: "Google", "Pixel 8 Pro").
 * Make and Model, as a photo is called by them (`gear`'s camera): the model of a Canon says the make ("Canon EOS R6m2"),
   that of a Pixel or a Sony does not ("Pixel 8 Pro" of "Google", "DSC-X8" of "SONY"); 13,542 of the 62,877 photos
   holding both have a model that lacks its make. The camera is the model alone when it starts with the make's first word or holds a whole word of the make
@@ -29,8 +30,8 @@ import collections
 import re
 
 #: The camera: the first of each that holds text.
-MAKE_FIELDS = ("EXIF:Make", "XMP:Make", "QuickTime:Make")
-MODEL_FIELDS = ("EXIF:Model", "XMP:Model", "QuickTime:Model")
+MAKE_FIELDS = ("EXIF:Make", "XMP:Make", "QuickTime:Make", "QuickTime:AndroidMake")
+MODEL_FIELDS = ("EXIF:Model", "XMP:Model", "QuickTime:Model", "QuickTime:AndroidModel")
 
 #: The lens: the first of these that holds text, and the make of the lens (put before a name that does not say it).
 LENS_FIELDS = ("EXIF:LensModel", "XMP:LensModel", "QuickTime:LensModel")
