@@ -34,8 +34,6 @@ PICKER_HOST = "photospicker.googleapis.com"
 FILE_HOSTS = ".googleusercontent.com"
 #: A listing's 400 while the person has not finished picking: Google's `error.status` then.
 NOT_PICKED_YET = "FAILED_PRECONDITION"
-#: Seconds the page waits between asks whether the person has picked, when Google's answer names none.
-POLL_SECONDS = 5
 
 
 def open_session(bearer):
@@ -51,12 +49,18 @@ def end_session(session, bearer):
 
 
 def session_of(answer):
-    """(session id, picker uri, seconds to wait between polls) of a new session's answer; None when it names no
-    session or no https picker address."""
-    session, uri = (answer or {}).get("id"), (answer or {}).get("pickerUri")
+    """(session id, picker uri, seconds to wait between polls: its pollingConfig's pollInterval, "5s") of a new
+    session's answer; None when it is not one of these (no session, no https picker address, no interval)."""
+    answer = answer or {}
+    session, uri = answer.get("id"), answer.get("pickerUri")
+    interval = (answer.get("pollingConfig") or {}).get("pollInterval")
     if not isinstance(session, str) or not session or not isinstance(uri, str) or not uri.startswith("https://"):
         return None
-    return session, uri, _seconds((answer.get("pollingConfig") or {}).get("pollInterval"))
+    try:
+        seconds = float(interval[:-1]) if interval.endswith("s") else None
+    except (AttributeError, ValueError):
+        seconds = None
+    return None if seconds is None else (session, uri, seconds)
 
 
 def page_url(session, token=None):
@@ -95,14 +99,6 @@ def takes_token(host):
 def serves_files(host):
     """Is `host` one an item's bytes are downloaded from (or redirected to)?"""
     return host.endswith(FILE_HOSTS)
-
-
-def _seconds(value):
-    """Google's duration ("5s", "3.5s") as seconds; POLL_SECONDS for one not given or not of that shape."""
-    try:
-        return float(value[:-1]) if isinstance(value, str) and value.endswith("s") else POLL_SECONDS
-    except ValueError:
-        return POLL_SECONDS
 
 
 def _instant(value):
