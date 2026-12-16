@@ -6,7 +6,9 @@ service is away is not written over; an error no one foresaw stops its own sourc
 said for what it means: a 429 or a 5xx is later, a 401 is sign in again, Google's 403 is its links run out, an item gone
 at the service is tried again by Fetch again (never "done" without it); Google's 400 is "not finished picking" only as
 Google says so; a OneDrive folder is fetched over its second page, and a next page's link that ran out lists the folder
-again from its start. The token goes only to the service's own hosts: a redirect is followed only to them.
+again from its start. The token goes only to the service's own hosts: a redirect is followed only to them. An update's drain
+stops a fetch where it was and forgets what waited; a connection that needs signing in mid-fetch stops its source, said;
+a Picker video cut off before its check keeps its "compressed copy" when checked, approved meanwhile or not.
 
 The downloads go through the real https_json.download, the far end faked at its opener (FakeService): each file
 answered 200, or what a test scripts for one URL (a status, a redirect, a cut mid-file, the network gone). The listings
@@ -20,6 +22,8 @@ import http.client
 import io
 import os
 import sys
+import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -31,7 +35,8 @@ from test_a_gathering_fetched_reviewed_and_imported import AGathering, exif_jpeg
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
-from tagpup.services import gather_duplicates, gather_fetch, gather_import, gatherings, https_json  # noqa: E402
+from tagpup.services import connected_accounts, gather_duplicates, gather_fetch, gather_import  # noqa: E402
+from tagpup.services import gatherings, https_json  # noqa: E402
 from tagpup.services.sources import google_picker  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
@@ -361,6 +366,88 @@ class AListingTheServiceAnswersOtherwise(RealDownloads):
     def child(self, n, url):
         return {"id": "od-%d" % n, "name": "IMG_01%02d.jpg" % n, "file": {}, "photo": {},
                 "@microsoft.graph.downloadUrl": url}
+
+
+class AnUpdateStopsAFetch(RealDownloads):
+
+    def test_the_source_stops_where_it_was_and_nothing_asked_waits_on(self):
+        self.pick(0)
+        self.pick(1)
+        other = self.post("create", folder=self.folder, window_start="2026-11-22T00:00:00Z",
+                          window_end="2026-11-23T00:00:00Z", zone="Europe/London", sources=[])["gathering"]["id"]
+        self.addCleanup(fetch_job.FETCHER.start)
+        original, drain = gather_fetch._Run._take, []
+
+        def drained(run, *args):
+            original(run, *args)
+            if not drain:   # after the first item: another gathering asked for, then the update's drain
+                fetch_job.FETCHER.ask(self.vl.library, self.home.data, other)
+                drain.append(threading.Thread(target=fetch_job.FETCHER.stop, args=(30,)))
+                drain[0].start()
+                deadline = time.monotonic() + 10
+                while not fetch_job.FETCHER.busy() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+        with mock.patch.object(gather_fetch._Run, "_take", drained):
+            self.add_picker(self.google)
+            self.wait()
+        drain[0].join(30)
+        self.assertEqual(("stopped", gather_fetch.STOPPED_HERE), self.states()["google_picker"])
+        self.assertEqual(["IMG_0000.jpg"], self.names())
+        self.assertFalse(fetch_job.FETCHER.fetching(other), "nothing waits to be fetched by a job that has stopped")
+        self.post("fetch", 409, id=self.gathering)
+
+        fetch_job.FETCHER.start()   # the new version's server: the owner presses Fetch again
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(("done", None), self.states()["google_picker"])
+        self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.names())
+
+
+class AConnectionNeedsSigningInMidFetch(RealDownloads):
+
+    def test_its_source_stops_said_and_what_came_in_stays(self):
+        self.pick(0)
+        self.pick(1)
+        real, asked = connected_accounts.access_token, []
+        needs = connected_accounts.NotUsable(connected_accounts.NEEDS_SIGN_IN % ("Google", "wren@example.org"))
+
+        def token(data_folder, account_id):
+            asked.append(1)
+            if len(asked) > 2:   # the listing's and the first item's, then signed out at Google
+                raise needs
+            return real(data_folder, account_id)
+        with mock.patch.object(connected_accounts, "access_token", token):
+            self.add_picker(self.google)
+            self.wait()
+        self.assertEqual(("stopped", str(needs)), self.states()["google_picker"])
+        self.assertEqual(["IMG_0000.jpg"], self.names())
+
+
+class APickedVideoCutOffBeforeItsCheck(RealDownloads):
+
+    def test_it_keeps_its_compressed_copy_when_checked_approved_meanwhile(self):
+        url = GOOGLE_FILES + "clip-0"
+        self.services.files[url] = b"not a picture: a clip's bytes"
+        own = https_json.ask
+
+        def video(url_, form=None, bearer=None, timeout=None, **rest):
+            if url_.startswith(google_picker.MEDIA_ITEMS):
+                return 200, {"mediaItems": [{"id": "clip-0", "type": "VIDEO", "createTime": "2026-11-22T10:00:00Z",
+                                             "mediaFile": {"baseUrl": url, "filename": "VID_0001.mp4"}}]}
+            return own(url_, form, bearer, timeout, **rest)
+        self.enterContext(mock.patch.object(https_json, "ask", video))
+        self.services.files[url + "=dv"] = self.services.files[url]
+        with mock.patch.object(gather_duplicates, "settle", side_effect=KeyboardInterrupt), \
+                mock.patch.object(fetch_job.Fetcher, "ask"):
+            self.add_picker(self.google)
+            with self.assertRaises(KeyboardInterrupt):   # killed after its arrival was written, before its check
+                gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False)
+        candidate = self.queue()[0]["id"]
+        self.post("decide", id=self.gathering, candidates=[candidate], status="approved")
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(0, self.unsettled(), "approved meanwhile, it is checked too")
+        self.assertTrue(self.queue()[0]["compressed"], "still a compressed copy")
 
 
 if __name__ == "__main__":

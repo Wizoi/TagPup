@@ -135,10 +135,12 @@ def statuses(conn, gathering_id, candidate_ids):
 
 
 def unsettled(conn, gathering_id):
-    """[(id, held_name, kind, taken_at)] of the gathering's pending candidates never checked for duplicates (a settle
-    keeps a signature, gather_duplicates.NO_PICTURE for none): a fetch cut off between an arrival and its check."""
-    return conn.execute("SELECT id, held_name, kind, taken_at FROM candidates WHERE gathering_id = ? AND status = ?"
-                        " AND signature IS NULL ORDER BY id", (gathering_id, gather.PENDING)).fetchall()
+    """[(id, held_name, kind, taken_at, compressed)] of the gathering's pending or approved candidates never checked for
+    duplicates (a settle keeps a signature, gather_duplicates.NO_PICTURE for none): a fetch cut off between an arrival
+    and its check, the owner perhaps approving it meanwhile (its picture kept for the arrivals after it)."""
+    return conn.execute("SELECT id, held_name, kind, taken_at, compressed FROM candidates WHERE gathering_id = ?"
+                        " AND status IN (?, ?) AND signature IS NULL ORDER BY id",
+                        (gathering_id, gather.PENDING, gather.APPROVED)).fetchall()
 
 
 def arrived(conn, candidate_id, taken_at, taken_from, compressed):

@@ -125,8 +125,8 @@ def arrive(library, gather_path, candidate_id, held_name, kind, service_taken, z
 def settle_unsettled(library, gather_path, gathering_id, zone, reader):
     """Arrive again each candidate of the gathering a fetch took in and never settled: how many."""
     rows = gather.read(gather_path, lambda conn: store.unsettled(conn, gathering_id), [])
-    for candidate_id, held_name, kind, taken_at in rows:
-        arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, False, reader)
+    for candidate_id, held_name, kind, taken_at, compressed in rows:
+        arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, compressed, reader)
     return len(rows)
 
 
