@@ -98,6 +98,15 @@ export const state = {
     // how many of its photos are shown; the list drawn last (its reply's JSON: one the same is not drawn again) and each
     // shelf's sideways scroll by its key, put back when the shelves are shown again.
     albums: { asked: 0, album: null, cards: new Map(), shown: 0, listed: '', scrolled: new Map() },
+    // Review (mobile-review.js, mobile-review-sends.js; an admin's): the asks numbered (a reply to an older one, or landing
+    // after the screen or its place changed, is dropped); the gathering open (its id, the place's) and as GET /api/gather/one
+    // read it (`open`, null until read); the candidates left to show, the first shown; the server's pending `total` at the
+    // last read and how many the page moved since (`moved`); whether a read is out, and whether the last was a full page;
+    // the stack of the one shown ({top, members}, members null while read). The decisions: every act made in this page
+    // ({gathering, label, undone, parts: [{status, candidates, sent, released, refused}]}), what waits to be sent in order
+    // ({act, part} or {act, undo}), the one out, whether it found no network, and the timer to send it again.
+    review: { asked: 0, gathering: null, open: null, queue: [], total: 0, moved: 0, reading: false, full: false, stack: null,
+              acts: [], outbox: [], sending: null, waiting: false, retry: null },
     // How many times the library list was asked for: a reply to an older ask is dropped.
     libraries: { asked: 0 },
 };

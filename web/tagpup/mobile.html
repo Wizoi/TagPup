@@ -279,6 +279,31 @@
             <button type="button" id="collections-more" class="browse-show hidden">Show more</button>
         </section>
 
+        <!-- Review (mobile-review.js; docs/plans/event-gathering.md, F7), an admin's: the library's gatherings; one opened
+             shows its candidates one at a time over the whole screen, Keep or Turn down (or a swipe), Undo, a stack's
+             members each with Keep this one; what is on its way said under them (mobile-review-sends.js). -->
+        <section class="screen review-screen hidden" data-screen="review">
+            <div class="today-status">
+                <p id="review-said" class="today-said" role="status"></p>
+                <button type="button" id="review-retry" class="problem-retry hidden">Try again</button>
+            </div>
+            <div id="review-list" class="today-years review-list"></div>
+            <div id="review-queue" class="review-queue hidden">
+                <div class="today-top">
+                    <h2 id="review-heading" class="today-heading">Review</h2>
+                    <span id="review-count" class="review-count" aria-live="polite"></span>
+                </div>
+                <div id="review-card" class="review-card hidden" aria-live="polite"></div>
+                <div id="review-stack" class="review-stack hidden"></div>
+                <div class="review-actions">
+                    <button type="button" id="review-reject" class="today-chip review-reject">Turn down</button>
+                    <button type="button" id="review-keep" class="today-chip collections-primary review-keep">Keep</button>
+                </div>
+                <button type="button" id="review-undo" class="today-chip review-undo" disabled>Undo</button>
+                <p id="review-sending" class="review-sending" aria-live="polite"></p>
+            </div>
+        </section>
+
         <section class="screen hidden" data-screen="library">
             <div id="library-list" class="library-list"></div>
             <div id="library-problem" class="problem hidden" role="alert">
@@ -289,7 +314,7 @@
     </main>
 
     <!-- The bar of tabs (mobile-tabs.js), Albums first, then Today and Recent beside it: each opens its screen as a step of
-         history; Collections the person's own (mobile-collections.js). The Grid is Library's All photos, its Filter the chip
+         history; Collections the person's own (mobile-collections.js); Review an admin's alone (mobile-review.js). The Grid is Library's All photos, its Filter the chip
          above the grid. The person's account is their picture at the top of Albums (mobile-account.js). -->
     <nav id="tabs" class="tabs hidden" aria-label="Screens">
         <button type="button" class="tab" data-tab="albums"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Albums</span></button>
@@ -297,6 +322,7 @@
         <button type="button" class="tab" data-tab="recent"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Recent</span></button>
         <button type="button" class="tab" data-tab="browse"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Library</span></button>
         <button type="button" class="tab" data-tab="collections"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Collections</span></button>
+        <button type="button" class="tab" data-tab="review" data-needs="admin"><span class="tab-icon" aria-hidden="true"></span><span class="tab-label">Review</span></button>
     </nav>
     <div id="edit-toasts" class="edit-toasts" aria-live="polite"></div>
 

@@ -1,0 +1,223 @@
+{
+ "approved": {
+  "changed": 1,
+  "released": 0,
+  "success": true,
+  "unchanged": []
+ },
+ "empty": {
+  "candidates": [],
+  "offset": 0,
+  "success": true,
+  "total": 0
+ },
+ "listed": {
+  "gatherings": [
+   {
+    "counts": {
+     "approved": 0,
+     "duplicate": 0,
+     "imported": 0,
+     "pending": 0,
+     "rejected": 0
+    },
+    "created_at": "2026-12-15T09:30:00Z",
+    "folder": "D:\\Pictures\\Harbour Day",
+    "folder_name": "Harbour Day",
+    "id": 2,
+    "sources": [
+     "drop"
+    ],
+    "window_end": "2026-12-02T00:00:00Z",
+    "window_start": "2026-12-01T00:00:00Z",
+    "zone": "Europe/London"
+   },
+   {
+    "counts": {
+     "approved": 0,
+     "duplicate": 0,
+     "imported": 1,
+     "pending": 1,
+     "rejected": 1
+    },
+    "created_at": "2026-12-15T09:30:00Z",
+    "folder": "D:\\Pictures\\Harbour Day",
+    "folder_name": "Harbour Day",
+    "id": 1,
+    "sources": [
+     "google_picker"
+    ],
+    "window_end": "2026-11-23T00:00:00Z",
+    "window_start": "2026-11-22T00:00:00Z",
+    "zone": "Europe/London"
+   }
+  ],
+  "success": true
+ },
+ "one": {
+  "fetching": false,
+  "gathering": {
+   "added": [
+    {
+     "account_id": 1,
+     "failed": 0,
+     "fetched": 3,
+     "said": null,
+     "seen": 0,
+     "source": "google_picker",
+     "state": "done",
+     "updated_at": "2026-12-15T09:30:00Z"
+    }
+   ],
+   "contributors": [
+    {
+     "account_id": 1,
+     "display_name": "Wren Ashby",
+     "id": 1,
+     "person_id": null,
+     "source": "google_picker"
+    }
+   ],
+   "counts": {
+    "approved": 0,
+    "duplicate": 0,
+    "imported": 1,
+    "pending": 1,
+    "rejected": 1
+   },
+   "created_at": "2026-12-15T09:30:00Z",
+   "folder": "D:\\Pictures\\Harbour Day",
+   "folder_name": "Harbour Day",
+   "id": 1,
+   "sources": [
+    "google_picker"
+   ],
+   "window_end": "2026-11-23T00:00:00Z",
+   "window_start": "2026-11-22T00:00:00Z",
+   "zone": "Europe/London"
+  },
+  "success": true
+ },
+ "queue": {
+  "candidates": [
+   {
+    "caption": null,
+    "compressed": false,
+    "contributor": "Wren Ashby",
+    "contributor_id": 1,
+    "duplicate_of": null,
+    "duplicate_of_photo_id": null,
+    "height": 32,
+    "id": 1,
+    "imported_photo_id": null,
+    "kind": "photo",
+    "original_name": "IMG_0000.jpg",
+    "out_of_window": false,
+    "size": 653,
+    "source": "google_picker",
+    "stack": null,
+    "status": "pending",
+    "tags": [],
+    "taken_at": "2026-11-22T10:00:00Z",
+    "title": null,
+    "width": 48
+   },
+   {
+    "caption": null,
+    "compressed": false,
+    "contributor": "Wren Ashby",
+    "contributor_id": 1,
+    "duplicate_of": null,
+    "duplicate_of_photo_id": null,
+    "height": 32,
+    "id": 2,
+    "imported_photo_id": null,
+    "kind": "photo",
+    "original_name": "IMG_0001.jpg",
+    "out_of_window": false,
+    "size": 651,
+    "source": "google_picker",
+    "stack": null,
+    "status": "pending",
+    "tags": [],
+    "taken_at": "2026-11-22T11:00:00Z",
+    "title": null,
+    "width": 48
+   },
+   {
+    "caption": null,
+    "compressed": false,
+    "contributor": "Wren Ashby",
+    "contributor_id": 1,
+    "duplicate_of": null,
+    "duplicate_of_photo_id": null,
+    "height": 32,
+    "id": 3,
+    "imported_photo_id": null,
+    "kind": "photo",
+    "original_name": "IMG_0002.jpg",
+    "out_of_window": true,
+    "size": 652,
+    "source": "google_picker",
+    "stack": null,
+    "status": "pending",
+    "tags": [],
+    "taken_at": "2026-11-24T09:00:00Z",
+    "title": null,
+    "width": 48
+   }
+  ],
+  "offset": 0,
+  "success": true,
+  "total": 3
+ },
+ "refused": {
+  "changed": 0,
+  "released": 0,
+  "success": true,
+  "unchanged": [
+   1
+  ]
+ },
+ "rejected": {
+  "changed": 1,
+  "released": 1,
+  "success": true,
+  "unchanged": []
+ },
+ "reread": {
+  "candidates": [
+   {
+    "caption": null,
+    "compressed": false,
+    "contributor": "Wren Ashby",
+    "contributor_id": 1,
+    "duplicate_of": null,
+    "duplicate_of_photo_id": null,
+    "height": 32,
+    "id": 1,
+    "imported_photo_id": 2,
+    "kind": "photo",
+    "original_name": "IMG_0000.jpg",
+    "out_of_window": false,
+    "size": 653,
+    "source": "google_picker",
+    "stack": null,
+    "status": "imported",
+    "tags": [],
+    "taken_at": "2026-11-22T10:00:00Z",
+    "title": null,
+    "width": 48
+   }
+  ],
+  "offset": 0,
+  "success": true,
+  "total": 1
+ },
+ "undone": {
+  "changed": 1,
+  "released": 0,
+  "success": true,
+  "unchanged": []
+ }
+}

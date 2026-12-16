@@ -310,6 +310,13 @@ SCENARIOS = {
             "folder's, of an event's shape, of two the one taken nearest; a "
             "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
             "never; another library's gathering refused."),
+    "V54": ("views", "The owner reviews a gathering on the phone: Review, an admin's tab, lists the gatherings; one opened "
+            "fills the screen a candidate at a time with who sent it, from where, its marks and how many wait; rapid "
+            "swipes each leave at once and are sent one at a time in order, said until answered; a candidate already "
+            "filed is refused and said, a server's sentence puts the candidate back; Undo after the answer puts a kept "
+            "one back, a turned-down one whose file was let go stays, said; a stack keeps one; a gathering switched "
+            "mid-load draws the second; an empty queue says so; a swipe broken off decides nothing, a decision with "
+            "no network waits and is sent once back online."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -652,6 +659,7 @@ _SCENARIO_FILES = {
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
     "V52": "test_out_of_window_shots_are_offered_a_folder",
+    "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -982,7 +990,7 @@ _SIZES = {
         "test_time_shift test_faces_page_photo_copy_upright test_faces_page_reads test_faces_page_server_api "
         "test_two_cousins_called_alike test_undo_after_every_later_kind test_validation "
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
-        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
+        "test_managing_who_signs_in test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_the_phone_review_replies test_the_remote_door test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
         "test_pages_against_the_real_server "
