@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-15 event gathering F6 | wrong: the review queue shows no picture of a candidate: F5's Candidate carries no picture or poster address and no route serves a held file, so the desktop Gather view (web/workbench/gather-card.js) draws the kind of file and its name only; it shows `candidate.poster` (through api.image) as soon as the server gives one. Which unit serves it (F8 for a video's poster frame; a photo's picture is the same route) is the main session's call. user action: open any gathering in Gather. | open |
+| B-2 | 2026-12-15 event gathering F6 | wrong: the suggested folders offer "Create folder?" and "Add to <folder>?" but no route does either for a gathering with an event folder: POST /api/gather/import takes `folder` for a backfill only, and nothing makes a new folder. The Gather view shows each suggestion's sentence with Select these (its candidates selected, to approve or reject) and, for a backfill, Import into this folder; filing an event gathering's out-of-window shots elsewhere needs a route. user action: a gathering with 8 or more out-of-window shots. | open |
+| B-3 | 2026-12-15 event gathering F6 | low: decision: a candidate's tags, title and caption are given only while it is pending (POST /api/gather/describe, built here as F5 had no writer for them): an approved one's import reads its review when it begins (gather_imports.approved), so a change under a running import would be lost without a word. The details panel says "move it back to pending first". user action: tag a photo after approving it. | open |
+| B-4 | 2026-12-15 event gathering F6 | low: the gathering routes' replies in the page test (tests/frontend/scenario-reviewing-a-gathering.test.mjs) are spelled by hand, as the routes answer them in tagpup.services.gatherings; write-replies.mjs's rule that a write route's reply is one a real route made (#3342) does not list /api/gather/decide, describe or import yet. user action: any change to those replies' shape. | open |
