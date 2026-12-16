@@ -1,0 +1,247 @@
+// A guest drops photos and videos into an event's gathering from a phone (V56; web/share/drop.js, docs/plans/
+// event-gathering.md D2): a wrong passcode is said and the right one opens the name card; three files picked at once are
+// sent in parts, never more than three open at once, the first begin told to wait its turn (429) and asked again, a part
+// whose answer the dropped connection lost gone on from the offset the server gives (409) so no byte is written twice, a
+// file the server will not take said by name with the server's sentence; the page ends saying what was sent and what was
+// not. A link closed mid-upload stops the file under way, said not sent; an upload removed after 15 idle minutes (404) is
+// begun again; a pass a day old (401) asks the passcode again and the file goes on. The server is a fake that answers as
+// tagpup/web/drop_routes.py does (tests/test_a_guest_drops_files_into_a_gathering.py holds the real one to those answers).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { JSDOM } from 'jsdom';
+import { REPO_ROOT, pageScript, flush, testClock, advance } from './harness.mjs';
+
+const SHARE = path.join(REPO_ROOT, 'web', 'share');
+const PASSCODE = 'K7mPq2Rs9xTz';
+const NOT_TAKEN = 'Only photos (JPEG, PNG, TIFF) and videos (MOV, MP4) can be sent here; this file is neither.';
+const SENDING = '3 files are being sent from here already: wait for one to finish.';
+const CHUNK = 4;
+
+/** The drop routes as D1 answers them, for one link: its pass, its guests' uploads, and the turns a test asks for. */
+class DropServer {
+    constructor() {
+        this.pass = false;
+        this.closed = false;
+        this.uploads = new Map();
+        this.kept = new Map();   // what each file's name holds once taken
+        this.mostOpen = 0;
+        this.busyBegins = 0;     // begins answered 429 before one is let in
+        this.loseAnswer = null;  // (name, offset): that part is kept, its answer lost to the network
+        this.closeAfter = null;  // (name, offset): the link closes once that part is kept
+        this.forgetAt = null;    // (name, offset): the upload is removed (idle) before that part arrives
+        this.passGoneAt = null;  // (name, offset): the pass is a day old when that part arrives
+        this.asked = [];
+        this.behind = 0;         // parts answered 409, the offset to go on from beside
+        this.next = 1;
+    }
+
+    reply(status, body) {
+        return { status, ok: status === 200, json: async () => body };
+    }
+
+    async fetch(url, options = {}) {
+        const where = new URL(url, 'https://drop.example.org');
+        const method = options.method || 'GET';
+        const rest = where.pathname.replace(/^\/s\/Zx9_-token\/drop\/?/, '');
+        this.asked.push(`${method} ${rest}${where.search}`);
+        if (method === 'POST') assert.equal(options.headers['X-TagPup'], '1', 'a POST at the remote door says it is a page\'s');
+        if (rest === 'data') return this.closed ? this.reply(410, { error: 'This link has ended.' })
+            : this.reply(200, { success: true, passcode: true, closes_at: '2026-12-31T23:59:59Z', chunk: CHUNK, most_bytes: 2 ** 31 });
+        if (this.closed) return this.reply(410, { success: false, error: 'This link has ended.' });
+        const body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body;
+        if (rest === 'passcode') {
+            if (body.passcode !== PASSCODE) return this.reply(401, { success: false, error: 'That passcode is not right' });
+            this.pass = true;
+            return this.reply(200, { success: true });
+        }
+        if (!this.pass) return this.reply(401, { success: false, error: 'This link has a passcode.' });
+        if (rest === 'guest') return this.reply(200, { success: true, guest: '7.abc' });
+        if (rest === 'upload') {
+            assert.equal(body.guest, '7.abc');
+            if (this.busyBegins > 0) {
+                this.busyBegins -= 1;
+                return this.reply(429, { success: false, error: SENDING });
+            }
+            if ([...this.uploads.values()].length >= 3) return this.reply(429, { success: false, error: SENDING });
+            const id = `u${String(this.next++).padStart(23, '0')}`;
+            this.uploads.set(id, { name: body.name, size: body.size, bytes: [] });
+            this.mostOpen = Math.max(this.mostOpen, this.uploads.size);
+            return this.reply(200, { success: true, upload: id, offset: 0, chunk: CHUNK });
+        }
+        const upload = this.uploads.get(where.searchParams.get('upload'));
+        if (method === 'GET') {
+            return upload ? this.reply(200, { success: true, offset: upload.bytes.length, size: upload.size, done: false })
+                : this.reply(404, { success: false, error: 'There is no such upload: begin the file again.' });
+        }
+        const offset = Number(where.searchParams.get('offset'));
+        const at = turn => turn && upload && turn[0] === upload.name && turn[1] === offset;
+        if (at(this.forgetAt)) {
+            this.forgetAt = null;
+            this.uploads.delete(where.searchParams.get('upload'));
+        }
+        if (at(this.passGoneAt)) {
+            this.passGoneAt = null;
+            this.pass = false;
+            return this.reply(401, { success: false, error: 'This link has a passcode.' });
+        }
+        if (!this.uploads.has(where.searchParams.get('upload'))) {
+            return this.reply(404, { success: false, error: 'There is no such upload: begin the file again.' });
+        }
+        if (offset !== upload.bytes.length) this.behind += 1;
+        if (offset !== upload.bytes.length) return this.reply(409, { success: false, error: 'not the next one', offset: upload.bytes.length });
+        const data = [...new Uint8Array(await this.read(body))];
+        upload.bytes.push(...data);
+        if (at(this.closeAfter)) this.closed = true;
+        if (at(this.loseAnswer)) {
+            this.loseAnswer = null;
+            throw new TypeError('Failed to fetch');
+        }
+        if (upload.bytes.length < upload.size) return this.reply(200, { success: true, offset: upload.bytes.length, size: upload.size, done: false });
+        this.uploads.delete(where.searchParams.get('upload'));
+        if (upload.name.endsWith('.heic')) return this.reply(400, { success: false, error: NOT_TAKEN });
+        this.kept.set(upload.name, upload.bytes);
+        return this.reply(200, { success: true, offset: upload.size, size: upload.size, done: true, new: true });
+    }
+}
+
+const bytesOf = (seed, count) => Array.from({ length: count }, (_, i) => (seed * 31 + i) % 256);
+
+/** The guest's page at the link's address, its requests answered by `server`. */
+async function openedPage(t, server) {
+    testClock(t);
+    const dom = new JSDOM(fs.readFileSync(path.join(SHARE, 'drop.html'), 'utf8'), {
+        url: 'https://drop.example.org/s/Zx9_-token/drop', runScripts: 'outside-only', pretendToBeVisual: true });
+    const { window } = dom;
+    t.after(() => window.close());
+    window.fetch = (url, options) => server.fetch(url, options);
+    server.read = blob => new Promise((resolve, reject) => {   // jsdom's Blob has no arrayBuffer(); its FileReader reads it
+        const reader = new window.FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(blob);
+    });
+    window.eval(pageScript(SHARE, undefined, 'drop.html'));
+    await flush(window, 6);
+    return window;
+}
+
+async function submit(window, form, field, value) {
+    const $ = id => window.document.getElementById(id);
+    $(field).value = value;
+    $(form).dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+    await flush(window, 6);
+}
+
+/** The guest's name given past the passcode card. */
+async function welcomed(window) {
+    await submit(window, 'drop-passcode-form', 'drop-passcode-input', PASSCODE);
+    await submit(window, 'drop-name-form', 'drop-name-input', 'Marta Quillfeather');
+}
+
+function pick(window, files) {
+    const input = window.document.getElementById('drop-input');
+    const picked = files.map(([name, bytes]) => new window.File([new Uint8Array(bytes)], name, { lastModified: 1 }));
+    Object.defineProperty(input, 'files', { configurable: true, value: picked });
+    input.dispatchEvent(new window.Event('change', { bubbles: true }));
+}
+
+/** Each file's row as the guest reads it: [name, where it stands, what it says]. */
+const rows = window => [...window.document.querySelectorAll('.drop-file')].map(row => [
+    row.querySelector('.drop-file-name').textContent, row.dataset.stands, row.querySelector('.drop-file-said').textContent]);
+
+async function until(window, done, what, ms = 60000) {
+    for (let waited = 0; waited < ms; waited += 50) {
+        if (done()) return;
+        await advance(window, 50);
+    }
+    assert.fail(`${what} after ${ms} ms: ${JSON.stringify(rows(window))}`);
+}
+
+test('a guest gives the passcode, then their name, and sends three files: one told to wait, one cut off, one refused', async (t) => {
+    const server = new DropServer();
+    const window = await openedPage(t, server);
+    const $ = id => window.document.getElementById(id);
+    assert.equal($('drop-passcode').hidden, false, 'the passcode is asked first');
+    assert.equal($('drop-send').hidden, true);
+
+    await submit(window, 'drop-passcode-form', 'drop-passcode-input', 'K7mPq2Rs9xTq');
+    assert.equal($('drop-passcode').hidden, false, 'a wrong passcode keeps the card');
+    assert.equal($('drop-passcode-said').textContent, 'That passcode is not right');
+    await submit(window, 'drop-passcode-form', 'drop-passcode-input', PASSCODE);
+    assert.equal($('drop-name').hidden, false, 'the right one asks the name');
+    await submit(window, 'drop-name-form', 'drop-name-input', 'Marta Quillfeather');
+    assert.equal($('drop-send').hidden, false);
+    assert.match($('drop-who').textContent, /^Sending as Marta Quillfeather\. This link is open until /);
+
+    const photo = bytesOf(1, 10);
+    const clip = bytesOf(3, 13);
+    server.busyBegins = 1;
+    server.loseAnswer = ['VID_2003.mov', 4];
+    pick(window, [['IMG_2001.jpg', photo], ['IMG_2002.heic', bytesOf(2, 6)], ['VID_2003.mov', clip]]);
+    await flush(window, 4);
+    assert.equal(rows(window).length, 3, 'each file shows at once');
+    await until(window, () => $('drop-summary').textContent !== '', 'the page never said what was sent');
+
+    assert.deepEqual(rows(window), [
+        ['IMG_2001.jpg', 'done', 'Sent.'],
+        ['IMG_2002.heic', 'refused', NOT_TAKEN],
+        ['VID_2003.mov', 'done', 'Sent.'],
+    ]);
+    assert.equal($('drop-summary').textContent, 'Sent: IMG_2001.jpg, VID_2003.mov. Not sent: IMG_2002.heic.');
+    assert.deepEqual(server.kept.get('IMG_2001.jpg'), photo, 'the photo arrived whole');
+    assert.deepEqual(server.kept.get('VID_2003.mov'), clip, 'the clip arrived whole, its lost answer gone on from, no byte twice');
+    assert.ok(server.mostOpen <= 3, `${server.mostOpen} uploads open at once`);
+    assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 4, 'the begin told to wait asked once more');
+    assert.equal(server.behind, 1, 'the part whose answer was lost was sent again once, told to go on from the next');
+    for (const bar of window.document.querySelectorAll('.drop-file progress')) assert.ok(bar.value <= bar.max);
+});
+
+test('the link closing mid-upload stops the file under way and says so; the files sent stay sent', async (t) => {
+    const server = new DropServer();
+    const window = await openedPage(t, server);
+    const $ = id => window.document.getElementById(id);
+    await welcomed(window);
+    pick(window, [['IMG_3001.jpg', bytesOf(4, 6)]]);
+    await until(window, () => rows(window)[0][1] === 'done', 'the first photo was never sent');
+    server.closeAfter = ['VID_3002.mp4', 4];
+    pick(window, [['VID_3002.mp4', bytesOf(5, 12)]]);
+    await until(window, () => $('drop-closed').hidden === false, 'the closing was never said');
+    assert.deepEqual(rows(window), [['IMG_3001.jpg', 'done', 'Sent.'], ['VID_3002.mp4', 'stopped', 'Not sent: the link closed.']]);
+    assert.equal($('drop-closed').textContent, 'This link has closed: ask the person who shared it.');
+    assert.equal($('drop-input').disabled, true, 'nothing more can be picked');
+    assert.equal($('drop-summary').textContent, 'Sent: IMG_3001.jpg. Not sent: VID_3002.mp4.');
+    const after = server.asked.length;
+    await advance(window, 5000);
+    assert.equal(server.asked.length, after, 'nothing is asked once the link closed');
+});
+
+test('an upload removed after an idle quarter hour is begun again, and a pass a day old asks the passcode again', async (t) => {
+    const server = new DropServer();
+    const window = await openedPage(t, server);
+    const $ = id => window.document.getElementById(id);
+    await welcomed(window);
+    const photo = bytesOf(6, 11);
+    server.forgetAt = ['IMG_4001.jpg', 8];
+    server.passGoneAt = ['IMG_4001.jpg', 4];
+    pick(window, [['IMG_4001.jpg', photo]]);
+    await until(window, () => $('drop-passcode').hidden === false, 'the passcode was never asked again');
+    assert.deepEqual(rows(window)[0], ['IMG_4001.jpg', 'sending', 'Waiting for the passcode.']);
+    await submit(window, 'drop-passcode-form', 'drop-passcode-input', PASSCODE);
+    assert.equal($('drop-send').hidden, false, 'back to the files, the name not asked again');
+    await until(window, () => rows(window)[0][1] === 'done', 'the photo was never sent');
+    assert.deepEqual(server.kept.get('IMG_4001.jpg'), photo, 'begun again from its start, whole');
+    assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 2, 'begun twice');
+});
+
+test('a closed link opened says so, and nothing is asked of it', async (t) => {
+    const server = new DropServer();
+    server.closed = true;
+    const window = await openedPage(t, server);
+    const $ = id => window.document.getElementById(id);
+    assert.equal($('drop-ended').hidden, false);
+    assert.equal($('drop-ended-title').textContent, 'This link has closed');
+    assert.equal($('drop-passcode').hidden, true);
+    assert.deepEqual(server.asked, ['GET data']);
+});
