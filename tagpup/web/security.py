@@ -67,6 +67,7 @@ _COLLECTIONS = "Collections are kept from this PC, or by a person signed in"
 _SHARES = "Public links are made and revoked from this PC, or by a person signed in whom the admin allows"
 _ALBUMS = "Albums are seen from this PC, or by a person signed in"
 _CONNECTED = "Connected accounts are managed from this PC, or by the admin signed in"
+_GATHER = "Gatherings are kept from this PC, or by the admin signed in"
 
 THIS_PC_ONLY = (
     ("/api/library", _VIEWS),
@@ -90,6 +91,9 @@ THIS_PC_ONLY = (
     # Before /api/connected, which the remote door's admin reaches: a service's client is set on this PC only.
     ("/api/connected/clients", "A service's client is set on this PC only"),
     ("/api/connected", _CONNECTED),
+    # Before /api/gather: a Takeout's parts are paths of this PC.
+    ("/api/gather/sources/takeout", "A Takeout is read from this PC's own folders, named on this PC only"),
+    ("/api/gather", _GATHER),
     ("/api/server/drain", "Only a launch or an install on this machine may drain this server"),
     ("/api/browse-folder", _DESKTOP),
     ("/api/photo/open", _DESKTOP),
@@ -101,7 +105,7 @@ THIS_PC_ONLY = (
 #: On the remote door a signed-in person reaches them by their role (tagpup.web.auth.NEEDS); every other entry the
 #: remote door refuses whatever the role (refused_by_door).
 SIGNED_IN_MAY = ("/api/library", "/api/today", "/api/photo-thumb", "/api/video-file", "/api/clip", "/api/accounts",
-                 *USAGE_VIEWS, "/api/collections", "/api/shares", "/api/albums", "/api/connected")
+                 *USAGE_VIEWS, "/api/collections", "/api/shares", "/api/albums", "/api/connected", "/api/gather")
 
 #: The routes that read a file the request names by its path, for an <img> or a <video>: the one kind of request a page
 #: of another site can make without an Origin header, so a browser's Sec-Fetch-Site says where it came from (#3724); a
