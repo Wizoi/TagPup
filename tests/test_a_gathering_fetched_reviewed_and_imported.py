@@ -32,7 +32,7 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.files import field_values, thumbs  # noqa: E402
+from tagpup.files import field_values, holding, thumbs  # noqa: E402
 from tagpup.services import accounts, connected_accounts, gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
 from tagpup.services.sources import google_picker  # noqa: E402
@@ -487,3 +487,23 @@ class TheOwnerTagsWhileReviewing(AGathering):
         self.post("decide", id=self.gathering, candidates=[self.second], status="approved")
         self.import_approved(1)
         self.assertEqual(["IMG_0001.jpg"], sorted(os.listdir(self.folder)))
+
+    def test_another_librarys_rejected_copy_keeps_the_held_file_this_import_shares(self):
+        gather_path = gather.file_in(self.home.data)
+
+        def other_library(conn):
+            gathering = gather.add_gathering(conn, "other-library.db", "0:Harbour Day", "2026-11-22T00:00:00Z",
+                                             "2026-11-23T00:00:00Z", "Europe/London", ["drop"], 0, "2026-12-15T00:00:00Z")
+            return gathering, gather.add_contributor(conn, gathering, "Ivo Marsh", "drop", "2026-12-15T00:00:00Z")
+        gathering, sender = gather.write(gather_path, other_library)
+        same = self.services.files["https://files.example.org/picker/pick-1"]
+        taken = gather_import.take_in(gather_path, gathering, sender, "drop", io.BytesIO(same), "IMG_0001.jpg")
+        other, held = taken.details["candidate"], taken.details["sha256"]
+        self.assertEqual(held, gather.read(gather_path, lambda conn: conn.execute(
+            "SELECT held_name FROM candidates WHERE id = ?", (self.second,)).fetchone()[0]), "one held file, shared")
+        self.assertTrue(gather.write(gather_path, lambda conn: gather.set_status(conn, other, gather.REJECTED)))
+        self.post("decide", id=self.gathering, candidates=[self.second], status="approved")
+        self.import_approved(1)
+        gather.write(gather_path, lambda conn: gather.set_status(conn, other, gather.PENDING))   # the reject undone
+        self.assertTrue(os.path.isfile(holding.path_of(gather_import.holding_folder(gather_path), held)),
+                        "the other library's candidate, rejected then pending again, still finds its file")

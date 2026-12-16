@@ -3,8 +3,10 @@ a file taken in as a candidate once, the approved candidates of a gathering, an 
 one imported with its provenance. Each function is handed a connection of gather.read or gather.write, never opens one.
 
 A candidate's held file is named by its content's SHA-256 (tagpup.files.holding): `held_name` is its `sha256`, so "is the
-file still wanted" is asked of candidates_by_hash. A file is wanted while any candidate naming it is pending, approved or
-a duplicate (the owner may keep a duplicate after all); rejected and imported ones want it no more.
+file still wanted" is asked of candidates_by_hash. A file is wanted while any candidate naming it is pending, approved,
+a duplicate (the owner may keep a duplicate after all) or rejected (a reject is undone by moving it back to pending,
+which must find its file); an imported one wants it no more. A rejected, duplicate or pending one lets it go only when
+its gathering is finished (tagpup.services.gatherings.finish).
 
 An approved candidate with `import_name` set and no `imported_photo_id` is placing: its import chose that name in its
 folder and may have copied its file there, or not yet. One with `imported_photo_id` set is placed: its file is in the
@@ -14,8 +16,8 @@ until the transaction that writes its provenance: the review sees it approved th
 """
 from tagpup.store import gather
 
-#: The states in which a candidate still wants its held file.
-_WANTING = (gather.PENDING, gather.APPROVED, gather.DUPLICATE)
+#: The states in which a candidate still wants its held file: the one rule of it (unwanted).
+_WANTING = (gather.PENDING, gather.APPROVED, gather.DUPLICATE, gather.REJECTED)
 
 #: An approved candidate as an import reads it (approved()).
 _APPROVED_COLUMNS = ("id, contributor_id, source, remote_id, held_name, original_name, file_name, sha256, size, kind, tags,"
@@ -126,8 +128,9 @@ def unwanted(conn, held_names, settled=()):
     if not names:
         return []
     wanted = {name for name, in conn.execute(
-        "SELECT DISTINCT sha256 FROM candidates WHERE sha256 IN (%s) AND status IN (?, ?, ?) AND id NOT IN (%s)"
-        % (",".join("?" * len(names)), ",".join("?" * len(settled))), names + list(_WANTING) + settled)}
+        "SELECT DISTINCT sha256 FROM candidates WHERE sha256 IN (%s) AND status IN (%s) AND id NOT IN (%s)"
+        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), ",".join("?" * len(settled))),
+        names + list(_WANTING) + settled)}
     return [name for name in names if name not in wanted]
 
 
