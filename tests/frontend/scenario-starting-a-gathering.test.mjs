@@ -239,11 +239,14 @@ describe("starting a gathering", () => {
   test("each OneDrive source says whether it reads the gathering's dates or a folder", async (t) => {
     const onedrive = (own) => ({ source: "onedrive", account_id: 5, state: "done", said: null, fetched: 3, seen: 0, failed: 0,
       updated_at: "2026-12-16T00:00:00Z", ...own });
-    const g = gatheringOf(4, { added: [onedrive({ folder: "", folder_name: "" }), onedrive({ folder: "b!drive7:f-shared", folder_name: "Shared regatta" })] });
+    const noRoll = "This OneDrive account has no Camera Roll: choose a folder instead.";   // gather_fetch.NO_CAMERA_ROLL
+    const g = gatheringOf(4, { added: [onedrive({ folder: "", folder_name: "" }), onedrive({ folder: "b!drive7:f-shared", folder_name: "Shared regatta" }),
+      onedrive({ account_id: 6, folder: "", folder_name: "", state: "stopped", said: noRoll, fetched: 0 })] });
     const ctx = await page(t, server({ made: { 4: g } }), "?id=4");
     const lines = [...ctx.document.querySelectorAll(".gather-source")].map((li) => li.textContent);
     assert.match(lines[0], /^OneDrive · photos from these dates/);
     assert.match(lines[1], /^OneDrive · folder Shared regatta/);
+    assert.match(lines[2], /^OneDrive · photos from these dates: Stopped\. 0 taken in\. This OneDrive account has no Camera Roll: choose a folder instead\.$/);
   });
 
   test("a folder with a gathering not finished opens it, and makes none", async (t) => {
