@@ -67,11 +67,12 @@ function cardAct(word, name, candidate, status) {
 
 /**
  * The tile of `candidate`, of `gathering`: `selected` marks it chosen; `wanted`, a status pressed and not answered yet,
- * is shown as its status, marked saving; `inStack`, it is one of a near-match stack (it offers Keep this one).
+ * is shown as its status, marked saving; `inStack`, it is one of a near-match stack (it offers Keep this one). A
+ * finished gathering's card offers no decision: nothing more is decided in it.
  */
 export function candidateCard(candidate, { selected = false, wanted = '', inStack = false, gathering = null } = {}) {
     const status = wanted || candidate.status;
-    const open = status === 'pending' || status === 'approved' || status === 'rejected';
+    const open = !(gathering && gathering.finished_at) && (status === 'pending' || status === 'approved' || status === 'rejected');
     const marks = marksOf(candidate);
     return buildElement('div', {
         className: `gather-card gather-${status}${candidate.out_of_window ? ' gather-out' : ''}${selected ? ' gather-selected' : ''}`,

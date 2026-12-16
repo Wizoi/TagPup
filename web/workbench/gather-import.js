@@ -88,6 +88,10 @@ function suggestionRow(suggestion, hooks) {
 export function drawImport(hooks) {
     const g = state.gather;
     if (!g.parts || !g.gathering) return;
+    if (g.gathering.finished_at) {   // finished: nothing more is imported or decided in it (gather-sources.js says so)
+        replaceContent(g.parts.importing);
+        return;
+    }
     const approved = (g.gathering.counts || {}).approved || 0;
     const button = buildElement('button', { className: 'btn btn-primary gather-import',
         text: g.importing ? 'Importing...' : `Import ${approved} approved`, attrs: { type: 'button', disabled: g.importing || !approved } });

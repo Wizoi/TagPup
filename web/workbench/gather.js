@@ -11,6 +11,10 @@
  * suggested folders are gather-import.js's; each source's state, Fetch again and Finish this gathering
  * gather-sources.js's. While the gathering is fetched it is read again every few seconds, while it is shown.
  *
+ * A finished gathering is listed apart and opened read-only: no Approve, Reject, editor, Import or Fetch again, and a
+ * line saying it is finished. One finished in another tab mid-review is shown so at the next read: the refusal of a
+ * decision, a save or a fetch reads the gathering again.
+ *
  * Every read keeps its number and gathering: a reply to a read asked before the last, or of a gathering no longer
  * shown (another opened while it loaded), is dropped. Another tab's writes are seen at the next read; what the server
  * refuses is said.
@@ -127,6 +131,7 @@ function readGathering() {
         if (gathering !== g.id || !g.parts) return null;
         g.gathering = shown;
         g.parts.title.textContent = shown.folder_name || 'A backfill';
+        g.parts.deciding.hidden = Boolean(shown.finished_at);
         g.parts.facts.textContent = `${windowOf(shown)}. ${countsOf(shown.counts)}.${fetching ? ' Fetching now.' : ''}`;
         drawSources(g.parts.sources, fetching, hooks);
         clearTimeout(g.poll);
@@ -203,9 +208,13 @@ function showOne(main) {
             [buildElement('p', { text: 'Reading the gathering...' })]),
         more: toolButton('Show more', () => readQueue(true)),
         picked: buildElement('span', { className: 'gather-muted' }),
+        deciding: buildElement('span', { className: 'gather-deciding' }),
         details: buildElement('aside', { className: 'gather-details' }),
         from,
     };
+    parts.deciding.append(toolButton('Approve', () => decide([...g.selected], 'approved', hooks)),
+        toolButton('Reject', () => decide([...g.selected], 'rejected', hooks)),
+        toolButton('Back to pending', () => decide([...g.selected], 'pending', hooks)));
     parts.grid.addEventListener('click', onGridClick);
     parts.grid.addEventListener('keydown', event => {
         if ((event.key === ' ' || event.key === 'Enter') && event.target.classList.contains('gather-card')) {
@@ -214,7 +223,6 @@ function showOne(main) {
         }
     });
     g.parts = parts;
-    const selected = () => [...g.selected];
     main.append(buildElement('div', { className: 'gather-page' }, [
         buildElement('a', { className: 'gather-back', text: 'All gatherings', attrs: { href: '#gather' } }),
         parts.title, parts.facts, parts.sources, parts.importing, parts.results,
@@ -222,9 +230,7 @@ function showOne(main) {
             buildElement('label', {}, ['Show ', show]), buildElement('label', {}, ['From ', from]),
             toolButton('Select all shown', () => selectOnly(g.candidates.map(each => each.id))),
             toolButton('Clear', () => selectOnly([])),
-            toolButton('Approve', () => decide(selected(), 'approved', hooks)),
-            toolButton('Reject', () => decide(selected(), 'rejected', hooks)),
-            toolButton('Back to pending', () => decide(selected(), 'pending', hooks)),
+            parts.deciding,
             parts.picked,
         ]),
         parts.status,
@@ -242,10 +248,15 @@ function showList(main) {
     const read = ++g.reads;
     askGather('/api/gather').then(({ gatherings }) => {
         if (read !== g.reads || !g.parts) return;
+        const listed = each => buildElement('li', {}, [
+            buildElement('a', { text: each.folder_name || 'A backfill', attrs: { href: `#gather?id=${each.id}` } }),
+            buildElement('span', { className: 'gather-muted', text: ` ${windowOf(each)}. ${countsOf(each.counts)}.` })]);
+        const open = gatherings.filter(each => !each.finished_at);
+        const finished = gatherings.filter(each => each.finished_at);
         replaceContent(list, ...(!gatherings.length ? [buildElement('p', { className: 'gather-muted', text: 'No gathering in this library yet.' })]
-            : [buildElement('ul', { className: 'gather-list' }, gatherings.map(each => buildElement('li', {}, [
-                buildElement('a', { text: each.folder_name || 'A backfill', attrs: { href: `#gather?id=${each.id}` } }),
-                buildElement('span', { className: 'gather-muted', text: ` ${windowOf(each)}. ${countsOf(each.counts)}.` })])))]));
+            : [open.length ? buildElement('ul', { className: 'gather-list' }, open.map(listed)) : null,
+                finished.length ? buildElement('h3', { text: 'Finished' }) : null,
+                finished.length ? buildElement('ul', { className: 'gather-list gather-list-finished' }, finished.map(listed)) : null]));
     }, err => {
         if (read !== g.reads || !g.parts) return;
         replaceContent(list, buildElement('p', { className: 'gather-problem', text: failureSaid(err, 'Could not read the gatherings.') }));

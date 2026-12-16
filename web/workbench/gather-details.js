@@ -4,7 +4,8 @@
  * caption its import writes into its file. This module is the one that sets them (POST /api/gather/describe). The
  * editor is offered while the candidate is pending or approved; the server decides which it takes (one whose import
  * has copied it is refused, said as the server says it). The full view is made again only when another candidate is
- * opened: a queue drawn again (a decision, a read) leaves a video playing.
+ * opened: a queue drawn again (a decision, a read) leaves a video playing. A finished gathering's candidate is shown
+ * read-only: nothing more is decided or described in it.
  *
  * Tags are full tag paths, one a line (Events/Harbour Day). One save at a time; what the server says is shown, and
  * the queue read again. Fields typed and not saved are kept while the queue is drawn again, and the view asks before it
@@ -78,12 +79,14 @@ export function drawDetails(container, candidate, hooks, gathering = null) {
         candidate.width ? buildElement('p', { text: `${candidate.width} × ${candidate.height}, ${Math.round((candidate.size || 0) / 1024).toLocaleString()} KB` }) : null,
         ...marksOf(candidate).map(text => buildElement('p', { className: 'gather-mark', text })),
     ];
-    if (candidate.status !== 'pending' && candidate.status !== 'approved') {
+    const finished = Boolean(gathering && gathering.finished_at);
+    if (finished || (candidate.status !== 'pending' && candidate.status !== 'approved')) {
         const kept = [candidate.tags.length ? `Tags: ${candidate.tags.join(', ')}` : '', candidate.title ? `Title: ${candidate.title}` : '',
             candidate.caption ? `Caption: ${candidate.caption}` : ''].filter(Boolean);
         replaceContent(about, ...facts, ...kept.map(text => buildElement('p', { text })),
-            candidate.status === 'imported' ? null
-                : buildElement('p', { className: 'gather-muted', text: 'Its tags, title and caption change while it is pending or approved.' }));
+            finished ? buildElement('p', { className: 'gather-muted', text: 'This gathering is finished: nothing more changes in it.' })
+                : candidate.status === 'imported' ? null
+                    : buildElement('p', { className: 'gather-muted', text: 'Its tags, title and caption change while it is pending or approved.' }));
         return;
     }
     const inputs = {

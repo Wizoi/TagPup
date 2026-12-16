@@ -323,7 +323,8 @@ SCENARIOS = {
             "time; another gathering opened mid-load shows only its own; two tabs see each other's writes; each "
             "card's picture by its id, a video's poster being made said and asked again, the details' video playing "
             "through a decision; each source's state and why it stopped, Fetch again, read again while fetched; "
-            "Finish asked first, its refusal said, then the files and bytes let go."),
+            "Finish asked first, its refusal said, then the files and bytes let go; a finished gathering listed apart "
+            "and opened read-only, one finished in another tab said so at the next refusal."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),

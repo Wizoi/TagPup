@@ -34,6 +34,14 @@
     align-items: center;
 }
 
+.gather-deciding {
+    display: contents;
+}
+
+.gather-deciding[hidden] {
+    display: none;
+}
+
 .gather-suggestions,
 .gather-list {
     margin: 0;

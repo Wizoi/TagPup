@@ -8,7 +8,8 @@
  * while the first loads shows only its own; two tabs see each other's writes when they read again. Each card shows its
  * picture by the candidate's id, a video's poster being made said and asked for again, and the details play a video
  * through a decision; each source says its state and why it stopped, Fetch again goes on and the gathering is read
- * while it is fetched; Finish asks first, says the server's refusal, then the files and bytes let go.
+ * while it is fetched; Finish asks first, says the server's refusal, then the files and bytes let go. A finished
+ * gathering is listed apart and opened read-only; one finished in another tab mid-review says so at the refusal.
  *
  * The server is a fake holding the gather file's rows, answering as tagpup.services.gatherings does: its write replies
  * are the real routes' shapes (write-replies.mjs, gather_replies.json). Fictional names.
@@ -367,9 +368,43 @@ describe("reviewing a gathering on the desktop", () => {
     click(ctx.window, finishButton());
     await flush(ctx.window, 12);
     assert.equal(ctx.said(), "Finished. 1 held files let go, 1.5 MB.");
-    assert.match(ctx.document.querySelector(".gather-finished").textContent, /^Finished .*: its held files were let go\.$/);
+    assert.match(ctx.document.querySelector(".gather-finished").textContent, /^Finished .*: its held files were let go, and nothing more is fetched into it or decided in it\.$/);
     assert.equal(finishButton(), undefined, "a finished gathering offers no Finish");
     assert.equal(ctx.card(2).querySelector("img"), null, "its held files let go: no picture asked");
+  });
+
+  test("a finished gathering is listed apart and opened read-only; one finished in another tab says so at the next refusal", async (t) => {
+    const FINISHED = "This gathering is finished: its held files were let go.";
+    const g = { folder_name: "Harbour Day", rows: [candidate(1), candidate(2, { status: "approved" })] };
+    const done = { folder_name: "Orchard Party", rows: [candidate(9)], finished_at: "2026-11-25T10:00:00Z" };
+    const server = gatherServer({ 1: g, 2: done });
+    server.first(/\/api\/gather\/decide$/, (url, body) => (body.id === 2 || g.finished_at
+      ? answer(400, { success: false, error: FINISHED }) : undefined));
+    const list = await loadApp("workbench", { t, url: at(0), server });
+    await flush(list.window, 8);
+    assert.deepEqual([...list.document.querySelectorAll(".gather-list:not(.gather-list-finished) a")].map((a) => a.textContent), ["Harbour Day"]);
+    assert.deepEqual([...list.document.querySelectorAll(".gather-list-finished a")].map((a) => a.textContent), ["Orchard Party"]);
+
+    const shut = await gatherPage(t, server, 2);
+    const readOnly = (ctx, cid) => {
+      assert.match(ctx.document.querySelector(".gather-finished").textContent, /^Finished .*nothing more is fetched into it or decided in it\.$/);
+      assert.equal(ctx.card(cid).querySelector("button[data-act]"), null, "no Approve or Reject on a card");
+      assert.ok(ctx.document.querySelector(".gather-deciding").hidden, "no Approve, Reject or Back to pending for a selection");
+      assert.equal(ctx.document.querySelector(".gather-import"), null, "no Import");
+      assert.equal([...ctx.document.querySelectorAll(".gather-sources-part button")].length, 0, "no Fetch again or Finish");
+      click(ctx.window, ctx.card(cid));
+      assert.equal(ctx.document.querySelector(".gather-details .gather-save"), null, "no editor");
+      assert.match(ctx.document.querySelector(".gather-details").textContent, /This gathering is finished: nothing more changes in it\./);
+    };
+    readOnly(shut, 9);
+
+    const one = await gatherPage(t, server, 1);
+    assert.ok(one.card(1).querySelector("button[data-act]"), "an open gathering is decided in");
+    g.finished_at = "2026-11-25T11:00:00Z";   // finished in another tab
+    one.press(1, "approved");
+    await flush(one.window, 16);
+    assert.equal(one.said(), FINISHED, "the refusal, as the server says it");
+    readOnly(one, 1);
   });
 
   test("#gather lists the library's gatherings, each opening its queue", async (t) => {
