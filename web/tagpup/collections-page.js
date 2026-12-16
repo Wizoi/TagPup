@@ -9,7 +9,7 @@
  * to the admin of a collection shared publicly that now holds photos its link does not, how many with Update link. Only the last ask's reply (state.collections.asked), for the library still
  * open, is drawn; a refusal (this PC with no admin account) is the server's sentence.
  * Each photo, on its tile and in its slideshow, has its own small menu (web/common/photo-menu.js): Download original, Copy
- * link, at this PC its path and File Explorer, and Show in its folder: the Library's grid of its folder, the photo open
+ * link, at this PC its path, and first Open its folder in TagPup: the Library's grid of its folder, the photo open
  * over it (library-moves.js landInLibrary), as On This Day's Open in the Library does.
  */
 import { failureSaid } from './common/api.js';
@@ -190,7 +190,7 @@ function showInItsFolder(card) {
 }
 
 /** What a photo's menu adds here, on its tile and in the slideshow. */
-const MORE = Object.freeze([{ words: 'Show in its folder', glyph: () => icon('browse'), act: showInItsFolder }]);
+const MORE = Object.freeze([{ words: 'Open its folder in TagPup', glyph: () => icon('folder'), act: showInItsFolder }]);
 
 /** Show the collection open from photo `at`. */
 const slideshowFrom = (reply, at) => openSlideshow(reply.ids, at, { label: reply.name, more: MORE });

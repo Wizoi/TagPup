@@ -1,7 +1,7 @@
 // TagPup's page: beside the open photo's heart (owner, 2026-12-16), Add to a collection -- as the phone's Photo screen
 // offers it (mobile-collections.js), through the one question collections-calls.js asks (addAsked: the person's
 // collections, those holding it marked, and New collection) -- and the photo's own menu (web/common/photo-menu.js:
-// Download original, Copy link, at this PC its path and File Explorer). Add is shown for a photo of the library (one with
+// Download original, Copy link, at this PC its path). Add is shown for a photo of the library (one with
 // an id); a click while an add is out sends nothing more. The menu is drawn for every photo opened, by its id when it has
 // one, by its path (this PC's own browser alone, #4293) when not.
 import { failureSaid } from './common/api.js';

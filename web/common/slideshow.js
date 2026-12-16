@@ -16,7 +16,7 @@
  * shows nothing, its place kept.
  *
  * Each photo shown has its own small menu beside Pause (web/common/photo-menu.js: Download original, Copy link, and at this
- * PC's door its path and File Explorer; `more`, what the opener adds); opening it pauses the show, so the photo stays.
+ * PC's door its path; `more`, what the opener adds); opening it pauses the show, so the photo stays.
  *
  * Each frame drawn is a photo opened (web/common/usage.js), for as long as it stays; closing the show closes the view. A
  * frame drawn while the tab is hidden is not counted (usage.js opens only the one shown when the tab is shown again).

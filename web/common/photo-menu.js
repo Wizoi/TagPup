@@ -7,14 +7,13 @@
  *   * Download original: the file as stored (GET /api/photo-file with no size, which sends the file itself), saved
  *     under its own name. A clip has none: /api/video-file answers a range at a time, never the whole file.
  *   * Copy link to the image: the same address, whole, for a site that takes a link (it opens for whoever is signed in).
- *   * Copy file path and Show in File Explorer: at this PC's own door only (me.js `this-pc`; the route is this PC's,
- *     tagpup.web.security THIS_PC_ONLY): another browser has no use for this PC's path.
- *   * `more`: what the opener adds ({words, glyph: () => its icon, act(card)}; the desktop's "Show in its folder").
+ *   * Copy file path: at this PC's own door only (me.js `this-pc`): another browser has no use for this PC's path.
+ *   * `more`: what the opener adds, first ({words, glyph: () => its icon, act(card)}; the desktop's "Open its folder in
+ *     TagPup"). No File Explorer (owner, 2026-12-16): the folder is TagPup's own view of it.
  *
  * One menu is open at a time; Escape, a click anywhere else, or an item's work closes it. A copy says so in the item
  * itself for a moment; a browser that will not let the page copy is shown the text to select instead.
  */
-import { api } from './api.js';
 import { buildElement } from './dom.js';
 import { icon } from './icons.js';
 import { photoFileUrl } from './file-addresses.js';
@@ -89,15 +88,10 @@ function itemsFor(card, more) {
     const isClip = card.media === 'video';
     const atThisPc = can('this-pc');
     return [
+        ...more.map(extra => item({ words: extra.words, glyph: extra.glyph(), act: () => { closePhotoMenu(); extra.act(card); } })),
         isClip ? null : item({ words: 'Download original', glyph: icon('download'), href: photoFileUrl(card), download: card.name || true }),
         isClip ? null : copyItem('Copy link to the image', icon('link'), originalUrl(card), 'Link copied'),
         atThisPc && card.path ? copyItem('Copy file path', icon('copy'), card.path, 'Path copied') : null,
-        atThisPc && card.path ? item({ words: 'Show in File Explorer', glyph: icon('folder'), act: () => {
-            closePhotoMenu();
-            api.fetch('/api/photo/open-explorer', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ path: card.path }) }).catch(err => console.error('Show in File Explorer failed', err));
-        } }) : null,
-        ...more.map(extra => item({ words: extra.words, glyph: extra.glyph(), act: () => { closePhotoMenu(); extra.act(card); } })),
     ].filter(Boolean);
 }
 

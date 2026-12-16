@@ -12,7 +12,7 @@
  * device's size, so a step shows the large copy at once; playing waits for the next copy; the halves of the screen step
  * and a click on the photo stays in the show; the speed slider sets the seconds a photo and is kept. Each photo, on its
  * tile and in the show, has its own menu to reach the original (owner, 2026-12-16, sending photos to a card printer):
- * Download original, Copy link, at this PC its path and File Explorer, and Show in its folder; another browser is offered
+ * Open its folder in TagPup, Download original, Copy link, and at this PC its path; another browser is offered
  * no path; opened in a show that is playing, the show pauses. Fictional names only.
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
@@ -260,13 +260,14 @@ describe("Collections, a photo's own menu", () => {
     Object.defineProperty(window.navigator, "clipboard", { value: { writeText: async (text) => { copied.push(text); } } });
   };
 
-  test("a photo's tile offers its original, a link, its path, File Explorer and its folder", async (t) => {
+  test("a photo's tile offers its folder in TagPup first, then its original, a link and its path", async (t) => {
     const copied = [];
     const ctx = await open(t, { prepare: clipboard(copied) });
     await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
     assert.equal(ctx.card("Regatta").querySelector(".photo-menu-button"), null, "a folder's tile is not a photo");
     await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
-    assert.deepEqual(words(ctx), ["Download original", "Copy link to the image", "Copy file path", "Show in File Explorer", "Show in its folder"]);
+    assert.deepEqual(words(ctx), ["Open its folder in TagPup", "Download original", "Copy link to the image", "Copy file path"],
+      "the folder in TagPup first, and no File Explorer (owner, 2026-12-16)");
     const download = itemSaying(ctx, "Download original");
     assert.match(download.getAttribute("href"), /\/api\/photo-file\?id=7&v=1$/, "the original is the file itself, at no size");
     assert.equal(download.getAttribute("download"), "IMG_7.jpg", "saved under its own name");
@@ -280,14 +281,10 @@ describe("Collections, a photo's own menu", () => {
     assert.equal(copied.at(-1), "D:\\Pictures\\Lighthouse\\IMG_7.jpg");
     await advance(ctx.window, 1300);
     await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
-    await ctx.press(itemSaying(ctx, "Show in File Explorer"));
-    assert.deepEqual(ctx.server.lastBody("/api/photo/open-explorer"), { path: "D:\\Pictures\\Lighthouse\\IMG_7.jpg" });
-    assert.equal(ctx.document.querySelector(".photo-menu-list"), null);
-    await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
     ctx.document.body.dispatchEvent(new ctx.window.MouseEvent("mousedown", { bubbles: true }));
     assert.equal(ctx.document.querySelector(".photo-menu-list"), null, "a click elsewhere left the menu open");
     await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
-    await ctx.press(itemSaying(ctx, "Show in its folder"));
+    await ctx.press(itemSaying(ctx, "Open its folder in TagPup"));
     assert.ok(ctx.page.hidden, "Collections stayed open over the folder");
     assert.match(decodeURIComponent(ctx.window.location.search), /Lighthouse/, "the folder's view did not open: " + ctx.window.location.search);
   });
@@ -296,7 +293,7 @@ describe("Collections, a photo's own menu", () => {
     const ctx = await open(t, { me: { success: true, this_pc: false, role: "viewer", can: ["view"], who: { name: "Tern Holloway" } } });
     await ctx.press(ctx.card("Harbour summer").querySelector(".recent-cover"));
     await ctx.press(ctx.card("Photo 7").querySelector(".photo-menu-button"));
-    assert.deepEqual(words(ctx), ["Download original", "Copy link to the image", "Show in its folder"]);
+    assert.deepEqual(words(ctx), ["Open its folder in TagPup", "Download original", "Copy link to the image"]);
   });
 
   test("in the slideshow the photo shown has the menu; opening it pauses the show", async (t) => {
@@ -307,7 +304,7 @@ describe("Collections, a photo's own menu", () => {
     assert.equal(box.querySelector(".slideshow-pause").textContent, "Pause");
     await ctx.press(box.querySelector(".slideshow-menu .photo-menu-button"));
     assert.equal(box.querySelector(".slideshow-pause").textContent, "Play", "the show played on under its menu");
-    assert.match(box.querySelector(".photo-menu-item").getAttribute("href"), /photo-file\?id=21&v=1$/);
+    assert.match(box.querySelector(".photo-menu-item[href]").getAttribute("href"), /photo-file\?id=21&v=1$/);
     await advance(ctx.window, 30000);
     assert.match(box.querySelector(".slideshow-said").textContent, /1 of 5/, "the photo changed under its menu");
     assert.ok(box.querySelector(".photo-menu-list"), "the menu closed by itself");
