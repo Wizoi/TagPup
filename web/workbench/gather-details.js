@@ -8,8 +8,9 @@
  * read-only: nothing more is decided or described in it.
  *
  * Tags are full tag paths, one a line (Events/Harbour Day). One save at a time; what the server says is shown, and
- * the queue read again. Fields typed and not saved are kept while the queue is drawn again, and the view asks before it
- * is left with them (gather.js).
+ * the queue read again. A save answered leaves the fields unsaved when they were typed in after it was sent. Fields
+ * typed and not saved are kept while the queue is drawn again, and the view asks before it is left with them or another
+ * photo is opened (gather.js); a gathering finished elsewhere meanwhile turns them read-only, kept to be copied.
  */
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -29,13 +30,15 @@ function saveReview(candidate, inputs, hooks) {
     }
     const act = hooks.act();
     g.describing = true;
+    const typed = () => JSON.stringify([inputs.tags.value, inputs.title.value, inputs.caption.value]);
+    const sent = typed();
     const body = { id: g.id, candidate: candidate.id, tags: inputs.tags.value.split('\n').map(each => each.trim()).filter(Boolean),
         title: inputs.title.value, caption: inputs.caption.value };
     api.fetch('/api/gather/describe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         .then(res => api.answered(res, 'The server did not answer.'))
         .then(answer => {
             if (answer.changed) {
-                g.dirty = false;
+                if (g.open === candidate.id && typed() === sent) g.dirty = false;   // typed in since: still not saved
                 hooks.said(`Saved the tags, title and caption of ${candidate.original_name}.`, { act });
             } else {
                 hooks.said((answer.skipped && answer.skipped[0] && answer.skipped[0][1]) || 'Nothing was changed.', { problem: true });
@@ -62,6 +65,17 @@ function partsOf(container, candidate, gathering) {
         replaceContent(view, candidate ? candidateFull(candidate, gathering) : null);
     }
     return about;
+}
+
+/** The fields typed and not saved in `container`, of a gathering finished meanwhile: read-only, kept to be copied. */
+export function lockEditor(container) {
+    const about = container.querySelector(':scope > .gather-about');
+    if (!about || about.querySelector('.gather-locked')) return;
+    about.querySelectorAll('textarea, input').forEach(each => { each.readOnly = true; });
+    const save = about.querySelector('.gather-save');
+    if (save) save.remove();
+    about.append(buildElement('p', { className: 'gather-muted gather-locked',
+        text: 'This gathering was finished elsewhere: what is typed here is not saved. Copy it from here to keep it.' }));
 }
 
 /**

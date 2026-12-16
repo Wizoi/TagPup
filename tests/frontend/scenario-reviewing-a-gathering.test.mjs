@@ -92,14 +92,14 @@ function gatherServer(gatherings, { placed = new Set(), hold = null, instead = (
       }
       return { success: true, changed: moved.length, unchanged: body.candidates.filter((id) => !moved.includes(id)) };
     }, body))
-    .on(/\/api\/gather\/describe$/, (url, body) => {
+    .on(/\/api\/gather\/describe$/, (url, body) => later(url, () => {
       const row = gatherings[body.id].rows.find((each) => each.id === body.candidate);
       if (!(row.status === "pending" || (row.status === "approved" && !placed.has(row.id)))) {
         return { success: true, changed: 0, skipped: [[`candidate ${row.id}`, "This candidate's tags, title and caption no longer change: only a pending one, or an approved one not yet being imported, does."]] };
       }
       Object.assign(row, { tags: body.tags, title: body.title || null, caption: body.caption || null });
       return { success: true, changed: 1, skipped: [] };
-    })
+    }, body))
     .on(/\/api\/gather(\?|$)/, () => ({ success: true, gatherings: Object.keys(gatherings).map((id) => shown(Number(id))) }));
   return server;
 }
@@ -277,6 +277,60 @@ describe("reviewing a gathering on the desktop", () => {
     click(ctx.window, ctx.card(3));
     await flush(ctx.window, 2);
     assert.equal(ctx.document.querySelector(".gather-details .gather-save"), null, "a rejected one offers no editor");
+  });
+
+  test("tags typed and not saved: another photo opened asks first; text typed while a save is sent stays unsaved", async (t) => {
+    const rows = [candidate(1), candidate(2)];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const server = gatherServer({ 1: { folder_name: "Harbour Day", rows } }, { hold: (url) => (url.endsWith("/describe") ? gate : null) });
+    const ctx = await gatherPage(t, server);
+    const asked = answerDialogs(ctx, false);
+    const tags = () => ctx.document.querySelector(".gather-details .gather-tags");
+    const type = (text) => {
+      tags().value = text;
+      tags().dispatchEvent(new ctx.window.Event("input"));
+    };
+    click(ctx.window, ctx.card(1));
+    await flush(ctx.window, 2);
+    type("Events/Harbour Day");
+    click(ctx.window, ctx.card(2));
+    await flush(ctx.window, 4);
+    assert.match(asked.asked[0].message, /without saving the tags, title and caption typed/);
+    assert.equal(ctx.document.querySelector(".gather-details h3").textContent, "IMG_1.jpg", "stayed: the typed text kept");
+    assert.equal(tags().value, "Events/Harbour Day");
+    click(ctx.window, ctx.document.querySelector(".gather-details .gather-save"));
+    await flush(ctx.window, 2);
+    type("Events/Harbour Day\nPeople/Wren Ashby");
+    release();
+    await flush(ctx.window, 16);
+    assert.deepEqual(rows[0].tags, ["Events/Harbour Day"]);
+    assert.equal(tags().value, "Events/Harbour Day\nPeople/Wren Ashby", "typed after the save was sent: kept, still not saved");
+    asked.answer = true;
+    click(ctx.window, ctx.card(2));
+    await flush(ctx.window, 4);
+    assert.equal(asked.asked.length, 2, "asked again: still not saved");
+    assert.equal(ctx.document.querySelector(".gather-details h3").textContent, "IMG_2.jpg");
+  });
+
+  test("tags typed in a gathering finished in another tab turn read-only, kept to be copied", async (t) => {
+    const g = { folder_name: "Harbour Day", rows: [candidate(1), candidate(2)] };
+    const server = gatherServer({ 1: g }, { instead: (url, body) => (body && url.endsWith("/decide") && g.finished_at
+      ? answer(400, { success: false, error: "This gathering is finished: its held files were let go." }) : null) });
+    const ctx = await gatherPage(t, server);
+    click(ctx.window, ctx.card(1));
+    await flush(ctx.window, 2);
+    const tags = ctx.document.querySelector(".gather-details .gather-tags");
+    tags.value = "Events/Harbour Day";
+    tags.dispatchEvent(new ctx.window.Event("input"));
+    g.finished_at = "2026-11-25T11:00:00Z";
+    ctx.press(2, "approved");
+    await flush(ctx.window, 16);
+    const shown = ctx.document.querySelector(".gather-details .gather-tags");
+    assert.equal(shown.value, "Events/Harbour Day");
+    assert.ok(shown.readOnly, "read-only");
+    assert.equal(ctx.document.querySelector(".gather-details .gather-save"), null, "nothing to save it to");
+    assert.match(ctx.document.querySelector(".gather-details").textContent, /finished elsewhere: what is typed here is not saved/);
   });
 
   test("an import cut off half way says what happened to each photo, and that Import again carries on", async (t) => {

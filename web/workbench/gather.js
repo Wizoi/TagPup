@@ -27,7 +27,7 @@ import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { candidateCard, stacked } from './gather-card.js';
 import { decide, keepOne } from './gather-decide.js';
-import { drawDetails } from './gather-details.js';
+import { drawDetails, lockEditor } from './gather-details.js';
 import { drawImport, readSuggestions } from './gather-import.js';
 import { drawSources } from './gather-sources.js';
 import { state } from './state.js';
@@ -120,6 +120,7 @@ function drawQueue() {
     const unseen = [...g.selected].filter(id => !loaded.has(id)).length;
     g.parts.picked.textContent = g.selected.size ? `${g.selected.size} selected${unseen ? `, ${unseen} of them not shown` : ''}` : '';
     if (!g.dirty) drawDetails(g.parts.details, g.candidates.find(each => each.id === g.open), hooks, g.gathering);
+    else if (g.gathering && g.gathering.finished_at) lockEditor(g.parts.details);
 }
 
 /** A read of the queue as filtered: `limit` candidates from `offset`. */
@@ -251,7 +252,20 @@ function toolButton(text, onClick, className = 'btn btn-secondary') {
     return made;
 }
 
-/** A click in the grid: a card's own button, else the card selected or not, and its details opened. */
+/** Open the details of the candidate `id`, and select it or not. */
+function openCard(id) {
+    const g = state.gather;
+    if (g.selected.has(id)) g.selected.delete(id);
+    else g.selected.add(id);
+    if (g.open !== id) g.dirty = false;
+    g.open = id;
+    drawQueue();
+}
+
+/**
+ * A click in the grid: a card's own button, else the card selected or not, and its details opened: asked first when
+ * fields typed in another's are not saved.
+ */
 function onGridClick(event) {
     const g = state.gather;
     const button = event.target.closest('button[data-act]');
@@ -265,11 +279,14 @@ function onGridClick(event) {
         else decide([candidate.id], button.dataset.act, hooks);
         return;
     }
-    if (g.selected.has(candidate.id)) g.selected.delete(candidate.id);
-    else g.selected.add(candidate.id);
-    if (g.open !== candidate.id) g.dirty = false;
-    g.open = candidate.id;
-    drawQueue();
+    if (g.dirty && g.open !== candidate.id) {
+        askYes('Open another photo without saving the tags, title and caption typed?', { title: 'Not saved', yes: 'Open it' })
+            .then(yes => {
+                if (yes && g.parts) openCard(candidate.id);
+            });
+        return;
+    }
+    openCard(candidate.id);
 }
 
 function showOne(main) {
