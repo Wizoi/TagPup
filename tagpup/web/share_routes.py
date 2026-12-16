@@ -1,7 +1,7 @@
 """Public links (docs/plans/public-share-links.md, cut 1; tagpup.services.share_links).
 
 `public`: GET /s/<token>, the viewer page (web/share/: its own share.js and share.css at /s/, the door's /common/
-theme), which reads GET /s/<token>/data (what the link lets the page show: share_links.about) and the pictures, GET
+theme; a drop link's guest's page, drop.html, and its drop.js and drop.css are served from the same folder), which reads GET /s/<token>/data (what the link lets the page show: share_links.about) and the pictures, GET
 /s/<token>/t/<n> (item n's, for the grid) and GET /s/<token>/i/<n> (item n's, for the viewer); an album's link also
 GET /s/<token>/download (one ZIP of its stripped pictures, share_links.download) and GET /s/<token>/door (its cover at a
 few pixels, behind its passcode card, answered without the pass: share_links.door); registered only at the
@@ -54,7 +54,8 @@ PICTURE_SECONDS = 3600
 ROBOTS = "User-agent: *\nDisallow: /s/\n"
 #: The viewer page's folder beside the apps' pages, and its own files, each served at /s/<name>.
 PAGE = "share"
-PAGE_FILES = {"share.js": libraries.SCRIPT_TYPE, "share.css": libraries.STYLE_TYPE}
+PAGE_FILES = {"share.js": libraries.SCRIPT_TYPE, "share.css": libraries.STYLE_TYPE,
+              "drop.js": libraries.SCRIPT_TYPE, "drop.css": libraries.STYLE_TYPE}
 #: What the page holds where this site's address goes: an Open Graph image is an absolute address.
 ORIGIN = "{{origin}}"
 #: The cookie holding the passes this browser was given, the newest first, joined by ".", and how many it keeps.
@@ -66,7 +67,7 @@ SAID = {404: link_tokens.NO_SUCH, 409: share_links.CHANGED, 410: link_tokens.END
 #: What a link made says when no public name is set: its path alone.
 NO_PUBLIC_NAME = ("No public name is set (TAGPUP_PUBLIC_HOST), so this is only the link's path: put the public door's "
                   "address before it.")
-#: What a link's request may raise: answered by _refusal.
+#: What a link's request may raise: answered by plain_refusal.
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 
 _TOKEN_IN_PATH = re.compile(r"^(/s/)[^/?]*")
@@ -91,9 +92,9 @@ def _plain(status, sentence):
     return Response(sentence, status=status, mimetype="text/plain")
 
 
-def _refusal(why):
+def plain_refusal(why):
     """The plain answer to what a link's request raised: its status's sentence (SAID), a 401's or a 429's its own; a 503
-    asked again in a moment."""
+    asked again in a moment. A page's refusal under /s/, a drop link's too (tagpup.web.drop_routes)."""
     if isinstance(why, (share_links.Closed, share_links.TooMany)):
         return _plain(401 if isinstance(why, share_links.Closed) else 429, str(why))
     status = 410 if isinstance(why, share_links.Ended) else \
@@ -119,7 +120,7 @@ def _link(token, unlocked=True):
             share_links.let_in(tagpup_config.data_dir(), link, held_passes())
         return link, None
     except _REFUSED as why:
-        refusal = _refusal(why)
+        refusal = plain_refusal(why)
         if link is not None and link.live and isinstance(why, share_links.Closed):
             refusal.headers[DOOR_HEADER] = "1"
         return None, refusal
@@ -141,6 +142,14 @@ def _page_file(name):
         return handle.read()
 
 
+def page(name, status=200):
+    """A page of PAGE's served under /s/, the viewer's or a drop link's guest's (tagpup.web.drop_routes): `name`, the
+    door's own address where its card names one (ORIGIN), kept by nothing."""
+    origin = auth.door_address() or request.host_url.rstrip("/")   # the door's https name; this PC's preview its own
+    text = _page_file(name).decode("utf-8").replace(ORIGIN, str(escape(origin)))
+    return Response(text, status=status, content_type=libraries.HTML_TYPE, headers=libraries.NO_CACHE)
+
+
 @public.get("/s/<token>")
 def shared(token):
     """The viewer page, the same for every link: 200 for a live one, 410 for one that ended (the page says so); a token
@@ -148,16 +157,15 @@ def shared(token):
     _found, refusal = _link(token, unlocked=False)
     if refusal is not None and refusal.status_code != 410:
         return refusal
-    origin = auth.door_address() or request.host_url.rstrip("/")   # the door's https name; this PC's preview its own
-    page = _page_file("index.html").decode("utf-8").replace(ORIGIN, str(escape(origin)))
-    return Response(page, status=200 if refusal is None else 410, content_type=libraries.HTML_TYPE,
-                    headers=libraries.NO_CACHE)
+    return page("index.html", 200 if refusal is None else 410)
 
 
 @public.get("/s/share.js")
 @public.get("/s/share.css")
+@public.get("/s/drop.js")
+@public.get("/s/drop.css")
 def shared_page_file():
-    """The viewer page's own script and stylesheet."""
+    """The pages' own scripts and stylesheets: the viewer's, and a drop link's guest's (which wears share.css too)."""
     name = request.path[len(PREFIX):]
     return Response(_page_file(name), content_type=PAGE_FILES[name], headers=libraries.NO_CACHE)
 
@@ -171,7 +179,7 @@ def shared_data(token):
     try:
         told = share_links.about(tagpup_config.data_dir(), link)
     except _REFUSED as why:
-        return _refusal(why)
+        return plain_refusal(why)
     return jsonify(dict(told, success=True))
 
 
@@ -186,7 +194,7 @@ def shared_passcode(token):
         given = share_links.unlock(tagpup_config.data_dir(), link, body.get("passcode") if isinstance(body, dict) else None,
                                    asker())
     except _REFUSED as why:
-        return _refusal(why)
+        return plain_refusal(why)
     return give_pass(jsonify({"success": True}), given)
 
 
@@ -205,7 +213,7 @@ def _picture(token, n, small):
     try:
         data = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"))
     except _REFUSED as why:   # 404 gone, withheld or out of the collection; 409 an album changed; 429; 503 its share asleep
-        return _refusal(why)
+        return plain_refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
 
 
@@ -230,7 +238,7 @@ def shared_door(token):
     try:
         data = share_links.door(tagpup_config.data_dir(), link, asker())
     except _REFUSED as why:
-        return _refusal(why)
+        return plain_refusal(why)
     return responses.image(data, "image/jpeg", PICTURE_SECONDS)
 
 
@@ -244,7 +252,7 @@ def shared_download(token):
     try:
         made = share_links.download(tagpup_config.data_dir(), link, asker())
     except _REFUSED as why:
-        return _refusal(why)
+        return plain_refusal(why)
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
     return Response(made, mimetype="application/zip", direct_passthrough=True, headers={
         "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name))})

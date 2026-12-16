@@ -13,6 +13,9 @@ NO_ROOM, a whole file whose header does not decode: NOT_TAKEN), 409 a chunk not 
 it, to go on from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept or read just now, or a chunk with no room on
 the disk (NO_ROOM, its part kept): sent again.
 
+- GET /s/<token>/drop: the guest's page (web/share/drop.html, drop.js; docs/plans/event-gathering.md, D2), the same
+  for every link, a live link's alone: a token no link has and a link closed or past its date are the same plain 404
+  (share_routes.plain_refusal), past the unknown tokens' limit 429.
 - GET /s/<token>/drop/data: {passcode: true, closes_at, chunk, most_bytes}, no pass asked.
 - POST /s/<token>/drop/passcode {passcode}: its pass added to the browser's (share_routes.PASS_COOKIE).
 - POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
@@ -30,8 +33,8 @@ for it, given once),
 from flask import Blueprint, jsonify, request
 
 from tagpup import config as tagpup_config
-from tagpup.core.result import Refused
-from tagpup.services import share_links
+from tagpup.core.result import NotFound, Refused
+from tagpup.services import link_tokens, share_links
 from tagpup.services.sources import drop
 from tagpup.web import responses, share_routes
 
@@ -41,6 +44,8 @@ admin = Blueprint("drop_admin", __name__)
 #: What a guest's request may raise, and the status of each kind the pages' JSON error does not name.
 _REFUSED = (share_links.TooMany, share_links.Ended, share_links.Closed) + responses.ANSWERED
 _LINK_STATUS = ((share_links.Closed, 401), (share_links.TooMany, 429), (share_links.Ended, 410))
+#: The guest's page, in share_routes.PAGE's folder.
+PAGE = "drop.html"
 #: Said for a chunk past drop.MOST_CHUNK, before its body is read.
 TOO_LARGE = drop.CHUNK
 
@@ -76,6 +81,17 @@ def _link(token, unlocked=True):
 def _body():
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
+
+
+@public.get("/s/<token>/drop")
+def drop_page(token):
+    """The guest's page, for a live link alone: a closed one's is the 404 an unknown token's is, a guest told nothing
+    of a link they cannot use."""
+    try:
+        _link(token, unlocked=False)
+    except _REFUSED as why:
+        return share_routes.plain_refusal(NotFound(link_tokens.NO_SUCH) if isinstance(why, share_links.Ended) else why)
+    return share_routes.page(PAGE)
 
 
 @public.get("/s/<token>/drop/data")

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow, noimageindex">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#F8C267">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Send your photos">
+    <meta property="og:image" content="{{origin}}/common/icons/tagpup-share.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="The TagPup pup">
+    <meta name="twitter:card" content="summary_large_image">
+    <title>Send your photos</title>
+    <link rel="icon" href="/common/icons/tagpup.ico">
+    <link rel="stylesheet" href="/common/fonts.css">
+    <link rel="stylesheet" href="/common/theme.css">
+    <link rel="stylesheet" href="/common/door.css">
+    <link rel="stylesheet" href="/s/share.css">
+    <link rel="stylesheet" href="/s/drop.css">
+</head>
+<!-- A drop link's page (tagpup/web/drop_routes.py; drop.js; docs/plans/event-gathering.md, D2): the same for every
+     link. A guest gives the passcode, then their name, then sends photos and videos. It names no library and shows
+     nothing of one: no sign-in, no menu, nothing listed back but the guest's own files' names. One card at a time
+     (body[data-step]), in the public link's card (share.css). -->
+<body class="share drop" data-state="card" data-step="opening">
+    <main class="share-main">
+        <section id="drop-passcode" class="share-card" hidden>
+            <div class="share-card-band door-band"><img class="share-card-pup" src="/common/icons/welcome-pup.svg" alt="" width="520" height="520"></div>
+            <div class="share-card-body">
+                <p class="door-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+                <h1>Send your photos</h1>
+                <p class="share-lede">Type the passcode that came with this link.</p>
+                <form id="drop-passcode-form">
+                    <label class="door-field">Passcode
+                        <input id="drop-passcode-input" name="passcode" type="text" autocomplete="off"
+                               autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="64">
+                    </label>
+                    <p id="drop-passcode-said" class="share-said" role="alert"></p>
+                    <button class="share-button" type="submit">Go on</button>
+                </form>
+            </div>
+        </section>
+        <section id="drop-name" class="share-card" hidden>
+            <div class="share-card-body">
+                <p class="door-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+                <h1>Who is sending?</h1>
+                <p class="share-lede">Your name goes with your photos, so the person who shared this link knows who sent them.</p>
+                <form id="drop-name-form">
+                    <label class="door-field">Your name
+                        <input id="drop-name-input" name="name" type="text" autocomplete="name" required maxlength="80">
+                    </label>
+                    <p id="drop-name-said" class="share-said" role="alert"></p>
+                    <button class="share-button" type="submit">Go on</button>
+                </form>
+            </div>
+        </section>
+        <section id="drop-send" class="share-card drop-send" hidden>
+            <div class="share-card-body">
+                <p class="door-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+                <h1>Send your photos and videos</h1>
+                <p id="drop-who" class="share-lede"></p>
+                <label id="drop-pick" class="drop-pick">
+                    <input id="drop-input" class="drop-input" type="file" multiple
+                           accept="image/jpeg,image/png,image/tiff,video/mp4,video/quicktime">
+                    <span class="share-button drop-pick-button">Choose photos and videos</span>
+                    <span class="drop-pick-hint">or drop them here</span>
+                </label>
+                <p id="drop-closed" class="share-said" role="alert" hidden></p>
+                <ul id="drop-files" class="drop-files" aria-label="Your files"></ul>
+                <p id="drop-summary" class="drop-summary" aria-live="polite"></p>
+            </div>
+        </section>
+        <section id="drop-ended" class="share-card" hidden>
+            <div class="share-card-band door-band"><img class="share-card-pup" src="/common/icons/welcome-pup.svg" alt="" width="520" height="520"></div>
+            <div class="share-card-body">
+                <p class="door-brand"><img src="/common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+                <h1 id="drop-ended-title">This link has closed</h1>
+                <p id="drop-ended-said" class="share-lede">Ask the person who shared it for a new link.</p>
+            </div>
+        </section>
+    </main>
+    <script type="module" src="/s/drop.js"></script>
+</body>
+</html>

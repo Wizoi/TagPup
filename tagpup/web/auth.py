@@ -130,7 +130,7 @@ NEEDS = {
                     "/s/<token>/t/<int:n> /s/<token>/door /s/<token>/download /robots.txt"),
     **_each(PUBLIC, "/s/<token>/passcode", "POST"),
     # A drop link's: a guest sends files into a gathering, under /s/ as a public link is (tagpup.web.drop_routes).
-    **_each(PUBLIC, "/s/<token>/drop/data /s/<token>/drop/chunk"),
+    **_each(PUBLIC, "/s/<token>/drop /s/drop.js /s/drop.css /s/<token>/drop/data /s/<token>/drop/chunk"),
     **_each(PUBLIC, "/s/<token>/drop/passcode /s/<token>/drop/guest /s/<token>/drop/upload /s/<token>/drop/chunk",
             "POST"),
     **_each(VIEW, _PAGE_FILES),
