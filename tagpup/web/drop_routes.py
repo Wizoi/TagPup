@@ -23,7 +23,8 @@ the disk (NO_ROOM, its part kept): sent again.
 A POST at a remote door carries X-TagPup: 1, as every page's does (auth.Door).
 
 `admin`: the admin's JSON, at this PC's door and the private door, never the public one (not registered there; the
-admin is capped there): GET /api/drop (every drop link), POST /api/drop/make {gathering, closes_at, passcode},
+admin is capped there): GET /api/drop (every drop link), POST /api/drop/make {gathering, closes_at} (its passcode made
+for it, given once),
 /api/drop/close {gathering}, /api/drop/reopen {gathering, closes_at}.
 """
 from flask import Blueprint, jsonify, request
@@ -152,8 +153,7 @@ def drop_links():
 def drop_make():
     def made():
         body = _body()
-        return share_routes.addressed(drop.make(_data_folder(), body.get("gathering"), body.get("closes_at"),
-                                                body.get("passcode")))
+        return share_routes.addressed(drop.make(_data_folder(), body.get("gathering"), body.get("closes_at")))
     return _answered(made)
 
 

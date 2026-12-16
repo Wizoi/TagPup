@@ -4,8 +4,9 @@ D1; the owner's decision of 2026-12-15). The routes are tagpup.web.drop_routes';
 
 **The link** is kept in its gathering's row (tagpup.store.gather_drop): a random token (TOKEN_BYTES, token_urlsafe), kept
 as its SHA-256 alone, so its address is given once, by `make` (making one again gives a new address and the old one
-opens nothing); its passcode, which every link has (PASSCODE_LENGTH; the owner's decision of 2026-12-15), kept as scrypt
-by the sign-in's own hasher, a link found with none opening nothing; the instant it closes, within MOST_DAYS; when it was
+opens nothing); its passcode, which every link has (the owner's decision of 2026-12-15), made by `make` and given once
+for the admin to copy, never typed (PASSCODE_CHARACTERS of PASSCODE_ALPHABET; the main session's decision of
+2026-12-15), kept as scrypt by the sign-in's own hasher, a link found with none opening nothing; the instant it closes, within MOST_DAYS; when it was
 opened and closed. The admin makes, lists, closes and reopens it (`make`, `listed`, `close`, `reopen`). A token no link
 has is counted against its address by the public links' own count (share_links.unknown); a link closed, or past its
 closing instant, is Ended (410) before anything of the request is read.
@@ -95,9 +96,11 @@ ROOM = 2 * _GB
 PARTIAL_SECONDS = 15 * 60
 #: The longest a link may stay open, in days from now.
 MOST_DAYS = 30
-#: The shortest and longest passcode a link is made with: longer than a public link's least, since the passcode's lock
-#: is the link's own (share_links.LINK_PASSCODE_LIMIT) and a drop link is the one door a stranger can send through.
-PASSCODE_LENGTH = (8, link_tokens.PASSCODE_LENGTH[1])
+#: A link's passcode, made for it: its characters, none read as another (no 0, O, o, 1, l or I), and how many. Made, not
+#: typed, since the passcode's lock is the link's own (share_links.LINK_PASSCODE_LIMIT) and a drop link is the one door a
+#: stranger can send through: some 70 bits, read aloud or copied into a message.
+PASSCODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz"
+PASSCODE_CHARACTERS = 12
 #: Guests named, uploads begun and chunks sent: from one address, and to one link from every address.
 GUESTS_PER_ADDRESS = accounts.Limit(20, 60 * 60.0, 0.0)
 GUESTS_PER_LINK = accounts.Limit(300, 60 * 60.0, 0.0)
@@ -136,7 +139,6 @@ ENDINGS = dict({kind: tuple(ending for ending, mime in images.PHOTO_TYPES.items(
 
 NO_GATHERING = "There is no such gathering."
 NO_LINK = "This gathering has no drop link: make one first."
-PASSCODE = "A drop link's passcode is %d to %d characters." % PASSCODE_LENGTH
 CLOSES = "A drop link closes at an instant to come, within %d days, written as 2026-12-31T23:59:59Z." % MOST_DAYS
 CLOSED_ALREADY = "This drop link closed at the instant it was set to: give it a new closing date to open it again."
 WHO_FIRST = "Give your name first."
@@ -224,15 +226,14 @@ def _ended(closes_at, closed_at):
 
 # ---- the admin's ----
 
-def make(data_folder, gathering_id, closes_at, passcode):
-    """A new drop link for the gathering, open until `closes_at` (an instant to come, _INSTANT), behind `passcode`
-    (PASSCODE_LENGTH), replacing the link it had: {gathering, token, path, closes_at, passcode: True}, the token given
-    here alone. The old link's unfinished uploads are removed. NotFound for no such gathering; Refused for a closing
-    instant or a passcode that cannot be, none included."""
+def make(data_folder, gathering_id, closes_at):
+    """A new drop link for the gathering, open until `closes_at` (an instant to come, _INSTANT), behind a passcode made
+    for it (PASSCODE_CHARACTERS of PASSCODE_ALPHABET), replacing the link it had: {gathering, token, path, closes_at,
+    passcode}, the token and the passcode given here alone. The old link's unfinished uploads are removed. NotFound for
+    no such gathering; Refused for a closing instant that cannot be."""
     gathering_id = _gathering(gathering_id)
     closes = _closing(closes_at)
-    if not isinstance(passcode, str) or not PASSCODE_LENGTH[0] <= len(passcode) <= PASSCODE_LENGTH[1]:
-        raise Refused(PASSCODE)
+    passcode = "".join(secrets.choice(PASSCODE_ALPHABET) for _ in range(PASSCODE_CHARACTERS))
     token = secrets.token_urlsafe(TOKEN_BYTES)
     passcode_hash = accounts.hash_password(passcode)
     if not gather.write(_gather_path(data_folder), lambda conn: gather_drop.set_link(
@@ -240,7 +241,7 @@ def make(data_folder, gathering_id, closes_at, passcode):
         raise NotFound(NO_GATHERING)
     _remove_unfinished(data_folder, gathering_id)
     return {"gathering": gathering_id, "token": token, "path": "/s/%s/drop" % token, "closes_at": closes,
-            "passcode": True}
+            "passcode": passcode}
 
 
 def listed(data_folder):

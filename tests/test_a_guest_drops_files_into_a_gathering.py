@@ -35,8 +35,8 @@ OTHER_PHONE = {"X-Forwarded-For": "198.51.100.23", "X-TagPup": "1"}
 SMALL_CHUNK = 4096
 GB = 1024 ** 3
 Usage = collections.namedtuple("Usage", "total used free")
-#: Every drop link has a passcode (the owner's decision, 2026-12-15).
-PASSCODE = "lantern-glow"
+#: What an admin might type as a link's passcode: make takes none, it makes one (the main session's decision, 2026-12-15).
+TYPED = "lantern-glow"
 
 
 def jpeg(colour, side=200):
@@ -132,15 +132,17 @@ class AGuestDrops(RemoteDoor):
         return reply.status_code, reply.get_json()
 
     def link(self, unlocked=True, **body):
-        """A new link's token, behind PASSCODE unless another is given; `unlocked`, its pass held by the first phone."""
-        status, made = self.admin_post("/api/drop/make", dict({"gathering": self.gathering, "closes_at": soon(),
-                                                               "passcode": PASSCODE}, **body))
+        """A new link's token, its passcode the one make gave (kept in self.passcodes); `unlocked`, its pass held by the
+        first phone."""
+        status, made = self.admin_post("/api/drop/make", dict({"gathering": self.gathering, "closes_at": soon()}, **body))
         self.assertEqual(200, status, made)
+        self.passcodes = dict(getattr(self, "passcodes", {}), **{made["token"]: made["passcode"]})
         if unlocked:
-            self.unlock(made["token"], body.get("passcode", PASSCODE))
+            self.unlock(made["token"])
         return made["token"]
 
-    def unlock(self, token, passcode=PASSCODE, headers=PHONE, client=None):
+    def unlock(self, token, passcode=None, headers=PHONE, client=None):
+        passcode = self.passcodes[token] if passcode is None else passcode
         status, told = self.ask("POST", token, "passcode", headers, client, json={"passcode": passcode})
         self.assertEqual(200, status, told)
 
@@ -588,11 +590,13 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual((401, share_links.NEEDS_PASSCODE), (status, told["error"]))
         guesser = self.app(public=True).test_client()
         for _ in range(share_links.PASSCODE_LIMIT.failures):
-            status, told = self.ask("POST", token, "passcode", OTHER_PHONE, guesser, json={"passcode": "lantern-glo"})
+            status, told = self.ask("POST", token, "passcode", OTHER_PHONE, guesser,
+                                    json={"passcode": self.passcodes[token][:-1]})
             self.assertEqual((401, share_links.WRONG_PASSCODE), (status, told["error"]))
-        status, told = self.ask("POST", token, "passcode", OTHER_PHONE, guesser, json={"passcode": "lantern-glow"})
+        status, told = self.ask("POST", token, "passcode", OTHER_PHONE, guesser,
+                                json={"passcode": self.passcodes[token]})
         self.assertEqual((429, share_links.TOO_MANY), (status, told["error"]), "locked, even the right one")
-        self.assertEqual(200, self.ask("POST", token, "passcode", json={"passcode": "lantern-glow"})[0],
+        self.assertEqual(200, self.ask("POST", token, "passcode", json={"passcode": self.passcodes[token]})[0],
                          "a relative at another address is not locked out by a stranger's guesses")
         guest = self.guest(token, "Marta Quillfeather")
         upload = self.begin(token, guest, "IMG_6001.jpg", jpeg(6))
@@ -600,16 +604,29 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual(401, status, "a chunk without the pass is refused before a byte is kept")
         self.assertEqual([upload + drop.META], self.unfinished(), "no byte of it kept")
 
-    def test_every_link_has_a_passcode_of_eight_characters_and_a_month_at_most(self):
-        for body, why in (({}, "no passcode"), ({"passcode": ""}, "an empty one"), ({"passcode": "seven77"}, "seven"),
-                          ({"passcode": 12345678}, "a number"),
-                          ({"passcode": PASSCODE, "closes_at": soon(drop.MOST_DAYS + 1)}, "past a month")):
-            asked = dict({"gathering": self.gathering, "closes_at": soon()}, **body)
-            asked = {key: value for key, value in asked.items() if key != "passcode" or "passcode" in body}
-            status, told = self.admin_post("/api/drop/make", asked)
-            self.assertEqual(400, status, why)
+    def test_every_link_has_a_passcode_made_for_it_and_lives_a_month_at_most(self):
+        """The admin types no passcode: make makes one of 12 characters none of which reads as another, given once for
+        the admin to copy; one typed is no passcode of the link."""
+        self.assertFalse(set(drop.PASSCODE_ALPHABET) & set("0Oo1lI"), "no character that reads as another")
+        status, made = self.admin_post("/api/drop/make", {"gathering": self.gathering, "closes_at": soon(),
+                                                          "passcode": TYPED})
+        self.assertEqual(200, status, made)
+        code = made["passcode"]
+        self.assertEqual(12, len(code))
+        self.assertLessEqual(set(code), set(drop.PASSCODE_ALPHABET))
+        self.assertEqual(401, self.ask("POST", made["token"], "passcode", json={"passcode": TYPED})[0],
+                         "a passcode typed is not the link's")
+        self.unlock(made["token"], code)
+        again = self.admin_post("/api/drop/make", {"gathering": self.gathering, "closes_at": soon()})[1]
+        self.assertNotEqual(code, again["passcode"], "a link made again has a passcode of its own")
+        status, listed = self.local.get("/api/drop", base_url=LOCAL).status_code, \
+            self.local.get("/api/drop", base_url=LOCAL).get_json()
+        self.assertNotIn(again["passcode"], str(listed), "the passcode is given once, never listed")
+        status, told = self.admin_post("/api/drop/make", {"gathering": self.gathering,
+                                                          "closes_at": soon(drop.MOST_DAYS + 1)})
+        self.assertEqual(400, status, "past a month")
         self.assertEqual(30, drop.MOST_DAYS)
-        self.link(passcode="eight888", closes_at=soon(drop.MOST_DAYS - 1))
+        self.link(closes_at=soon(drop.MOST_DAYS - 1))
         # A link written with no passcode (as no make writes now) opens nothing: it fails closed.
         token = self.link()
         gather.write(self.gather_path, lambda conn: conn.execute(
