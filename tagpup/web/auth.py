@@ -129,6 +129,10 @@ NEEDS = {
     **_each(PUBLIC, "/s/ /s/<path:rest> /s/<token> /s/share.js /s/share.css /s/<token>/data /s/<token>/i/<int:n> "
                     "/s/<token>/t/<int:n> /s/<token>/door /s/<token>/download /robots.txt"),
     **_each(PUBLIC, "/s/<token>/passcode", "POST"),
+    # A drop link's: a guest sends files into a gathering, under /s/ as a public link is (tagpup.web.drop_routes).
+    **_each(PUBLIC, "/s/<token>/drop/data /s/<token>/drop/chunk"),
+    **_each(PUBLIC, "/s/<token>/drop/passcode /s/<token>/drop/guest /s/<token>/drop/upload /s/<token>/drop/chunk",
+            "POST"),
     **_each(VIEW, _PAGE_FILES),
     # The signed-in person's own passkeys: the page, the list, add and remove.
     **_each(VIEW, "/passkeys /api/passkeys"),
@@ -211,9 +215,13 @@ NEEDS = {
     **_each(ADMIN, "/api/connected/start /api/connected/sign-in-again /api/connected/remove", "POST"),
     # Event gatherings (tagpup.web.gather_routes; F5): the admin's at the private door, in the library the URL names;
     # not registered at the public door. A Takeout's parts are this PC's paths (security.THIS_PC_ONLY).
-    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions"),
-    **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/import /api/gather/sources/add "
-                   "/api/gather/sources/takeout /api/gather/sources/remove /api/gather/fetch", "POST"),
+    **_each(ADMIN, "/api/gather /api/gather/one /api/gather/candidates /api/gather/suggestions /api/gather/picture"),
+    **_each(ADMIN, "/api/gather/create /api/gather/decide /api/gather/describe /api/gather/finish /api/gather/import /api/gather/sources/add "
+                   "/api/gather/sources/remove /api/gather/fetch", "POST"),
+    # Drop links (tagpup.web.drop_routes; docs/plans/event-gathering.md, D1): the admin's at the private door, never the
+    # public one (not registered there, and the admin is capped there).
+    **_each(ADMIN, "/api/drop"),
+    **_each(ADMIN, "/api/drop/make /api/drop/close /api/drop/reopen", "POST"),
     # The workbench page's files: a contributor's, for History (their own changes); each view's data keeps its own need
     # above, and the page shows a person only the views their role may use (web/workbench/views.js, the rail's `needs`).
     **_each(CONTRIBUTE, "/workbench/ /workbench/<name>.js /workbench/<name>.css /workbench/common/<name>.js "
@@ -250,7 +258,8 @@ LIBRARY_FREE = frozenset(_PAGE_FILES.split() + ["/api/me", "/api/databases", "/a
                                                 "/api/passkeys/add", "/api/passkeys/remove", "/api/shares",
                                                 "/api/shares/address", "/api/shares/revoke", "/api/connected",
                                                 "/api/connected/<service>/callback", "/api/connected/start",
-                                                "/api/connected/sign-in-again", "/api/connected/remove"]
+                                                "/api/connected/sign-in-again", "/api/connected/remove",
+                                                "/api/drop", "/api/drop/make", "/api/drop/close", "/api/drop/reopen"]
                          + [rule for rule, _method in NEEDS if rule.startswith(("/workbench/", "/faces/"))])
 
 

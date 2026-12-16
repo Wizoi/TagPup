@@ -75,6 +75,9 @@ _ASKED = {GOOGLE: {"access_type": "offline", "prompt": "consent select_account"}
 CEREMONY_SECONDS = 600
 #: A token this close to its expiry is refreshed before it is given, in seconds.
 EARLY = 120
+#: Where a callback with no ceremony to name its page sends the browser (none begun, used already, or lost to a
+#: restart): the workbench page's Settings, whose Connected accounts says what happened (web/workbench/connected.js).
+SETTINGS_PAGE = "/workbench/#settings"
 #: The longest typed name of whose account it is.
 MOST_NAME = 100
 
@@ -252,7 +255,7 @@ def _whose_refusal(data_folder, for_person_id, for_name):
     return None
 
 
-def _ended(result, code, next_path="/"):
+def _ended(result, code, next_path=SETTINGS_PAGE):
     result.details.update({"said": code, "next": next_path})
     if code not in ("connected", "signed-in-again", "already-connected"):
         result.refuse(code)
@@ -267,9 +270,11 @@ def finish(data_folder, asker_person_id, service, state, code=None, error=None):
     result = Result(attempted=1)
     with _ceremonies_lock:
         ceremony = _ceremonies.pop(state, None) if isinstance(state, str) else None
-    if ceremony is None or ceremony["until"] <= time.monotonic():
+    if ceremony is None:
         return _ended(result, "expired")
     next_path = ceremony["next"]
+    if ceremony["until"] <= time.monotonic():
+        return _ended(result, "expired", next_path)
     if ceremony["service"] != service or ceremony["owner"] != asker_person_id:
         return _ended(result, "failed", next_path)
     if error or not isinstance(code, str) or not code or len(code) > 4096:
@@ -348,9 +353,10 @@ def _lock_of(account_id):
         return _refresh_locks.setdefault(account_id, threading.Lock())
 
 
-def access_token(data_folder, account_id):
+def access_token(data_folder, account_id, refused=None):
     """A fresh access token of the connection `account_id`, for a source to read with: the one kept, or one refreshed
-    when it is within EARLY of its expiry (the refreshed token kept). Its last use is stamped. NotFound when there is no
+    when it is within EARLY of its expiry, or is `refused`, the token the service just answered 401 (the refreshed token
+    kept; one refreshed meanwhile by another reader is returned as it is). Its last use is stamped. NotFound when there is no
     such connection or it was removed; NotUsable (a sentence) when it needs signing in again -- a refresh the service
     refused as invalid_grant marks it so -- or its client is not set; Unavailable when the service does not answer or
     the gather file cannot be read."""
@@ -366,7 +372,7 @@ def access_token(data_folder, account_id):
         held = _opened(kept[2])
         if held is None or not held.get("access_token"):
             return _needs_sign_in(path, account_id, service, shown["account_name"], "its token cannot be opened here")
-        if float(held.get("expires_at") or 0) - EARLY > time.time():
+        if held["access_token"] != refused and float(held.get("expires_at") or 0) - EARLY > time.time():
             if not gather.write(path, lambda conn: store.used(conn, account_id, _now())):
                 raise NotFound("connection %s" % account_id)
             return held["access_token"]
@@ -397,6 +403,16 @@ def _needs_sign_in(path, account_id, service, account_name, why):
     gather.write(path, lambda conn: store.needs_sign_in(conn, account_id))
     logger.warning("A %s connection (%d) needs signing in again: %s.", LABELS[service], account_id, why)
     raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], account_name))
+
+
+def refused_by_service(data_folder, account_id):
+    """The connection `account_id` marked needs_sign_in because the service answered 401 to a token that looked good
+    (a listing or a download): Connected accounts then offers Sign in again. Changed 1, or 0 for one not connected (a
+    Takeout's account 0, removed, already marked)."""
+    changed = gather.write(_gather_file(data_folder), lambda conn: store.needs_sign_in(conn, account_id))
+    if changed:
+        logger.warning("A connection (%d) was refused by its service: it needs signing in again.", account_id)
+    return changed
 
 
 # --- removing ---

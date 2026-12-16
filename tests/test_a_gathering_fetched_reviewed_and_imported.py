@@ -2,21 +2,29 @@
 docs/plans/event-gathering.md, F5): a Picker session fetched, stopped half way and fetched again takes nothing in twice;
 a token that expires mid-fetch is refreshed and the fetch goes on; two sources sending one photo make one candidate and
 a duplicate; a source removed while it is fetched stops after its item, what it took in kept; the owner approves and
-imports through the routes, and the photo lands in the event folder with its provenance; the tags, title and caption
-given a pending one in review are what it lands with, and an approved one's are not changed under its import.
+imports through the routes, and the photo lands in the event folder with its provenance; the owner sees each
+candidate's picture by its id; the tags, title and caption given in review, while pending or approved and up to the
+moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
+duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
+is taken, the one being fetched refused.
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
 the fetch runs on the job's own thread, waited for. Fictional names and example.org only.
 """
+import collections
 import io
 import os
 import sys
+import threading
 import unittest
 import urllib.parse
 from unittest import mock
 
+from PIL import Image
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
 import photo_rows  # noqa: E402
 from test_connecting_accounts import CLIENTS, FakeServices  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
@@ -25,7 +33,9 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, connected_accounts, gather_fetch, https_json  # noqa: E402
+from tagpup.files import field_values, holding, thumbs  # noqa: E402
+from tagpup.services import accounts, connected_accounts, gather_fetch, gather_import, gatherings  # noqa: E402
+from tagpup.services import https_json  # noqa: E402
 from tagpup.services.sources import google_picker  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
@@ -40,19 +50,20 @@ class Services(FakeServices):
     def __init__(self):
         super().__init__()
         self.picked, self.folder, self.files, self.downloads = [], [], {}, []
-        self.listed_with = []
+        self.listed_with, self.sessions = [], []
 
     def add(self, where, remote_id, name, data, taken):
         url = "https://files.example.org/%s/%s" % (where, remote_id)
         self.files[url] = data
         (self.picked if where == "picker" else self.folder).append((remote_id, name, url, taken))
 
-    def ask(self, url, form=None, bearer=None, timeout=None):
+    def ask(self, url, form=None, bearer=None, timeout=None, hosts=None):
         if url.startswith(google_picker.MEDIA_ITEMS):
             self.listed_with.append(bearer)
             if self.tokens.get(bearer, ("",))[0] != "google":
                 return 401, {}
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            self.sessions.append(query["sessionId"][0])
             start = int(query.get("pageToken", ["0"])[0])
             page = self.picked[start:start + 2]
             answer = {"mediaItems": [{"id": remote_id, "type": "PHOTO", "createTime": taken,
@@ -66,7 +77,7 @@ class Services(FakeServices):
                                     "@microsoft.graph.downloadUrl": url} for remote_id, name, url, taken in self.folder]}
         return super().ask(url, form, bearer, timeout)
 
-    def download(self, url, take, bearer=None, timeout=None):
+    def download(self, url, take, bearer=None, timeout=None, hosts=None):
         base = url[:-2] if url.endswith("=d") else url
         self.downloads.append(base)
         return 200, take(io.BytesIO(self.files[base]))
@@ -134,6 +145,12 @@ class AGathering(unittest.TestCase):
     def add_picker(self, account):
         return self.post("sources/add", id=self.gathering, source="google_picker", account=account, session="sess-1")
 
+    def picture(self, candidate, view, expect=200, **headers):
+        reply = self.client.get("/harbour/api/gather/picture", base_url=LOCAL, headers=headers,
+                                query_string={"candidate": candidate, "view": view})
+        self.assertEqual(expect, reply.status_code, reply.get_data()[:200])
+        return reply
+
     def queue(self, **query):
         return self.get("candidates", id=self.gathering, **query)["candidates"]
 
@@ -195,7 +212,7 @@ class ATokenExpiresMidFetch(AGathering):
         self.enterContext(mock.patch.object(connected_accounts.time, "time", lambda: real() + later[0]))
         original = https_json.download
 
-        def expiring(url, take, bearer=None, timeout=None):
+        def expiring(url, take, bearer=None, timeout=None, hosts=None):
             answer = original(url, take, bearer)
             later[0] = 7200.0   # the hour of the first token is past after the first item
             return answer
@@ -239,6 +256,26 @@ class ASourceRemovedWhileFetched(AGathering):
         self.assertEqual(1, len(self.queue()), "the item under way kept, no other fetched")
         self.assertEqual([], self.added())
 
+    def test_removed_and_added_again_mid_item_the_new_session_is_not_written_over(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        self.picks(3)
+        original, data = gather_fetch._Run._take, self.home.data
+
+        def started_over(run, *args):
+            original(run, *args)
+            if run.cursor.get("session") == "sess-1":
+                gatherings.remove_source(self.vl.library, data, self.gathering, "google_picker", account)
+                gatherings.add_source(self.vl.library, data, self.gathering, "google_picker", account, where="sess-2")
+        with mock.patch.object(gather_fetch._Run, "_take", started_over):
+            self.add_picker(account)
+            self.wait()
+        self.assertEqual([("waiting", 0)], [(s["state"], s["fetched"]) for s in self.added()],
+                         "the new start, as it was added: the first session's fetch wrote nothing over it")
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual("sess-2", self.services.sessions[-1], "the new session is the one fetched")
+        self.assertEqual(3, len(self.queue()), "each picked once")
+
 
 class TheOwnerApprovesThenImports(AGathering):
 
@@ -265,24 +302,312 @@ class TheOwnerApprovesThenImports(AGathering):
         self.post("decide", 404, id=self.gathering + 1, candidates=[first], status="pending")
 
 
-class TheOwnerTagsAPendingOneBeforeImport(AGathering):
+class TheOwnerFinishesAGathering(AGathering):
 
-    def test_its_review_lands_with_it_and_an_approved_ones_is_left(self):
-        account = self.connect("google", "g-1", "wren@example.org")
-        self.picks(2)
-        self.add_picker(account)
+    def test_its_unwanted_held_files_are_let_go_once_nothing_is_approved_or_fetched(self):
+        self.picks(3)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
         self.wait()
-        first, second = [c["id"] for c in self.queue()]
-        said = self.post("describe", id=self.gathering, candidate=first, tags=["Events/Harbour Day", " "],
-                         title="The boats", caption="Out past the wall")
+        kept, rejected, pending = [c["id"] for c in self.queue()]
+        gather_path = gather.file_in(self.home.data)
+        held = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, held_name FROM candidates").fetchall()))
+        sizes = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, size FROM candidates").fetchall()))
+        self.post("decide", id=self.gathering, candidates=[kept], status="approved")
+        self.post("decide", id=self.gathering, candidates=[rejected], status="rejected")
+        self.assertIn("import them", self.post("finish", 400, id=self.gathering)["error"])
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
+        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
+            self.post("finish", 409, id=self.gathering)
+
+        finished = self.post("finish", id=self.gathering)
+        self.assertEqual((2, sizes[rejected] + sizes[pending]), (finished["files"], finished["bytes"]))
+        folder = gather_import.holding_folder(gather_path)
+        self.assertEqual([False, False], [os.path.isfile(holding.path_of(folder, held[each])) for each in (rejected, pending)])
+        self.assertIsNotNone(self.get("one", id=self.gathering)["gathering"]["finished_at"])
+        self.post("decide", 400, id=self.gathering, candidates=[rejected], status="pending")
+        self.post("finish", 400, id=self.gathering)
+        self.assertTrue(gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False).refused)
+
+    def test_a_file_held_open_while_it_finishes_is_removed_by_the_next_sweep(self):
+        self.picks(2)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        rejected, pending = [c["id"] for c in self.queue()]
+        gather_path = gather.file_in(self.home.data)
+        held = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, held_name FROM candidates").fetchall()))
+        folder = gather_import.holding_folder(gather_path)
+        self.post("decide", id=self.gathering, candidates=[rejected], status="rejected")
+        with open(holding.path_of(folder, held[rejected]), "rb"):   # another program holds it open
+            finished = self.post("finish", id=self.gathering)
+        self.assertEqual(1, finished["files"], "the one not held open removed; the other said nowhere as removed")
+        self.assertTrue(os.path.isfile(holding.path_of(folder, held[rejected])))
+        self.assertEqual(1, gather_import.swept(gather_path), "a finished gathering's candidates want no file")
+        self.assertFalse(os.path.isfile(holding.path_of(folder, held[rejected])))
+        self.assertFalse(os.path.isfile(holding.path_of(folder, held[pending])))
+
+
+class TheOwnerKeepsADuplicateAfterAll(AGathering):
+
+    def test_once_its_keeper_is_imported_it_is_not_moved_and_its_file_is_let_go(self):
+        self.picks(1)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        gather_path = gather.file_in(self.home.data)
+        folder = gather_import.holding_folder(gather_path)
+        keeper = self.queue()[0]
+        other = gather_import.take_in(gather_path, self.gathering, keeper["contributor_id"], "google_picker",
+                                      io.BytesIO(jpeg(self.sent, "q.jpg", (41, 90, 200))), "IMG_9000.jpg")
+        other = other.details["candidate"]
+        gather.write(gather_path, lambda conn: (   # stacked on the keeper, as the duplicate check stacks a near one
+            gather.set_status(conn, other, gather.DUPLICATE),
+            conn.execute("UPDATE candidates SET duplicate_of = ? WHERE id = ?", (keeper["id"], other))))
+        held = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, held_name FROM candidates").fetchall()))
+        self.post("decide", id=self.gathering, candidates=[keeper["id"]], status="approved")
+        real, said = holding.released, []
+
+        def kept_after_all(folder_, names, wait=None):
+            # the owner keeps the duplicate after all, while the release waits for a read of its file to end
+            if held[other] in names and not said:
+                said.append(self.post("decide", id=self.gathering, candidates=[other], status="pending"))
+            return real(folder_, names, wait)
+        with mock.patch.object(holding, "released", kept_after_all), \
+                mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
+        self.assertEqual((0, [other]), (said[0]["changed"], said[0]["unchanged"]),
+                         "its keeper imported, its file is let go: it is not moved")
+        status = gather.read(gather_path, lambda conn: conn.execute(
+            "SELECT status FROM candidates WHERE id = ?", (other,)).fetchone()[0])
+        self.assertEqual("duplicate", status)
+        self.assertFalse(os.path.isfile(holding.path_of(folder, held[other])))
+        self.post("decide", id=self.gathering, candidates=[other], status="approved")
+        self.assertEqual("duplicate", self.queue(status="duplicate")[0]["status"], "nor approved later")
+
+
+def keywords(path):
+    """The tags the file at `path` holds, as the library's own reader reads them."""
+    with field_values.opened() as reader:
+        raw = reader.whole([path])[0]["raw_metadata"]
+    held = raw.get("XMP:Subject") or []
+    return sorted({held} if isinstance(held, str) else set(held))
+
+
+#: held_clips.HeldClip's shape (F8, tagpup.services.held_clips).
+HeldClip = collections.namedtuple("HeldClip", "poster playable media_type converted under_way problem")
+
+
+class TheOwnerSeesEachCandidate(AGathering):
+
+    def setUp(self):
+        super().setUp()
+        self.picks(2)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        self.first, self.second = [c["id"] for c in self.queue()]
+
+    def test_a_photo_by_its_id_small_and_full(self):
+        for view, side in (("thumb", thumbs.SIZE), ("full", 2048)):
+            reply = self.picture(self.first, view)
+            self.assertEqual("image/jpeg", reply.mimetype)
+            self.assertEqual("private, max-age=86400", reply.headers["Cache-Control"])
+            with Image.open(io.BytesIO(reply.get_data())) as img:
+                self.assertEqual((48, 32), img.size, "no larger than it is")
+                self.assertLessEqual(max(img.size), side)
+                self.assertNotIn("exif", img.info)
+        self.picture(self.first, "original", 400)
+        self.picture(self.first + 100, "thumb", 404)
+        self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")
+        self.picture(self.second, "thumb")   # rejected: its held file kept, for a move back to pending
+
+    def test_a_held_file_that_does_not_decode_is_the_placeholder(self):
+        gather_path = gather.file_in(self.home.data)
+        held = gather.read(gather_path, lambda conn: conn.execute(
+            "SELECT held_name FROM candidates WHERE id = ?", (self.first,)).fetchone()[0])
+        with open(os.path.join(gather_import.holding_folder(gather_path), held), "wb") as handle:
+            handle.write(b"not a picture at all")
+        self.assertEqual(thumbs.placeholder(), self.picture(self.first, "thumb").get_data())
+
+    def test_a_video_answers_its_poster_and_what_plays_as_held_clips_makes_them(self):
+        gather_path = gather.file_in(self.home.data)
+        contributor = self.queue()[0]["contributor_id"]
+        clip = gather_import.take_in(gather_path, self.gathering, contributor, "google_picker",
+                                     io.BytesIO(corpus.clip_of(next(iter(corpus.SHAPES)))), "VID_0001.mov").details["candidate"]
+        made = os.path.join(self.home.root, "made")
+        os.makedirs(made)
+        poster, playable = os.path.join(made, "poster.jpg"), os.path.join(made, "playable.mp4")
+        with open(poster, "wb") as handle:
+            handle.write(thumbs.placeholder())
+        with open(playable, "wb") as handle:
+            handle.write(b"x" * 5000)
+        asked = []
+
+        def answering(*made_so_far):
+            def ask(folder, name, extension, find_ffmpeg):
+                asked.append(extension)
+                return HeldClip(*made_so_far)
+            return mock.patch.object(gatherings.held_clips, "ask", ask)
+        with answering(None, None, None, False, True, None):
+            self.assertEqual({"success": True, "under_way": True}, self.picture(clip, "thumb", 202).get_json())
+            self.picture(clip, "full", 202)
+        with answering(poster, playable, "video/mp4", True, False, None):
+            self.assertEqual(thumbs.placeholder(), self.picture(clip, "thumb").get_data())
+            reply = self.picture(clip, "full", 206, Range="bytes=0-99")
+            self.assertEqual((b"x" * 100, "video/mp4"), (reply.get_data(), reply.mimetype))
+        with answering(None, None, None, False, False, "It is no video."):
+            self.assertEqual(thumbs.placeholder(), self.picture(clip, "thumb").get_data())
+            self.assertEqual("It is no video.", self.picture(clip, "full", 400).get_json()["error"])
+        self.assertEqual({".mov"}, set(asked), "asked by the name it is imported under")
+
+
+
+def exif_jpeg(shade, taken):
+    """A JPEG of its own picture (`shade`) holding an EXIF DateTimeOriginal `taken`, as a camera writes it."""
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0x9003] = taken
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), (shade, 120, 200 - shade)).save(out, "JPEG", exif=exif.tobytes())
+    return out.getvalue()
+
+
+class ATakeoutWithPhotosTheLibraryHas(AGathering):
+
+    def test_they_are_duplicates_of_the_librarys_photos_and_only_the_new_one_is_imported(self):
+        kept = exif_jpeg(30, "2026:11:22 10:00:00")
+        with open(os.path.join(self.folder, "IMG_2201.jpg"), "wb") as handle:
+            handle.write(kept)
+        photo_id = photo_rows.add_indexed(self.vl.conn, os.path.join(self.folder, "IMG_2201.jpg"),
+                                          {"EXIF:DateTimeOriginal": "2026:11:22 10:00:00"})
+        self.vl.conn.commit()
+        export = os.path.join(self.home.root, "takeout", "Takeout", "Google Photos")
+        for folder, name, data in (("Photos from 2026", "IMG_2201.jpg", kept),
+                                   ("Photos from 2026", "IMG_2202.jpg", exif_jpeg(160, "2026:11:22 11:00:00")),
+                                   ("Harbour Day", "IMG_2201.jpg", kept)):   # an album holds it again
+            os.makedirs(os.path.join(export, folder), exist_ok=True)
+            with open(os.path.join(export, folder, name), "wb") as handle:
+                handle.write(data)
+        self.check(self.client.post("/harbour/api/gather/sources/takeout", base_url=LOCAL, headers=SIGNED, json={
+            "id": self.gathering, "parts": [os.path.dirname(os.path.dirname(export))], "name": "Wren Ashby"}))
+        self.wait()
+        found = {c["original_name"]: c for c in self.queue()}
+        self.assertEqual(["IMG_2201.jpg", "IMG_2202.jpg"], sorted(found), "the album's copy is the same item")
+        self.assertEqual(("duplicate", photo_id), (found["IMG_2201.jpg"]["status"],
+                                                   found["IMG_2201.jpg"]["duplicate_of_photo_id"]))
+        self.assertEqual("pending", found["IMG_2202.jpg"]["status"])
+
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(2, len(self.queue()), "fetched again: nothing taken in twice")
+        approved = self.post("decide", id=self.gathering, candidates=[found["IMG_2202.jpg"]["id"]], status="approved")
+        self.assertEqual(1, approved["changed"])
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
+        self.assertEqual(["IMG_2201.jpg", "IMG_2202.jpg"], sorted(os.listdir(self.folder)), "the library's not again")
+
+
+class ASourceAddedWhileAnotherIsFetched(AGathering):
+
+    def test_it_is_taken_and_only_the_one_being_fetched_is_refused(self):
+        google = self.connect("google", "g-1", "wren@example.org")
+        onedrive = self.connect("microsoft", "m-1", "wren@example.org")
+        self.picks(1)
+        self.services.add("folder", "od-a", "IMG_0100.jpg", jpeg(self.sent, "od.jpg", (10, 200, 10)),
+                          "2026-11-22T12:00:00Z")
+        inside, go_on = threading.Event(), threading.Event()
+        original = gather_fetch._Run._take
+
+        def held(run, *args):
+            inside.set()
+            go_on.wait(30)
+            original(run, *args)
+        with mock.patch.object(gather_fetch._Run, "_take", held):
+            self.add_picker(google)
+            self.assertTrue(inside.wait(30))
+            self.post("sources/add", 409, id=self.gathering, source="google_picker", account=google, session="sess-2")
+            self.post("sources/add", id=self.gathering, source="onedrive", account=onedrive, folder="folder-1")
+            go_on.set()
+            self.wait()
+        self.assertEqual(["IMG_0000.jpg", "IMG_0100.jpg"], sorted(c["original_name"] for c in self.queue()))
+        self.assertEqual({"done"}, {source["state"] for source in self.added()})
+
+
+class TheOwnerTagsWhileReviewing(AGathering):
+
+    def setUp(self):
+        super().setUp()
+        self.picks(2)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        self.first, self.second = [c["id"] for c in self.queue()]
+
+    def describe(self, expect=200, **body):
+        return self.post("describe", expect, id=self.gathering, **body)
+
+    def import_approved(self, changed):
+        with mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(changed, self.post("import", id=self.gathering)["changed"])
+
+    def test_its_review_pending_or_approved_lands_with_it(self):
+        said = self.describe(candidate=self.first, tags=["Events/Harbour Day", " "], title="The boats",
+                             caption="Out past the wall")
         self.assertEqual((1, []), (said["changed"], said["skipped"]))
-        self.post("describe", 400, id=self.gathering, candidate=first, tags=["Events/Harbour Day"], title="The boats" + chr(1))
-        self.post("decide", id=self.gathering, candidates=[first, second], status="approved")
-        late = self.post("describe", id=self.gathering, candidate=second, tags=["Events/Late"], title="", caption="")
-        self.assertEqual(0, late["changed"], "an approved one's import reads its review when it begins")
-        self.assertIn("pending", late["skipped"][0][1])
+        self.describe(400, candidate=self.first, tags=["Events/Harbour Day"], title="The boats" + chr(1))
+        self.post("decide", id=self.gathering, candidates=[self.first, self.second], status="approved")
+        approved = self.describe(candidate=self.second, tags=["People/Wren Ashby"], title="", caption="")
+        self.assertEqual(1, approved["changed"], "approved, not yet imported: still the owner's to change")
         shown = {c["id"]: c for c in self.queue()}
         self.assertEqual((["Events/Harbour Day"], "The boats", "Out past the wall"),
-                         (shown[first]["tags"], shown[first]["title"], shown[first]["caption"]))
-        self.assertEqual(([], None), (shown[second]["tags"], shown[second]["title"]))
-        self.post("describe", 404, id=self.gathering + 1, candidate=first, tags=[])
+                         (shown[self.first]["tags"], shown[self.first]["title"], shown[self.first]["caption"]))
+        self.import_approved(2)
+        self.assertEqual(["Events/Harbour Day"], keywords(os.path.join(self.folder, "IMG_0000.jpg")))
+        self.assertEqual(["People/Wren Ashby"], keywords(os.path.join(self.folder, "IMG_0001.jpg")))
+        late = self.describe(candidate=self.second, tags=[])
+        self.assertEqual(0, late["changed"], "imported: no longer the review's")
+        self.assertIn("pending", late["skipped"][0][1])
+        self.post("describe", 404, id=self.gathering + 1, candidate=self.first, tags=[])
+
+    def test_a_tag_given_while_the_import_runs_is_written_until_the_candidate_is_placed(self):
+        self.post("decide", id=self.gathering, candidates=[self.first, self.second], status="approved")
+        real = gather_import._place
+        data, library = self.home.data, self.vl.library
+
+        def tagged_on_the_way(library_, gather_path, folder, candidate, indexing):
+            if candidate.id == self.second:   # the first is placed: left; the second is not yet: taken
+                left = gatherings.describe(library, data, self.gathering, self.first, ["Events/Late"], "", "")
+                taken = gatherings.describe(library, data, self.gathering, self.second, ["People/Wren Ashby"], "", "")
+                self.assertEqual((0, 1), (left.changed, taken.changed))
+            return real(library_, gather_path, folder, candidate, indexing)
+        with mock.patch.object(gather_import, "_place", tagged_on_the_way):
+            self.import_approved(2)
+        self.assertEqual([], keywords(os.path.join(self.folder, "IMG_0000.jpg")))
+        self.assertEqual(["People/Wren Ashby"], keywords(os.path.join(self.folder, "IMG_0001.jpg")))
+
+    def test_a_rejected_one_is_left(self):
+        self.post("decide", id=self.gathering, candidates=[self.second], status="rejected")
+        self.assertEqual(0, self.describe(candidate=self.second, tags=["Events/Gone"])["changed"])
+
+    def test_a_rejected_one_moved_back_to_pending_is_imported_whole(self):
+        self.assertNotIn("released", self.post("decide", id=self.gathering, candidates=[self.second], status="rejected"))
+        self.post("decide", id=self.gathering, candidates=[self.second], status="pending")
+        self.post("decide", id=self.gathering, candidates=[self.second], status="approved")
+        self.import_approved(1)
+        self.assertEqual(["IMG_0001.jpg"], sorted(os.listdir(self.folder)))
+
+    def test_another_librarys_rejected_copy_keeps_the_held_file_this_import_shares(self):
+        gather_path = gather.file_in(self.home.data)
+
+        def other_library(conn):
+            gathering = gather.add_gathering(conn, "other-library.db", "0:Harbour Day", "2026-11-22T00:00:00Z",
+                                             "2026-11-23T00:00:00Z", "Europe/London", ["drop"], 0, "2026-12-15T00:00:00Z")
+            return gathering, gather.add_contributor(conn, gathering, "Ivo Marsh", "drop", "2026-12-15T00:00:00Z")
+        gathering, sender = gather.write(gather_path, other_library)
+        same = self.services.files["https://files.example.org/picker/pick-1"]
+        taken = gather_import.take_in(gather_path, gathering, sender, "drop", io.BytesIO(same), "IMG_0001.jpg")
+        other, held = taken.details["candidate"], taken.details["sha256"]
+        self.assertEqual(held, gather.read(gather_path, lambda conn: conn.execute(
+            "SELECT held_name FROM candidates WHERE id = ?", (self.second,)).fetchone()[0]), "one held file, shared")
+        self.assertTrue(gather.write(gather_path, lambda conn: gather.set_status(conn, other, gather.REJECTED)))
+        self.post("decide", id=self.gathering, candidates=[self.second], status="approved")
+        self.import_approved(1)
+        gather.write(gather_path, lambda conn: gather.set_status(conn, other, gather.PENDING))   # the reject undone
+        self.assertTrue(os.path.isfile(holding.path_of(gather_import.holding_folder(gather_path), held)),
+                        "the other library's candidate, rejected then pending again, still finds its file")

@@ -3,8 +3,12 @@ a file taken in as a candidate once, the approved candidates of a gathering, an 
 one imported with its provenance. Each function is handed a connection of gather.read or gather.write, never opens one.
 
 A candidate's held file is named by its content's SHA-256 (tagpup.files.holding): `held_name` is its `sha256`, so "is the
-file still wanted" is asked of candidates_by_hash. A file is wanted while any candidate naming it is pending, approved or
-a duplicate (the owner may keep a duplicate after all); rejected and imported ones want it no more.
+file still wanted" is asked of candidates_by_hash, by hash, in the transaction that removes it (unwanted). A file is
+wanted while any candidate naming it, of a gathering not finished, is pending, approved, a duplicate (the owner may
+keep a duplicate after all) or rejected (a reject is undone by moving it back to pending, which must find its file).
+An imported one wants it no more; nor does a duplicate whose keeper (`duplicate_of`) is imported -- its file is let go
+with the keeper's, so the review moves it no more (let_go_with_keeper) -- nor any candidate of a finished gathering
+(tagpup.services.gatherings.finish): a file the finish could not remove is the sweep's.
 
 An approved candidate with `import_name` set and no `imported_photo_id` is placing: its import chose that name in its
 folder and may have copied its file there, or not yet. One with `imported_photo_id` set is placed: its file is in the
@@ -14,8 +18,11 @@ until the transaction that writes its provenance: the review sees it approved th
 """
 from tagpup.store import gather
 
-#: The states in which a candidate still wants its held file.
-_WANTING = (gather.PENDING, gather.APPROVED, gather.DUPLICATE)
+#: The states in which a candidate still wants its held file: the one rule of it (unwanted).
+_WANTING = (gather.PENDING, gather.APPROVED, gather.DUPLICATE, gather.REJECTED)
+#: A candidate `c` that is a duplicate whose keeper is imported: its file let go with the keeper's.
+_KEEPER_IMPORTED = ("(c.status = '%s' AND EXISTS (SELECT 1 FROM candidates k WHERE k.id = c.duplicate_of"
+                    " AND k.status = '%s'))" % (gather.DUPLICATE, gather.IMPORTED))
 
 #: An approved candidate as an import reads it (approved()).
 _APPROVED_COLUMNS = ("id, contributor_id, source, remote_id, held_name, original_name, file_name, sha256, size, kind, tags,"
@@ -51,6 +58,13 @@ def approved(conn, gathering_id):
     """The gathering's approved candidates, oldest first: tuples of _APPROVED_COLUMNS."""
     return conn.execute("SELECT " + _APPROVED_COLUMNS + " FROM candidates WHERE gathering_id = ? AND status = ?"
                         " ORDER BY id", (gathering_id, gather.APPROVED)).fetchall()
+
+
+def reviewed(conn, gathering_id):
+    """{candidate id: (tags, title, caption)} of the gathering's approved candidates as the review left them now."""
+    return {row[0]: row[1:] for row in conn.execute(
+        "SELECT id, tags, title, caption FROM candidates WHERE gathering_id = ? AND status = ?",
+        (gathering_id, gather.APPROVED))}
 
 
 def state(conn, candidate_id):
@@ -112,16 +126,36 @@ def provenance_of(conn, library, photo_id):
                         " WHERE library = ? AND photo_id = ? ORDER BY photographer DESC, id", (library, photo_id)).fetchall()
 
 
-def unwanted(conn, held_names, settled=()):
-    """The names among `held_names` that no candidate wants any more (_WANTING), the candidates `settled` aside (a kept
-    candidate's duplicates, once it is imported): the held files to remove."""
-    names, settled = sorted(set(held_names)), list(settled)
+def unwanted(conn, held_names):
+    """The names among `held_names` that no candidate wants any more, as the gather file holds them now (the module): the
+    held files to remove. Asked in the transaction that removes them, never of ids read before it."""
+    names = sorted(set(held_names))
     if not names:
         return []
     wanted = {name for name, in conn.execute(
-        "SELECT DISTINCT sha256 FROM candidates WHERE sha256 IN (%s) AND status IN (?, ?, ?) AND id NOT IN (%s)"
-        % (",".join("?" * len(names)), ",".join("?" * len(settled))), names + list(_WANTING) + settled)}
+        "SELECT DISTINCT c.sha256 FROM candidates c JOIN gatherings g ON g.id = c.gathering_id"
+        " WHERE c.sha256 IN (%s) AND c.status IN (%s) AND g.finished_at IS NULL AND NOT %s"
+        % (",".join("?" * len(names)), ",".join("?" * len(_WANTING)), _KEEPER_IMPORTED), names + list(_WANTING))}
     return [name for name in names if name not in wanted]
+
+
+def let_go_with_keeper(conn, candidate_ids):
+    """The ids among `candidate_ids` of duplicates whose keeper is imported: their files are let go (unwanted), so the
+    review does not move them."""
+    ids = list(candidate_ids)
+    if not ids:
+        return set()
+    return {row[0] for row in conn.execute("SELECT c.id FROM candidates c WHERE c.id IN (%s) AND %s"
+                                           % (",".join("?" * len(ids)), _KEEPER_IMPORTED), ids)}
+
+
+def sizes_of(conn, held_names):
+    """{held name: its size in bytes} of `held_names`."""
+    names = list(held_names)
+    if not names:
+        return {}
+    return dict(conn.execute("SELECT sha256, MAX(size) FROM candidates WHERE sha256 IN (%s) GROUP BY sha256"
+                             % ",".join("?" * len(names)), names).fetchall())
 
 
 def duplicates_of(conn, candidate_id):

@@ -77,9 +77,12 @@ class Fetcher:
             self._stop.clear()
 
     def stop(self, timeout=30):
+        """The drain: the run under way stops after its item; the gatherings asked for and not begun are forgotten (no
+        automatic fetch after the update: the owner presses Fetch again), so `fetching` answers no for them."""
         with self._lock:
             self._closed = True
             self._stop.set()
+            self._asked.clear()
             thread = self._thread
         if thread is not None:
             thread.join(timeout)

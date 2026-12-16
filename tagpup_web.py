@@ -261,6 +261,9 @@ def main(argv=None):
     runtime = Runtime(idle_after=idle, keep_models=True)
     # A change of photo files a kill left half done is settled on a thread, not in the request that opens its library.
     runtimes.settle_on_a_thread()
+    # Held files no gathering's candidate wants (a crash between a release and its removal left them) removed beside the
+    # serving.
+    runtimes.sweep_holding()
     # What runs beside the requests (tagpup.runtime.BACKGROUND): the recurring jobs --
     # snapshots -- of every library in the data folder, in the
     # process that runs them (none a test started), and letting idle models go

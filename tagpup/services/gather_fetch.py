@@ -20,19 +20,29 @@ source_cursors) keeps the page under way, so Fetch again lists that page again a
 Takeout is read again from its start, every item taken in before skipped by `seen` or, with no remote id, by its bytes
 (take_in: one sender's same file is one candidate). Killed between an arrival and its settle: the candidate is pending
 with no signature, and the next fetch of the gathering settles it first (`settle_unsettled`). A source removed
-meanwhile: its row is read before each item, and gone it stops; what it took in stays. A connection's token is asked
-for before each request (connected_accounts.access_token refreshes one about to expire); a connection that needs signing
-in, or Google's links run out (60 minutes), stops the source with a sentence. A service that does not answer stops the
-source, said, for Fetch again. Nothing is changed at Google or Microsoft.
+meanwhile, or removed and added again (a new session): its row is read before each item, and gone or started
+over it stops; what it took in stays, and no write of its cursor lands over the new start (its STARTED stamp,
+gather_review.move_source). A connection's token is asked
+for before each request (connected_accounts.access_token refreshes one about to expire); a 401 to a token is asked
+once more with the token refreshed (it may have run out at the service first), and a second 401 marks the connection
+(sign in again). A connection that needs signing in, a 401 to an address sent no token (a OneDrive download link that
+ran out: Fetch again lists the page again, its links new), or Google's links run out (60 minutes), stops the source
+with a sentence. A service that
+does not answer, answers 5xx or 429, or is cut off part way through a file, stops the source, said, for Fetch again.
+An item answered otherwise (a 404: gone at the service) is counted, the rest taken in, and the source ends stopped:
+Fetch again lists it from the start and tries the missed ones again. Google's 400 is "not finished picking" only as its
+FAILED_PRECONDITION; another is a session Google refuses. A OneDrive next page's link that ran out lists the folder from
+its start again, once a run. Whatever else stops a source stops it alone (_stopped_by). Nothing is changed at Google or
+Microsoft.
 """
 import contextlib
 import logging
 import os
 
 from tagpup.core import dates
-from tagpup.core.result import NotFound, Result, Unavailable
+from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.files import field_values, holding, images
-from tagpup.services import connected_accounts, gather_duplicates, gather_import, https_json
+from tagpup.services import connected_accounts, gather_duplicates, gather_import, gatherings, https_json
 from tagpup.services.sources import google_picker, onedrive, takeout
 from tagpup.store import gather
 from tagpup.store import gather_review as store
@@ -51,6 +61,12 @@ GONE = "This source was removed."
 EXPIRED = "Google's download links ran out (they last an hour): pick the rest again in Google Photos."
 NOT_READY = "Google has not finished the picks yet: Fetch again in a moment."
 AWAY = "%s: Fetch again later."
+SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then Fetch again."
+LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
+REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
+NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
+BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
+UNCHECKED = "candidates not yet checked for duplicates"
 
 
 class _SourceStopped(Exception):
@@ -59,6 +75,20 @@ class _SourceStopped(Exception):
     def __init__(self, said, state=store.STOPPED):
         super().__init__(said)
         self.said, self.state = said, state
+
+
+def _stopped_by(error):
+    """(state, sentence) of a source stopped by `error`, any Exception: the one guard of a fetch, so whatever stops one
+    source (or the check of unchecked candidates before them) stops it alone, said, and the rest are fetched. One no arm
+    names is logged with its trace and said as BROKE."""
+    if isinstance(error, _SourceStopped):
+        return error.state, error.said
+    if isinstance(error, Unavailable):
+        return store.STOPPED, AWAY % error
+    if isinstance(error, (connected_accounts.NotUsable, Refused)):
+        return store.STOPPED, str(error)
+    logger.error("A gathering's fetch stopped: %s", type(error).__name__, exc_info=error)
+    return store.STOPPED, BROKE
 
 
 def gather_path_of(data_folder):
@@ -86,7 +116,7 @@ def arrive(library, gather_path, candidate_id, held_name, kind, service_taken, z
     path = holding.path_of(gather_import.holding_folder(gather_path), held_name)
     record = reader.whole([path])[0]
     raw = {} if record.get("read_error") or record.get("unread") else record.get("raw_metadata") or {}
-    own = dates.instant_taken(raw, kind, zone)
+    own = dates.instant_taken(raw, kind, dates.zone_named(zone))   # the gathering's zone is kept by its IANA name
     gather.write(gather_path, lambda conn: store.arrived(
         conn, candidate_id, own or service_taken, FROM_FILE if own else FROM_SERVICE if service_taken else None,
         compressed))
@@ -99,8 +129,8 @@ def arrive(library, gather_path, candidate_id, held_name, kind, service_taken, z
 def settle_unsettled(library, gather_path, gathering_id, zone, reader):
     """Arrive again each candidate of the gathering a fetch took in and never settled: how many."""
     rows = gather.read(gather_path, lambda conn: store.unsettled(conn, gathering_id), [])
-    for candidate_id, held_name, kind, taken_at in rows:
-        arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, False, reader)
+    for candidate_id, held_name, kind, taken_at, compressed in rows:
+        arrive(library, gather_path, candidate_id, held_name, kind, taken_at, zone, compressed, reader)
     return len(rows)
 
 
@@ -109,24 +139,29 @@ def fetch(library, data_folder, gathering_id, stopping):
     `changed` the files taken in, details `seen` (skipped, sent before) and `sources` {"source/account": its state}."""
     gather_path = gather_path_of(data_folder)
     result = Result()
-    row = gather.read(gather_path, lambda conn: store.gathering(conn, gathering_id))
-    if row is None or row[1] != library.file_key:
-        result.refuse("There is no such gathering in this library.")
+    try:   # the one question "is this gathering there, and not finished" (gatherings.open_row), said once
+        row = gather.read(gather_path, lambda conn: gatherings.open_row(conn, library, gathering_id))
+    except (NotFound, Refused) as e:
+        result.refuse(str(e))
+        return result
+    if row is None:   # no gather file yet: nothing gathered
+        result.refuse(gatherings.NO_SUCH)
         return result
     zone = row[5]
     result.details.update(seen=0, sources={})
     with field_values.opened() as reader:
-        settle_unsettled(library, gather_path, gathering_id, zone, reader)
-        added = gather.read(gather_path, lambda conn: store.sources(conn, gathering_id), {})
-        for (source, account_id), cursor in added.items():
+        try:
+            settle_unsettled(library, gather_path, gathering_id, zone, reader)
+        except Exception as e:   # the library away: each is checked by the next fetch; the sources go on
+            result.fail(UNCHECKED, _stopped_by(e)[1])
+        added = gather.read(gather_path, lambda conn: list(store.sources(conn, gathering_id)), [])
+        for source, account_id in added:
             if stopping():
                 break
-            if cursor.get("state") == store.DONE:
-                continue
             run = _Run(library, data_folder, gather_path, gathering_id, source, account_id, zone, reader, stopping,
                        result)
-            run.go(cursor)
-            result.details["sources"]["%s/%d" % (source, account_id)] = run.cursor.get("state")
+            if run.go():
+                result.details["sources"]["%s/%d" % (source, account_id)] = run.cursor.get("state")
     return result
 
 
@@ -145,37 +180,50 @@ class _Run:
                 conn, self.gathering_id, self.source, self.account_id, self.cursor, gather_import.now())):
             raise _SourceStopped(GONE)
 
-    def go(self, cursor):
-        self.cursor = dict(cursor)
+    def _begin(self, conn):
+        """The source's cursor as it is now, marked fetching in this one write; None when it is done or gone. Read here,
+        not when the run began: a source started over meanwhile (gatherings.add_source) is fetched from its new start."""
+        cursor = store.source(conn, self.gathering_id, self.source, self.account_id)
+        if cursor is None or cursor.get("state") == store.DONE:
+            return None
+        cursor.update(state=store.FETCHING, said=None)
+        store.move_source(conn, self.gathering_id, self.source, self.account_id, cursor, gather_import.now())
+        return cursor
+
+    def go(self):
+        """Fetch the source from where its cursor says: False when it is done or gone, nothing fetched. Whatever stops
+        it stops it alone (_stopped_by), its state and sentence kept in its row unless it was removed or started over
+        meanwhile; the next source goes on."""
+        cursor = gather.write(self.gather_path, self._begin)
+        if cursor is None:
+            return False
+        self.cursor = cursor
         try:
-            self.keep(state=store.FETCHING, said=None)
             if self.source == "takeout":
                 self._takeout()
+                state, said = store.DONE, None
             else:
-                self._pages()
-            self.keep(state=store.DONE, said=None)
-        except _SourceStopped as stop:
-            self.cursor.update(state=stop.state, said=stop.said)
-            if stop.said != GONE:
-                with contextlib.suppress(_SourceStopped):
-                    self.keep()
-        except Unavailable as e:
-            self.cursor.update(state=store.STOPPED, said=AWAY % e)
+                missed = self._pages()
+                state, said = (store.STOPPED, NOT_FETCHED % missed) if missed else (store.DONE, None)
+        except Exception as e:
+            state, said = _stopped_by(e)
+        self.cursor.update(state=state, said=said)
+        with contextlib.suppress(_SourceStopped):   # removed, or started over: its row is not this run's to write
             self.keep()
-        except connected_accounts.NotUsable as e:
-            self.cursor.update(state=store.STOPPED, said=str(e))
-            self.keep()
+        return True
 
     def _still(self):
-        """Before each item: stopped, or the source removed?"""
+        """Before each item: stopped, or the source removed (or removed and added again: another start)?"""
         if self.stopping():
             raise _SourceStopped(STOPPED_HERE)
-        if gather.read(self.gather_path, lambda conn: store.source(conn, self.gathering_id, self.source,
-                                                                   self.account_id)) is None:
+        if not gather.read(self.gather_path, lambda conn: store.same_start(conn, self.gathering_id, self.source,
+                                                                           self.account_id, self.cursor)):
             raise _SourceStopped(GONE)
 
-    def _token(self):
+    def _token(self, refused=None):
         try:
+            if refused:
+                return connected_accounts.access_token(self.data_folder, self.account_id, refused=refused)
             return connected_accounts.access_token(self.data_folder, self.account_id)
         except NotFound:
             raise _SourceStopped("The connection this source read through was removed.") from None
@@ -202,16 +250,48 @@ class _Run:
         self.cursor["fetched"] = self.cursor.get("fetched", 0) + 1
         self.result.changed += 1
 
+    def _asked(self, call, bearer):
+        """`call(bearer)`'s (status, answer); a 401 to a token asked once more with it refreshed."""
+        status, answer = call(bearer)
+        if status == 401 and bearer:
+            status, answer = call(self._token(refused=bearer))
+        return status, answer
+
+    def _no_item_of_its_own(self, status, lister, bearer):
+        """Stop the source for an answer that is about the connection or the service, not an item: a 401 to the token
+        `bearer` (sign in again: the connection marked), a 401 to an address sent none (its link ran out: Fetch again),
+        a 429 (too many asked: later). 5xx is https_json's Unavailable already."""
+        if status == 401 and bearer:
+            connected_accounts.refused_by_service(self.data_folder, self.account_id)
+            raise _SourceStopped(SIGN_IN % lister.NAME)
+        if status == 401:
+            raise _SourceStopped(LINKS_RAN_OUT % lister.NAME)
+        if status == 429:
+            raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))
+
     def _pages(self):
+        """Each page of the source's listing from where the cursor says, each item taken in: how many items could not
+        be (an answer of their own, a 404 say), so the source ends stopped and Fetch again lists them again from the
+        start, what came in skipped as seen."""
         lister = LISTERS[self.source]
         where = self.cursor.get("session") or self.cursor.get("folder")
+        missed, listed_again = 0, False
         while True:
             self._still()
-            status, answer = https_json.ask(lister.page_url(where, self.cursor.get("page")), bearer=self._token())
+            url, bearer = lister.page_url(where, self.cursor.get("page")), self._token()
+            status, answer = self._asked(lambda token: https_json.ask(url, bearer=token, hosts=lister.takes_token), bearer)
             if status == 400 and self.source == "google_picker":
-                raise _SourceStopped(NOT_READY, store.WAITING)
+                if google_picker.not_picked_yet(answer):
+                    raise _SourceStopped(NOT_READY, store.WAITING)
+                raise _SourceStopped(REFUSED_SESSION)
+            if (self.source == "onedrive" and status in onedrive.STALE_PAGE and self.cursor.get("page")
+                    and not listed_again):
+                listed_again = True   # the next page's link ran out: the folder from its start, once
+                self.keep(page=None)
+                continue
+            self._no_item_of_its_own(status, lister, bearer)
             if status != 200 or answer is None:
-                raise Unavailable("the service answered %d to the listing" % status)
+                raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
             found, following = lister.items(answer)
             for remote_id, name, kind, taken, url, compressed in found:
                 self._still()
@@ -220,16 +300,21 @@ class _Run:
                     self.result.details["seen"] += 1
                     continue
                 bearer = self._token() if self.source == "google_picker" else None
-                status, _taken = https_json.download(
-                    url, lambda stream: self._take(stream, name, kind, remote_id, taken, compressed), bearer=bearer)
+                status, _taken = self._asked(lambda token: https_json.download(
+                    url, lambda stream: self._take(stream, name, kind, remote_id, taken, compressed), bearer=token,
+                    hosts=lister.serves_files), bearer)
                 if status in (403, 404) and self.source == "google_picker":
                     raise _SourceStopped(EXPIRED)
                 if status != 200:
+                    self._no_item_of_its_own(status, lister, bearer)
+                    missed += 1
                     self.cursor["failed"] = self.cursor.get("failed", 0) + 1
-                    self.result.fail("%s item" % self.source, "the service answered %d" % status)
+                    self.result.fail("%s item" % self.source, "%s answered %d" % (lister.NAME, status))
                 self.keep()
             if following is None:
-                return
+                if missed:
+                    self.cursor["page"] = None   # Fetch again lists from the start: the missed ones again
+                return missed
             self.keep(page=following)
 
     def _takeout(self):

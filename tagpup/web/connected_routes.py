@@ -78,13 +78,15 @@ def _int_or_none(value):
 @routes.get("/api/connected")
 def listed():
     """{"accounts": [every connection not removed, its columns but the token], "said": the sentence of `said` for
-    `service` (a callback's code), or null}."""
+    `service` (a callback's code), or null, "can_return": whether a service can send the browser back to the door
+    asked (_base, the start's own check), "no_address": NO_ADDRESS, the sentence a page says when it cannot}."""
     try:
         rows = connected_accounts.listed(_data_folder())
     except Unavailable as e:
         return _unavailable(e)
     return jsonify({"success": True, "accounts": rows,
-                    "said": connected_accounts.said(request.args.get("said"), request.args.get("service"))})
+                    "said": connected_accounts.said(request.args.get("said"), request.args.get("service")),
+                    "can_return": _base() is not None, "no_address": NO_ADDRESS})
 
 
 def _begun(result):
@@ -137,7 +139,7 @@ def callback(service):
         code, next_path = result.details["said"], result.details["next"]
     except Unavailable as e:
         logger.warning("Connected accounts are unavailable: %s", e)
-        code, next_path = "failed", "/"
+        code, next_path = "failed", connected_accounts.SETTINGS_PAGE
     # The one place `next` is held to a path of this site: what the page sent is kept as it came.
     target, hash_mark, fragment = auth.same_site_path(next_path).partition("#")
     query = urllib.parse.urlencode({"connected": code, "service": service

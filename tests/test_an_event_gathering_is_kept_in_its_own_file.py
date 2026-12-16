@@ -147,6 +147,33 @@ class AFileItCannotTrust(GatherFileCase):
         self.assertEqual(gather.SCHEMA_VERSION + 1, self.version())
 
 
+    def test_the_version_one_file_the_owner_has_reaches_version_two_with_every_row_kept(self):
+        """G4's install made the live file at version 1, holding connected accounts: made here as the v1 code made it
+        (the CREATE statements before finished_at was added), with an account and a gathering, never the real file."""
+        v1 = gather._TABLES[:gather._TABLES.index(gather._FINISHED[0])]
+        home_file.HomeFile("The gather file", v1, 1, {}).write(self.path, lambda conn: None)
+        self.assertEqual(1, self.version())
+
+        def rows(conn):
+            conn.execute(
+                "INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service, service_account_id,"
+                " account_name, token, status, created_at) VALUES (?, NULL, 'Rowan Thackeray', 'google', 'g-1001',"
+                " 'rowan.example@gmail.example', ?, 'connected', ?)", (ADMIN, b"sealed", AT))
+            return a_gathering(conn)
+        with mock.patch.object(gather, "_FILE", home_file.HomeFile("The gather file", v1, 1, {})):
+            gathering_id = gather.write(self.path, rows)
+            self.assertEqual(1, self.version())
+        self.assertEqual(1, self.version())
+        kept = gather.read(self.path, lambda cur: (
+            cur.execute("SELECT id, finished_at, library, folder FROM gatherings").fetchall(),
+            cur.execute("SELECT service_account_id, account_name, status, token FROM connected_accounts").fetchall()))
+        self.assertEqual(gather.SCHEMA_VERSION, self.version(), "the first look brought it up")
+        self.assertEqual(([(gathering_id, None, LIBRARY, FOLDER)],
+                          [("g-1001", "rowan.example@gmail.example", "connected", b"sealed")]), kept)
+        self.assertEqual(["drop", "google_picker"], gather.read(self.path, lambda cur: [
+            row[0] for row in cur.execute("SELECT source FROM gathering_sources ORDER BY source")]))
+
+
 class TheRulesTheSchemaHolds(GatherFileCase):
     def setUp(self):
         super().setUp()

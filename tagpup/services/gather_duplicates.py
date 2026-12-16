@@ -54,6 +54,7 @@ anything is written.
 import collections
 import datetime
 
+from tagpup.core import dates
 from tagpup.files import images
 from tagpup.store import db, gather, photo_fingerprints
 from tagpup.store import gather_duplicates as store
@@ -118,11 +119,11 @@ def seen(cur, library, source, account_id, remote_id):
 def in_library(library_path, fingerprint, taken):
     """The id of the photo of the library at `library_path` whose fingerprint row is `fingerprint` (a Picture's: the hash
     of the file's upright decode) and that was taken within NEAR_SECONDS of `taken` (the file's Date Taken as the library
-    spells it, dates.date_taken), or None; None at once for no fingerprint (a clip) or no Date Taken. A library that
-    cannot be read raises."""
-    if fingerprint is None or taken is None:
+    spells it, dates.date_taken), or None; None at once for no fingerprint (a clip) or no Date Taken, or one that is no
+    date (dates.wall_clock). A library that cannot be read raises."""
+    at = dates.wall_clock(taken) if fingerprint is not None else None
+    if at is None:   # no fingerprint (a clip), no Date Taken, or one that is no date ("0000:00:00 00:00:00")
         return None
-    at = datetime.datetime.strptime(taken[:19], _TAKEN)   # every live taken is so spelled (2026-12-15)
     start = (at - datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN)
     end = (at + datetime.timedelta(seconds=NEAR_SECONDS)).strftime(_TAKEN) + "~"   # its offset sorts before "~"
     return db.read_with_connection(library_path, lambda cur: photo_fingerprints.taken_with(

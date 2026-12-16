@@ -47,7 +47,7 @@ from test_a_clips_fields_read_from_its_boxes import exiftool_read  # noqa: E402
 from test_file_journal import Crash, crash_at  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
-from tagpup.core import fields, paths  # noqa: E402
+from tagpup.core import fields, paths, processes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import (clip_convert, clip_fields, containers, field_values, in_place, recycle_bin,  # noqa: E402
                           shares, video_frames)
@@ -591,6 +591,25 @@ class Refused(AnOldClipInTheLibrary):
         self.assertFalse(os.path.exists(clip_convert.target_of(self.source)))
         self.assertEqual([], [(op, status) for _id, op, status in self.changes() if op == file_journal.CONVERT],
                          "a conversion that wrote nothing leaves no change")
+
+    def test_an_ffmpeg_that_ended_before_it_joined_this_process_is_said_failed_never_raised(self):
+        # ffmpeg ends at once on a clip it refuses; on a busy PC it has ended before it is put in this process's job, and
+        # Windows refuses an ended process ("Access is denied"). A fake ffmpeg: a child already ended, exit code 1.
+        real = processes.start
+
+        def ended_at_once(args, **kwargs):
+            if "-progress" not in args:   # not the conversion's ffmpeg: ffprobe's
+                return real(args, **kwargs)
+            child = real([sys.executable, "-c", "import sys; sys.exit(1)"], **kwargs)
+            child.wait()
+            return child
+        with mock.patch.object(processes, "start", side_effect=ended_at_once), \
+                mock.patch.object(processes, "end_with_this_process", side_effect=PermissionError(13, "Access is denied")):
+            result = self.convert(self.source)
+        self.assertEqual(0, result.changed)
+        self.assertIn(clip_convert.FAILED % "exit code 1", result.message())
+        self.assertEqual(self.before, self.read_bytes(self.source))
+        self.assertEqual([], self.leftovers())
 
     def test_a_clip_opened_in_a_player_after_it_was_planned_keeps_its_original_and_copy_and_the_next_settle_deletes_it(self):
         # Refused open before the plan (HELD_OPEN), it is opened as ffmpeg ends: a handle that does not share delete, as a
