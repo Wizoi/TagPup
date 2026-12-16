@@ -341,6 +341,17 @@ class TheTokenGoesOnlyToTheServicesOwnHosts(RealDownloads):
         self.assertNotIn("files.example.org", {host for host, _token in self.far.asked}, "never followed")
         self.assertTrue(all(token for host, token in self.far.asked), "the token sent to Google's own hosts")
 
+    def test_a_personal_onedrives_file_is_downloaded_from_its_own_host(self):
+        url = "https://my.microsoftpersonalcontent.com/personal/a1b2/_layouts/15/download.aspx?UniqueId=od-7"
+        self.services.files[url] = jpeg(self.sent, "o7.jpg", (70, 140, 210))
+        self.services.folder.append(("od-7", "IMG_0107.jpg", url, "2026-11-22T12:07:00Z"))
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.wait()
+        self.assertEqual(("done", None), self.states()["onedrive"])
+        self.assertEqual(["IMG_0107.jpg"], self.names())
+        self.assertEqual([None], [token for host, token in self.far.asked if host == "my.microsoftpersonalcontent.com"],
+                         "no token sent there")
+
     def test_an_item_named_on_another_host_is_refused_and_nothing_sent(self):
         self.services.files["https://files.example.org/pick-9"] = jpeg(self.sent, "x.jpg", (9, 9, 9))
         self.services.picked.append(("pick-9", "IMG_0009.jpg", "https://files.example.org/pick-9",

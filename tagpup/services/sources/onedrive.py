@@ -13,8 +13,9 @@ CHILDREN = "https://graph.microsoft.com/v1.0/me/drive/items/%s/children?$top=200
 NAME = "Microsoft"
 #: Graph's host: the one the account's token is sent to, a next page's link too.
 GRAPH_HOST = "graph.microsoft.com"
-#: The hosts a file's pre-authenticated download address is on (no token is sent there).
-FILE_HOSTS = (".1drv.com", ".sharepoint.com", ".livefilestore.com")
+#: The hosts a file's pre-authenticated download address is on (no token is sent there); a personal account's are on
+#: my.microsoftpersonalcontent.com.
+FILE_HOSTS = (".1drv.com", ".sharepoint.com", ".livefilestore.com", ".microsoftpersonalcontent.com")
 #: What a next page's link is answered once it has run out (its skip token expired, the folder changed): the folder is
 #: listed again from its start, what came in skipped as seen.
 STALE_PAGE = (400, 404, 410)
