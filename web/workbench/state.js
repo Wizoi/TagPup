@@ -78,6 +78,43 @@ export const state = {
         /** The collapsed sections opened, by key. */
         open: {},
     },
+    /** Gather (gather.js and its gather-*.js), while its view is shown. */
+    gather: {
+        /** The gathering shown, by id, or 0: the list of the library's gatherings. */
+        id: 0,
+        /** The read last asked: a reply to an earlier one, or of a gathering no longer shown, is dropped. */
+        reads: 0,
+        /** What /api/gather/one answered of the gathering shown, or null. */
+        gathering: null,
+        /** The queue's filters: `status` a name of gather.js SHOWN ('' everything), `contributor` an id or ''. */
+        filter: { status: '', contributor: '' },
+        /** The candidates read, in the queue's order, and how many match the filters. */
+        candidates: [],
+        total: 0,
+        /** The candidates selected, by id. */
+        selected: new Set(),
+        /** The candidate whose details are open, by id, or 0; `dirty` while fields typed there are not saved. */
+        open: 0,
+        dirty: false,
+        /** A save of its tags, title and caption being sent: one at a time (gather-details.js). */
+        describing: false,
+        /** Decisions pressed and not sent yet, in order, and the one being sent: { gathering, ids, status } (gather-decide.js). */
+        decisions: [],
+        sending: [],
+        /** The status each candidate shown was pressed to and not answered yet, by id. */
+        wanted: new Map(),
+        /** Candidates a decision did not move, { gathering, id, status }, said once the queue is read again. */
+        unmoved: [],
+        /** An import being sent: one at a time (gather-import.js). */
+        importing: false,
+        /** The suggested folders of the gathering shown, and why they could not be read (or ''). */
+        suggestions: [],
+        suggestionsProblem: '',
+        /** The folder a backfill imports into, picked from a suggestion, or ''. */
+        folder: '',
+        /** The view's parts. */
+        parts: null,
+    },
     /** Public links (links.js), while its view is shown. */
     links: {
         /** The read last asked: a reply to an earlier one is dropped. */

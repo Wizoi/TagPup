@@ -1,0 +1,78 @@
+/**
+ * The details of the candidate open in the Gather view (gather.js): who sent it, from which source, when it was taken,
+ * its size and marks, and the tags, title and caption its import writes into its file, given over POST
+ * /api/gather/describe while it is pending (an approved one's import reads them when it begins: docs/SPEC_TAGPUP_GUI.md).
+ *
+ * Tags are full tag paths, one a line (Events/Harbour Day). One save at a time; what the server says is shown, and
+ * the queue read again. Fields typed and not saved are kept while the queue is drawn again, and the view asks before it
+ * is left with them (gather.js).
+ */
+import { api, failureSaid } from './common/api.js';
+import { buildElement, replaceContent } from './common/dom.js';
+import { marksOf, sentBy, takenWhen } from './gather-card.js';
+import { state } from './state.js';
+
+function detailField(label, control) {
+    return buildElement('label', { className: 'gather-field' }, [buildElement('span', { text: label }), control]);
+}
+
+function saveReview(candidate, inputs, hooks) {
+    const g = state.gather;
+    if (g.describing) {
+        hooks.said('Wait for the last save to be answered.');
+        return;
+    }
+    g.describing = true;
+    const body = { id: g.id, candidate: candidate.id, tags: inputs.tags.value.split('\n').map(each => each.trim()).filter(Boolean),
+        title: inputs.title.value, caption: inputs.caption.value };
+    api.fetch('/api/gather/describe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(res => api.answered(res, 'The server did not answer.'))
+        .then(answer => {
+            if (answer.changed) {
+                g.dirty = false;
+                hooks.said(`Saved the tags, title and caption of ${candidate.original_name}.`);
+            } else {
+                hooks.said((answer.skipped && answer.skipped[0] && answer.skipped[0][1]) || 'Nothing was changed.');
+            }
+        }, err => hooks.said(failureSaid(err, 'The server did not answer: nothing was saved.')))
+        .finally(() => {
+            g.describing = false;
+            hooks.reread();
+        });
+}
+
+/** Draw the details of `candidate` (or a sentence, for none) into `container`. `hooks`: `said`, `reread`. */
+export function drawDetails(container, candidate, hooks) {
+    if (!candidate) {
+        replaceContent(container, buildElement('p', { className: 'gather-muted', text: 'Click a photo to see who sent it, and to tag it.' }));
+        return;
+    }
+    const facts = [
+        buildElement('h3', { text: candidate.original_name }),
+        buildElement('p', { text: sentBy(candidate) }),
+        buildElement('p', { text: takenWhen(candidate) }),
+        candidate.width ? buildElement('p', { text: `${candidate.width} × ${candidate.height}, ${Math.round((candidate.size || 0) / 1024).toLocaleString()} KB` }) : null,
+        ...marksOf(candidate).map(text => buildElement('p', { className: 'gather-mark', text })),
+    ];
+    if (candidate.status !== 'pending') {
+        const kept = [candidate.tags.length ? `Tags: ${candidate.tags.join(', ')}` : '', candidate.title ? `Title: ${candidate.title}` : '',
+            candidate.caption ? `Caption: ${candidate.caption}` : ''].filter(Boolean);
+        replaceContent(container, ...facts, ...kept.map(text => buildElement('p', { text })),
+            candidate.status === 'imported' ? null
+                : buildElement('p', { className: 'gather-muted', text: 'Its tags, title and caption change while it is pending: move it back to pending first.' }));
+        return;
+    }
+    const inputs = {
+        tags: buildElement('textarea', { className: 'gather-tags', attrs: { rows: 3, placeholder: 'Events/Harbour Day' } }),
+        title: buildElement('input', { className: 'gather-title', attrs: { type: 'text' } }),
+        caption: buildElement('textarea', { className: 'gather-caption', attrs: { rows: 2 } }),
+    };
+    inputs.tags.value = candidate.tags.join('\n');
+    inputs.title.value = candidate.title || '';
+    inputs.caption.value = candidate.caption || '';
+    Object.values(inputs).forEach(input => input.addEventListener('input', () => { state.gather.dirty = true; }));
+    const button = buildElement('button', { className: 'btn btn-primary gather-save', text: 'Save', attrs: { type: 'button' } });
+    button.addEventListener('click', () => saveReview(candidate, inputs, hooks));
+    replaceContent(container, ...facts, detailField('Tags, one full tag a line', inputs.tags), detailField('Title', inputs.title),
+        detailField('Caption', inputs.caption), button);
+}

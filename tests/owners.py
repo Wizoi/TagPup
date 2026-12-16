@@ -310,6 +310,11 @@ SCENARIOS = {
             "folder's, of an event's shape, of two the one taken nearest; a "
             "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
             "never; another library's gathering refused."),
+    "V53": ("views", "The owner reviews an event's gathering on the desktop: each card says who sent it, by what, out "
+            "of the window dimmed at the end; a near-match stack drawn together, the larger first, kept to one; rapid "
+            "Approve and Reject clicks end as the last said, sent one at a time; a reject refused for a placed one "
+            "said by name; tags and a caption given while pending; an import cut off half way said a photo at a "
+            "time; another gathering opened mid-load shows only its own; two tabs see each other's writes."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -652,6 +657,7 @@ _SCENARIO_FILES = {
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
     "V52": "test_out_of_window_shots_are_offered_a_folder",
+    "V53": "scenario-reviewing-a-gathering",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
