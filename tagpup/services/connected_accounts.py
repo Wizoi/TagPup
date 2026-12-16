@@ -117,6 +117,11 @@ class NotUsable(Exception):
     never a token."""
 
 
+class RefusedTwice(NotUsable):
+    """The service answered 401 to the connection's token and again to it refreshed (`asked`): now marked to sign in
+    again."""
+
+
 _ceremonies = {}   # state -> what the callback needs; used once
 _ceremonies_lock = threading.Lock()
 _refresh_locks = {}   # account id -> its lock: one refresh of a token at a time in this process
@@ -403,6 +408,24 @@ def _needs_sign_in(path, account_id, service, account_name, why):
     gather.write(path, lambda conn: store.needs_sign_in(conn, account_id))
     logger.warning("A %s connection (%d) needs signing in again: %s.", LABELS[service], account_id, why)
     raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], account_name))
+
+
+def asked(data_folder, account_id, call, bearer):
+    """`call(token)`'s (status, answer), asked with the connection's token `bearer`: the one rule of a 401 to a token,
+    for every reader of a service (a gathering's fetch, a Picker session). A 401 is asked once more with the token
+    refreshed (it may have run out at the service first); a second marks the connection (refused_by_service) and raises
+    RefusedTwice. A call sent no token (`bearer` None: an address that carries its own) is asked once, its 401 the
+    caller's. NotFound and NotUsable as access_token's, for the refresh."""
+    status, answer = call(bearer)
+    if status != 401 or not bearer:
+        return status, answer
+    status, answer = call(access_token(data_folder, account_id, refused=bearer))
+    if status == 401:
+        refused_by_service(data_folder, account_id)
+        shown = gather.read(_gather_file(data_folder), lambda cursor: store.one(cursor, account_id))
+        raise RefusedTwice(NEEDS_SIGN_IN % (LABELS[shown["service"]], shown["account_name"]) if shown
+                           else NO_SUCH)
+    return status, answer
 
 
 def refused_by_service(data_folder, account_id):

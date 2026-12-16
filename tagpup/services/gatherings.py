@@ -431,14 +431,8 @@ def picker_session(library, data_folder, gathering_id, account_id, fetching=lamb
     _connection(data_folder, "google_picker", account_id)
     if gather.read(gather.file_in(data_folder), lambda conn: open_row(conn, library, gathering_id)) is None:
         raise NotFound(NO_SUCH)
-    token = _token(data_folder, account_id)
-    status, answer = google_picker.open_session(token)
-    if status == 401:
-        token = _token(data_folder, account_id, refused=token)
-        status, answer = google_picker.open_session(token)
-        if status == 401:
-            connected_accounts.refused_by_service(data_folder, account_id)
-            raise SignInAgain(SIGN_IN_AGAIN)
+    status, answer = _of_the_connection(data_folder, account_id, lambda: connected_accounts.asked(
+        data_folder, account_id, google_picker.open_session, connected_accounts.access_token(data_folder, account_id)))
     if status == 429:
         raise Unavailable("Google asked TagPup to wait")
     if status != 200:
@@ -455,11 +449,13 @@ def picker_session(library, data_folder, gathering_id, account_id, fetching=lamb
     return {"session": session, "picker_uri": picker_uri, "poll_after": poll_after}
 
 
-def _token(data_folder, account_id, refused=None):
-    """The connection's token to ask Google with; SignInAgain when it needs signing in again (marked so), Refused when
-    it gives none otherwise (its client not set here) or is gone."""
+def _of_the_connection(data_folder, account_id, work):
+    """What `work()` answers, asking Google with the connection's token: SignInAgain when Google refused it twice or it
+    needs signing in again (marked so), Refused when it gives none otherwise (its client not set here) or is gone."""
     try:
-        return connected_accounts.access_token(data_folder, account_id, refused=refused)
+        return work()
+    except connected_accounts.RefusedTwice:
+        raise SignInAgain(SIGN_IN_AGAIN) from None
     except NotFound:
         raise Refused(NO_CONNECTION) from None
     except connected_accounts.NotUsable as why:
