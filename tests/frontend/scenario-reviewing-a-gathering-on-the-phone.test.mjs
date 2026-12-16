@@ -9,7 +9,8 @@
  * - Undo after the server answered: a kept one comes back pending, and so does a turned-down one (its held file kept).
  * - A stack shown as its members: Keep this one keeps it and turns down the rest, one act.
  * - The gathering switched mid-load: the first's reply, landing after the second is open, is not drawn.
- * - An empty queue says nothing is left.
+ * - An empty queue says nothing is left; a finished gathering is not listed, and one finished on the desktop after the
+ *   list was read is opened as finished, none of its candidates shown.
  * - A video's picture: said as being made and asked again while the server answers 202, then played over its poster;
  *   one that cannot be played shows its poster and the server's sentence. The card drawn again keeps its picture.
  * - The phone locked mid-swipe (a pointercancel) decides nothing; a decision that finds no network waits, said, and is
@@ -225,6 +226,29 @@ describe("reviewing a gathering on the phone", () => {
     assert.equal(ctx.name(), "", "the first gathering's candidate drawn over the second");
     assert.equal(ctx.count(), "0 to review");
     assert.equal(el(ctx, "review-said").textContent, "Nothing left to review in Harbour Day.");
+  });
+
+  test("a finished gathering is not listed; one finished after the list was read opens as finished, no candidate shown", async (t) => {
+    const finished = (g) => ({ ...g, finished_at: "2026-12-15T10:00:00Z" });
+    let one = (url) => ({ ...R.one, gathering: { ...R.one.gathering, id: Number(param(url, "id")) } });
+    const ctx = await phone(t);
+    ctx.server.first("/api/gather/one", (url) => one(url));
+    ctx.server.first(/\/api\/gather(\?|$)/, { ...R.listed, gatherings: [finished(R.listed.gatherings[0]), R.listed.gatherings[1]] });
+    await ctx.press(tab(ctx, "review"));
+    assert.deepEqual([...el(ctx, "review-list").querySelectorAll(".review-gathering")].map((b) => b.textContent),
+      ["Harbour Day1 to review"], "the finished one is not listed");
+
+    const answered = one;
+    one = (url) => { const reply = answered(url); return { ...reply, gathering: finished(reply.gathering) }; };
+    await ctx.press(el(ctx, "review-list").querySelectorAll(".review-gathering")[0]);
+    assert.equal(ctx.name(), "", "none of a finished gathering's candidates shown");
+    assert.equal(el(ctx, "review-said").textContent, "Harbour Day is finished: nothing more to review.");
+    assert.ok(el(ctx, "review-keep").disabled);
+
+    ctx.server.first(/\/api\/gather(\?|$)/, { ...R.listed, gatherings: R.listed.gatherings.map(finished) });
+    await ctx.press(el(ctx, "bar-back"));
+    assert.equal(el(ctx, "review-list").children.length, 0);
+    assert.equal(el(ctx, "review-said").textContent, "No gathering to review in this library: start one on the desktop.");
   });
 
   test("an empty queue says nothing is left; Keep and Turn down do nothing", async (t) => {

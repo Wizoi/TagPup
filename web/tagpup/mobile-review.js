@@ -1,7 +1,7 @@
 /**
  * The phone's review queue (docs/plans/event-gathering.md, F7; the routes: docs/SPEC_TAGPUP_GUI.md, `/api/gather`): an
- * admin's tab, Review. With no place it lists the library's gatherings (GET /api/gather), newest first, each with how
- * many wait; one opened is the screen's place (`{gathering}`), a step of history, so Back returns to the list. The open
+ * admin's tab, Review. With no place it lists the library's gatherings not finished (GET /api/gather), newest first,
+ * each with how many wait (a finished one's held files are let go: nothing of it can be reviewed); one opened is the screen's place (`{gathering}`), a step of history, so Back returns to the list. The open
  * gathering shows one candidate at a time over the whole screen, the bar of tabs put away (mobile-tabs.js): who sent it
  * and from where, when it was taken, the out-of-window and compressed-copy marks, and how many wait (the server's
  * `total` of pending, less what the page decided since). A swipe left to right or Keep approves it, right to left or
@@ -56,7 +56,7 @@ export const waitingCount = () => Math.max(0, state.review.total - state.review.
 // ---- the list of gatherings ----
 
 function drawList(reply) {
-    const tiles = reply.gatherings.map((gathering) => {
+    const tiles = reply.gatherings.filter(gathering => !gathering.finished_at).map((gathering) => {
         const tile = buildElement('button', { className: 'today-tile review-gathering', attrs: { type: 'button' } }, [
             buildElement('span', { className: 'today-tile-words' }, [
                 buildElement('b', { text: gatheringName(gathering) }),
@@ -65,7 +65,7 @@ function drawList(reply) {
         return tile;
     });
     replaceContent(reviewEl('review-list'), ...tiles);
-    if (!tiles.length) reviewSay('No gathering in this library yet: start one on the desktop.');
+    if (!tiles.length) reviewSay('No gathering to review in this library: start one on the desktop.');
 }
 
 // ---- the open gathering ----
@@ -92,8 +92,10 @@ function readQueue(first = false) {
     state.review.reading = true;
     return askReview(reading, ([one, reply]) => {
         if (one) state.review.open = one.gathering;
-        state.review.full = reply.candidates.length >= limit;
-        queueLanded(reply);
+        // Finished since the list was read (on the desktop): its pending candidates' files are gone, none is shown.
+        const finished = Boolean(state.review.open && state.review.open.finished_at);
+        state.review.full = !finished && reply.candidates.length >= limit;
+        queueLanded(finished ? { ...reply, candidates: [], total: 0 } : reply);
     }, failed).finally(() => {
         state.review.reading = false;
         drawReview();
@@ -202,7 +204,9 @@ export function drawReview() {
     if (candidate && candidate.stack !== null) readStack(candidate);
     drawStack(candidate);
     if (review.open && !reviewEl('review-said').classList.contains('problem')) {
-        reviewSay(candidate || review.reading || waitingCount() ? '' : `Nothing left to review in ${gatheringName(review.open)}.`);
+        const name = gatheringName(review.open);
+        const nothing = review.open.finished_at ? `${name} is finished: nothing more to review.` : `Nothing left to review in ${name}.`;
+        reviewSay(candidate || review.reading || waitingCount() ? '' : nothing);
     }
     // A full page read last, and few left to show: the next ones, from the start of what is still pending.
     if (review.open && !review.reading && review.full && review.queue.length <= READ_MORE_AT) readQueue();
