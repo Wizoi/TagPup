@@ -19,6 +19,7 @@ marks it `mediaItemsSet`, and its listing answers. A session fetched whole is de
 tagpup.services.gather_fetch), best effort: one left there runs out by itself (its `expireTime`).
 """
 import http
+import re
 import urllib.parse
 
 from tagpup.services import https_json
@@ -36,6 +37,16 @@ FILE_HOSTS = ".googleusercontent.com"
 NOT_PICKED_YET = "FAILED_PRECONDITION"
 #: The most a session's delete waits for Google, in seconds: best effort, never what holds a fetch or a press up.
 END_SECONDS = 5.0
+
+
+#: A Picker session's id, as Google gives one: letters, digits, - and _ alone, since it goes into an address's path (a
+#: delete) and its query (a listing).
+_SESSION = re.compile(r"\A[A-Za-z0-9_-]+\Z")
+
+
+def is_session(value):
+    """Is `value` of a Picker session id's shape?"""
+    return isinstance(value, str) and bool(_SESSION.match(value))
 
 
 def open_session(bearer):

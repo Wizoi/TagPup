@@ -521,6 +521,17 @@ class TheOwnerPicksFromGoogle(AGathering):
             self.session(account, 409)
         self.assertEqual((["picker-1", "picker-2"], ["picker-2"]), (self.services.made, self.services.ended))
 
+    def test_a_session_named_by_hand_that_is_not_a_sessions_shape_is_refused_and_nothing_added(self):
+        account = self.connect("google", "g-1", "wren@example.org")
+        for where in ("../sessions/x", "picker-1?pageSize=1", "picker 1", "picker-1/mediaItems", "picker%2F1"):
+            with self.subTest(where=where):
+                refused = self.post("sources/add", 400, id=self.gathering, source="google_picker", account=account,
+                                    session=where)
+                self.assertEqual(gatherings.NOT_A_SESSION, refused["error"])
+        self.assertEqual(([], []), (self.services.made, self.added()))
+        self.post("sources/add", id=self.gathering, source="google_picker", account=account, session="Ab-9_z")
+        self.assertEqual(["google_picker"], [s["source"] for s in self.added()], "letters, digits, - and _ are taken")
+
     def test_an_account_not_connected_or_of_microsoft_is_said_and_google_not_asked(self):
         onedrive = self.connect("microsoft", "m-1", "wren@example.org")
         self.assertEqual(gatherings.NO_CONNECTION, self.session(999, 400)["error"])

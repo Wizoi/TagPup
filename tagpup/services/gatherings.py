@@ -54,6 +54,7 @@ SERVICE_OF = {"google_picker": connected_accounts.GOOGLE, "onedrive": connected_
 NO_PICKER = "Google would not open its picker for this account (it answered %d): try again in a moment."
 NO_PICKER_API = "Google refused the photo picker for this account (is the Photos Picker API enabled for the client?)"
 NO_SESSION = "Google answered with no picker to open"
+NOT_A_SESSION = "A Picker session is named by letters, digits, - and _ alone."
 
 
 _SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
@@ -386,6 +387,8 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
     if source in PICKS:
         if not isinstance(where, str) or not where:
             raise Refused("Name the %s to fetch." % ("Picker session" if source == "google_picker" else "folder"))
+        if source == "google_picker" and not google_picker.is_session(where):   # it goes into Google's addresses
+            raise Refused(NOT_A_SESSION)
         shown = _connection(data_folder, source, account_id)
         who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where}
     elif source == "takeout":
