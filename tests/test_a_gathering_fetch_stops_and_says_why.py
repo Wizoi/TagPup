@@ -267,11 +267,39 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
 
     def test_a_401_says_sign_in_again(self):
         first = self.pick(0)
-        self.far.script[first] = [401]
+        self.far.script[first] = [401, 401]
         self.add_picker(self.google)
         self.wait()
         self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
         self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
+        self.assertEqual(2, sum(1 for host, _token in self.far.asked if host == "lh3.googleusercontent.com"),
+                         "asked again once, with the token refreshed")
+
+    def test_a_401_to_a_token_is_answered_by_one_refresh_and_the_fetch_goes_on(self):
+        first = self.pick(0)
+        self.far.script[first] = [401]
+        self.add_picker(self.google)
+        self.wait()
+        self.assertEqual(("done", None), self.states()["google_picker"])
+        self.assertEqual(["IMG_0000.jpg"], self.names())
+        self.assertEqual(["connected"], statuses_of_connections(self))
+        tokens = [token for host, token in self.far.asked if host == "lh3.googleusercontent.com"]
+        self.assertEqual(2, len(set(tokens)), "the second asked with a refreshed token")
+
+    def test_a_401_to_a_onedrive_link_sent_no_token_is_the_link_run_out_not_the_sign_in(self):
+        first = self.file(0)
+        self.file(1)
+        self.far.script[first] = [401]
+        self.post("sources/add", id=self.gathering, source="onedrive", account=self.onedrive, folder="folder-1")
+        self.wait()
+        self.assertEqual(("stopped", gather_fetch.LINKS_RAN_OUT % "Microsoft"), self.states()["onedrive"])
+        self.assertIn("Fetch again", gather_fetch.LINKS_RAN_OUT)
+        self.assertEqual(["connected"], [row["status"] for row in connected_accounts.listed(self.home.data)
+                                         if row["id"] == self.onedrive], "the connection is not marked")
+        self.post("fetch", id=self.gathering)
+        self.wait()
+        self.assertEqual(("done", None), self.states()["onedrive"])
+        self.assertEqual(["IMG_0100.jpg", "IMG_0101.jpg"], self.names(), "the page listed again, its links new")
 
     def test_a_finished_gathering_is_fetched_no_more_and_said_as_the_pages_say_it(self):
         self.post("finish", id=self.gathering)

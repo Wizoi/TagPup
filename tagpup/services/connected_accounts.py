@@ -353,9 +353,10 @@ def _lock_of(account_id):
         return _refresh_locks.setdefault(account_id, threading.Lock())
 
 
-def access_token(data_folder, account_id):
+def access_token(data_folder, account_id, refused=None):
     """A fresh access token of the connection `account_id`, for a source to read with: the one kept, or one refreshed
-    when it is within EARLY of its expiry (the refreshed token kept). Its last use is stamped. NotFound when there is no
+    when it is within EARLY of its expiry, or is `refused`, the token the service just answered 401 (the refreshed token
+    kept; one refreshed meanwhile by another reader is returned as it is). Its last use is stamped. NotFound when there is no
     such connection or it was removed; NotUsable (a sentence) when it needs signing in again -- a refresh the service
     refused as invalid_grant marks it so -- or its client is not set; Unavailable when the service does not answer or
     the gather file cannot be read."""
@@ -371,7 +372,7 @@ def access_token(data_folder, account_id):
         held = _opened(kept[2])
         if held is None or not held.get("access_token"):
             return _needs_sign_in(path, account_id, service, shown["account_name"], "its token cannot be opened here")
-        if float(held.get("expires_at") or 0) - EARLY > time.time():
+        if held["access_token"] != refused and float(held.get("expires_at") or 0) - EARLY > time.time():
             if not gather.write(path, lambda conn: store.used(conn, account_id, _now())):
                 raise NotFound("connection %s" % account_id)
             return held["access_token"]

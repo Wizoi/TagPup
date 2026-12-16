@@ -23,8 +23,11 @@ with no signature, and the next fetch of the gathering settles it first (`settle
 meanwhile, or removed and added again (a new session): its row is read before each item, and gone or started
 over it stops; what it took in stays, and no write of its cursor lands over the new start (its STARTED stamp,
 gather_review.move_source). A connection's token is asked
-for before each request (connected_accounts.access_token refreshes one about to expire); a connection that needs signing
-in, or a 401 (sign in again), or Google's links run out (60 minutes), stops the source with a sentence. A service that
+for before each request (connected_accounts.access_token refreshes one about to expire); a 401 to a token is asked
+once more with the token refreshed (it may have run out at the service first), and a second 401 marks the connection
+(sign in again). A connection that needs signing in, a 401 to an address sent no token (a OneDrive download link that
+ran out: Fetch again lists the page again, its links new), or Google's links run out (60 minutes), stops the source
+with a sentence. A service that
 does not answer, answers 5xx or 429, or is cut off part way through a file, stops the source, said, for Fetch again.
 An item answered otherwise (a 404: gone at the service) is counted, the rest taken in, and the source ends stopped:
 Fetch again lists it from the start and tries the missed ones again. Google's 400 is "not finished picking" only as its
@@ -59,6 +62,7 @@ EXPIRED = "Google's download links ran out (they last an hour): pick the rest ag
 NOT_READY = "Google has not finished the picks yet: Fetch again in a moment."
 AWAY = "%s: Fetch again later."
 SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then Fetch again."
+LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
 REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
 BROKE = "Something went wrong fetching this source (the log says what): Fetch again goes on from here."
@@ -216,8 +220,10 @@ class _Run:
                                                                            self.account_id, self.cursor)):
             raise _SourceStopped(GONE)
 
-    def _token(self):
+    def _token(self, refused=None):
         try:
+            if refused:
+                return connected_accounts.access_token(self.data_folder, self.account_id, refused=refused)
             return connected_accounts.access_token(self.data_folder, self.account_id)
         except NotFound:
             raise _SourceStopped("The connection this source read through was removed.") from None
@@ -244,12 +250,22 @@ class _Run:
         self.cursor["fetched"] = self.cursor.get("fetched", 0) + 1
         self.result.changed += 1
 
-    def _no_item_of_its_own(self, status, lister):
-        """Stop the source for an answer that is about the connection or the service, not an item: a 401 (sign in
-        again), a 429 (too many asked: later). 5xx is https_json's Unavailable already."""
-        if status == 401:
+    def _asked(self, call, bearer):
+        """`call(bearer)`'s (status, answer); a 401 to a token asked once more with it refreshed."""
+        status, answer = call(bearer)
+        if status == 401 and bearer:
+            status, answer = call(self._token(refused=bearer))
+        return status, answer
+
+    def _no_item_of_its_own(self, status, lister, bearer):
+        """Stop the source for an answer that is about the connection or the service, not an item: a 401 to the token
+        `bearer` (sign in again: the connection marked), a 401 to an address sent none (its link ran out: Fetch again),
+        a 429 (too many asked: later). 5xx is https_json's Unavailable already."""
+        if status == 401 and bearer:
             connected_accounts.refused_by_service(self.data_folder, self.account_id)
             raise _SourceStopped(SIGN_IN % lister.NAME)
+        if status == 401:
+            raise _SourceStopped(LINKS_RAN_OUT % lister.NAME)
         if status == 429:
             raise _SourceStopped(AWAY % ("%s asked TagPup to wait" % lister.NAME))
 
@@ -262,8 +278,8 @@ class _Run:
         missed, listed_again = 0, False
         while True:
             self._still()
-            status, answer = https_json.ask(lister.page_url(where, self.cursor.get("page")), bearer=self._token(),
-                                            hosts=lister.takes_token)
+            url, bearer = lister.page_url(where, self.cursor.get("page")), self._token()
+            status, answer = self._asked(lambda token: https_json.ask(url, bearer=token, hosts=lister.takes_token), bearer)
             if status == 400 and self.source == "google_picker":
                 if google_picker.not_picked_yet(answer):
                     raise _SourceStopped(NOT_READY, store.WAITING)
@@ -273,7 +289,7 @@ class _Run:
                 listed_again = True   # the next page's link ran out: the folder from its start, once
                 self.keep(page=None)
                 continue
-            self._no_item_of_its_own(status, lister)
+            self._no_item_of_its_own(status, lister, bearer)
             if status != 200 or answer is None:
                 raise Unavailable("%s answered %d to the listing" % (lister.NAME, status))
             found, following = lister.items(answer)
@@ -284,13 +300,13 @@ class _Run:
                     self.result.details["seen"] += 1
                     continue
                 bearer = self._token() if self.source == "google_picker" else None
-                status, _taken = https_json.download(
-                    url, lambda stream: self._take(stream, name, kind, remote_id, taken, compressed), bearer=bearer,
-                    hosts=lister.serves_files)
+                status, _taken = self._asked(lambda token: https_json.download(
+                    url, lambda stream: self._take(stream, name, kind, remote_id, taken, compressed), bearer=token,
+                    hosts=lister.serves_files), bearer)
                 if status in (403, 404) and self.source == "google_picker":
                     raise _SourceStopped(EXPIRED)
                 if status != 200:
-                    self._no_item_of_its_own(status, lister)
+                    self._no_item_of_its_own(status, lister, bearer)
                     missed += 1
                     self.cursor["failed"] = self.cursor.get("failed", 0) + 1
                     self.result.fail("%s item" % self.source, "%s answered %d" % (lister.NAME, status))
