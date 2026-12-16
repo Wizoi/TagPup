@@ -364,6 +364,50 @@ describe("reviewing a gathering on the desktop", () => {
     assert.equal(importButton().textContent, "Import 2 approved", "the gathering read again");
   });
 
+  test("Import waits for the decisions pressed before it; an import in one gathering refuses none in another, and its results stay with it", async (t) => {
+    const gatherings = { 1: { folder_name: "Harbour Day", rows: [candidate(1, { status: "approved" }), candidate(2)] },
+      2: { folder_name: "Orchard Party", rows: [candidate(9, { status: "approved" })] } };
+    let releaseDecide;
+    const decided = new Promise((resolve) => { releaseDecide = resolve; });
+    const server = gatherServer(gatherings, { hold: (url) => (url.endsWith("/decide") ? decided : null) });
+    let releaseImport;
+    const imported = new Promise((resolve) => { releaseImport = resolve; });
+    server.on(/\/api\/gather\/import$/, (url, body) => {
+      const approved = gatherings[body.id].rows.filter((row) => row.status === "approved");
+      const reply = () => {
+        approved.forEach((row) => { row.status = "imported"; });
+        return { success: true, changed: approved.length, imported: Object.fromEntries(approved.map((row) => [row.id, 50 + row.id])),
+          not_imported: [], files_written: approved.length, skipped: [], errors: [], indexing: true };
+      };
+      return body.id === 1 ? imported.then(reply) : reply();
+    });
+    const ctx = await gatherPage(t, server);
+    const importButton = () => ctx.document.querySelector(".gather-import");
+    const results = () => ctx.document.querySelector(".gather-results").textContent;
+    const posts = () => server.calls.filter((c) => /\/api\/gather\/(decide|import)$/.test(c.url)).map((c) => `${c.url.split("/").at(-1)} ${c.body.id}`);
+    ctx.press(2, "approved");
+    await flush(ctx.window, 2);
+    click(ctx.window, importButton());
+    await flush(ctx.window, 6);
+    assert.deepEqual(posts(), ["decide 1"], "the import waits for the decision pressed before it");
+    releaseDecide();
+    await flush(ctx.window, 16);
+    assert.deepEqual(posts(), ["decide 1", "import 1"]);
+    ctx.window.location.hash = "#gather?id=2";
+    await flush(ctx.window, 10);
+    assert.equal(importButton().textContent, "Import 1 approved", "the other gathering's import does not hold this one");
+    click(ctx.window, importButton());
+    await flush(ctx.window, 12);
+    assert.deepEqual(posts(), ["decide 1", "import 1", "import 2"]);
+    assert.match(results(), /IMG_9\.jpg: imported/);
+    releaseImport();
+    await flush(ctx.window, 12);
+    assert.match(results(), /^Imported 1\..*IMG_9\.jpg: imported$/, "the first gathering's results are not drawn here");
+    ctx.window.location.hash = "#gather?id=1";
+    await flush(ctx.window, 12);
+    assert.match(results(), /^Imported 2\..*IMG_1\.jpg: imported.*IMG_2\.jpg: imported/, "they are its own, shown when it is opened");
+  });
+
   test("the out-of-window shots' suggested folders are shown, and Select these selects them", async (t) => {
     const rows = [candidate(1), candidate(7, { out_of_window: true }), candidate(8, { out_of_window: true })];
     const suggestions = [{ first: "2026-11-20T14:10:00Z", last: "2026-11-20T17:40:00Z", candidates: [7, 8], photos: 2, videos: 0, people: 2,

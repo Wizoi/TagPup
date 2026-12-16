@@ -68,6 +68,9 @@ function sendNext(hooks) {
                 sendNext(hooks);
                 return;
             }
+            const waiting = g.waiting;
+            g.waiting = [];
+            waiting.forEach(resolve => resolve());
             Promise.resolve(hooks.reread()).then(() => sayUnmoved(hooks));
         });
 }
@@ -91,6 +94,13 @@ export function decide(ids, status, hooks, { gathering = state.gather.id, act = 
     wantedNow();
     hooks.drawn();
     sendNext(hooks);
+}
+
+/** A promise resolved once every decision pressed has been sent and answered (an import waits for them). */
+export function decisionsSent() {
+    const g = state.gather;
+    if (!g.sending.length && !g.decisions.length) return Promise.resolve();
+    return new Promise(resolve => g.waiting.push(resolve));
 }
 
 /** Keep `candidate` of its near-match stack: it approved, then the stack's other pending or approved members rejected. */

@@ -119,8 +119,12 @@ export const state = {
         wanted: new Map(),
         /** Candidates a decision did not move, { gathering, id, status }, said once the queue is read again. */
         unmoved: [],
-        /** An import being sent: one at a time (gather-import.js). */
-        importing: false,
+        /** The gatherings whose import is being sent, by id: one at a time in each (gather-import.js); what each
+         * gathering's last import said, `{ summary, lines }` by its id. */
+        importing: new Set(),
+        results: new Map(),
+        /** What waits for every decision pressed to be answered (an import; gather-decide.js decisionsSent). */
+        waiting: [],
         /** A Fetch again or a Finish being sent: one at a time (gather-sources.js). */
         asking: false,
         /** The next read of a gathering being fetched (gather.js), a timer. */
