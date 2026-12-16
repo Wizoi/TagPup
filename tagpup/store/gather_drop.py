@@ -54,6 +54,13 @@ def is_guest(cursor, gathering_id, contributor_id):
                           (contributor_id, gathering_id, SOURCE)).fetchone() is not None
 
 
+def held_bytes(cursor, gathering_id):
+    """The bytes the gathering's drop guests sent that holding keeps: its candidates of the drop source not yet
+    imported or rejected (gather_import.release removes those)."""
+    return cursor.execute("SELECT COALESCE(SUM(size), 0) FROM candidates WHERE gathering_id = ? AND source = ?"
+                          " AND status NOT IN ('imported', 'rejected')", (gathering_id, SOURCE)).fetchone()[0]
+
+
 def links(cursor):
     """[(gathering id, library, folder, has a passcode, closes at, opened at, closed at, guests, files)] of every
     gathering with a drop link, the newest gathering first: its guests (contributors through the drop link) and the files

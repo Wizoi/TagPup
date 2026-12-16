@@ -7,6 +7,7 @@ is sent without it; the admin's routes are not served at the public door. Each i
 client; fictional names only.
 """
 import base64
+import collections
 import datetime
 import hashlib
 import hmac
@@ -32,6 +33,8 @@ from tagpup.web import security, share_routes  # noqa: E402
 PHONE = {"X-Forwarded-For": "203.0.113.40", "X-TagPup": "1"}
 OTHER_PHONE = {"X-Forwarded-For": "198.51.100.23", "X-TagPup": "1"}
 SMALL_CHUNK = 4096
+GB = 1024 ** 3
+Usage = collections.namedtuple("Usage", "total used free")
 #: Every drop link has a passcode (the owner's decision, 2026-12-15).
 PASSCODE = "lantern-glow"
 
@@ -380,6 +383,56 @@ class AGuestDrops(RemoteDoor):
                 found = drop.kind_of(path, name)
             self.assertEqual(kind, found and found[0], name)
             self.assertLess(CountedReads.reads, drop.MOST_SEGMENTS + 4 * drop.MOST_BOXES + 50, name)
+
+    def test_the_disk_is_never_filled_by_the_uploads_open_or_a_links_total(self):
+        """Every open upload claims the rest of its part and the copy taken into holding: begins past the free space
+        (less ROOM) are refused, and so is a chunk once something else filled the disk (its part kept, to go on from);
+        a link holds at most MOST_HELD; a file is at most 2 GB."""
+        self.assertEqual((2 * GB, 10, 40 * GB, 2 * GB), (drop.MOST_FILE, drop.MOST_OPEN, drop.MOST_HELD, drop.ROOM))
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        free = [5 * GB]
+        with mock.patch.object(drop.shutil, "disk_usage", lambda folder: Usage(10 * GB, 0, free[0])):
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "MVI_1.mp4", "size": GB})
+            self.assertEqual(200, status, told)
+            first = told["upload"]
+            for size in (GB, int(0.6 * GB)):
+                status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "MVI_2.mp4", "size": size})
+                self.assertEqual((400, drop.NO_ROOM), (status, told.get("error")), "two claims and ROOM are past 5 GB")
+            self.assertEqual(200, self.chunk(token, first, 0, b"\x00" * 100)[0])
+            free[0] = int(3.5 * GB)
+            status, told = self.chunk(token, first, 100, b"\x00" * 100)
+            self.assertEqual((400, drop.NO_ROOM), (status, told.get("error")), "something else filled the disk")
+            free[0] = 5 * GB
+            self.assertEqual((200, 200), (self.chunk(token, first, 100, b"\x00" * 100)[0],
+                                          self.ask("GET", token, "chunk?upload=" + first)[0]), "its part was kept")
+        status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "huge.mov", "size": 2 * GB + 1})
+        self.assertEqual((400, drop.TOO_BIG), (status, told["error"]))
+        self.assertEqual(200, self.admin_post("/api/drop/close", {"gathering": self.gathering})[0])
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(14)
+        with mock.patch.object(drop, "MOST_HELD", 2 * len(photo) + 10):
+            self.send(token, guest, "IMG_1401.jpg", photo)
+            self.begin(token, guest, "IMG_1402.jpg", photo)
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_1403.jpg", "size": 20})
+            self.assertEqual((400, drop.HELD_FULL), (status, told.get("error")), "taken in, open and asked for")
+
+    def test_a_link_holds_most_open_uploads_counted_and_claimed_under_one_lock(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        written = drop._write_whole
+        under_lock = []
+
+        def write(path, value):
+            under_lock.append(drop._begin_guard.locked())
+            return written(path, value)
+        with mock.patch.object(drop, "_write_whole", write):
+            for number in range(drop.MOST_OPEN):
+                self.begin(token, guest, "IMG_%d.jpg" % number, jpeg(number))
+            status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_99.jpg", "size": 100})
+        self.assertEqual((429, drop.BUSY), (status, told.get("error")))
+        self.assertEqual([True] * drop.MOST_OPEN, under_lock, "two begins at once never both take the last place")
 
     def test_a_passcode_guessed_too_often_locks_the_guesser_and_nothing_is_sent_without_it(self):
         token = self.link(unlocked=False)

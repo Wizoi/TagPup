@@ -34,8 +34,11 @@ kept, so a finish cut off and asked again is taken in once (take_in finds the se
 the library takes is refused and removed.
 
 **Limits**: per address and per link, guests (GUESTS_*), uploads begun (UPLOADS_*) and chunks (CHUNKS_*), by the sign-in
-limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_OPEN unfinished uploads a link; none begun
-that would leave less than ROOM free on the home's disk. An unfinished upload untouched for PARTIAL_SECONDS is removed
+limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_OPEN unfinished uploads a link, and
+MOST_HELD bytes a link holds (taken in and not yet imported or rejected, and open); the disk is never filled: each
+unfinished upload of the home claims the rest of its part and the copy take_in makes of it, and none is begun, nor a
+chunk kept, while the claims would leave less than ROOM free. An upload's place is counted and claimed under one lock
+(_begin_guard), so two begun at once never both take the last. An unfinished upload untouched for PARTIAL_SECONDS is removed
 (`sweep`, at each upload begun and each list); a link closed, or made again, removes its unfinished uploads at once, and
 a chunk of an upload whose link closed while it was written removes it.
 
@@ -69,14 +72,17 @@ TOKEN_BYTES = share_links.TOKEN_BYTES
 INCOMING = "incoming"
 #: The most bytes one chunk carries: below the remote door's MOST_REMOTE_BODY (2 MiB, tagpup.web.app).
 MOST_CHUNK = 1024 * 1024
+_GB = 1024 * 1024 * 1024
 #: The largest file a guest may send: a phone's long video.
-MOST_FILE = 4 * 1024 * 1024 * 1024
+MOST_FILE = 2 * _GB
 #: The longest name a file is sent under.
 MOST_NAME = 255
 #: The most unfinished uploads a link holds at once.
-MOST_OPEN = 50
-#: What an upload begun must leave free on the home's disk.
-ROOM = 2 * 1024 * 1024 * 1024
+MOST_OPEN = 10
+#: The most bytes a link holds: its guests' files in holding, not yet imported or rejected, and its uploads open.
+MOST_HELD = 40 * _GB
+#: What the home's disk keeps free whatever every upload open claims.
+ROOM = 2 * _GB
 #: An unfinished upload untouched this long, in seconds, is removed; a finished one's note too.
 PARTIAL_SECONDS = 24 * 60 * 60
 #: The longest a link may stay open, in days from now.
@@ -125,13 +131,14 @@ CLOSES = "A drop link closes at an instant to come, within %d days, written as 2
 CLOSED_ALREADY = "This drop link closed at the instant it was set to: give it a new closing date to open it again."
 WHO_FIRST = "Give your name first."
 NO_UPLOAD = "There is no such upload: begin the file again."
-TOO_BIG = "A file sent here is at most %d GB." % (MOST_FILE // (1024 * 1024 * 1024))
+TOO_BIG = "A file sent here is at most %d GB." % (MOST_FILE // _GB)
 EMPTY = "That file is empty."
 NAME = "A file is sent with its name, at most %d characters." % MOST_NAME
 CHUNK = "A part of a file is at most %d bytes." % MOST_CHUNK
 PAST_END = "That part runs past the end of the file."
 BUSY = "Too many files are being sent to this link just now. Try again in a while."
 NO_ROOM = "There is no room for this file just now. Ask the person who shared the link."
+HELD_FULL = "This link has taken all it can hold for now. Ask the person who shared it."
 NOT_TAKEN = "Only photos (JPEG, PNG, TIFF) and videos (MOV, MP4) can be sent here; this file is neither."
 BEHIND = "This part was not the next one: go on from the offset given."
 NOT_KEPT = "This part could not be kept just now. Send it again in a moment."
@@ -346,10 +353,42 @@ def _write_whole(path, value):
     os.replace(part, path)
 
 
+def _unfinished(data_folder):
+    """[(gathering id, size, bytes held)] of every unfinished upload of the home."""
+    found = []
+    for gathering in _gatherings(data_folder):
+        folder = _folder(data_folder, gathering)
+        for upload in _uploads(data_folder, gathering):
+            meta = _read_meta(os.path.join(folder, upload + META))
+            if meta is not None:   # finished or removed since it was listed
+                found.append((gathering, meta["size"], _held(os.path.join(folder, upload + PART))))
+    return found
+
+
+def _gatherings(data_folder):
+    try:
+        names = os.listdir(_folder(data_folder))   # unbounded: the home's own folder, not a photo's
+    except FileNotFoundError:
+        return []
+    return [int(name) for name in names if name.isascii() and name.isdigit()]
+
+
+def _room_for(data_folder, folder, unfinished, size=0):
+    """Refused(NO_ROOM) unless the disk holding `folder` keeps ROOM free once every upload of `unfinished` (_unfinished's)
+    and one more of `size` have written the rest of their parts and take_in its copy of each."""
+    claimed = sum(2 * whole - held for _gathering, whole, held in unfinished) + 2 * size
+    if shutil.disk_usage(folder).free < claimed + ROOM:   # unbounded: the home's own folder, not a photo's
+        raise Refused(NO_ROOM)
+
+
+_begin_guard = threading.Lock()   # an upload's place counted and claimed at once (MOST_OPEN, MOST_HELD, ROOM)
+
+
 def begin(data_folder, link, token, guest, name, size, address):
     """An upload begun by `guest` (welcome's) of a file named `name` of `size` bytes: {upload, offset: 0, chunk}.
-    Refused for a guest not given here, a size of none or past MOST_FILE, a name that is none, or no ROOM left on the
-    disk; TooMany past UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, or MOST_OPEN unfinished uploads at the link."""
+    Refused for a guest not given here, a size of none or past MOST_FILE, a name that is none, past MOST_HELD at the
+    link (HELD_FULL), or no ROOM left on the disk once every upload open is whole and copied (NO_ROOM); TooMany past
+    UPLOADS_PER_ADDRESS, UPLOADS_PER_LINK, or MOST_OPEN unfinished uploads at the link."""
     contributor_id = _guest(data_folder, link, token, guest)
     if not isinstance(size, int) or isinstance(size, bool) or size > MOST_FILE:
         raise Refused(TOO_BIG)
@@ -361,13 +400,18 @@ def begin(data_folder, link, token, guest, name, size, address):
     sweep(data_folder)
     folder = _folder(data_folder, link.gathering_id)
     os.makedirs(folder, exist_ok=True)
-    if len(_uploads(data_folder, link.gathering_id)) >= MOST_OPEN:
-        raise share_links.TooMany(BUSY)
-    if shutil.disk_usage(folder).free < size + ROOM:   # unbounded: the home's own folder, not a photo's
-        raise Refused(NO_ROOM)
-    upload = secrets.token_urlsafe(18)
-    _write_whole(os.path.join(folder, upload + META), {"gathering": link.gathering_id, "contributor": contributor_id,
-                                                       "size": size, "name": name})
+    with _begin_guard:
+        unfinished = _unfinished(data_folder)
+        open_here = [whole for gathering, whole, _held_now in unfinished if gathering == link.gathering_id]
+        if len(open_here) >= MOST_OPEN:
+            raise share_links.TooMany(BUSY)
+        held = gather.read(_gather_path(data_folder), lambda cursor: gather_drop.held_bytes(cursor, link.gathering_id), 0)
+        if held + sum(open_here) + size > MOST_HELD:
+            raise Refused(HELD_FULL)
+        _room_for(data_folder, folder, unfinished, size)
+        upload = secrets.token_urlsafe(18)
+        _write_whole(os.path.join(folder, upload + META), {"gathering": link.gathering_id, "contributor": contributor_id,
+                                                           "size": size, "name": name})
     return {"upload": upload, "offset": 0, "chunk": MOST_CHUNK}
 
 
@@ -429,8 +473,9 @@ def _still_open(data_folder, gathering_id):
 def receive(data_folder, link, upload, offset, data, address):
     """`data`, the part of `upload` at `offset`, appended to it: {offset, size, done}, and `new` once it is whole and
     taken in (False: this guest sent these bytes already). Behind (409) for another offset than the part holds, or
-    while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, or a whole file
-    of no kind the library takes (removed); NotFound for no such upload; Ended for a link closed meanwhile (the upload
+    while another request writes the upload; Refused for a part past MOST_CHUNK or past the file's end, for no ROOM
+    left on the disk once every upload open is whole and copied (NO_ROOM: the part kept, to go on from), or a whole
+    file of no kind the library takes (removed); NotFound for no such upload; Ended for a link closed meanwhile (the upload
     removed); TooMany past CHUNKS_PER_ADDRESS or CHUNKS_PER_LINK."""
     base = _base(data_folder, link, upload)
     if len(data) > MOST_CHUNK:
@@ -452,6 +497,7 @@ def receive(data_folder, link, upload, offset, data, address):
         if held + len(data) > size:
             raise Refused(PAST_END)
         if data:
+            _room_for(data_folder, os.path.dirname(part), _unfinished(data_folder))
             try:
                 _append(part, held, data)
             except OSError as problem:
