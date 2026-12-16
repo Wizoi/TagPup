@@ -147,12 +147,12 @@ describe("starting a gathering", () => {
     // OneDrive: the gathering's dates first; then a folder browsed and used.
     await ctx.press("OneDrive");
     await ctx.press("Photos from these dates (Jul 12 2026 to Jul 14 2026)");
-    assert.deepEqual(ctx.sent("/api/gather/sources/add")[0].body, { id: 7, source: "onedrive", account: 5, folder: "" });
+    assert.deepEqual(ctx.sent("/api/gather/sources/add")[0].body, { id: 7, source: "onedrive", account: 5, folder: "", folder_name: "" });
     await ctx.press("Choose a folder...");
     await ctx.press("Shared regatta (40)");
     assert.match(ctx.document.querySelector(".gather-browse").textContent, /Shared regatta holds 40 photos/);
     await ctx.press("Use this folder");
-    assert.deepEqual(ctx.sent("/api/gather/sources/add")[1].body, { id: 7, source: "onedrive", account: 5, folder: "b!drive7:f-shared" });
+    assert.deepEqual(ctx.sent("/api/gather/sources/add")[1].body, { id: 7, source: "onedrive", account: 5, folder: "b!drive7:f-shared", folder_name: "Shared regatta" });
 
     // The drop link: made for 7 days, its address with a QR code and its passcode shown once.
     await ctx.press("Guest drop link");
@@ -239,7 +239,7 @@ describe("starting a gathering", () => {
   test("each OneDrive source says whether it reads the gathering's dates or a folder", async (t) => {
     const onedrive = (own) => ({ source: "onedrive", account_id: 5, state: "done", said: null, fetched: 3, seen: 0, failed: 0,
       updated_at: "2026-12-16T00:00:00Z", ...own });
-    const g = gatheringOf(4, { added: [onedrive({ folder_name: "" }), onedrive({ folder_name: "Shared regatta" })] });
+    const g = gatheringOf(4, { added: [onedrive({ folder: "", folder_name: "" }), onedrive({ folder: "b!drive7:f-shared", folder_name: "Shared regatta" })] });
     const ctx = await page(t, server({ made: { 4: g } }), "?id=4");
     const lines = [...ctx.document.querySelectorAll(".gather-source")].map((li) => li.textContent);
     assert.match(lines[0], /^OneDrive · photos from these dates/);
@@ -261,6 +261,20 @@ describe("starting a gathering", () => {
     await ctx.press("Create");
     assert.equal(ctx.window.location.hash, "#gather?id=9");
     assert.equal(ctx.sent("/api/gather/create").length, 0);
+  });
+
+  test("a Create the server answers with the folder's gathering not finished (409) opens that one", async (t) => {
+    // Another tab's Create landed between this page's look for the folder's gathering and its own Create.
+    const made = {};
+    const fake = server({ made, instead: (url) => {
+      if (!url.endsWith("/api/gather/create")) return null;
+      made[11] = gatheringOf(11);
+      return answer(409, { success: false, error: "This folder already has a gathering not finished.", gathering: 11 });
+    } });
+    const ctx = await page(t, fake, `?folder=${encodeURIComponent(FOLDER)}`);
+    await ctx.press("Create");
+    assert.equal(ctx.window.location.hash, "#gather?id=11");
+    assert.doesNotMatch(ctx.document.body.textContent, /already has a gathering not finished/);
   });
 
   test("a refused Create says the server's sentence and stays on the form", async (t) => {

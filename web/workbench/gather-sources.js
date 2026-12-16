@@ -31,11 +31,11 @@ export function sizeSaid(bytes) {
     return unit ? `${size.toFixed(1)} ${units[unit]}` : `${size} bytes`;
 }
 
-/** What a source reads: OneDrive's by the gathering's dates or a folder (`folder_name`, '' by the dates); else its name. */
+/** What a source reads: OneDrive's by the gathering's dates (`folder` '') or a folder, said by its `folder_name`; else its name. */
 function sourceName(source) {
     const name = SOURCE_NAMES[source.source] || source.source;
     if (source.source !== 'onedrive') return name;
-    return `${name} · ${source.folder_name ? `folder ${source.folder_name}` : 'photos from these dates'}`;
+    return `${name} · ${source.folder ? `folder ${source.folder_name}` : 'photos from these dates'}`;
 }
 
 /** A source of `gathering` in a line: "Google Photos, from Wren Ashby: Stopped. 12 taken in, 3 sent before. <why>" */

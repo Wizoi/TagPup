@@ -191,8 +191,9 @@ function googlePart(panel, account) {
 }
 
 /** Switch OneDrive on for the account: the window's photos (`folder` '') or a folder's, by its item id. */
-function addOneDrive(panel, account, folder, said) {
-    oneAtATime(panel, () => send('/api/gather/sources/add', { id: panel.gathering, source: 'onedrive', account: account.id, folder })
+function addOneDrive(panel, account, folder, said, folderName = '') {
+    oneAtATime(panel, () => send('/api/gather/sources/add', { id: panel.gathering, source: 'onedrive', account: account.id, folder,
+        folder_name: folderName.slice(0, 255) })
         .then(() => {
             sayAdding(panel, `Fetching ${said} from OneDrive (${account.account_name}).`);
             panel.hooks.reread();
@@ -224,7 +225,7 @@ function browsePart(panel, account) {
             ` holds ${shown.photos.toLocaleString()} photos and videos.`]),
         buildElement('div', { className: 'gather-toolbar' }, [
             shown.parent !== null ? button('Up', () => browseTo(panel, account, shown.parent)) : null,
-            button('Use this folder', () => addOneDrive(panel, account, here.id, `the photos of ${here.name || 'the folder'}`), 'btn btn-primary'),
+            button('Use this folder', () => addOneDrive(panel, account, here.id, `the photos of ${here.name || 'the folder'}`, here.name || ''), 'btn btn-primary'),
         ]),
         shown.more ? buildElement('p', { className: 'gather-muted', text: `Showing the first ${shown.folders.length.toLocaleString()} folders.` }) : null,
         shown.folders.length ? buildElement('ul', { className: 'gather-browse-folders' }, shown.folders.map(each =>

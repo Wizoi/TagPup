@@ -56,6 +56,14 @@ function send(path, body) {
         .then(res => api.answered(res, 'The server did not answer.'));
 }
 
+/** POST /api/gather/create; a folder that has a gathering not finished (409 with its id) answers that one. */
+function made(body) {
+    return api.fetch('/api/gather/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(res => (res.status !== 409 ? api.answered(res, 'The server did not answer.')
+            : res.clone().json().then(reply => (reply && reply.gathering ? { gathering: { id: reply.gathering } }
+                : api.answered(res, 'The server did not answer.')))));
+}
+
 /** The folder's gathering not finished, or null. */
 function openGatheringOf(folder) {
     return api.fetch(`/api/gather?folder=${encodeURIComponent(folder)}`)
@@ -135,7 +143,7 @@ function create(form) {
     form.parts.create.disabled = true;
     say(form, 'Making the gathering...');
     (body.folder ? openGatheringOf(body.folder) : Promise.resolve(null))
-        .then(found => (found ? { gathering: found } : send('/api/gather/create', body)))
+        .then(found => (found ? { gathering: found } : made(body)))
         .then(({ gathering }) => {
             if (shown(form)) openGathering(gathering.id);
         }, err => {
