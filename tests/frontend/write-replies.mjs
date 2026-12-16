@@ -57,6 +57,9 @@ const hiding = (...names) => names.map((name) => HIDING[name]);
 /** The Gather view's replies (gather_replies.json, tests/test_a_gathering_fetched_reviewed_and_imported.py), by name. */
 const GATHER = read("gather_replies.json");
 const gather = (...names) => names.map((name) => GATHER[name]);
+/** The Gather view's way in (gather_start_replies.json, tests/test_the_gathering_start_replies.py), by name. */
+const START = read("gather_start_replies.json");
+const start = (...names) => names.map((name) => START[name]);
 
 /**
  * The page's write routes: what a request to each is, and the replies the real route made. A route listed here is
@@ -85,6 +88,13 @@ export const WRITE_ROUTES = [
   { route: "a gathering's Fetch again (POST /api/gather/fetch)", is: at("api/gather/fetch", "POST"), replies: gather("fetch") },
   { route: "a gathering's Finish (POST /api/gather/finish)", is: at("api/gather/finish", "POST"),
     replies: gather("finish", "finish_approved", "finish_fetching") },
+  { route: "a gathering's Create (POST /api/gather/create)", is: at("api/gather/create", "POST"),
+    replies: start("create", "create_open", "create_refused") },
+  { route: "a source added (POST /api/gather/sources/add)", is: at("api/gather/sources/add", "POST"),
+    replies: start("add_onedrive_dates", "add_onedrive_folder") },
+  { route: "a Google Picker session (POST /api/gather/google/session)", is: at("api/gather/google/session", "POST"),
+    replies: start("google_session", "google_sign_in_again") },
+  { route: "a drop link made (POST /api/drop/make)", is: at("api/drop/make", "POST"), replies: start("drop_make") },
 ];
 
 /**

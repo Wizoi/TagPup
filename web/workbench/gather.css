@@ -204,3 +204,47 @@
     flex-direction: column;
     gap: 2px;
 }
+
+/* A new gathering (gather-new.js) and Add source (gather-add.js, gather-drop.js). */
+.gather-new {
+    max-width: 640px;
+}
+
+.gather-field-row {
+    display: flex;
+    gap: 8px;
+}
+
+.gather-field-row input {
+    flex: 1;
+}
+
+.gather-check {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.gather-add {
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gather-add-choices button[aria-pressed="true"] {
+    border-color: var(--accent);
+}
+
+.gather-browse-folders {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    columns: 2;
+}
+
+.gather-takeout-parts {
+    width: 100%;
+}

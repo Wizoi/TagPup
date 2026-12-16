@@ -83,20 +83,29 @@ function addressOf(link) {
         .catch(err => ({ error: failureSaid(err, 'Its address could not be read.') }));
 }
 
+/**
+ * `value` in a field to read, with Copy: `tell(sentence)` says it was copied ("The link is copied."), or, where the
+ * browser refuses the clipboard, to press Ctrl+C on it, selected. `noun` names it; `label` the field. The share sheet's
+ * address and the Gather view's drop link, passcode and Google search (web/workbench/gather-add.js, gather-drop.js).
+ */
+export function copyRow(value, { label, noun, tell: told }) {
+    const field = buildElement('input', { className: 'share-address', attrs: { type: 'text', readonly: true, value, 'aria-label': label } });
+    const copy = sheetButton('Copy', () => {
+        field.select();
+        const copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(value) : Promise.reject(new Error('none'));
+        copied.then(() => told(`The ${noun} is copied.`), () => told(`Press Ctrl+C to copy the selected ${noun}.`));
+    }, true);
+    return buildElement('div', { className: 'share-address-row' }, [field, copy]);
+}
+
 /** The link's address with Copy and its QR code (the public door's address only), or why there is none. */
 function addressBox(made) {
     if (made.error) return buildElement('p', { className: 'share-note', text: made.error });
     const address = made.address || made.path;
-    const field = buildElement('input', { className: 'share-address', attrs: { type: 'text', readonly: true, value: address, 'aria-label': 'The link' } });
-    const copy = sheetButton('Copy', () => {
-        field.select();
-        const copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(address) : Promise.reject(new Error('none'));
-        copied.then(() => tell('The link is copied.'), () => tell('Press Ctrl+C to copy the selected link.'));
-    }, true);
     const code = made.address ? qrSvg(made.address, 'QR code of the link') : null;
     return buildElement('div', { className: 'share-made' }, [
         buildElement('p', { text: 'Give this address to the people you share with.' }),
-        buildElement('div', { className: 'share-address-row' }, [field, copy]),
+        copyRow(address, { label: 'The link', noun: 'link', tell }),
         code ? buildElement('figure', { className: 'share-qr' }, [code, buildElement('figcaption', { text: 'Scan to open' })]) : null,
         made.note ? buildElement('p', { className: 'share-note', text: made.note }) : null]);
 }

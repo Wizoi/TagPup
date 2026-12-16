@@ -159,6 +159,8 @@ export const btnShowInLibrary = document.getElementById('btn-show-in-library');
 export const btnCollectFolder = document.getElementById('btn-collect-folder');
 // A folder's Publish as album, in the Actions menu (collections-add.js; offered by verbs.js).
 export const btnPublishFolder = document.getElementById('btn-publish-folder');
+// A folder's Gather photos for this folder, in the Actions menu (gather-folder.js; offered by verbs.js).
+export const btnGatherFolder = document.getElementById('btn-gather-folder');
 export const libraryStripSync = document.getElementById('library-strip-sync');
 // Its button (the icon and the date last synced) and the sentence it shows (sync-state.js).
 export const btnSyncState = document.getElementById('btn-sync-state');

@@ -512,7 +512,7 @@ describe("reviewing a gathering on the desktop", () => {
     const ctx = await gatherPage(t, server);
     const sources = () => ctx.document.querySelector(".gather-sources").textContent;
     assert.match(sources(), /Google Photos, from Wren Ashby: Stopped\. 12 taken in, 3 sent before\. Google's links ran out: pick the rest again\./);
-    assert.match(sources(), /OneDrive: Done\. 5 taken in, 1 could not be read\./);
+    assert.match(sources(), /OneDrive · photos from these dates: Done\. 5 taken in, 1 could not be read\./);
     const fetchAgain = () => [...ctx.document.querySelectorAll(".gather-sources-part button")].find((b) => b.textContent === "Fetch again");
     click(ctx.window, fetchAgain());
     click(ctx.window, fetchAgain());
