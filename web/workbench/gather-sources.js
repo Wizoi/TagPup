@@ -31,13 +31,20 @@ export function sizeSaid(bytes) {
     return unit ? `${size.toFixed(1)} ${units[unit]}` : `${size} bytes`;
 }
 
+/** What a source reads: OneDrive's by the gathering's dates or a folder (`folder_name`, '' by the dates); else its name. */
+function sourceName(source) {
+    const name = SOURCE_NAMES[source.source] || source.source;
+    if (source.source !== 'onedrive') return name;
+    return `${name} · ${source.folder_name ? `folder ${source.folder_name}` : 'photos from these dates'}`;
+}
+
 /** A source of `gathering` in a line: "Google Photos, from Wren Ashby: Stopped. 12 taken in, 3 sent before. <why>" */
 function sourceLine(source, gathering) {
     const sender = (gathering.contributors || []).find(each => each.source === source.source && (each.account_id || 0) === source.account_id);
     const counts = [`${source.fetched.toLocaleString()} taken in`, source.seen ? `${source.seen.toLocaleString()} sent before` : '',
         source.failed ? `${source.failed.toLocaleString()} could not be read` : ''].filter(Boolean).join(', ');
     return buildElement('li', { className: `gather-source gather-source-${source.state}` }, [
-        `${SOURCE_NAMES[source.source] || source.source}${sender ? `, from ${sender.display_name}` : ''}: `,
+        `${sourceName(source)}${sender ? `, from ${sender.display_name}` : ''}: `,
         buildElement('strong', { text: STATE_WORDS[source.state] || source.state }), `. ${counts}.`,
         source.said ? buildElement('span', { className: 'gather-source-said', text: ` ${source.said}` }) : null,
     ]);

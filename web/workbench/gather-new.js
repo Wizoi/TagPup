@@ -9,7 +9,7 @@
  * the event folder (typed, one of the library's folders offered as it is typed, or Browse... at this PC; or none, a
  * backfill), the start and end, and the time zone (the browser's). The start and end come from the folder's photos'
  * Date Taken (the selection tally's `taken` of the folder's own photos): the first day's start to the last day's end, in
- * the zone, until the owner types a date. Create asks again whether the folder has a gathering not finished (the form
+ * the zone, until the owner types a date; a span of more than SPAN_CHECKED_DAYS days is said under them, to check. Create asks again whether the folder has a gathering not finished (the form
  * may have stood open while another tab made one) and opens it, else makes one and opens it, its Add source panel shown
  * (gather-add.js); Create is held while it is answered, so a double click makes one; a refusal is the server's sentence.
  * A reply to a read asked before the last, or after the form was left, is dropped.
@@ -33,6 +33,9 @@ export function wallOf(ms, zone) {
 }
 
 const asUtc = wall => Date.parse(`${wall}Z`);
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A folder whose photos span more days than this is said under the dates: an event is a few days (plan, S3). */
+const SPAN_CHECKED_DAYS = 3;
 
 /** The instant whose wall clock in `zone` is `wall` ("2026-07-12T00:00", seconds optional), as the server takes it: "...Z". */
 export function instantOf(wall, zone) {
@@ -88,6 +91,10 @@ function readSpan(form, folder) {
         form.parts.start.value = `${first}T00:00`;
         form.parts.end.value = `${last || first}T23:59`;
         say(form, '');
+        const days = Math.round((Date.parse(last || first) - Date.parse(first)) / DAY_MS) + 1;
+        const shownDay = day => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC', dateStyle: 'medium' });
+        form.parts.span.textContent = days > SPAN_CHECKED_DAYS
+            ? `This folder's photos span ${days.toLocaleString()} days (from ${shownDay(first)} to ${shownDay(last || first)}): check the dates.` : '';
     }, err => {
         if (shown(form) && read === form.spanReads) say(form, failureSaid(err, "The folder's dates could not be read: type the start and end."), true);
     });
@@ -155,6 +162,7 @@ function drawForm(main, form, folder) {
         end: input({ type: 'datetime-local', 'aria-label': 'End' }),
         zone: input({ type: 'text', list: 'gather-new-zones', value: browserZone(), 'aria-label': 'Time zone' }),
         status: buildElement('p', { className: 'gather-status-line', attrs: { role: 'status' } }),
+        span: buildElement('p', { className: 'gather-muted gather-span' }),
         create: buildElement('button', { className: 'btn btn-primary', text: 'Create', attrs: { type: 'button' } }),
     };
     form.parts = parts;
@@ -178,7 +186,7 @@ function drawForm(main, form, folder) {
             + 'a Takeout and guests into one review, then file the keepers into its folder.' }),
         field('Event folder', buildElement('span', { className: 'gather-field-row' }, [parts.folder, browse, parts.folders])),
         buildElement('label', { className: 'gather-check' }, [parts.backfill, ' No folder: a backfill, filed into folders later']),
-        field('From', parts.start), field('To', parts.end),
+        field('From', parts.start), field('To', parts.end), parts.span,
         field('Time zone', buildElement('span', {}, [parts.zone, buildElement('datalist', { attrs: { id: 'gather-new-zones' } },
             zones.map(zone => buildElement('option', { attrs: { value: zone } })))])),
         buildElement('div', { className: 'gather-toolbar' }, [parts.create]),

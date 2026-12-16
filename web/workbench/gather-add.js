@@ -15,7 +15,11 @@
  * signing in again is offered no button, the same way pointed to. A connection the service turned away meanwhile is
  * answered 409 with `sign_in_again` (never 401: that is TagPup's own sign-out, api.js): its sentence is said with the
  * same way to Settings, and the accounts are read again. The picker opens at its address's `/autoclose`, so Google's tab
- * closes once the picks are done.
+ * closes once the picks are done. Google's picks come in only once the person presses Done there, so the page asks
+ * Fetch again every `poll_after` seconds while that source waits (its state `waiting`: the fetch said Google has not
+ * finished the picks), and stops once it is fetched, done or stopped, the gathering is left or finished, or
+ * PICKING_MOST_MS has passed (Google's session lasts no longer). A gathering left before the session is answered closes
+ * the tab opened for it.
  *
  * Drawn once a gathering is opened, not at each read of it (it is read every few seconds while fetched), so a folder
  * browsed or a link made stays. One request at a time; a press while one is out is told to wait. A reply for another
@@ -31,6 +35,8 @@ import { state } from './state.js';
 const CHOICES = Object.freeze([['google', 'Google Photos'], ['onedrive', 'OneDrive'], ['takeout', 'Google Takeout'], ['drop', 'Guest drop link']]);
 const SERVICE_OF = Object.freeze({ google: 'google', onedrive: 'microsoft' });
 const SETTINGS = '#settings';
+/** How long the page keeps asking for Google's picks: a picking session lasts about this long. */
+export const PICKING_MOST_MS = 30 * 60 * 1000;
 
 /** api.answered, and a connection to sign in again (409 `sign_in_again`) marked `signIn` on the rejection. */
 function answered(res) {
@@ -137,19 +143,42 @@ function pickFromGoogle(panel, account) {
     const tab = window.open('', '_blank');
     if (tab) tab.opener = null;
     oneAtATime(panel, () => send('/api/gather/google/session', { gathering: panel.gathering, account: account.id })
-        .then(({ picker_uri: picker }) => {
+        .then(({ picker_uri: picker, poll_after: every }) => {
+            if (!current(panel)) {
+                if (tab) tab.close();
+                return null;
+            }
             const uri = `${picker.replace(/\/$/, '')}/autoclose`;
             if (tab) tab.location.href = uri;
-            if (!current(panel)) return null;
             replaceContent(panel.parts.after, tab ? null : buildElement('p', {}, ['The browser held the tab back: ',
                 buildElement('a', { text: "open Google's picker", attrs: { href: uri, target: '_blank', rel: 'noopener' } }), '.']));
-            sayAdding(panel, 'Pick your photos in the Google tab, then press Done there. They are fetched once you have.');
-            return send('/api/gather/fetch', { id: panel.gathering }).then(() => panel.hooks.reread(),
-                err => sayAdding(panel, failureSaid(err, 'The fetch did not start: press Fetch again once you have picked.'), true));
+            sayAdding(panel, "Pick your photos in Google's tab and press Done. They come in here by themselves.");
+            return askForPicks(panel, account.id, Date.now() + PICKING_MOST_MS, Math.max(1, every || 5) * 1000);
         }, err => {
             if (tab) tab.close();
             return refused(panel, err, "The server did not answer: Google's picker was not opened.");
         }));
+}
+
+/**
+ * Fetch again, read the gathering, and ask again after `wait` ms while the account's Google source still waits for the
+ * picks, the panel is shown, the gathering not finished and `until` not passed.
+ */
+function askForPicks(panel, accountId, until, wait) {
+    return send('/api/gather/fetch', { id: panel.gathering }).then(() => panel.hooks.reread()).then(() => {
+        const shown = state.gather.gathering;
+        if (!current(panel) || !shown || shown.finished_at) return;
+        const source = (shown.added || []).find(each => each.source === 'google_picker' && each.account_id === accountId);
+        if (!source || source.state !== 'waiting') return;
+        if (Date.now() + wait > until) {
+            sayAdding(panel, "Google's picking time ran out: press Pick in Google Photos to pick again.", true);
+            return;
+        }
+        clearTimeout(panel.picking);
+        panel.picking = setTimeout(() => {
+            if (current(panel)) askForPicks(panel, accountId, until, wait);
+        }, wait);
+    }, err => sayAdding(panel, failureSaid(err, 'The fetch did not start: press Fetch again once you have picked.'), true));
 }
 
 function googlePart(panel, account) {
