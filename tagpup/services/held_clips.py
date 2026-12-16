@@ -39,7 +39,8 @@ made of it kept. Interrupted part-way (the server closed, an update), what was m
 the poster renamed into place whole, the copy converted into a temp beside its name (clip_convert.temp_of) and renamed
 into place once verified; a temp a crash left is removed by the next making of that clip, or with the held file. After a
 restart the first ask finds the poster and the copy on the disk and makes only what is missing. Conversions run one at a
-time in the process (CONVERSIONS; each uses every core), posters as many as thumbs lets. The making is of this process:
+time in the process (CONVERSIONS; each uses every core), posters as many as thumbs lets, and the reads of what a clip
+holds (video_frames.streams) STREAMS_AT_ONCE: a review of a Picker session's many clips starts no more ffprobes. The making is of this process:
 the server answers the review; a second process asking for the same clip at once finds the temp claimed and says so.
 An update's drain stops every making under way (stop_all: as a release does, through its reading's stop) and waits for
 it to end (running, tagpup.web.lifecycle); a making so stopped keeps its poster when it made one whole, says STOPPED,
@@ -58,6 +59,8 @@ CONVERSIONS = 1
 #: The makings of finished clips remembered, at most (a Picker session brings up to 2,000 items).
 MOST_KEPT = 4000
 MAKING_THREAD = "held clip"
+#: Reads of what a held clip holds (video_frames.streams) at once in this process.
+STREAMS_AT_ONCE = 2
 
 NOT_HELD = "This video is no longer held: it was imported or let go."
 CONVERTED_ELSEWHERE = "This video is being converted by another TagPup just now: ask again in a moment."
@@ -109,6 +112,7 @@ class _Making:
 _lock = threading.Lock()
 _makings = {}   # paths.key of the held file: its _Making, the newest last
 _turns = threading.BoundedSemaphore(CONVERSIONS)
+_streams_turns = threading.BoundedSemaphore(STREAMS_AT_ONCE)
 
 
 def ask(folder, name, extension, find_ffmpeg, wait=None):
@@ -177,7 +181,13 @@ def _make(folder, name, extension, tools, making):
 
 def _made(folder, name, extension, tools, making, stop):
     source = holding.path_of(folder, name)
-    streams = video_frames.streams(tools, source, stop=stop)
+    while not _streams_turns.acquire(timeout=video_frames.STOP_POLL):
+        if stop.is_set():
+            return
+    try:
+        streams = video_frames.streams(tools, source, stop=stop)
+    finally:
+        _streams_turns.release()
     if streams.problem:
         making.problem, making.again = streams.problem, streams.whose != video_frames.THE_FILE
         return

@@ -262,6 +262,33 @@ class AnUpdateWhileAHeldClipConverts(HeldClips):
         self.assertTrue(again.converted)
 
 
+class ManyClipsAskedAtOnce(HeldClips):
+
+    def test_their_streams_are_read_a_few_at_a_time(self):
+        candidates = [self.take_in(self.sent_clip("VID_02%02d.mp4" % number, MP4[:-1] + ["-metadata", "title=%d" % number,
+                                                                                         "-shortest"]))
+                      for number in range(5)]
+        real, lock, now, most = video_frames.streams, threading.Lock(), [0], [0]
+
+        def counted(*args, **kwargs):
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            try:
+                time.sleep(0.3)
+                return real(*args, **kwargs)
+            finally:
+                with lock:
+                    now[0] -= 1
+        with mock.patch.object(video_frames, "streams", side_effect=counted):
+            for candidate in candidates:
+                self.ask(candidate, ".mp4", wait=None)
+            answers = [self.ask(candidate, ".mp4") for candidate in candidates]
+
+        self.assertEqual([None] * 5, [answer.problem for answer in answers])
+        self.assertEqual(held_clips.STREAMS_AT_ONCE, most[0])
+
+
 class AMomentsProblem(HeldClips):
 
     def test_no_room_is_said_and_the_next_ask_converts_once_there_is(self):
