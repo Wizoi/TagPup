@@ -41,6 +41,9 @@ into place once verified; a temp a crash left is removed by the next making of t
 restart the first ask finds the poster and the copy on the disk and makes only what is missing. Conversions run one at a
 time in the process (CONVERSIONS; each uses every core), posters as many as thumbs lets. The making is of this process:
 the server answers the review; a second process asking for the same clip at once finds the temp claimed and says so.
+An update's drain stops every making under way (stop_all: as a release does, through its reading's stop) and waits for
+it to end (running, tagpup.web.lifecycle); a making so stopped keeps its poster when it made one whole, says STOPPED,
+and is made again at the next ask.
 """
 import os
 import threading
@@ -65,6 +68,7 @@ def _not_converted(problem):
     """NOT_CONVERTED of `problem`, a clause of clip_convert's, said once (its own full stop dropped)."""
     return NOT_CONVERTED % problem.rstrip(".")
 NO_POSTER = "No picture of this video could be made: %s"
+STOPPED = "This video was not made ready: TagPup was updating. Ask again."
 
 
 class HeldClip(NamedTuple):
@@ -88,6 +92,8 @@ class _Making:
         self.converted = False
         self.problem = None
         self.again = False   # its problem is the moment's: the next ask makes it again (the module)
+        self.stop = None     # its reading's stop (holding.reading), while it reads
+        self.halted = False  # stopped by an update's drain (stop_all), not by a release
 
     def kept(self):
         """Is what it made still there (not released since)? A problem the file's is kept as said."""
@@ -127,6 +133,23 @@ def ask(folder, name, extension, find_ffmpeg, wait=None):
     return making.answer()
 
 
+def running():
+    """How many makings run in this process (the update's drain waits for them, tagpup.web.lifecycle)."""
+    with _lock:
+        return sum(1 for making in _makings.values() if making.thread.is_alive())
+
+
+def stop_all():
+    """Stop every making under way (an update's drain): each ends soon after, said STOPPED. How many were asked."""
+    with _lock:
+        under_way = [making for making in _makings.values() if making.thread.is_alive()]
+        for making in under_way:
+            making.halted = True
+            if making.stop is not None:
+                making.stop.set()
+    return len(under_way)
+
+
 def _make(folder, name, extension, tools, making):
     """The making of `making`: the clip's streams read, its poster made, its playable answer found or converted."""
     try:
@@ -134,8 +157,16 @@ def _make(folder, name, extension, tools, making):
             if stop is None:   # the same bytes may be held again: a later ask looks again
                 making.problem, making.again = NOT_HELD, True
                 return
+            with _lock:
+                making.stop = stop
+                if making.halted:   # a drain asked before its reading began
+                    stop.set()
             _made(folder, name, extension, tools, making, stop)
-            if stop.is_set():   # released meanwhile: what it made is removed with it
+            if stop.is_set() and making.halted:   # an update: a poster made whole is kept
+                making.playable = making.media_type = None
+                making.converted = False
+                making.problem, making.again = STOPPED, True
+            elif stop.is_set():   # released meanwhile: what it made is removed with it
                 making.poster = making.playable = making.media_type = None
                 making.problem, making.again = NOT_HELD, True
     except Exception as problem:   # told at the next ask, which makes it again

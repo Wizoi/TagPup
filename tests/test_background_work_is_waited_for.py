@@ -37,10 +37,6 @@ NOT_WAITED_FOR = {
     "tagpup.services.albums": "Picked for you's prompt thread (_make_prompt_later) makes one text vector and writes only the "
                               "home's prompt vectors file, whole or not at all (tagpup.store.prompt_vectors); cut by the "
                               "process's end it keeps nothing, and the next ask makes it again",
-    "tagpup.services.held_clips": "a held clip's poster and playable copy (event gathering, F8) are written only into the "
-                                  "holding area's made/, whole or not at all (the poster renamed whole, the copy renamed "
-                                  "once verified); cut by the process's end it keeps nothing half made, a temp left is "
-                                  "removed by the next making, and the next ask makes it again; never a library or a photo",
 }
 
 #: Modules whose work `under_way` reads from the runtime it is handed, not by calling the module: {module: (the argument of

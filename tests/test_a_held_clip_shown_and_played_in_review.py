@@ -2,7 +2,7 @@
 HEVC .MOV and an .MP4 show a poster and play as they are; a camera's .MOV whose picture no browser plays is converted
 into the holding area, never the event folder, and the import copies the original; a clip cut short is said once and
 not read again at every ask; a server stopped mid-conversion leaves no ffmpeg behind, and the next process converts
-the clip again; a moment's problem (no room, a temp another process holds, a file let go and sent again)
+the clip again, and an update's drain stops a making and waits for it; a moment's problem (no room, a temp another process holds, a file let go and sent again)
 is said once and made again at the next ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
 leaves nothing made of it; a read that does not stop in time holds no arrival behind its release, the held file left
 until its next release. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
@@ -24,9 +24,11 @@ import test_gathered_files_imported_into_the_event_folder as gathered  # noqa: E
 from test_a_clip_patched_in_place import TOOLS  # noqa: E402
 
 from tagpup.core import processes  # noqa: E402
+from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.files import clip_convert, holding, thumbs, video_frames  # noqa: E402
 from tagpup.services import gather_import, held_clips  # noqa: E402
 from tagpup.store import gather  # noqa: E402
+from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
 #: Seconds a test waits for a making, at most.
 WAIT = 120
@@ -215,6 +217,32 @@ class AServerStoppedMidConversion(HeldClips):
         self.assertIsNone(held.problem)
         self.assertTrue(held.converted)
         self.assertEqual(sorted(name + suffix for suffix in (holding.PLAYABLE, holding.POSTER)), self.made())
+
+
+class AnUpdateWhileAHeldClipConverts(HeldClips):
+
+    def test_the_drain_stops_its_ffmpeg_waits_for_it_and_the_next_ask_converts_it(self):
+        candidate = self.take_in(self.sent_clip("MVI_0107.MOV", camera(30, "1280x720")))
+        lifecycle = Lifecycle(version="v", launcher_token="a-token", runtime=Runtime())
+        started, ended = threading.Event(), []
+        real = clip_convert.convert
+
+        def converting(*args, **kwargs):
+            started.set()
+            ended.append(real(*args, **kwargs))
+            return ended[-1]
+        with mock.patch.object(clip_convert, "convert", side_effect=converting):
+            self.ask(candidate, ".MOV", wait=None)
+            self.assertTrue(started.wait(WAIT))
+            drained = lifecycle.drain(30, 0, lease=60)
+            self.assertEqual([clip_convert.STOPPED], ended, "stopped and waited for before the drain answered")
+            lifecycle.resume()
+
+        self.assertEqual({"drained": True}, drained)
+        self.assertEqual([self.held_name(candidate) + holding.POSTER], self.made(), "its poster kept, no temp left")
+        again = self.ask(candidate, ".MOV")
+        self.assertIsNone(again.problem)
+        self.assertTrue(again.converted)
 
 
 class AMomentsProblem(HeldClips):
