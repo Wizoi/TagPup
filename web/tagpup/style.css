@@ -3381,7 +3381,6 @@ body.recent-open .app-content { display: none; }
 
 /* The look is Home's (today.css: the page is a .today-page, its stage, pills, chips, cloud and prints Today's classes);
    here only what a folder adds. */
-.recent-words { pointer-events: auto; }
 .recent-stage-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .recent-stage-actions .today-pill { height: 32px; }
 /* The collage beside the cover: its next picks, taped prints down the right. */
