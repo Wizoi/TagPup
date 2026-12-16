@@ -14,8 +14,8 @@ it, to go on from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept or rea
 the disk (NO_ROOM, its part kept): sent again.
 
 - GET /s/<token>/drop: the guest's page (web/share/drop.html, drop.js; docs/plans/event-gathering.md, D2), the same
-  for every link, a live link's alone: a token no link has and a link closed or past its date are the same plain 404
-  (share_routes.plain_refusal), past the unknown tokens' limit 429.
+  for every link: 200 for a live link, 410 for one closed or past its date (the page says it ended, as the viewer's
+  does); a token no link has is the plain 404 (share_routes.plain_refusal), past the unknown tokens' limit 429.
 - GET /s/<token>/drop/data: {passcode: true, closes_at, chunk, most_bytes}, no pass asked.
 - POST /s/<token>/drop/passcode {passcode}: its pass added to the browser's (share_routes.PASS_COOKIE).
 - POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
@@ -33,8 +33,8 @@ for it, given once),
 from flask import Blueprint, jsonify, request
 
 from tagpup import config as tagpup_config
-from tagpup.core.result import NotFound, Refused
-from tagpup.services import link_tokens, share_links
+from tagpup.core.result import Refused
+from tagpup.services import share_links
 from tagpup.services.sources import drop
 from tagpup.web import responses, share_routes
 
@@ -85,12 +85,14 @@ def _body():
 
 @public.get("/s/<token>/drop")
 def drop_page(token):
-    """The guest's page, for a live link alone: a closed one's is the 404 an unknown token's is, a guest told nothing
-    of a link they cannot use."""
+    """The guest's page: 200 for a live link, 410 for one closed or past its date (the page, asking its data, says the
+    link ended: ask for a new one), as share_routes.shared answers the viewer's."""
     try:
         _link(token, unlocked=False)
+    except share_links.Ended:
+        return share_routes.page(PAGE, 410)
     except _REFUSED as why:
-        return share_routes.plain_refusal(NotFound(link_tokens.NO_SUCH) if isinstance(why, share_links.Ended) else why)
+        return share_routes.plain_refusal(why)
     return share_routes.page(PAGE)
 
 

@@ -235,13 +235,14 @@ test('an upload removed after an idle quarter hour is begun again, and a pass a 
     assert.equal(server.asked.filter(asked => asked.startsWith('POST upload')).length, 2, 'begun twice');
 });
 
-test('a closed link opened says so, and nothing is asked of it', async (t) => {
+test('a closed link opened says it ended and to ask for a new one, and nothing more is asked of it', async (t) => {
     const server = new DropServer();
     server.closed = true;
     const window = await openedPage(t, server);
     const $ = id => window.document.getElementById(id);
     assert.equal($('drop-ended').hidden, false);
-    assert.equal($('drop-ended-title').textContent, 'This link has closed');
+    assert.equal($('drop-ended-title').textContent, 'This link has ended');
+    assert.equal($('drop-ended-said').textContent, 'This link has ended: ask the person who shared it for a new one.');
     assert.equal($('drop-passcode').hidden, true);
     assert.deepEqual(server.asked, ['GET data']);
 });

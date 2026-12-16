@@ -40,6 +40,7 @@ export const WAITING = 'Waiting to be sent.';
 export const SENT = 'Sent.';
 export const CLOSED = 'This link has closed: ask the person who shared it.';
 export const GONE = 'This link no longer opens: ask the person who shared it for the new one.';
+export const ENDED = 'This link has ended: ask the person who shared it for a new one.';
 export const NOT_SENT_CLOSED = 'Not sent: the link closed.';
 export const COULD_NOT = 'This file could not be sent. Try it again.';
 const PASS_AGAIN = 'Waiting for the passcode.';
@@ -453,7 +454,7 @@ function start() {
             ended('This link cannot be reached', 'Check the connection and open the link again.');
             return;
         }
-        if (reply.status === 410) return close(CLOSED);
+        if (reply.status === 410) return ended('This link has ended', ENDED);   // the page itself answered 410
         if (reply.status !== 200) return close(GONE);
         chunkSize = reply.told.chunk;
         const closes = new Date(reply.told.closes_at);

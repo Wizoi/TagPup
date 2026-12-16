@@ -14,7 +14,7 @@ good for its own link alone. The page is the same for every link
 and shows it ended.
 Each refusal is plain text, its status's one sentence (SAID), never the service's: a token no link has is 404, one that
 ended 410; 30 unknown tokens from one address in 10 minutes refuse that address further unknown tokens for 15 minutes,
-and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS and `Cache-Control:
+and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS, auth.HARDENING (at this PC's door too) and `Cache-Control:
 private, no-store`, but a picture `private, max-age=3600`, so no cache between keeps it and a copied address dies with the link. The token is never logged:
 `as_logged` is what the requests log writes for a path.
 
@@ -128,10 +128,11 @@ def _link(token, unlocked=True):
 
 @public.after_app_request
 def _dressed(response):
-    """Every answer under /s/, a refusal or a 404 of Flask's own as much as a picture, carries SHARE_HEADERS, and is kept
-    by nothing unless it says otherwise (a picture)."""
+    """Every answer under /s/, a refusal or a 404 of Flask's own as much as a picture, carries SHARE_HEADERS and the
+    remote door's auth.HARDENING (its policy and never in a frame) at this PC's door too, where the owner previews a
+    link, and is kept by nothing unless it says otherwise (a picture)."""
     if request.path.startswith(PREFIX):
-        for name, value in SHARE_HEADERS:
+        for name, value in SHARE_HEADERS + auth.HARDENING:
             response.headers[name] = value
         response.headers.setdefault("Cache-Control", responses.KEPT_BY_NOTHING)
     return response
