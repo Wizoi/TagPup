@@ -2,7 +2,7 @@
 HEVC .MOV and an .MP4 show a poster and play as they are; a camera's .MOV whose picture no browser plays is converted
 into the holding area, never the event folder, and the import copies the original; a clip cut short, and one whose
 converted copy does not check out, is said once and not read or converted again at every ask; a server stopped mid-conversion leaves no ffmpeg behind, and the next process converts
-the clip again, and an update's drain stops a making and waits for it; a moment's problem (no room, a temp another process holds, a file let go and sent again)
+the clip again, and an update's drain stops a making and waits for it, one asked while it drains making nothing; a moment's problem (no room, a temp another process holds, a file let go and sent again)
 is said once and made again at the next ask; two asks at once make one conversion; a clip let go while it converts stops its ffmpeg and
 leaves nothing made of it; a read that does not stop in time holds no arrival behind its release, the held file left
 until its next release. Real clips made by the machine's ffmpeg, taken in through gather_import.take_in, in a home of
@@ -74,6 +74,7 @@ class HeldClips(gathered.AGathering):
     def setUp(self):
         super().setUp()
         self.holding = gather_import.holding_folder(self.gather_path)
+        held_clips.reopen()   # a test that drained a server in this process leaves the makings halted
 
     def sent_clip(self, name, arguments):
         os.makedirs(self.sources, exist_ok=True)
@@ -286,6 +287,33 @@ class ACopyThatDoesNotCheckOut(HeldClips):
         self.assertEqual(first, again)
         self.assertEqual(1, converting.call_count, "a file's problem is not converted again at every ask")
         self.assertEqual([self.held_name(candidate) + holding.POSTER], self.made(), "its poster kept, no temp left")
+
+
+class AnAskWhileAnUpdateDrains(HeldClips):
+
+    def test_it_makes_nothing_and_the_drain_ends(self):
+        candidate = self.take_in(self.sent_clip("MVI_0111.MOV", camera(2)))
+        lifecycle = Lifecycle(version="v", launcher_token="a-token", runtime=Runtime())
+        request = threading.get_ident()
+        self.assertTrue(lifecycle._enter(False, request), "a request in flight, which the drain waits for")
+        drained = []
+        draining = threading.Thread(target=lambda: drained.append(lifecycle.drain(30, 0, lease=60)))
+        draining.start()
+        try:
+            wait_until(lambda: lifecycle._closed, WAIT, 0.05, "the drain to close the server")
+            during = self.ask(candidate, ".MOV")   # the request in flight asks for the clip
+        finally:
+            lifecycle._leave(request)
+            draining.join(WAIT)
+        lifecycle.resume()
+
+        self.assertEqual((held_clips.STOPPED, None, None, False),
+                         (during.problem, during.poster, during.playable, during.under_way))
+        self.assertEqual([], self.made(), "nothing made while the drain held")
+        self.assertEqual([{"drained": True}], drained)
+        after = self.ask(candidate, ".MOV")
+        self.assertIsNone(after.problem)
+        self.assertTrue(after.converted)
 
 
 class ManyClipsAskedAtOnce(HeldClips):

@@ -47,7 +47,9 @@ holds (video_frames.streams) STREAMS_AT_ONCE: a review of a Picker session's man
 the server answers the review; a second process asking for the same clip at once finds the temp claimed and says so.
 An update's drain stops every making under way (stop_all: as a release does, through its reading's stop) and waits for
 it to end (running, tagpup.web.lifecycle); a making so stopped keeps its poster when it made one whole, says STOPPED,
-and is made again at the next ask.
+and is made again at the next ask. The halt holds until the server takes work again (reopen): a making asked meanwhile
+(a request in flight while the drain waits) makes nothing and says STOPPED at once, so the drain never waits behind a
+conversion it did not stop.
 """
 import os
 import threading
@@ -113,6 +115,7 @@ class _Making:
 _lock = threading.Lock()
 _makings = {}   # paths.key of the held file: its _Making, the newest last
 _streams_turns = threading.BoundedSemaphore(STREAMS_AT_ONCE)
+_halted = False   # an update's drain stopped every making (stop_all), until the server takes work again (reopen)
 
 
 def ask(folder, name, extension, find_ffmpeg, wait=None):
@@ -160,14 +163,24 @@ def running():
 
 
 def stop_all():
-    """Stop every making under way (an update's drain): each ends soon after, said STOPPED. How many were asked."""
+    """Stop every making under way (an update's drain): each ends soon after, said STOPPED; and every making begun until
+    reopen says STOPPED at once, making nothing. How many under way were asked."""
+    global _halted
     with _lock:
+        _halted = True
         under_way = [making for making in _makings.values() if making.thread.is_alive()]
         for making in under_way:
             making.halted = True
             if making.stop is not None:
                 making.stop.set()
     return len(under_way)
+
+
+def reopen():
+    """The server takes work again (a drain given up, tagpup.web.lifecycle): makings begin as usual."""
+    global _halted
+    with _lock:
+        _halted = False
 
 
 def _make(folder, name, extension, tools, making):
@@ -179,8 +192,10 @@ def _make(folder, name, extension, tools, making):
                 return
             with _lock:
                 making.stop = stop
-                if making.halted:   # a drain asked before its reading began
-                    stop.set()
+                making.halted = making.halted or _halted   # a drain asked before its reading began, or holds
+            if making.halted:   # nothing made: the drain waits for no making it did not stop
+                making.problem, making.again = STOPPED, True
+                return
             _made(folder, name, extension, tools, making, stop)
             if stop.is_set() and making.halted:   # an update: a poster made whole is kept
                 making.playable = making.media_type = None

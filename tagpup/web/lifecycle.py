@@ -18,7 +18,8 @@ moves it onto the new version only once the drain says it is done:
   among them -- are let finish. A batch of photo files (tagpup.services.batches) is asked to
   stop: it ends after its chunk, what it wrote applied and in History, and is started again
   by the person; one that waited is never begun. So is a held clip made ready for the review
-  (tagpup.services.held_clips): its ffmpeg stopped, made again at the next ask.
+  (tagpup.services.held_clips): its ffmpeg stopped, made again at the next ask; one asked while the drain waits makes
+  nothing until the server takes work again.
 - When nothing is in flight and nothing runs, it is drained, and the launcher stops it.
   When the deadline passes first, it takes work again, and says what it waited for.
 
@@ -365,6 +366,7 @@ class Lifecycle:
 
     def _reopen(self):
         batches.reopen()
+        held_clips.reopen()
         self._closed = False
         self._drained_at = None
         self._changed.notify_all()
