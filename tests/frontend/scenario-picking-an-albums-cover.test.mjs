@@ -36,7 +36,7 @@ async function open(t, { opened = DRAFT, suggest = () => ({ ...PICKS, scored: 4,
     .on("/api/albums/publish", { id: 1, changed: 3, published: true })
     .on(/\/api\/albums(\?|$)/, { shelves: [], more: [], drafts: [] })
     .on("/api/library/cards", (url) => ({ cards: asked(url, "ids").split(",").map(Number).map(card) }));
-  const before = (window) => window.localStorage.setItem("tagpup.library", "birch-lane");
+  const before = (window) => { window.localStorage.setItem("tagpup.library", "birch-lane"); window.localStorage.setItem("tagpup.albums", "shown"); };
   const ctx = await loadApp("tagpup", { t, url: "http://localhost:8090/birch-lane/#albums?album=1&edit", server, before });
   await flush(ctx.window, 10);
   const editor = ctx.document.getElementById("album-editor");

@@ -14,6 +14,7 @@ import { icon } from './common/icons.js';
 import { libraryOfThePage } from './common/library.js';
 import { showHash } from './common/rail.js';
 import { closeSlideshow } from './common/slideshow.js';
+import { albumsShown } from './common/features.js';
 import { ruleProblem } from './common/validate.js';
 import { state } from './state.js';
 import { titleBack, titleOver } from './page-title.js';
@@ -180,6 +181,7 @@ function followAddress() {
 }
 
 export function wireAlbums() {
+    if (!albumsShown()) return;   // hidden (web/common/features.js): `#albums` opens nothing, the page stays hidden
     albumsById('album-more').addEventListener('click', showMoreOfAlbum);
     wireAlbumEditor();
     window.addEventListener('hashchange', followAddress);

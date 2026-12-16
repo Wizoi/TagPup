@@ -74,15 +74,15 @@ async function phone(t, url = PHONE_PAGE) {
 afterEach(() => closeAllApps());
 
 describe("moving between the tabs of the phone page", () => {
-  test("a page on a library opens on Today: the bar of five, Albums first, Today lit; All photos opens the Grid newest first, Library lit, its Filter chip the sheet", async (t) => {
+  test("a page on a library opens on Today: the bar of four, Today first and lit; All photos opens the Grid newest first, Library lit, its Filter chip the sheet", async (t) => {
     const ctx = await phone(t);
     const sheetOpen = () => !el(ctx, "filter-sheet").classList.contains("hidden");
 
     assert.deepEqual(shown(ctx), ["today"]);
     assert.ok(barShown(ctx));
     assert.deepEqual([...ctx.document.querySelectorAll("#tabs [data-tab]")].map((b) => b.textContent),
-      ["Albums", "Today", "Recent", "Library", "Collections"]);
-    assert.equal(ctx.document.querySelector("#tabs a"), null, "Account is the picture at the top of Albums, not a tab");
+      ["Today", "Recent", "Library", "Collections"]);
+    assert.equal(ctx.document.querySelector("#tabs a"), null, "Account is the picture at the top of Today, not a tab");
     assert.deepEqual(lit(ctx), ["today"]);
     assert.equal(tab(ctx, "library"), null, "the list of libraries is the top bar's pill, not a tab");
     assert.equal(el(ctx, "bar-library-name").textContent, "alpha", "the pill names the library");

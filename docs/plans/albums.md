@@ -1,6 +1,8 @@
 # Albums: the owner publishes a collection as an album, and family find it on an Albums page of shelves
 Status: approved 2026-12-13 (owner: "Yeah go ahead" to the mockups in [albums-mockups/](albums-mockups/index.html), with
 his answers below). Nothing built yet.
+Hidden 2026-12-15 (owner): built (cuts 1-4) and kept, but no way in is shown until its uses are thought through; one
+switch per browser, `web/common/features.js` (docs/DECISIONS.md, 2026-12-15).
 Live count: 0 albums (a new kind of record); 2 collections by 2 people, 2 photo items, 0 folder items, 1 live public
 link in the home (counted read-only, 2026-12-13). The user action that makes one: the owner presses Publish as album
 on a collection, or on a folder's menu.

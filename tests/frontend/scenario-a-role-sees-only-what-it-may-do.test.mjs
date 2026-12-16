@@ -217,7 +217,7 @@ test("at this PC's own door the rail's foot shows no Account and no Sign out", a
   assert.equal(shown(window, null, document.querySelector(".rail-who")), false);
 });
 
-test("on the phone at the remote door the person's picture at the top of Albums goes to My account; this PC's own door has none", async (t) => {
+test("on the phone at the remote door the person's picture at the top of Today goes to My account; this PC's own door has none", async (t) => {
   const away = await loadApp("phone", { server: new FakeServer().on("/api/me", MARA), t });
   await flush(away.window, 4);
   const picture = away.document.getElementById("albums-account");
@@ -225,8 +225,12 @@ test("on the phone at the remote door the person's picture at the top of Albums 
   assert.equal(picture.getAttribute("href"), "/account");
   assert.match(picture.title, /Mara Ellery/);
   assert.equal(picture.textContent, "M", "the initial in a circle, never the name: no name spills on a narrow screen");
-  assert.equal(picture.closest('[data-screen="albums"]') !== null, true, "on the Albums screen, not in the bar");
+  assert.equal(picture.closest('[data-screen="today"]') !== null, true, "on Today, the first screen, not in the bar");
   const here = await loadApp("phone", { server: new FakeServer(), t });
   await flush(here.window, 4);
   assert.equal(here.document.getElementById("albums-account").classList.contains("hidden"), true);
+  // Where this browser has turned Albums on (web/common/features.js), the picture is at the top of Albums.
+  const albums = await loadApp("phone", { server: new FakeServer().on("/api/me", MARA), t, before: (window) => window.localStorage.setItem("tagpup.albums", "shown") });
+  await flush(albums.window, 4);
+  assert.equal(albums.document.getElementById("albums-account").closest('[data-screen="albums"]') !== null, true);
 });
