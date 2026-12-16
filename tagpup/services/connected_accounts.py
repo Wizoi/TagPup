@@ -109,6 +109,8 @@ NOT_REVOKED = ("Removed. %s offers no way for an app to revoke its access: to en
 NOT_CONFIRMED = ("Removed here, but %s did not confirm its access was revoked: to end it there too, remove TagPup from "
                  "the account's app permissions.")
 NEEDS_SIGN_IN = "The %s account %s needs to be signed in again."
+#: What a reader of a service says of a connection to sign in again (a Picker session asked for, a gathering's fetch).
+REFUSED_SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then try again."
 NOT_SET = "The %s client is not set on this PC."
 
 
@@ -119,7 +121,7 @@ class NotUsable(Exception):
 
 class RefusedTwice(NotUsable):
     """The service answered 401 to the connection's token and again to it refreshed (`asked`): now marked to sign in
-    again."""
+    again. No sentence of its own: the reader says REFUSED_SIGN_IN with its service's name."""
 
 
 _ceremonies = {}   # state -> what the callback needs; used once
@@ -422,9 +424,7 @@ def asked(data_folder, account_id, call, bearer):
     status, answer = call(access_token(data_folder, account_id, refused=bearer))
     if status == 401:
         refused_by_service(data_folder, account_id)
-        shown = gather.read(_gather_file(data_folder), lambda cursor: store.one(cursor, account_id))
-        raise RefusedTwice(NEEDS_SIGN_IN % (LABELS[shown["service"]], shown["account_name"]) if shown
-                           else NO_SUCH)
+        raise RefusedTwice()
     return status, answer
 
 

@@ -51,9 +51,12 @@ NOT_PENDING = ("This candidate's tags, title and caption no longer change: only 
                "not yet being imported, does.")
 #: The service of the connection each source reads through.
 SERVICE_OF = {"google_picker": connected_accounts.GOOGLE, "onedrive": connected_accounts.MICROSOFT}
-SIGN_IN_AGAIN = "Google refused this account's sign-in: sign it in again under Connected accounts, then pick again."
-NO_PICKER = "Google would not open its picker for this account (it answered %d): sign it in again under Connected accounts."
+NO_PICKER = "Google would not open its picker for this account (it answered %d): try again in a moment."
+NO_PICKER_API = "Google refused the photo picker for this account (is the Photos Picker API enabled for the client?)"
 NO_SESSION = "Google answered with no picker to open"
+
+
+_SIGN_IN_AGAIN = connected_accounts.REFUSED_SIGN_IN % connected_accounts.LABELS[connected_accounts.GOOGLE]
 
 
 class SignInAgain(Exception):
@@ -375,7 +378,8 @@ def describe(library, data_folder, gathering_id, candidate_id, tags, title, capt
 def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, parts=None, name=None,
                fetching=lambda gathering_id: False):
     """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`), or a
-    Takeout's `parts` sent by `name`. Its sender made; the Source shown. Conflict while that source is being fetched:
+    Takeout's `parts` sent by `name`. Its sender made; the Source shown. A Picker session started over is deleted at
+    Google, best effort (end_session). Conflict while that source is being fetched:
     its row says it is fetching and `fetching(gathering_id)` that the job runs the gathering, asked in the write that
     starts it over (the job marks a source fetching in one write too, gather_fetch._Run.go: the two never cross)."""
     gather_path = gather.file_in(data_folder)
@@ -396,17 +400,24 @@ def add_source(library, data_folder, gathering_id, source, account_id=0, where=N
     else:
         raise Refused(NO_SOURCE)
 
+    replaced = []   # the Picker session this start replaces, ended at Google after the write
+
     def work(conn):
         open_row(conn, library, gathering_id)
         now = store.source(conn, gathering_id, source, account_id)
         if now is not None and now.get("state") == store.FETCHING and fetching(gathering_id):
             raise Conflict(FETCHING_NOW)
+        if source == "google_picker" and now is not None and now.get("session") not in (None, where):
+            replaced.append(now["session"])
         contributor = store.contributor_of(conn, gathering_id, source, account_id or None, who, person_id, _now())
         store.switch_on(conn, gathering_id, source)
         kept = dict(cursor, contributor=contributor, state=store.WAITING, fetched=0, seen=0, failed=0)
         store.put_source(conn, gathering_id, source, account_id, kept, _now())
         return _source_shown(source, account_id, dict(kept, updated_at=_now()))
-    return gather.write(gather_path, work)
+    shown = gather.write(gather_path, work)
+    for session in replaced:   # its open tab then says the session ended; nothing reads it again
+        end_session(data_folder, account_id, session)
+    return shown
 
 
 def _connection(data_folder, source, account_id):
@@ -435,10 +446,14 @@ def picker_session(library, data_folder, gathering_id, account_id, fetching=lamb
         data_folder, account_id, google_picker.open_session, connected_accounts.access_token(data_folder, account_id)))
     if status == 429:
         raise Unavailable("Google asked TagPup to wait")
+    if status == 403:
+        raise Refused(NO_PICKER_API)
     if status != 200:
         raise Refused(NO_PICKER % status)
     made = google_picker.session_of(answer)
     if made is None:
+        if isinstance((answer or {}).get("id"), str) and answer["id"]:   # made, but not one to offer: not left there
+            end_session(data_folder, account_id, answer["id"])
         raise Unavailable(NO_SESSION)
     session, picker_uri, poll_after = made
     try:
@@ -455,13 +470,13 @@ def _of_the_connection(data_folder, account_id, work):
     try:
         return work()
     except connected_accounts.RefusedTwice:
-        raise SignInAgain(SIGN_IN_AGAIN) from None
+        raise SignInAgain(_SIGN_IN_AGAIN) from None
     except NotFound:
         raise Refused(NO_CONNECTION) from None
     except connected_accounts.NotUsable as why:
         shown = next((row for row in connected_accounts.listed(data_folder) if row["id"] == account_id), None)
         if shown is not None and shown["status"] == gather.NEEDS_SIGN_IN:
-            raise SignInAgain(str(why)) from None
+            raise SignInAgain(_SIGN_IN_AGAIN) from None
         raise Refused(str(why)) from None
 
 

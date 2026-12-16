@@ -34,7 +34,8 @@ Fetch again lists it from the start and tries the missed ones again. Google's 40
 FAILED_PRECONDITION; another is a session Google refuses. A OneDrive next page's link that ran out lists the folder from
 its start again, once a run. Whatever else stops a source stops it alone (_stopped_by). Nothing is changed at Google or
 Microsoft, but a Picker session fetched whole, its done kept in its row, is deleted at Google (gatherings.end_session),
-best effort and said in the log only: one killed before that runs out at Google by itself.
+best effort, within google_picker.END_SECONDS and said in the log only; not when the fetch was told to stop (an update's
+drain waits for nothing of it): one left so runs out at Google by itself.
 """
 import contextlib
 import logging
@@ -63,7 +64,6 @@ NO_CONNECTION = "The connection this source read through was removed."
 EXPIRED = "Google's download links ran out (they last an hour): pick the rest again in Google Photos."
 NOT_READY = "Google has not finished the picks yet: Fetch again in a moment."
 AWAY = "%s: Fetch again later."
-SIGN_IN = "%s refused this account's sign-in: sign it in again under Connected accounts, then Fetch again."
 LINKS_RAN_OUT = "%s's download links ran out: Fetch again asks for new ones."
 REFUSED_SESSION = "Google refused this Picker session (it may have run out): pick again in Google Photos."
 NOT_FETCHED = "%d could not be fetched: Fetch again tries them again."
@@ -212,7 +212,7 @@ class _Run:
         self.cursor.update(state=state, said=said)
         with contextlib.suppress(_SourceStopped):   # removed, or started over: its row is not this run's to write
             self.keep()
-            if state == store.DONE and self.source == "google_picker":
+            if state == store.DONE and self.source == "google_picker" and not self.stopping():
                 gatherings.end_session(self.data_folder, self.account_id, self.cursor["session"])
         return True
 
@@ -260,7 +260,7 @@ class _Run:
         try:
             return connected_accounts.asked(self.data_folder, self.account_id, call, bearer)
         except connected_accounts.RefusedTwice:
-            raise _SourceStopped(SIGN_IN % lister.NAME) from None
+            raise _SourceStopped(connected_accounts.REFUSED_SIGN_IN % lister.NAME) from None
         except NotFound:
             raise _SourceStopped(NO_CONNECTION) from None
 

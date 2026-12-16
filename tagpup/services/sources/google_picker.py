@@ -34,6 +34,8 @@ PICKER_HOST = "photospicker.googleapis.com"
 FILE_HOSTS = ".googleusercontent.com"
 #: A listing's 400 while the person has not finished picking: Google's `error.status` then.
 NOT_PICKED_YET = "FAILED_PRECONDITION"
+#: The most a session's delete waits for Google, in seconds: best effort, never what holds a fetch or a press up.
+END_SECONDS = 5.0
 
 
 def open_session(bearer):
@@ -45,7 +47,7 @@ def open_session(bearer):
 def end_session(session, bearer):
     """(status, answer) of deleting the Picker session `session` at Google."""
     return https_json.ask(SESSIONS + "/" + urllib.parse.quote(session, safe=""), bearer=bearer, hosts=takes_token,
-                          method=http.HTTPMethod.DELETE)
+                          method=http.HTTPMethod.DELETE, timeout=END_SECONDS)
 
 
 def session_of(answer):
