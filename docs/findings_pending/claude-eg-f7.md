@@ -1,0 +1,11 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-15 event gathering F7 | data: POST /api/gather/decide with status rejected removes the candidate's held file at once (gather_import.release), and the same route then accepts status pending for that candidate, leaving a pending candidate with no file that an approve and import can never copy. Any client's Undo of a Turn down reaches it. The phone refuses it on its side (an Undo of a turn-down whose reply said `released` keeps it turned down, said; tested in scenario-reviewing-a-gathering-on-the-phone); the desktop queue (F6) would have to do the same. The one place to fix it is the service (tagpup/services/gatherings.py decide, F5's): let the file go later (at import or when the gathering closes), or refuse pending for a candidate whose file is gone. user action: Turn down, then Undo after the server answered. | open |
+| B-2 | 2026-12-15 event gathering F7 | wrong: no route serves a candidate's held file (a photo's picture, a clip's poster), so neither review page can show what it asks the owner to keep or turn down; the phone's card shows the server's facts alone (name, sender, source, date, size, marks). F5's contract has none; F8's held_clips service has no route either. user action: opening any gathering in review. | open |
+| B-3 | 2026-12-15 event gathering F7 | low: decision: /api/gather/decide answers `unchanged` ids with no reason, so the phone reads each again (`candidates?stack=<id>`) to say why: now as asked (a decision sent twice after the network failed) is taken as done, filed or being filed and gone are said. One a request each, only for refused ids. user action: Turn down a candidate the desktop has just imported. | decided: one read per refused candidate, none for the rest |
+| B-4 | 2026-12-15 event gathering F7 | low: decision: Review is a sixth tab of the phone's bar, shown to an admin alone (data-needs="admin"); on a 320 px phone the six labels are a step smaller and may be cut with an ellipsis. user action: an admin opening the phone page on a narrow phone. | decided: the brief asks for a way in from the navigation; a viewer still sees five |
