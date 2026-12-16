@@ -329,6 +329,60 @@ class TheOwnerFinishesAGathering(AGathering):
         self.post("finish", 400, id=self.gathering)
         self.assertTrue(gather_fetch.fetch(self.vl.library, self.home.data, self.gathering, lambda: False).refused)
 
+    def test_a_file_held_open_while_it_finishes_is_removed_by_the_next_sweep(self):
+        self.picks(2)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        rejected, pending = [c["id"] for c in self.queue()]
+        gather_path = gather.file_in(self.home.data)
+        held = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, held_name FROM candidates").fetchall()))
+        folder = gather_import.holding_folder(gather_path)
+        self.post("decide", id=self.gathering, candidates=[rejected], status="rejected")
+        with open(holding.path_of(folder, held[rejected]), "rb"):   # another program holds it open
+            finished = self.post("finish", id=self.gathering)
+        self.assertEqual(1, finished["files"], "the one not held open removed; the other said nowhere as removed")
+        self.assertTrue(os.path.isfile(holding.path_of(folder, held[rejected])))
+        self.assertEqual(1, gather_import.swept(gather_path), "a finished gathering's candidates want no file")
+        self.assertFalse(os.path.isfile(holding.path_of(folder, held[rejected])))
+        self.assertFalse(os.path.isfile(holding.path_of(folder, held[pending])))
+
+
+class TheOwnerKeepsADuplicateAfterAll(AGathering):
+
+    def test_once_its_keeper_is_imported_it_is_not_moved_and_its_file_is_let_go(self):
+        self.picks(1)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        gather_path = gather.file_in(self.home.data)
+        folder = gather_import.holding_folder(gather_path)
+        keeper = self.queue()[0]
+        other = gather_import.take_in(gather_path, self.gathering, keeper["contributor_id"], "google_picker",
+                                      io.BytesIO(jpeg(self.sent, "q.jpg", (41, 90, 200))), "IMG_9000.jpg")
+        other = other.details["candidate"]
+        gather.write(gather_path, lambda conn: (   # stacked on the keeper, as the duplicate check stacks a near one
+            gather.set_status(conn, other, gather.DUPLICATE),
+            conn.execute("UPDATE candidates SET duplicate_of = ? WHERE id = ?", (keeper["id"], other))))
+        held = dict(gather.read(gather_path, lambda conn: conn.execute("SELECT id, held_name FROM candidates").fetchall()))
+        self.post("decide", id=self.gathering, candidates=[keeper["id"]], status="approved")
+        real, said = holding.released, []
+
+        def kept_after_all(folder_, names, wait=None):
+            # the owner keeps the duplicate after all, while the release waits for a read of its file to end
+            if held[other] in names and not said:
+                said.append(self.post("decide", id=self.gathering, candidates=[other], status="pending"))
+            return real(folder_, names, wait)
+        with mock.patch.object(holding, "released", kept_after_all), \
+                mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            self.assertEqual(1, self.post("import", id=self.gathering)["changed"])
+        self.assertEqual((0, [other]), (said[0]["changed"], said[0]["unchanged"]),
+                         "its keeper imported, its file is let go: it is not moved")
+        status = gather.read(gather_path, lambda conn: conn.execute(
+            "SELECT status FROM candidates WHERE id = ?", (other,)).fetchone()[0])
+        self.assertEqual("duplicate", status)
+        self.assertFalse(os.path.isfile(holding.path_of(folder, held[other])))
+        self.post("decide", id=self.gathering, candidates=[other], status="approved")
+        self.assertEqual("duplicate", self.queue(status="duplicate")[0]["status"], "nor approved later")
+
 
 def keywords(path):
     """The tags the file at `path` holds, as the library's own reader reads them."""

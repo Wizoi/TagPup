@@ -267,7 +267,8 @@ def _clip_picture(folder, held_name, name, view, find_ffmpeg):
 
 def decide(library, data_folder, gathering_id, candidate_ids, status):
     """Move each of `candidate_ids` to `status` (approved, rejected, pending) through gather.set_status; an imported one,
-    or one whose import has begun, is left; a rejected one keeps its held file, so moving it back to pending always
+    one whose import has begun, and a duplicate whose keeper is imported (its file let go with the keeper's:
+    gather_imports.let_go_with_keeper) are left; a rejected one keeps its held file, so moving it back to pending always
     finds it (finish lets it go). A Result: `changed`, details `unchanged` [ids]. Refused for a finished gathering."""
     if status not in (gather.APPROVED, gather.REJECTED, gather.PENDING):
         raise Refused(NO_STATUS)
@@ -280,9 +281,10 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
         open_row(conn, library, gathering_id)
         moved = []
         found = store.statuses(conn, gathering_id, candidate_ids) if candidate_ids else {}
+        let_go = gather_imports.let_go_with_keeper(conn, candidate_ids)
         for candidate_id in candidate_ids:
             now = found.get(candidate_id)
-            if now is None or now[0] == gather.IMPORTED or now[0] == status:
+            if now is None or now[0] == gather.IMPORTED or now[0] == status or candidate_id in let_go:
                 continue
             if gather.set_status(conn, candidate_id, status):
                 moved.append(candidate_id)
@@ -294,9 +296,10 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
 
 
 def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: False):
-    """The owner's "Finish this gathering": the held files of its rejected, duplicate and pending candidates let go
-    (gather_import.release_in, their reads stopped first) but those another gathering's candidate still wants, and the gathering marked finished,
-    in one write of the gather file. Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
+    """The owner's "Finish this gathering": the gathering marked finished and, in that one write of the gather file, the
+    held files of its rejected, duplicate and pending candidates removed (gather_import.release_in, their reads stopped
+    first) but those another gathering's candidate still wants: a finished gathering's candidates want none, so one it
+    could not remove (held open) is the next sweep's. Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
     write; a fetch asked after refuses a finished gathering); Refused while it holds approved candidates, or finished
     already. A Result: `changed` the files removed, details `files` and `bytes` removed."""
     gather_path = gather.file_in(data_folder)
@@ -321,9 +324,9 @@ def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: Fal
     names = found[1]
 
     def work(conn, ended):   # asked again in the write: what changed since the read is checked, not trusted
-        letting_go = checked(conn)
-        removed, _left, size = gather_import.release_in(conn, folder, ended, settled=letting_go)
+        checked(conn)
         store.finish(conn, gathering_id, _now())
+        removed, _left, size = gather_import.release_in(conn, folder, ended)
         return removed, size
     with holding.released(folder, names) as ended:   # the reads of those files stopped, outside the write
         files, size = gather.write(gather_path, lambda conn: work(conn, ended))
