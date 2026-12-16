@@ -75,6 +75,9 @@ _ASKED = {GOOGLE: {"access_type": "offline", "prompt": "consent select_account"}
 CEREMONY_SECONDS = 600
 #: A token this close to its expiry is refreshed before it is given, in seconds.
 EARLY = 120
+#: Where a callback with no ceremony to name its page sends the browser (none begun, used already, or lost to a
+#: restart): the workbench page's Settings, whose Connected accounts says what happened (web/workbench/connected.js).
+SETTINGS_PAGE = "/workbench/#settings"
 #: The longest typed name of whose account it is.
 MOST_NAME = 100
 
@@ -252,7 +255,7 @@ def _whose_refusal(data_folder, for_person_id, for_name):
     return None
 
 
-def _ended(result, code, next_path="/"):
+def _ended(result, code, next_path=SETTINGS_PAGE):
     result.details.update({"said": code, "next": next_path})
     if code not in ("connected", "signed-in-again", "already-connected"):
         result.refuse(code)
@@ -267,9 +270,11 @@ def finish(data_folder, asker_person_id, service, state, code=None, error=None):
     result = Result(attempted=1)
     with _ceremonies_lock:
         ceremony = _ceremonies.pop(state, None) if isinstance(state, str) else None
-    if ceremony is None or ceremony["until"] <= time.monotonic():
+    if ceremony is None:
         return _ended(result, "expired")
     next_path = ceremony["next"]
+    if ceremony["until"] <= time.monotonic():
+        return _ended(result, "expired", next_path)
     if ceremony["service"] != service or ceremony["owner"] != asker_person_id:
         return _ended(result, "failed", next_path)
     if error or not isinstance(code, str) or not code or len(code) > 4096:

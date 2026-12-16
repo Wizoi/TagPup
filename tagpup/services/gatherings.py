@@ -15,8 +15,8 @@ from typing import NamedTuple, Optional
 from tagpup.core import dates, paths, validation
 from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import holding, images, shares, thumbs
-from tagpup.services import connected_accounts, gather_import, photos
-from tagpup.store import db, folders, gather
+from tagpup.services import connected_accounts, gather_import, held_clips, photos
+from tagpup.store import db, folders, gather, gather_imports
 from tagpup.store import gather_review as store
 from tagpup.store import roots as store_roots
 
@@ -242,16 +242,10 @@ def picture(library, data_folder, candidate_id, view, find_ffmpeg):
         raise
 
 
-def _held_clips():
-    """tagpup.services.held_clips (F8, docs/plans/event-gathering.md), imported where a video's picture is asked for:
-    it is built beside this on its own branch. Its merge moves this import to the top of the module."""
-    from tagpup.services import held_clips
-    return held_clips
-
 
 def _clip_picture(folder, held_name, name, view, find_ffmpeg):
     """A held clip's Picture: its poster (`thumb`) or what a browser plays (`full`), as held_clips.ask has them now."""
-    clip = _held_clips().ask(folder, held_name, os.path.splitext(name or "")[1], find_ffmpeg)
+    clip = held_clips.ask(folder, held_name, os.path.splitext(name or "")[1], find_ffmpeg)
     made = clip.poster if view == "thumb" else clip.playable
     if made is None:
         if clip.under_way:
@@ -301,25 +295,38 @@ def decide(library, data_folder, gathering_id, candidate_ids, status):
 
 def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: False):
     """The owner's "Finish this gathering": the held files of its rejected, duplicate and pending candidates let go
-    (gather_import.release_in) but those another gathering's candidate still wants, and the gathering marked finished,
+    (gather_import.release_in, their reads stopped first) but those another gathering's candidate still wants, and the gathering marked finished,
     in one write of the gather file. Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
     write; a fetch asked after refuses a finished gathering); Refused while it holds approved candidates, or finished
     already. A Result: `changed` the files removed, details `files` and `bytes` removed."""
     gather_path = gather.file_in(data_folder)
     folder = gather_import.holding_folder(gather_path)
 
-    def work(conn):
+    def checked(conn):
+        """The candidates this finish lets go of, once the gathering is open, not fetched and holds none approved."""
         open_row(conn, library, gathering_id)
         if fetching(gathering_id):
             raise Conflict(STILL_FETCHING)
         approved = store.counts(conn, gathering_id)[gather.APPROVED]
         if approved:
             raise Refused(STILL_APPROVED % approved)
-        letting_go = store.let_go(conn, gathering_id)
-        removed = gather_import.release_in(conn, folder, letting_go, settled=letting_go)
+        return store.let_go(conn, gathering_id)
+
+    def asked(conn):
+        letting_go = checked(conn)
+        return letting_go, gather_imports.held_names_of(conn, letting_go)
+    found = gather.read(gather_path, asked)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    names = found[1]
+
+    def work(conn, ended):   # asked again in the write: what changed since the read is checked, not trusted
+        letting_go = checked(conn)
+        removed, _left, size = gather_import.release_in(conn, folder, ended, settled=letting_go)
         store.finish(conn, gathering_id, _now())
-        return removed
-    files, size = gather.write(gather_path, work)
+        return removed, size
+    with holding.released(folder, names) as ended:   # the reads of those files stopped, outside the write
+        files, size = gather.write(gather_path, lambda conn: work(conn, ended))
     result = Result(attempted=1, changed=files)
     result.details.update(files=files, bytes=size)
     return result

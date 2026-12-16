@@ -12,6 +12,7 @@
 import { state } from './state.js';
 import { isJustLooking, libraryName, suggestOnlyLooks, workFolder } from './looking.js';
 import { selectionCount } from './selected.js';
+import { albumsShown } from './common/features.js';
 import {
     btnAddOpenFolder, btnCollectFolder, btnMovesDismiss, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
     renamePanel, selectionDateGroup, timeshiftPanel
@@ -43,6 +44,11 @@ const suggestNeedsAFolder = () => "Suggest analyses a folder's photos: open a fo
 const addOffered = () => (addOffer() ? ON : ABSENT);
 /** A folder's view offers what is done to its folder; a keyword, person or date view does not (there is none). */
 const aFolderView = () => (workFolder() ? ON : ABSENT);
+/** A cell of an album's verb: as written where Albums are shown, ABSENT where they are hidden. */
+const whereAlbums = (cell) => () => {
+    if (!albumsShown()) return ABSENT;
+    return typeof cell === 'function' ? cell() : cell;
+};
 /**
  * Smart Rename in a view: one folder's photos at a time, off with the server's sentence when the tally says the selection
  * is in more than one (its `one_folder`, photos.one_folder; Decided 4); on while it is not counted (the server refuses then).
@@ -103,10 +109,11 @@ const ROWS = {
         control: btnCollectFolder, kind: 'button',
         view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
     },
-    // A folder published as an album (collections-add.js): a collection of it first, so where a collection may be had.
+    // A folder published as an album (collections-add.js): a collection of it first, so where a collection may be had;
+    // offered nowhere while Albums are hidden (web/common/features.js).
     publishFolder: {
         control: btnPublishFolder, kind: 'button',
-        view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
+        view: whereAlbums(aFolderView), folder: whereAlbums(ON), looked: whereAlbums([ADD, needsTheLibrary]), nothing: ABSENT,
     },
     showInLibrary: {
         control: btnShowInLibrary, kind: 'button',

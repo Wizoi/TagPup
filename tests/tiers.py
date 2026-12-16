@@ -31,6 +31,8 @@ SLOW = frozenset({
 })
 
 SCENARIO = frozenset({
+    # A gathering's held clips: real ffmpeg runs, a conversion stopped part way.
+    "test_a_held_clip_shown_and_played_in_review",
     # Bulk edits: a job over many photos, its crashes, its resume, real ExifTool.
     "test_bulk_edits",
     "test_a_folders_selection_in_the_bulk_edit",

@@ -22,7 +22,9 @@ How it fails, each as a plain `problem` and no picture (and `whose`: THE_FILE's,
 again, or THE_MOMENT's, which it might not; this module is the one place that says which), never an exception: the file not there, unreadable, or on a share that does not answer (one bounded look first,
 tagpup.files.shares.stamp_of: a share asleep holds no ffmpeg); a file ffmpeg cannot read as a video (not a video, or cut
 short before its index); ffmpeg past the call's deadline, `seconds` for the whole call (killed with its tree through
-tagpup.core.processes, so a run blocked on a share that stopped answering half way ends too). A file cut short after its
+tagpup.core.processes, so a run blocked on a share that stopped answering half way ends too); the caller's `stop`, an
+Event, set (a held clip let go: tagpup.files.holding.released), killed the same way within a quarter of a second
+(STOPPED, the moment's). A file cut short after its
 index gives the frames before the cut and no problem: fewer pictures than asked. Two calls at once share nothing: each
 starts processes of its own. A problem names no file: a file's name can hold a person's name. ffmpeg itself is found:
 it is a prerequisite of every process that asks (tagpup.config.ffmpeg_problem), and the one caller, thumbs.poster, is
@@ -81,6 +83,9 @@ SHARE_AWAY = "The share the video is on did not answer."
 NOT_A_VIDEO = "ffmpeg cannot read this file as a video."
 NO_FRAME = "ffmpeg decoded no frame of this video."
 TOO_LONG = "ffmpeg took longer than %g s and was stopped."
+STOPPED = "ffmpeg was stopped: the video was let go."
+#: How often a run given a `stop` asks it, in seconds.
+STOP_POLL = 0.25
 
 
 #: A problem that is the file's as it is: another call finds it again until the file changes.
@@ -130,22 +135,22 @@ def _looked(path):
     return None
 
 
-def frames(tools, path, count, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
+def frames(tools, path, count, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS, stop=None):
     """`count` frames of the video at `path`, equally spaced (see the module); `tools` is what
-    tagpup.config.locate_ffmpeg answered, with no problem."""
+    tagpup.config.locate_ffmpeg answered, with no problem; `stop`, an Event that ends it (STOPPED)."""
     count = max(1, int(count))
-    return _taken(tools, path, range(count), count, max_side, seconds, keep_had=False)
+    return _taken(tools, path, range(count), count, max_side, seconds, keep_had=False, stop=stop)
 
 
-def poster(tools, path, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS):
+def poster(tools, path, max_side=MAX_SIDE, seconds=DEFAULT_SECONDS, stop=None):
     """The frame the video at `path` is shown by (see the module): Frames with one picture, or the problem."""
     middle = (CANDIDATES - 1) / 2
     found = _taken(tools, path, sorted(range(CANDIDATES), key=lambda i: abs(i - middle)), CANDIDATES, max_side, seconds,
-                   keep_had=True)
+                   keep_had=True, stop=stop)
     return Frames((_best(found.pictures),), None) if found.pictures else found
 
 
-def _taken(tools, path, which, count, max_side, seconds, keep_had):
+def _taken(tools, path, which, count, max_side, seconds, keep_had, stop=None):
     """Frames `which` (in that order) of `count` taken at the middle of each n-th of the video, or its first frame
     unsought when it has no duration; with `keep_had`, a problem after a frame was had ends the asking and keeps what
     was had, else it is the answer."""
@@ -153,14 +158,14 @@ def _taken(tools, path, which, count, max_side, seconds, keep_had):
     if problem:
         return _refused(*problem)
     deadline = time.monotonic() + seconds
-    span, problem = _span(tools.ffprobe, path, deadline, seconds)
+    span, problem = _span(tools.ffprobe, path, deadline, seconds, stop)
     if problem:
         return _refused(*problem)
     pictures = []
     for at in [None] if span is None else [span * (2 * i + 1) / (2 * count) for i in which]:
-        picture, problem = _picture(tools.ffmpeg, path, at, max_side, deadline, seconds)
+        picture, problem = _picture(tools.ffmpeg, path, at, max_side, deadline, seconds, stop)
         if problem:
-            if keep_had and pictures:
+            if keep_had and pictures and problem[0] != STOPPED:
                 break
             return _refused(*problem)
         if picture:
@@ -188,17 +193,17 @@ def _looks(picture):
     return ImageStat.Stat(grey).mean[0], ImageStat.Stat(grey.filter(_LAPLACIAN)).var[0]
 
 
-def streams(tools, path, seconds=DEFAULT_SECONDS):
-    """Streams of the video at `path`: its picture's and its sound's codec names, by one ffprobe run within `seconds`;
-    `tools` is what tagpup.config.locate_ffmpeg answered, with no problem. A file with no picture stream is NOT_A_VIDEO,
-    the file's."""
+def streams(tools, path, seconds=DEFAULT_SECONDS, stop=None):
+    """Streams of the video at `path`: its picture's and its sound's codec names, by one ffprobe run within `seconds`
+    (`stop`, an Event that ends it: STOPPED); `tools` is what tagpup.config.locate_ffmpeg answered, with no problem. A
+    file with no picture stream is NOT_A_VIDEO, the file's."""
     problem = _looked(path)
     if problem:
         return Streams(None, None, *problem)
     done, problem = _run([tools.ffprobe, "-v", "error", "-show_entries",
                           "stream=codec_type,codec_name:stream_disposition=attached_pic:format=duration", "-of", "json",
                           path],
-                         time.monotonic() + seconds, seconds)
+                         time.monotonic() + seconds, seconds, stop)
     if problem:
         return Streams(None, None, *problem)
     code, out, err = done
@@ -228,13 +233,13 @@ def _rate(said):
         return 0.0
 
 
-def _span(ffprobe, path, deadline, seconds):
+def _span(ffprobe, path, deadline, seconds, stop=None):
     """(seconds from the first frame of the video's first picture stream to the start of its last, or None when it
     has no duration; problem: (sentence, whose) or None)."""
     done, problem = _run([ffprobe, "-v", "error", "-select_streams", "V:0",
                           "-show_entries", "stream=codec_type,duration,r_frame_rate:format=duration", "-of", "json",
                           path],
-                         deadline, seconds)
+                         deadline, seconds, stop)
     if problem:
         return None, problem
     code, out, err = done
@@ -258,7 +263,7 @@ def _span(ffprobe, path, deadline, seconds):
     return None, None
 
 
-def _picture(ffmpeg, path, at, max_side, deadline, seconds):
+def _picture(ffmpeg, path, at, max_side, deadline, seconds, stop=None):
     """(JPEG bytes of the frame at `at` seconds -- the first frame, unsought, when None -- b"" when none decodes
     there; problem)."""
     bound = "scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease" % (max_side, max_side)
@@ -267,7 +272,7 @@ def _picture(ffmpeg, path, at, max_side, deadline, seconds):
                           "-map", "0:V:0", "-frames:v", "1", "-an", "-sn", "-dn",
                           "-vf", "scale='iw*sar':'ih',setsar=1," + bound,
                           "-c:v", "mjpeg", "-q:v", QUALITY, "-f", "image2pipe", "pipe:1"],
-                         deadline, seconds)
+                         deadline, seconds, stop)
     if problem:
         return b"", problem
     code, out, err = done
@@ -277,18 +282,31 @@ def _picture(ffmpeg, path, at, max_side, deadline, seconds):
     return out, None
 
 
-def _run(args, deadline, seconds):
+def _run(args, deadline, seconds, stop=None):
     """((exit code, stdout, stderr), None), or (None, (sentence, whose)): `args` run with whatever is left before
-    `deadline`, both pipes drained together, killed with its tree when the time is up."""
+    `deadline`, both pipes drained together, killed with its tree when the time is up or `stop` is set (asked every
+    STOP_POLL seconds)."""
     left = deadline - time.monotonic()
     if left <= 0:
         return None, (TOO_LONG % seconds, TOO_SLOW)
+    if stop is not None and stop.is_set():
+        return None, (STOPPED, THE_MOMENT)
     try:
         child = processes.start(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as problem:
         return None, ("ffmpeg could not be started: %s." % (problem.strerror or problem), THE_MOMENT)
     try:
-        out, err = child.communicate(timeout=left)
+        while True:
+            try:
+                out, err = child.communicate(timeout=left if stop is None else min(STOP_POLL, max(0.0, left)))
+                break
+            except subprocess.TimeoutExpired:
+                left = deadline - time.monotonic()
+                if stop is None or left <= 0:
+                    raise
+                if stop.is_set():
+                    _end(child, args)
+                    return None, (STOPPED, THE_MOMENT)
     except subprocess.TimeoutExpired:
         _end(child, args)
         return None, (TOO_LONG % seconds, TOO_SLOW)

@@ -24,7 +24,7 @@ const DRAFT = {
 };
 const asked = (url, name) => new URL(url, "http://localhost").searchParams.get(name);
 
-async function open(t, { hash = "#collections", opened = DRAFT, edit = () => ({ id: 1, changed: 1, published: false }) } = {}) {
+async function open(t, { hash = "#collections", opened = DRAFT, edit = () => ({ id: 1, changed: 1, published: false }), albums = true } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["birch-lane"] })
     .on("/api/tags", []).on("/api/people", []).on("/api/taxonomy/tree", [])
@@ -34,7 +34,7 @@ async function open(t, { hash = "#collections", opened = DRAFT, edit = () => ({ 
     .on(/\/api\/albums(\?|$)/, { shelves: [{ id: 4, name: "Trips", albums: [] }], more: [], drafts: [] })
     .on(/\/api\/collections(\?|$)/, { shared: [], collections: [{ id: 1, name: "Harbor summer", count: 3, cover: null }] })
     .on("/api/library/cards", (url) => ({ cards: asked(url, "ids").split(",").map(Number).map(card) }));
-  const before = (window) => window.localStorage.setItem("tagpup.library", "birch-lane");
+  const before = (window) => { window.localStorage.setItem("tagpup.library", "birch-lane"); if (albums) window.localStorage.setItem("tagpup.albums", "shown"); };
   const ctx = await loadApp("tagpup", { t, url: `http://localhost:8090/birch-lane/${hash}`, server, before });
   await flush(ctx.window, 10);
   const editor = ctx.document.getElementById("album-editor");
@@ -44,6 +44,13 @@ async function open(t, { hash = "#collections", opened = DRAFT, edit = () => ({ 
 }
 
 describe("Publishing an album", () => {
+  test("a collection offers no Publish as album in a browser that has not turned Albums on", async (t) => {
+    const ctx = await open(t, { albums: false });
+    const tile = [...ctx.document.querySelectorAll("#collections-list .recent-card")].find((c) => /Harbor summer/.test(c.textContent));
+    assert.ok(ctx.button("Share", tile), "the tile's own chips are drawn");
+    assert.equal(ctx.button("Publish as album", tile), undefined);
+  });
+
   test("Publish as album on a collection opens the editor writing nothing, its preview following the edits", async (t) => {
     const ctx = await open(t);
     const tile = [...ctx.document.querySelectorAll("#collections-list .recent-card")].find((c) => /Harbor summer/.test(c.textContent));

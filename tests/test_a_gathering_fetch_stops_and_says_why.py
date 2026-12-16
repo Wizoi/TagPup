@@ -29,6 +29,7 @@ import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
 import waiting  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import AGathering, exif_jpeg, jpeg  # noqa: E402
 
@@ -437,7 +438,7 @@ class APickedVideoCutOffBeforeItsCheck(RealDownloads):
 
     def test_it_keeps_its_compressed_copy_when_checked_approved_meanwhile(self):
         url = GOOGLE_FILES + "clip-0"
-        self.services.files[url] = b"not a picture: a clip's bytes"
+        self.services.files[url] = corpus.clip_of(next(iter(corpus.SHAPES)))
         own = https_json.ask
 
         def video(url_, form=None, bearer=None, timeout=None, **rest):

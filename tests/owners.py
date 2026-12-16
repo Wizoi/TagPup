@@ -143,6 +143,12 @@ SCENARIOS = {
     "C9": ("media", "A clip in the grid shows its poster frame, its middle frame, kept as a photo's thumbnail is: made once (two cards at once one ffmpeg run, a folder scrolled fast at most three at once), found again by its stamp, made again once renamed or changed, its last poster shown once its file is gone; a clip cut short or a machine with no ffmpeg answered the placeholder and nothing kept, a share asleep one bounded look and no ffmpeg; `thumbs warm` making the posters ahead."),
     "C10": ("media", "A clip's fields are read by the library from its boxes as ExifTool reads them: the shapes live clips hold (a packet with no wrapper, two item lists, headers of zeros, Apple's eng-US keys beside a udta copy) and a title in udta's (c)nam, a clip cut short or holding a box that does not fit read up to it with a sentence, a share that stops answering deciding nothing, a clip over 4 GB read by its headers alone; the camera's make, model and EXIF of each census class and each camera box (CNTH, Canon's uuid, MVTG); nothing written."),
     "C11": ("media", "A folder of clips indexed and a clip's save read take every field the clip reader reads from its boxes, ExifTool reading no clip: a file whose first bytes tell a clip and whose name tells none (a HEIC saved as .jpg) is refused alone, an older format refused with one sentence; each class of the libraries' clips indexed as ExifTool's read recorded it, a save's read sending ExifTool nothing; a share that stops answering mid-index leaves that clip and every later one unread after one wait; a clip the reader cannot read whole, or whose XMP is in RDF's old form, fails alone, saying why, the clips beside it read."),
+    "C12": ("media", "The owner reviews the videos a gathering's senders sent: a phone's HEVC .MOV and an .MP4 show a "
+            "poster and play as they are, the first ask answered at once; a camera's .MOV no browser plays is "
+            "converted into the holding area, never the event folder, and the import copies the original, what was "
+            "made of it removed with it; a clip cut short is said once and not read again at every ask; two asks at "
+            "once make one conversion; a clip let go while it converts has its ffmpeg stopped and nothing made of it "
+            "left."),
     "V1": ("views", "A view lists each photo once, in the owner's order, with its count; a clip by its XMP date first, then its QuickTime one, a date of zeros no date; under the Photos / Videos filter its photos or its clips alone, the source's whole count beside."),
     "V2": ("views", "A typed search ANDs its words and ranks nothing."),
     "V3": ("views", "Suggest, and the analyse-only run, from start to end: a folder's photos and its clips, a clip offered tags alone (its frames read when it has no vector, why it could not be said on its entry and tried again), Apply All patching a held clip's XMP in place and Undo taking it off, a clip only looked at kept nowhere and left unwritten beside the photos written."),
@@ -547,6 +553,7 @@ _SCENARIO_FILES = {
     "C9": "test_a_clip_shows_its_poster",
     "C10": "test_a_clips_fields_read_from_its_boxes",
     "C11": "test_an_index_reads_a_clips_fields_from_its_boxes",
+    "C12": "test_a_held_clip_shown_and_played_in_review",
     "I1": "scenario-switching-library-mid-folder",
     "I2": "scenario-write-through-a-server-update test_server_drain",
     "I3": "test_install_app test_install_hands_over test_launcher_hands_over",
@@ -585,7 +592,7 @@ _SCENARIO_FILES = {
             "scenario-opening-a-public-link"),
     "I36": "test_the_admin_shares_a_collection test_the_admin_sees_the_share_sheet_in_a_browser scenario-sharing-a-collection",
     "I37": "test_a_stranger_opens_an_albums_link",
-    "I38": "test_connecting_accounts",
+    "I38": "test_connecting_accounts scenario-connecting-accounts",
     "I39": "test_a_gathering_fetched_reviewed_and_imported",
     "I40": "test_a_gathering_fetch_stops_and_says_why",
     "P1": "test_people_by_id_at_once",
@@ -896,6 +903,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_a_held_clip_shown_and_played_in_review "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "

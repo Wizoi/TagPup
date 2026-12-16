@@ -19,7 +19,7 @@ particular to a clip (its frames, its codecs, its boxes, its conversion); it add
 ## Scope
 Paths are checked by `tests/test_the_test_map.py`; a moved module is changed here in the same commit.
 - Files layer, wholly clip: `tagpup/files/video_frames.py` (a video's frames and its streams' codecs through ffmpeg, which never raises into the caller and leaves no child running), `tagpup/files/convertible.py` (what a clip needs before a browser plays it, from its codecs: the one place that says a browser cannot play one; pure), `tagpup/files/clip_convert.py` (a clip made H.264 and AAC in an MP4 temp beside it, and the temp verified: the one module that runs ffmpeg to write a file), `tagpup/files/clip_patch.py` (where a clip's new XMP packet goes in the file as it is, and its QuickTime title item freed by a clear or given back by its undo: the ranges of a patch in place, or None; pure), `tagpup/files/clip_fields.py` (a clip's fields read from its boxes as ExifTool reads them, stage C1 of the own-metadata plan: what its metadata boxes hold, read from a handle the caller bounds, and the row of the fields asked)
-- Services: `tagpup/services/convert.py` (a clip converted into an H.264 MP4 as one journaled change, settled by where its copy is: Convert for a clip a browser cannot play, Make smaller for a playable one)
+- Services: `tagpup/services/convert.py` (a clip converted into an H.264 MP4 as one journaled change, settled by where its copy is: Convert for a clip a browser cannot play, Make smaller for a playable one), `tagpup/services/held_clips.py` (an event gathering's held clip in review: its poster and what a browser plays of it, made off the request thread into the holding area and removed with the held file; docs/plans/event-gathering.md, F8)
 - Pages (the page tests video-viewer and clip-convert): `web/tagpup/media.js` (a video in the photo panel), `web/tagpup/clip-convert.js` (the panel's Convert and Make smaller)
 - Not yours, reviewed beside their owner when a change touches a clip: Files' `tagpup/files/containers.py` (a clip's box layout, read only), `in_place.patch_clip`, `field_values.clip_refused` and `_clip_written`, `segment_edits.clip_stale_of`, the pieces `clip_fields` reads through (`segment_edits.held_in`, `held` (a CNTH's JPEG), `answered` and `exif_date`, `bare` in `held_in` and `exif_block.held`, `containers.boxes_in`, `containers.walk`'s start at 0 for a bare IFD, `containers.listed` and `ITEM_LISTS`), the read that calls it (`field_values._own_row` over `in_place.header_held`, `OldFormat`; `fields.asked_of_a_clip`), `recycle_bin.clip_not_kept`, `thumbs.poster`, `images.is_clip`, `file_changes.leave_out_clips`, `dates._clip_date`, `services/photos` (`video`, `video_bytes`, `clip_plan`, `_writer_refused`), `tagpup_cli._index_clips`; Integration's `/api/video-file` and `/api/clip/*` routes of `tagpup/web/tagpup_routes.py`; Views' Photos / Videos filter and a clip matched on its best frame.
 
@@ -41,6 +41,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | A clip deleted keeps the Recycle Bin's rules; one too large deleted for good only once confirmed | `tests/test_a_clip_deleted.py`, `tests/test_a_delete_when_the_recycle_bin_is_full.py` (C4) |
 | A video's bytes are read only through `read_span` | `tests/test_playing_a_video.py` (C8) |
 | ffmpeg never raises into the caller and leaves no child | `tests/test_frames_of_a_video.py` |
+| A held clip's poster and playable copy are the held file's, made once off the request thread, stopped and removed with it; the import copies the original | `tests/test_a_held_clip_shown_and_played_in_review.py` (C12) |
 | A box layout read as the owner's files hold it | `tests/test_container_layout.py` |
 | A clip's fields read from its boxes as ExifTool reads them | `tests/test_a_clips_fields_read_from_its_boxes.py` (C10) |
 | A folder of clips indexed and a save's read are the clip reader's alone, no ExifTool started; an older format refused saying convert it | `tests/test_an_index_reads_a_clips_fields_from_its_boxes.py` (C11) |
@@ -69,7 +70,7 @@ Findings ranked. Each: a severity word (`data` can lose or corrupt data, `wrong`
 
 ## Scenarios (tests/owners.py)
 The letter is C (clips): M is taken by the video milestones' labels.
-Scenario ids: C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
+Scenario ids: C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
 
 ## Standing goal and reviewing any change (the same in docs/OWNERS.md; tests/test_the_test_map.py)
 **Standing goal: the domain is healthy** (owner, 2026-10-15). Your domain is healthy when each of these is true,

@@ -34,7 +34,10 @@ How it fails, each as a plain problem (a sentence naming no file: a file's name 
 exception, and every failure removes the temp it made: ffmpeg cannot read the clip, or stops with an error (its last line
 logged, unnamed); it makes no progress for STALL seconds (a share that stopped answering: ffmpeg blocked in a read), or
 passes the caller's deadline, or the caller asks it to stop (`stop`, an Event: Cancel, an update's drain): killed with
-its tree through tagpup.core.processes. An exception through the watch (a second Ctrl+C) ends ffmpeg's tree and removes the temp before it goes on up: no ffmpeg is left writing a temp nothing owns. A temp it could not remove (the share gone meanwhile) is said in the problem, so
+its tree through tagpup.core.processes. ffmpeg ends with this process however it ends (processes.end_with_this_process:
+the server closed, or killed, mid-conversion), so no ffmpeg is left writing, and holding open, a temp no process owns:
+the next conversion of the clip finds it, removes it and claims it again; one that ended before it joined (it refused the
+clip at once) is said FAILED by its exit code. An exception through the watch (a second Ctrl+C) ends ffmpeg's tree and removes the temp before it goes on up: no ffmpeg is left writing a temp nothing owns. A temp it could not remove (the share gone meanwhile) is said in the problem, so
 the caller keeps its record for the settle to remove it. room_for refuses before anything runs when the volume has not
 room for the temp: ROOM times the original, a guess (a re-encode at CRF 23 is about half an old format's size; an MPEG-4
 Part 2 clip is already small, and its H.264 may be larger), plus a margin.
@@ -57,7 +60,9 @@ so a record of it names bytes on the disk: after a power cut, the next start's s
 may put it in place and delete the original by its file id alone, without reading it again (tagpup.services.convert).
 
 Two at once share nothing but the folder: a second conversion of the same clip finds the temp claimed and is refused by
-its caller before ffmpeg runs (tagpup.services.convert).
+its caller before ffmpeg runs (tagpup.services.convert). Conversions take turns in this process (CONVERSIONS: each
+ffmpeg uses every core), the library's Convert and a held clip's alike (tagpup.services.held_clips): one waits for its
+turn, its `stop` heard while it waits, and its deadline counts from when its turn came.
 """
 import logging
 import os
@@ -77,6 +82,12 @@ logger = logging.getLogger(__name__)
 #: What a converted clip is named after its stem, and what its temp file adds to that name.
 EXTENSION = ".mp4"
 SUFFIX = ".tagpup-convert"
+
+#: Conversions at once in this process, whoever asks: each ffmpeg uses every core.
+CONVERSIONS = 1
+_turns = threading.BoundedSemaphore(CONVERSIONS)
+#: How often a conversion waiting for its turn asks its `stop`, in seconds.
+TURN_POLL = 0.25
 
 #: The picture: H.264 at CRF 23, ffmpeg's default (owner, 2026-11-09), 4:2:0 for every browser's decoder.
 VIDEO = ("-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p")
@@ -162,6 +173,12 @@ def claimed(temp):
         "the share did not answer" if state == "away" else (error.strerror or error))
 
 
+def the_files(problem):
+    """Is `problem`, convert's, the clip's own -- ffmpeg could not convert it (FAILED) -- which another conversion of the
+    same file finds again? Every other is the moment's: room, a share, a deadline, a stop, a start that failed."""
+    return problem.startswith(FAILED[:FAILED.index("%")])
+
+
 def deadline_for(size):
     """The time.monotonic() a conversion of a clip of `size` bytes is stopped at, whatever its progress: DEADLINE_FLOOR
     and a second for each READ_RATE bytes (a 10 GB clip, about three hours)."""
@@ -184,6 +201,20 @@ def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL)
     time.monotonic() after which it is stopped. `temp` is claimed by the caller (claimed). Returns None when ffmpeg finished
     and the temp is on its disk (_flushed) to verify, else the problem,
     the temp removed (or TEMP_LEFT said)."""
+    waited = time.monotonic()
+    while not _turns.acquire(timeout=TURN_POLL):
+        if stop is not None and stop.is_set():
+            return STOPPED + (removed(temp) or "")
+    try:
+        if deadline is not None:
+            deadline += time.monotonic() - waited
+        return _converted(tools, source, temp, streams, stop, deadline, stall)
+    finally:
+        _turns.release()
+
+
+def _converted(tools, source, temp, streams, stop, deadline, stall):
+    """convert, once its turn came."""
     args = arguments(tools, source, temp, streams.audio)
     try:
         child = processes.start(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -195,6 +226,13 @@ def convert(tools, source, temp, streams, stop=None, deadline=None, stall=STALL)
     for reader in readers:
         reader.start()
     try:
+        try:
+            processes.end_with_this_process(child.pid)
+        except OSError:
+            # Windows puts no ended process in a job: an ffmpeg that refused the clip at once, ended before it joined.
+            # Its exit is read as any other's (FAILED); one still running that cannot join is not converted.
+            if child.poll() is None:
+                raise
         return _watched(child, readers, lines, said, source, temp, streams, stop, deadline, stall)
     except BaseException:
         _end(child)
@@ -353,21 +391,24 @@ def length_of(tools, path):
     return max(ends) - start if ends else None
 
 
-def verified(tools, path, source, temp):
+def verified(tools, path, source, temp, stop=None):
     """None when the file at `temp` is the clip at `path` whose streams are `source` (video_frames.Streams of it), made
     whole: its picture H.264 and its sound AAC (or none, when the original has none), its length within DURATION_SLACK of
     the original's as its packets give it (length_of), and a picture of it decodes. Else why not, a sentence; the temp is
-    the caller's to remove."""
-    made = video_frames.streams(tools, temp, VERIFY_SECONDS)
+    the caller's to remove. `stop`, an Event: its ffprobe and its picture are ended by it (video_frames), and it is asked
+    before the read of the length, which only its own deadline bounds."""
+    made = video_frames.streams(tools, temp, VERIFY_SECONDS, stop=stop)
     if made.problem:
         return "its converted copy could not be read back (%s)" % made.problem
     if made.video != MADE_VIDEO or made.audio != (MADE_AUDIO if source.audio else None):
         return "its converted copy holds %s and %s, not %s and %s" % (made.video, made.audio, MADE_VIDEO,
                                                                        MADE_AUDIO if source.audio else "no sound")
+    if stop is not None and stop.is_set():
+        return STOPPED
     length = length_of(tools, path)
     if length is None or made.duration is None or abs(made.duration - length) > DURATION_SLACK:
         return "its converted copy is %s s long and the original %s s" % (_seconds(made.duration), _seconds(length))
-    shown = video_frames.frames(tools, temp, 1, seconds=VERIFY_SECONDS)
+    shown = video_frames.frames(tools, temp, 1, seconds=VERIFY_SECONDS, stop=stop)
     if not shown.pictures:
         return "no picture of its converted copy decodes (%s)" % shown.problem
     return None

@@ -45,13 +45,13 @@ const cardsOf = (asked) => ({ cards: param(asked, "ids").split(",").map(Number).
 /** An album of 70 photos: the first page (60) and one Show more. */
 const BIG = { ...OPENED, header: 100, cover: 100, count: 70, days: [{ day: "2025-06-12", ids: Array.from({ length: 70 }, (_, i) => 100 + i) }] };
 
-async function phone(t, { url = PHONE_PAGE, listed = OWNERS, before } = {}) {
+async function phone(t, { url = PHONE_PAGE, listed = OWNERS, before, albums = true } = {}) {
   const server = new FakeServer()
     .on("/api/databases", { databases: ["alpha", "beta"] })
     .on("/api/albums/one", () => OPENED)
     .on(LIST, listed)
     .on("/api/library/cards", cardsOf);
-  const ctx = await loadApp("phone", { t, server, url, before });
+  const ctx = await loadApp("phone", { t, server, url, before: (window) => { if (albums) window.localStorage.setItem("tagpup.albums", "shown"); before?.(window); } });
   return Object.assign(ctx, {
     press: async (element) => { click(ctx.window, element); await settle(ctx); },
     home: () => el(ctx, "albums-home"),
@@ -63,6 +63,14 @@ async function phone(t, { url = PHONE_PAGE, listed = OWNERS, before } = {}) {
 }
 
 describe("Albums on the phone", () => {
+  test("hidden in a browser that has not turned them on: no tab, no screen, and a reload onto an album's step opens Today", async (t) => {
+    const ctx = await phone(t, { albums: false, before: (window) => window.history.replaceState({ screen: "albums", place: { id: 1 } }, "") });
+    assert.equal(tab(ctx, "albums"), null);
+    assert.equal(ctx.document.getElementById("albums-screen"), null);
+    assert.deepEqual(shown(ctx), ["today"]);
+    assert.deepEqual(ctx.server.urls().filter((u) => /\/api\/albums/.test(u)), []);
+  });
+
   test("the first tab: the band named for the library, the newest album large, the owner's drafts, then the shelves holding an album", async (t) => {
     const ctx = await phone(t);
     assert.equal(ctx.document.querySelector("#tabs [data-tab]").dataset.tab, "albums", "Albums is the bar's first tab");

@@ -24,6 +24,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
 import photo_rows  # noqa: E402
 from test_connecting_accounts import CLIENTS, FakeServices  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
@@ -376,7 +377,7 @@ class TheOwnerSeesEachCandidate(AGathering):
         gather_path = gather.file_in(self.home.data)
         contributor = self.queue()[0]["contributor_id"]
         clip = gather_import.take_in(gather_path, self.gathering, contributor, "google_picker",
-                                     io.BytesIO(b"a clip's bytes " * 100), "VID_0001.mov").details["candidate"]
+                                     io.BytesIO(corpus.clip_of(next(iter(corpus.SHAPES)))), "VID_0001.mov").details["candidate"]
         made = os.path.join(self.home.root, "made")
         os.makedirs(made)
         poster, playable = os.path.join(made, "poster.jpg"), os.path.join(made, "playable.mp4")
@@ -390,7 +391,7 @@ class TheOwnerSeesEachCandidate(AGathering):
             def ask(folder, name, extension, find_ffmpeg):
                 asked.append(extension)
                 return HeldClip(*made_so_far)
-            return mock.patch.object(gatherings, "_held_clips", return_value=mock.Mock(ask=ask))
+            return mock.patch.object(gatherings.held_clips, "ask", ask)
         with answering(None, None, None, False, True, None):
             self.assertEqual({"success": True, "under_way": True}, self.picture(clip, "thumb", 202).get_json())
             self.picture(clip, "full", 202)

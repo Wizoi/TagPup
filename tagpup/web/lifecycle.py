@@ -17,7 +17,9 @@ moves it onto the new version only once the drain says it is done:
   background tasks are stopped, and the requests already in flight -- a journaled write
   among them -- are let finish. A batch of photo files (tagpup.services.batches) is asked to
   stop: it ends after its chunk, what it wrote applied and in History, and is started again
-  by the person; one that waited is never begun.
+  by the person; one that waited is never begun. So is a held clip made ready for the review
+  (tagpup.services.held_clips): its ffmpeg stopped, made again at the next ask; one asked while the drain waits makes
+  nothing until the server takes work again.
 - When nothing is in flight and nothing runs, it is drained, and the launcher stops it.
   When the deadline passes first, it takes work again, and says what it waited for.
 
@@ -43,6 +45,7 @@ from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup import launcher
 from tagpup import runtime as runtimes
 from tagpup.services import batches
+from tagpup.services import held_clips
 from tagpup.services import job_runs
 from tagpup.services import libraries as library_actions
 from tagpup.web import responses
@@ -96,9 +99,12 @@ def exempt(path):
 UPDATING_MESSAGE = "TagPup is moving to a new version; this is sent again in a moment."
 
 
-#: What a piece of work under way is (Work.kind). The drain tells a batch of photo files, which it asks to stop, from the
-#: rest, which it waits for, by its kind.
+#: What a piece of work under way is (Work.kind). The drain tells a batch of photo files and a held clip's making, which
+#: it asks to stop, from the rest, which it waits for, by its kind.
 INDEX, SUGGEST, NAMING, BATCH, MIGRATING, SYNC = "index", "suggest", "naming", "batch", "migrating", "sync"
+HELD = "held"
+#: The kinds a drain asks to stop rather than refuses beside.
+STOPPED_BY_A_DRAIN = (BATCH, HELD)
 
 
 class Work(NamedTuple):
@@ -125,6 +131,9 @@ def under_way(queues, watcher=None):
     if naming:
         found.append(Work(NAMING, None, "%d naming of faces from tags" % naming))
     found += [Work(BATCH, None, sentence) for sentence in batches.sentences()]
+    held = held_clips.running()
+    if held:
+        found.append(Work(HELD, None, "%d held video(s) made ready for review" % held))
     bringing = library_actions.bringing_up_to_date()
     if bringing:
         found.append(Work(MIGRATING, None, "bringing %d library(ies) up to date" % bringing))
@@ -288,8 +297,8 @@ class Lifecycle:
                 since = None if self._last_request is None else self._clock() - self._last_request
                 if quiet and since is not None and since < quiet:
                     return {"drained": False, "waiting_for": ["a request %ds ago" % since]}
-                # A batch is asked to stop once the server is closed (_drain_until), not waited for.
-                busy = self.busy(but=(BATCH,))
+                # A batch and a held clip's making are asked to stop once the server is closed, not refused beside.
+                busy = self.busy(but=STOPPED_BY_A_DRAIN)
                 if busy:
                     logger.info("An update waits: %s under way.", ", ".join(busy))
                     return {"drained": False, "waiting_for": busy}
@@ -299,6 +308,8 @@ class Lifecycle:
                 # Under the lock a resume takes: a resume cannot reopen before the batches are told to stop.
                 if batches.stop_all():
                     logger.info("Asked the batches of photo files to stop at their chunk.")
+                if held_clips.stop_all():
+                    logger.info("Asked the held videos made ready for review to stop.")
             in_flight = self._in_flight
             self._draining = True
         try:
@@ -355,6 +366,7 @@ class Lifecycle:
 
     def _reopen(self):
         batches.reopen()
+        held_clips.reopen()
         self._closed = False
         self._drained_at = None
         self._changed.notify_all()
