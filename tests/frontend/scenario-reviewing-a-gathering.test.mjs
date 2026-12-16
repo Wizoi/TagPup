@@ -16,7 +16,11 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { loadApp, FakeServer, flush, click, closeAllApps, answer, testClock, advance, answerDialogs } from "./harness.mjs";
+
+/** The keys of the reads the real routes answer (gather_replies.json, read_keys; tests/test_a_gathering_fetched_reviewed_and_imported.py). */
+const READ_KEYS = JSON.parse(fs.readFileSync(new URL("./fixtures/gather_replies.json", import.meta.url), "utf8")).read_keys;
 
 afterEach(() => closeAllApps());
 
@@ -30,35 +34,47 @@ function candidate(id, own = {}) {
     caption: null, imported_photo_id: null, ...own };
 }
 
+/** A source of a gathering (the contract's Source), as GET /api/gather/one's `added` holds it. */
+function source(own = {}) {
+  return { source: "google_picker", account_id: 3, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0,
+    updated_at: "2026-11-24T00:00:00Z", ...own };
+}
+
+/** The gathering `id` of the gather file's `g` as GET /api/gather/one answers it. */
+function gatheringOf(id, g) {
+  const counts = { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 };
+  g.rows.forEach((row) => { counts[row.status] += 1; });
+  return { id, folder: g.folder ?? `D:\\Pictures\\${g.folder_name}`, folder_name: g.folder_name, window_start: "2026-11-22T00:00:00Z",
+    window_end: "2026-11-23T00:00:00Z", zone: "Europe/London", sources: ["google_picker"], counts, created_at: "2026-11-24T00:00:00Z",
+    contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "google_picker", account_id: 3 },
+      { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: g.added || [],
+    finished_at: g.finished_at || null };
+}
+
+/** GET /api/gather/candidates of `rows` as `asked` (URLSearchParams) filters and pages them; the route gives at most 1000. */
+function candidatesRead(rows, asked) {
+  let found = rows;
+  if (asked.get("status")) found = found.filter((row) => row.status === asked.get("status"));
+  if (asked.get("out_of_window")) found = found.filter((row) => row.out_of_window === (asked.get("out_of_window") === "1"));
+  if (asked.get("contributor")) found = found.filter((row) => row.contributor_id === Number(asked.get("contributor")));
+  if (asked.get("stack")) found = found.filter((row) => row.stack === Number(asked.get("stack")));
+  const offset = Number(asked.get("offset") || 0);
+  const limit = Math.min(Number(asked.get("limit") || 200), 1000);
+  return { success: true, candidates: structuredClone(found.slice(offset, offset + limit)), total: found.length, offset };
+}
+
 /** A gather file of `gatherings` {id: {folder_name, rows}} answered as the routes answer; `placed` ids are not moved. */
 function gatherServer(gatherings, { placed = new Set(), hold = null } = {}) {
   const server = new FakeServer().on("/api/databases", { databases: [LIBRARY] });
   const idOf = (url) => Number(new URL(url, "http://x").searchParams.get("id"));
-  const shown = (id) => {
-    const g = gatherings[id];
-    const counts = { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 };
-    g.rows.forEach((row) => { counts[row.status] += 1; });
-    return { id, folder: g.folder ?? `D:\\Pictures\\${g.folder_name}`, folder_name: g.folder_name, window_start: "2026-11-22T00:00:00Z",
-      window_end: "2026-11-23T00:00:00Z", zone: "Europe/London", sources: ["google_picker"], counts, created_at: "2026-11-24T00:00:00Z",
-      contributors: [{ id: 1, display_name: "Wren Ashby", person_id: null, source: "google_picker", account_id: 3 },
-        { id: 2, display_name: "Ada Warden", person_id: null, source: "drop", account_id: null }], added: g.added || [],
-      finished_at: g.finished_at || null };
-  };
+  const shown = (id) => gatheringOf(id, gatherings[id]);
   const later = (url, reply) => {
     const waiting = hold && hold(url);
     return waiting ? waiting.then(() => reply()) : reply();
   };
   server
     .on(/\/api\/gather\/one\?/, (url) => later(url, () => ({ success: true, gathering: shown(idOf(url)), fetching: Boolean(gatherings[idOf(url)].fetching) })))
-    .on(/\/api\/gather\/candidates\?/, (url) => later(url, () => {
-      const asked = new URL(url, "http://x").searchParams;
-      let rows = gatherings[idOf(url)].rows;
-      if (asked.get("status")) rows = rows.filter((row) => row.status === asked.get("status"));
-      if (asked.get("out_of_window")) rows = rows.filter((row) => row.out_of_window === (asked.get("out_of_window") === "1"));
-      if (asked.get("contributor")) rows = rows.filter((row) => row.contributor_id === Number(asked.get("contributor")));
-      if (asked.get("stack")) rows = rows.filter((row) => row.stack === Number(asked.get("stack")));
-      return { success: true, candidates: structuredClone(rows), total: rows.length, offset: 0 };
-    }))
+    .on(/\/api\/gather\/candidates\?/, (url) => later(url, () => candidatesRead(gatherings[idOf(url)].rows, new URL(url, "http://x").searchParams)))
     .on(/\/api\/gather\/suggestions\?/, (url) => ({ success: true, gathering: idOf(url), suggestions: gatherings[idOf(url)].suggestions || [] }))
     .on(/\/api\/gather\/decide$/, (url, body) => later(url, () => {
       const moved = [];
@@ -96,6 +112,20 @@ async function gatherPage(t, server, id = 1) {
 const decisions = (server) => server.calls.filter((c) => c.url.endsWith("/api/gather/decide")).map((c) => [c.body.candidates, c.body.status]);
 
 describe("reviewing a gathering on the desktop", () => {
+  test("the fake answers the reads with the real routes' keys, and pages the queue as the route does", () => {
+    const keys = (made) => Object.keys(made).sort();
+    const g = { folder_name: "Harbour Day", rows: [1, 2, 3].map((id) => candidate(id)), added: [source()] };
+    const one = { success: true, gathering: gatheringOf(1, g), fetching: false };
+    assert.deepEqual(keys(one), READ_KEYS.one);
+    assert.deepEqual(keys(one.gathering), READ_KEYS.gathering);
+    assert.deepEqual(keys(one.gathering.contributors[0]), READ_KEYS.contributor);
+    assert.deepEqual(keys(source()), READ_KEYS.source);
+    const read = candidatesRead(g.rows, new URLSearchParams({ offset: 1, limit: 1 }));
+    assert.deepEqual(keys(read), READ_KEYS.candidates);
+    assert.deepEqual(keys(read.candidates[0]), READ_KEYS.candidate);
+    assert.deepEqual([read.candidates.map((each) => each.id), read.total, read.offset], [[2], 3, 1]);
+  });
+
   test("each card says who sent it, by what, out of the window at the end; the filters ask the server", async (t) => {
     const rows = [candidate(1), candidate(2, { contributor_id: 2, contributor: "Ada Warden", source: "drop", kind: "video", compressed: true }),
       candidate(3, { out_of_window: true, taken_at: "2026-11-20T15:00:00Z" })];
@@ -314,8 +344,8 @@ describe("reviewing a gathering on the desktop", () => {
   test("each source says its state and why it stopped; Fetch again goes on, and the gathering is read while it is fetched", async (t) => {
     testClock(t);
     const g = { folder_name: "Harbour Day", rows: [candidate(1)], added: [
-      { source: "google_picker", account_id: 3, state: "stopped", said: "Google's links ran out: pick the rest again.", fetched: 12, seen: 3, failed: 0, updated_at: "2026-11-24T00:00:00Z" },
-      { source: "onedrive", account_id: 4, state: "done", said: null, fetched: 5, seen: 0, failed: 1, updated_at: "2026-11-24T00:00:00Z" }] };
+      source({ state: "stopped", said: "Google's links ran out: pick the rest again.", fetched: 12, seen: 3 }),
+      source({ source: "onedrive", account_id: 4, state: "done", fetched: 5, failed: 1 })] };
     const server = gatherServer({ 1: g });
     server.on(/\/api\/gather\/fetch$/, () => {
       g.fetching = true;

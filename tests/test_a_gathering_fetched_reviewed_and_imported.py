@@ -40,7 +40,7 @@ from tagpup.files import field_values, holding, thumbs  # noqa: E402
 from tagpup.services import accounts, connected_accounts, gather_fetch, gather_import, gatherings  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
 from tagpup.services.sources import google_picker  # noqa: E402
-from tagpup.store import gather  # noqa: E402
+from tagpup.store import gather, gather_review  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
 LOCAL = "http://localhost:8090"
@@ -396,6 +396,14 @@ class TheReviewPageReadsTheseReplies(AGathering):
         self.wait()
         first, second, third = [c["id"] for c in self.queue()]
         found = {}
+        # the reads' shapes, by their keys alone (the values are this run's): the page test's fake answers with them
+        one = self.get("one", id=self.gathering)
+        read = self.get("candidates", id=self.gathering, limit=1)
+        found["read_keys"] = {"one": sorted(one), "gathering": sorted(one["gathering"]),
+                              "contributor": sorted(one["gathering"]["contributors"][0]),
+                              "source": sorted(one["gathering"]["added"][0]),
+                              "candidates": sorted(read), "candidate": sorted(read["candidates"][0])}
+        self.assertEqual(sorted(gather_review.CANDIDATE_KEYS), found["read_keys"]["candidate"])
 
         def held(name, route, expect=200, **body):
             reply = self.client.post("/harbour/api/gather/" + route, base_url=LOCAL, headers=SIGNED, json=body)

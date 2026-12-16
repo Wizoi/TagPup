@@ -102,5 +102,71 @@
    "success": false
   },
   "status": 409
+ },
+ "read_keys": {
+  "candidate": [
+   "caption",
+   "compressed",
+   "contributor",
+   "contributor_id",
+   "duplicate_of",
+   "duplicate_of_photo_id",
+   "height",
+   "id",
+   "imported_photo_id",
+   "kind",
+   "original_name",
+   "out_of_window",
+   "size",
+   "source",
+   "stack",
+   "status",
+   "tags",
+   "taken_at",
+   "title",
+   "width"
+  ],
+  "candidates": [
+   "candidates",
+   "offset",
+   "success",
+   "total"
+  ],
+  "contributor": [
+   "account_id",
+   "display_name",
+   "id",
+   "person_id",
+   "source"
+  ],
+  "gathering": [
+   "added",
+   "contributors",
+   "counts",
+   "created_at",
+   "finished_at",
+   "folder",
+   "folder_name",
+   "id",
+   "sources",
+   "window_end",
+   "window_start",
+   "zone"
+  ],
+  "one": [
+   "fetching",
+   "gathering",
+   "success"
+  ],
+  "source": [
+   "account_id",
+   "failed",
+   "fetched",
+   "said",
+   "seen",
+   "source",
+   "state",
+   "updated_at"
+  ]
  }
 }
