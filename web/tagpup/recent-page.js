@@ -17,8 +17,8 @@
 import { api, failureSaid, libraryIn } from './common/api.js';
 import { stillNewest } from './common/newest-ask.js';
 import { RECENT_LIMITS, heldReply, joinedReply, recentPath } from './common/recent-folders.js';
-import { buildElement, replaceContent } from './common/dom.js';
-import { leafOf } from './common/vocabulary.js';
+import { replaceContent } from './common/dom.js';
+import { cloudItem, cloudName, sameItem } from './cloud-item.js';
 import { showHash } from './common/rail.js';
 import { cssOf, treatmentFor } from './common/today-treatment.js';
 import { closeExport } from './common/today-export.js';
@@ -51,20 +51,13 @@ function openFolder(folder) {
     return openLibraryView(spec);
 }
 
-/** Does `among` (Recent narrowed to, or null) name `source`? */
-const sameItem = (among, source) => Boolean(among) && among.source.kind === source.kind && String(among.source.value) === String(source.value);
-
-function cloudItem(item, top) {
-    const named = item.kind === 'person' ? item.name : leafOf(item.tag);
+function recentItem(item, top) {
     const pressed = sameItem(state.recent.among, item.source);
-    const open = buildElement('button', {
-        className: 'today-cloud-open',
+    return cloudItem(item, {
+        pressed, weight: top > 0 ? Math.max(item.score, 0) / top : 0,
         title: pressed ? 'Show every folder again' : `${item.tag}: ${item.count.toLocaleString()} of these photos; only the folders holding it`,
-        attrs: { type: 'button', 'aria-pressed': String(pressed) },
-    }, [named, ' ', buildElement('span', { className: 'today-cloud-count', text: item.count.toLocaleString() })]);
-    open.style.setProperty('--weight', String(top > 0 ? Math.max(item.score, 0) / top : 0));
-    open.addEventListener('click', () => narrow(pressed ? null : { source: item.source, named }));
-    return buildElement('span', { className: `today-cloud-item is-${item.kind}`, data: { kind: item.kind } }, [open]);
+        press: () => narrow(pressed ? null : { source: item.source, named: cloudName(item) }),
+    });
 }
 
 function drawCloud() {
@@ -75,7 +68,7 @@ function drawCloud() {
     all.hidden = !among;
     all.textContent = among ? `Only ${among.named} · Show all` : '';
     const top = Math.max(0, ...items.map(item => item.score));
-    replaceContent(byId('recent-cloud-items'), ...items.map(item => cloudItem(item, top)));
+    replaceContent(byId('recent-cloud-items'), ...items.map(item => recentItem(item, top)));
 }
 
 function drawControls() {
