@@ -242,6 +242,7 @@ BACKGROUND = {}
 #: The names of the background tasks others ask for by name (Background.task): the Activity page, the drain.
 RECURRING_JOBS, FOLDER_WATCHER = "recurring jobs", "folder watcher"
 GRIDS_AHEAD = "Unknown Faces built ahead"
+GATHER_FETCH = "gathering fetch"
 
 
 def background_task(name):
@@ -290,6 +291,14 @@ def _grids_ahead_task(runtime):
     if runtime is None or not runs_recurring_jobs():
         return None
     return runtime.grids_ahead
+
+
+@background_task(GATHER_FETCH)
+def _gather_fetch_task(runtime):
+    """The fetch job of event gathering (tagpup.jobs.gather_fetch): started by the owner's ask, in every server;
+    an update's drain stops it after its item, each source's cursor keeping where Fetch again goes on."""
+    from tagpup.jobs import gather_fetch
+    return gather_fetch.FETCHER
 
 
 def folder_watcher(libraries, sync_with, **timings):

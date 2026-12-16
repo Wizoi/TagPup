@@ -1,6 +1,7 @@
 """The one way TagPup asks a sign-in provider or a connected service over HTTPS for a JSON object: "Continue with
 Google" (tagpup.web.identity.oidc) and the connected accounts (tagpup.services.connected_accounts) both ask through
-`ask`, and their tests fake it here.
+`ask`, and their tests fake it here. A source of an event gathering downloads a file's bytes through `download`
+(tagpup.services.gather_fetch), faked here too.
 
 Only https is asked, and a redirect is never followed (a token or a form is sent only where the caller named, a
 3xx answered as its status); an answer is read up to MOST_BYTES within a timeout; a 4xx answer's body is read too (a token
@@ -61,3 +62,32 @@ def ask(url, form=None, bearer=None, timeout=TIMEOUT):
     except ValueError:
         answer = None
     return status, answer if isinstance(answer, dict) else None
+
+
+def download(url, take, bearer=None, timeout=TIMEOUT * 4):
+    """GET `url` and hand the open answer, a stream of its bytes, to `take(stream)` when the service answers 200: (200,
+    what `take` returned); any other status (a 4xx, a redirect not followed) is (status, None), its body unread.
+    Unavailable as `ask`'s: not https, no answer, cut mid-answer, 5xx. What `take` raises goes on."""
+    host = urllib.parse.urlsplit(url).netloc
+    if not url.startswith("https://"):
+        raise Unavailable("%s is not asked: only https" % host)
+    headers = {} if bearer is None else {"Authorization": "Bearer " + bearer}
+    taking = []   # what `take` raised: its own, never the service's not answering
+    try:
+        with _OPENER.open(urllib.request.Request(url, headers=headers), timeout=timeout) as reply:
+            if reply.status != 200:
+                return reply.status, None
+            try:
+                return 200, take(reply)
+            except BaseException as e:
+                taking.append(e)
+                raise
+    except urllib.error.HTTPError as e:
+        e.close()
+        if e.code >= 500:
+            raise Unavailable("%s answered %d" % (host, e.code)) from None
+        return e.code, None
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        if taking and taking[0] is e:
+            raise
+        raise Unavailable("%s did not answer (%s)" % (host, type(e).__name__)) from None
