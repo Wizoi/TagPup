@@ -39,7 +39,7 @@ from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import connected_accounts, gather_duplicates, gather_fetch, gather_import  # noqa: E402
 from tagpup.services import gatherings, https_json  # noqa: E402
 from tagpup.services.sources import google_picker  # noqa: E402
-from tagpup.store import gather  # noqa: E402
+from tagpup.store import gather, gather_review  # noqa: E402
 
 REAL_DOWNLOAD = https_json.download
 GOOGLE_FILES = "https://lh3.googleusercontent.com/"
@@ -246,6 +246,31 @@ class AnErrorNoOneForesaw(RealDownloads):
         with mock.patch.object(gather_fetch, "arrive", broken), self.assertLogs(gather_fetch.logger, "ERROR"):
             self.add_both()
         self.assertEqual({"google_picker": ("stopped", gather_fetch.BROKE), "onedrive": ("done", None)}, self.states())
+
+
+class AGatheringFinishedWhileAFileIsTakenIn(RealDownloads):
+
+    def test_the_file_is_not_taken_and_the_source_stops_said(self):
+        """A Finish that lands between a file downloaded and its candidate's write (the finish route refuses while the
+        fetch runs; this is the write's own guard): nothing is added, nothing is left in holding."""
+        self.pick(0)
+        real = gather_import.take_in
+
+        def finished_first(gather_path, gathering_id, *args, **kwargs):
+            gather.write(gather_path, lambda conn: gather_review.finish(conn, gathering_id, "2026-11-23T09:00:00Z"))
+            return real(gather_path, gathering_id, *args, **kwargs)
+        with mock.patch.object(gather_fetch.gather_import, "take_in", finished_first):
+            with mock.patch.object(fetch_job.Fetcher, "ask"):
+                self.add_picker(self.google)
+            self.post("fetch", id=self.gathering)
+            self.wait()
+        self.assertEqual(("stopped", gather_import.FINISHED), self.states()["google_picker"])
+        gather_path = gather.file_in(self.home.data)
+        self.assertEqual(0, gather.read(gather_path, lambda conn: conn.execute(
+            "SELECT COUNT(*) FROM candidates WHERE gathering_id = ?", (self.gathering,)).fetchone()[0]))
+        folder = gather_import.holding_folder(gather_path)
+        self.assertEqual([], holding.held_names(folder))
+        self.assertEqual([], os.listdir(os.path.join(folder, holding.PARTS)), "nothing left for the sweep")
 
 
 class TheServiceAnswersOtherThanTheFile(RealDownloads):

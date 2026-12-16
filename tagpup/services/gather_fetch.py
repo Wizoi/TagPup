@@ -245,6 +245,8 @@ class _Run:
         taken_in = gather_import.take_in(self.gather_path, self.gathering_id, self.cursor["contributor"], self.source,
                                          stream, name, kind=kind, remote_id=remote_id, account_id=self.account_id,
                                          taken_at=taken)
+        if taken_in.refused == gather_import.FINISHED:
+            raise _SourceStopped(gather_import.FINISHED)
         if taken_in.refused:
             self.cursor["seen"] = self.cursor.get("seen", 0) + 1
             self.result.details["seen"] += 1

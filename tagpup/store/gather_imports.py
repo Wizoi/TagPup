@@ -35,6 +35,12 @@ def gathering(conn, gathering_id):
     return conn.execute("SELECT library, folder FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
 
 
+def finished(cursor, gathering_id):
+    """Is `gathering_id` a finished gathering (its finished_at set)? False for no such gathering."""
+    row = cursor.execute("SELECT finished_at IS NOT NULL FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
+    return bool(row and row[0])
+
+
 def taken_in(conn, gathering_id, contributor_id, sha256):
     """The id of the candidate of `gathering_id` that `contributor_id` sent with these bytes already, or None: two
     arrivals of one file from one sender are one candidate."""

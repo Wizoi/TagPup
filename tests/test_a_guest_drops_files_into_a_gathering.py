@@ -27,7 +27,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
-from tagpup.services import gather_import, link_tokens, share_links  # noqa: E402
+from tagpup.files import holding  # noqa: E402
+from tagpup.services import gather_import, gatherings, link_tokens, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather, gather_review  # noqa: E402
 from tagpup.web import security, share_routes  # noqa: E402
@@ -353,6 +354,32 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual([], self.unfinished())
         listed = self.local.get("/api/drop", base_url=LOCAL).get_json()
         self.assertIs(False, listed["links"][0]["live"])
+
+    def test_a_finish_landing_while_the_last_chunk_is_taken_in_takes_nothing_and_says_ended(self):
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(4, 300)
+        upload = self.begin(token, guest, "IMG_4104.jpg", photo)
+        offset = 0
+        while offset + SMALL_CHUNK < len(photo):
+            status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
+            self.assertEqual(200, status, told)
+            offset = told["offset"]
+        real, finished = drop.gather_import.take_in, []
+
+        def finish_lands_first(*args, **kwargs):   # after the chunk's last _still_open, before take_in's write
+            finished.append(gatherings.finish(self.library, self.home.data, self.gathering))
+            return real(*args, **kwargs)
+        with mock.patch.object(drop.gather_import, "take_in", finish_lands_first):
+            status, told = self.chunk(token, upload, offset, photo[offset:])
+        self.assertEqual(1, len(finished))
+        self.assertEqual(410, status, told)
+        self.assertEqual(link_tokens.ENDED, told.get("error"), told)
+        self.assertEqual([], self.candidates(), "a file taken into the finished gathering")
+        self.assertEqual([], self.unfinished())
+        folder = gather_import.holding_folder(self.gather_path)
+        self.assertEqual([], holding.held_names(folder))
+        self.assertEqual([], os.listdir(os.path.join(folder, holding.PARTS)), "nothing left for the sweep")
 
     def test_a_link_of_a_gathering_finished_before_finish_closed_links_is_ended(self):
         token = self.link()

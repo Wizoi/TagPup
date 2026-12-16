@@ -728,6 +728,8 @@ def _finish(data_folder, link, base, meta):
         raise Unavailable(NOT_KEPT) from problem
     if taken.refused:
         _remove(base)
+        if taken.refused == gather_import.FINISHED:   # finished while it was copied in: ended, as a closed link is
+            raise share_links.Ended(link_tokens.ENDED)
         raise Refused(taken.refused)
     _write_whole(base + DONE, {"gathering": link.gathering_id, "size": meta["size"]})
     _remove(base, keep_done=True)
