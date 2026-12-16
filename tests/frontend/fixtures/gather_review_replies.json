@@ -55,6 +55,10 @@
   ],
   "success": true
  },
+ "making": {
+  "success": true,
+  "under_way": true
+ },
  "one": {
   "fetching": false,
   "gathering": {
@@ -218,5 +222,34 @@
   "changed": 1,
   "success": true,
   "unchanged": []
+ },
+ "video": {
+  "candidates": [
+   {
+    "caption": null,
+    "compressed": false,
+    "contributor": "Wren Ashby",
+    "contributor_id": 1,
+    "duplicate_of": null,
+    "duplicate_of_photo_id": null,
+    "height": null,
+    "id": 4,
+    "imported_photo_id": null,
+    "kind": "video",
+    "original_name": "VID_0001.mov",
+    "out_of_window": false,
+    "size": 536,
+    "source": "google_picker",
+    "stack": null,
+    "status": "pending",
+    "tags": [],
+    "taken_at": null,
+    "title": null,
+    "width": null
+   }
+  ],
+  "offset": 0,
+  "success": true,
+  "total": 1
  }
 }

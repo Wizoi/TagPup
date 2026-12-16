@@ -2595,6 +2595,18 @@ body:has(> .tabs:not(.hidden)) > .edit-toasts {
     pointer-events: none;
 }
 
+.review-clip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.review-picture-said {
+    color: var(--text-secondary);
+}
+
 .review-card.review-outside {
     opacity: 0.6;
 }

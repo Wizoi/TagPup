@@ -14,7 +14,7 @@
  * screen still shows the gathering it was asked for (stillShown): one opened, Back, and another opened draws the second.
  * A swipe the phone breaks off (locked, a call) is a pointercancel and decides nothing (web/common/swipe.js).
  *
- * The card's picture is asked through mobile-review-picture.js alone (F5's picture route, being added to its contract).
+ * The card's picture is asked through mobile-review-picture.js alone (F5's /api/gather/picture).
  */
 import { api, failureSaid } from './common/api.js';
 import { askNewest } from './common/newest-ask.js';

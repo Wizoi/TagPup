@@ -2,9 +2,10 @@
 docs/plans/event-gathering.md, F7), made here by the real routes over a gathering fetched through a Picker session: the
 gatherings listed, one read, the pending queue (two in the window, one out of it), an approve, its undo, a reject
 (put back to pending and rejected again: its held file kept), an action refused on a candidate already imported, that candidate read again by its stack, and
-an empty queue. Held to the file by tests/page_fixtures.py; the times and the folder's path are the only parts made
+an empty queue; then a video taken in, as its candidate reads, and its picture while it is being made (202). Held to the file by tests/page_fixtures.py; the times and the folder's path are the only parts made
 the same each run. Fictional names and example.org only.
 """
+import io
 import json
 import os
 import sys
@@ -12,11 +13,15 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corpus  # noqa: E402
 import page_fixtures  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import AGathering, jpeg  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
+from tagpup.services import gather_import, gatherings  # noqa: E402
+from tagpup.services.held_clips import HeldClip  # noqa: E402
+from tagpup.store import gather  # noqa: E402
 
 REPLIES = page_fixtures.path_of("gather_review_replies.json")
 TIMES = ("created_at", "updated_at", "last_used_at")
@@ -65,6 +70,14 @@ class ThePhoneReviewReplies(AGathering):
         replies["empty"] = self.get("candidates", id=empty, status="pending")
         replies["listed"] = self.check(self.client.get("/harbour/api/gather", base_url="http://localhost:8090"))
         self.assertEqual([empty, self.gathering], [g["id"] for g in replies["listed"]["gatherings"]], "newest first")
+        clip = gather_import.take_in(gather.file_in(self.home.data), self.gathering,
+                                     replies["queue"]["candidates"][0]["contributor_id"], "google_picker",
+                                     io.BytesIO(corpus.clip_of(next(iter(corpus.SHAPES)))), "VID_0001.mov").details["candidate"]
+        replies["video"] = self.get("candidates", id=self.gathering, stack=clip)
+        self.assertEqual("video", replies["video"]["candidates"][0]["kind"])
+        making = HeldClip(None, None, None, False, True, None)
+        with mock.patch.object(gatherings.held_clips, "ask", lambda *_args: making):
+            replies["making"] = self.picture(clip, "full", 202).get_json()
         text = json.dumps(self.steady(replies), indent=1, sort_keys=True) + "\n"
         page_fixtures.hold_to(self, REPLIES, text, "tests.test_the_phone_review_replies", "the phone's review queue")
 

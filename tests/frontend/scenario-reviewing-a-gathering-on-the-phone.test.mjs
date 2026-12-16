@@ -10,6 +10,8 @@
  * - A stack shown as its members: Keep this one keeps it and turns down the rest, one act.
  * - The gathering switched mid-load: the first's reply, landing after the second is open, is not drawn.
  * - An empty queue says nothing is left.
+ * - A video's picture: said as being made and asked again while the server answers 202, then played over its poster;
+ *   one that cannot be played shows its poster and the server's sentence. The card drawn again keeps its picture.
  * - The phone locked mid-swipe (a pointercancel) decides nothing; a decision that finds no network waits, said, and is
  *   sent once the phone is back online.
  *
@@ -22,6 +24,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { FakeServer, answer, click, closeAllApps, loadApp, testClock } from "./harness.mjs";
 import { PHONE_PAGE, el, settle, shown, tab } from "./phone-page.mjs";
+
+/** mobile-review-picture.js's PICTURE_AGAIN_MS, and mobile-review-sends.js's REVIEW_CHANGED (the card drawn again). */
+const PICTURE_AGAIN_MS = 2000;
+const REVIEW_CHANGED = "tagpup:review-changed";
 
 beforeEach((t) => testClock(t));
 afterEach(() => closeAllApps());
@@ -105,7 +111,7 @@ describe("reviewing a gathering on the phone", () => {
     assert.equal(el(ctx, "review-heading").textContent, "Harbour Day");
     assert.equal(ctx.name(), "IMG_0000.jpg");
     assert.match(el(ctx, "review-card").textContent, /Sent by Wren Ashby, from Google Photos/);
-    assert.equal(el(ctx, "review-card").querySelector("img").getAttribute("src"), "/alpha/api/gather/picture?id=1&size=full",
+    assert.equal(el(ctx, "review-card").querySelector("img").getAttribute("src"), "/alpha/api/gather/picture?candidate=1&view=full",
       "the picture asked of the library open, by the candidate's id");
     assert.match(el(ctx, "review-card").textContent, /Nov 22, 2026, 10:00 AM/, "taken in the gathering's zone");
     assert.equal(ctx.count(), "6 to review");
@@ -228,6 +234,46 @@ describe("reviewing a gathering on the phone", () => {
     assert.ok(el(ctx, "review-card").classList.contains("hidden"));
     assert.ok(el(ctx, "review-keep").disabled && el(ctx, "review-reject").disabled && el(ctx, "review-undo").disabled);
     assert.deepEqual(ctx.decides(), []);
+  });
+
+  test("a video: said as being made while the server answers 202, asked again, then played over its poster; one that cannot play shows its poster and why", async (t) => {
+    const [video] = R.video.candidates;
+    const held = new Map([[1, { ...video, id: 1, status: "pending" }], [2, { ...video, id: 2, original_name: "VID_0002.mov", status: "pending" }]]);
+    let making = 2;
+    const ctx = await phone(t, { held });
+    ctx.server.first("/api/gather/picture?candidate=2&view=full", answer(400, { success: false, error: "It is no video." }));
+    ctx.server.first("/api/gather/picture?candidate=1&view=full", () => (making-- > 0 ? answer(202, R.making) : answer(206, "")));
+    const asked = () => ctx.server.urls().filter((u) => u.includes("/api/gather/picture")).length;
+    const said = () => el(ctx, "review-card").querySelector(".review-picture-said")?.textContent || "";
+    await ctx.open();
+    assert.equal(ctx.name(), "VID_0001.mov");
+    assert.equal(said(), "This video is being made ready to play...");
+    assert.equal(el(ctx, "review-card").querySelector("video"), null);
+    assert.equal(asked(), 1);
+
+    ctx.document.dispatchEvent(new ctx.window.CustomEvent(REVIEW_CHANGED));
+    await settle(ctx);
+    assert.equal(asked(), 1, "the card drawn again asks nothing again");
+    await settle(ctx, PICTURE_AGAIN_MS);
+    assert.equal(asked(), 2, "asked again after a while");
+    await settle(ctx, PICTURE_AGAIN_MS);
+    const played = el(ctx, "review-card").querySelector("video");
+    assert.ok(played, "ready: the video plays");
+    assert.equal(played.getAttribute("src"), "/alpha/api/gather/picture?candidate=1&view=full");
+    assert.equal(played.getAttribute("poster"), "/alpha/api/gather/picture?candidate=1&view=thumb");
+    assert.ok(played.hasAttribute("muted") && played.hasAttribute("loop"), "muted and looped: the card takes no taps");
+    ctx.document.dispatchEvent(new ctx.window.CustomEvent(REVIEW_CHANGED));
+    await settle(ctx);
+    assert.equal(el(ctx, "review-card").querySelector("video"), played, "drawn again, the same video, not started over");
+    await settle(ctx, PICTURE_AGAIN_MS);
+    assert.equal(asked(), 3, "asked no more once it plays");
+
+    ctx.keep();
+    await settle(ctx);
+    assert.equal(ctx.name(), "VID_0002.mov");
+    assert.equal(said(), "It is no video.");
+    assert.equal(el(ctx, "review-card").querySelector("img").getAttribute("src"), "/alpha/api/gather/picture?candidate=2&view=thumb",
+      "its poster: the placeholder when nothing could be made");
   });
 
   test("a swipe broken off by the phone locking decides nothing; one with no network waits, said, and is sent once back online", async (t) => {
