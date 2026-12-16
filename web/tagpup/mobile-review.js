@@ -24,7 +24,7 @@ import { enableSwipeNavigation } from './common/swipe.js';
 import { fileSizeSaid, several } from './format.js';
 import { state } from './mobile-state.js';
 import { openScreen, stillShown } from './mobile-screens.js';
-import { decide, decidedIds, lastAct, sendingSaid, undoLast, wireReviewSends } from './mobile-review-sends.js';
+import { REVIEW_CHANGED, decide, decidedIds, lastAct, sendingSaid, undoLast, wireReviewSends } from './mobile-review-sends.js';
 
 /** How many candidates one read of the queue asks for, and how few left to show asks for more. */
 export const REVIEW_PAGE = 50;
@@ -226,7 +226,8 @@ export function showReview() {
 
 /** Wire the screen: Keep, Turn down, Undo, a swipe on the card, Try again. */
 export function wireReview() {
-    wireReviewSends(drawReview);
+    wireReviewSends();
+    document.addEventListener(REVIEW_CHANGED, drawReview);
     reviewEl('review-keep').addEventListener('click', () => decideShown('approved'));
     reviewEl('review-reject').addEventListener('click', () => decideShown('rejected'));
     reviewEl('review-undo').addEventListener('click', undoLast);

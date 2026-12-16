@@ -17,7 +17,7 @@
  *   pending candidate with no file could never be imported, so it is said and stays turned down. One whose sending was
  *   only confirmed by a read again (its reply lost) is held to have let its file go.
  *
- * What it draws is the screen's (mobile-review.js), told through the `redraw` it is wired with.
+ * What it draws is the screen's (mobile-review.js), told by REVIEW_CHANGED on the document after each change.
  */
 import { api, failureSaid } from './common/api.js';
 import { state } from './mobile-state.js';
@@ -26,8 +26,10 @@ import { toast } from './mobile-edit.js';
 /** How long a decision that found no network waits before it is sent again. */
 export const RETRY_MS = 5000;
 
-/** What the screen draws again after a change of the queue or of what is on its way. */
-let redrawReview = () => {};
+/** The event the screen draws again on: the queue, or what is on its way, changed. */
+export const REVIEW_CHANGED = 'tagpup:review-changed';
+
+const redrawReview = () => document.dispatchEvent(new CustomEvent(REVIEW_CHANGED));
 
 const NO_ANSWER = 'The decision could not be sent: the server did not answer.';
 
@@ -248,9 +250,8 @@ export function sendingSaid() {
     return count === 1 ? 'Sending 1 decision...' : `Sending ${count} decisions...`;
 }
 
-/** Wire the decisions: `redraw` draws the screen again after a change; back online, or shown again, what waits is sent. */
-export function wireReviewSends(redraw) {
-    redrawReview = redraw;
+/** Wire the decisions: back online, or the page shown again, what waits is sent. */
+export function wireReviewSends() {
     window.addEventListener('online', sendAgain);
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') sendAgain();
