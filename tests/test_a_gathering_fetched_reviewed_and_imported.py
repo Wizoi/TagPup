@@ -6,7 +6,8 @@ imports through the routes, and the photo lands in the event folder with its pro
 candidate's picture by its id; the tags, title and caption given in review, while pending or approved and up to the
 moment its import places it, are what it lands with. A Takeout holding photos the library has already makes them
 duplicates of the library's photos, never imported again; a source added while another of the gathering is fetched
-is taken, the one being fetched refused.
+is taken, the one being fetched refused. The replies the Gather page reads of each write are held to its page test's
+fixture (tests/frontend/fixtures/gather_replies.json; tests/frontend/write-replies.mjs).
 
 Google and Microsoft are faked at tagpup.services.https_json (`ask` and `download`), the accounts connected through the
 real connect flow (tests/test_connecting_accounts.FakeServices). A library in a home of its own, Flask's test client;
@@ -14,6 +15,7 @@ the fetch runs on the job's own thread, waited for. Fictional names and example.
 """
 import collections
 import io
+import json
 import os
 import sys
 import threading
@@ -25,6 +27,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corpus  # noqa: E402
+import page_fixtures  # noqa: E402
 import photo_rows  # noqa: E402
 from test_connecting_accounts import CLIENTS, FakeServices  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
@@ -382,6 +385,55 @@ class TheOwnerKeepsADuplicateAfterAll(AGathering):
         self.assertFalse(os.path.isfile(holding.path_of(folder, held[other])))
         self.post("decide", id=self.gathering, candidates=[other], status="approved")
         self.assertEqual("duplicate", self.queue(status="duplicate")[0]["status"], "nor approved later")
+
+
+class TheReviewPageReadsTheseReplies(AGathering):
+    """Each write the Gather page sends, answered by the real route: its page test answers only with these shapes."""
+
+    def test_each_write_reply_is_held_for_the_page(self):
+        self.picks(3)
+        self.add_picker(self.connect("google", "g-1", "wren@example.org"))
+        self.wait()
+        first, second, third = [c["id"] for c in self.queue()]
+        found = {}
+
+        def held(name, route, expect=200, **body):
+            reply = self.client.post("/harbour/api/gather/" + route, base_url=LOCAL, headers=SIGNED, json=body)
+            self.assertEqual(expect, reply.status_code, reply.get_data(as_text=True))
+            found[name] = {"status": expect, "reply": reply.get_json()}
+            return found[name]["reply"]
+
+        held("decide", "decide", id=self.gathering, candidates=[first, second, 999], status="approved")
+        held("describe", "describe", id=self.gathering, candidate=first, tags=["Events/Harbour Day"], title="", caption="")
+        held("describe_refused", "describe", 400, id=self.gathering, candidate=first, tags=[], title="The boats" + chr(1))
+        held("finish_approved", "finish", 400, id=self.gathering)
+        queue = self.runtime.index_queues.of(self.vl.library)
+        with mock.patch.object(type(queue), "covering", return_value=True):
+            held("import_indexed", "import", 400, id=self.gathering)
+        real_place = gather_import._place
+
+        def cut_off(library, gather_path, folder, candidate, indexing):
+            if candidate.id == second:
+                raise gather_import._Stopped("Its share stopped answering: the import stopped here.")
+            return real_place(library, gather_path, folder, candidate, indexing)
+        with mock.patch.object(gather_import, "_place", cut_off), \
+                mock.patch.object(runtimes, "index_folder", return_value=lambda folder, report: Result()):
+            cut = held("import_cut_off", "import", id=self.gathering)
+        self.assertEqual(([second], 1), (cut["not_imported"], len(cut["errors"])))
+        self.post("decide", id=self.gathering, candidates=[second], status="rejected")
+        skipped = held("describe_skipped", "describe", id=self.gathering, candidate=first, tags=[])
+        self.assertEqual(0, skipped["changed"])
+        held("fetch", "fetch", id=self.gathering)
+        self.wait()
+        with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
+            held("finish_fetching", "finish", 409, id=self.gathering)
+        finished = held("finish", "finish", id=self.gathering)
+        self.assertEqual(2, finished["files"])
+        finished["bytes"] = 0   # the JPEG encoder's bytes, not the shape: the page test reads its own
+        held("decide_finished", "decide", 400, id=self.gathering, candidates=[third], status="pending")
+        text = json.dumps(found, indent=1, sort_keys=True) + "\n"
+        page_fixtures.hold_to(self, page_fixtures.path_of("gather_replies.json"), text,
+                              "tests.test_a_gathering_fetched_reviewed_and_imported", "the Gather view")
 
 
 def keywords(path):
