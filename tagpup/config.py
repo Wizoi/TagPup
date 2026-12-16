@@ -50,6 +50,11 @@ def data_dir():
     return os.path.join(home(), DATA)
 
 
+#: The names the owner's doors answer by (tagpup.web.security): one set, a remote and a public door are bound on their
+#: fixed ports, so a home of its own has them empty.
+DOOR_VARIABLES = ("TAGPUP_REMOTE_HOSTS", "TAGPUP_PUBLIC_HOST", "TAGPUP_ALLOWED_HOSTS")
+
+
 def own_home_environment(root):
     """The environment variables that make `root` a home of its own: TAGPUP_HOME, and each
     folder of the user's own that a TagPup process reads or writes beside its home, moved
@@ -64,6 +69,9 @@ def own_home_environment(root):
     - TAGPUP_DOWNLOADS, the folder a delete from a share is copied through, and
       TAGPUP_RECYCLE_BIN, the Recycle Bin's size and settings: a large empty Bin's
       (tagpup.files.recycle_bin), so nothing reads or fills the owner's.
+    - DOOR_VARIABLES emptied: the names the owner's doors answer (tagpup.web.security). Saved in the owner's user
+      environment, every shell has them, and a sandbox's server that kept them bound the remote and public doors'
+      fixed ports, which the owner's server holds: it exited before it was ready. A test of the doors names its own.
 
     Both tests/own_home.py and scripts/sandbox.py use this, so a folder added to the one
     is the other's too."""
@@ -71,7 +79,8 @@ def own_home_environment(root):
             "TAGPUP_SERVERS": os.path.join(root, "servers"),
             "TAGPUP_GPU_LOCK": os.path.join(root, "gpu"),
             "TAGPUP_DOWNLOADS": os.path.join(root, "Downloads"),
-            "TAGPUP_RECYCLE_BIN": "1000000,0,0"}
+            "TAGPUP_RECYCLE_BIN": "1000000,0,0",
+            **{name: "" for name in DOOR_VARIABLES}}
 
 
 def code_version(code_root=None):

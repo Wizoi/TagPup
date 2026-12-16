@@ -217,8 +217,9 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
         for name, value in tagpup_config.own_home_environment(home.root).items():
             self.assertEqual(value, os.environ.get(name), name)
         env = tagpup_config.own_home_environment(r"C:\x")
-        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS", "TAGPUP_RECYCLE_BIN"},
-                         set(env))
+        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS", "TAGPUP_RECYCLE_BIN",
+                          *tagpup_config.DOOR_VARIABLES}, set(env))
+        self.assertEqual({""}, {env[name] for name in tagpup_config.DOOR_VARIABLES}, "a home of its own named a door")
         for name in ("TAGPUP_SERVERS", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS"):
             self.assertEqual(os.path.normcase(r"C:\x"), os.path.normcase(os.path.dirname(env[name])), name)
 
@@ -237,6 +238,9 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": owner}):
             for name in tagpup_config.own_home_environment(home.root):
                 os.environ.pop(name, None)
+            # ...and their doors' names, saved in their user environment: a sandbox binds none of the owner's doors.
+            os.environ.update(TAGPUP_REMOTE_HOSTS="photoserver.example-tailnet.ts.net",
+                              TAGPUP_PUBLIC_HOST="photoserver.example-tailnet.ts.net")
             env = sandbox.environment(home.root, TAGPUP_NO_JOBS="1", TAGPUP_NO_MODEL_WEIGHTS="1",
                                       TAGPUP_WEB_NO_WARMUP="1", TAGPUP_WEB_RELOADED="1")
         env["PATH"] = os.path.dirname(tools.ffmpeg) + os.pathsep + env.get("PATH", "")

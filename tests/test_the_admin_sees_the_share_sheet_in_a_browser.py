@@ -25,10 +25,11 @@ def tearDownModule():
 
 class TheAdminSeesTheShareSheetInABrowser(InABrowser):
     def setUp(self):
+        super().setUp()
+        # After the home: a home of its own names no door (tagpup.config.own_home_environment).
         patched = mock.patch.dict(os.environ, {"TAGPUP_PUBLIC_HOST": PUBLIC_NAME})
         patched.start()
         self.addCleanup(patched.stop)
-        super().setUp()
 
     def answer_here(self, route):
         """This PC's page: every request answered by the app, as from this PC."""
