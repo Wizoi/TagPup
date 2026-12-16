@@ -10,9 +10,15 @@
  *
  * What is decided leaves the queue at once and is sent by mobile-review-sends.js, which says what is on its way, refused
  * or waiting for the network. The queue is read 50 at a time from the start of what is pending (what was decided has
- * left it; what is on its way is passed over), again when 3 or fewer are left to show. A reply is drawn only while the
- * screen still shows the gathering it was asked for (stillShown): one opened, Back, and another opened draws the second.
- * A swipe the phone breaks off (locked, a call) is a pointercancel and decides nothing (web/common/swipe.js).
+ * left it; what is on its way is passed over), again when 3 or fewer are left to show, and again (recounted) each time
+ * Review is shown on the open gathering. A read for more that fails is said with Try again and is not asked again by
+ * itself (`readFailed`) until Try again or a decision the server accepts. A reply is drawn only while the screen still
+ * shows the gathering it was asked for (stillShown): one opened, Back, and another opened draws the second. A swipe the
+ * phone breaks off (locked, a call) is a pointercancel and decides nothing (web/common/swipe.js).
+ *
+ * Keep and Turn down are held from a decision until the next card has been drawn (one animation frame), so a double tap
+ * decides one card. A decision or undo refused reads the gathering again (REVIEW_REFUSED): finished meanwhile on the
+ * desktop, the screen says so, shows no candidate and holds its controls.
  *
  * The card's picture is asked through mobile-review-picture.js alone (F5's /api/gather/picture).
  */
@@ -23,8 +29,8 @@ import { enableSwipeNavigation } from './common/swipe.js';
 import { fileSizeSaid, several } from './format.js';
 import { state } from './mobile-state.js';
 import { openScreen, stillShown } from './mobile-screens.js';
-import { candidatePicture } from './mobile-review-picture.js';
-import { REVIEW_CHANGED, decide, decidedIds, lastAct, sendingSaid, undoLast, wireReviewSends } from './mobile-review-sends.js';
+import { candidatePicture, pictureShown } from './mobile-review-picture.js';
+import { REVIEW_CHANGED, REVIEW_REFUSED, decide, decidedIds, lastAct, sendingSaid, undoLast, wireReviewSends } from './mobile-review-sends.js';
 
 /** How many candidates one read of the queue asks for, and how few left to show asks for more. */
 export const REVIEW_PAGE = 50;
@@ -42,8 +48,9 @@ function reviewSay(text, problem = false) {
 }
 
 /** Ask `reading` as the newest ask of the screen: `draw(reply)` only while Review still shows the place asked. */
-const askReview = (reading, draw, failed) => askNewest(state.review, reading, (reply) => { reviewSay(''); draw(reply); },
-    err => reviewSay(failureSaid(err, failed), true), stillShown());
+const askReview = (reading, draw, failed, onFail = null) => askNewest(state.review, reading,
+    (reply) => { reviewSay(''); draw(reply); },
+    (err) => { if (onFail) onFail(); reviewSay(failureSaid(err, failed), true); }, stillShown());
 
 const readJson = (path, failed) => api.fetch(path).then(res => api.answered(res, failed));
 
@@ -90,13 +97,14 @@ function readQueue(first = false) {
     const queue = readJson(`/api/gather/candidates?id=${id}&status=pending&limit=${limit}`, failed);
     const reading = first ? Promise.all([readJson(`/api/gather/one?id=${id}`, failed), queue]) : queue.then(q => [null, q]);
     state.review.reading = true;
+    state.review.readFailed = false;
     return askReview(reading, ([one, reply]) => {
         if (one) state.review.open = one.gathering;
         // Finished since the list was read (on the desktop): its pending candidates' files are gone, none is shown.
-        const finished = Boolean(state.review.open && state.review.open.finished_at);
+        const finished = isFinished();
         state.review.full = !finished && reply.candidates.length >= limit;
         queueLanded(finished ? { ...reply, candidates: [], total: 0 } : reply);
-    }, failed).finally(() => {
+    }, failed, () => { state.review.readFailed = true; }).finally(() => {
         state.review.reading = false;
         drawReview();
     });
@@ -129,8 +137,11 @@ function cardOf(candidate) {
     ];
 }
 
-/** The candidate shown: the first of the queue, or null. */
-const shownCandidate = () => state.review.queue[0] || null;
+/** Is the open gathering finished (on the desktop), as last read: nothing of it can be reviewed. */
+const isFinished = () => Boolean(state.review.open && state.review.open.finished_at);
+
+/** The candidate shown: the first of the queue, or null; none of a finished gathering. */
+const shownCandidate = () => (isFinished() ? null : state.review.queue[0] || null);
 
 /** Read the stack of the candidate shown, once a stack, while it is still the one shown. */
 function readStack(candidate) {
@@ -189,15 +200,17 @@ export function drawReview() {
     reviewEl('review-queue').classList.toggle('hidden', !opened);
     if (!opened) return;
     const candidate = shownCandidate();
+    const waiting = isFinished() ? 0 : waitingCount();
     reviewEl('review-heading').textContent = review.open ? gatheringName(review.open) : 'Review';
-    reviewEl('review-count').textContent = review.open ? `${waitingCount().toLocaleString()} to review` : '';
+    reviewEl('review-count').textContent = review.open ? `${waiting.toLocaleString()} to review` : '';
     const card = reviewEl('review-card');
     card.classList.toggle('hidden', !candidate);
     card.classList.toggle('review-outside', Boolean(candidate && candidate.out_of_window));
     replaceContent(card, ...(candidate ? cardOf(candidate) : []));
-    reviewEl('review-keep').disabled = !candidate;
-    reviewEl('review-reject').disabled = !candidate;
-    const last = lastAct();
+    if (candidate) pictureShown();
+    reviewEl('review-keep').disabled = !candidate || review.held;
+    reviewEl('review-reject').disabled = !candidate || review.held;
+    const last = isFinished() ? null : lastAct();
     reviewEl('review-undo').disabled = !last;
     reviewEl('review-undo').textContent = last ? `Undo: ${last.label}` : 'Undo';
     reviewEl('review-sending').textContent = sendingSaid();
@@ -206,10 +219,10 @@ export function drawReview() {
     if (review.open && !reviewEl('review-said').classList.contains('problem')) {
         const name = gatheringName(review.open);
         const nothing = review.open.finished_at ? `${name} is finished: nothing more to review.` : `Nothing left to review in ${name}.`;
-        reviewSay(candidate || review.reading || waitingCount() ? '' : nothing);
+        reviewSay(candidate || review.reading || waiting ? '' : nothing);
     }
     // A full page read last, and few left to show: the next ones, from the start of what is still pending.
-    if (review.open && !review.reading && review.full && review.queue.length <= READ_MORE_AT) readQueue();
+    if (review.open && !review.reading && !review.readFailed && review.full && review.queue.length <= READ_MORE_AT) readQueue();
 }
 
 /** Review shown, by a tap, Back or a reload: the list read afresh, or the gathering of its place opened. */
@@ -225,16 +238,41 @@ export function showReview() {
         replaceContent(reviewEl('review-list'));
         return askReview(readJson('/api/gather', ''), drawList, 'The gatherings could not be read: the server did not answer.');
     }
-    if (!review.open) return readQueue(true);
-    return null;
+    // Shown again on the open gathering: read again, so the count is the server's and what was refused meanwhile is there.
+    return readQueue(!review.open);
+}
+
+/** A decision or undo of `gathering` refused: the gathering read again, to show it finished when it is. */
+function readAfterRefusal(event) {
+    const id = event.detail.gathering;
+    if (state.review.gathering !== id) return;
+    // Its own failure is not said: the refusal's sentence is, and Review shown again reads the gathering afresh.
+    readJson(`/api/gather/one?id=${id}`, '').then((one) => {
+        if (state.review.gathering !== id) return;
+        state.review.open = one.gathering;
+        drawReview();
+    }, () => {});
+}
+
+/** Decide the candidate shown by Keep or Turn down: held from a decision until the next card has been drawn. */
+function decideByButton(status) {
+    const review = state.review;
+    if (review.held) return;
+    review.held = true;
+    decideShown(status);
+    requestAnimationFrame(() => {
+        review.held = false;
+        drawReview();
+    });
 }
 
 /** Wire the screen: Keep, Turn down, Undo, a swipe on the card, Try again. */
 export function wireReview() {
     wireReviewSends();
     document.addEventListener(REVIEW_CHANGED, drawReview);
-    reviewEl('review-keep').addEventListener('click', () => decideShown('approved'));
-    reviewEl('review-reject').addEventListener('click', () => decideShown('rejected'));
+    document.addEventListener(REVIEW_REFUSED, readAfterRefusal);
+    reviewEl('review-keep').addEventListener('click', () => decideByButton('approved'));
+    reviewEl('review-reject').addEventListener('click', () => decideByButton('rejected'));
     reviewEl('review-undo').addEventListener('click', undoLast);
     reviewEl('review-retry').addEventListener('click', () => {
         state.review.open = null;
