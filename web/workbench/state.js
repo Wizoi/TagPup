@@ -88,8 +88,18 @@ export const state = {
         going: false,
         /** What the callback said in the page's address, `{ code, service }`, until the read that asks its sentence. */
         back: null,
-        /** The section's parts: { section, status, services }; null where the routes are not. */
+        /** The section's parts: { section, status, services }. */
         parts: null,
+        /** The clients' read last asked: a reply to an earlier one is dropped. */
+        clientReads: 0,
+        /** The last list read (GET /api/connected), drawn from. */
+        list: null,
+        /** The last clients read at this PC, or `{ problem }` when it failed; null elsewhere and until read. */
+        clients: null,
+        /** A client typed and not yet saved, by service: `{ client_id, client_secret }`, kept over a redraw. */
+        drafts: {},
+        /** Add account's choice by service: `{ whose: 'mine' | 'family', name }`, kept over a redraw. */
+        adding: {},
     },
     /** Public links (links.js), while its view is shown. */
     links: {

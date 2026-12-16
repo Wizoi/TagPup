@@ -5,13 +5,14 @@
  * Settings with `connected=<code>&service=<service>`, whose sentence the list's read says once. Two Google accounts
  * added, one removed; one signed in again; a callback with an error, and a sign-in back after the connection was
  * removed in another tab, each the server's sentence; a door no service returns to says the server's NO_ADDRESS up
- * front and offers no sign-in; rapid clicks send one request; the public door shows nothing; at this PC Google's
+ * front and offers no sign-in; rapid clicks send one request; a family member's account is added under their typed
+ * name and listed as theirs; a stale reply is dropped, and Settings left mid-write waits the write out; at this PC Google's
  * client is said with a link to Users' Sign-in settings, and Microsoft's, not set, says so and takes one; elsewhere
  * the clients are said to be set from this PC. Fictional names only.
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, FakeServer, flush, click, closeAllApps, answerDialogs, answer } from "./harness.mjs";
+import { loadApp, FakeServer, flush, click, closeAllApps, answerDialogs, answer, pageExports } from "./harness.mjs";
 
 afterEach(() => closeAllApps());
 
@@ -71,6 +72,12 @@ function connectedServer(held, { clients = { google: { client_id: "g-id", secret
     });
 }
 
+/** Type `text` into `input` as a person does: its value, then the input event. */
+function typeInto(window, input, text) {
+  input.value = text;
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
 async function connectedPage(t, server, url = AT) {
   const ctx = await loadApp("workbench", { t, url, server });
   await flush(ctx.window, 10);
@@ -125,6 +132,26 @@ describe("the owner adds two Google accounts, then removes one", () => {
     assert.deepEqual(second.posted("/api/connected/remove").map((c) => c.body), [{ id: 11 }]);
     assert.equal(second.status(), "wren.holloway@example.com is removed.");
     assert.deepEqual(second.rows("google"), ["kestrel.ashby@example.org"], "the list is read again after the write");
+  });
+
+  test("a family member's account: Add account takes their name, and the row says whose it is", async (t) => {
+    const held = [];
+    const server = connectedServer(held);
+    const ctx = await connectedPage(t, server);
+    const box = () => ctx.document.querySelector('.connected-service[data-service="microsoft"] .connected-add');
+    const family = box().querySelector('input[value="family"]');
+    family.checked = true;
+    family.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+    await flush(ctx.window, 4);
+    typeInto(ctx.window, box().querySelector(".connected-whose-name"), "Plover Dunn");
+    await ctx.press("microsoft", "Add account");
+    assert.deepEqual(ctx.posted("/api/connected/start").map((c) => c.body),
+                     [{ service: "microsoft", for_name: "Plover Dunn", next: `${PAGE}#settings` }]);
+    held.push(account(13, "microsoft", "plover.dunn@example.net", { for_person_id: null, for_name: "Plover Dunn" }),
+              account(14, "google", "wren.holloway@example.com"));
+    const back = await connectedPage(t, server, `http://localhost:8090${PAGE}?connected=connected&service=microsoft#settings`);
+    assert.equal(back.document.querySelector('.connected-account[data-account="13"] .connected-whose').textContent, " Plover Dunn's account");
+    assert.equal(back.document.querySelector('.connected-account[data-account="14"] .connected-whose').textContent, " The admin's own");
   });
 
   test("No at the question removes nothing; a OneDrive removed says the service could not revoke it", async (t) => {
@@ -211,12 +238,75 @@ describe("a sign-in that does not connect", () => {
   });
 });
 
-describe("where the section is, and each service's client", () => {
-  test("the public door, where the routes are not: no section at all", async (t) => {
-    const server = connectedServer([]).first("/api/connected", answer(404, { success: false, error: "Not found" }));
+describe("replies that come late, and Settings left mid-write", () => {
+  test("a reply to a read asked before the last is dropped", async (t) => {
+    const held = [account(71, "google", "wren.holloway@example.com")];
+    const waiting = [];
+    const server = connectedServer(held);
+    server.first(/\/api\/connected$/, () => new Promise((resolve) => waiting.push(resolve)));
     const ctx = await connectedPage(t, server);
+    const { readConnected } = pageExports(ctx.window, "web/workbench/connected.js");
+    readConnected();
+    await flush(ctx.window, 4);
+    assert.equal(waiting.length, 2);
+    waiting[1]({ success: true, accounts: [held[0]], said: null, can_return: true, no_address: NO_ADDRESS });
+    await flush(ctx.window, 6);
+    waiting[0]({ success: true, accounts: [], said: null, can_return: true, no_address: NO_ADDRESS });
+    await flush(ctx.window, 6);
+    assert.deepEqual(ctx.rows("google"), ["wren.holloway@example.com"], "the older reply drew over the newer");
+  });
+
+  test("Settings left while a Remove is unanswered: shown again, the write is still waited for, then listed", async (t) => {
+    const held = [account(81, "google", "wren.holloway@example.com")];
+    let answerRemove = null;
+    const server = connectedServer(held);
+    server.first("/api/connected/remove", (url, body) => new Promise((resolve) => {
+      answerRemove = () => { held.splice(0, 1); resolve({ success: true, changed: 1, revoked: true, said: null }); };
+    }));
+    const ctx = await connectedPage(t, server);
+    answerDialogs(ctx, true);
+    await ctx.press("google", "Remove", 81);
+    const showHash = async (hash) => {
+      ctx.window.location.hash = hash;
+      ctx.window.dispatchEvent(new ctx.window.HashChangeEvent("hashchange"));
+      await flush(ctx.window, 10);
+    };
+    await showHash("#history");
     assert.equal(ctx.section(), null);
-    assert.ok(ctx.document.querySelector(".settings-page"), "the rest of Settings is shown");
+    await showHash("#settings");
+    await ctx.press("google", "Remove", 81);
+    assert.equal(ctx.posted("/api/connected/remove").length, 1, "a second Remove went while the first was unanswered");
+    assert.equal(ctx.status(), "Wait for the last change to be answered.");
+    answerRemove();
+    await flush(ctx.window, 10);
+    assert.deepEqual(ctx.rows("google"), [], "the section shown is read again after the write");
+  });
+});
+
+describe("where the section is, and each service's client", () => {
+  test("a client save refused keeps what was typed, and a read again keeps a half-typed client", async (t) => {
+    const server = connectedServer([]);
+    server.first((url, body) => url.endsWith("/api/connected/clients") && Boolean(body),
+                 answer(400, { success: false, error: "Paste the Microsoft client ID and secret as they are given." }));
+    const ctx = await connectedPage(t, server);
+    const box = () => ctx.document.querySelector('.connected-client[data-client="microsoft"]');
+    typeInto(ctx.window, box().querySelectorAll("input")[0], "ms client");
+    typeInto(ctx.window, box().querySelectorAll("input")[1], "ms-secret");
+    click(ctx.window, [...box().querySelectorAll("button")].find((b) => b.textContent === "Save client"));
+    await flush(ctx.window, 10);
+    assert.equal(ctx.status(), "Paste the Microsoft client ID and secret as they are given.");
+    assert.deepEqual([...box().querySelectorAll("input")].map((i) => i.value), ["ms client", "ms-secret"]);
+    await pageExports(ctx.window, "web/workbench/connected.js").readConnected();
+    await flush(ctx.window, 6);
+    assert.deepEqual([...box().querySelectorAll("input")].map((i) => i.value), ["ms client", "ms-secret"]);
+  });
+
+  test("a clients' read that fails says so where the clients are, and the accounts stay listed", async (t) => {
+    const server = connectedServer([account(91, "microsoft", "plover.dunn@example.net")]);
+    server.first("/api/connected/clients", answer(503, { success: false, error: "The clients file cannot be read." }));
+    const ctx = await connectedPage(t, server);
+    assert.deepEqual(ctx.rows("microsoft"), ["plover.dunn@example.net"]);
+    assert.match(ctx.section().textContent, /The clients file cannot be read\./);
   });
 
   test("this PC: a service with no client says so, open, with its return addresses, and takes one", async (t) => {
@@ -231,8 +321,8 @@ describe("where the section is, and each service's client", () => {
     assert.equal(google.querySelector("a").getAttribute("href"), "#users");
     assert.equal(google.querySelector("input"), null, "one form a client: Google's is Users'");
     const [id, secret] = box().querySelectorAll("input");
-    id.value = "ms-client";
-    secret.value = "ms-secret";
+    typeInto(ctx.window, id, "ms-client");
+    typeInto(ctx.window, secret, "ms-secret");
     click(ctx.window, [...box().querySelectorAll("button")].find((b) => b.textContent === "Save client"));
     await flush(ctx.window, 10);
     assert.deepEqual(ctx.posted("/api/connected/clients").map((c) => c.body),
