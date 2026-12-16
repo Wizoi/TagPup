@@ -890,6 +890,11 @@ body:has(> main > [data-screen="photo"]:not(.hidden)) > .bar {
     overflow-wrap: anywhere;
 }
 
+/* The photo's place, a link to the map (mobile-photo.js drawLocation). */
+.photo-location {
+    color: var(--accent-text);
+}
+
 /* A phone on its side: the photo has the height, about 230 px; the facts go down to their handle, and pulled up stand
    beside the picture, which keeps the rest of the width. */
 @media (orientation: landscape) and (max-height: 500px) {
