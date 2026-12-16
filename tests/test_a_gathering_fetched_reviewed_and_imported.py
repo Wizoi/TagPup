@@ -409,7 +409,7 @@ class TheReviewPageReadsTheseReplies(AGathering):
         held("finish_approved", "finish", 400, id=self.gathering)
         queue = self.runtime.index_queues.of(self.vl.library)
         with mock.patch.object(type(queue), "covering", return_value=True):
-            held("import_indexed", "import", 400, id=self.gathering)
+            held("import_indexed", "import", 409, id=self.gathering)
         real_place = gather_import._place
 
         def cut_off(library, gather_path, folder, candidate, indexing):

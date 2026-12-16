@@ -213,7 +213,7 @@ describe("reviewing a gathering on the desktop", () => {
     server.first(/\/api\/gather\/import$/, () => {
       if (refuse) {
         refuse = false;
-        return answer(400, { success: false, error: "The folder is being indexed: import again once it is done." });
+        return answer(409, { success: false, error: "The folder is being indexed: import again when the index has finished." });
       }
       rows[0].status = "imported";
       return { success: true, changed: 1, imported: { 1: 50 }, not_imported: [2, 3], files_written: 1,
@@ -224,7 +224,7 @@ describe("reviewing a gathering on the desktop", () => {
     assert.equal(importButton().textContent, "Import 3 approved");
     click(ctx.window, importButton());
     await flush(ctx.window, 10);
-    assert.equal(ctx.said(), "The folder is being indexed: import again once it is done.");
+    assert.equal(ctx.said(), "The folder is being indexed: import again when the index has finished.");
     click(ctx.window, importButton());
     click(ctx.window, importButton());
     await flush(ctx.window, 10);

@@ -101,6 +101,6 @@
    "error": "The folder is being indexed: import again when the index has finished.",
    "success": false
   },
-  "status": 400
+  "status": 409
  }
 }
