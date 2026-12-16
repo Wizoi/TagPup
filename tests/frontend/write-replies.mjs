@@ -54,6 +54,9 @@ function bulkEdits() {
 /** The hides' and unhides' replies (today_hiding_replies.json, tests/test_opening_today.py), by name. */
 const HIDING = read("today_hiding_replies.json");
 const hiding = (...names) => names.map((name) => HIDING[name]);
+/** The Gather view's replies (gather_replies.json, tests/test_a_gathering_fetched_reviewed_and_imported.py), by name. */
+const GATHER = read("gather_replies.json");
+const gather = (...names) => names.map((name) => GATHER[name]);
 
 /**
  * The page's write routes: what a request to each is, and the replies the real route made. A route listed here is
@@ -73,6 +76,15 @@ export const WRITE_ROUTES = [
   { route: "a hide from Today (POST /api/today/hide)", is: at("api/today/hide", "POST"),
     replies: hiding("hide", "hide_again", "hide_person", "hide_day", "refused") },
   { route: "an unhide (POST /api/today/unhide)", is: at("api/today/unhide", "POST"), replies: hiding("unhide") },
+  { route: "a gathering's decision (POST /api/gather/decide)", is: at("api/gather/decide", "POST"),
+    replies: gather("decide", "decide_finished") },
+  { route: "a gathering's review (POST /api/gather/describe)", is: at("api/gather/describe", "POST"),
+    replies: gather("describe", "describe_skipped", "describe_refused") },
+  { route: "a gathering's import (POST /api/gather/import)", is: at("api/gather/import", "POST"),
+    replies: gather("import_cut_off", "import_indexed") },
+  { route: "a gathering's Fetch again (POST /api/gather/fetch)", is: at("api/gather/fetch", "POST"), replies: gather("fetch") },
+  { route: "a gathering's Finish (POST /api/gather/finish)", is: at("api/gather/finish", "POST"),
+    replies: gather("finish", "finish_approved", "finish_fetching") },
 ];
 
 /**

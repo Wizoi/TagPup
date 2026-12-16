@@ -15,6 +15,9 @@ test("every reply a route's fixture holds is one the route makes", () => {
     "a Convert's end": ["/library/api/clip/converted?ticket=1", "GET"],
     "a hide from Today": ["/library/api/today/hide", "POST"], "an unhide": ["/library/api/today/unhide", "POST"],
     "a bulk edit": ["/library/api/library/bulk-edit", "POST"],
+    "a gathering's decision": ["/library/api/gather/decide", "POST"], "a gathering's review": ["/library/api/gather/describe", "POST"],
+    "a gathering's import": ["/library/api/gather/import", "POST"], "a gathering's Fetch again": ["/library/api/gather/fetch", "POST"],
+    "a gathering's Finish": ["/library/api/gather/finish", "POST"],
   };
   for (const { route, replies } of WRITE_ROUTES) {
     const [url, method, body] = asked[route.split(" (")[0]];

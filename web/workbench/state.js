@@ -78,6 +78,65 @@ export const state = {
         /** The collapsed sections opened, by key. */
         open: {},
     },
+    /** Gather (gather.js and its gather-*.js), while its view is shown. */
+    gather: {
+        /** The gathering shown, by id, or 0: the list of the library's gatherings. */
+        id: 0,
+        /** The read last asked: a reply to an earlier one, or of a gathering no longer shown, is dropped. */
+        reads: 0,
+        /** The owner's presses so far, and the first press after the problem shown in the status line (0: none shown): a
+         * sentence of success of an earlier press is not said over it (gather.js sayGather). */
+        acts: 0,
+        problemBefore: 0,
+        /** What /api/gather/one answered of the gathering shown, or null. */
+        gathering: null,
+        /** The queue's filters: `status` a name of gather.js SHOWN ('' everything), `contributor` an id or ''. */
+        filter: { status: '', contributor: '' },
+        /** The candidates read, in the queue's order, and how many match the filters. */
+        candidates: [],
+        total: 0,
+        /** The last Show more asked (a number of its own: a read from the start does not drop it), and whether it is out. */
+        moreReads: 0,
+        moreOut: false,
+        /** The last read of the gathering asked (GET /api/gather/one): a reply to an earlier one is dropped. */
+        oneReads: 0,
+        /** Whether the gathering was being fetched at its last read; the wait before the next read while it is; why the
+         * last read failed, said until a read comes back ('' none). */
+        fetching: false,
+        readWait: 5000,
+        readProblem: '',
+        /** The candidates selected, by id, loaded or not (Select these of a suggested folder): each action sends them all. */
+        selected: new Set(),
+        /** The candidate whose details are open, by id, or 0; `dirty` while fields typed there are not saved. */
+        open: 0,
+        dirty: false,
+        /** A save of its tags, title and caption being sent: one at a time (gather-details.js). */
+        describing: false,
+        /** Decisions pressed and not sent yet, in order, and the one being sent: { gathering, ids, status } (gather-decide.js). */
+        decisions: [],
+        sending: [],
+        /** The status each candidate shown was pressed to and not answered yet, by id. */
+        wanted: new Map(),
+        /** Candidates a decision did not move, { gathering, id, status }, said once the queue is read again. */
+        unmoved: [],
+        /** The gatherings whose import is being sent, by id: one at a time in each (gather-import.js); what each
+         * gathering's last import said, `{ summary, lines }` by its id. */
+        importing: new Set(),
+        results: new Map(),
+        /** What waits for every decision pressed to be answered (an import; gather-decide.js decisionsSent). */
+        waiting: [],
+        /** A Fetch again or a Finish being sent: one at a time (gather-sources.js). */
+        asking: false,
+        /** The next read of a gathering being fetched (gather.js), a timer. */
+        poll: 0,
+        /** The suggested folders of the gathering shown, and why they could not be read (or ''). */
+        suggestions: [],
+        suggestionsProblem: '',
+        /** The folder a backfill imports into, picked from a suggestion, or ''. */
+        folder: '',
+        /** The view's parts. */
+        parts: null,
+    },
     /** Connected accounts (connected.js), a section of Settings while its view is shown. */
     connected: {
         /** The read last asked: a reply to an earlier one is dropped. */

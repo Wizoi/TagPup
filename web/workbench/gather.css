@@ -1,0 +1,206 @@
+/* Gather, a view of the workbench page (gather.js): a gathering's review queue, its stacks, details and import. */
+
+.gather-page {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.gather-page h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.gather-page h3 {
+    margin: 8px 0 4px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.gather-muted {
+    color: var(--text-muted);
+}
+
+.gather-problem {
+    color: var(--text-secondary);
+}
+
+.gather-toolbar,
+.gather-importing {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.gather-deciding {
+    display: contents;
+}
+
+.gather-deciding[hidden] {
+    display: none;
+}
+
+.gather-suggestions,
+.gather-list {
+    margin: 0;
+    padding-left: 18px;
+}
+
+.gather-sources {
+    margin: 0 0 6px;
+    padding-left: 18px;
+}
+
+.gather-source-said,
+.gather-finished {
+    color: var(--text-secondary);
+}
+
+.gather-suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.gather-body {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    gap: 12px;
+    align-items: start;
+}
+
+.gather-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 10px;
+}
+
+.gather-stack {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 10px;
+    padding: 8px;
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius);
+}
+
+.gather-stack-label {
+    grid-column: 1 / -1;
+    color: var(--text-muted);
+}
+
+.gather-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.gather-card.gather-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.gather-card.gather-out,
+.gather-card.gather-rejected,
+.gather-card.gather-duplicate {
+    opacity: 0.55;
+}
+
+.gather-picture {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: var(--radius);
+}
+
+.gather-no-picture {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+}
+
+.gather-no-picture span {
+    font-size: 12px;
+    padding: 0 6px;
+}
+
+.gather-frame {
+    position: relative;
+}
+
+.gather-making::after {
+    content: attr(data-making);
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    background: var(--bg-tertiary);
+    border-radius: var(--radius);
+}
+
+.gather-play {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    padding: 0 6px;
+    color: var(--text-primary);
+    background-color: var(--scrim);
+    border-radius: var(--radius-pill);
+}
+
+.gather-full {
+    width: 100%;
+    max-height: 60vh;
+    object-fit: contain;
+    border-radius: var(--radius);
+}
+
+.gather-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.gather-from,
+.gather-when,
+.gather-marks {
+    color: var(--text-muted);
+}
+
+.gather-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.gather-details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: sticky;
+    top: 8px;
+}
+
+.gather-details p {
+    margin: 0;
+}
+
+.gather-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}

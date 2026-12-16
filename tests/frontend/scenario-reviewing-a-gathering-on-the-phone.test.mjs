@@ -188,7 +188,7 @@ describe("reviewing a gathering on the phone", () => {
     assert.equal(ctx.name(), "IMG_0001.jpg", "the filed one is not offered again");
     assert.equal(ctx.count(), "5 to review");
 
-    ctx.server.first("/api/gather/decide", answer(404, { success: false, error: "That gathering is not there any more." }));
+    ctx.server.first("/api/gather/decide", answer(400, { success: false, error: "That gathering is not there any more." }));
     ctx.keep();
     await settle(ctx);
     assert.equal(ctx.toasts()[1], "That gathering is not there any more.");
@@ -385,7 +385,7 @@ describe("reviewing a gathering on the phone", () => {
 
   test("an Undo the server refuses: the candidate out again, the act undoable again, the sentence said", async (t) => {
     let refuse = false;
-    const ctx = await phone(t, { decide: (body) => (refuse && body.status === "pending" ? answer(409, { success: false, error: "That candidate is being filed." }) : null) });
+    const ctx = await phone(t, { decide: (body) => (refuse && body.status === "pending" ? answer(400, { success: false, error: "That candidate is being filed." }) : null) });
     await ctx.open();
     ctx.keep();
     await settle(ctx);
@@ -473,7 +473,7 @@ describe("reviewing a gathering on the phone", () => {
     const stacked = model();
     for (const id of [1, 2, 3]) stacked.get(id).stack = 1;
     let sentence = true;
-    const ctx = await phone(t, { held: stacked, decide: (body) => (sentence && body.status === "approved" ? answer(409, { success: false, error: "That candidate is being filed." }) : null) });
+    const ctx = await phone(t, { held: stacked, decide: (body) => (sentence && body.status === "approved" ? answer(400, { success: false, error: "That candidate is being filed." }) : null) });
     await ctx.open();
     await settle(ctx);
     await ctx.press(el(ctx, "review-stack").querySelectorAll(".review-keep-one")[1]);

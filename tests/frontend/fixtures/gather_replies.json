@@ -1,0 +1,172 @@
+{
+ "decide": {
+  "reply": {
+   "changed": 2,
+   "success": true,
+   "unchanged": [
+    999
+   ]
+  },
+  "status": 200
+ },
+ "decide_finished": {
+  "reply": {
+   "error": "This gathering is finished: its held files were let go.",
+   "success": false
+  },
+  "status": 400
+ },
+ "describe": {
+  "reply": {
+   "changed": 1,
+   "skipped": [],
+   "success": true
+  },
+  "status": 200
+ },
+ "describe_refused": {
+  "reply": {
+   "error": "A title cannot contain a control character other than a tab or a line break.",
+   "success": false
+  },
+  "status": 400
+ },
+ "describe_skipped": {
+  "reply": {
+   "changed": 0,
+   "skipped": [
+    [
+     "candidate 1",
+     "This candidate's tags, title and caption no longer change: only a pending one, or an approved one not yet being imported, does."
+    ]
+   ],
+   "success": true
+  },
+  "status": 200
+ },
+ "fetch": {
+  "reply": {
+   "fetching": true,
+   "success": true
+  },
+  "status": 200
+ },
+ "finish": {
+  "reply": {
+   "bytes": 0,
+   "changed": 2,
+   "files": 2,
+   "success": true
+  },
+  "status": 200
+ },
+ "finish_approved": {
+  "reply": {
+   "error": "2 approved ones are not imported yet: import them, or move them back, then finish the gathering.",
+   "success": false
+  },
+  "status": 400
+ },
+ "finish_fetching": {
+  "reply": {
+   "error": "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it.",
+   "success": false
+  },
+  "status": 409
+ },
+ "import_cut_off": {
+  "reply": {
+   "changed": 1,
+   "errors": [
+    [
+     "candidate 2",
+     "Its share stopped answering: the import stopped here."
+    ]
+   ],
+   "files_written": 1,
+   "imported": {
+    "1": 2
+   },
+   "indexing": true,
+   "not_imported": [
+    2
+   ],
+   "skipped": [],
+   "success": true
+  },
+  "status": 200
+ },
+ "import_indexed": {
+  "reply": {
+   "error": "The folder is being indexed: import again when the index has finished.",
+   "success": false
+  },
+  "status": 409
+ },
+ "read_keys": {
+  "candidate": [
+   "caption",
+   "compressed",
+   "contributor",
+   "contributor_id",
+   "duplicate_of",
+   "duplicate_of_photo_id",
+   "height",
+   "id",
+   "imported_photo_id",
+   "kind",
+   "original_name",
+   "out_of_window",
+   "size",
+   "source",
+   "stack",
+   "status",
+   "tags",
+   "taken_at",
+   "title",
+   "width"
+  ],
+  "candidates": [
+   "candidates",
+   "offset",
+   "success",
+   "total"
+  ],
+  "contributor": [
+   "account_id",
+   "display_name",
+   "id",
+   "person_id",
+   "source"
+  ],
+  "gathering": [
+   "added",
+   "contributors",
+   "counts",
+   "created_at",
+   "finished_at",
+   "folder",
+   "folder_name",
+   "id",
+   "sources",
+   "window_end",
+   "window_start",
+   "zone"
+  ],
+  "one": [
+   "fetching",
+   "gathering",
+   "success"
+  ],
+  "source": [
+   "account_id",
+   "failed",
+   "fetched",
+   "said",
+   "seen",
+   "source",
+   "state",
+   "updated_at"
+  ]
+ }
+}

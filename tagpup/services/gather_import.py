@@ -58,7 +58,7 @@ import sqlite3
 import time
 
 from tagpup.core import fields as core_fields, paths, renaming, validation, vocabulary
-from tagpup.core.result import Result, Unavailable
+from tagpup.core.result import CONFLICT, Result, Unavailable
 from tagpup.files import containers, holding, images, in_place, names, shares
 from tagpup.services import file_changes, gather_duplicates, tagging
 from tagpup.store import db, folders, gather, gather_imports, photos
@@ -342,7 +342,7 @@ def _refusal(library, folder, indexing):
         result.refuse(NOT_HELD)
         return result
     if indexing is not None and indexing.covering(folder):
-        result.refuse(INDEXED_NOW)
+        result.refuse(INDEXED_NOW, kind=CONFLICT)   # under way: 409, as the contract says
         return result
     return None
 

@@ -316,6 +316,15 @@ SCENARIOS = {
             "folder's, of an event's shape, of two the one taken nearest; a "
             "year-long backfill of 60,000 is one cluster per event-like day in one pass; undated or settled ones "
             "never; another library's gathering refused."),
+    "V53": ("views", "The owner reviews an event's gathering on the desktop: each card says who sent it, by what, out "
+            "of the window dimmed at the end; a near-match stack drawn together, the larger first, kept to one; rapid "
+            "Approve and Reject clicks end as the last said, sent one at a time; a reject refused for a placed one "
+            "said by name; tags and a caption given while pending; an import cut off half way said a photo at a "
+            "time; another gathering opened mid-load shows only its own; two tabs see each other's writes; each "
+            "card's picture by its id, a video's poster being made said and asked again, the details' video playing "
+            "through a decision; each source's state and why it stopped, Fetch again, read again while fetched; "
+            "Finish asked first, its refusal said, then the files and bytes let go; a finished gathering listed apart "
+            "and opened read-only, one finished in another tab said so at the next refusal."),
     "V54": ("views", "The owner reviews a gathering on the phone: Review, an admin's tab, lists the gatherings; one opened "
             "fills the screen a candidate at a time with who sent it, from where, its marks and how many wait; rapid "
             "swipes each leave at once and are sent one at a time in order, said until answered; a candidate already "
@@ -449,7 +458,7 @@ SCENARIOS = {
     "I39": ("apps", "The owner gathers an event's photos from connected accounts: a Picker session stopped half way and "
             "fetched again takes nothing in twice; a token expiring mid-fetch is refreshed; two sources sending one photo "
             "make a duplicate; a source removed while fetched stops after its item; approve, then import, lands the "
-            "photo in the event folder with its sender."),
+            "photo in the event folder with its sender; each write's reply held for the Gather page's test."),
     "I40": ("apps", "A gathering's fetch meets a service that fails and each source stops alone, said: a download cut "
             "off part way stops its source for Fetch again while the next is fetched; a photo whose Date Taken is no "
             "date is dated by the service; the library away while a cut-off fetch is checked is said and the sources "
@@ -676,6 +685,7 @@ _SCENARIO_FILES = {
     "V50": "test_an_albums_cover_is_picked_for_the_owner scenario-picking-an-albums-cover",
     "V51": "scenario-looking-at-albums-on-the-phone",
     "V52": "test_out_of_window_shots_are_offered_a_folder",
+    "V53": "scenario-reviewing-a-gathering",
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
 }
 
