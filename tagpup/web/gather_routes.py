@@ -1,6 +1,7 @@
 """Event gathering's routes (docs/plans/event-gathering.md, F5; the contract: docs/SPEC_TAGPUP_GUI.md, `/api/gather`):
 a library's gatherings made, listed and read, the review queue, approve and reject, a candidate's tags, title and
-caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture.
+caption, the import, the suggested folders, and the sources added, removed and fetched again; a candidate's picture;
+a Google Picker session made for a gathering (G2).
 
 The admin's, at this PC's door and the private remote door (tagpup.web.auth.NEEDS, ADMIN), in the library the URL
 names: never the public door, which this blueprint is not registered on (tagpup.web.app). A Takeout's parts are paths of
@@ -188,6 +189,21 @@ def gather_source_add():
             fetching=fetch_job.FETCHER.fetching)
         return dict(_fetch(library, gathering_id), source=shown)
     return _answered(added)
+
+
+@routes.post("/api/gather/google/session")
+def gather_google_session():
+    """A new Google Picker session for the gathering, added as its google_picker source (gatherings.picker_session).
+    A connection to sign in again is 409 with `sign_in_again`, never 401: the page reads a 401 as TagPup's own
+    sign-in ended (web/common/api.js)."""
+    def made():
+        body = _body()
+        return gatherings.picker_session(state.require(), _data(), _int(body.get("gathering")),
+                                         _int(body.get("account"), 0), fetching=fetch_job.FETCHER.fetching)
+    try:
+        return _answered(made)
+    except gatherings.SignInAgain as why:
+        return responses.error(409, str(why), sign_in_again=True)
 
 
 @routes.post("/api/gather/sources/takeout")

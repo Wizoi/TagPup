@@ -270,7 +270,7 @@ class TheServiceAnswersOtherThanTheFile(RealDownloads):
         self.far.script[first] = [401, 401]
         self.add_picker(self.google)
         self.wait()
-        self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+        self.assertEqual(("stopped", connected_accounts.REFUSED_SIGN_IN % "Google"), self.states()["google_picker"])
         self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
         self.assertEqual(2, sum(1 for host, _token in self.far.asked if host == "lh3.googleusercontent.com"),
                          "asked again once, with the token refreshed")
@@ -389,7 +389,7 @@ class AListingTheServiceAnswersOtherwise(RealDownloads):
         self.listing(lambda url: (401, {}) if url.startswith(google_picker.MEDIA_ITEMS) else None)
         self.add_picker(self.google)
         self.wait()
-        self.assertEqual(("stopped", gather_fetch.SIGN_IN % "Google"), self.states()["google_picker"])
+        self.assertEqual(("stopped", connected_accounts.REFUSED_SIGN_IN % "Google"), self.states()["google_picker"])
         self.assertEqual(["needs_sign_in"], statuses_of_connections(self))
 
     def test_a_onedrive_folder_over_two_pages_and_a_next_link_that_ran_out(self):
