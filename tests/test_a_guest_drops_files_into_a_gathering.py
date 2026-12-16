@@ -12,8 +12,10 @@ import hashlib
 import hmac
 import io
 import os
+import struct
 import sys
 import unittest
+import zlib
 from unittest import mock
 
 from PIL import Image
@@ -50,9 +52,38 @@ def box(kind, body=b""):
     return (8 + len(body)).to_bytes(4, "big") + kind + body
 
 
-def mp4():
-    """A clip as a phone writes one: its brand, its movie box, its media."""
-    return box(b"ftyp", b"isom\x00\x00\x02\x00isomiso2mp41") + box(b"moov", box(b"udta")) + box(b"mdat", b"\x00" * 3000)
+def mp4(brand=b"isom\x00\x00\x02\x00isomiso2mp41"):
+    """A clip as a phone writes one: its brand, its movie box with its header and a track, its media."""
+    return (box(b"ftyp", brand) + box(b"moov", box(b"mvhd", bytes(100)) + box(b"trak", box(b"tkhd", bytes(84))))
+            + box(b"mdat", bytes(3000)))
+
+
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+class CountedReads:
+    """A file opened by drop.kind_of, its reads counted: a whole file's check reads a bounded number of times."""
+    reads = 0
+
+    def __init__(self, path, mode):
+        self.handle = open(path, mode)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *problem):
+        self.handle.close()
+
+    def seek(self, *where):
+        return self.handle.seek(*where)
+
+    def tell(self):
+        return self.handle.tell()
+
+    def read(self, *count):
+        CountedReads.reads += 1
+        return self.handle.read(*count)
 
 
 def heic():
@@ -279,6 +310,76 @@ class AGuestDrops(RemoteDoor):
         self.send(token, guest, "sunset.jpg", png())
         self.assertEqual([("photo", "sunset.png")], [row[2:4] for row in self.candidates()],
                          "its kind and name are its bytes', never its name's or its Content-Type's")
+
+    def test_a_file_is_taken_by_a_header_that_decodes_and_refused_by_one_that_does_not(self):
+        """The reviewer's files: each is refused with NOT_TAKEN and removed; a photo, a PNG, a TIFF sent as .tif, a MOV
+        and an MP4 whole are taken."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        whole, signature, tiff = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
+        ftyp = box(b"ftyp", b"isom\x00\x00\x00\x00isom")
+        refused = {
+            "png signature only.png": signature,
+            "png of 60000 by 60000.png": signature + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 8, 2, 0, 0, 0))
+            + png_chunk(b"IDAT", zlib.compress(bytes(100000))) + png_chunk(b"IEND", b""),
+            "png with no end.png": png()[:-12],
+            "soi only.jpg": b"\xff\xd8\xff\xe0" + bytes(20),
+            "jpeg cut after its scan began.jpg": whole[:len(whole) // 2],
+            "tiff with no ifd.tif": tiff + bytes(100),
+            "raw over a tiff.cr2": tiff + bytes(100),
+            "clip of size 0 boxes.mp4": ftyp + bytes(4) + b"moov",
+            "clip of a box past the end.mp4": ftyp + b"\x00\x00\x00\x01moov" + struct.pack(">Q", 2 ** 62) + bytes(64),
+            "clip of 4-byte boxes.mp4": ftyp + b"\x00\x00\x00\x04moov" * 50,
+            "clip whose movie runs past its end.mp4": ftyp + struct.pack(">I", 10 ** 6) + b"moov" + bytes(64),
+            "clip whose movie is garbage.mp4": ftyp + box(b"moov", b"\xff" * 300),
+            "clip with no track.mp4": ftyp + box(b"moov", box(b"udta")) + box(b"free") * 2000,
+            "heic.heic": heic(),
+            "heic with a movie.heic": box(b"ftyp", b"heic\x00\x00\x00\x00mif1heic") + box(b"moov", box(b"trak"))
+            + box(b"mdat", bytes(100)),
+            "heif sequence.mp4": mp4(b"msf1\x00\x00\x00\x00msf1hevc"),
+            "program.jpg": b"MZ" + bytes(200),
+            "zip.mp4": b"PK\x03\x04" + bytes(200),
+            "one byte.jpg": b"\xff",
+        }
+        for name, data in refused.items():
+            upload = self.begin(token, guest, name, data)
+            status, told = self.chunk(token, upload, 0, data[:SMALL_CHUNK])
+            offset = told.get("offset", 0) if status == 200 else None
+            while status == 200 and offset < len(data):
+                status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK])
+                offset = told.get("offset")
+            self.assertEqual((400, drop.NOT_TAKEN), (status, told.get("error")), name)
+        self.assertEqual([], self.unfinished(), "a refused file is removed")
+        self.assertEqual([], self.candidates())
+        out = io.BytesIO()
+        Image.new("RGB", (30, 20), (40, 50, 60)).save(out, format="TIFF")
+        for name, data in (("IMG_9001.jpg", whole), ("IMG_9002.png", png()), ("scan.tif", out.getvalue()),
+                           ("MVI_9003.mp4", mp4()), ("IMG_9004.mov", mp4(b"qt  \x00\x00\x00\x00qt  "))):
+            self.assertTrue(self.send(token, guest, name, data)["done"], name)
+        self.assertEqual(["photo", "photo", "photo", "video", "video"], [row[2] for row in self.candidates()])
+
+    def test_a_file_of_a_million_tiny_boxes_is_told_in_a_few_reads(self):
+        """A stranger's file is never walked box by box or segment by segment: its check reads it a bounded number
+        of times, whatever it holds (the reviewer's boxes.py took minutes and gigabytes)."""
+        ftyp, track = box(b"ftyp", b"isom\x00\x00\x00\x00isom"), box(b"trak", box(b"tkhd", bytes(84)))
+        tiny = 1024 * 1024 // 8
+        files = {
+            "boxes after its movie.mp4": (ftyp + box(b"moov", track) + box(b"free") * tiny, "video"),
+            "boxes before its movie.mp4": (ftyp + box(b"free") * tiny + box(b"moov", track), None),
+            "boxes inside its movie.mp4": (ftyp + box(b"moov", box(b"free") * tiny + track), None),
+            "segments before its scan.jpg": (b"\xff\xd8" + b"\xff\xfe\x00\x02" * (tiny * 2) + jpeg(13)[2:], None),
+        }
+        folder = os.path.join(self.home.data, "checked")
+        os.makedirs(folder)
+        for name, (data, kind) in files.items():
+            path = os.path.join(folder, name)
+            with open(path, "wb") as out:
+                out.write(data)
+            CountedReads.reads = 0
+            with mock.patch.object(drop, "open", CountedReads, create=True):
+                found = drop.kind_of(path, name)
+            self.assertEqual(kind, found and found[0], name)
+            self.assertLess(CountedReads.reads, drop.MOST_SEGMENTS + 4 * drop.MOST_BOXES + 50, name)
 
     def test_a_passcode_guessed_too_often_locks_the_guesser_and_nothing_is_sent_without_it(self):
         token = self.link(unlocked=False)

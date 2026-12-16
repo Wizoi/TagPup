@@ -27,9 +27,9 @@ home, outside holding, so nothing is in holding until it is whole. A chunk at an
 Behind (409, carrying the offset to go on from): a chunk sent again after a cut, or two at once, never writes twice; a
 chunk of an upload another request is writing is refused the same way. `progress` says where an upload stands. A chunk
 whose write fails is cut back to its offset, Unavailable (503: sent again); a whole file whose taking in failed keeps
-its part, and an empty chunk at its end asks again. When the part is whole its kind is told by its bytes alone (`kind_of`:
-containers.read, the library's one reading of a file's format; a clip only with a movie box, so a HEIC is none), never
-by its name or a Content-Type, and it goes through gather_import.take_in, then its part is removed and a DONE note
+its part, and an empty chunk at its end asks again. When the part is whole its kind is told by its bytes alone, never
+by its name or a Content-Type (`kind_of`: its format by containers.format_of, the library's one telling of it, then a
+header that decodes, read a bounded number of times whatever the file holds), and it goes through gather_import.take_in, then its part is removed and a DONE note
 kept, so a finish cut off and asked again is taken in once (take_in finds the sender's same bytes). A file of no kind
 the library takes is refused and removed.
 
@@ -54,6 +54,7 @@ import secrets
 import shutil
 import threading
 import time
+import zlib
 from typing import NamedTuple
 
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
@@ -90,6 +91,24 @@ UPLOADS_PER_ADDRESS = accounts.Limit(500, 60 * 60.0, 0.0)
 UPLOADS_PER_LINK = accounts.Limit(5000, 60 * 60.0, 0.0)
 CHUNKS_PER_ADDRESS = accounts.Limit(40, 1.0, 0.0)
 CHUNKS_PER_LINK = accounts.Limit(200, 1.0, 0.0)
+#: The most boxes kind_of walks at a clip's top level, and inside its movie box: a phone's clip has fewer than ten of each.
+MOST_BOXES = 64
+#: The most markers kind_of walks before a JPEG's first scan: a phone's photo has some twenty, one with a depth map's
+#: extended XMP a few hundred.
+MOST_SEGMENTS = 1024
+#: The most pixels a photo sent here may say it holds: half the library's own cap (Pillow's MAX_IMAGE_PIXELS, set in
+#: tagpup.files.images), a phone's largest photo (200 MP) within it.
+MOST_PIXELS = 250 * 1000 * 1000
+#: The brands of the HEIF family (HEIC and AVIF, still and sequence): a box file of one is no clip, whatever it holds.
+HEIF_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"mif2",
+                         b"msf1", b"miaf", b"avif", b"avis"})
+#: How much of a JPEG is read at a time looking for its end, when its last two bytes are not it.
+_SCAN = 1024 * 1024
+_JPEG_END = b"\xff\xd9"
+_PNG_HEADER = b"\x00\x00\x00\x0dIHDR"
+_PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+#: A JPEG's frame headers, which carry its height and width: every SOFn but DHT (C4), JPG (C8) and DAC (CC).
+_FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 #: An upload's files in its gathering's folder: what it was begun with, its bytes so far, and what became of it.
 META, PART, DONE = ".json", ".part", ".done"
 #: What a file is named by, for each kind its bytes tell (kind_of): the endings its sent name may keep, the first given to
@@ -465,33 +484,136 @@ def _append(part, held, data):
 
 
 def kind_of(path, sent_name):
-    """(the candidate's kind, 'photo' or 'video', the name it is taken in under) of the whole file at `path` by its bytes
-    alone (containers.read): a JPEG with its picture, a PNG, a TIFF sent as a .tif or .tiff (another name over a TIFF's
-    bytes is a camera's raw file, which the library takes as no photo) are photos; a MOV or MP4, a clip with its movie
-    box, a video. The sent name keeps its ending when it is one of the kind's (ENDINGS), else is given the kind's.
-    None for any other file: a HEIC (a box file with no movie), a file of any other format, a JPEG cut short."""
+    """(the candidate's kind, 'photo' or 'video', the name it is taken in under) of the whole file at `path`, by its bytes
+    alone: its format by containers.format_of, then its header read whole, a bounded number of reads whatever the file
+    holds (never a walk of each box or segment of a file a stranger sent). Photos: a JPEG whose markers reach its first
+    scan within MOST_SEGMENTS, its frame within MOST_PIXELS, its end (EOI) after the scan; a PNG whose IHDR is whole
+    and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file, sent as a .tif or
+    .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
+    MOV or MP4 whose ftyp names no HEIF brand (HEIF_BRANDS) and whose movie box, among its first MOST_BOXES boxes, holds
+    a track among its first MOST_BOXES. The sent name keeps its ending when it is one of the kind's (ENDINGS), else is
+    given the kind's. None for any other file: a HEIC or HEIF sequence, a file of any other format, one cut short, a
+    header past the file's end. Raises the OSError of a read that failed."""
     with open(path, "rb") as handle:   # unbounded: the home's own folder, not a photo's
-        start = handle.read(containers.START)
-        layout = containers.read(handle, start)
-    stem, ending = os.path.splitext(os.path.basename(sent_name))
-    if isinstance(layout, containers.Jpeg) and layout.has_picture:
-        kind, endings = "photo", ENDINGS["jpeg"]
-    elif isinstance(layout, containers.Png):
-        kind, endings = "photo", ENDINGS["png"]
-    elif isinstance(layout, containers.TiffFile) and ending.lower() in ENDINGS["tiff"]:
-        kind, endings = "photo", ENDINGS["tiff"]
-    elif isinstance(layout, containers.Video) and any(box.type == "moov" for box in layout.boxes):
-        kind, endings = "video", ENDINGS["mov" if start[8:12] == b"qt  " else "mp4"]
-    else:
-        return None
+        size = handle.seek(0, 2)
+        start = _at(handle, 0, containers.START)
+        found = containers.format_of(start)
+        stem, ending = os.path.splitext(os.path.basename(sent_name))
+        if found == "jpeg" and _jpeg_whole(handle, size):
+            kind, endings = "photo", ENDINGS["jpeg"]
+        elif found == "png" and _png_whole(handle, size):
+            kind, endings = "photo", ENDINGS["png"]
+        elif found == "tiff" and ending.lower() in ENDINGS["tiff"] and _tiff_whole(handle, size, start):
+            kind, endings = "photo", ENDINGS["tiff"]
+        elif found == "clip" and _clip_whole(handle, size):
+            kind, endings = "video", ENDINGS["mov" if start[8:12] == b"qt  " else "mp4"]
+        else:
+            return None
     if ending.lower() in endings:
         return kind, stem + ending
     return kind, (stem or kind) + endings[0]
 
 
+def _at(handle, offset, count):
+    handle.seek(offset)
+    return handle.read(count)
+
+
+def _jpeg_whole(handle, size):
+    """Does the JPEG open in `handle` decode: its markers reach its first scan within MOST_SEGMENTS, each whole, its
+    frame header says at most MOST_PIXELS, and its end (EOI) lies after the scan -- the file's last two bytes, or
+    found further on (a phone's motion photo keeps its clip after the end)."""
+    offset, pixels, scan = 2, 0, None
+    for _walked in range(MOST_SEGMENTS):
+        head = _at(handle, offset, 4)
+        if len(head) < 2 or head[0] != 0xFF:
+            return False
+        marker = head[1]
+        if marker == 0xFF:                                  # a fill byte before a marker
+            offset += 1
+            continue
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:      # a marker with no length
+            offset += 2
+            continue
+        length = int.from_bytes(head[2:4], "big") if len(head) == 4 else 0
+        if marker == 0xD9 or length < 2 or offset + 2 + length > size:
+            return False
+        if marker in _FRAMES:
+            frame = _at(handle, offset + 4, 5)
+            pixels = int.from_bytes(frame[1:3], "big") * int.from_bytes(frame[3:5], "big") if len(frame) == 5 else 0
+        offset += 2 + length
+        if marker == 0xDA:
+            scan = offset
+            break
+    if scan is None or not 0 < pixels <= MOST_PIXELS:
+        return False
+    if _at(handle, size - 2, 2) == _JPEG_END:
+        return True
+    while scan < size:
+        block = _at(handle, scan, _SCAN + 1)
+        if _JPEG_END in block:
+            return True
+        scan += _SCAN
+    return False
+
+
+def _png_whole(handle, size):
+    """Does the PNG open in `handle` decode: its IHDR whole (its CRC right), of at most MOST_PIXELS, and its last chunk
+    its IEND?"""
+    head = _at(handle, 8, 25)
+    if len(head) < 25 or not head.startswith(_PNG_HEADER) or zlib.crc32(head[4:21]) != int.from_bytes(head[21:], "big"):
+        return False
+    pixels = int.from_bytes(head[8:12], "big") * int.from_bytes(head[12:16], "big")
+    return 0 < pixels <= MOST_PIXELS and size >= 8 + 25 + 12 and _at(handle, size - 12, 12) == _PNG_END
+
+
+def _tiff_whole(handle, size, start):
+    """Does the TIFF open in `handle` hold its first IFD: one entry or more, the IFD whole within the file?"""
+    order, first = containers.tiff_head(start)
+    count = _at(handle, first, 2) if first >= 8 else b""
+    entries = int.from_bytes(count, "little" if order == "<" else "big") if len(count) == 2 else 0
+    return entries > 0 and first + 2 + 12 * entries + 4 <= size
+
+
+def _box(handle, offset, end, wanted):
+    """(its body's offset, its end) of the first box of type `wanted` among those from `offset` to `end`, walking at
+    most MOST_BOXES headers; None for none: a header not whole, a box running past `end`, or MOST_BOXES walked first."""
+    for _walked in range(MOST_BOXES):
+        head = _at(handle, offset, 16) if offset + 8 <= end else b""
+        if len(head) < 8:
+            return None
+        length, kind, header = int.from_bytes(head[:4], "big"), head[4:8], 8
+        if length == 1:
+            length, header = (int.from_bytes(head[8:16], "big"), 16) if len(head) == 16 else (0, 16)
+        elif length == 0:                                   # the last box, to the end
+            length = end - offset
+        if length < header or offset + length > end:
+            return None
+        if kind == wanted:
+            return offset + header, offset + length
+        offset += length
+    return None
+
+
+def _clip_whole(handle, size):
+    """Is the box file open in `handle` a clip: its ftyp naming no HEIF brand, and a track (trak) in its movie box?"""
+    ftyp = _box(handle, 0, size, b"ftyp")
+    if ftyp is None:
+        return False
+    named = _at(handle, ftyp[0], min(ftyp[1] - ftyp[0], 4 * MOST_BOXES))
+    brands = {named[:4]} | {named[at:at + 4] for at in range(8, len(named) - 3, 4)}
+    if brands & HEIF_BRANDS:
+        return False
+    movie = _box(handle, 0, size, b"moov")
+    return movie is not None and _box(handle, movie[0], movie[1], b"trak") is not None
+
+
 def _finish(data_folder, link, base, meta):
     part = base + PART
-    found = kind_of(part, meta["name"])
+    try:
+        found = kind_of(part, meta["name"])
+    except OSError as problem:   # the part could not be read just now: it stays, and its last part sent again ends it
+        raise Unavailable(NOT_KEPT) from problem
     if found is None:
         _remove(base)
         raise Refused(NOT_TAKEN)

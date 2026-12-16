@@ -24,9 +24,6 @@ LAYOUTS = os.path.join("tagpup", "files") + os.sep
 OUTSIDE = {
     os.path.join("tagpup", "services", "picture_scrub.py"):
         "the review of a written file: where a JPEG's picture starts (its CRC) and what lies after a clip's last box",
-    os.path.join("tagpup", "services", "sources", "drop.py"):
-        "a guest's whole file told a photo or a clip by its layout alone (a JPEG with its picture, a clip with its movie "
-        "box): no field read, nothing written",
 }
 
 
