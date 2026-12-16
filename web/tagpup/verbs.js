@@ -14,7 +14,7 @@ import { isJustLooking, libraryName, suggestOnlyLooks, workFolder } from './look
 import { selectionCount } from './selected.js';
 import { albumsShown } from './common/features.js';
 import {
-    btnAddOpenFolder, btnCollectFolder, btnMovesDismiss, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
+    btnAddOpenFolder, btnCollectFolder, btnGatherFolder, btnMovesDismiss, btnPublishFolder, btnShowInLibrary, btnToggleRename, btnToggleTimeshift, facesStrip,
     renamePanel, selectionDateGroup, timeshiftPanel
 } from './elements.js';
 
@@ -114,6 +114,12 @@ const ROWS = {
     publishFolder: {
         control: btnPublishFolder, kind: 'button',
         view: whereAlbums(aFolderView), folder: whereAlbums(ON), looked: whereAlbums([ADD, needsTheLibrary]), nothing: ABSENT,
+    },
+    // A folder's photos gathered from Google, OneDrive and guests (gather-folder.js): a gathering is of a folder the
+    // library holds (POST /api/gather/create refuses another), so where a collection of it may be had.
+    gatherFolder: {
+        control: btnGatherFolder, kind: 'button',
+        view: aFolderView, folder: ON, looked: [ADD, needsTheLibrary], nothing: ABSENT,
     },
     showInLibrary: {
         control: btnShowInLibrary, kind: 'button',

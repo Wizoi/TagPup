@@ -134,6 +134,11 @@ export const state = {
         suggestionsProblem: '',
         /** The folder a backfill imports into, picked from a suggestion, or ''. */
         folder: '',
+        /** The new gathering's form while it is shown (gather-new.js): { parts, busy, typed, spanReads }, or null. */
+        creating: null,
+        /** Add source of the gathering open (gather-add.js), drawn once it is opened: its choice, accounts, the OneDrive
+         * folder browsed and the drop link; or null. */
+        adding: null,
         /** The view's parts. */
         parts: null,
     },

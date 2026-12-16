@@ -83,6 +83,7 @@ import { wireFavorites } from './favorite.js';
 import { wireOpenPhotoMenu } from './open-photo-menu.js';
 import { wireZoom } from './photo-zoom.js';
 import { wireCollectionsPanel } from './collections-add.js';
+import { wireGatherFolder } from './gather-folder.js';
 
 // What a feature calls in a module above it (hooks.js).
 Object.assign(upper, {
@@ -208,6 +209,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Collections, the person's own (collections-page.js, `#collections`), and adding to them from the panel (collections-add.js).
     wireCollections();
     wireCollectionsPanel();
+    wireGatherFolder();
     // Albums, the published ones and one open (albums-page.js, `#albums`, `#album=<id>`).
     wireAlbums();
     wireFavorites();

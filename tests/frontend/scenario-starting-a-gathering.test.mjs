@@ -1,0 +1,243 @@
+/**
+ * Owner scenario (V55): the owner, in a folder, wants more of its photos from Google Photos, OneDrive and guests
+ * (docs/plans/event-gathering.md, N1). The folder's Actions menu offers Gather photos for this folder (TagPup's page,
+ * web/tagpup/gather-folder.js), which opens the workbench's Gather view for it: a folder with a gathering not finished
+ * opens that one; otherwise the form, its dates from the folder's photos and the browser's zone, and one press of Create
+ * (however many clicks) opens the new gathering with Add source showing (web/workbench/gather-new.js, gather-add.js,
+ * gather-drop.js). Google: the days to search for, the picker in a tab of its own, the fetch started. OneDrive: the
+ * gathering's dates first, or a folder browsed and used. The drop link with its passcode and QR code. Also: a refused
+ * Create says the server's sentence; another gathering opened mid-browse draws nothing of the first's folder; an account
+ * that needs signing in again offers no button, only the way to Settings; New gathering from an empty library.
+ *
+ * The server is a fake answering as the routes of docs/SPEC_TAGPUP_GUI.md do; G2's Google session and O1's OneDrive
+ * folders, built beside this, are faked to the plan's contract. Fictional names.
+ */
+import { test, describe, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { loadApp, FakeServer, flush, click, closeAllApps, answer, pageExports, testClock } from "./harness.mjs";
+import { loadViewPage, pageErrors } from "./view-page.mjs";
+
+const GATHER = JSON.parse(fs.readFileSync(new URL("./fixtures/gather_replies.json", import.meta.url), "utf8"));
+
+afterEach(() => closeAllApps());
+
+const LIBRARY = "harbour";
+const FOLDER = "D:\\Pictures\\2026\\Regatta";
+const at = (words) => `http://localhost:8090/${LIBRARY}/workbench/#gather${words}`;
+const ACCOUNTS = [
+  { id: 3, owner_person_id: 1, for_person_id: 1, for_name: "Wren Ashby", service: "google", service_account_id: "g3",
+    account_name: "wren@example.com", status: "connected", last_used_at: null, created_at: "2026-12-01T00:00:00Z" },
+  { id: 5, owner_person_id: 1, for_person_id: 2, for_name: "Ada Warden", service: "microsoft", service_account_id: "m5",
+    account_name: "ada@example.com", status: "connected", last_used_at: null, created_at: "2026-12-01T00:00:00Z" },
+];
+
+function gatheringOf(id, own = {}) {
+  return { id, folder: FOLDER, folder_name: "Regatta", window_start: "2026-07-11T23:00:00Z", window_end: "2026-07-14T22:59:59Z",
+    zone: "Europe/London", sources: [], counts: { pending: 0, approved: 0, rejected: 0, imported: 0, duplicate: 0 },
+    created_at: "2026-12-16T00:00:00Z", finished_at: null, contributors: [], added: [], ...own };
+}
+
+/** The gather routes over `made` {id: gathering}; `instead(url, body)` a reply in place of the route's, or null. */
+function server({ made = {}, accounts = ACCOUNTS, instead = () => null } = {}) {
+  let next = 7;
+  const idOf = (url) => Number(new URL(url, "http://x").searchParams.get("id"));
+  const or = (url, body, reply) => instead(url, body) || reply();
+  return new FakeServer().on("/api/databases", { databases: [LIBRARY] })
+    .on(/\/api\/gather\/create$/, (url, body) => or(url, body, () => {
+      made[next] = gatheringOf(next, { folder: body.folder, window_start: body.window_start, window_end: body.window_end, zone: body.zone });
+      return { success: true, gathering: made[next++] };
+    }))
+    .on(/\/api\/gather\/one\?/, (url) => ({ success: true, gathering: made[idOf(url)], fetching: false }))
+    .on(/\/api\/gather\/candidates\?/, (url) => ({ success: true, candidates: [], total: 0, offset: 0 }))
+    .on(/\/api\/gather\/suggestions\?/, (url) => ({ success: true, gathering: idOf(url), suggestions: [] }))
+    .on(/\/api\/gather\/google\/session$/, (url, body) => or(url, body, () => ({ success: true, session: "s-1",
+      picker_uri: "https://photos.google.com/picker/s-1", poll_after: 5 })))
+    .on(/\/api\/gather\/fetch$/, GATHER.fetch.reply)
+    .on(/\/api\/gather\/onedrive\/folders\?/, (url) => or(url, null, () => {
+      const folder = new URL(url, "http://x").searchParams.get("folder");
+      return folder ? { success: true, folder: { id: folder, name: "Shared regatta", path: "/Shared regatta" }, parent: "", folders: [], photos: 40 }
+        : { success: true, folder: { id: "root", name: "OneDrive", path: "/" }, parent: null, photos: 0,
+          folders: [{ id: "f-cam", name: "Camera Roll", child_count: 900 }, { id: "f-shared", name: "Shared regatta", child_count: 40 }] };
+    }))
+    .on(/\/api\/gather\/sources\/add$/, (url, body) => or(url, body, () => ({ success: true, fetching: true,
+      source: { source: body.source, account_id: body.account, state: "waiting", said: null, fetched: 0, seen: 0, failed: 0, updated_at: "2026-12-16T00:00:00Z" } })))
+    .on(/\/api\/gather(\?|$)/, (url) => {
+      const folder = new URL(url, "http://x").searchParams.get("folder");
+      return { success: true, gatherings: Object.values(made).filter((g) => !folder || g.folder === folder) };
+    })
+    .on(/\/api\/library\/selection\/tally$/, { total: 30, tags: [], more_tags: 0, people: [], more_people: 0, one_folder: null,
+      taken: { min: "2026:07:12 09:14:00", max: "2026:07:14 17:40:00", undated: 0 }, cameras: [] })
+    .on(/\/api\/folder\/indexed$/, { folders: [{ path: FOLDER, photos: 30, own_photos: 30 }] })
+    .on(/\/api\/connected$/, () => ({ success: true, accounts, said: null, can_return: true, no_address: "" }))
+    .on(/\/api\/drop$/, { success: true, links: [] })
+    .on(/\/api\/drop\/make$/, (url, body) => ({ gathering: body.gathering, token: "t0k3n", path: "/s/t0k3n/drop", closes_at: body.closes_at,
+      passcode: "K7mPq9RsTv2W", address: "https://pup.example.net/s/t0k3n/drop", note: null }));
+}
+
+/** The workbench at `words`, window.open recorded in `ctx.tabs`. */
+async function page(t, fake, words) {
+  const tabs = [];
+  const ctx = await loadApp("workbench", { t, url: at(words), server: fake, before: (window) => {
+    window.open = (url, target) => {
+      const tab = { url, target, opener: {}, closed: false, location: { href: "" }, close() { this.closed = true; } };
+      tabs.push(tab);
+      return tab;
+    };
+  } });
+  await flush(ctx.window, 12);
+  ctx.tabs = tabs;
+  ctx.button = (text) => [...ctx.document.querySelectorAll("#view button")].find((b) => b.textContent === text);
+  ctx.press = async (text) => {
+    const found = ctx.button(text);
+    assert.ok(found, `no button ${text}`);
+    click(ctx.window, found);
+    await flush(ctx.window, 12);
+  };
+  ctx.field = (label) => ctx.document.querySelector(`#view [aria-label="${label}"]`);
+  ctx.said = () => ctx.document.querySelector(".gather-add-said").textContent;
+  ctx.sent = (tail) => fake.calls.filter((c) => c.url.split("?")[0].endsWith(tail));
+  return ctx;
+}
+
+describe("starting a gathering", () => {
+  test("a folder's Actions menu offers Gather photos for this folder, which opens the Gather view for it", async (t) => {
+    testClock(t);
+    const ctx = await loadViewPage(t, { search: `?view=folder&value=${encodeURIComponent(FOLDER)}&recursive=1` });
+    await ctx.settle(100);
+    const item = ctx.document.getElementById("btn-gather-folder");
+    assert.ok(!item.classList.contains("hidden") && !item.disabled, "a folder's view does not offer it");
+    const { gatherAddress } = pageExports(ctx.window, "web/tagpup/gather-folder.js");
+    const library = ctx.window.location.pathname.split("/")[1];
+    assert.equal(gatherAddress(FOLDER), `/${library}/workbench/#gather?folder=${encodeURIComponent(FOLDER)}`);
+    item.click();
+    assert.ok(pageErrors().some((e) => /navigation/i.test(e)), "the page did not go to the Gather view");
+  });
+
+  test("from the folder: the form's dates from its photos, one gathering however fast the clicks, Google picked, OneDrive both ways, a drop link", async (t) => {
+    const fake = server();
+    const ctx = await page(t, fake, `?folder=${encodeURIComponent(FOLDER)}`);
+    assert.equal(ctx.field("Event folder").value, FOLDER);
+    assert.equal(ctx.field("Start").value, "2026-07-12T00:00");
+    assert.equal(ctx.field("End").value, "2026-07-14T23:59");
+    assert.equal(ctx.field("Time zone").value, Intl.DateTimeFormat().resolvedOptions().timeZone, "the browser's zone");
+    assert.deepEqual(ctx.sent("/api/library/selection/tally")[0].body.selection.source, { kind: "folder", value: FOLDER, recursive: false });
+    ctx.field("Time zone").value = "Europe/London";
+    const create = ctx.button("Create");
+    for (let n = 0; n < 4; n++) click(ctx.window, create);
+    await flush(ctx.window, 20);
+    assert.equal(ctx.sent("/api/gather/create").length, 1, "rapid clicks on Create made more than one gathering");
+    assert.deepEqual(ctx.sent("/api/gather/create")[0].body, { folder: FOLDER, window_start: "2026-07-11T23:00:00Z",
+      window_end: "2026-07-14T22:59:59Z", zone: "Europe/London", sources: [] });
+    assert.equal(ctx.window.location.hash, "#gather?id=7");
+    assert.ok(ctx.document.querySelector(".gather-add"), "Add source is not showing");
+
+    // Google: the days to search for, the picker in its own tab, the fetch started.
+    assert.match(ctx.document.querySelector(".gather-add-body").textContent, /In Google's picker, search for: Jul 12 2026 to Jul 14 2026/);
+    await ctx.press("Pick in Google Photos");
+    assert.deepEqual(ctx.sent("/api/gather/google/session")[0].body, { gathering: 7, account: 3 });
+    assert.equal(ctx.tabs.length, 1);
+    assert.equal(ctx.tabs[0].location.href, "https://photos.google.com/picker/s-1");
+    assert.equal(ctx.tabs[0].opener, null, "the picker's tab can reach back into TagPup");
+    assert.match(ctx.said(), /Pick your photos in the Google tab, then press Done there/);
+    assert.deepEqual(ctx.sent("/api/gather/fetch").map((c) => c.body), [{ id: 7 }]);
+
+    // OneDrive: the gathering's dates first; then a folder browsed and used.
+    await ctx.press("OneDrive");
+    await ctx.press("Photos from these dates (Jul 12 2026 to Jul 14 2026)");
+    assert.deepEqual(ctx.sent("/api/gather/sources/add")[0].body, { id: 7, source: "onedrive", account: 5, folder: "" });
+    await ctx.press("Choose a folder...");
+    await ctx.press("Shared regatta (40)");
+    assert.match(ctx.document.querySelector(".gather-browse").textContent, /Shared regatta holds 40 photos/);
+    await ctx.press("Use this folder");
+    assert.deepEqual(ctx.sent("/api/gather/sources/add")[1].body, { id: 7, source: "onedrive", account: 5, folder: "f-shared" });
+
+    // The drop link: made for 7 days, its address with a QR code and its passcode shown once.
+    await ctx.press("Guest drop link");
+    assert.match(ctx.document.querySelector(".gather-drop").textContent, /no drop link yet/);
+    const before = Date.now();
+    await ctx.press("Make a drop link");
+    const asked = ctx.sent("/api/drop/make")[0].body;
+    assert.equal(asked.gathering, 7);
+    const days = (Date.parse(asked.closes_at) - before) / 86400000;
+    assert.ok(days > 6.9 && days <= 7, `closes in ${days} days`);
+    const made = ctx.document.querySelector(".gather-drop-made");
+    assert.equal(made.querySelector('[aria-label="The drop link"]').value, "https://pup.example.net/s/t0k3n/drop");
+    assert.equal(made.querySelector('[aria-label="The passcode"]').value, "K7mPq9RsTv2W");
+    assert.match(made.textContent, /Passcode, shown this once/);
+    assert.ok(made.querySelector(".share-qr svg"), "no QR code");
+  });
+
+  test("a folder with a gathering not finished opens it, and makes none", async (t) => {
+    const fake = server({ made: { 4: gatheringOf(4), 2: gatheringOf(2, { finished_at: "2026-08-01T00:00:00Z" }) } });
+    const ctx = await page(t, fake, `?folder=${encodeURIComponent(FOLDER)}`);
+    assert.equal(ctx.window.location.hash, "#gather?id=4");
+    assert.equal(ctx.sent("/api/gather/create").length, 0);
+  });
+
+  test("a gathering made in another tab while the form stood open is opened at Create, not made again", async (t) => {
+    const made = {};
+    const fake = server({ made });
+    const ctx = await page(t, fake, `?folder=${encodeURIComponent(FOLDER)}`);
+    made[9] = gatheringOf(9);
+    await ctx.press("Create");
+    assert.equal(ctx.window.location.hash, "#gather?id=9");
+    assert.equal(ctx.sent("/api/gather/create").length, 0);
+  });
+
+  test("a refused Create says the server's sentence and stays on the form", async (t) => {
+    const refused = "The folder is not one of the library's: add it to the library first.";
+    const fake = server({ instead: (url) => (url.endsWith("/api/gather/create") ? answer(400, { success: false, error: refused }) : null) });
+    const ctx = await page(t, fake, `?folder=${encodeURIComponent(FOLDER)}`);
+    await ctx.press("Create");
+    assert.equal(ctx.document.querySelector(".gather-new .gather-status-line").textContent, refused);
+    assert.ok(!ctx.button("Create").disabled, "Create stays held after a refusal");
+    assert.match(ctx.window.location.hash, /folder=/);
+  });
+
+  test("New gathering from an empty library: a backfill, no folder", async (t) => {
+    const fake = server();
+    const ctx = await page(t, fake, "");
+    assert.match(ctx.document.querySelector("#view").textContent, /No gathering in this library yet/);
+    click(ctx.window, [...ctx.document.querySelectorAll("#view a")].find((a) => a.textContent === "New gathering"));
+    await flush(ctx.window, 12);
+    ctx.document.querySelector(".gather-check input").click();
+    ctx.field("Start").value = "2019-01-01T00:00";
+    ctx.field("End").value = "2019-12-31T23:59";
+    ctx.field("Time zone").value = "UTC";
+    await ctx.press("Create");
+    assert.deepEqual(ctx.sent("/api/gather/create")[0].body, { folder: null, window_start: "2019-01-01T00:00:00Z",
+      window_end: "2019-12-31T23:59:59Z", zone: "UTC", sources: [] });
+    assert.equal(ctx.window.location.hash, "#gather?id=7");
+  });
+
+  test("another gathering opened mid-browse draws nothing of the first's folders", async (t) => {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const fake = server({ made: { 4: gatheringOf(4), 6: gatheringOf(6, { folder_name: "Lantern walk" }) },
+      instead: (url) => (url.includes("/onedrive/folders") ? held.then(() => ({ success: true, folder: { id: "root", name: "OneDrive", path: "/" },
+        parent: null, photos: 0, folders: [{ id: "f-old", name: "Of the first", child_count: 1 }] })) : null) });
+    const ctx = await page(t, fake, "?id=4");
+    await ctx.press("OneDrive");
+    await ctx.press("Choose a folder...");
+    ctx.window.location.hash = "#gather?id=6";
+    await flush(ctx.window, 12);
+    release();
+    await flush(ctx.window, 12);
+    assert.equal(ctx.document.querySelector(".gather-page h2").textContent, "Lantern walk");
+    assert.ok(!/Of the first/.test(ctx.document.querySelector("#view").textContent), "the first gathering's browse was drawn");
+    assert.ok(!ctx.document.querySelector(".gather-browse"), "the second gathering shows a browse it did not ask for");
+  });
+
+  test("an account that needs signing in again offers no button, only the way to Settings; no account says so", async (t) => {
+    const fake = server({ made: { 4: gatheringOf(4) }, accounts: [{ ...ACCOUNTS[0], status: "needs_sign_in" }] });
+    const ctx = await page(t, fake, "?id=4");
+    const body = () => ctx.document.querySelector(".gather-add-body");
+    assert.match(body().textContent, /needs signing in again/);
+    assert.ok(!ctx.button("Pick in Google Photos"), "Pick is offered on an account that needs signing in");
+    assert.equal(body().querySelector('a[href="#settings"]').textContent, "Settings, Connected accounts");
+    await ctx.press("OneDrive");
+    assert.match(body().textContent, /No Microsoft account is connected/);
+    assert.ok(body().querySelector('a[href="#settings"]'));
+  });
+});

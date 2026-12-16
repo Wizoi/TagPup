@@ -331,6 +331,12 @@ SCENARIOS = {
             "filed is refused and said, a server's sentence puts the candidate back; Undo after the answer puts a kept "
             "or turned-down one back; a stack keeps one; a gathering switched mid-load draws the second; an empty queue says so; a finished gathering is not listed, nor its candidates shown; a video is said as being made until it plays; a swipe broken off decides nothing, a decision with "
             "no network waits and is sent once back online."),
+    "V55": ("views", "The owner, in a folder, gathers more of its photos: Gather photos for this folder opens the "
+            "folder's gathering not finished, or the form with its dates from the folder's photos and the browser's zone; "
+            "one gathering however fast the clicks on Create, one made meanwhile in another tab opened instead; a refusal "
+            "said; Add source shown: Google's days to search for, the picker in its own tab and the fetch started; "
+            "OneDrive by the gathering's dates or a folder browsed; the drop link with its passcode and QR code; another "
+            "gathering opened mid-browse; an account that needs signing in again; a backfill from an empty library."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -687,6 +693,7 @@ _SCENARIO_FILES = {
     "V52": "test_out_of_window_shots_are_offered_a_folder",
     "V53": "scenario-reviewing-a-gathering",
     "V54": "scenario-reviewing-a-gathering-on-the-phone test_the_phone_review_replies",
+    "V55": "scenario-starting-a-gathering",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".

@@ -12,6 +12,9 @@
  * gather-sources.js's. While the gathering is fetched it is read again every few seconds, while it is shown; a read that
  * fails keeps the cards, says the problem and is tried again later, each wait longer, up to half a minute.
  *
+ * New gathering on the list, and a folder's Gather photos for this folder (`#gather?folder=<path>`, from TagPup's page),
+ * open the form of gather-new.js; a gathering open and not finished offers Add source (gather-add.js).
+ *
  * A finished gathering is listed apart and opened read-only: no Approve, Reject, editor, Import or Fetch again, and a
  * line saying it is finished. One finished in another tab mid-review is shown so at the next read: the refusal of a
  * decision, a save or a fetch reads the gathering again.
@@ -28,7 +31,9 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { candidateCard, stacked } from './gather-card.js';
 import { decide, keepOne } from './gather-decide.js';
 import { drawDetails, lockEditor } from './gather-details.js';
+import { drawAdding } from './gather-add.js';
 import { drawImport, readSuggestions } from './gather-import.js';
+import { showNew } from './gather-new.js';
 import { drawSources } from './gather-sources.js';
 import { state } from './state.js';
 
@@ -69,9 +74,12 @@ function askGather(path) {
     return api.fetch(path).then(res => api.answered(res, 'The server did not answer.'));
 }
 
+/** The words of the address after `#gather?`. */
+const askedWords = () => new URLSearchParams(window.location.hash.split('?')[1] || '');
+
 /** The gathering the address names, by id, or 0. */
 function askedId() {
-    const id = Number(new URLSearchParams(window.location.hash.split('?')[1] || '').get('id'));
+    const id = Number(askedWords().get('id'));
     return Number.isInteger(id) && id > 0 ? id : 0;
 }
 
@@ -238,6 +246,7 @@ function readGathering() {
         g.parts.deciding.hidden = Boolean(shown.finished_at);
         g.parts.facts.textContent = `${windowOf(shown)}. ${countsOf(shown.counts)}.${fetching ? ' Fetching now.' : ''}`;
         drawSources(g.parts.sources, fetching, hooks);
+        drawAdding(g.parts.adding, hooks);
         if (fetching) readIn(g.readWait);
         const from = g.parts.from;
         const chosen = g.filter.contributor;
@@ -325,6 +334,7 @@ function showOne(main) {
         title: buildElement('h2', { text: 'Gathering' }),
         facts: buildElement('p', { className: 'gather-muted' }),
         sources: buildElement('div', { className: 'gather-sources-part' }),
+        adding: buildElement('div', { className: 'gather-adding' }),
         status: buildElement('p', { className: 'gather-status-line', attrs: { role: 'status' } }),
         importing: buildElement('div', { className: 'gather-importing' }),
         results: buildElement('div', { className: 'gather-results' }),
@@ -352,7 +362,7 @@ function showOne(main) {
     g.parts = parts;
     main.append(buildElement('div', { className: 'gather-page' }, [
         buildElement('a', { className: 'gather-back', text: 'All gatherings', attrs: { href: '#gather' } }),
-        parts.title, parts.facts, parts.sources, parts.importing, parts.results,
+        parts.title, parts.facts, parts.sources, parts.adding, parts.importing, parts.results,
         buildElement('div', { className: 'gather-toolbar' }, [
             buildElement('label', {}, ['Show ', show]), buildElement('label', {}, ['From ', from]),
             toolButton('Select all shown', () => selectOnly(g.candidates.map(each => each.id))),
@@ -371,7 +381,9 @@ function showList(main) {
     const g = state.gather;
     const list = buildElement('div', {}, [buildElement('p', { text: 'Reading the gatherings...' })]);
     g.parts = { list, status: buildElement('p', { attrs: { role: 'status' } }) };
-    main.append(buildElement('div', { className: 'gather-page' }, [buildElement('h2', { text: 'Gather' }), g.parts.status, list]));
+    main.append(buildElement('div', { className: 'gather-page' }, [buildElement('h2', { text: 'Gather' }),
+        buildElement('div', { className: 'gather-toolbar' }, [buildElement('a', { className: 'btn btn-primary', text: 'New gathering', attrs: { href: '#gather?new' } })]),
+        g.parts.status, list]));
     const read = ++g.reads;
     askGather('/api/gather').then(({ gatherings }) => {
         if (read !== g.reads || !g.parts) return;
@@ -396,10 +408,13 @@ function showGather(main) {
     if (id !== g.id) {
         Object.assign(g, { id, gathering: null, candidates: [], total: 0, selected: new Set(), open: 0, folder: '',
             suggestions: [], suggestionsProblem: '', filter: { status: '', contributor: '' }, moreOut: false, fetching: false,
-            readWait: FETCHING_READ_MS, readProblem: '' });
+            readWait: FETCHING_READ_MS, readProblem: '', adding: null });
     }
     g.dirty = false;
+    g.creating = null;
+    const words = askedWords();
     if (id) showOne(main);
+    else if (words.has('new') || words.get('folder')) showNew(main, words.get('folder') || '');
     else showList(main);
 }
 
@@ -409,6 +424,8 @@ function gatherLeaving(go, stay) {
     const leave = () => {
         clearTimeout(g.poll);
         g.parts = null;
+        g.creating = null;
+        g.adding = null;
         g.dirty = false;
         go();
     };
