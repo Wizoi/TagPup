@@ -30,9 +30,10 @@ METADATA_FIELDS = [
     "QuickTime:CreationDate", "QuickTime:CreateDate",
     # GPS
     "Composite:GPSLatitude", "Composite:GPSLongitude",
-    # Camera and lens (photo_meta): a clip's in QuickTime (746 clips; 13 whose camera only it names, 5 a lens)
-    "EXIF:Make", "XMP:Make", "QuickTime:Make",
-    "EXIF:Model", "XMP:Model", "QuickTime:Model",
+    # Camera and lens (photo_meta): a clip's in QuickTime (746 clips; 13 whose camera only it names, 5 a lens), an
+    # Android phone's clip's in its Android keys (QuickTime:AndroidMake and AndroidModel: 527 clips, the C1 census)
+    "EXIF:Make", "XMP:Make", "QuickTime:Make", "QuickTime:AndroidMake",
+    "EXIF:Model", "XMP:Model", "QuickTime:Model", "QuickTime:AndroidModel",
     "EXIF:LensModel", "XMP:LensModel", "QuickTime:LensModel",
     "EXIF:LensMake", "XMP:LensMake",
     # Rating

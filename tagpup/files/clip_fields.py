@@ -29,8 +29,10 @@ Where each field of `row` is read (live counts: the C1 census, 2026-12-06):
   QuickTime:Category      the Xtra's WM/Category texts (clip_patch.windows_tags)
   QuickTime:Make, Model   the keys' com.apple.quicktime.make and .model (721 clips; 708 of them a CNTH clip's), udta's
                           (c)mak and (c)mod (3, each beside Apple's keys in eng-US: udta's answers) or Canon's manu and
-                          modl (25, the clips holding CNTH in moov/uuid). Android's com.android.manufacturer and .model
-                          (527) are ExifTool's AndroidMake and AndroidModel, no QuickTime:Make, and are not read
+                          modl (25, the clips holding CNTH in moov/uuid)
+  QuickTime:AndroidMake, AndroidModel  an Android phone's camera ("Google", "Pixel 8 Pro"): the keys'
+                          com.android.manufacturer and .model (527 clips, the C1 census), which ExifTool names so and
+                          not QuickTime:Make; photo_meta reads them after Make and Model
   EXIF:Make, Model, LensMake, LensModel, DateTimeOriginal, CreateDate, Rating (CAMERA_EXIF)  the camera's EXIF, read as
                           a photo's is: the JPEG in CNTH's first CNDA as a JPEG photo's header (segment_edits.held;
                           udta's CNTH 920 clips, Canon's moov/uuid CNTH 25; the bytes after that CNDA, zeros or no
@@ -70,6 +72,8 @@ _TAGS = {
     ("keys", "com.apple.quicktime.camera.lens_model"): "LensModel",
     ("keys", "com.apple.quicktime.make"): "Make",
     ("keys", "com.apple.quicktime.model"): "Model",
+    ("keys", "com.android.manufacturer"): "AndroidMake",
+    ("keys", "com.android.model"): "AndroidModel",
     ("udta", "\xa9mak"): "Make",
     ("udta", "\xa9mod"): "Model",
     ("udta", "manu"): "Make",
@@ -214,6 +218,8 @@ _READERS = {
     "QuickTime:LensModel": lambda held: _tag(held, "LensModel"),
     "QuickTime:Make": lambda held: _tag(held, "Make"),
     "QuickTime:Model": lambda held: _tag(held, "Model"),
+    "QuickTime:AndroidMake": lambda held: _tag(held, "AndroidMake"),
+    "QuickTime:AndroidModel": lambda held: _tag(held, "AndroidModel"),
     **{key: (lambda held, key=key: held.exif.get(key)) for key in CAMERA_EXIF},
     "Composite:GPSLatitude": lambda held: _position(held, 0),
     "Composite:GPSLongitude": lambda held: _position(held, 1),

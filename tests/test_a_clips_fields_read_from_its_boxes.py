@@ -15,7 +15,7 @@ unread; its Windows Tags too; the file not written):
 * A clip over 4 GB (3 live): read by its headers, its mdat never read.
 * The camera's fields (C1 cut 2a): each of the 12 classes built back (tests/clip_layouts.py) read
   key for key as ExifTool reads its QuickTime Make and Model and its EXIF (CNTH in udta 920 live, in Canon's moov/uuid
-  25, MVTG 42; Apple's keys 721, udta's (c)mak 3, Canon's manu 25; Android's keys 527 no QuickTime:Make); and
+  25, MVTG 42; Apple's keys 721, udta's (c)mak 3, Canon's manu 25; Android's keys 527, its AndroidMake and AndroidModel); and
   fictional clips holding what no class's capture does: a CNTH whose JPEG's EXIF holds a lens, a lens maker and a
   Rating, bytes after its CNDA that are no boxes (#3847), an MVTG's bare IFD pointing at an Exif IFD, a udta
   (c)mak in the default language beside Apple's eng-US make; two camera boxes, and a CNTH holding no JPEG (0 live
@@ -111,7 +111,8 @@ def clip(udta=b"", moov_meta=b"", seconds=3786000000, xmp=True, wrapped=True):
 
 
 #: The camera's fields a scan records (fields.METADATA_FIELDS): QuickTime's make and model and the EXIF.
-CAMERA = list(clip_fields.CAMERA_EXIF) + ["QuickTime:Make", "QuickTime:Model"]
+CAMERA = list(clip_fields.CAMERA_EXIF) + ["QuickTime:Make", "QuickTime:Model", "QuickTime:AndroidMake",
+                                          "QuickTime:AndroidModel"]
 
 
 def ifd(entries, start, order="<"):
@@ -241,8 +242,9 @@ class AClipsFieldsReadFromItsBoxes(test_file_journal.FilesCase):
                             name)
         self.assertIn("QuickTime:Make", mine["qt, Apple keys, moov last"])
         self.assertIn("QuickTime:Make", mine["mp4, CNTH in moov/uuid, moov first"], "Canon's manu")
-        for name in ("mp4, Android keys, moov first", "mp4, Android keys, moov last"):
-            self.assertEqual({}, mine[name], "Android's keys are ExifTool's AndroidMake, no QuickTime:Make")
+        self.assertEqual({"QuickTime:AndroidMake", "QuickTime:AndroidModel"}, set(mine["mp4, Android keys, moov last"]),
+                         "an Android phone's keys are ExifTool's AndroidMake and AndroidModel, no QuickTime:Make")
+        self.assertEqual({}, mine["mp4, Android keys, moov first"], "its capture's keys name no camera")
         camera = {"EXIF:Make": "Kestrel Optics", "EXIF:Model": "Kestrel K-20 Mark II", "EXIF:Rating": 4,
                   "EXIF:DateTimeOriginal": "2019:06:01 12:00:00", "EXIF:CreateDate": "2019:06:01 12:00:05",
                   "EXIF:LensMake": "Kestrel Optics", "EXIF:LensModel": "KO 18-55mm f/3.5"}
