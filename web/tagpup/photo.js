@@ -5,6 +5,7 @@ import { usage } from './common/usage.js';
 import { paintPhotoHeart } from './favorite.js';
 import { paintOpenPhotoMenu } from './open-photo-menu.js';
 import { showLastChange } from './last-change.js';
+import { showLocation } from './photo-place.js';
 import { can } from './common/me.js';
 import { askYes, holdWhileAsked, tellOwner } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
@@ -451,6 +452,7 @@ export function showPhoto(path) {
     showPhotoPath(photo);
     detailSize.textContent = fileSizeSaid(photo.size);
     showCamera(photo);
+    showLocation(photo);
     showLastChange(photo);
     // The same photo shown again -- a refresh -- keeps a title being typed, and a date (photo-write.js dateTakenChange).
     const typing = samePath(state.titleShown.path, path) && inputPhotoTitle.value !== state.titleShown.title;

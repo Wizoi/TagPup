@@ -596,6 +596,26 @@ body {
     min-width: 0;
 }
 
+/* The place a photo was taken, a link to the map (photo-place.js): a pin and its coordinates, in the accent's colour. */
+.detail-place {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    color: var(--accent-text);
+    text-decoration: none;
+}
+
+.detail-place:hover {
+    text-decoration: underline;
+}
+
+.detail-place .icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+}
+
 .detail-fact-label {
     flex: none;
     font-size: 12px;
