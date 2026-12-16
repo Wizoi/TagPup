@@ -161,7 +161,7 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
             holding.drop(part.path)
     except sqlite3.IntegrityError:
         holding.drop(part.path)
-        release(gather_path, [], [part.sha256])
+        release(gather_path, [part.sha256])
         result.refuse(SEEN)
         return result
     result.changed = int(new)
@@ -169,11 +169,9 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
     return result
 
 
-def release(gather_path, candidate_ids, held_names=()):
-    """Remove the held files of `candidate_ids` (rejected or imported ones, so recorded already), and `held_names`, that
-    no candidate wants any more (the module, Released). The number removed."""
-    names = gather.read(gather_path, lambda conn: gather_imports.held_names_of(conn, candidate_ids), []) + list(held_names)
-    return _released(gather_path, names)
+def release(gather_path, held_names):
+    """Remove the held files `held_names` that no candidate wants any more (the module, Released). The number removed."""
+    return _released(gather_path, list(held_names))
 
 
 def swept(gather_path, but=()):
@@ -187,15 +185,15 @@ def swept(gather_path, but=()):
     return _removed(gather_path, unwanted, wait=0)[0]
 
 
-def _released(gather_path, names, settled=()):
-    """Remove the held files `names` that no candidate wants, `settled` aside (gather_imports.unwanted), once their reads
-    ended (holding.released), in a write transaction that asks it again (the module, Released); then the sweep (swept).
-    The number removed."""
-    removed, left = _removed(gather_path, names, settled)
+def _released(gather_path, names):
+    """Remove the held files `names` that no candidate wants (gather_imports.unwanted), once their reads ended
+    (holding.released), in a write transaction that asks it again (the module, Released); then the sweep (swept). The
+    number removed."""
+    removed, left = _removed(gather_path, names)
     return removed + swept(gather_path, but=left)
 
 
-def _removed(gather_path, names, settled=(), wait=None):
+def _removed(gather_path, names, wait=None):
     """_released's removal of `names`, their reads waited for `wait` seconds (holding.released): (how many were
     removed, the names left in holding, said)."""
     if not names:
@@ -203,19 +201,30 @@ def _removed(gather_path, names, settled=(), wait=None):
     folder = holding_folder(gather_path)
 
     def work(conn, ended):
-        removed, left = 0, []
-        for name in gather_imports.unwanted(conn, ended, settled):
-            try:
-                removed += holding.remove(folder, name)
-            except OSError:
-                left.append(name)
-        return removed, left
+        return release_in(conn, folder, ended)[:2]
     with holding.released(folder, names, wait) as ended:
         removed, left = gather.write(gather_path, lambda conn: work(conn, ended)) if ended else (0, [])
     left = sorted(set(names) - set(ended)) + left
     if left:
         logger.warning(STILL_READ, len(left))
     return removed, left
+
+
+def release_in(conn, folder, held_names):
+    """The held files `held_names` that no candidate wants any more (gather_imports.unwanted, asked in this transaction)
+    removed in the caller's write transaction of the gather file, whose reads have ended (holding.released): (how many
+    were removed, the names whose removal failed, their bytes)."""
+    unwanted = gather_imports.unwanted(conn, held_names)
+    sizes = gather_imports.sizes_of(conn, unwanted)
+    removed, left, size = 0, [], 0
+    for name in unwanted:
+        try:
+            if holding.remove(folder, name):
+                removed += 1
+                size += sizes.get(name) or 0
+        except OSError:
+            left.append(name)
+    return removed, left, size
 
 
 # ---- importing ----
@@ -228,6 +237,10 @@ class _Candidate:
          self.sha256, self.size, self.kind, tags, self.title, self.caption, self.library, self.photo_id, self.import_name,
          self.created_at) = row
         self.tags = json.loads(tags) if tags else []
+
+    def review(self, tags, title, caption):
+        """Take the tags, title and caption as the review left them (gather_review.describe)."""
+        self.tags, self.title, self.caption = json.loads(tags) if tags else [], title, caption
 
     def label(self):
         return "candidate %d" % self.id
@@ -293,7 +306,7 @@ def import_approved(library, fields, gather_path, gathering_id, folder=None, ind
     for clips in (False, True):
         group = {key: each for key, each in placed.items() if images.is_clip(each[0]) == clips}
         if group:
-            settled |= _write_and_end(library, fields, gather_path, group, clips, result)
+            settled |= _write_and_end(library, fields, gather_path, gathering_id, group, clips, result)
     result.details["not_imported"] = [candidate.id for candidate in candidates
                                       if candidate.id not in result.details["imported"] and candidate.id not in settled]
     return result
@@ -475,10 +488,16 @@ def _free_name(library, folder, candidate):
         conn.close()
 
 
-def _write_and_end(library, fields, gather_path, group, clips, result):
+def _write_and_end(library, fields, gather_path, gathering_id, group, clips, result):
     """Steps 2 and 3 for the placed candidates of `group` ({paths.key: (path, candidate)}), all photos or all clips.
-    The ids another import ended first."""
+    The ids another import ended first. Their tags, title and caption are read again first: the review may change a
+    candidate until it is placed (gather_review.describe), and each of `group` is placed by now, so what is written is what
+    the review left."""
     unwritten = {}   # {candidate id: why its caption was not written}, said by the plan
+    left = gather.read(gather_path, lambda conn: gather_imports.reviewed(conn, gathering_id), {})
+    for _path, candidate in group.values():
+        if candidate.id in left:
+            candidate.review(*left[candidate.id])
 
     def plan_one(path, held):
         candidate = group[paths.key(path)][1]
@@ -533,7 +552,8 @@ def _write_and_end(library, fields, gather_path, group, clips, result):
 
 def _ended(gather_path, candidate, at):
     """Step 3: the placed `candidate` imported with its provenance; then its held file and those of its duplicates (its
-    stack) released (_released). False when another import ended it first."""
+    stack) released (_released): whether each is still wanted is asked again by hash in the removal's write, so a
+    duplicate kept after all before this commit keeps its file. False when another import ended it first."""
     def work(conn):
         stack = gather_imports.duplicates_of(conn, candidate.id)
         became = gather_imports.imported(conn, candidate.id, at)
@@ -544,7 +564,7 @@ def _ended(gather_path, candidate, at):
     stack = gather.write(gather_path, work)
     if stack is None:
         return False
-    _released(gather_path, [candidate.held_name] + [held for _id, held in stack], settled=[each for each, _held in stack])
+    _released(gather_path, [candidate.held_name] + [held for _id, held in stack])
     return True
 
 

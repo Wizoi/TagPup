@@ -1,0 +1,410 @@
+"""A library's event gatherings as the routes ask for them (docs/plans/event-gathering.md, F5; docs/SPEC_TAGPUP_GUI.md,
+`/api/gather`): made, listed, read, their review queue, the owner's approve and reject (through gather.set_status, the
+one status writer), a candidate's tags, title and caption, and their sources added and removed
+(tagpup.store.gather_review). The fetch is
+tagpup.services.gather_fetch's, run by the job; the import gather_import's; the suggested folders gather_clusters'.
+
+Reads raise NotFound for a gathering not there or of another library (the same answer); a request not one that is made
+raises Refused with its sentence. A folder is named by its path and kept in its row form (store.roots.to_row).
+"""
+import datetime
+import json
+import os
+from typing import NamedTuple, Optional
+
+from tagpup.core import dates, paths, validation
+from tagpup.core.result import Conflict, NotFound, Refused, Result, Unavailable
+from tagpup.files import holding, images, shares, thumbs
+from tagpup.services import connected_accounts, gather_import, held_clips, photos
+from tagpup.store import db, folders, gather, gather_imports
+from tagpup.store import gather_review as store
+from tagpup.store import roots as store_roots
+
+NO_SUCH = "That gathering is not there any more."
+NOT_HELD = "The folder is not one of the library's: add it to the library first."
+NO_WINDOW = "A gathering's window is two times, its start before its end."
+NO_ZONE = "That time zone is not one this PC knows."
+NO_SOURCE = "A gathering's sources are some of: %s." % ", ".join(gather.SOURCES)
+NO_STATUS = "A candidate is approved, rejected or pending."
+NO_CONNECTION = "That connection is not there: add the account again under Connected accounts."
+WRONG_SERVICE = "That connection is not one of %s."
+NAME_IT = "Say whose Takeout this is: their name is its sender's."
+NO_PART = "A Takeout part is not there: %s"
+FETCHING_NOW = "This source is being fetched now: remove it or wait for it to finish first."
+NO_CANDIDATE = "That candidate is not there any more."
+NOT_HELD_NOW = "This candidate's file is no longer held: it was imported or let go."
+UNREADABLE = "This candidate's file cannot be read just now: try again in a moment."
+NO_VIEW = "A candidate's picture is its thumb or its full view."
+NOT_PLAYABLE = "This video cannot be played."
+#: A candidate's pictures (the contract's `view`) and their longest side: its thumbnail, as the library's are, and the
+#: full view, as large as a public link's picture.
+VIEWS = {"thumb": thumbs.SIZE, "full": images.PUBLIC_SIDE}
+PICKS = {"google_picker": "session", "onedrive": "folder"}
+FINISHED = "This gathering is finished: its held files were let go."
+STILL_FETCHING = "This gathering is being fetched now: wait for it to finish, or remove its sources, then finish it."
+STILL_APPROVED = "%d approved ones are not imported yet: import them, or move them back, then finish the gathering."
+NOT_PENDING = ("This candidate's tags, title and caption no longer change: only a pending one, or an approved one "
+               "not yet being imported, does.")
+#: The service of the connection each source reads through.
+SERVICE_OF = {"google_picker": connected_accounts.GOOGLE, "onedrive": connected_accounts.MICROSOFT}
+
+
+def gather_path(data_folder):
+    """The gather file of the home whose data folder is `data_folder`."""
+    return gather.file_in(data_folder)
+
+
+def _now():
+    return gather_import.now()
+
+
+def _library_conn(library):
+    return db.connect(db.readonly_uri(library.path), uri=True)
+
+
+def _folder_row(library, folder):
+    """The folder `folder` (a path) in its row form; Refused when the library does not hold it or it is not there."""
+    state = shares.folder_state(folder)
+    if state == "gone":
+        raise Refused(NOT_HELD)
+    if state != "there":
+        raise Unavailable(shares.folder_refusal(folder, state).refused)
+    conn = _library_conn(library)
+    try:
+        if not folders.holds(conn, paths.stored(folder)):
+            raise Refused(NOT_HELD)
+        return store_roots.to_row(conn, folder)
+    finally:
+        conn.close()
+
+
+def _shown(library, gather_path, row, conn, rows_to_paths):
+    gathering_id, _library, folder, start, end, zone, created_at, finished_at = row
+    path = rows_to_paths(folder) if folder is not None else None
+    return {"id": gathering_id, "folder": path, "folder_name": os.path.basename(path) if path else None,
+            "window_start": start, "window_end": end, "zone": zone, "sources": store.switched_on(conn, gathering_id),
+            "counts": store.counts(conn, gathering_id), "created_at": created_at, "finished_at": finished_at}
+
+
+def _paths_of(library):
+    conn = _library_conn(library)
+    try:
+        roots = store_roots.roots_for(conn)
+    finally:
+        conn.close()
+    return lambda value: paths.from_row(value, roots)
+
+
+def create(library, data_folder, folder, window_start, window_end, zone, sources, created_by):
+    """A new gathering of `folder` (a path; None: a backfill's): its shown dict."""
+    if not all(isinstance(at, str) and _instant(at) for at in (window_start, window_end)) or window_start > window_end:
+        raise Refused(NO_WINDOW)
+    try:
+        dates.zone_named(zone if isinstance(zone, str) else "")
+    except ValueError:
+        raise Refused(NO_ZONE) from None
+    if not isinstance(sources, list) or any(source not in gather.SOURCES for source in sources):
+        raise Refused(NO_SOURCE)
+    row_folder = _folder_row(library, folder) if folder else None
+    gather_path = gather.file_in(data_folder)
+    to_paths = _paths_of(library)
+
+    def work(conn):
+        gathering_id = gather.add_gathering(conn, library.file_key, row_folder, window_start, window_end, zone,
+                                            sorted(set(sources)), created_by or 0, _now())
+        return _shown(library, gather_path, store.gathering(conn, gathering_id), conn, to_paths)
+    return gather.write(gather_path, work)
+
+
+def _instant(text):
+    try:
+        datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
+def listed(library, data_folder, folder=None):
+    """[shown dict] of the library's gatherings, newest first; of `folder` (a path) only, when given."""
+    gather_path = gather.file_in(data_folder)
+    to_paths = _paths_of(library)
+    if folder:
+        conn = _library_conn(library)
+        try:
+            row_folder = store_roots.to_row(conn, folder)
+        finally:
+            conn.close()
+    else:
+        row_folder = None
+    return gather.read(gather_path, lambda conn: [_shown(library, gather_path, row, conn, to_paths)
+                                                  for row in store.gatherings(conn, library.file_key, row_folder)], [])
+
+
+def _owned(conn, library, gathering_id):
+    row = store.gathering(conn, gathering_id) if isinstance(gathering_id, int) else None
+    if row is None or row[1] != library.file_key:
+        raise NotFound(NO_SUCH)
+    return row
+
+
+def open_row(conn, library, gathering_id):
+    """_owned's row of a gathering not finished; Refused for a finished one (its held files are gone). The one place that says
+    whether a gathering is finished: the fetch asks it too (tagpup.services.gather_fetch.fetch)."""
+    row = _owned(conn, library, gathering_id)
+    if row[7] is not None:
+        raise Refused(FINISHED)
+    return row
+
+
+def one(library, data_folder, gathering_id):
+    """The shown dict of the gathering with its `contributors` and `added` sources."""
+    gather_path = gather.file_in(data_folder)
+    to_paths = _paths_of(library)
+
+    def work(conn):
+        shown = _shown(library, gather_path, _owned(conn, library, gathering_id), conn, to_paths)
+        shown["contributors"] = [dict(zip(("id", "display_name", "person_id", "source", "account_id"), row))
+                                 for row in store.contributors(conn, gathering_id)]
+        shown["added"] = [_source_shown(source, account_id, cursor)
+                          for (source, account_id), cursor in store.sources(conn, gathering_id).items()]
+        return shown
+    found = gather.read(gather_path, work)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    return found
+
+
+def _source_shown(source, account_id, cursor):
+    return {"source": source, "account_id": account_id, "state": cursor.get("state", store.WAITING),
+            "said": cursor.get("said"), "fetched": cursor.get("fetched", 0), "seen": cursor.get("seen", 0),
+            "failed": cursor.get("failed", 0), "updated_at": cursor.get("updated_at")}
+
+
+def candidates(library, data_folder, gathering_id, status=None, stack=None, out_of_window=None, contributor=None,
+               offset=0, limit=200):
+    """(total, [Candidate dict]) of the gathering's queue as filtered (store.candidates)."""
+    if status is not None and status not in (gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED,
+                                             gather.DUPLICATE):
+        raise Refused("A candidate's status is one of pending, approved, rejected, imported, duplicate.")
+
+    def work(conn):
+        _owned(conn, library, gathering_id)
+        return store.candidates(conn, gathering_id, status, stack, out_of_window, contributor, offset, limit)
+    found = gather.read(gather.file_in(data_folder), work)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    total, rows = found
+    return total, [_candidate_shown(row) for row in rows]
+
+
+def _candidate_shown(row):
+    """The contract's Candidate of a tuple of store.CANDIDATE_KEYS."""
+    each = dict(zip(store.CANDIDATE_KEYS, row))
+    each.update(out_of_window=bool(each["out_of_window"]), compressed=bool(each["compressed"]),
+                tags=json.loads(each["tags"]) if each["tags"] else [])
+    return each
+
+
+class Picture(NamedTuple):
+    """What /api/gather/picture answers: a JPEG (`content`); a video's bytes, sent a range at a time (`video`, a
+    photos.Video); or neither, its poster or playable copy still being made (`under_way`)."""
+    content: Optional[bytes] = None
+    video: Optional[photos.Video] = None
+    under_way: bool = False
+
+
+def picture(library, data_folder, candidate_id, view, find_ffmpeg):
+    """The candidate's picture from the holding area, by its id alone (the contract's /api/gather/picture): a photo's
+    JPEG at the size of `view` (VIEWS), upright, made from its pixels alone (images.smaller_copy); a video's poster or
+    what a browser plays of it (held_clips, F8). A photo that does not decode is the placeholder. NotFound for a
+    candidate not there or of another library's gathering, or whose file is no longer held; Unavailable when it cannot
+    be read just now. `find_ffmpeg` is tagpup.config.locate_ffmpeg."""
+    if view not in VIEWS:
+        raise Refused(NO_VIEW)
+    gather_path = gather.file_in(data_folder)
+    found = gather.read(gather_path, lambda conn: store.held_of(conn, candidate_id)) \
+        if isinstance(candidate_id, int) else None
+    if found is None or found[0] != library.file_key:
+        raise NotFound(NO_CANDIDATE)
+    _library, held_name, kind, name = found
+    folder = gather_import.holding_folder(gather_path)
+    if kind == "video":
+        return _clip_picture(folder, held_name, name, view, find_ffmpeg)
+    try:
+        return Picture(images.smaller_copy(holding.path_of(folder, held_name), VIEWS[view], True))
+    except FileNotFoundError:
+        raise NotFound(NOT_HELD_NOW) from None
+    except Exception as error:
+        if images.is_damage(error):
+            return Picture(thumbs.placeholder())
+        if isinstance(error, OSError):
+            raise Unavailable(UNREADABLE) from error
+        raise
+
+
+
+def _clip_picture(folder, held_name, name, view, find_ffmpeg):
+    """A held clip's Picture: its poster (`thumb`) or what a browser plays (`full`), as held_clips.ask has them now."""
+    clip = held_clips.ask(folder, held_name, os.path.splitext(name or "")[1], find_ffmpeg)
+    made = clip.poster if view == "thumb" else clip.playable
+    if made is None:
+        if clip.under_way:
+            return Picture(under_way=True)
+        if view == "thumb":
+            return Picture(thumbs.placeholder())
+        raise Refused(clip.problem or NOT_PLAYABLE)
+    if view == "thumb":
+        try:
+            with open(made, "rb") as handle:
+                return Picture(handle.read())
+        except FileNotFoundError:
+            raise NotFound(NOT_HELD_NOW) from None
+    stamp = shares.reachable_stamp(made, "video")
+    if stamp is None:
+        raise NotFound(NOT_HELD_NOW)
+    return Picture(video=photos.Video(made, stamp[1], stamp[0], clip.media_type))
+
+
+def decide(library, data_folder, gathering_id, candidate_ids, status):
+    """Move each of `candidate_ids` to `status` (approved, rejected, pending) through gather.set_status; an imported one,
+    one whose import has begun, and a duplicate whose keeper is imported (its file let go with the keeper's:
+    gather_imports.let_go_with_keeper) are left; a rejected one keeps its held file, so moving it back to pending always
+    finds it (finish lets it go). A Result: `changed`, details `unchanged` [ids]. Refused for a finished gathering."""
+    if status not in (gather.APPROVED, gather.REJECTED, gather.PENDING):
+        raise Refused(NO_STATUS)
+    if not isinstance(candidate_ids, list) or not all(isinstance(each, int) for each in candidate_ids):
+        raise Refused("Name the candidates by their ids.")
+    gather_path = gather.file_in(data_folder)
+    result = Result(attempted=len(candidate_ids))
+
+    def work(conn):
+        open_row(conn, library, gathering_id)
+        moved = []
+        found = store.statuses(conn, gathering_id, candidate_ids) if candidate_ids else {}
+        let_go = gather_imports.let_go_with_keeper(conn, candidate_ids)
+        for candidate_id in candidate_ids:
+            now = found.get(candidate_id)
+            if now is None or now[0] == gather.IMPORTED or now[0] == status or candidate_id in let_go:
+                continue
+            if gather.set_status(conn, candidate_id, status):
+                moved.append(candidate_id)
+        return moved
+    moved = gather.write(gather_path, work)
+    result.changed = len(moved)
+    result.details.update(unchanged=[each for each in candidate_ids if each not in moved])
+    return result
+
+
+def finish(library, data_folder, gathering_id, fetching=lambda gathering_id: False):
+    """The owner's "Finish this gathering": the gathering marked finished and, in that one write of the gather file, the
+    held files of its rejected, duplicate and pending candidates removed (gather_import.release_in, their reads stopped
+    first) but those another gathering's candidate still wants: a finished gathering's candidates want none, so one it
+    could not remove (held open) is the next sweep's. Conflict while `fetching(gathering_id)` (its fetch runs or waits, asked in that
+    write; a fetch asked after refuses a finished gathering); Refused while it holds approved candidates, or finished
+    already. A Result: `changed` the files removed, details `files` and `bytes` removed."""
+    gather_path = gather.file_in(data_folder)
+    folder = gather_import.holding_folder(gather_path)
+
+    def checked(conn):
+        """The candidates this finish lets go of, once the gathering is open, not fetched and holds none approved."""
+        open_row(conn, library, gathering_id)
+        if fetching(gathering_id):
+            raise Conflict(STILL_FETCHING)
+        approved = store.counts(conn, gathering_id)[gather.APPROVED]
+        if approved:
+            raise Refused(STILL_APPROVED % approved)
+        return store.let_go(conn, gathering_id)
+
+    def asked(conn):
+        letting_go = checked(conn)
+        return letting_go, gather_imports.held_names_of(conn, letting_go)
+    found = gather.read(gather_path, asked)
+    if found is None:
+        raise NotFound(NO_SUCH)
+    names = found[1]
+
+    def work(conn, ended):   # asked again in the write: what changed since the read is checked, not trusted
+        checked(conn)
+        store.finish(conn, gathering_id, _now())
+        removed, _left, size = gather_import.release_in(conn, folder, ended)
+        return removed, size
+    with holding.released(folder, names) as ended:   # the reads of those files stopped, outside the write
+        files, size = gather.write(gather_path, lambda conn: work(conn, ended))
+    result = Result(attempted=1, changed=files)
+    result.details.update(files=files, bytes=size)
+    return result
+
+
+def describe(library, data_folder, gathering_id, candidate_id, tags, title, caption):
+    """Give the candidate `candidate_id` the owner's `tags` (full tag paths), `title` and `caption`, each checked as the
+    import checks them (validation). A Result: `changed` 0 or 1; nothing changed, said, for one neither pending nor
+    approved and not yet copied or placed by its import (store.describe)."""
+    if not isinstance(candidate_id, int) or isinstance(candidate_id, bool):
+        raise Refused("Name the candidate by its id.")
+    if not isinstance(tags, list) or not all(isinstance(each, str) for each in tags):
+        raise Refused("A candidate's tags are a list of full tag paths.")
+    tags = list(dict.fromkeys(each.strip() for each in tags if each.strip()))
+    title, caption = (validation.trim(each) if isinstance(each, str) else "" for each in (title, caption))
+    problem = (validation.first_problem("tag", tags) or (validation.problem("title", title) if title else None)
+               or (validation.problem("caption", caption) if caption else None))
+    if problem:
+        raise Refused(problem)
+    result = Result(attempted=1)
+
+    def work(conn):
+        open_row(conn, library, gathering_id)
+        return store.describe(conn, gathering_id, candidate_id, json.dumps(tags) if tags else None, title or None,
+                              caption or None)
+    result.changed = gather.write(gather.file_in(data_folder), work)
+    if not result.changed:
+        result.skip("candidate %d" % candidate_id, NOT_PENDING)
+    return result
+
+
+def add_source(library, data_folder, gathering_id, source, account_id=0, where=None, parts=None, name=None,
+               fetching=lambda gathering_id: False):
+    """Add `source` to the gathering, or start it over: a connection's Picker session or OneDrive folder (`where`), or a
+    Takeout's `parts` sent by `name`. Its sender made; the Source shown. Conflict while that source is being fetched:
+    its row says it is fetching and `fetching(gathering_id)` that the job runs the gathering, asked in the write that
+    starts it over (the job marks a source fetching in one write too, gather_fetch._Run.go: the two never cross)."""
+    gather_path = gather.file_in(data_folder)
+    if source in PICKS:
+        if not isinstance(where, str) or not where:
+            raise Refused("Name the %s to fetch." % ("Picker session" if source == "google_picker" else "folder"))
+        shown = next((row for row in connected_accounts.listed(data_folder) if row["id"] == account_id), None)
+        if shown is None or shown["status"] == gather.REMOVED:
+            raise Refused(NO_CONNECTION)
+        if shown["service"] != SERVICE_OF[source]:
+            raise Refused(WRONG_SERVICE % connected_accounts.LABELS[SERVICE_OF[source]])
+        who, person_id, cursor = shown["for_name"] or shown["account_name"], shown["for_person_id"], {PICKS[source]: where}
+    elif source == "takeout":
+        if not isinstance(parts, list) or not parts or not all(isinstance(part, str) for part in parts):
+            raise Refused(NO_PART % "name at least one")
+        if not isinstance(name, str) or not name.strip():
+            raise Refused(NAME_IT)
+        missing = [part for part in parts if shares.there(part) is not True]
+        if missing:
+            raise Refused(NO_PART % os.path.basename(missing[0]))
+        account_id, who, person_id, cursor = 0, name.strip(), None, {"parts": parts}
+    else:
+        raise Refused(NO_SOURCE)
+
+    def work(conn):
+        open_row(conn, library, gathering_id)
+        now = store.source(conn, gathering_id, source, account_id)
+        if now is not None and now.get("state") == store.FETCHING and fetching(gathering_id):
+            raise Conflict(FETCHING_NOW)
+        contributor = store.contributor_of(conn, gathering_id, source, account_id or None, who, person_id, _now())
+        store.switch_on(conn, gathering_id, source)
+        kept = dict(cursor, contributor=contributor, state=store.WAITING, fetched=0, seen=0, failed=0)
+        store.put_source(conn, gathering_id, source, account_id, kept, _now())
+        return _source_shown(source, account_id, dict(kept, updated_at=_now()))
+    return gather.write(gather_path, work)
+
+
+def remove_source(library, data_folder, gathering_id, source, account_id):
+    """The source taken off the gathering (its fetch stops after its item): how many were (0 or 1)."""
+    def work(conn):
+        _owned(conn, library, gathering_id)
+        return store.remove_source(conn, gathering_id, source, account_id)
+    return gather.write(gather.file_in(data_folder), work)

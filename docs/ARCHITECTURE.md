@@ -198,7 +198,9 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        removals, selection_folders, inspection, write_audit (not SQL: the
                        write audit's files in data/audit, one record a file written), accounts (the
                        home's accounts file, not a library's), gather (the home's gather file), gather_imports (what the
-                       holding area and an import ask of it)
+                       holding area and an import ask of it), gather_review (a library's gatherings, their review queue and each
+                       source's cursor, for the gathering routes and the fetch job), gather_duplicates (a candidate's
+                       picture, stack and duplicate, for the duplicate check)
   files/               the photo files: metadata, field_values, identity, images,
                        thumbs, names, shares, lock_owners, recycle_bin, containers (a clip's boxes and a
                        JPEG's segments: where the XMP sits and the room beside it, read from an open file), video_frames,
@@ -219,12 +221,18 @@ tagpup/                config (where the libraries are), logs, runtime (composit
                        retire_photo_vectors, picture_scrub, accounts (sign-in: people, grants, sessions,
                        invites, passkeys, ceremonies, events, the sign-in limits), passkeys (WebAuthn's options
                        and checks over py_webauthn, for accounts), gather_import (a gathering's files taken
-                       in, and its approved ones imported into the event folder with their provenance), held_clips
-                       (a held clip's poster and what a browser plays of it, for the review)
+                       in, and its approved ones imported into the event folder with their provenance), gatherings (a
+                       library's gatherings as the routes ask: made, read, reviewed, their sources, Finish), held_clips
+                       (a held clip's poster and what a browser plays of it, for the review), gather_fetch
+                       (a gathering's sources fetched into the holding area, each stopped alone with a sentence),
+                       gather_duplicates, gather_clusters, connected_accounts, https_json (the one way a service is
+                       asked over HTTPS: its own hosts only, given by the source)
     sources/           an event gathering's sources, one module each: takeout (a Google Takeout export read, each
-                       item paired with its JSON sidecar, the file's own date, place and description first)
+                       item paired with its JSON sidecar, the file's own date, place and description first),
+                       google_picker (a Picker session's items) and onedrive (a folder's children), each its listing's
+                       pages, its sentences' name, and the hosts its token and files may go to
   jobs/                background work: indexing queue, suggestions,
-                       naming_faces, identify, watching, recurring
+                       naming_faces, identify, watching, recurring, gather_fetch (the gatherings' fetch, one thread)
   web/                 one Flask app per page from one factory (app.py), *_routes.py by concern, security,
                        lifecycle, libraries, state, responses, desktop, roots_gate, roots_ingress
   mcp/                 the MCP server, one tool per read; it writes nothing

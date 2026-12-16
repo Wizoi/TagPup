@@ -35,7 +35,8 @@ GUARDED = frozenset((
     "/api/folder/index-start", "/api/folder/add", "/api/sync/review/include", "/api/library/bulk-edit",
     "/api/photos/write", "/api/folder/auto-apply",
     "/api/photo/delete", "/api/sync", "/api/history/<int:change_id>/undo", "/api/taxonomy/update",
-    "/api/folder/remove", "/api/roots/add", "/api/roots/remove", "/api/roots/change-location"))
+    "/api/folder/remove", "/api/roots/add", "/api/roots/remove", "/api/roots/change-location",
+    "/api/gather/import"))
 
 #: Routes of GUARDED that only write when the body says so: a rehearsal (Undo, sync without `apply`).
 #: A run-now of the recurring `sync` is not here: the Activity page names the library in the body, not the URL, so no route

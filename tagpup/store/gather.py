@@ -69,7 +69,7 @@ FOLDER = "gather"
 FILE = "gather.db"
 
 #: The version the code below reads and writes.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 #: The sources a gathering may switch on, and a candidate may come from. Not a CHECK in the schema: a CHECK cannot be
 #: changed by a step that only adds, and a later source is one more name here.
@@ -196,8 +196,13 @@ _TABLES = (
     "CREATE INDEX provenance_by_candidate ON provenance(candidate_id) WHERE candidate_id IS NOT NULL",
 )
 
+#: When the owner finished the gathering (tagpup.services.gatherings.finish): its held files let go, nothing more to it.
+_FINISHED = ("ALTER TABLE gatherings ADD COLUMN finished_at TEXT",)
+_TABLES += _FINISHED
+
 #: What each version adds to the one before it, by the version it makes: only additions (a table, a column, an index).
-_UPGRADES = {}
+#: 1 to 2: a gathering's finished_at, NULL for every gathering kept before (none finished).
+_UPGRADES = {2: _FINISHED}
 
 #: A connected account's columns but its token: a list reads these, never the BLOB it does not use.
 ACCOUNT_COLUMNS = ("id, owner_person_id, for_person_id, for_name, service, service_account_id, account_name, status, "
@@ -222,6 +227,11 @@ def write(path, work):
     return _FILE.write(path, work)
 
 
+#: A candidate its import has not yet copied into its folder nor placed there: the review may still change it (set_status,
+#: gather_review.describe); once copied or placed only its import ends it.
+_NOT_COPIED = "(import_copied = 0 AND imported_photo_id IS NULL)"
+
+
 def set_status(conn, candidate_id, new, *, by_import=False):
     """Move the candidate to the status `new`: the one change of a candidate's status (the review, the duplicate check,
     the import). False, and nothing changed, when there is no such candidate, or it is APPROVED and its import has
@@ -231,7 +241,7 @@ def set_status(conn, candidate_id, new, *, by_import=False):
     placed record refused)."""
     return conn.execute(
         "UPDATE candidates SET status = ?, import_name = CASE WHEN ? = 0 AND status = ? THEN NULL ELSE import_name END"
-        " WHERE id = ? AND (? OR status != ? OR (import_copied = 0 AND imported_photo_id IS NULL))",
+        " WHERE id = ? AND (? OR status != ? OR " + _NOT_COPIED + ")",
         (new, 1 if by_import else 0, APPROVED, candidate_id, 1 if by_import else 0, APPROVED)).rowcount == 1
 
 

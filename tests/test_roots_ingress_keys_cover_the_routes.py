@@ -49,6 +49,9 @@ NOT_A_PATH = frozenset({
     # an album (tagpup.web.album_routes): its text, photo ids, a crop position, a style, switches and shelf ids
     "description", "cover", "header", "header_y", "header_style", "visibility", "slideshow", "download", "shelves",
     "shelf",
+    # a gathering's review queue (tagpup.web.gather_routes): a candidate's status, its stack and its contributor (ids),
+    # and in or out of the window (a flag); a candidate's id and which of its pictures
+    "status", "stack", "contributor", "out_of_window", "candidate", "view",
     # flags, numbers, modes, text
     "acknowledged", "action", "after", "all", "apply", "base", "before", "bulk", "camera_model",
     "date_taken", "day", "direction", "dry_run", "for_good", "force", "group", "grouping", "has_face", "hidden_from_autocomplete",
@@ -103,6 +106,7 @@ NOT_ADDING = {
     "/api/folder/suggest-cancel": "names a run, by its folder's key",
     "/api/folder/suggest-start": "the folder the page has open, scanned first",
     "/api/folder/suggest-status": "names a run, by its folder's key",
+    "/api/gather": "filters the library's gatherings by the folder each was made for: a gone one lists none",
     "/api/history": "filters the journal by a folder the library holds or held: its rows and the paths changes recorded",
     "/api/library/ids": "a library view's folder source: the library's rows, not the disk",
     "/api/name-faces/scope": "counts what the library holds under the folder",

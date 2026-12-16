@@ -1,0 +1,201 @@
+"""What the gathering routes and the fetch job ask of the gather file (tagpup.store.gather; docs/plans/event-gathering.md,
+F5): the gatherings of a library, one with its senders and sources, its review queue by filter, and each source's
+cursor. Each function is handed a connection of gather.read or gather.write, never opens one.
+
+A source added to a gathering is its row of `source_cursors`, by source and gathering and the connection it reads
+through (0: a Takeout): its `cursor` a JSON object of where it goes on from (a Picker session and the page under way, a
+OneDrive folder and its next link, a Takeout's parts), its sender (`contributor`), its state and counts. Removing the
+source deletes the row; the fetch reads the row before each item, so one removed stops there.
+"""
+import json
+import secrets
+
+from tagpup.store import gather
+
+#: A source's states (the contract's Source.state).
+WAITING, FETCHING, DONE, STOPPED = "waiting", "fetching", "done", "stopped"
+
+_GATHERING = "id, library, folder, window_start, window_end, zone, created_at, finished_at"
+_CANDIDATE = ("c.id, c.contributor_id, k.display_name, c.source, c.original_name, c.kind, c.size, c.width, c.height,"
+              " c.taken_at, COALESCE(%s, 0), c.status, c.stack, c.duplicate_of, c.duplicate_of_photo_id, c.compressed,"
+              " c.tags, c.title, c.caption, c.imported_photo_id" % gather._OUT_OF_WINDOW)
+CANDIDATE_KEYS = ("id", "contributor_id", "contributor", "source", "original_name", "kind", "size", "width", "height",
+                  "taken_at", "out_of_window", "status", "stack", "duplicate_of", "duplicate_of_photo_id", "compressed",
+                  "tags", "title", "caption", "imported_photo_id")
+
+
+def gatherings(conn, library, folder=None):
+    """[(id, library, folder, window_start, window_end, zone, created_at)] of `library`'s gatherings, newest first;
+    of the folder `folder` (row form) only, when given."""
+    if folder is None:
+        return conn.execute("SELECT " + _GATHERING + " FROM gatherings WHERE library = ? ORDER BY id DESC",
+                            (library,)).fetchall()
+    return conn.execute("SELECT " + _GATHERING + " FROM gatherings WHERE library = ? AND folder = ? ORDER BY id DESC",
+                        (library, folder)).fetchall()
+
+
+def gathering(conn, gathering_id):
+    """The gathering's row as `gatherings` gives it, or None."""
+    return conn.execute("SELECT " + _GATHERING + " FROM gatherings WHERE id = ?", (gathering_id,)).fetchone()
+
+
+def switched_on(conn, gathering_id):
+    return [row[0] for row in conn.execute("SELECT source FROM gathering_sources WHERE gathering_id = ? ORDER BY source",
+                                           (gathering_id,))]
+
+
+def switch_on(conn, gathering_id, source):
+    conn.execute("INSERT OR IGNORE INTO gathering_sources (gathering_id, source) VALUES (?, ?)", (gathering_id, source))
+
+
+def counts(conn, gathering_id):
+    """{status: how many} of the gathering's candidates, every status named."""
+    found = dict.fromkeys((gather.PENDING, gather.APPROVED, gather.REJECTED, gather.IMPORTED, gather.DUPLICATE), 0)
+    found.update(conn.execute("SELECT status, COUNT(*) FROM candidates WHERE gathering_id = ? GROUP BY status",
+                              (gathering_id,)).fetchall())
+    return found
+
+
+def let_go(conn, gathering_id):
+    """The ids of the gathering's candidates its finish lets go of: rejected, duplicate and pending ones."""
+    return [row[0] for row in conn.execute(
+        "SELECT id FROM candidates WHERE gathering_id = ? AND status IN (?, ?, ?) ORDER BY id",
+        (gathering_id, gather.REJECTED, gather.DUPLICATE, gather.PENDING))]
+
+
+def finish(conn, gathering_id, at):
+    """Mark the gathering finished at `at`: True, or False when it was already."""
+    return conn.execute("UPDATE gatherings SET finished_at = ?, updated_at = ? WHERE id = ? AND finished_at IS NULL",
+                        (at, at, gathering_id)).rowcount == 1
+
+
+def contributors(conn, gathering_id):
+    return conn.execute("SELECT id, display_name, person_id, source, account_id FROM contributors"
+                        " WHERE gathering_id = ? ORDER BY id", (gathering_id,)).fetchall()
+
+
+def contributor_of(conn, gathering_id, source, account_id, display_name, person_id, at):
+    """The sender of `gathering_id` through `source` and the connection `account_id` (None: a Takeout's, by its name),
+    made the first time."""
+    found = conn.execute("SELECT id FROM contributors WHERE gathering_id = ? AND source = ? AND account_id IS ?"
+                         " AND display_name = ? ORDER BY id LIMIT 1",
+                         (gathering_id, source, account_id, display_name)).fetchone()
+    if found:
+        return found[0]
+    return gather.add_contributor(conn, gathering_id, display_name, source, at, person_id=person_id,
+                                  account_id=account_id)
+
+
+def candidates(conn, gathering_id, status=None, stack=None, out_of_window=None, contributor=None, offset=0, limit=200):
+    """(total, [tuples of CANDIDATE_KEYS]) of the gathering's queue as filtered: those in the window first, each part by
+    time taken (the undated first), then id."""
+    where, args = ["c.gathering_id = ?"], [gathering_id]
+    if status is not None:
+        where.append("c.status = ?")
+        args.append(status)
+    if stack is not None:
+        where.append("(c.stack = ? OR c.id = ?)")
+        args += [stack, stack]
+    if out_of_window is not None:
+        where.append("COALESCE(%s, 0) = ?" % gather._OUT_OF_WINDOW)
+        args.append(int(out_of_window))
+    if contributor is not None:
+        where.append("c.contributor_id = ?")
+        args.append(contributor)
+    joined = (" FROM candidates c JOIN gatherings g ON g.id = c.gathering_id JOIN contributors k ON k.id ="
+              " c.contributor_id WHERE " + " AND ".join(where))
+    total = conn.execute("SELECT COUNT(*)" + joined, args).fetchone()[0]
+    order = " ORDER BY COALESCE(%s, 0), c.taken_at, c.id LIMIT ? OFFSET ?" % gather._OUT_OF_WINDOW
+    return total, conn.execute("SELECT " + _CANDIDATE + joined + order, args + [limit, offset]).fetchall()
+
+
+def describe(conn, gathering_id, candidate_id, tags, title, caption):
+    """The candidate `candidate_id` of the gathering takes the owner's `tags` (a JSON list, or None), `title` and
+    `caption`, while it is pending, or approved and its import has not copied or placed it (gather._NOT_COPIED, the
+    rule set_status keeps): the import reads them again once it has placed it (gather_import._write_and_end). Rows
+    changed."""
+    return conn.execute("UPDATE candidates SET tags = ?, title = ?, caption = ? WHERE id = ? AND gathering_id = ?"
+                        " AND status IN (?, ?) AND " + gather._NOT_COPIED,
+                        (tags, title, caption, candidate_id, gathering_id, gather.PENDING, gather.APPROVED)).rowcount
+
+
+def held_of(conn, candidate_id):
+    """(library, held_name, kind, file_name) of the candidate: its gathering's library's file key, its held file's name,
+    photo or video, and the name it is imported under; None when there is no such candidate."""
+    return conn.execute("SELECT g.library, c.held_name, c.kind, c.file_name FROM candidates c JOIN gatherings g"
+                        " ON g.id = c.gathering_id WHERE c.id = ?", (candidate_id,)).fetchone()
+
+
+def statuses(conn, gathering_id, candidate_ids):
+    """{candidate id: (status, import_name, imported_photo_id)} of those of `candidate_ids` that are the gathering's."""
+    marks = ",".join("?" * len(candidate_ids))
+    return {row[0]: row[1:] for row in conn.execute(
+        "SELECT id, status, import_name, imported_photo_id FROM candidates WHERE gathering_id = ? AND id IN (%s)"
+        % marks, [gathering_id] + list(candidate_ids))}
+
+
+def unsettled(conn, gathering_id):
+    """[(id, held_name, kind, taken_at, compressed)] of the gathering's pending or approved candidates never checked for
+    duplicates (a settle keeps a signature, gather_duplicates.NO_PICTURE for none): a fetch cut off between an arrival
+    and its check, the owner perhaps approving it meanwhile (its picture kept for the arrivals after it)."""
+    return conn.execute("SELECT id, held_name, kind, taken_at, compressed FROM candidates WHERE gathering_id = ?"
+                        " AND status IN (?, ?) AND signature IS NULL ORDER BY id",
+                        (gathering_id, gather.PENDING, gather.APPROVED)).fetchall()
+
+
+def arrived(conn, candidate_id, taken_at, taken_from, compressed):
+    """The candidate's time taken, where it was read from, and whether it is a service's compressed copy."""
+    conn.execute("UPDATE candidates SET taken_at = ?, taken_from = ?, compressed = ? WHERE id = ?",
+                 (taken_at, taken_from, int(bool(compressed)), candidate_id))
+
+
+# ---- sources ----
+
+#: The cursor's stamp of the start it belongs to (put_source): a fetch of an earlier start writes nothing over a later.
+STARTED = "started"
+
+def sources(conn, gathering_id):
+    """{(source, account_id): the cursor's dict, with `updated_at`} of the gathering's sources."""
+    return {(source, account_id): dict(json.loads(cursor), updated_at=updated_at)
+            for source, account_id, cursor, updated_at in conn.execute(
+                "SELECT source, account_id, cursor, updated_at FROM source_cursors WHERE gathering_id = ?"
+                " ORDER BY source, account_id", (gathering_id,))}
+
+
+def source(conn, gathering_id, source_name, account_id):
+    """The source's cursor dict, or None: not added, or removed."""
+    row = conn.execute("SELECT cursor FROM source_cursors WHERE source = ? AND gathering_id = ? AND account_id = ?",
+                       (source_name, gathering_id, account_id)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def put_source(conn, gathering_id, source_name, account_id, cursor, at):
+    """Add the source, or start it over, with `cursor` (a dict) and a STARTED stamp of this start's own: the cursor
+    kept."""
+    cursor = dict(cursor, **{STARTED: secrets.token_hex(8)})
+    conn.execute("INSERT OR REPLACE INTO source_cursors (source, gathering_id, account_id, cursor, updated_at)"
+                 " VALUES (?, ?, ?, ?, ?)", (source_name, gathering_id, account_id, json.dumps(cursor), at))
+    return cursor
+
+
+def same_start(conn, gathering_id, source_name, account_id, cursor):
+    """Is the source there still, as the start `cursor` was read from (its STARTED stamp)? A source removed, or removed
+    and added again, is not."""
+    now = source(conn, gathering_id, source_name, account_id)
+    return now is not None and now.get(STARTED) == cursor.get(STARTED)
+
+
+def move_source(conn, gathering_id, source_name, account_id, cursor, at):
+    """Keep where the source goes on from: True; False, nothing written, when it was removed meanwhile or started over
+    (same_start): a fetch never writes over a newer start. Asked in the caller's write transaction, so a start between
+    the two never comes."""
+    if not same_start(conn, gathering_id, source_name, account_id, cursor):
+        return False
+    return conn.execute("UPDATE source_cursors SET cursor = ?, updated_at = ? WHERE source = ? AND gathering_id = ?"
+                        " AND account_id = ?", (json.dumps(cursor), at, source_name, gathering_id,
+                                                account_id)).rowcount == 1
+
+
+def remove_source(conn, gathering_id, source_name, account_id):
+    return conn.execute("DELETE FROM source_cursors WHERE source = ? AND gathering_id = ? AND account_id = ?",
+                        (source_name, gathering_id, account_id)).rowcount

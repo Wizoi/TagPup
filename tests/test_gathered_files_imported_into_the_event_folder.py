@@ -519,8 +519,10 @@ class ANameWindowsRefuses(AGathering):
 
 class AHeldFileAReleaseLeftBehind(AGathering):
 
+    # A rejected candidate still wants its held file (a reject is undone), so a release these tests make is of an
+    # imported one: what no candidate wants any more.
     def reject(self, candidate_id):
-        gather.write(self.gather_path, lambda conn: gather.set_status(conn, candidate_id, gather.REJECTED))
+        gather.write(self.gather_path, lambda conn: gather.set_status(conn, candidate_id, gather.IMPORTED, by_import=True))
 
     def test_one_held_open_at_its_release_is_removed_by_the_next_release(self):
         first = self.take_in(self.sent_photo("IMG_0910.jpg", shade=(10, 20, 30)))
@@ -531,12 +533,12 @@ class AHeldFileAReleaseLeftBehind(AGathering):
         with open(holding.path_of(folder, self.candidate(first)[2]), "rb"), \
                 self.assertLogs("tagpup.services.gather_import", "WARNING") as said:
             # Held open by another program (a scanner, a preview): Windows removes no file a program has open.
-            self.assertEqual(0, gather_import.release(self.gather_path, [first]))
+            self.assertEqual(0, gather_import.release(self.gather_path, [self.candidate(first)[2]]))
         self.assertEqual([gather_import.STILL_READ % 1], [record.getMessage() for record in said.records])
         self.assertEqual(3, len(self.held()))
 
         self.reject(second)
-        self.assertEqual(2, gather_import.release(self.gather_path, [second]), "its own and the one left before")
+        self.assertEqual(2, gather_import.release(self.gather_path, [self.candidate(second)[2]]), "its own and the one left before")
         self.assertEqual([self.candidate(kept)[2]], self.held())
 
     def test_one_left_by_a_crash_between_the_commit_and_its_removal_is_swept_as_the_server_starts(self):

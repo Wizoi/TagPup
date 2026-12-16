@@ -409,8 +409,8 @@ class AMomentsProblem(HeldClips):
         path = self.sent_clip("VID_0103.mp4", MP4)
         first = self.take_in(path)
         gather.write(self.gather_path, lambda conn: conn.execute(
-            "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, first)))
-        gather_import.release(self.gather_path, [first])
+            "UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, first)))
+        gather_import.release(self.gather_path, [self.held_name(first)])
         self.assertEqual(held_clips.NOT_HELD, self.ask(first, ".mp4").problem)
 
         another = gather.write(self.gather_path, lambda conn: gather.add_contributor(
@@ -466,9 +466,9 @@ class AClipLetGoWhileItConverts(HeldClips):
             self.ask(candidate, ".MOV", wait=None)
             self.assertTrue(started.wait(WAIT))
             gather.write(self.gather_path, lambda conn: conn.execute(
-                "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, candidate)))
+                "UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, candidate)))
 
-            self.assertEqual(1, gather_import.release(self.gather_path, [candidate]))
+            self.assertEqual(1, gather_import.release(self.gather_path, [self.held_name(candidate)]))
 
             after = self.ask(candidate, ".MOV")
         self.assertEqual([clip_convert.STOPPED], ended)
@@ -494,9 +494,9 @@ class AClipLetGoWhileItWaitsForAPoster(HeldClips):
             self.ask(candidate, ".mp4", wait=None)
             self.assertTrue(waiting.wait(WAIT))
             gather.write(self.gather_path, lambda conn: conn.execute(
-                "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, candidate)))
+                "UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, candidate)))
             began = time.monotonic()
-            removed = gather_import.release(self.gather_path, [candidate])
+            removed = gather_import.release(self.gather_path, [self.held_name(candidate)])
             took = time.monotonic() - began
 
         self.assertEqual(1, removed)
@@ -517,12 +517,12 @@ class AReadThatDoesNotStopInTime(HeldClips):
             let_go.wait(WAIT)
             return real(*args, **kwargs)
         gather.write(self.gather_path, lambda conn: conn.execute(
-            "UPDATE candidates SET status = ? WHERE id = ?", (gather.REJECTED, candidate)))
+            "UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, candidate)))
         took = {}
 
         def releasing():
             began = time.monotonic()
-            took["removed"] = gather_import.release(self.gather_path, [candidate])
+            took["removed"] = gather_import.release(self.gather_path, [self.held_name(candidate)])
             took["release"] = time.monotonic() - began
         with mock.patch.object(video_frames, "streams", side_effect=deaf), \
                 mock.patch.object(holding, "RELEASE_WAIT", 1), \
