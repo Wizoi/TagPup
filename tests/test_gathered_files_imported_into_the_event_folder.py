@@ -533,12 +533,12 @@ class AHeldFileAReleaseLeftBehind(AGathering):
         with open(holding.path_of(folder, self.candidate(first)[2]), "rb"), \
                 self.assertLogs("tagpup.services.gather_import", "WARNING") as said:
             # Held open by another program (a scanner, a preview): Windows removes no file a program has open.
-            self.assertEqual(0, gather_import.release(self.gather_path, [first]))
+            self.assertEqual(0, gather_import.release(self.gather_path, [self.candidate(first)[2]]))
         self.assertEqual([gather_import.STILL_READ % 1], [record.getMessage() for record in said.records])
         self.assertEqual(3, len(self.held()))
 
         self.reject(second)
-        self.assertEqual(2, gather_import.release(self.gather_path, [second]), "its own and the one left before")
+        self.assertEqual(2, gather_import.release(self.gather_path, [self.candidate(second)[2]]), "its own and the one left before")
         self.assertEqual([self.candidate(kept)[2]], self.held())
 
     def test_one_left_by_a_crash_between_the_commit_and_its_removal_is_swept_as_the_server_starts(self):

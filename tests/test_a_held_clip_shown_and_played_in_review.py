@@ -410,7 +410,7 @@ class AMomentsProblem(HeldClips):
         first = self.take_in(path)
         gather.write(self.gather_path, lambda conn: conn.execute(
             "UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, first)))
-        gather_import.release(self.gather_path, [first])
+        gather_import.release(self.gather_path, [self.held_name(first)])
         self.assertEqual(held_clips.NOT_HELD, self.ask(first, ".mp4").problem)
 
         another = gather.write(self.gather_path, lambda conn: gather.add_contributor(
@@ -468,7 +468,7 @@ class AClipLetGoWhileItConverts(HeldClips):
             gather.write(self.gather_path, lambda conn: conn.execute(
                 "UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, candidate)))
 
-            self.assertEqual(1, gather_import.release(self.gather_path, [candidate]))
+            self.assertEqual(1, gather_import.release(self.gather_path, [self.held_name(candidate)]))
 
             after = self.ask(candidate, ".MOV")
         self.assertEqual([clip_convert.STOPPED], ended)
@@ -496,7 +496,7 @@ class AClipLetGoWhileItWaitsForAPoster(HeldClips):
             gather.write(self.gather_path, lambda conn: conn.execute(
                 "UPDATE candidates SET status = ? WHERE id = ?", (gather.IMPORTED, candidate)))
             began = time.monotonic()
-            removed = gather_import.release(self.gather_path, [candidate])
+            removed = gather_import.release(self.gather_path, [self.held_name(candidate)])
             took = time.monotonic() - began
 
         self.assertEqual(1, removed)
@@ -522,7 +522,7 @@ class AReadThatDoesNotStopInTime(HeldClips):
 
         def releasing():
             began = time.monotonic()
-            took["removed"] = gather_import.release(self.gather_path, [candidate])
+            took["removed"] = gather_import.release(self.gather_path, [self.held_name(candidate)])
             took["release"] = time.monotonic() - began
         with mock.patch.object(video_frames, "streams", side_effect=deaf), \
                 mock.patch.object(holding, "RELEASE_WAIT", 1), \

@@ -161,7 +161,7 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
             holding.drop(part.path)
     except sqlite3.IntegrityError:
         holding.drop(part.path)
-        release(gather_path, [], [part.sha256])
+        release(gather_path, [part.sha256])
         result.refuse(SEEN)
         return result
     result.changed = int(new)
@@ -169,11 +169,9 @@ def take_in(gather_path, gathering_id, contributor_id, source, stream, original_
     return result
 
 
-def release(gather_path, candidate_ids, held_names=()):
-    """Remove the held files of `candidate_ids` (rejected or imported ones, so recorded already), and `held_names`, that
-    no candidate wants any more (the module, Released). The number removed."""
-    names = gather.read(gather_path, lambda conn: gather_imports.held_names_of(conn, candidate_ids), []) + list(held_names)
-    return _released(gather_path, names)
+def release(gather_path, held_names):
+    """Remove the held files `held_names` that no candidate wants any more (the module, Released). The number removed."""
+    return _released(gather_path, list(held_names))
 
 
 def swept(gather_path, but=()):
